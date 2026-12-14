@@ -179,14 +179,15 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         var grants = new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance);
         var guard = new SsrfGuard(options, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
         var proxy = new PoolEgressProxy(
-            grants, guard, options, Options.Create(new PluginPoolsOptions()),
+            grants, guard, options,
+            Options.Create(new PluginPoolsOptions { EgressProxy = new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "127.0.0.1" } }),
             new Reeve.Application.Bootstrap.SafeModeState(false, null), TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
         if (started)
         {
             proxy.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
         }
 
-        return (new PoolEgressAccess(grants, proxy, options, Substitute.For<IPluginGrantStore>(), scopes, TestPoolLaunches.Child()), proxy);
+        return (new PoolEgressAccess(grants, proxy, options, Substitute.For<IPluginGrantStore>(), scopes), proxy);
     }
 
     private async Task ReplaceConfigAsync(Guid instanceId, ProbeFile probe)

@@ -16,7 +16,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 internal sealed class PooledEgressParts : IAsyncDisposable
 {
     private PooledEgressParts(
-        PoolEgressProxyOptions? section = null, IPluginGrantStore? grantStore = null, IServiceScopeFactory? scopes = null, PoolLaunches? launches = null)
+        PoolEgressProxyOptions? section = null, IPluginGrantStore? grantStore = null, IServiceScopeFactory? scopes = null)
     {
         var options = Options.Create(new SsrfGuardOptions { ConnectTimeout = TimeSpan.FromSeconds(7) });
         var guard = new SsrfGuard(
@@ -27,7 +27,7 @@ internal sealed class PooledEgressParts : IAsyncDisposable
             Grants, guard, options, Options.Create(new PluginPoolsOptions { EgressProxy = section }), new SafeModeState(false, null),
             TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
         Access = new PoolEgressAccess(
-            Grants, Proxy, options, grantStore ?? Substitute.For<IPluginGrantStore>(), scopes ?? EmptyScopes(), launches ?? TestPoolLaunches.Child());
+            Grants, Proxy, options, grantStore ?? Substitute.For<IPluginGrantStore>(), scopes ?? EmptyScopes());
     }
 
     public PoolEgressGrants Grants { get; }
@@ -41,12 +41,12 @@ internal sealed class PooledEgressParts : IAsyncDisposable
     public static PoolEgressProxyOptions AdvertisedSection() =>
         new() { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = EgressProxyRig.AdvertisedHost };
 
-    public static PooledEgressParts NotStarted() => new();
+    public static PooledEgressParts NotStarted() => new(AdvertisedSection());
 
     public static async Task<PooledEgressParts> StartAsync(
-        PoolEgressProxyOptions? section = null, IPluginGrantStore? grantStore = null, IServiceScopeFactory? scopes = null, PoolLaunches? launches = null)
+        PoolEgressProxyOptions? section = null, IPluginGrantStore? grantStore = null, IServiceScopeFactory? scopes = null)
     {
-        var parts = new PooledEgressParts(section, grantStore, scopes, launches);
+        var parts = new PooledEgressParts(section, grantStore, scopes);
         await parts.Proxy.StartAsync(TestContext.Current.CancellationToken);
         return parts;
     }

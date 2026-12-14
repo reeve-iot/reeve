@@ -358,21 +358,6 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task An_assignment_to_a_pool_the_backend_launches_is_never_refused_for_the_section()
-    {
-        await using var parts = await PooledEgressParts.StartAsync();
-        await AddDefaultRowAsync();
-        var home = PublishPool(PoolIds.Default);
-        db.PluginPoolAssignments.Add(new PluginPoolAssignment(EgressTypeId, "edge", Now.AddDays(-1)));
-        await db.SaveChangesAsync();
-
-        await AssignAsync(PoolIds.Default, EgressService(parts), EgressTypeId);
-
-        await verification.Received(1).EnsureAsync(home, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
-        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be(PoolIds.Default);
-    }
-
-    [Fact]
     public async Task A_verdict_of_the_target_pool_is_refused_with_its_text_and_the_type_is_left_as_it_was()
     {
         var edge = PublishPool("edge");

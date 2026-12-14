@@ -416,7 +416,7 @@ public sealed class PooledScopesTests
         fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
         var scope = await rig.OpenAsync(rig.RequestFor(fakes.Host, subjectId: subjectId));
         var settings = rig.Calls.RequestsTo<OpenScopeRequest>(ScopeTargets.Open).Single().Grant.Egress!;
-        PoolEgressGrant? Authenticate() => rig.Parts.Grants.Authenticate(PoolEgressListener.Network, Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
+        PoolEgressGrant? Authenticate() => rig.Parts.Grants.Authenticate(Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
         try
         {
             (Authenticate() is not null).Should().BeTrue("the running instance's credentials authenticate");

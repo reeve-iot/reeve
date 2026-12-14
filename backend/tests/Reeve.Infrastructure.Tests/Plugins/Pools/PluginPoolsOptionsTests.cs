@@ -195,6 +195,31 @@ public sealed class PluginPoolsOptionsTests
     }
 
     [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("127.0.0.2")]
+    [InlineData("::1")]
+    public void Port_zero_is_valid_on_a_loopback_listen_address(string listenAddress)
+    {
+        var options = WithSection(listenAddress, 0, "127.0.0.1");
+
+        Validator().Validate(null, options).Succeeded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("0.0.0.0")]
+    [InlineData("::")]
+    [InlineData("10.1.2.3")]
+    public void Port_zero_is_refused_on_a_listen_address_that_is_not_loopback_naming_its_key(string listenAddress)
+    {
+        var options = WithSection(listenAddress, 0, "backend");
+
+        var result = Validator().Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("Plugins:Pools:EgressProxy:Port").And.Contain("loopback");
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(65536)]
     [InlineData(-1)]

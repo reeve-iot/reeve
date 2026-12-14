@@ -390,7 +390,7 @@ public sealed class PoolEgressProxyTests
         await using var rig = await EgressProxyRig.StartAsync();
         var crowded = rig.Open(TargetHost);
         var other = rig.Open(TargetHost);
-        var held = rig.Grants.Authenticate(PoolEgressListener.Loopback,
+        var held = rig.Grants.Authenticate(
             Encoding.UTF8.GetBytes(crowded.Credentials.Username), Encoding.UTF8.GetBytes(crowded.Credentials.Password))!;
         for (var taken = 0; taken < PoolEgressLimits.MaxConnectionsPerInstance - 1; taken++)
         {
@@ -557,6 +557,8 @@ public sealed class PoolEgressProxyTests
             && entry.Message.Contains(instance.InstanceId.ToString("N"))
             && entry.Message.Contains("dials"))];
 
+    private static IPAddress SourceOf(int index) => IPAddress.Parse(index < PoolEgressLimits.PendingPerSource ? "127.0.0.1" : "127.0.0.2");
+
     [Fact]
     public async Task The_saturation_warning_names_the_instance_whose_authenticated_connections_hold_the_places()
     {
@@ -567,13 +569,13 @@ public sealed class PoolEgressProxyTests
         {
             for (var index = 0; index < PoolEgressLimits.MaxPendingHandshakes; index++)
             {
-                var client = await rig.RawClientAsync();
+                var client = await rig.RawClientFromAsync(SourceOf(index));
                 silent.Add(client);
                 (await client.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);
             }
 
             await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout, PoolEgressLimits.MaxPendingHandshakes);
-            await using var over = await rig.RawClientAsync();
+            await using var over = await rig.RawClientFromAsync(IPAddress.Parse("127.0.0.3"));
 
             (await over.ReadToEndAsync("the end of the connection past the limit")).Should().BeEmpty();
             var warning = rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Subject;
@@ -597,11 +599,11 @@ public sealed class PoolEgressProxyTests
         {
             for (var index = 0; index < PoolEgressLimits.MaxPendingHandshakes; index++)
             {
-                silent.Add(await rig.RawClientAsync());
+                silent.Add(await rig.RawClientFromAsync(SourceOf(index)));
             }
 
             await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout, PoolEgressLimits.MaxPendingHandshakes);
-            await using var over = await rig.RawClientAsync();
+            await using var over = await rig.RawClientFromAsync(IPAddress.Parse("127.0.0.3"));
 
             (await over.ReadToEndAsync("the end of the connection past the limit")).Should().BeEmpty();
             rig.Proxy.OpenConnections.Should().Be(PoolEgressLimits.MaxPendingHandshakes);
@@ -683,7 +685,7 @@ public sealed class PoolEgressProxyTests
     {
         await using var rig = await EgressProxyRig.StartAsync();
         var proxy = new PoolEgressProxy(
-            rig.Grants, rig.Guard, Options.Create(new SsrfGuardOptions()), Options.Create(new PluginPoolsOptions()),
+            rig.Grants, rig.Guard, Options.Create(new SsrfGuardOptions()), Options.Create(new PluginPoolsOptions { EgressProxy = PooledEgressParts.AdvertisedSection() }),
             new SafeModeState(false, null), rig.Time, NullLogger<PoolEgressProxy>.Instance);
 
         var endPoint = () => proxy.EndPoint;
@@ -694,101 +696,61 @@ public sealed class PoolEgressProxyTests
     }
 
     [Fact]
-    public async Task Without_the_section_only_the_loopback_listener_exists()
+    public async Task Without_the_section_no_listener_exists_and_the_start_logs_nothing()
     {
-        await using var rig = await EgressProxyRig.StartAsync();
+        await using var rig = await EgressProxyRig.StartAsync(withSection: false);
 
         rig.Proxy.AdvertisedEndPoint.Should().BeNull();
-        rig.Proxy.EndPoint.Address.Should().Be(IPAddress.Loopback);
-        rig.Logs.Entries.Should().NotContain(entry => entry.Level == LogLevel.Information);
+        rig.Proxy.EndPoint.Should().BeNull();
+        rig.Logs.Entries.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task With_the_section_a_second_listener_is_bound_to_the_configured_address_and_advertised_by_the_configured_host()
+    public async Task With_the_section_the_listener_is_bound_to_the_configured_address_and_advertised_by_the_configured_host()
     {
-        await using var rig = await EgressProxyRig.StartAsync(network: true);
+        await using var rig = await EgressProxyRig.StartAsync();
 
         var advertised = rig.Proxy.AdvertisedEndPoint!.Value;
 
         advertised.Host.Should().Be(EgressProxyRig.AdvertisedHost);
-        advertised.Port.Should().BeGreaterThan(0).And.NotBe(rig.Proxy.EndPoint.Port);
-        await using var client = await rig.RawNetworkClientAsync();
+        advertised.Port.Should().BeGreaterThan(0).And.Be(rig.EndPoint.Port);
+        rig.EndPoint.Address.Should().Be(IPAddress.Loopback);
+        await using var client = await rig.RawClientAsync();
         await client.SendAsync([5, 1, 2]);
         (await client.ReadExactlyAsync(2, "the method selection")).Should().Equal(5, 2);
     }
 
     [Fact]
-    public async Task A_network_grant_is_served_on_the_network_listener_and_refused_on_loopback()
+    public async Task A_wrong_password_reads_as_wrong_credentials_and_no_log_line_holds_the_credentials()
     {
-        await using var rig = await EgressProxyRig.StartAsync(network: true);
-        var instance = rig.OpenOn(PoolEgressListener.Network, TargetHost);
-
-        await using var served = await rig.ConnectAsync(instance, TargetHost, rig.Target.Port, onNetwork: true);
-        await using var refused = await rig.RawClientAsync();
-
-        served.Reply.Should().Be(Socks5Reply.Succeeded);
-        (await refused.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task A_default_pool_grant_is_served_on_loopback_and_refused_on_the_network_listener()
-    {
-        await using var rig = await EgressProxyRig.StartAsync(network: true);
+        await using var rig = await EgressProxyRig.StartAsync();
         var instance = rig.Open(TargetHost);
+        await using var wrongPassword = await rig.RawClientAsync();
 
-        await using var served = await rig.ConnectAsync(instance, TargetHost, rig.Target.Port);
-        await using var refused = await rig.RawNetworkClientAsync();
+        var answer = await wrongPassword.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password + "x");
 
-        served.Reply.Should().Be(Socks5Reply.Succeeded);
-        (await refused.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task A_refusal_on_the_wrong_listener_reads_as_wrong_credentials()
-    {
-        await using var rig = await EgressProxyRig.StartAsync(network: true);
-        var network = rig.OpenOn(PoolEgressListener.Network, TargetHost);
-        await using var wrongListener = await rig.RawClientAsync();
-        await using var wrongPassword = await rig.RawNetworkClientAsync();
-
-        var onWrongListener = await wrongListener.AuthenticateAsync(network.Credentials.Username, network.Credentials.Password);
-        var withWrongPassword = await wrongPassword.AuthenticateAsync(network.Credentials.Username, network.Credentials.Password + "x");
-
-        onWrongListener.Should().Be(withWrongPassword).And.Be(1);
-        (await wrongListener.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
+        answer.Should().Be(1);
         (await wrongPassword.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
-        rig.Logs.Entries.Any(entry => entry.Level == LogLevel.Warning).Should().BeTrue("both refusals are logged");
-        rig.Logs.Entries.Any(entry => entry.Message.Contains(network.Credentials.Username) || entry.Message.Contains(network.Credentials.Password))
+        rig.Logs.Entries.Any(entry => entry.Level == LogLevel.Warning).Should().BeTrue("the refusal is logged");
+        rig.Logs.Entries.Any(entry => entry.Message.Contains(instance.Credentials.Username) || entry.Message.Contains(instance.Credentials.Password))
             .Should().BeFalse("no log line holds the proxy user name or password");
     }
 
     [Fact]
-    public async Task The_places_of_the_network_listener_and_of_the_loopback_listener_are_separate()
+    public async Task The_pending_handshakes_of_one_source_stop_at_the_per_source_limit()
     {
-        await using var rig = await EgressProxyRig.StartAsync(network: true);
+        await using var rig = await EgressProxyRig.StartAsync();
         var silent = new List<SocksClient>();
         try
         {
             for (var index = 0; index < PoolEgressLimits.PendingPerSource; index++)
             {
-                silent.Add(await rig.RawNetworkClientAsync());
-            }
-
-            await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout, PoolEgressLimits.PendingPerSource);
-            await using var over = await rig.RawNetworkClientAsync();
-            (await over.ReadToEndAsync("the end of the network connection past the limit")).Should().BeEmpty();
-
-            var loopbackPlaces = PoolEgressLimits.MaxPendingHandshakes - 1;
-            for (var index = 0; index < loopbackPlaces; index++)
-            {
                 silent.Add(await rig.RawClientAsync());
             }
 
-            await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout, PoolEgressLimits.PendingPerSource + loopbackPlaces);
-            await using var lastOnLoopback = await rig.RawClientAsync();
-            await lastOnLoopback.SendAsync([5, 1, 2]);
-
-            (await lastOnLoopback.ReadExactlyAsync(2, "the method selection on loopback")).Should().Equal(5, 2);
+            await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout, PoolEgressLimits.PendingPerSource);
+            await using var over = await rig.RawClientAsync();
+            (await over.ReadToEndAsync("the end of the connection past the limit")).Should().BeEmpty();
         }
         finally
         {
@@ -800,7 +762,7 @@ public sealed class PoolEgressProxyTests
     }
 
     [Fact]
-    public async Task A_network_bind_that_fails_stops_the_start_naming_the_keys_and_leaves_no_listener_bound()
+    public async Task A_bind_that_fails_stops_the_start_naming_the_keys()
     {
         using var holder = new TcpListener(IPAddress.Loopback, 0);
         holder.Start();
@@ -820,7 +782,6 @@ public sealed class PoolEgressProxyTests
             .And.Contain($"127.0.0.1:{heldPort}")
             .And.Contain(SocketError.AddressAlreadyInUse.ToString());
         failure.InnerException.Should().BeOfType<SocketException>();
-        proxy.LoopbackStopped.Should().BeTrue();
     }
 
     [Fact]
@@ -843,7 +804,7 @@ public sealed class PoolEgressProxyTests
     }
 
     [Fact]
-    public async Task In_safe_mode_only_the_loopback_listener_is_started()
+    public async Task In_safe_mode_no_listener_is_started()
     {
         using var holder = new TcpListener(IPAddress.Loopback, 0);
         holder.Start();
@@ -858,41 +819,33 @@ public sealed class PoolEgressProxyTests
 
         await proxy.StartAsync(TestContext.Current.CancellationToken);
 
-        proxy.LoopbackStopped.Should().BeFalse();
         proxy.AdvertisedEndPoint.Should().BeNull();
-        await using var client = await SocksClient.ConnectAsync(proxy.EndPoint);
-        await client.SendAsync([5, 1, 2]);
-        (await client.ReadExactlyAsync(2, "the method selection")).Should().Equal(5, 2);
+        proxy.EndPoint.Should().BeNull();
     }
 
     [Fact]
-    public async Task A_line_of_a_listener_names_that_listener()
+    public async Task A_line_of_the_listener_names_it()
     {
-        await using var rig = await EgressProxyRig.StartAsync(network: true);
-        await using var onLoopback = await rig.RawClientAsync();
-        await using var onNetwork = await rig.RawNetworkClientAsync();
+        await using var rig = await EgressProxyRig.StartAsync();
+        await using var client = await rig.RawClientAsync();
 
-        (await onLoopback.AuthenticateAsync("nobody", "nothing")).Should().Be(1);
-        (await onNetwork.AuthenticateAsync("nobody", "nothing")).Should().Be(1);
-        await onLoopback.ReadToEndAsync("the end of the loopback connection");
-        await onNetwork.ReadToEndAsync("the end of the network connection");
+        (await client.AuthenticateAsync("nobody", "nothing")).Should().Be(1);
+        await client.ReadToEndAsync("the end of the connection");
 
         var warnings = rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning).Select(entry => entry.Message).ToList();
-        warnings.Should().HaveCount(2);
-        warnings.Should().ContainSingle(message => message.Contains($"on {rig.Proxy.EndPoint};"));
-        warnings.Should().ContainSingle(message => message.Contains($"on {rig.NetworkEndPoint};"));
+        warnings.Should().ContainSingle().Which.Should().Contain($"on {rig.EndPoint};");
     }
 
     [Fact]
     public async Task The_start_logs_the_listening_address_and_the_advertised_host_once()
     {
-        await using var rig = await EgressProxyRig.StartAsync(network: true);
+        await using var rig = await EgressProxyRig.StartAsync();
 
         var lines = rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Information).Select(entry => entry.Message);
 
         lines.Should().Equal(
-            $"The egress proxy listens on {rig.NetworkEndPoint} for pools that connect from outside; "
-            + $"they are told to dial {EgressProxyRig.AdvertisedHost}:{rig.NetworkEndPoint.Port}.");
+            $"The egress proxy listens on {rig.EndPoint} for pools that connect from outside; "
+            + $"they are told to dial {EgressProxyRig.AdvertisedHost}:{rig.EndPoint.Port}.");
     }
 
     [Theory]
@@ -937,24 +890,24 @@ public sealed class PoolEgressProxyTests
     }
 
     [Fact]
-    public async Task A_stop_ends_the_connections_of_both_listeners()
+    public async Task A_stop_ends_the_open_connections()
     {
-        await using var rig = await EgressProxyRig.StartAsync(network: true);
-        var local = rig.Open(TargetHost);
-        var remote = rig.OpenOn(PoolEgressListener.Network, TargetHost);
-        await using var onLoopback = await rig.ConnectAsync(local, TargetHost, rig.Target.Port);
-        await using var onNetwork = await rig.ConnectAsync(remote, TargetHost, rig.Target.Port, onNetwork: true);
+        await using var rig = await EgressProxyRig.StartAsync();
+        var first = rig.Open(TargetHost);
+        var second = rig.Open(TargetHost);
+        await using var onFirst = await rig.ConnectAsync(first, TargetHost, rig.Target.Port);
+        await using var onSecond = await rig.ConnectAsync(second, TargetHost, rig.Target.Port);
         rig.Proxy.OpenConnections.Should().Be(2);
 
         await Awaited.For(rig.Proxy.StopAsync(TestContext.Current.CancellationToken), "the proxy to stop");
 
-        (await onLoopback.ReadToEndAsync("the end of the loopback relay")).Should().BeEmpty();
-        (await onNetwork.ReadToEndAsync("the end of the network relay")).Should().BeEmpty();
+        (await onFirst.ReadToEndAsync("the end of the first relay")).Should().BeEmpty();
+        (await onSecond.ReadToEndAsync("the end of the second relay")).Should().BeEmpty();
         rig.Proxy.OpenConnections.Should().Be(0);
     }
 
     private static PoolEgressGrant GrantOf(EgressProxyRig rig, RigInstance instance) =>
-        rig.Grants.Authenticate(PoolEgressListener.Loopback,
+        rig.Grants.Authenticate(
             Encoding.UTF8.GetBytes(instance.Credentials.Username), Encoding.UTF8.GetBytes(instance.Credentials.Password))!;
 
     private static PoolEgressSession SessionOf(EgressProxyRig rig, PoolEgressGrant grant) =>

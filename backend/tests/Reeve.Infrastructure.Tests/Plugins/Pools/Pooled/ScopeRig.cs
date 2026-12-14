@@ -184,7 +184,7 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets = null, int? cacheMaxEntries = null, PoolEgressProxyOptions? egressSection = null)
     {
-        var rig = new ScopeRig(await PooledEgressParts.StartAsync(egressSection, launches: TestPoolLaunches.None()), extraTargets, cacheMaxEntries ?? new PluginsOptions().CacheMaxEntries);
+        var rig = new ScopeRig(await PooledEgressParts.StartAsync(egressSection), extraTargets, cacheMaxEntries ?? new PluginsOptions().CacheMaxEntries);
         await rig.source.StartAsync();
         await rig.PublishAsync(1);
         return rig;

@@ -217,7 +217,7 @@ public abstract class PooledWholeSystemRig : IAsyncLifetime
     }
 
     private bool Authenticates(HeldInstance held) =>
-        backend.Container.Grants.Authenticate(PoolEgressListener.Network, Encoding.UTF8.GetBytes(held.Egress.Username), Encoding.UTF8.GetBytes(held.Egress.Password)) is not null;
+        backend.Container.Grants.Authenticate(Encoding.UTF8.GetBytes(held.Egress.Username), Encoding.UTF8.GetBytes(held.Egress.Password)) is not null;
 
     private protected sealed record HeldInstance(
         PooledPlugin Plugin,

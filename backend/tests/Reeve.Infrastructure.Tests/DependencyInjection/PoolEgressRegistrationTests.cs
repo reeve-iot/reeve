@@ -68,15 +68,15 @@ public sealed class PoolEgressRegistrationTests
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
             "p.type", id, id, NullLogger.Instance, new OpenEgressAlerts(), null, 1024));
         var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, PoolReplicaId.New(), host);
-        var credentials = grants.Open(binding, PoolEgressListener.Loopback)!;
+        var credentials = grants.Open(binding)!;
         instances.Bind(binding);
         var username = Encoding.UTF8.GetBytes(credentials.Username);
         var password = Encoding.UTF8.GetBytes(credentials.Password);
-        (grants.Authenticate(PoolEgressListener.Loopback, username, password) is not null).Should().BeTrue("the credentials are accepted");
+        (grants.Authenticate(username, password) is not null).Should().BeTrue("the credentials are accepted");
 
         instances.Unbind(binding);
 
-        (grants.Authenticate(PoolEgressListener.Loopback, username, password) is null).Should().BeTrue("the credentials are refused");
+        (grants.Authenticate(username, password) is null).Should().BeTrue("the credentials are refused");
     }
 
     private static bool Produces<T>(ServiceDescriptor descriptor, IServiceProvider provider)

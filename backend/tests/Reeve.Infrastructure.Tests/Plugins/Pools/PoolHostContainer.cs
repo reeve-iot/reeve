@@ -164,12 +164,6 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             pools.HeartbeatSeconds = heartbeat;
             pools.EgressProxy = options.EgressProxy;
         });
-        if (options.EgressProxy is not null)
-        {
-            services.RemoveAll<IValidateOptions<PluginPoolsOptions>>();
-            services.AddSingleton<IValidateOptions<PluginPoolsOptions>, ValidatesWithoutEgressProxySection>();
-        }
-
         if (options.MutexOptions is { } mutex)
         {
             services.RemoveAll<IOptions<ClusterMutexOptions>>();
@@ -679,18 +673,4 @@ internal sealed record ClockSteps(TimeSpan Step, Func<Task> AfterEachStep)
             throw new TimeoutException($"Waited {Guard.TotalSeconds:0} s for {waitedFor}.", timeout);
         }
     }
-}
-
-internal sealed class ValidatesWithoutEgressProxySection : IValidateOptions<PluginPoolsOptions>
-{
-    private readonly PluginPoolsOptionsValidator validator = new(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
-
-    public ValidateOptionsResult Validate(string? name, PluginPoolsOptions options) =>
-        validator.Validate(name, new PluginPoolsOptions
-        {
-            Default = options.Default,
-            EgressProxy = options.EgressProxy is { Port: 0 } section
-                ? new PoolEgressProxyOptions { ListenAddress = section.ListenAddress, Port = 1, AdvertisedHost = section.AdvertisedHost }
-                : options.EgressProxy,
-        });
 }

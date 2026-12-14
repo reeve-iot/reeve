@@ -95,9 +95,7 @@ public sealed class ExternalPoolEgressTests : PooledManagerTestBase, IAsyncLifet
         var egress = container.Creates.Created[0].Grant.Egress!;
         (egress.ProxyHost == advertised.Host).Should().BeTrue("the pool is told the advertised host");
         (egress.ProxyPort == advertised.Port).Should().BeTrue("the pool is told the network listener's port");
-        (egress.ProxyPort != container.Proxy.EndPoint.Port).Should().BeTrue("the network listener is not the loopback listener");
-        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(egress.Username), Encoding.UTF8.GetBytes(egress.Password)) is null).Should().BeTrue("the loopback listener refuses a credential made for the network listener");
-        (container.Grants.Authenticate(PoolEgressListener.Network, Encoding.UTF8.GetBytes(egress.Username), Encoding.UTF8.GetBytes(egress.Password)) is not null).Should().BeTrue("the network listener accepts it");
+        (container.Grants.Authenticate(Encoding.UTF8.GetBytes(egress.Username), Encoding.UTF8.GetBytes(egress.Password)) is not null).Should().BeTrue("the listener accepts the credential");
         blocked.Signals.Should().BeEmpty();
     }
 

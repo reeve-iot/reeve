@@ -14,7 +14,6 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
         PluginPoolsOptions.SectionName + ":EgressProxy:ListenAddress, "
         + PluginPoolsOptions.SectionName + ":EgressProxy:Port";
 
-    private readonly Socks5Server loopback;
     private readonly Socks5Server? network;
     private readonly PoolEgressProxyOptions? section;
     private readonly IPEndPoint? networkListen;
@@ -30,37 +29,33 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
         ILogger<PoolEgressProxy> logger)
     {
         this.logger = logger;
-        var connectTimeout = guardOptions.Value.ConnectTimeout;
-        loopback = NewServer(grants, guard, connectTimeout, timeProvider, PoolEgressListener.Loopback, IPAddress.Loopback, 0);
         if (poolsOptions.Value.EgressProxy is { IsSet: true } configured && !safeMode.IsActive)
         {
             section = configured;
             networkListen = new IPEndPoint(IPAddress.Parse(configured.ListenAddress!), configured.Port!.Value);
-            network = NewServer(
-                grants, guard, connectTimeout, timeProvider, PoolEgressListener.Network,
-                networkListen.Address, networkListen.Port);
+            network = new Socks5Server(
+                new PoolEgressAuthority(grants, guard, guardOptions.Value.ConnectTimeout, timeProvider, logger),
+                networkListen.Address,
+                networkListen.Port,
+                PoolEgressLimits.HandshakeTimeout,
+                PoolEgressLimits.MaxPendingHandshakes,
+                PoolEgressLimits.PendingPerSource,
+                timeProvider,
+                logger);
         }
     }
 
-    public IPEndPoint EndPoint => loopback.EndPoint;
+    public IPEndPoint? EndPoint => network?.EndPoint;
 
-    public (string Host, int Port)? AdvertisedEndPoint
-    {
-        get
-        {
-            _ = loopback.EndPoint;
-            return network is null ? null : (section!.AdvertisedHost!.Trim('[', ']'), network.EndPoint.Port);
-        }
-    }
+    public (string Host, int Port)? AdvertisedEndPoint =>
+        network is null ? null : (section!.AdvertisedHost!.Trim('[', ']'), network.EndPoint.Port);
 
-    public int OpenConnections => loopback.OpenConnections + (network?.OpenConnections ?? 0);
+    public int OpenConnections => network?.OpenConnections ?? 0;
 
-    internal Task WhenIdleAsync() =>
-        network is null ? loopback.WhenIdleAsync() : Task.WhenAll(loopback.WhenIdleAsync(), network.WhenIdleAsync());
+    internal Task WhenIdleAsync() => network?.WhenIdleAsync() ?? Task.CompletedTask;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        await loopback.StartAsync();
         if (network is null)
         {
             return;
@@ -72,7 +67,6 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
         }
         catch (SocketException exception)
         {
-            await loopback.StopAsync(CancellationToken.None);
             throw new InvalidOperationException(
                 $"The egress proxy could not listen on {networkListen} for pools that connect from outside "
                 + $"({ListenKeys}): {exception.SocketErrorCode}. "
@@ -87,49 +81,11 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
         }
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken)
-    {
-        var stops = new List<Task> { loopback.StopAsync(cancellationToken) };
-        if (network is not null)
-        {
-            stops.Add(network.StopAsync(cancellationToken));
-        }
+    public Task StopAsync(CancellationToken cancellationToken) => network?.StopAsync(cancellationToken) ?? Task.CompletedTask;
 
-        await Task.WhenAll(stops);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        var disposals = new List<Task> { loopback.DisposeAsync().AsTask() };
-        if (network is not null)
-        {
-            disposals.Add(network.DisposeAsync().AsTask());
-        }
-
-        await Task.WhenAll(disposals);
-    }
-
-    internal bool LoopbackStopped => loopback.Stopped;
+    public ValueTask DisposeAsync() => network?.DisposeAsync() ?? ValueTask.CompletedTask;
 
     private static string DialHost(string host) => host.Contains(':') ? $"[{host}]" : host;
-
-    private Socks5Server NewServer(
-        PoolEgressGrants grants,
-        SsrfGuard guard,
-        TimeSpan connectTimeout,
-        TimeProvider timeProvider,
-        PoolEgressListener kind,
-        IPAddress address,
-        int port) =>
-        new(
-            new PoolEgressAuthority(grants, kind, guard, connectTimeout, timeProvider, logger),
-            address,
-            port,
-            PoolEgressLimits.HandshakeTimeout,
-            PoolEgressLimits.MaxPendingHandshakes,
-            kind == PoolEgressListener.Network ? PoolEgressLimits.PendingPerSource : PoolEgressLimits.MaxPendingHandshakes,
-            timeProvider,
-            logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The egress proxy listens on {EndPoint} for pools that connect from outside; they are told to dial {Host}:{Port}.")]
     private static partial void LogListening(ILogger logger, IPEndPoint endPoint, string host, int port);

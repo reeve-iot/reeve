@@ -198,8 +198,6 @@ public abstract class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncL
         return await waited;
     }
 
-    private static PoolEgressListener Listener => PoolEgressListener.Network;
-
     private protected void GrantHttpOutbound(params string[] hosts)
     {
         var gate = new PluginEgressGate(
@@ -241,7 +239,7 @@ public abstract class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncL
         await FetchAsync();
         container.Creates.Created.Count.Should().Be(1);
         var firstSettings = container.Creates.Created[0].Grant.Egress!;
-        (container.Grants.Authenticate(Listener, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is not null).Should().BeTrue("the running instance's credentials authenticate");
+        (container.Grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is not null).Should().BeTrue("the running instance's credentials authenticate");
         var observed = new ObservedReplicas(container.PoolDirectory);
         var recovery = container.NewLossRecovery(manager, observed);
         await recovery.StartAsync(CancellationToken.None);
@@ -260,8 +258,8 @@ public abstract class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncL
         var secondSettings = container.Creates.Created[^1].Grant.Egress!;
         secondSettings.Username.Should().Be(firstSettings.Username);
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
-        (container.Grants.Authenticate(Listener, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is null).Should().BeTrue("the password of the lost pool is refused");
-        (container.Grants.Authenticate(Listener, Encoding.UTF8.GetBytes(secondSettings.Username), Encoding.UTF8.GetBytes(secondSettings.Password)) is not null).Should().BeTrue("the credentials are accepted");
+        (container.Grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is null).Should().BeTrue("the password of the lost pool is refused");
+        (container.Grants.Authenticate(Encoding.UTF8.GetBytes(secondSettings.Username), Encoding.UTF8.GetBytes(secondSettings.Password)) is not null).Should().BeTrue("the credentials are accepted");
     }
 }
 
@@ -283,7 +281,6 @@ public sealed class PooledEgressEndToEndTestsOverWebSocket : PooledEgressEndToEn
         probe.Lines().Should().Contain("fetch 200");
         container.Creates.Created.Count.Should().Be(1);
         var egress = container.Creates.Created[0].Grant.Egress!;
-        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(egress.Username), Encoding.UTF8.GetBytes(egress.Password)) is null).Should().BeTrue("the loopback listener refuses a credential made for the network listener");
-        (container.Grants.Authenticate(PoolEgressListener.Network, Encoding.UTF8.GetBytes(egress.Username), Encoding.UTF8.GetBytes(egress.Password)) is not null).Should().BeTrue("the network listener accepts it");
+        (container.Grants.Authenticate(Encoding.UTF8.GetBytes(egress.Username), Encoding.UTF8.GetBytes(egress.Password)) is not null).Should().BeTrue("the listener accepts the credential");
     }
 }

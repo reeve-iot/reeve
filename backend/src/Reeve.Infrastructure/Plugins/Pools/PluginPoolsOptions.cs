@@ -126,9 +126,13 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
             failures.Add($"{EgressKeyPrefix}{nameof(PoolEgressProxyOptions.ListenAddress)} must be an IP address literal such as 0.0.0.0.");
         }
 
-        if (section.Port is < 1 or > 65535)
+        if (section.Port is < 0 or > 65535)
         {
-            failures.Add($"{EgressKeyPrefix}{nameof(PoolEgressProxyOptions.Port)} must be between 1 and 65535.");
+            failures.Add($"{EgressKeyPrefix}{nameof(PoolEgressProxyOptions.Port)} must be between 1 and 65535, or 0 on a loopback ListenAddress.");
+        }
+        else if (section is { Port: 0, ListenAddress: not null } && IsAddressLiteral(section.ListenAddress) && !IPAddress.IsLoopback(IPAddress.Parse(section.ListenAddress)))
+        {
+            failures.Add($"{EgressKeyPrefix}{nameof(PoolEgressProxyOptions.Port)} may be 0 only when ListenAddress is a loopback address such as 127.0.0.1; the port the system chooses is advertised to the pools.");
         }
 
         if (section.AdvertisedHost is not null && !IsAdvertisableHost(section.AdvertisedHost))
