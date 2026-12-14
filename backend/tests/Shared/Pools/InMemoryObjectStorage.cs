@@ -18,6 +18,7 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     private int openListings;
     private readonly TaskCompletionSource secondListingDisposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int listingDisposals;
+    private readonly TaskCompletionSource listingDisposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public ObjectStorageLimits Limits { get; } = new(maxObjectSizeBytes);
 
@@ -54,6 +55,8 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     public int ListingDisposals => Volatile.Read(ref listingDisposals);
 
     public Task SecondListingDisposal => secondListingDisposal.Task;
+
+    public Task ListingDisposed => listingDisposed.Task;
 
     public IReadOnlyList<string> Keys
     {
@@ -233,6 +236,8 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
             {
                 secondListingDisposal.TrySetResult();
             }
+
+            listingDisposed.TrySetResult();
         });
 
     private async IAsyncEnumerable<string> Enumerate(string? keyPrefix, [EnumeratorCancellation] CancellationToken ct)
@@ -276,10 +281,10 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
 
             public ValueTask<bool> MoveNextAsync() => inner.MoveNextAsync();
 
-            public ValueTask DisposeAsync()
+            public async ValueTask DisposeAsync()
             {
+                await inner.DisposeAsync().ConfigureAwait(false);
                 disposed();
-                return inner.DisposeAsync();
             }
         }
     }

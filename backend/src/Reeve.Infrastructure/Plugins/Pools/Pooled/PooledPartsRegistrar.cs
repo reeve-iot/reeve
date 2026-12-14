@@ -168,7 +168,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
 
     internal void Withdraw(PooledTypeRefusal refusal)
     {
-        if (assignments.PoolOf(refusal.PluginTypeId) != refusal.PoolId)
+        if (!string.Equals(assignments.PoolOf(refusal.PluginTypeId), refusal.PoolId, StringComparison.Ordinal))
         {
             return;
         }
@@ -194,12 +194,37 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         }
     }
 
+    internal IReadOnlyList<PooledPartsOwner> Owners()
+    {
+        lock (sync)
+        {
+            return [.. current.Values];
+        }
+    }
+
     internal PooledPartsOwner? CurrentOf(string pluginTypeId)
     {
         lock (sync)
         {
             return current.GetValueOrDefault(pluginTypeId);
         }
+    }
+
+    internal string? DeclaredTriggerOwnerOf(string triggerTypeId)
+    {
+        lock (sync)
+        {
+            foreach (var owner in current.Values)
+            {
+                if (owner.Declared.Parts.Triggers.Any(declared =>
+                        declared is not null && string.Equals(declared.TriggerTypeId, triggerTypeId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return owner.PluginTypeId;
+                }
+            }
+        }
+
+        return null;
     }
 
     public PooledTriggerSwap? PrepareTriggerRemoval(string pluginTypeId, string? version) =>

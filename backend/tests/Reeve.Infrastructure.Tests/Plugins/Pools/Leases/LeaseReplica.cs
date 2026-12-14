@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster.HolderCalls;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -57,6 +58,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
             });
         Manager = Substitute.For<IPluginInstanceManager>();
         Manager.GetInputPlugin(Arg.Any<Guid>()).Returns(call => InputOf(call.Arg<Guid>()));
+        Manager.IsInstanceRunning(Arg.Any<Guid>()).Returns(true);
         Manager.GetPluginTypeId(Arg.Any<Guid>()).Returns(LeaseCluster.PluginTypeId);
         Manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<CallResult>(new CallResult.Ok(null)));
         HolderCalls = new PluginHolderCalls(
@@ -73,6 +75,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
         Container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
             Clock = cluster.Time,
+            Steps = cluster.Steps,
             Lifetime = Lifetime,
             HeartbeatSeconds = 30,
             MutexOptions = MutexOptions,
@@ -87,10 +90,8 @@ internal sealed class LeaseReplica : IAsyncDisposable
         recovery = Container.NewLossRecovery(Manager);
         var assemblyPath = PoolFixtureAssemblies.PathOf("PoolLeasePlugin");
         var descriptor = new PluginTypeDescriber().Describe(assemblyPath, LeaseCluster.PluginTypeId);
-        factory = PooledFactories.Of(descriptor, assemblyPath, Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Container.Handles, 10_000);
+        factory = PooledFactories.Of(descriptor, assemblyPath, Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Container.Handles, 10_000, offers: OffersOf());
     }
-
-    public static TimeSpan RestartDelay { get; } = TimeSpan.FromMilliseconds(100);
 
     public string Name { get; }
 
@@ -117,8 +118,6 @@ internal sealed class LeaseReplica : IAsyncDisposable
     public PooledLeases PooledLeases => Container.Leases;
 
     public PooledBindings Bindings => Container.Bindings;
-
-    public CapturingPoolLauncher Launcher => Container.Launcher;
 
     public RecordingLoggerProvider Logs => Container.Logs;
 
@@ -178,7 +177,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
     {
         var path = PoolFixtureAssemblies.PathOf(assemblyName);
         var descriptor = new PluginTypeDescriber().Describe(path, pluginTypeId);
-        return PooledFactories.Of(descriptor, path, Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Container.Handles, 10_000);
+        return PooledFactories.Of(descriptor, path, Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Container.Handles, 10_000, offers: OffersOf());
     }
 
     public async Task EndPluginAsync(Guid instanceId, PooledPlugin plugin)
@@ -213,6 +212,8 @@ internal sealed class LeaseReplica : IAsyncDisposable
                 probe.Dispose();
             }
         }));
+
+    private IPoolFileOffers OffersOf() => Container.Services.GetRequiredService<IPoolFileOffers>();
 
     private static ValueTask Run(Action action)
     {

@@ -86,6 +86,7 @@ public sealed class PluginFirstInstallDeploysNoWorkloadsTests : IDisposable
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         db = new ReeveDbContext(options);
+        TestPoolRows.AddDefault(db);
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-first-install-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(pluginsRoot);

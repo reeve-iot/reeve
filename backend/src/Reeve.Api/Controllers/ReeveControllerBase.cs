@@ -80,12 +80,17 @@ public abstract class ReeveControllerBase : ControllerBase
 
     /// <summary>Overload for permission-denial exceptions other than <see cref="UnauthorizedAccessException"/>
     /// (e.g. <c>DashboardAccessDeniedException</c>, <c>WorkflowScriptingPermissionException</c>).</summary>
-    protected ObjectResult ForbiddenFromPermission(Exception ex)
+    protected ObjectResult ForbiddenFromPermission(Exception ex) => ForbiddenFromPermission(ex, HttpContext);
+
+    internal static ObjectResult ForbiddenFromPermission(Exception ex, HttpContext httpContext)
     {
-        var logger = HttpContext.RequestServices
+        var logger = httpContext.RequestServices
             .GetService(typeof(ILogger<ReeveControllerBase>)) as ILogger<ReeveControllerBase>;
-        logger?.LogWarning("auth.permission_denied: {Detail} (path={Path})", ex.Message, LogValue.Safe(HttpContext.Request.Path.ToString()));
-        return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, GenericForbiddenMessage));
+        logger?.LogWarning("auth.permission_denied: {Detail} (path={Path})", ex.Message, LogValue.Safe(httpContext.Request.Path.ToString()));
+        return new ObjectResult(CreateProblem(StatusCodes.Status403Forbidden, GenericForbiddenMessage))
+        {
+            StatusCode = StatusCodes.Status403Forbidden,
+        };
     }
 
     /// <summary>Appends the scoped bootstrap password-change cookie — the only thing a caller who still
@@ -113,6 +118,9 @@ public abstract class ReeveControllerBase : ControllerBase
         }
         return result;
     }
+
+    protected static ProblemDetails CreateNotPoolHostProblem(int statusCode, Reeve.Application.Plugins.PluginInstanceNotPoolHostException exception)
+        => CreateProblemWithCode(statusCode, Reeve.Application.Plugins.PluginInstanceNotPoolHostException.ErrorCode, exception.Message);
 
     /// <summary>Creates a ProblemDetails with a machine-parseable error code in Extensions.</summary>
     protected static ProblemDetails CreateProblemWithCode(int statusCode, string errorCode, string detail)

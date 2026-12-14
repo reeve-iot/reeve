@@ -1,9 +1,11 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
-import { renderApp } from '../../test/render'
+import { queryClient } from '../../lib/queryClient'
+import { queryKeys } from '../../lib/queryKeys'
+import { renderApp, warmUpRoute } from '../../test/render'
 import type { PluginMarketplaceDetail, PluginRepository, PluginRepositoryRelease } from '../../contracts/generated/plugins'
 
 const repoId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -81,9 +83,83 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
-  cleanup()
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(marketplaceDetail({}))
+  vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+  vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+  vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
+  await warmUpRoute(
+    { path: `/app/admin/plugin-repositories/${repoId}` },
+    (wait) => screen.findByTestId('release-action-1.2.3', {}, wait),
+  )
+  vi.restoreAllMocks()
 }, 300_000)
+
+describe('PluginRepositoryDetailPage without a plugin pool', () => {
+  it('withNoPoolInstallIsUnavailable', async () => {
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+    vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
+
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+
+    expect(await screen.findByTestId('no-plugin-pool-notice')).toHaveTextContent('no plugin pool exists')
+    const action = await screen.findByTestId('release-action-1.2.3')
+    await waitFor(() => expect(action).toBeDisabled())
+    expect(action).toHaveAttribute('title', expect.stringContaining('no plugin pool exists'))
+  })
+})
+
+describe('PluginRepositoryDetailPage with a failed pool list', () => {
+  it('aFailedPoolListDisablesInstallWithAPlainReason', async () => {
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+    vi.spyOn(apiClient.pluginPools, 'list').mockRejectedValue(new ApiError('Pool hosts unreadable', 503))
+
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+
+    expect(await screen.findByTestId('no-plugin-pool-notice')).toHaveTextContent('plugin pools could not be read')
+    const action = await screen.findByTestId('release-action-1.2.3')
+    expect(action).toBeDisabled()
+    expect(action).toHaveAttribute('title', expect.stringContaining('plugin pools could not be read'))
+  })
+})
+
+describe('PluginRepositoryDetailPage with an unreadable install state', () => {
+  it('aFailedMarketplaceDetailDisablesInstallAndSaysWhy', async () => {
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockRejectedValue(new ApiError('Detail unavailable', 500))
+
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The install state of this plugin could not be read.')
+    const action = await screen.findByTestId('release-action-1.2.3')
+    expect(action).toBeDisabled()
+    expect(action).toHaveAttribute('title', 'The install state of this plugin could not be read.')
+  })
+})
+
+describe('PluginRepositoryDetailPage with a failed refetch of a loaded detail', () => {
+  it('aFailedBackgroundRefetchKeepsInstallEnabledWithoutTheUnreadableWarning', async () => {
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+    const detailSpy = vi
+      .spyOn(apiClient.pluginMarketplace, 'detail')
+      .mockResolvedValueOnce(marketplaceDetail({}))
+      .mockRejectedValue(new ApiError('Detail unavailable', 500))
+
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+    const action = await screen.findByTestId('release-action-1.2.3')
+    await waitFor(() => expect(action).toBeEnabled())
+
+    await queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repoId) })
+    await waitFor(() => expect(detailSpy.mock.calls.length).toBeGreaterThan(1))
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.pluginMarketplaceDetail(repoId))?.status).toBe('error'))
+
+    expect(screen.queryByText('The install state of this plugin could not be read.')).not.toBeInTheDocument()
+    expect(screen.getByTestId('release-action-1.2.3')).toBeEnabled()
+  })
+})
 
 describe('PluginRepositoryDetailPage', () => {
   it('renders the cached releases for a repository', async () => {
@@ -127,6 +203,7 @@ describe('PluginRepositoryDetailPage', () => {
       grantedPermissions: [],
       grantedDeviceTypes: [],
       grantedHosts: [],
+      poolId: 'default',
     })
   })
 
@@ -175,6 +252,7 @@ describe('PluginRepositoryDetailPage', () => {
       grantedPermissions: [],
       grantedDeviceTypes: [],
       grantedHosts: [],
+      poolId: 'default',
       acknowledgedAnomalies: ['dll_name_changed'],
     })
   })
@@ -215,6 +293,7 @@ describe('PluginRepositoryDetailPage', () => {
 
     await userEvent.type(webhookField, 'https://hooks.example.com/abc')
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalled())
@@ -246,6 +325,7 @@ describe('PluginRepositoryDetailPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^install$/i }))
     expect(screen.queryByTestId('install-config-section')).not.toBeInTheDocument()
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalled())
@@ -282,6 +362,7 @@ describe('PluginRepositoryDetailPage', () => {
     expect((screen.getByTestId('devtype-row-Climate').querySelector('input') as HTMLInputElement).checked).toBe(true)
 
     await userEvent.click(screen.getByTestId('perm-row-http.outbound').querySelector('input')!)
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalled())
@@ -311,11 +392,86 @@ describe('PluginRepositoryDetailPage on an installed plugin type', () => {
 
     expect(await screen.findByTestId('release-action-1.2.3')).toHaveTextContent('Update')
     await userEvent.click(screen.getByTestId('release-action-1.2.3'))
-    await userEvent.click(await screen.findByTestId('install-submit'))
+    await screen.findByTestId('install-submit')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
     expect(installSpy.mock.calls[0][1].instanceId).toBe(livingRoom.pluginInstanceId)
     expect(createSpy).not.toHaveBeenCalled()
+  })
+
+  const typeEntry = (poolId: string | null, runsInPool = true) => ({
+    pluginTypeId: 'acme-foo',
+    displayName: 'Acme Foo',
+    description: '',
+    category: 'x',
+    instanceCount: 0,
+    isLoaded: true,
+    loadError: null,
+    configurationSchema: [],
+    poolId,
+    runsInPool,
+  })
+
+  async function installOverATypeWithoutAnInstance() {
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(
+      marketplaceDetail({ isInstalled: true, installedVersion: '1.0.0', installedInstances: [] }),
+    )
+    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse)
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+    await userEvent.click(await screen.findByTestId('release-action-1.2.3'))
+    return installSpy
+  }
+
+  it('anInstalledTypeMissingFromTheTypeListShowsNoPickerAndSendsNoPool', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
+    const installSpy = await installOverATypeWithoutAnInstance()
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    expect(installSpy.mock.calls[0][1]).not.toHaveProperty('poolId')
+  })
+
+  it('anInstalledTypeWithoutAnInstanceOrVersionOffersNoInstanceFieldsAndCreatesNone', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(
+      marketplaceDetail({ isInstalled: true, installedInstances: [] }),
+    )
+    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse)
+    const createSpy = vi.spyOn(apiClient.plugins, 'createInstance')
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+    await userEvent.click(await screen.findByTestId('release-action-1.2.3'))
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    expect(screen.queryByLabelText(/instance display name/i)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByTestId('install-submit')).not.toBeInTheDocument())
+    expect(installSpy.mock.calls[0][1]).not.toHaveProperty('poolId')
+    expect(installSpy.mock.calls[0][1]).not.toHaveProperty('instanceId')
+    expect(createSpy).not.toHaveBeenCalled()
+  })
+
+  it('anInstalledTypeWithoutAnAssignmentOffersThePicker', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([typeEntry(null)])
+    const installSpy = await installOverATypeWithoutAnInstance()
+
+    await screen.findByTestId('pool-picker')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    expect(installSpy.mock.calls[0][1]).toMatchObject({ poolId: 'default' })
   })
 
   it('switches the source of a type installed from another repository onto its instance', async () => {
@@ -338,6 +494,7 @@ describe('PluginRepositoryDetailPage on an installed plugin type', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /^switch source$/i }))
     expect(await screen.findByTestId('source-switch-notice')).toHaveTextContent('acme/original')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))

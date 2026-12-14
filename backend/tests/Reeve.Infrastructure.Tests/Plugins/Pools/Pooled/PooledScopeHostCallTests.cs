@@ -2,7 +2,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -146,12 +145,13 @@ public sealed class PooledScopeHostCallTests
         var counted = new CountedHandle();
         rig.Handles.Open(binding, counted, closeWhenIdle: false);
         rig.Handles.Count<object>(binding).Should().Be(2);
-        var observed = new ObservedReplicas(rig.Supervisor.Replicas);
-        using var recovery = new PoolLossRecovery(observed, rig.Bindings, Substitute.For<IPluginInstanceManager>(), Substitute.For<IExternalPoolSessions>(), NullLogger<PoolLossRecovery>.Instance);
+        var observed = new ObservedReplicas(rig.Directory);
+        using var recovery = new PoolLossRecovery(observed, rig.Bindings, Substitute.For<IPluginInstanceManager>(), rig.Sessions, Substitute.For<IPoolLossOutage>(), NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         await observed.FirstServedAsync(HangGuard);
 
-        await rig.LoseReplicaAsync();
+        await rig.LosePoolAsync();
+        await rig.PassGraceAsync();
         await counted.Disposed.WaitAsync(HangGuard);
         await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
         await ScopeRig.CloseAsync(scope);

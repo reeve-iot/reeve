@@ -1,7 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
@@ -14,7 +17,18 @@ internal static class PoolStreamsRegistration
     {
         services.AddSingleton(sp => new PooledHandles(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<PooledHandles>>()));
         services.AddSingleton<IPooledBindingCleanup>(sp => sp.GetRequiredService<PooledHandles>());
+        services.AddSingleton(sp => new PooledBlockForwarding(
+            sp.GetRequiredService<IPoolHostRule>(),
+            sp.GetRequiredService<Func<IRemotePlugins>>(),
+            sp.GetRequiredService<IPoolTypeForward>,
+            sp.GetRequiredService<PoolCallbackSessions>));
         services.AddSingleton<PooledBlockRuntime>();
+        services.AddSingleton<IPoolTypeOperation>(sp => new ForwardedBlockExecution(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            pluginTypeId => sp.GetRequiredService<PooledPartsRegistrar>().CurrentOf(pluginTypeId),
+            sp.GetRequiredService<IReplicaRequestRelay>(),
+            sp.GetRequiredService<ILoggerFactory>(),
+            sp.GetRequiredService<IKnownSecretRegistry>()));
         services.AddSingleton<BlockHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<BlockHostEndpoints>());
         services.AddSingleton<StorageHostEndpoints>();
@@ -38,14 +52,22 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<IPoolAssignments>(),
             sp.GetRequiredService<PooledTriggerArms>(),
             sp.GetRequiredService<ILoggerFactory>(),
-            sp.GetRequiredService<PoolCalls>().Failures));
+            sp.GetRequiredService<PoolCalls>().Failures,
+            sp.GetRequiredService<IPoolHostRefusals>()));
         services.AddSingleton(sp => new PooledAlertSubscribers(
             sp.GetRequiredService<IPooledScopes>(),
             sp.GetRequiredService<IPoolReplicas>,
             sp.GetRequiredService<IPoolAssignments>(),
+            sp.GetRequiredService<IPoolHostRefusals>(),
+            new PooledAlertForwarding(
+                sp.GetRequiredService<IPoolHostRule>(),
+                sp.GetRequiredService<Func<IRemotePlugins>>(),
+                sp.GetRequiredService<IPoolTypeForward>),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton<IPooledAlertSubscribers>(sp => sp.GetRequiredService<PooledAlertSubscribers>());
+        services.AddSingleton<IPoolTypeOperation>(sp => new ForwardedAlertDelivery(sp.GetRequiredService<IAlertSubscriberSlots>));
+        services.AddSingleton<IPoolTypeOperation>(sp => new ForwardedPoolAssignment(sp.GetRequiredService<IServiceScopeFactory>()));
         services.AddSingleton<TriggerHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<TriggerHostEndpoints>());
         services.AddSingleton(sp => new CameraHostEndpoints(

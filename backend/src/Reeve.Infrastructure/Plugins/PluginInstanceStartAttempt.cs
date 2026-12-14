@@ -76,6 +76,8 @@ internal sealed class PluginInstanceStartAttempt(
             return unstartable;
         if (await ResolveFactoryAsync().ConfigureAwait(false) is { } unresolved)
             return unresolved;
+        if (SkipNotPoolHost() is { } hostedElsewhere)
+            return hostedElsewhere;
 
         owner.RuntimeRecords.SetStartingVersion(instanceId, pluginTypeId, loadedVersion);
 
@@ -197,6 +199,19 @@ internal sealed class PluginInstanceStartAttempt(
         PluginInstanceManager.LogSkippedRegistrationOnlyType(Logger, instanceId, pluginTypeId);
         owner.RuntimeRecords.Remove(instanceId);
         return new PluginInstanceManager.CallExit(new CallResult.NotApplicable(), null);
+    }
+
+    private PluginInstanceManager.CallExit? SkipNotPoolHost()
+    {
+        if (owner.PoolHostRule.HeldPoolOf(pluginTypeId) is not { } poolId)
+            return null;
+
+        owner.SecretWaits.Clear(instanceId);
+        owner.ClearRemedy(instanceId);
+        owner.RecoveryBackoff.Reset(instanceId);
+        owner.RuntimeRecords.Remove(instanceId);
+        PluginInstanceManager.LogSkippedNotPoolHost(Logger, instanceId, pluginTypeId, poolId);
+        return new PluginInstanceManager.CallExit(new CallResult.NotStarted(NotStartedReason.NotPoolHost), null);
     }
 
     private async Task<PluginInstanceManager.CallExit?> ResolveFactoryAsync()
@@ -556,8 +571,8 @@ internal sealed class PluginInstanceStartAttempt(
         var failure = refusal.Failure;
         var callFailure = ex as Pools.Pooled.PooledPluginCallException;
         var awayPoolId = callFailure?.AwayPoolId;
-        var firstOfStretch = !Pools.Pooled.PooledCallFailures.MetNoPool(ex) || owner.RecoveryBackoff.ReportNoPool(instanceId);
-        var startFailureLevel = StartFailureLevel(firstOfStretch, awayPoolId);
+        var firstOfStretch = !Pools.Pooled.PooledCallFailures.WaitsForPool(ex) || owner.RecoveryBackoff.ReportNoPool(instanceId);
+        var startFailureLevel = StartFailureLevel(firstOfStretch, awayPoolId, Pools.Pooled.PooledCallFailures.MetUnplacedType(ex));
         LogStartFailure(startFailureLevel, ex, failure, awayPoolId);
 
         if (!string.IsNullOrEmpty(pluginTypeId) && startFailureLevel == LogLevel.Error)
@@ -578,16 +593,18 @@ internal sealed class PluginInstanceStartAttempt(
         return faulted with { Failure = ExceptionDispatchInfo.Capture(ex) };
     }
 
-    private static LogLevel StartFailureLevel(bool firstOfStretch, string? awayPoolId)
+    private static LogLevel StartFailureLevel(bool firstOfStretch, string? awayPoolId, bool unplaced)
     {
         if (!firstOfStretch)
             return LogLevel.Debug;
-        return awayPoolId is null ? LogLevel.Error : LogLevel.Information;
+        return awayPoolId is null && !unplaced ? LogLevel.Error : LogLevel.Information;
     }
 
     private void LogStartFailure(LogLevel startFailureLevel, Exception ex, string failure, string? awayPoolId)
     {
-        if (startFailureLevel == LogLevel.Information)
+        if (startFailureLevel == LogLevel.Information && awayPoolId is null)
+            PluginInstanceManager.LogStartWaitsForPlacement(Logger, instanceId, pluginTypeId);
+        else if (startFailureLevel == LogLevel.Information)
             PluginInstanceManager.LogStartWaitsForPool(Logger, instanceId, pluginTypeId, awayPoolId!, (ex as Pools.Pooled.PooledPluginCallException)?.Absence!);
         else if (Logger.IsEnabled(startFailureLevel))
         {

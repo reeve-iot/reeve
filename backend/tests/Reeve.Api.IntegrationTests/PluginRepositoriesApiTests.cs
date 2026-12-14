@@ -23,7 +23,7 @@ using Reeve.PluginAbstractions;
 namespace Reeve.Api.IntegrationTests;
 
 [Collection("IntegrationTests")]
-public sealed class PluginRepositoriesApiTests : IDisposable
+public sealed partial class PluginRepositoriesApiTests : IDisposable
 {
     private readonly ReeveApiFactory factory;
     private readonly HttpClient client;
@@ -45,8 +45,11 @@ public sealed class PluginRepositoriesApiTests : IDisposable
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
     }
 
+    private ConnectedDefaultPool? defaultPool;
+
     public void Dispose()
     {
+        defaultPool?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         TestAuthHandler.UserId = defaultUserId;
         TestAuthHandler.UserName = defaultUserName;
         factory.Clock.Reset();
@@ -405,6 +408,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
     {
         const string impostorTypeId = "impostor-type";
         await SeedAdministratorAsync();
+        defaultPool = await ConnectedDefaultPool.StartAsync(factory, waitForTheGrace: true);
 
         var dllBytes = await File.ReadAllBytesAsync(HelloWorldManifest.DllPath);
         var (repoId, version, _, _) = await SeedRepoWithCustomReleaseAsync(
@@ -455,6 +459,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
     public async Task EnabledInstance_OfAPluginWithANonConventionDllName_StartsSuccessfully()
     {
         await SeedAdministratorAsync();
+        defaultPool = await ConnectedDefaultPool.StartAsync(factory, waitForTheGrace: true);
 
         var (repoId, version, dllBytes, _) = await SeedRepoWithReleaseAsync(
             useCorrectSha256: true, pluginTypeId: FactoryDeclaredPluginTypeId);

@@ -1,4 +1,4 @@
-import { act, cleanup, screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setupUser } from '../../../test/userEvent'
 import MenuList from '@mui/material/MenuList'
@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { useAuthStore } from '../../auth/authStore'
 import { buildUser, physicalDeviceDetailsFixture, testIds } from '../../../test/fixtures'
-import { render, renderApp } from '../../../test/render'
+import { render, renderApp, warmUpRoute } from '../../../test/render'
 import { server } from '../../../test/server'
 import { RediscoverMenuItem, RediscoveryResult } from './DeviceModelSection'
 import { useRediscovery } from './useRediscovery'
@@ -17,6 +17,11 @@ const SOURCE = testIds.sourceKitchenGh
 const DEVICE = testIds.logicalKitchenLight
 const JOB = 'c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3'
 const EVENT = 'd4d4d4d4-d4d4-4d4d-8d4d-d4d4d4d4d4d4'
+const STANDBY = `/app/devices/sources/${SOURCE}`
+
+beforeAll(async () => {
+  await warmUpRoute({ path: STANDBY }, (wait) => screen.findByRole('heading', { name: 'Kitchen Light Cloud' }, wait))
+})
 
 function job(overrides: Record<string, unknown>) {
   return {
@@ -341,13 +346,6 @@ describe('Rediscover', () => {
 })
 
 describe('PhysicalDeviceDetailPage Rediscover', () => {
-  const STANDBY = `/app/devices/sources/${SOURCE}`
-
-  beforeAll(async () => {
-    await renderApp({ path: STANDBY })
-    cleanup()
-  })
-
   it('shows no Rediscover action when the backend does not report support', async () => {
     await renderApp({ path: STANDBY })
     await screen.findByRole('heading', { name: 'Kitchen Light Cloud' })

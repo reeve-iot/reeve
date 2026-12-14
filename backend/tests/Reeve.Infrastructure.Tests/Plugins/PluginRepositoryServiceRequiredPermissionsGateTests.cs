@@ -63,6 +63,7 @@ public sealed class PluginRepositoryServiceRequiredPermissionsGateTests : IDispo
             .UseInMemoryDatabase($"required-perms-{Guid.NewGuid()}")
             .Options;
         db = new ReeveDbContext(options);
+        TestPoolRows.AddDefault(db);
     }
 
     public void Dispose() => db.Dispose();

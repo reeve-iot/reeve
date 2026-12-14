@@ -7,9 +7,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Infrastructure.Automations.Seams;
+using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Repairs;
@@ -35,32 +37,16 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 public sealed class PoolRegistrationTests
 {
     private const string WiredTypeId = "wired-type";
-    private const string WiredAssemblyPath = "/plugins/wired/Wired.dll";
 
     [Fact]
-    public void The_pool_process_launcher_and_the_supervisor_are_built_from_the_real_registration()
+    public void A_heartbeat_whose_grace_does_not_outlast_the_mutex_validity_stops_the_host_and_names_the_three_keys()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
-            ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
-            ["REPLICA_ID"] = "test-replica",
-            ["Authentication:Jwt:SigningKey"] = new string('j', 64),
-            ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "127.0.0.1:1",
-        }).Build();
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IConfiguration>(configuration);
-        services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddPermissivePluginGenerationGuard();
-        services.RemoveAll<IConnectionMultiplexer>();
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        using var provider = services.BuildServiceProvider();
+        using var provider = BuildLeaseProvider(settings: new Dictionary<string, string?> { ["Plugins:Pools:HeartbeatSeconds"] = "4" });
 
-        provider.GetRequiredService<IPoolProcessLauncher>().Should().BeOfType<DotnetPoolProcessLauncher>();
-        provider.GetRequiredService<DefaultPoolSupervisor>().Should().NotBeNull();
+        var read = () => provider.GetRequiredService<IOptions<ClusterMutexOptions>>().Value;
+
+        read.Should().Throw<OptionsValidationException>().Which.Message.Should()
+            .Contain("Plugins:Pools:HeartbeatSeconds").And.Contain("ClusterMutex:TimeToLive").And.Contain("Cluster:SafetyMargin");
     }
 
     [Fact]
@@ -109,6 +95,24 @@ public sealed class PoolRegistrationTests
     }
 
     [Fact]
+    public async Task The_type_forward_host_the_sender_and_the_relay_handler_are_built_from_the_real_registration()
+    {
+        await using var provider = BuildClusterProvider();
+
+        provider.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardHost>().Should().NotBeNull();
+        provider.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolTypeForward>()
+            .Should().BeOfType<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardSender>();
+        ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardRelayHandler>(provider).Should().NotBeNull();
+        provider.GetServices<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolTypeOperation>().Select(operation => operation.Name)
+            .Should().Contain(Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardOperations.BlockExecute)
+            .And.Contain(Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardOperations.AlertDeliver)
+            .And.Contain(Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardOperations.PoolAssign);
+        provider.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>().Should().BeSameAs(provider.GetRequiredService<SystemAlertBus>());
+        provider.GetRequiredService<IPooledAlertSubscribers>().Should().BeOfType<PooledAlertSubscribers>();
+        provider.GetRequiredService<PooledBlockRuntime>().Forwarding.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task The_workflow_block_facade_scope_is_built_from_the_real_registration_with_the_pool_runtime()
     {
         await using var provider = BuildLeaseProvider();
@@ -137,6 +141,8 @@ public sealed class PoolRegistrationTests
     [Fact]
     public async Task The_container_builds_the_registry_the_manager_the_pruner_the_verification_and_the_registrar()
     {
+        using var build = new WiredBuild();
+        var wiredAssemblyPath = build.AssemblyPath;
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
@@ -150,7 +156,7 @@ public sealed class PoolRegistrationTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddPermissivePluginGenerationGuard();
+        services.AddPermissivePluginGenerationGuard(WiredTypeId);
         services.AddClusterCapture(configuration);
         var store = Guid.NewGuid().ToString("N");
         services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(store).Options));
@@ -171,11 +177,11 @@ public sealed class PoolRegistrationTests
         verification.Should().BeOfType<PooledTypeVerification>();
 
         var declared = PooledFactories.MinimalDeclaration;
-        var owner = new PooledPartsOwner(WiredTypeId, WiredAssemblyPath, "1.0.0", PluginManifestPermissions.Empty, declared);
+        var owner = new PooledPartsOwner(WiredTypeId, wiredAssemblyPath, "1.0.0", PluginManifestPermissions.Empty, declared);
         registrar.CommitMakingCurrent(owner, RegistryCommits.Immediate)(() => { });
-        directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(WiredAssemblyPath))!));
+        directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(wiredAssemblyPath))!));
         var describing = new DescribingPool(new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts));
-        var source = new PooledTypeSource(WiredTypeId, "1.0.0", WiredAssemblyPath, "a1b2c3", declared);
+        var source = new PooledTypeSource(WiredTypeId, "1.0.0", wiredAssemblyPath, "a1b2c3", declared);
         var replica = describing.Publish();
         using var publication = provider.GetRequiredService<PoolReplicaDirectory>().Publish(replica, _ => { }, CancellationToken.None);
         var refused = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, source, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(60));
@@ -185,6 +191,21 @@ public sealed class PoolRegistrationTests
         var outcome = records.Read(WiredTypeId).Blocks!;
         outcome.Result.Should().Be(PartSwapResult.NotSwapped);
         outcome.Reason.Should().Contain("does not match its manifest at factory.displayName").And.NotContain(PluginCallCodes.DeclarationMismatch);
+    }
+
+    private sealed class WiredBuild : IDisposable
+    {
+        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("pool-wired-");
+
+        public WiredBuild()
+        {
+            AssemblyPath = Path.Combine(directory.FullName, "Wired.dll");
+            File.WriteAllBytes(AssemblyPath, [1, 2, 3]);
+        }
+
+        public string AssemblyPath { get; }
+
+        public void Dispose() => directory.Delete(recursive: true);
     }
 
     private sealed class DescribingPool(PluginTypeDescriptor answer) : IPoolCaller
@@ -201,7 +222,32 @@ public sealed class PoolRegistrationTests
             Task.FromResult((TResponse)(object)answer);
     }
 
-    private static ServiceProvider BuildLeaseProvider(Action<IServiceCollection>? configure = null, string? hostPath = null)
+    private static ServiceProvider BuildClusterProvider()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
+            ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
+            ["REPLICA_ID"] = "test-replica",
+            ["Authentication:Jwt:SigningKey"] = new string('j', 64),
+            ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
+            ["Redis:ConnectionString"] = "127.0.0.1:1",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddPermissivePluginGenerationGuard();
+        services.AddClusterCapture(configuration);
+        var store = Guid.NewGuid().ToString("N");
+        services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(store).Options));
+        services.RemoveAll<IConnectionMultiplexer>();
+        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
+        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        return services.BuildServiceProvider();
+    }
+
+    private static ServiceProvider BuildLeaseProvider(Action<IServiceCollection>? configure = null, string? hostPath = null, IReadOnlyDictionary<string, string?>? settings = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -213,7 +259,7 @@ public sealed class PoolRegistrationTests
             ["Redis:ConnectionString"] = "127.0.0.1:1",
             ["Plugins:Pools:Default:HostPath"] = hostPath,
             ["Plugins:PluginsDirectory"] = hostPath is null ? null : Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")),
-        }).Build();
+        }.Concat(settings ?? new Dictionary<string, string?>()).ToDictionary()).Build();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);

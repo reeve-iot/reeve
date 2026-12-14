@@ -165,11 +165,11 @@ public sealed class TestResetApiTests
 
         await factory.ResetDatabaseAsync();
 
-        assignments.PoolOf(typeId).Should().Be(PoolIds.Default, "a reset truncates the row, so the generation must not keep it");
+        assignments.PoolOf(typeId).Should().BeNull("a reset truncates the row, and a type with no row is unplaced");
     }
 
     [Fact]
-    public async Task An_assignment_does_not_outlive_the_test_endpoint_reset()
+    public async Task The_test_endpoint_reset_keeps_the_placement_of_a_type()
     {
         using var e2eFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("E2E"));
         using var client = e2eFactory.CreateClient();
@@ -181,8 +181,27 @@ public sealed class TestResetApiTests
         assignments.PoolOf(typeId).Should().Be(poolId, "the assignment reaches the running generation before the reset");
 
         (await client.PostAsync("/api/test/reset", null)).EnsureSuccessStatusCode();
+        await factory.AwaitAppliedAsync(e2eFactory.Services);
 
-        assignments.PoolOf(typeId).Should().Be(PoolIds.Default, "a reset truncates the row, so the generation must not keep it");
+        assignments.PoolOf(typeId).Should().Be(poolId, "the reset keeps the pools and the placement of the stack it runs");
+    }
+
+    [Fact]
+    public async Task The_test_endpoint_reset_of_every_scope_removes_the_placement_of_a_type()
+    {
+        using var e2eFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("E2E"));
+        using var client = e2eFactory.CreateClient();
+        var typeId = $"reset.assigned.{Guid.NewGuid():N}";
+        var poolId = $"reset-pool-{Guid.NewGuid():N}"[..24];
+        await SeedPoolAssignmentAsync(e2eFactory.Services, typeId, poolId);
+        await factory.AwaitAppliedAsync(e2eFactory.Services);
+        var assignments = e2eFactory.Services.GetRequiredService<IPoolAssignments>();
+        assignments.PoolOf(typeId).Should().Be(poolId, "the assignment reaches the running generation before the reset");
+
+        (await client.PostAsync("/api/test/reset?scope=all", null)).EnsureSuccessStatusCode();
+        await factory.AwaitAppliedAsync(e2eFactory.Services);
+
+        assignments.PoolOf(typeId).Should().BeNull("scope=all truncates the pools and the placements, and a type with no row is unplaced");
     }
 
     private static async Task SeedPoolAssignmentAsync(IServiceProvider services, string typeId, string poolId)

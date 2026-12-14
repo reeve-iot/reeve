@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Security;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Protocol;
@@ -85,7 +86,7 @@ public sealed class PooledScopesTests
     [Fact]
     public async Task A_grant_carries_the_configured_cache_limit()
     {
-        await using var rig = await ScopeRig.StartAsync(null, 7);
+        await using var rig = await ScopeRig.StartAsync(cacheMaxEntries: 7);
         int? limit = null;
         rig.OnOpen = (request, _) =>
         {
@@ -184,7 +185,9 @@ public sealed class PooledScopesTests
         var scope = await rig.OpenAsync();
         var first = rig.Replica;
 
-        await rig.RelaunchAsync(2);
+        await rig.LosePoolAsync();
+        await rig.PassGraceAsync();
+        await rig.ConnectNewPoolAsync(2);
 
         rig.Replica.ReplicaId.Should().NotBe(first.ReplicaId);
         var call = () => EchoAsync(scope);
@@ -199,14 +202,42 @@ public sealed class PooledScopesTests
     {
         await using var rig = await ScopeRig.StartAsync();
         var scope = await rig.OpenAsync();
-        await rig.LoseReplicaAsync();
+        await rig.LosePoolAsync();
 
         var call = () => EchoAsync(scope);
 
         var failure = await call.Should().ThrowAsync<PooledPluginCallException>();
         failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
-        failure.Which.Message.Should().Be(PooledPlugin.PoolNotRunningMessage);
+        failure.Which.Message.Should().Be(rig.Failures.PoolNotRunningText(PoolIds.Default));
         rig.Calls.CountOf(ScopeRig.EchoTarget).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_open_on_a_replica_that_does_not_host_the_pool_fails_as_not_pool_host_without_waiting()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        await rig.LosePoolAsync();
+        rig.Refusals.RefusingPool(PoolIds.Default, "The plugin type 'scope.fixture' runs in the pool 'default', hosted by replica 'reeve-1'.");
+
+        var open = () => rig.OpenAsync();
+
+        var failure = await open.Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be("not_pool_host");
+        failure.Which.Message.Should().Be("The plugin type 'scope.fixture' runs in the pool 'default', hosted by replica 'reeve-1'.");
+        rig.ScopeWaits.Waits.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_open_on_a_replica_that_hosts_no_session_of_the_pool_still_fails_as_pool_not_running_when_the_rule_does_not_hold()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        await rig.LosePoolAsync();
+
+        var open = () => rig.OpenAsync();
+
+        var failure = await open.Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        failure.Which.Message.Should().Be(rig.Failures.PoolNotRunningText(PoolIds.Default));
     }
 
     [Fact]
@@ -322,7 +353,7 @@ public sealed class PooledScopesTests
         await cancelled.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
         lost.IsCompleted.Should().BeFalse();
 
-        await rig.LoseReplicaAsync();
+        await rig.LosePoolAsync();
         var failure = await lost.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PooledPluginCallException>();
         failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
     }
@@ -379,13 +410,13 @@ public sealed class PooledScopesTests
     [Fact]
     public async Task A_scope_with_an_egress_gate_gets_a_grant_of_its_own_that_ends_with_it()
     {
-        await using var rig = await ScopeRig.StartAsync();
+        await using var rig = await ScopeRig.StartAsync(egressSection: PooledEgressParts.AdvertisedSection());
         var subjectId = Guid.NewGuid();
         var fakes = PoolHostFakes.Create();
         fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
         var scope = await rig.OpenAsync(rig.RequestFor(fakes.Host, subjectId: subjectId));
         var settings = rig.Calls.RequestsTo<OpenScopeRequest>(ScopeTargets.Open).Single().Grant.Egress!;
-        PoolEgressGrant? Authenticate() => rig.Parts.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
+        PoolEgressGrant? Authenticate() => rig.Parts.Grants.Authenticate(Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
         try
         {
             (Authenticate() is not null).Should().BeTrue("the running instance's credentials authenticate");
@@ -402,7 +433,7 @@ public sealed class PooledScopesTests
     [Fact]
     public async Task Host_services_that_throw_while_the_grant_is_built_leave_no_binding_and_no_egress_grant()
     {
-        await using var rig = await ScopeRig.StartAsync();
+        await using var rig = await ScopeRig.StartAsync(egressSection: PooledEgressParts.AdvertisedSection());
         var subjectId = Guid.NewGuid();
         var fakes = PoolHostFakes.Create();
         fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
@@ -526,7 +557,7 @@ public sealed class PooledScopesTests
         rig.Calls.OptionsOf(ScopeTargets.Release).Should().ContainSingle().Which.Should().Match<PoolCallOptions>(options =>
             options.Deadline == PoolDeadlines.Call && options.Class == PoolCallClass.Normal && options.Owner == null);
 
-        await rig.LoseReplicaAsync();
+        await rig.LosePoolAsync();
         await rig.Scopes.ReleaseTypeAsync(ScopeRig.TypeId, CancellationToken.None).WaitAsync(HangGuard);
 
         rig.Calls.CountOf(ScopeTargets.Release).Should().Be(1);
@@ -581,22 +612,6 @@ public sealed class PooledScopesTests
         var grant = rig.Opened.Single().Grant;
         grant.AssemblyPath.Should().Be(FakeFileLists.EntryInBuild);
         grant.FilesDigest.Should().Be(FakeFileLists.Digest);
-        rig.Scopes.OpenAssemblyPaths().Should().ContainSingle().Which.Should().Be(request.AssemblyPath);
-    }
-
-    [Fact]
-    public async Task The_grant_of_an_open_in_the_default_pool_carries_the_backends_path_and_no_digest()
-    {
-        await using var rig = await ScopeRig.StartAsync();
-        var request = rig.RequestFor();
-
-        await rig.OpenAsync(request);
-
-        rig.Opened.Count.Should().Be(1);
-        var grant = rig.Opened.Single().Grant;
-        grant.AssemblyPath.Should().Be(request.AssemblyPath);
-        grant.FilesDigest.Should().BeNull();
-        rig.FileLists.Calls.Should().Be(0);
         rig.Scopes.OpenAssemblyPaths().Should().ContainSingle().Which.Should().Be(request.AssemblyPath);
     }
 
@@ -849,14 +864,12 @@ public sealed class PooledScopesTests
         await using var rig = await ScopeRig.StartAsync();
         rig.AddPool(SecondPool);
         rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
-        var timersBefore = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None).WaitAsync(HangGuard));
 
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         failure.Message.Should().Contain($"'{SecondPool}'").And.Contain("not connected");
         PooledCallFailures.MetNoPool(failure).Should().BeTrue();
-        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
         rig.ScopeWaits.Waits.Should().Be(0);
         rig.Opened.Count.Should().Be(0);
     }
@@ -864,16 +877,14 @@ public sealed class PooledScopesTests
     [Fact]
     public async Task An_open_for_the_default_pool_that_connects_and_is_not_connected_fails_at_once_naming_the_pool_and_creates_no_timer()
     {
-        await using var rig = await ScopeRig.StartAsync(DefaultPoolLaunch.None);
-        await rig.LoseReplicaAsync();
-        var timersBefore = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
+        await using var rig = await ScopeRig.StartAsync();
+        await rig.LosePoolAsync();
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None).WaitAsync(HangGuard));
 
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         failure.Message.Should().Contain($"'{PoolIds.Default}'").And.Contain("not connected");
         PooledCallFailures.MetNoPool(failure).Should().BeTrue();
-        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
         rig.ScopeWaits.Waits.Should().Be(0);
         rig.Opened.Count.Should().Be(0);
     }
@@ -891,38 +902,5 @@ public sealed class PooledScopesTests
 
         scope.PoolId.Should().Be(SecondPool);
         await scope.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task An_open_for_the_default_pool_still_waits_under_the_caller_s_token()
-    {
-        await using var rig = await ScopeRig.StartAsync();
-        await rig.LoseReplicaAsync();
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1).WaitAsync(HangGuard);
-
-        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None);
-        await rig.ScopeWaits.WaitedAsync(1);
-        rig.Time.Advance(PooledPlugin.PoolComesUp * 2);
-        opening.IsCompleted.Should().BeFalse("the default pool's wait has no bound of its own");
-        await rig.PublishAsync(2);
-
-        var scope = await opening.WaitAsync(HangGuard);
-        scope.PoolId.Should().Be(PoolIds.Default);
-        await scope.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task An_open_for_the_default_pool_cancelled_by_its_caller_ends_as_a_cancellation()
-    {
-        await using var rig = await ScopeRig.StartAsync();
-        await rig.LoseReplicaAsync();
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1).WaitAsync(HangGuard);
-        using var cancel = new CancellationTokenSource();
-
-        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), cancel.Token);
-        await rig.ScopeWaits.WaitedAsync(1);
-        await cancel.CancelAsync();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening.WaitAsync(HangGuard));
     }
 }

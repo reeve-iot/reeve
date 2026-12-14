@@ -48,7 +48,9 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             Reeve.Infrastructure.Workloads.Gateway.Observation.NoWorkloadObservationViews.Instance,
             new Reeve.Infrastructure.Security.OpenEgressAlerts(),
-            Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginEgressOptions()));
+            Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginEgressOptions()),
+            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Receiver(),
+            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Rule());
         return (wiring, index);
     }
 

@@ -7,7 +7,7 @@ import { queryClient } from '../../lib/queryClient'
 import { AppThemeProvider } from '../../lib/theme-provider'
 import { useAuthStore } from '../auth/authStore'
 import { buildUser } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { PluginMarketplaceDetailPage } from './PluginMarketplaceDetailPage'
 import type {
   PluginMarketplaceDetail,
@@ -109,8 +109,14 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
-  cleanup()
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture({ installedInstances: [installedInstanceFixture] }))
+  vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
+  vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
+  await warmUpRoute(
+    { path: `/app/admin/plugin-marketplace/${repoId}?update=1` },
+    (wait) => screen.findByRole('dialog', { name: /Update to v2\.0\.0/ }, wait),
+  )
+  vi.restoreAllMocks()
 }, 300_000)
 
 describe('PluginMarketplaceDetailPage — ?update=1 deep link', () => {

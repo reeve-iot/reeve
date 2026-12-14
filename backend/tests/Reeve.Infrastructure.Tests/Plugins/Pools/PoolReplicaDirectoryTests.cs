@@ -47,6 +47,24 @@ public sealed class PoolReplicaDirectoryTests
     }
 
     [Fact]
+    public async Task The_live_publications_carry_their_publish_time_and_a_pool_whose_session_ended_is_not_among_them()
+    {
+        var alpha = NewReplica("alpha");
+        var beta = NewReplica("beta");
+        using var ended = new CancellationTokenSource();
+        using var first = directory.Publish(alpha, _ => { }, ended.Token);
+        var alphaSince = clock.GetUtcNow();
+        clock.Advance(TimeSpan.FromMinutes(2));
+        using var second = directory.Publish(beta, _ => { }, CancellationToken.None);
+
+        directory.Live().Should().BeEquivalentTo([new PoolPresence(alpha, alphaSince, true), new PoolPresence(beta, clock.GetUtcNow(), true)]);
+
+        await ended.CancelAsync();
+
+        directory.Live().Should().ContainSingle().Which.Replica.Should().BeSameAs(beta);
+    }
+
+    [Fact]
     public async Task A_waiter_for_a_pool_completes_at_that_pools_publish_and_not_at_another()
     {
         var waitingForBeta = directory.WaitForLocalAsync("beta", CancellationToken.None);
@@ -239,28 +257,6 @@ public sealed class PoolReplicaDirectoryTests
         using var publication = directory.Publish(NewReplica("alpha"), _ => { }, CancellationToken.None);
 
         seen.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_wait_after_retire_is_cancelled_and_a_waiting_one_is_cancelled_by_it()
-    {
-        var waiting = directory.WaitForLocalAsync("alpha", CancellationToken.None);
-
-        directory.Retire("alpha");
-
-        await waiting.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
-        await directory.WaitForLocalAsync("alpha", CancellationToken.None).Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
-    }
-
-    [Fact]
-    public async Task A_retired_pool_still_answers_a_replica_that_is_published()
-    {
-        var replica = NewReplica("alpha");
-        using var publication = directory.Publish(replica, _ => { }, CancellationToken.None);
-
-        directory.Retire("alpha");
-
-        (await directory.WaitForLocalAsync("alpha", CancellationToken.None).WaitAsync(HangGuard)).Should().BeSameAs(replica);
     }
 
     [Fact]

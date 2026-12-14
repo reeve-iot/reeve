@@ -21,4 +21,4 @@ internal sealed class PooledBlockHostServices(WorkflowBlockFacadeScope scope, Po
         where T : class => facade.Has<T>();
 }
 
-internal sealed record PooledBlockRuntime(IPooledScopes Scopes, PooledBindings Bindings, PooledHandles Handles);
+internal sealed record PooledBlockRuntime(IPooledScopes Scopes, PooledBindings Bindings, PooledHandles Handles, PooledBlockForwarding Forwarding);

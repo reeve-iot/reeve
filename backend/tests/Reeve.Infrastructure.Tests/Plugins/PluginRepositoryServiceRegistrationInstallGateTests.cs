@@ -54,6 +54,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     {
         _db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        TestPoolRows.AddDefault(_db);
 
         _authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);

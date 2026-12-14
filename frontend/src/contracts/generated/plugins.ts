@@ -151,6 +151,7 @@ export const installPluginFromRepositoryRequestSchema = z.object({
   deploymentParameters: z.record(z.string(), z.string().nullable()).nullable().optional(),
   adoptDeclaredResourceWorkloadIds: z.array(z.string()).nullable().optional(),
   instanceId: guidSchema.nullable().optional(),
+  poolId: z.string().max(63).nullable().optional(),
 })
 export type InstallPluginFromRepositoryRequest = z.infer<typeof installPluginFromRepositoryRequestSchema>
 
@@ -551,6 +552,7 @@ export const pluginInstanceResponseSchema = z.object({
   secretWaitReason: z.string().nullable().default(null),
   replicaHealthStatus: z.string().nullable().default(null),
   replicaHealthMessage: z.string().nullable().default(null),
+  reportedAtUtc: z.iso.datetime({ offset: true }).nullable().optional().default(null),
   deletingSinceUtc: z.iso.datetime({ offset: true }).nullable().optional().default(null),
   deletionCause: z.string().nullable().optional().default(null),
   configHosts: z.array(pluginInstanceConfigHostSchema).nullable().optional(),
@@ -680,6 +682,7 @@ export type PluginPermissionsResponse = z.infer<typeof pluginPermissionsResponse
 export const pluginPoolCreateRequestSchema = z.object({
   id: z.string().max(256).nullable().optional(),
   name: z.string().max(200).nullable().optional(),
+  requiredProcesses: z.number().int().nullable().optional(),
 })
 export type PluginPoolCreateRequest = z.infer<typeof pluginPoolCreateRequestSchema>
 
@@ -702,12 +705,14 @@ export type PluginPoolTypeResponse = z.infer<typeof pluginPoolTypeResponseSchema
 export const pluginPoolResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
-  connectsFromOutside: z.boolean(),
   connected: z.boolean(),
   since: z.iso.datetime({ offset: true }).nullable(),
   replicaId: guidSchema.nullable(),
   build: z.string().nullable(),
   types: z.array(pluginPoolTypeResponseSchema).nullable().default([]),
+  requiredProcesses: z.number().int().default(1),
+  hostReplicaId: z.string().nullable().default(null),
+  isDefault: z.boolean().default(false),
 })
 export type PluginPoolResponse = z.infer<typeof pluginPoolResponseSchema>
 
@@ -722,7 +727,13 @@ export const pluginPoolTokenResponseSchema = z.object({
 })
 export type PluginPoolTokenResponse = z.infer<typeof pluginPoolTokenResponseSchema>
 
+export const pluginPoolUpdateRequestSchema = z.object({
+  requiredProcesses: z.number().int().nullable().optional(),
+})
+export type PluginPoolUpdateRequest = z.infer<typeof pluginPoolUpdateRequestSchema>
+
 export const pluginReloadPreviewResponseSchema = z.object({
+  buildKnown: z.boolean().default(true),
   loadedSha: z.string().nullable(),
   pendingSha: z.string().nullable(),
   fromVersion: z.string().nullable(),
@@ -737,6 +748,7 @@ export const pluginReloadResponseSchema = z.object({
   replicaId: z.string(),
   reloadedAtUtc: z.iso.datetime({ offset: true }),
   message: z.string(),
+  reloadCompletedAtUtc: z.iso.datetime({ offset: true }).nullable().default(null),
 })
 export type PluginReloadResponse = z.infer<typeof pluginReloadResponseSchema>
 
@@ -833,6 +845,7 @@ export const pluginTypeResponseSchema = z.object({
   requestedHosts: z.array(z.string()).nullable().default([]),
   requiresConsent: z.boolean().default(true),
   poolId: z.string().nullable().default(null),
+  runsInPool: z.boolean().default(false),
 })
 export type PluginTypeResponse = z.infer<typeof pluginTypeResponseSchema>
 

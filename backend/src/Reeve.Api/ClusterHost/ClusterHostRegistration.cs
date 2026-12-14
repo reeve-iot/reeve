@@ -90,7 +90,11 @@ internal static class ClusterHostRegistration
         {
             services.AddSingleton<IHostedService, Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotUnmanageService>();
             services.AddClusterAskAuthentication(configuration);
-            services.AddReeveClusterRedis(options => ReadAskAuthentication(configuration).ApplyTo(options));
+            services.AddReeveClusterRedis(options =>
+            {
+                ReadAskAuthentication(configuration).ApplyTo(options);
+                options.AskMaxPayloadBytes = Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay.MaxPayload;
+            });
             services.AddReeveClusterRedisClaims(OnRedisUnavailable.Grant);
         }
 

@@ -1,12 +1,20 @@
 {{- include "reeve.pools.validate" . }}
+{{- $entries := list }}
 {{- range $pool := .Values.pools }}
-{{- $name := include "reeve.pools.name" (dict "root" $ "id" $pool.id) }}
-{{- $secretName := printf "%s-token" $name }}
+{{- $secretName := printf "%s-token" (include "reeve.pools.name" (dict "root" $ "id" $pool.id)) }}
 {{- $secretKey := "token" }}
 {{- if $pool.existingSecret }}
 {{- $secretName = $pool.existingSecret.name }}
 {{- $secretKey = $pool.existingSecret.key }}
 {{- end }}
+{{- $checksum := "" }}
+{{- if $pool.token }}
+{{- $checksum = include "reeve.pools.tokenSecret" (dict "root" $ "pool" $pool) | sha256sum }}
+{{- end }}
+{{- $entries = append $entries (dict "id" $pool.id "settings" $pool "secretName" $secretName "secretKey" $secretKey "checksum" $checksum "resources" ($pool.resources | default (dict "requests" (dict "cpu" "100m" "memory" "256Mi"))) "extraEnv" ($pool.extraEnv | default list)) }}
+{{- end }}
+{{- range $entry := $entries }}
+{{- $name := include "reeve.pools.name" (dict "root" $ "id" $entry.id) }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -15,7 +23,7 @@ metadata:
   labels:
     {{- include "reeve.labels" $ | nindent 4 }}
     app.kubernetes.io/component: plugin-pool
-    reeve-iot.dev/pool-id: {{ $pool.id | quote }}
+    reeve-iot.dev/pool-id: {{ $entry.id | quote }}
 spec:
   replicas: 1
   strategy:
@@ -24,17 +32,17 @@ spec:
     matchLabels:
       {{- include "reeve.selectorLabels" $ | nindent 6 }}
       app.kubernetes.io/component: plugin-pool
-      reeve-iot.dev/pool-id: {{ $pool.id | quote }}
+      reeve-iot.dev/pool-id: {{ $entry.id | quote }}
   template:
     metadata:
-      {{- if $pool.token }}
+      {{- if $entry.checksum }}
       annotations:
-        checksum/pool-token: {{ include "reeve.pools.tokenSecret" (dict "root" $ "pool" $pool) | sha256sum }}
+        checksum/pool-token: {{ $entry.checksum }}
       {{- end }}
       labels:
         {{- include "reeve.selectorLabels" $ | nindent 8 }}
         app.kubernetes.io/component: plugin-pool
-        reeve-iot.dev/pool-id: {{ $pool.id | quote }}
+        reeve-iot.dev/pool-id: {{ $entry.id | quote }}
     spec:
       {{- with $.Values.imagePullSecrets }}
       imagePullSecrets:
@@ -46,24 +54,28 @@ spec:
       shareProcessNamespace: true
       {{- /* Above the pool's own 15 s bound for ending the plugins it runs. */}}
       terminationGracePeriodSeconds: 30
+      {{- if $entry.settings.hostNetwork }}
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      {{- end }}
       {{- with $.Values.podSecurityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with $pool.nodeSelector }}
+      {{- with $entry.settings.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with $pool.tolerations }}
+      {{- with $entry.settings.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with $pool.affinity }}
+      {{- with $entry.settings.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
-        {{- include "reeve.pool.container" (dict "root" $ "name" "plugin-pool" "id" $pool.id "url" (printf "http://%s.%s.svc:%v" (include "reeve.backend.serviceName" $) $.Release.Namespace $.Values.service.backend.port) "command" (list "dotnet" "/app/Reeve.PluginHost.dll") "resources" ($pool.resources | default $.Values.resources.backend) "tokenVolume" "pool-token" "filesVolume" "pool-files" "tmpVolume" "tmp" "ready" true) | nindent 8 }}
+        {{- include "reeve.pool.container" (dict "root" $ "name" "plugin-pool" "id" $entry.id "url" (printf "http://%s.%s.svc:%v" (include "reeve.backend.serviceName" $) $.Release.Namespace $.Values.service.backend.port) "resources" $entry.resources "extraEnv" $entry.extraEnv "tokenVolume" "pool-token" "filesVolume" "pool-files" "tmpVolume" "tmp") | nindent 8 }}
       volumes:
-        {{- include "reeve.pool.volumes" (dict "tokenVolume" "pool-token" "filesVolume" "pool-files" "tmpVolume" "tmp" "secretName" $secretName "secretKey" $secretKey) | nindent 8 }}
+        {{- include "reeve.pool.volumes" (dict "tokenVolume" "pool-token" "filesVolume" "pool-files" "tmpVolume" "tmp" "secretName" $entry.secretName "secretKey" $entry.secretKey) | nindent 8 }}
 {{- end }}

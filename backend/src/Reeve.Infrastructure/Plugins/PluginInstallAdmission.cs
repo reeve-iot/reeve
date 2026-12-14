@@ -70,6 +70,7 @@ internal sealed class PluginInstallAdmission(
         await ResolveWorkloadsAsync(attempt, cancellationToken);
         await JudgeSecretBindingsAsync(attempt, cancellationToken);
         await JudgeConsentAsync(attempt, cancellationToken);
+        await RefusePoolAsync(attempt, cancellationToken);
         await EnforceApprovalGateAsync(attempt, cancellationToken);
         await DeriveGrantAsync(attempt, cancellationToken);
         await workloadGates.EnforceNetworkAttachmentGateAsync(
@@ -144,6 +145,67 @@ internal sealed class PluginInstallAdmission(
         await RefuseEntryAssetAsync(attempt, cancellationToken);
         await RefusePluginTypeIdAsync(attempt, cancellationToken);
         await RefuseHostRuntimeAsync(attempt, cancellationToken);
+    }
+
+    private async Task RefusePoolAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    {
+        var pools = await db.PluginPools.AsNoTracking().Select(pool => new { pool.Id, pool.IsDefault }).ToListAsync(cancellationToken);
+        if (pools.Count == 0)
+        {
+            await RefusePlacementAsync(
+                attempt, PluginInstallFailedException.NoPluginPoolReason,
+                "Plugins cannot be installed or updated while no plugin pool exists. Create a pool in Settings > Plugins > Pools, run its process and make it the default.",
+                cancellationToken);
+        }
+
+        if (attempt.IsWasm)
+        {
+            return;
+        }
+
+        var typeId = attempt.Manifest.PluginTypeId;
+        var current = await db.PluginPoolAssignments.AsNoTracking()
+            .Where(assignment => assignment.PluginTypeId == typeId)
+            .Select(assignment => assignment.PoolId)
+            .SingleOrDefaultAsync(cancellationToken);
+        var requested = attempt.Request.PoolId;
+        if (current is not null)
+        {
+            if (requested is not null && !string.Equals(requested, current, StringComparison.Ordinal))
+            {
+                await RefusePlacementAsync(
+                    attempt, PluginInstallFailedException.InstallPoolDiffersReason,
+                    $"The plugin type '{typeId}' runs in the pool '{current}'. An update keeps its pool; move the type in Settings > Plugins > Pools.",
+                    cancellationToken);
+            }
+
+            return;
+        }
+
+        var target = requested ?? pools.SingleOrDefault(pool => pool.IsDefault)?.Id;
+        if (requested is not null && pools.All(pool => !string.Equals(pool.Id, requested, StringComparison.Ordinal)))
+        {
+            await RefusePlacementAsync(
+                attempt, PluginInstallFailedException.InstallPoolUnknownReason, $"The pool '{requested}' does not exist.", cancellationToken);
+        }
+
+        if (target is null)
+        {
+            await RefusePlacementAsync(
+                attempt, PluginInstallFailedException.InstallPoolRequiredReason,
+                $"No plugin pool is the default, so installing the native plugin type '{typeId}' needs the pool it runs in. Choose a pool, or make a pool the default in Settings > Plugins > Pools.",
+                cancellationToken);
+        }
+
+        attempt.PlacementPoolId = target;
+    }
+
+    private async Task RefusePlacementAsync(PluginInstallAttempt attempt, string reason, string message, CancellationToken cancellationToken)
+    {
+        await auditWriter.WriteAsync(
+            attempt.Failed(new { attempt.Repo.Slug, attempt.Release.Version, reason, detail = message }),
+            cancellationToken);
+        throw new PluginInstallFailedException(reason, message);
     }
 
     private async Task RefuseUntrustedHostAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)

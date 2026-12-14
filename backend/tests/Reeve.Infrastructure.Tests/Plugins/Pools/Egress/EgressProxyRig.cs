@@ -83,11 +83,11 @@ internal sealed class EgressProxyRig : IAsyncDisposable
         Func<Socket, Task>? targetHandler = null,
         bool allowLoopback = true,
         TimeSpan? connectTimeout = null,
-        bool network = false)
+        bool withSection = true)
     {
         var target = new LoopbackTarget(targetHandler);
-        var section = network
-            ? new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = AdvertisedHost }
+        var section = withSection
+            ? PooledEgressParts.AdvertisedSection()
             : null;
         var rig = new EgressProxyRig(target, allowLoopback, connectTimeout ?? ConnectTimeout, section);
         try
@@ -102,9 +102,7 @@ internal sealed class EgressProxyRig : IAsyncDisposable
         }
     }
 
-    public RigInstance Open(params string[] granted) => OpenOn(PoolEgressListener.Loopback, granted);
-
-    public RigInstance OpenOn(PoolEgressListener listener, params string[] granted)
+    public RigInstance Open(params string[] granted)
     {
         var id = Guid.NewGuid();
         var scope = PluginEgressScope.FromGrant(PluginHostScope.FromTokens(granted));
@@ -114,21 +112,34 @@ internal sealed class EgressProxyRig : IAsyncDisposable
         var services = Substitute.For<IPluginHostServices>();
         services.TryGet<PluginEgressGate>().Returns(gate);
         var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, Replica, services);
-        var credentials = Grants.Open(binding, listener)!;
+        var credentials = Grants.Open(binding)!;
         return new RigInstance(binding, credentials, id);
     }
 
-    public IPEndPoint NetworkEndPoint =>
-        new(IPAddress.Loopback, Proxy.AdvertisedEndPoint!.Value.Port);
+    public IPEndPoint EndPoint => Proxy.EndPoint!;
 
-    public Task<SocksClient> RawClientAsync() => SocksClient.ConnectAsync(Proxy.EndPoint);
+    public Task<SocksClient> RawClientAsync() => SocksClient.ConnectAsync(EndPoint);
 
-    public Task<SocksClient> RawNetworkClientAsync() => SocksClient.ConnectAsync(NetworkEndPoint);
+    public async Task<SocksClient> RawClientFromAsync(IPAddress source)
+    {
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            socket.Bind(new IPEndPoint(source, 0));
+            await Awaited.For(socket.ConnectAsync(EndPoint, TestContext.Current.CancellationToken).AsTask(), $"a connection from {source} to {EndPoint}");
+            return new SocksClient(socket);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
 
     public async Task<SocksClient> ConnectAsync(
-        RigInstance instance, string host, int port, byte command = 1, byte[]? trailing = null, bool onNetwork = false)
+        RigInstance instance, string host, int port, byte command = 1, byte[]? trailing = null)
     {
-        var client = onNetwork ? await RawNetworkClientAsync() : await RawClientAsync();
+        var client = await RawClientAsync();
         try
         {
             (await client.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);

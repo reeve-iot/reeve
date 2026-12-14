@@ -85,21 +85,22 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
     }
 
     [Fact]
-    public async Task Assigning_a_type_back_to_the_default_pool_removes_its_row()
+    public async Task Moving_a_type_to_another_pool_changes_its_one_row_in_one_change_log_entry()
     {
         var pluginTypeId = NewTypeId();
-        var pool = await NewPoolAsync();
-        PublishPool(pool);
-        PublishPool(PoolIds.Default);
-        await world.CapturedAsync(db => new TypeUnderTest(this, pluginTypeId).Service(db).AssignAsync(Guid.NewGuid(), pluginTypeId, pool).WaitAsync(HangGuard));
+        var first = await NewPoolAsync();
+        var second = await NewPoolAsync();
+        PublishPool(first);
+        PublishPool(second);
+        await world.CapturedAsync(db => new TypeUnderTest(this, pluginTypeId).Service(db).AssignAsync(Guid.NewGuid(), pluginTypeId, first).WaitAsync(HangGuard));
 
         var entries = await world.CapturedAsync(db =>
-            new TypeUnderTest(this, pluginTypeId).Service(db).AssignAsync(Guid.NewGuid(), pluginTypeId, PoolIds.Default).WaitAsync(HangGuard));
+            new TypeUnderTest(this, pluginTypeId).Service(db).AssignAsync(Guid.NewGuid(), pluginTypeId, second).WaitAsync(HangGuard));
 
-        entries.Should().Equal([("plugin_pool_assignment", pluginTypeId)], "removing the row is a change of the aggregate");
+        entries.Should().Equal([("plugin_pool_assignment", pluginTypeId)], "moving the row is a change of the aggregate");
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        (await db.PluginPoolAssignments.AsNoTracking().CountAsync(a => a.PluginTypeId == pluginTypeId)).Should().Be(0);
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync(a => a.PluginTypeId == pluginTypeId)).PoolId.Should().Be(second);
     }
 
     [Fact]
@@ -173,7 +174,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
                     InertFileOffers.Instance,
                     owner.directory,
                     new FixedPoolAssignments(),
-                    new PoolCalls(() => owner.directory, TestPoolLaunches.Child()),
+                    new PoolCalls(() => owner.directory),
                     new PooledBindings(),
                     TimeProvider.System,
                     owner.Egress,
@@ -196,7 +197,8 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
             return new PluginPoolService(
                 db, Substitute.For<IAuthorizationService>(), clock, registry, owner.directory, view, DeploymentCapabilities.All,
                 owner.directory, Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
-                Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures());
+                Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), new PoolFailures(),
+            new Reeve.Infrastructure.Cluster.ReplicaIdentity("replica-A"), () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement());
         }
     }
 }

@@ -86,7 +86,7 @@ internal sealed class InProcessPluginFlows(PluginRegistry pluginRegistry, IPlugi
 
     public IReadOnlyList<ActionEntry> Actions(Guid instanceId)
     {
-        if (PluginCapabilities.Of<IInstanceActionFlowProvider>(pluginInstanceManager.GetLoadedPlugin(instanceId)) is not { } provider)
+        if (PluginCapabilities.Of<IInstanceActionFlowProvider>(pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId)) is not { } provider)
         {
             return [];
         }

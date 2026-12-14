@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Features;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -28,6 +27,10 @@ public sealed class ManagedPoolOptions
 
     public List<string?>? Types { get; set; }
 
+    public int? RequiredProcesses { get; set; }
+
+    public bool? Default { get; set; }
+
     internal string? TokenRefusal { get; set; }
 }
 
@@ -40,7 +43,9 @@ public sealed class DeclaredPoolToken(string raw)
     public override string ToString() => "[redacted]";
 }
 
-public sealed record PoolConfig(string Id, string Name, DeclaredPoolToken Token, IReadOnlyList<string> Types);
+public sealed record PoolConfig(
+    string Id, string Name, DeclaredPoolToken Token, IReadOnlyList<string> Types,
+    int RequiredProcesses = PluginPool.DefaultRequiredProcesses, bool IsDefault = false);
 
 public sealed record PoolsConfig(IReadOnlyList<PoolConfig> Pools);
 
@@ -52,7 +57,7 @@ public static class ManagedPools
     {
         if (services.AddManagedSection(configuration, FeatureKeys.PluginPools, ManagedPoolsOptions.SectionName))
         {
-            services.AddManagedFeatureConfig(FeatureKeys.PluginPools, configuration, CreateBinding(configuration));
+            services.AddManagedFeatureConfig(FeatureKeys.PluginPools, configuration, CreateBinding());
         }
         else
         {
@@ -62,10 +67,10 @@ public static class ManagedPools
         return services;
     }
 
-    public static ManagedFeatureBinding<ManagedPoolsOptions, PoolsConfig> CreateBinding(IConfiguration configuration) =>
+    public static ManagedFeatureBinding<ManagedPoolsOptions, PoolsConfig> CreateBinding() =>
         new(
             ManagedPoolsOptions.SectionName,
-            options => Validate(options, IsClustered(configuration), DefaultToken(configuration)),
+            Validate,
             Build,
             services =>
             {
@@ -81,19 +86,13 @@ public static class ManagedPools
             Bind,
             readAtStartOnly: true);
 
-    public static IReadOnlyList<string> Validate(ManagedPoolsOptions options, bool clustered, string? defaultToken = null)
+    public static IReadOnlyList<string> Validate(ManagedPoolsOptions options)
     {
         var problems = new List<string>();
-        if (clustered && options.Pools.Count > 0)
-        {
-            problems.Add(
-                "a clustered host runs the default pool only, so no pool can be declared; "
-                + "remove the declared pools or unset Coordination:Clustered");
-        }
-
         var ids = new Dictionary<string, int>(StringComparer.Ordinal);
         var tokens = new Dictionary<string, int>(StringComparer.Ordinal);
         var types = new Dictionary<string, (int Pool, int Type)>(StringComparer.Ordinal);
+        int? firstDefault = null;
         for (var position = 0; position < options.Pools.Count; position++)
         {
             var pool = options.Pools[position];
@@ -104,7 +103,13 @@ public static class ManagedPools
                 problems.Add($"{at}:Name: {PoolRequestRefusals.PoolNameRuleText}");
             }
 
-            ValidateToken(pool, at, position, tokens, defaultToken, problems);
+            if (pool.RequiredProcesses is { } required && !PluginPool.IsRequiredProcesses(required))
+            {
+                problems.Add($"{at}:RequiredProcesses: {PluginPool.RequiredProcessesRuleText}");
+            }
+
+            ValidateDefault(pool, at, position, ref firstDefault, problems);
+            ValidateToken(pool, at, position, tokens, problems);
             ValidateTypes(pool, at, position, types, problems);
         }
 
@@ -116,7 +121,9 @@ public static class ManagedPools
             pool.Id!,
             PoolNames.TryNormalise(pool.Name, out var name) ? name : pool.Id!,
             new DeclaredPoolToken(pool.Token!),
-            (pool.Types ?? []).Select(type => type!).ToList())).ToList());
+            (pool.Types ?? []).Select(type => type!).ToList(),
+            pool.RequiredProcesses ?? PluginPool.DefaultRequiredProcesses,
+            pool.Default == true)).ToList());
 
     internal static ManagedPoolsOptions Bind(IConfigurationSection section, ManagedSecretBindings secrets)
     {
@@ -133,21 +140,11 @@ public static class ManagedPools
         return options;
     }
 
-    private static string? DefaultToken(IConfiguration configuration) =>
-        configuration[$"{PluginPoolsOptions.SectionName}:Default:{nameof(DefaultPoolOptions.Token)}"];
-
-    private static bool IsClustered(IConfiguration configuration) =>
-        OwnershipCoordinationMode.IsClusteredBy(configuration.GetSection(CoordinationOptions.SectionName).Get<CoordinationOptions>());
-
     private static void ValidateId(ManagedPoolOptions pool, string at, int position, Dictionary<string, int> ids, List<string> problems)
     {
         if (!PluginPool.HasShape(pool.Id))
         {
             problems.Add($"{at}:Id is not a pool id. {PluginPool.ShapeText}");
-        }
-        else if (string.Equals(pool.Id, PluginPool.ReservedId, StringComparison.Ordinal))
-        {
-            problems.Add($"{at}:Id is the reserved id of the default pool, which has no declaration");
         }
         else if (!ids.TryAdd(pool.Id, position))
         {
@@ -155,7 +152,24 @@ public static class ManagedPools
         }
     }
 
-    private static void ValidateToken(ManagedPoolOptions pool, string at, int position, Dictionary<string, int> tokens, string? defaultToken, List<string> problems)
+    private static void ValidateDefault(ManagedPoolOptions pool, string at, int position, ref int? firstDefault, List<string> problems)
+    {
+        if (pool.Default != true)
+        {
+            return;
+        }
+
+        if (firstDefault is { } first)
+        {
+            problems.Add($"{at}:Default repeats Pools:{first}:Default: at most one declared pool is the default");
+        }
+        else
+        {
+            firstDefault = position;
+        }
+    }
+
+    private static void ValidateToken(ManagedPoolOptions pool, string at, int position, Dictionary<string, int> tokens, List<string> problems)
     {
         if (pool.TokenRefusal is { } refusal)
         {
@@ -168,10 +182,6 @@ public static class ManagedPools
         else if (!PoolTokens.TryParse(pool.Token))
         {
             problems.Add($"{at}:Token is not a pool token: it is rpt_ followed by 43 URL-safe base64 characters");
-        }
-        else if (defaultToken is not null && PoolTokens.Same(pool.Token, defaultToken))
-        {
-            problems.Add(PoolTokens.SharedWithDefault(at));
         }
         else if (!tokens.TryAdd(pool.Token, position))
         {

@@ -1,13 +1,15 @@
-import { cleanup, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { setupUser } from '../../../test/userEvent'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { renderApp } from '../../../test/render'
+import { renderApp, warmUpRoute } from '../../../test/render'
 import { server } from '../../../test/server'
 
 beforeAll(async () => {
-  await renderApp({ path: '/login', status: 'anonymous' })
-  cleanup()
+  await warmUpRoute(
+    { path: '/login', status: 'anonymous' },
+    (wait) => screen.findByRole('button', { name: 'Authentik' }, wait),
+  )
 })
 
 const CHALLENGE_TOKEN = 'test-challenge-token-abc123'

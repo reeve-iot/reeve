@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../../../lib/api'
-import { renderApp } from '../../../../test/render'
+import { renderApp, warmUpRoute } from '../../../../test/render'
 import { buildPluginInstance } from '../../../../test/fixtures'
 import type { PluginInstanceResponse, PluginTypeResponse } from '../../../../contracts/generated/plugins'
 
@@ -41,12 +41,17 @@ afterEach(() => {
 
 beforeAll(async () => {
   vi.spyOn(apiClient.plugins, 'getView').mockResolvedValue({
-    instanceId, viewId: 'status', label: 'Status', content: null,
+    instanceId,
+    viewId: 'status',
+    label: 'Status',
+    content: { componentKind: 'Markdown', payload: '**Thread network online**' },
   })
-  vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
-  vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([])
-  await renderApp({ path: `/app/admin/plugins/${instanceId}/view/status` })
-  cleanup()
+  vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginType])
+  vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([instance])
+  await warmUpRoute(
+    { path: `/app/admin/plugins/${instanceId}/view/status` },
+    (wait) => screen.findByTestId('diagnostics-view-markdown', {}, wait),
+  )
   vi.restoreAllMocks()
 })
 

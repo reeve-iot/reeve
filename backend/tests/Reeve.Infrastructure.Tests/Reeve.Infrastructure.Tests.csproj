@@ -75,10 +75,12 @@
     <Compile Include="..\Shared\Pools\SessionPair.cs" Link="Shared\Pools\SessionPair.cs" />
     <Compile Include="..\Shared\Pools\LoopbackPoolGateway.cs" Link="Shared\Pools\LoopbackPoolGateway.cs" />
     <Compile Include="..\Shared\Pools\ProbeFile.cs" Link="Shared\Pools\ProbeFile.cs" />
+    <Compile Include="..\Shared\Pools\ConnectedPoolProcess.cs" Link="Shared\Pools\ConnectedPoolProcess.cs" />
     <Compile Include="..\Shared\Pools\PoolFixtureGates.cs" Link="Shared\Pools\PoolFixtureGates.cs" />
     <Compile Include="..\Shared\Pools\PoolFixtureAssemblies.cs" Link="Shared\Pools\PoolFixtureAssemblies.cs" />
     <Compile Include="..\Shared\Pools\DeclaredManifests.cs" Link="Shared\Pools\DeclaredManifests.cs" />
-    <Compile Include="..\Shared\Pools\TestPoolLaunches.cs" Link="Shared\Pools\TestPoolLaunches.cs" />
+    <Compile Include="..\Shared\Pools\NoAssignmentForward.cs" Link="Shared\Pools\NoAssignmentForward.cs" />
+    <Compile Include="..\Shared\Pools\TestPoolTokenHashes.cs" Link="Shared\Pools\TestPoolTokenHashes.cs" />
     <Compile Include="..\Shared\Pools\InertTypeVerification.cs" Link="Shared\Pools\InertTypeVerification.cs" />
     <Compile Include="..\Shared\Pools\InertFileOffers.cs" Link="Shared\Pools\InertFileOffers.cs" />
     <Compile Include="..\Shared\Pools\InMemoryObjectStorage.cs" Link="Shared\Pools\InMemoryObjectStorage.cs" />
@@ -118,6 +120,11 @@
     <Compile Include="..\Shared\PluginInstanceManagerExitTestCore.cs" Link="Shared\PluginInstanceManagerExitTestCore.cs" />
     <Compile Include="..\Shared\PermissivePluginGenerationGuard.cs" Link="Shared\PermissivePluginGenerationGuard.cs" />
     <Compile Include="..\Shared\Pools\FixedPoolAssignments.cs" Link="Shared\Pools\FixedPoolAssignments.cs" />
+    <Compile Include="..\Shared\Pools\FixedPartsPlacement.cs" Link="Shared\Pools\FixedPartsPlacement.cs" />
+    <Compile Include="..\Shared\Pools\FixedPoolAlertFacts.cs" Link="Shared\Pools\FixedPoolAlertFacts.cs" />
+    <Compile Include="..\Shared\Pools\FixedPoolHostRule.cs" Link="Shared\Pools\FixedPoolHostRule.cs" />
+    <Compile Include="..\Shared\NoRemotePlugins.cs" Link="Shared\NoRemotePlugins.cs" />
+    <Compile Include="..\Shared\Pools\FixedPoolHostRefusals.cs" Link="Shared\Pools\FixedPoolHostRefusals.cs" />
     <Compile Include="..\Shared\Pools\StartedHosts.cs" Link="Shared\Pools\StartedHosts.cs" />
     <Compile Include="..\Shared\TestPluginRuntimeRecords.cs" Link="Shared\TestPluginRuntimeRecords.cs" />
     <Compile Include="..\Shared\TestBlockRetirements.cs" Link="Shared\TestBlockRetirements.cs" />

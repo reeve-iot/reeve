@@ -471,6 +471,9 @@ Backup codes exist in plaintext only in the response that mints them.
   Compose stack, with the token pasted into `deploy/secrets/plugin-pool-token`, the file the overlay reads) or as the
   one-service snippet (with the token pasted into `secrets/reeve-pool-token-<id>` beside it). Compose refuses an
   environment-sourced secret in a read-only service, so both read the token as a file-sourced secret.
+- A plugin pool's card on a clustered backend says "Hosted by replica X" when the list names a host (`hostReplicaId`)
+  and says nothing about a host when the field is absent or null. The list's `requiredProcesses` has no control on the
+  card.
 - The low-codes interstitial offers "Later".
 - Setting a first password drops every session including the current one, and unlinking an identity revokes the target's sessions. The UI says so first.
 
@@ -674,7 +677,8 @@ The update flow has a consent mode and an observe-only progress-watch mode.
 - Drive user interaction through the shared `setupUser()` helper (`src/test/userEvent.ts`), which works under a fake clock. Reach a control that stays disabled until its query loads through `findEnabled()`.
 - A wait the code under test schedules (a backoff, a Retry-After, a poll) runs on fake timers. Prove "nothing happened" by advancing the fake clock past the deadline.
 - Select options render into portals inside hidden trees, so role queries miss them. Query the DOM directly. Set textarea values containing curly or square brackets with a change event, because user-event reads them as keyboard modifiers.
-- `findBy*` and `waitFor` time out after 5000 ms. The shared render helper also waits for the lazy route chunk.
+- `findBy*` and `waitFor` time out after 5000 ms. The shared render helper also waits for the lazy route chunk, which is not the page: a page behind a data query still shows its spinner when `renderApp` returns.
+- A test file that renders a route warms it up once in `beforeAll` with `warmUpRoute(options, ready)` from `src/test/render.tsx`, so that no test pays the cold render of the page inside its 5000 ms wait. Put the `beforeAll` at the top of the file, not inside a later `describe`, so that it runs before any test and does not depend on state an earlier test left behind. The warm-up serves the data that makes the page render its data-driven content, a populated list even where the file's first test serves an empty one, waits for that content (for a page behind a data query not its spinner, its static title or subtitle, or any other element that renders without data; the shell only where the shell is the page under test) for at most 240 s, then cleans up. Each warm-up has its own `beforeAll`, so that its wait sits inside that hook's 300 s timeout. A warm-up that stops at the route chunk leaves the first test to pay the cold render of the content, which fails on a loaded machine. The one file that renders a route without a warm-up is `src/test/renderApp.test.tsx`, which tests the helper's own wait for the cold route chunk and would prove nothing on a warm one.
 
 ## Failure modes a user will meet
 

@@ -166,10 +166,13 @@ Telemetry is stored change-only and is idempotent by its row key.
   updates is written without waiting. Every state push, automation trigger and telemetry row is up to one
   window later than the report; zero gives drain-only batching. `reeve_device_ingest_batch_size` shows whether
   the window collects anything.
-- Source health and resolution. Unchanged source health skips writes for five minutes, then reasserts
-  with a conditional write that changes the row only if the stored health drifted; a real flip takes the
+- Source health and resolution. Unchanged source health skips writes for five minutes, then checks
+  whether the stored health drifted from the report; a drift and a real flip both take the
   normal write and notification path, and an availability callback that did not change health emits no event
-  or snapshot. Unknown source ids are cached for 15 seconds with a fixed entry bound, and adoption
+  or snapshot. Every health write that changes a device's availability sends one availability change with the
+  device change, whichever report recorded it: an availability callback, a state report that lifts a source the host
+  held Offline, or a discovery report. A health change that leaves the availability as it was (Online to Degraded)
+  sends none. Unknown source ids are cached for 15 seconds with a fixed entry bound, and adoption
   invalidates the key on every replica.
 - Device state ordering. Device state rows carry the device-reported observed-at that the sink's
   monotonic guard reads, so round-robin reordering across replicas cannot write older state over newer.

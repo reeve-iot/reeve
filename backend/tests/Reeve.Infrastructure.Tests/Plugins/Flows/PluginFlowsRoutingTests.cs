@@ -52,7 +52,7 @@ public sealed class PluginFlowsRoutingTests
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Routed", "A routed type", PluginCategory.InputOutput, [], [], [], [], [], true),
             new PluginPartsDescriptor([], [], []));
-        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas, TestPoolLaunches.Child()), new PooledBindings(), TimeProvider.System)
+        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System)
             .Create(TypeId, version, InstalledPath, declared);
         registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, version).Should().BeTrue();
         return factory;
@@ -93,13 +93,13 @@ public sealed class PluginFlowsRoutingTests
     {
         var replica = new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, new ActionsCaller(), CancellationToken.None);
         var replicas = Substitute.For<IPoolReplicas>();
-        replicas.WaitForLocalAsync(PoolIds.Default, Arg.Any<CancellationToken>()).Returns(replica);
+        replicas.TryGetLocal(PoolIds.Default).Returns(replica);
         replicas.Find(replica.ReplicaId).Returns(replica);
         var instanceId = Guid.NewGuid();
         var plugin = PooledPluginOf(instanceId, replicas);
         await plugin.StartAsync(CancellationToken.None);
         instances.GetPlugin(instanceId).Returns(plugin);
-        instances.GetLoadedPlugin(instanceId).Returns(plugin);
+        instances.GetLoadedOrRemotePlugin(instanceId).Returns(plugin);
         var flows = Build();
 
         var submit = () => flows.ActionSubmitAsync(TypeId, "step", NoAnswers, ActionContext(instanceId), TimeSpan.FromSeconds(30), CancellationToken.None);
@@ -123,7 +123,7 @@ public sealed class PluginFlowsRoutingTests
         flow.StartStep.Returns(ConfigFlowStep.InfoMessage("action-step", "Action"));
         ((IInstanceActionFlowProvider)plugin).InstanceActionFlows.Returns([flow]);
         instances.GetPlugin(instanceId).Returns(plugin);
-        instances.GetLoadedPlugin(instanceId).Returns(plugin);
+        instances.GetLoadedOrRemotePlugin(instanceId).Returns(plugin);
         var flows = Build();
 
         var answer = await flows.ActionStartAsync(instanceId, "action", CancellationToken.None);
@@ -164,8 +164,8 @@ public sealed class PluginFlowsRoutingTests
             new Dictionary<string, string>(),
             PoolHostFakes.Create().Host,
             replicas,
-            new FixedPoolAssignments(),
-            new PoolCalls(() => replicas, TestPoolLaunches.Child()),
+            FixedPoolAssignments.Placing(TypeId),
+            new PoolCalls(() => replicas),
             new PooledBindings(),
             TimeProvider.System,
             PooledEgressParts.WithoutGates,

@@ -1,17 +1,12 @@
-import { screen, cleanup, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { findingEditorRoute } from '../alerts/findingLinks'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 
 afterEach(() => {
   vi.restoreAllMocks()
-})
-
-beforeAll(async () => {
-  await renderApp({ path: '/app/utility/meters' })
-  cleanup()
 })
 
 describe('UtilityMetersPage', () => {
@@ -33,6 +28,12 @@ describe('UtilityMetersPage', () => {
       sourceDeviceAvailable: true,
     },
   ]
+
+  beforeAll(async () => {
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue(mockMeters)
+    await warmUpRoute({ path: '/app/utility/meters' }, (wait) => screen.findByText('Main Electricity', {}, wait))
+    vi.restoreAllMocks()
+  })
 
   it('renders a list of meters', async () => {
     vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue(mockMeters)

@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledSourceRemovalHandler(PooledPlugin owner) : IDeviceSourceRemovalHandler, IAsyncSourceRemovalDescriber
+internal sealed class PooledSourceRemovalHandler(IPooledInstance owner) : IDeviceSourceRemovalHandler, IAsyncSourceRemovalDescriber
 {
     public string? DescribeSourceRemoval(string sourceId) => null;
 

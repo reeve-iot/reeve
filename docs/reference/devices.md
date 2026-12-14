@@ -333,7 +333,10 @@ A re-home re-identifies every endpoint of the old device. A collapse into an exp
 | `404` | The source, or the job, is not visible to the caller or token scope. |
 | `422` | The plugin instance runs on this replica and does not support redescribe. |
 
-The job has a `state` and a failure `reason`. Its `revalidation` is `pending` until the scan that follows the applied model event is `done`, and absent when no event was applied. The deadline is `DeviceModel:RedescribeCallTimeout` (2 minutes), plus `Cluster:LeaseTtl` when clustered. A plugin instance this replica does not run is asked through a peer replica.
+The job has a `state` and a failure `reason`. Its `revalidation` is `pending` until the scan that follows the applied
+model event is `done`, and absent when no event was applied. The deadline is `DeviceModel:RedescribeCallTimeout` (2
+minutes), plus `Cluster:LeaseTtl` when clustered. A plugin instance this replica does not run is asked through a peer
+replica; a native instance runs only at the host of its pool.
 
 | Failure reason | Meaning |
 |---|---|

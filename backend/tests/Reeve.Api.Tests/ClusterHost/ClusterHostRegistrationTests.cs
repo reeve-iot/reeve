@@ -263,7 +263,7 @@ public sealed class ClusterHostRegistrationTests
 
     private static readonly string DeclaredKey = Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray());
 
-    private static IConfiguration ProductionConfiguration(bool trustedKeysManaged)
+    private static IConfiguration ProductionConfiguration(bool trustedKeysManaged, bool clustered = false)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -275,6 +275,7 @@ public sealed class ClusterHostRegistrationTests
             ["Redis:ConnectionString"] = "redis.invalid:6379",
         };
         if (trustedKeysManaged) settings["Managed:TrustedKeys:Trusted:0:Key"] = DeclaredKey;
+        if (clustered) settings["Coordination:Clustered"] = "true";
         return new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
     }
 
@@ -328,11 +329,94 @@ public sealed class ClusterHostRegistrationTests
 
         finished.Should().BeSameAs(resolution, "a reconciler that reaches the generations never finishes resolving");
         (await resolution).Should().Equal(
-            ["plugin_type", "plugin_instance", "plugin_grant", "plugin_pool_assignment", "device", "access", "helper", "automation", "workflow", "utility_meter", "egress", "home", "indexes", "oidc", "object-storage", "media_plane", "workload_settings", "matter_bridge", "applied_snapshot"],
+            ["plugin_type", "plugin_instance", "plugin_grant", "plugin_pool", "plugin_pool_assignment", "device", "access", "helper", "automation", "workflow", "utility_meter", "egress", "home", "indexes", "oidc", "object-storage", "media_plane", "workload_settings", "matter_bridge", "applied_snapshot"],
             "access follows device so the ownership index stamp window stays short");
         slots.Should().BeOfType<DeadlockRetryingClusterSlots>("every mutex acquire goes through the deadlock retry");
         cooldown.Should().BeOfType<Reeve.Infrastructure.Automations.Triggers.ClusterCooldownGate>("the host registers the Redis claims it is built on");
         fireDedup.Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveWorkflowFireDedup>();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_production_composition_resolves_every_registration_without_a_circular_dependency(bool clustered)
+    {
+        var configuration = ProductionConfiguration(trustedKeysManaged: false, clustered);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
+        services.AddSingleton(Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
+        services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("composition-test"));
+        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        var singletons = services
+            .Where(d => d.Lifetime == ServiceLifetime.Singleton && !d.ServiceType.ContainsGenericParameters)
+            .Select(d => d.ServiceType).Distinct().ToArray();
+        var scoped = services
+            .Where(d => d.Lifetime == ServiceLifetime.Scoped && !d.ServiceType.ContainsGenericParameters)
+            .Select(d => d.ServiceType).Distinct().ToArray();
+        await using var provider = services.BuildServiceProvider();
+
+        var resolution = Task.Run(() =>
+        {
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>();
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>();
+            provider.GetRequiredService<Reeve.Application.ReplicaStatus.IPoolHostTable>();
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceManager>();
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>();
+            provider.GetServices<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>().ToArray();
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstanceManager>().IsSingleCopy(Guid.NewGuid()).Should().BeFalse();
+            var circular = new List<string>();
+            foreach (var type in singletons)
+            {
+                Resolve(provider, type, circular);
+            }
+
+            using var scope = provider.CreateScope();
+            foreach (var type in scoped)
+            {
+                Resolve(scope.ServiceProvider, type, circular);
+            }
+
+            Resolve(provider, typeof(IEnumerable<Microsoft.Extensions.Hosting.IHostedService>), circular);
+            return circular;
+        });
+
+        var circular = await resolution.WaitAsync(TimeSpan.FromSeconds(60));
+
+        circular.Should().BeEmpty("the host builds this graph at boot");
+    }
+
+    [Fact]
+    public async Task The_limit_the_library_enforces_on_a_relay_request_is_the_limit_the_size_check_uses()
+    {
+        var configuration = ProductionConfiguration(trustedKeysManaged: false, clustered: true);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
+        services.AddSingleton(Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
+        services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("composition-test"));
+        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        await using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<IOptions<ClusterRedisOptions>>().Value.AskMaxPayloadBytes
+            .Should().Be(provider.GetRequiredService<IReplicaRequestRelay>().MaxPayloadBytes);
+    }
+
+    private static void Resolve(IServiceProvider provider, Type type, List<string> circular)
+    {
+        try
+        {
+            provider.GetService(type);
+        }
+        catch (InvalidOperationException exception) when (exception.Message.Contains("circular dependency", StringComparison.Ordinal))
+        {
+            circular.Add($"{type.FullName}: {exception.Message}");
+        }
+        catch (Exception)
+        {
+        }
     }
 
     [Theory]

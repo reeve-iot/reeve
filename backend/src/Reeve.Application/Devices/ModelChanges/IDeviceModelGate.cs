@@ -1,4 +1,5 @@
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Domain.Entities;
 
 namespace Reeve.Application.Devices.ModelChanges;
 
@@ -40,4 +41,8 @@ public sealed record DeviceModelCollapseDeferred(Guid ReportingDeviceId, IReadOn
 
 public sealed record CollapseRemovedSource(string ExternalId, Guid SourceId);
 
-public sealed record DeviceModelRehomeResult(Guid OldDeviceId, Guid TargetDeviceId, bool TargetCreated, bool OldRetired);
+public sealed record DeviceModelRehomeResult(Guid OldDeviceId, Guid TargetDeviceId, bool TargetCreated, bool OldRetired)
+{
+    public DeviceAvailability? OldPreviousAvailability { get; init; }
+    public DeviceAvailability? TargetPreviousAvailability { get; init; }
+}

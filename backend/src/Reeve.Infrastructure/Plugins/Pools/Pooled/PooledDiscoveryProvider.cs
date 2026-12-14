@@ -4,7 +4,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledDiscoveryProvider(PooledPlugin owner) : IDiscoveryProvider
+internal sealed class PooledDiscoveryProvider(IPooledInstance owner) : IDiscoveryProvider
 {
     public string ProviderType => owner.Facts.DiscoveryProviderType!;
 

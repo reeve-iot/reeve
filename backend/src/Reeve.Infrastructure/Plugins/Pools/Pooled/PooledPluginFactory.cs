@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.PluginAbstractions;
@@ -60,7 +61,7 @@ internal sealed class PooledPluginFactory(
 
     internal PoolFailures Failures => calls.Failures;
 
-    internal string AssignedPool => assignments.PoolOf(pluginTypeId);
+    internal string? AssignedPool => assignments.PoolOf(pluginTypeId);
 
     internal Task<bool> WouldRefuseForMissingProxyAddressAsync(string poolId, CancellationToken cancellationToken) =>
         egress.WouldRefuseStartAsync(this, poolId, cancellationToken);
@@ -71,9 +72,13 @@ internal sealed class PooledPluginFactory(
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
         new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, offers, config, host, replicas, assignments, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
 
+    internal PooledRemotePlugin CreateRemote(
+        RemoteEntry entry, IPoolForward forward, Action<RemoteKey> forget, TimeSpan menuInterval, PoolCallbackSessions callbacks) =>
+        new(entry, forward, forget, menuInterval, assignments, calls, timeProvider, loggerFactory, contractBound, budgets, callbacks);
+
     internal async Task VerifyAsync(CancellationToken cancellationToken) =>
         await PooledPlugin.VerifyTypeAsync(
-            replicas, calls.Launches, timeProvider, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+            replicas, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
 
     internal async Task VerifyInAsync(PoolReplica replica, CancellationToken cancellationToken) =>
         await PooledPlugin.VerifyTypeInAsync(

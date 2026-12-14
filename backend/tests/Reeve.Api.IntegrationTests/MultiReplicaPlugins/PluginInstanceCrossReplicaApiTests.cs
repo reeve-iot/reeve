@@ -13,6 +13,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginAbstractions;
 using Reeve.Api.IntegrationTests.MultiReplicaTotp;
 
@@ -23,6 +24,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
 {
     private const string PluginTypeId = "hello-world";
     private const string Version = "1.0.0";
+    private const string StubTypeId = "xreplica-stub-instances";
 
     private static readonly TimeSpan Convergence = TimeSpan.FromSeconds(10);
 
@@ -32,6 +34,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private TotpReplicaApiFactory origin = null!;
     private TotpReplicaApiFactory peer = null!;
+    private ConnectedDefaultPool? originPool;
     private byte[] dllBytes = null!;
 
     public async ValueTask InitializeAsync()
@@ -48,12 +51,20 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
         var (adminId, _) = await origin.SeedTestUserWithPasswordAsync(
             $"xreplica-admin-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId, "XReplicaAdmin!123");
         TestAuthHandler.UserId = adminId;
+        await origin.SeedDefaultPoolAsync();
+        var defaultPoolToken = await ConnectedDefaultPool.SetTokenAsync(origin);
+        originPool = await ConnectedDefaultPool.StartAsync(origin, defaultPoolToken);
     }
 
     public async ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
         peerGate.Release();
+        if (originPool is not null)
+        {
+            await originPool.DisposeAsync();
+        }
+
         try { await origin.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
         try { await peer.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
         await fixture.DisposeAsync();
@@ -130,7 +141,8 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
         (await WaitUntilAsync(() => peer.Services.GetRequiredService<Reeve.Cluster.IClusterGenerations>().Current!.Head > held))
             .Should().BeTrue("a prepare that is blocked on the peer must not hold back the next generation it publishes");
         peerGate.Release();
-        await Task.Delay(TimeSpan.FromSeconds(2));
+        await peerGate.WaitForFinishAsync();
+        peerGate.InnerActivationRan.Should().BeTrue("the held install ran its activation and was refused, which is the decision the fact reads");
         Registry(peer).IsLoaded(PluginTypeId).Should().BeFalse("the held install was superseded by the uninstall, so its commit is refused");
     }
 
@@ -145,39 +157,15 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_instance_created_on_one_replica_runs_on_its_peer()
+    public async Task A_deleted_instance_of_an_in_process_type_stops_on_its_peer()
     {
-        await InstallOnOriginAsync();
-        (await WaitUntilAsync(() => Registry(peer).IsLoaded(PluginTypeId))).Should().BeTrue("the install broadcast registers the type on the peer");
-
-        var instanceId = await CreateEnabledInstanceOnOriginAsync();
-
-        (await WaitUntilAsync(() => Instances(peer).GetPlugin(instanceId) is not null))
-            .Should().BeTrue("a created instance must run on every replica that has its type");
-    }
-
-    [Fact]
-    public async Task An_instance_created_before_its_type_reached_the_peer_starts_there_once_it_does()
-    {
-        peerGate.Hold();
-        await InstallOnOriginAsync();
-        await peerGate.WaitForCallAsync();
-
-        var instanceId = await CreateEnabledInstanceOnOriginAsync();
-        (await WaitUntilAsync(() => Instances(peer).GetHealth(instanceId).Status == PluginHealthStatus.Faulted))
-            .Should().BeTrue("the create's nudge reached a peer that could not start the instance yet");
-        peerGate.Release();
-
-        (await WaitUntilAsync(() => Instances(peer).GetPlugin(instanceId) is not null))
-            .Should().BeTrue("activating the type on the peer must start its enabled instances, not only reload running ones");
-    }
-
-    [Fact]
-    public async Task A_deleted_instance_stops_on_its_peer()
-    {
-        await InstallOnOriginAsync();
-        (await WaitUntilAsync(() => Registry(peer).IsLoaded(PluginTypeId))).Should().BeTrue();
-        var instanceId = await CreateEnabledInstanceOnOriginAsync();
+        CrossReplicaStubFactory.RegisterOn(origin.Services, StubTypeId);
+        CrossReplicaStubFactory.RegisterOn(peer.Services, StubTypeId);
+        var create = await origin.CreateClient().PostAsJsonAsync(
+            "/api/plugins/instances",
+            new CreatePluginInstanceRequest(StubTypeId, "Cross-replica stub instance", IsEnabled: true, new Dictionary<string, string>()));
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var instanceId = (await create.Content.ReadFromJsonAsync<PluginInstanceResponse>())!.Id;
         (await WaitUntilAsync(() => Instances(peer).GetPlugin(instanceId) is not null)).Should().BeTrue();
 
         var delete = await origin.CreateClient().DeleteAsync($"/api/plugins/instances/{instanceId}");
@@ -264,16 +252,6 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
             "/api/plugins/instances",
             new CreatePluginInstanceRequest(PluginTypeId, "Cross-replica instance", isEnabled, new Dictionary<string, string>()));
 
-    private async Task<Guid> CreateEnabledInstanceOnOriginAsync()
-    {
-        var response = await CreateInstanceAsync(origin, isEnabled: true);
-        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
-        var created = await response.Content.ReadFromJsonAsync<PluginInstanceResponse>();
-        (await WaitUntilAsync(() => Instances(origin).GetPlugin(created!.Id) is not null))
-            .Should().BeTrue("the replica that created the instance starts it through its own generation, like every peer");
-        return created!.Id;
-    }
-
     private HttpResponseMessage ArtifactResponse(HttpRequestMessage request)
     {
         var response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -308,6 +286,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
 internal sealed class InstallActivatorGate
 {
     private readonly TaskCompletionSource called = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TaskCompletionSource open = CompletedSource();
     private int dropNext;
 
@@ -318,6 +297,12 @@ internal sealed class InstallActivatorGate
     public void DropNext() => Interlocked.Exchange(ref dropNext, 1);
 
     public Task WaitForCallAsync() => called.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+    public Task WaitForFinishAsync() => finished.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+    public bool InnerActivationRan => finished.Task.IsCompletedSuccessfully;
+
+    public void Finish() => finished.TrySetResult();
 
     public async Task<bool> EnterAsync(CancellationToken cancellationToken)
     {
@@ -343,7 +328,11 @@ internal sealed class GatedInstallActivator(IPluginInstallActivator inner, Insta
         PluginInstallEvent installEvent, CancellationToken cancellationToken)
     {
         if (await gate.EnterAsync(cancellationToken))
-            return await inner.EnsureLocalAndActivateAsync(installEvent, cancellationToken);
+        {
+            var outcome = await inner.EnsureLocalAndActivateAsync(installEvent, cancellationToken);
+            gate.Finish();
+            return outcome;
+        }
 
         return Reeve.Infrastructure.Plugins.Runtime.ActivationOutcome.Ran(installEvent.Version, [], null, stopping: false);
     }
@@ -352,7 +341,11 @@ internal sealed class GatedInstallActivator(IPluginInstallActivator inner, Insta
         PluginInstallEvent installEvent, RegistryCommit commit, CancellationToken cancellationToken)
     {
         if (await gate.EnterAsync(cancellationToken))
-            return await inner.EnsureLocalAndActivateAsync(installEvent, commit, cancellationToken);
+        {
+            var outcome = await inner.EnsureLocalAndActivateAsync(installEvent, commit, cancellationToken);
+            gate.Finish();
+            return outcome;
+        }
 
         return Reeve.Infrastructure.Plugins.Runtime.ActivationOutcome.Ran(installEvent.Version, [], null, stopping: false);
     }

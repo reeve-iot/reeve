@@ -1,13 +1,23 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 
 beforeAll(async () => {
-  await renderApp({ path: '/login', status: 'anonymous' })
-  cleanup()
+  server.use(
+    http.get('/api/auth/login-options', () =>
+      HttpResponse.json({
+        localLoginEnabled: true,
+        oidcProviders: [{ id: '00000000-0000-0000-0000-0000000000aa', name: 'Authentik' }],
+      }),
+    ),
+  )
+  await warmUpRoute(
+    { path: '/login', status: 'anonymous' },
+    (wait) => screen.findByRole('button', { name: 'Authentik' }, wait),
+  )
 })
 
 const CHALLENGE_TOKEN = 'test-challenge-token-abc123'

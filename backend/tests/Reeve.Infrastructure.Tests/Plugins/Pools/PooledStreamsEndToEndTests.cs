@@ -20,7 +20,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledStreamsEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string ObjectKey = "streams/object.bin";
@@ -37,7 +37,7 @@ public abstract class PooledStreamsEndToEndTests(PoolTransport transport) : Pool
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = transport, PluginsDirectory = _root });
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();
@@ -226,12 +226,9 @@ public abstract class PooledStreamsEndToEndTests(PoolTransport transport) : Pool
 
         probe.Lines().Where(line => line.StartsWith("feed:", StringComparison.Ordinal)).Should().Equal("feed:foreign-light:{\"on\":true}");
     }
-}
 
-public sealed class PooledStreamsEndToEndTestsOverPipes() : PooledStreamsEndToEndTests(PoolTransport.Pipes)
-{
     [Fact]
-    public async Task The_feed_works_again_after_the_pool_is_killed_and_relaunched()
+    public async Task The_feed_works_again_after_the_pool_is_lost_and_connects_again()
     {
         var feeds = DeviceReadIsGranted();
         var probe = NewProbe();
@@ -240,25 +237,16 @@ public sealed class PooledStreamsEndToEndTestsOverPipes() : PooledStreamsEndToEn
         _ = await StartAsync(probe);
         await feeds.PublishStateAsync("fixture-1", "{\"n\":1}");
         await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":1}"), "the first state to reach the plugin");
-        var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var observingManager = Substitute.For<IPluginInstanceManager>();
-        observingManager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
-            {
-                var result = await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
-                restarted.TrySetResult(result);
-                return result;
-            });
         var observed = new ObservedReplicas(container.PoolDirectory);
-        var recovery = container.NewLossRecovery(observingManager, observed);
+        var recovery = container.NewLossRecovery(manager, observed);
         await recovery.StartAsync(CancellationToken.None);
+        await container.StartPublishRecoveryAsync(manager, _records);
         await Guarded(observed.FirstServedAsync(HangGuard), "the recovery to see the first pool replica");
 
-        container.Launcher.KillAll();
+        await container.LosePoolAsync();
 
-        RequireOk(await Guarded(restarted.Task, "the instance to restart in the relaunched pool"));
-        var second = await Guarded(container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the relaunched pool replica");
-        await Guarded(probe.WaitForLineAsync($"started {second.ProcessId}"), "the instance to start in the relaunched pool");
+        var second = await Guarded(container.PoolReturnsAsync(), "the relaunched pool replica");
+        await Guarded(InstanceStartsOnTheReturnedPoolAsync(manager, probe, second), "the instance to start in the relaunched pool");
         await Guarded(feeds.State.Unsubscribed, "the old subscription to be released");
         await feeds.PublishStateAsync("fixture-1", "{\"n\":2}");
         await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":2}"), "the second state to reach the relaunched plugin");
@@ -273,7 +261,7 @@ public sealed class PooledStreamsEndToEndTestsOverPipes() : PooledStreamsEndToEn
     }
 }
 
-public sealed class PooledStreamsEndToEndTestsOverWebSocket() : PooledStreamsEndToEndTests(PoolTransport.WebSocket)
+public sealed class PooledStreamsEndToEndTestsOverWebSocket : PooledStreamsEndToEndTests
 {
     [Fact]
     public async Task The_stream_plugin_started_through_the_manager_runs_in_the_connecting_process()

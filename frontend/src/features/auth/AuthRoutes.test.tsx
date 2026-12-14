@@ -1,11 +1,13 @@
-import { cleanup, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 
 beforeAll(async () => {
-  await renderApp({ path: '/login', status: 'anonymous' })
-  cleanup()
+  await warmUpRoute(
+    { path: '/app/dashboard', status: 'anonymous', user: null },
+    (wait) => screen.findByRole('button', { name: 'Authentik' }, wait),
+  )
 })
 
 describe('auth routing', () => {

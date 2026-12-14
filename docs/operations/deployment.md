@@ -104,7 +104,8 @@ demo's simulator runs as a Docker workload.
 the URLs an operator reaches after the first `docker compose up -d`, exiting non-zero if a service does not
 become healthy or any check fails. On exit it removes that project with `docker compose down -v`, deleting its
 volumes, unless `--keep` is passed. It never touches a stack started with a plain `docker compose up -d`, but
-that stack's ports must be free while it runs.
+that stack's ports must be free while it runs. No CI job runs it: the first `docker compose up` of the base stack, which
+builds the backend image, is rendered by CI and started by hand only.
 
 | Request | Expected |
 |---|---|
@@ -182,8 +183,8 @@ secrets:
   send each other through Redis; every backend reads the same file, and the upgrade that introduces it on a running
   multi-replica stack is in [upgrading](upgrading.md#introducing-the-cluster-ask-key). The database password file is
   shared by PostgreSQL and the backend; the backend receives a non-secret connection string plus
-  `Database__Password_FILE`. The script also creates `default-pool-token`, which only the [default pool
-  overlay](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own) reads.
+  `Database__Password_FILE`. The script creates no pool token: the panel shows each pool's token once, and you put it in
+  `secrets/plugin-pool-token` ([plugin pools](plugin-pools.md#the-pool-of-the-compose-stack)).
 - `bootstrap-secrets.sh` keeps `deploy/secrets/` at mode 0700 and the files at 0644, so the non-root
   backend user can read the bind-mounted secrets while other host users cannot enter the directory. It
   corrects the modes of an existing directory without changing contents. `deploy/secrets/` is ignored by
@@ -225,20 +226,20 @@ in [Secrets](secrets.md).
 
 `--profile '*'` enables both.
 
-### The default pool as a service
+### The plugin pool
 
-`docker-compose.default-pool.yml` is an overlay, not a profile: it runs the default pool as the service `default-pool`,
-on a network of its own that the backend joins, in place of the child process the backend starts in its own container.
-[Plugin pools](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own) says how to run it, what it sets and what
-the service shares with the backend.
+`docker-compose.yml` runs no pool, and no native plugin runs until you have created a pool in the panel, run its process
+with `docker-compose.plugin-pool.yml`, made it the default and assigned the types. [Plugin
+pools](plugin-pools.md#the-pool-of-the-compose-stack) says what the service sets and what it shares with the backend. With `docker-compose.docker-workloads.yml` the backend joins the
+network `reeve-workloads` and the pool does not.
 
-### An extra plugin pool
+### The plugin pool overlay
 
 `docker-compose.plugin-pool.yml` is an overlay, not a profile: it adds one pool that runs plugin types in a container of
-its own, on a network of its own that the backend joins, and sets the backend's egress proxy for it. It needs the line
+its own, on the stack's default network. It needs the line
 `REEVE_POOL_ID` in `.env` and the pool's token in `secrets/plugin-pool-token`, which you create yourself because
 `bootstrap-secrets.sh` does not. Run it with the base file and the overlay (`docker compose -f docker-compose.yml -f
-docker-compose.plugin-pool.yml up -d`); it is not combined with the multi-replica overlay. [Plugin
+docker-compose.plugin-pool.yml up -d`); with the multi-replica overlay set `REEVE_POOL_GATEWAY_URL`. [Plugin
 pools](plugin-pools.md) describes the panel's dialog that makes the pool's id and token, what the overlay sets and why,
 and how to run a pool on another machine of the site.
 
@@ -406,9 +407,8 @@ Setting any `networkPolicy.*` value is refused at render, with a message that po
 Every pod the chart ships wears the same `app.kubernetes.io/name` and `app.kubernetes.io/instance` labels (the
 instance is the release name), and a label selector matches any superset of the labels it lists. Select by
 `app.kubernetes.io/component` as well, or a policy captures every pod of the release. The components are
-`backend` (the backend pods, which also hold the default pool when it is a sidecar), `db-migration` (the
-migration Job), `redis` (the built-in Redis), `plugin-pool` (the extra pools), `media-plane`, `matter-bridge`
-and `frontend`.
+`backend` (the backend pods), `db-migration` (the migration Job), `redis` (the built-in Redis), `plugin-pool` (every
+pool), `media-plane`, `matter-bridge` and `frontend`.
 
 #### Who dials whom
 
@@ -439,15 +439,17 @@ either end.
 | Media plane pods | Backend pods | TCP 8080 | `cameras.mediaPlane.ingest.enabled` |
 | Viewers and cameras | Media plane pods | `cameras.mediaPlane.mediaPort` (default 8189), UDP and TCP, from any source | `cameras.mediaPlane.enabled` |
 | Media plane pods | Cameras and STUN servers | Addresses and ports your plugins and `stunUrls` choose; STUN queries are UDP egress and the answers return on the media port | `cameras.mediaPlane.enabled` |
-| Pool pods | Backend pods | TCP 8080 and `backend.poolEgressProxy.port` (default TCP 1080) | `pools` set |
-| Pool pods | Cluster DNS | UDP and TCP 53 | `pools` set |
-| Pool pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | `pools` set |
-| Default pool sidecar | Backend pods (its own pod's address) | `backend.poolEgressProxy.port` | `pools` set and the default pool a sidecar. Whether a pod's traffic to its own address passes a policy depends on the network plugin, so allow the backend pods to reach that port on the backend pods |
+| Pool pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend that holds the pool's session | Always |
+| Pool pods | Cluster DNS | UDP and TCP 53 | Always |
+| Pool pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | Always |
 | Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
 
-Nothing dials the pool pods. With `pools` unset and the default pool a sidecar, the proxy listens on the loopback
-address and no pool hop crosses the pod network. A host-network pod (the Matter bridge, a host-network adapter)
-egresses from the node's own namespace, and pod-selector rules do not cover it.
+Nothing dials the pool pods. The proxy listens on every address of each backend pod and a pool dials the pod address of
+the backend that holds its session, so the pool hop is to a backend pod's address on the proxy port, not to the backend
+Service, which does not carry the port. A host-network pod (the Matter bridge, a host-network adapter, a pool with
+`hostNetwork`) egresses from the node's own namespace, and pod-selector rules do not cover it. Which ports a pool on the
+host network listens on, where its pod runs and how its network is kept apart are yours to arrange; the chart ships no
+policy and sets none.
 
 #### Examples to adapt
 
@@ -483,9 +485,11 @@ spec:
           port: 6379
 ```
 
-Allow the pool pods to reach only the backend and DNS, and nothing to reach them. This cuts off every socket a
-plugin opens itself to a device or service on the site network, and any name server other than the cluster's:
-what such a plugin needs has to go through the backend's egress proxy or be added as a rule.
+Allow the pool pods to reach only the backend and DNS, and nothing to reach them. It selects every pod with the
+component `plugin-pool`, so every native plugin runs under it, and it does not match a pool with `hostNetwork`, whose
+pod egresses from the node's network. It cuts off every socket a plugin opens itself to a device or service on the site
+network, and any name server other than the cluster's: what such a plugin needs has to go through the backend's egress
+proxy or be added as a rule.
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -525,7 +529,7 @@ spec:
 ```
 
 Accept traffic to the backend pods from the ingress controller only. This cuts off everything else that dials the
-backend: the frontend, the Matter bridge, the extra pool pods and the default pool sidecar (add rules for the
+backend: the frontend, the Matter bridge, the pool pods (add rules for the
 ports in the table), the media plane when it ingests from the backend, sidecar workloads and a Prometheus scrape.
 Add the frontend and the Matter bridge as sources when they run. Adjust the namespace and pod labels
 to your controller's.

@@ -1,20 +1,24 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
 import { buildUser } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { CHAT_SINK, MAIL_SINK, REMOVED_SINK, alertPage, statusResponse, wireBox, wireDelivery } from '../../test/systemFixtures'
 import { resetViewModeStore, useViewModeStore } from '../viewMode/viewModeStore'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/dashboard' })
-  cleanup()
+  seedAdvancedHost()
+  serveDelivery()
+  await warmUpRoute(
+    { path: '/app/system/alerts', user: buildUser(['integrations.manage', 'home.manage'], ['Operator']) },
+    (wait) => screen.findByTestId('delivery-fact', {}, wait),
+  )
 })
 
-beforeEach(() => {
+function seedAdvancedHost() {
   useViewModeStore.setState({ mode: 'advanced' })
   queryClient.clear()
   server.use(
@@ -22,7 +26,9 @@ beforeEach(() => {
     http.get('/api/system/status', () => HttpResponse.json(statusResponse())),
     http.get('/api/alerts', () => HttpResponse.json(alertPage([]))),
   )
-})
+}
+
+beforeEach(seedAdvancedHost)
 
 afterEach(() => {
   resetViewModeStore()

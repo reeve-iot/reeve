@@ -6,7 +6,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 
-internal sealed class PooledWebRtcSource(PooledPlugin owner, PooledHandles handles, ILoggerFactory loggerFactory) : ICameraWebRtcSource
+internal sealed class PooledWebRtcSource(IPooledInstance owner, Func<PooledBinding?> currentBinding, PooledHandles handles, ILoggerFactory loggerFactory) : ICameraWebRtcSource
 {
     public const int MaxSessionsPerInstance = 48;
 
@@ -15,19 +15,25 @@ internal sealed class PooledWebRtcSource(PooledPlugin owner, PooledHandles handl
     private readonly ILogger sinkLogger = loggerFactory.CreateLogger<PooledSignalSink>();
     private readonly ILogger sessionLogger = loggerFactory.CreateLogger<PooledWebRtcSession>();
 
-    public async ValueTask<CameraWebRtcOpening> OpenWebRtcSessionAsync(
+    public ValueTask<CameraWebRtcOpening> OpenWebRtcSessionAsync(
         string deviceSourceId,
         CameraWebRtcSessionOptions options,
         ICameraSignalSink sink,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        OpenAsync(deviceSourceId, Guid.NewGuid(), sink, cancellationToken);
+
+    internal async ValueTask<CameraWebRtcOpening> OpenAsync(
+        string deviceSourceId,
+        Guid sessionId,
+        ICameraSignalSink sink,
+        CancellationToken cancellationToken)
     {
-        var binding = owner.Binding;
+        var binding = currentBinding();
         if (binding is null || binding.Ended.IsCancellationRequested)
         {
-            throw owner.Failures.PoolNotRunning(owner.PoolForFailures);
+            throw owner.Failures.PoolNotRunning(owner.PoolForFailures, owner.PluginTypeId);
         }
 
-        var sessionId = Guid.NewGuid();
         var pooledSink = new PooledSignalSink(sink, binding, owner.TimeProvider, sinkLogger);
         try
         {
@@ -39,11 +45,11 @@ internal sealed class PooledWebRtcSource(PooledPlugin owner, PooledHandles handl
         }
         catch (PoolCallException exception) when (exception.Code == PluginCallCodes.InstanceUnknown)
         {
-            throw owner.Failures.PoolNotRunning(owner.PoolForFailures);
+            throw owner.Failures.PoolNotRunning(owner.PoolForFailures, owner.PluginTypeId);
         }
         catch (PoolCallException exception)
         {
-            throw owner.Failures.Map(exception, owner.PoolForFailures);
+            throw owner.Failures.Map(exception, owner.PoolForFailures, owner.PluginTypeId);
         }
 
         WebRtcOpenAnswer answer;
@@ -78,7 +84,7 @@ internal sealed class PooledWebRtcSource(PooledPlugin owner, PooledHandles handl
         {
             await handles.CloseAsync(binding, sessionId).ConfigureAwait(false);
             CloseInBackground(sessionId);
-            throw owner.Failures.PoolNotRunning(owner.PoolForFailures);
+            throw owner.Failures.PoolNotRunning(owner.PoolForFailures, owner.PluginTypeId);
         }
 
         return CameraWebRtcOpening.Open(new PooledWebRtcSession(owner, binding, sessionId, handles, sessionLogger));

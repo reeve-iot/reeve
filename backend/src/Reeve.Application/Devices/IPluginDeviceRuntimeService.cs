@@ -1,5 +1,7 @@
 using Reeve.Contracts.Devices;
 
+using DeviceAvailability = Reeve.Domain.Entities.DeviceAvailability;
+
 namespace Reeve.Application.Devices;
 
 public interface IPluginDeviceRuntimeService
@@ -7,6 +9,8 @@ public interface IPluginDeviceRuntimeService
     Task NotifyRehomedAsync(
         Guid oldDeviceId,
         Guid targetDeviceId,
+        DeviceAvailability? oldPreviousAvailability = null,
+        DeviceAvailability? targetPreviousAvailability = null,
         Action<Func<CancellationToken, Task>>? deferPush = null,
         CancellationToken cancellationToken = default);
     Task<PluginDeviceRuntimeResolution> SyncDiscoveredDeviceAsync(
@@ -33,7 +37,6 @@ public interface IPluginDeviceRuntimeService
         Guid logicalDeviceId,
         Guid sourceId,
         SourceHealth health,
-        DateTimeOffset timestamp,
         CancellationToken cancellationToken = default);
 }
 

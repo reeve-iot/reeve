@@ -21,7 +21,8 @@ public sealed class ReeveStatusSection(
     HeldUnitKinds heldKinds,
     IManagedConfigurationErrors configurationErrors,
     IAppliedSnapshotDeclarations snapshotDeclarations,
-    PoolAbsenceRule poolAbsence) : IStatusSectionSource
+    PoolAbsenceRule poolAbsence,
+    LocalHostedPools hostedPools) : IStatusSectionSource
 {
     public const string SectionName = "reeve";
 
@@ -54,6 +55,7 @@ public sealed class ReeveStatusSection(
             PluginFaultsKnown = pluginStartup.IsSettled,
             FaultedPlugins = faults.Select(fault => fault with { Message = Truncate(fault.Message)! }).ToArray(),
             PoolsNotConnected = poolsNotConnected,
+            HostedPools = hostedPools.Current(),
             PluginsWaitingForSecret = waiting.Select(wait => wait with { Reason = Truncate(wait.Reason)! }).ToArray(),
             SecretProvidersKnown = providerRegistry.Providers.All(provider => providerHealth.Get(provider.Id) is not null),
             SecretProviders = providerHealth.All()

@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledDrainable(PooledPlugin owner) : IPluginDrainable
+internal sealed class PooledDrainable(IPooledInstance owner) : IPluginDrainable
 {
     public async Task<byte[]?> CaptureStateAsync(CancellationToken ct)
     {

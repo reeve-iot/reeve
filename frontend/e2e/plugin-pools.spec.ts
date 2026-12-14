@@ -17,6 +17,7 @@ const DIALOG_TIMEOUT_MS = 15_000
 interface PoolView {
   id: string
   connected: boolean
+  isDefault: boolean
   types: Array<{ pluginTypeId: string; instances: Array<{ runningPoolId: string | null }> }> | null
 }
 
@@ -32,6 +33,7 @@ test.describe('extra plugin pools', () => {
     api = await newApiContext()
     removeLabelledPoolContainers()
     await resetDatabase(api)
+    await removePoolsOtherThanDefault(api)
     await expect.poll(async () => (await readPools(api)).map((pool) => pool.id)).toEqual([DEFAULT_POOL])
     await expect
       .poll(async () => runningPoolOfPooledType(await readPools(api)), { timeout: POLL_TIMEOUT_MS })
@@ -88,6 +90,32 @@ test.describe('extra plugin pools', () => {
     expect((await readPools(api)).map((pool) => pool.id)).toEqual([DEFAULT_POOL])
   })
 
+  test('a pool made the default places nothing already placed and is deleted empty without leaving a default', async ({ page }) => {
+    const poolId = newPoolId()
+    await loginThroughUi(page)
+    await page.goto(POOLS_PATH)
+
+    const token = await createPoolInPanel(page, api, poolId)
+    startPoolContainer(poolId, token)
+    await expectPoolConnected(api, poolId, true)
+
+    await makeDefaultInPanel(page, poolId)
+    await expect.poll(async () => defaultPoolId(await readPools(api))).toBe(poolId)
+    await expectPooledTypeRunsIn(api, DEFAULT_POOL)
+    await expect(page.getByTestId(`type-${DEFAULT_POOL}-${POOLED_TYPE}`)).toBeVisible({ timeout: POLL_TIMEOUT_MS })
+
+    await page.getByTestId(`pool-${poolId}`).getByRole('button', { name: /^Delete / }).click({ timeout: POLL_TIMEOUT_MS })
+    await expect(page.getByRole('dialog')).toContainText('This pool is the default.')
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    const deleted = await requestDeleteInPanel(page, poolId)
+    expect(deleted.status).toBe(204)
+    await expect(page.getByTestId(`pool-${poolId}`)).toHaveCount(0)
+    expect(defaultPoolId(await readPools(api))).toBeNull()
+    await expectPooledTypeRunsIn(api, DEFAULT_POOL)
+  })
+
   test('a type is assigned again from a clean state after a reset', async ({ page }) => {
     const poolId = newPoolId()
     await loginThroughUi(page)
@@ -102,6 +130,20 @@ test.describe('extra plugin pools', () => {
   })
 })
 
+async function removePoolsOtherThanDefault(api: APIRequestContext) {
+  for (const pool of await readPools(api)) {
+    if (pool.id === DEFAULT_POOL) {
+      continue
+    }
+    for (const type of pool.types ?? []) {
+      const move = await api.put(`${POOL_API}/${DEFAULT_POOL}/types/${type.pluginTypeId}`)
+      expect(move.ok(), `move ${type.pluginTypeId} to ${DEFAULT_POOL}: ${move.status()}`).toBe(true)
+    }
+    const removal = await api.delete(`${POOL_API}/${pool.id}`)
+    expect(removal.ok(), `delete the pool ${pool.id}: ${removal.status()}`).toBe(true)
+  }
+}
+
 function newPoolId() {
   return `e2e-${randomUUID().slice(0, 8)}`
 }
@@ -110,6 +152,10 @@ async function readPools(api: APIRequestContext): Promise<PoolView[]> {
   const response = await api.get(POOL_API)
   expect(response.ok(), `list the pools: ${response.status()}`).toBe(true)
   return (await response.json()) as PoolView[]
+}
+
+function defaultPoolId(pools: PoolView[]) {
+  return pools.find((pool) => pool.isDefault)?.id ?? null
 }
 
 function runningPoolOfPooledType(pools: PoolView[]) {
@@ -192,6 +238,15 @@ async function openMoveDialog(page: Page, fromPoolId: string, targetPoolId: stri
   await dialog.getByRole('combobox', { name: 'Target pool' }).click({ timeout: POLL_TIMEOUT_MS })
   await page.getByRole('option', { name: new RegExp(`\\(${targetPoolId}\\)$`) }).click({ timeout: POLL_TIMEOUT_MS })
   return dialog
+}
+
+async function makeDefaultInPanel(page: Page, poolId: string) {
+  const answered = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && response.url().endsWith(`${POOL_API}/${poolId}/default`),
+    { timeout: POLL_TIMEOUT_MS })
+  await page.getByTestId(`pool-${poolId}`).getByRole('button', { name: /^Make .* the default$/ }).click({ timeout: POLL_TIMEOUT_MS })
+  expect((await answered).status()).toBe(204)
+  await expect(page.getByTestId(`pool-${poolId}`).getByRole('button', { name: /^Clear default / })).toBeVisible({ timeout: POLL_TIMEOUT_MS })
 }
 
 async function moveTypeInPanel(page: Page, fromPoolId: string, targetPoolId: string) {

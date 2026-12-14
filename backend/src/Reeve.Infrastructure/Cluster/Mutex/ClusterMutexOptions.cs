@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Configuration;
 
 namespace Reeve.Infrastructure.Cluster.Mutex;
 
@@ -21,7 +22,12 @@ public sealed class ClusterMutexOptionsValidator(IOptions<ClusterOptions> cluste
             return ValidateOptionsResult.Fail($"{ClusterMutexOptions.SectionName}:{nameof(ClusterMutexOptions.RenewInterval)} must be positive.");
         }
 
-        var margin = cluster.Value.SafetyMargin;
+        if (!cluster.TryRead(out var clusterOptions))
+        {
+            return ValidateOptionsResult.Skip;
+        }
+
+        var margin = clusterOptions.SafetyMargin;
         if (options.TimeToLive - margin < options.RenewInterval * 2)
         {
             return ValidateOptionsResult.Fail(

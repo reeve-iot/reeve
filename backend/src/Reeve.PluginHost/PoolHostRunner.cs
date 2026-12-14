@@ -22,14 +22,12 @@ public sealed partial class PoolHostRunner
     private readonly ILoggerFactory loggerFactory;
     private readonly IReadOnlyList<IPoolInstanceEndpoints> endpointSets;
     private readonly IReadOnlyList<IPoolTypeEndpoints> typeEndpointSets;
-    private readonly PoolFileDirectory? filesDirectory;
+    private readonly PoolFileDirectory filesDirectory;
     private readonly PoolReadyMarker? readyMarker;
-    private readonly bool connectsFromOutside;
     private readonly ILogger logger;
 
-    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, bool connectsFromOutside, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null, PoolFileDirectory? filesDirectory = null, PoolReadyMarker? readyMarker = null)
+    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, PoolFileDirectory filesDirectory, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null, PoolReadyMarker? readyMarker = null)
     {
-        this.connectsFromOutside = connectsFromOutside;
         this.timeProvider = timeProvider;
         this.exitBound = exitBound;
         this.filesDirectory = filesDirectory;
@@ -38,24 +36,6 @@ public sealed partial class PoolHostRunner
         this.endpointSets = endpointSets ?? PoolEndpointSets.All;
         this.typeEndpointSets = typeEndpointSets ?? PoolEndpointSets.Types;
         logger = loggerFactory.CreateLogger<PoolHostRunner>();
-    }
-
-    public async Task<int> RunAsync(Stream input, Stream output, PoolHostArguments arguments, CancellationToken cancellationToken)
-    {
-        var run = await RunOnceAsync(input, output, arguments.PoolId, arguments.PoolReplicaId, cancellationToken).ConfigureAwait(false);
-        if (!run.SessionAccepted)
-        {
-            if (run.ExitCode == PoolHostExitCodes.HandshakeRefused)
-            {
-                LogHandshakeRefused(logger, run.Refusal, PoolBuild.Current, run.HostBuild!);
-            }
-            else if (run.ExitCode == PoolHostExitCodes.SessionLost)
-            {
-                LogHandshakeFailed(logger, run.Refusal!);
-            }
-        }
-
-        return run.ExitCode;
     }
 
     internal async Task<PoolHostRun> RunOnceAsync(Stream input, Stream output, string poolId, Guid replicaId, CancellationToken cancellationToken, Action<string>? accepted = null)
@@ -113,8 +93,8 @@ public sealed partial class PoolHostRunner
         using var caller = new GatedPoolCaller(session, timeProvider);
         await using var files = new PoolPluginFiles(filesDirectory, caller, timeProvider, loggerFactory.CreateLogger<PoolPluginFiles>());
         await using var meters = new PluginMeterForwarder(caller, timeProvider, loggerFactory.CreateLogger<PluginMeterForwarder>());
-        await using var instances = new PoolInstanceHost(caller, files, timeProvider, loggerFactory, connectsFromOutside: connectsFromOutside);
-        await using var types = new PoolTypeHost(caller, files, instances, timeProvider, loggerFactory, connectsFromOutside: connectsFromOutside);
+        await using var instances = new PoolInstanceHost(caller, files, timeProvider, loggerFactory);
+        await using var types = new PoolTypeHost(caller, files, instances, timeProvider, loggerFactory);
         instances.Register(session);
         foreach (var endpoints in endpointSets)
         {
@@ -144,12 +124,6 @@ public sealed partial class PoolHostRunner
 
         return new PoolHostRun(exitCode, true, null, ShutdownReason: Volatile.Read(ref shutdownReason));
     }
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "The handshake failed with {Code}.")]
-    private static partial void LogHandshakeFailed(ILogger logger, string code);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "The host refused the handshake with {Refusal}. This pool is build {PoolBuild}, the host is build {HostBuild}.")]
-    private static partial void LogHandshakeRefused(ILogger logger, string? refusal, string poolBuild, string hostBuild);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The host asked for a heartbeat of {HeartbeatSeconds} seconds, which is outside 1 to 30.")]
     private static partial void LogHeartbeatOutOfRange(ILogger logger, int heartbeatSeconds);

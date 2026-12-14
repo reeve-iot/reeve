@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Xunit;
@@ -290,7 +291,7 @@ public sealed class ActivationRemedyFunctionTests
     [Fact]
     public void A_native_start_whose_describe_overran_and_carries_no_pool_needs_a_restart() =>
         Classify(Ran(RegOk(), Start(new CallResult.Failed(
-                TestPoolLaunches.ChildFailures().DescribeOverran("zwave", "default", PooledTypeVerification.DescribeBudget).Message, null))))
+                new PoolFailures().DescribeOverran("zwave", "default", PooledTypeVerification.DescribeBudget).Message, null))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     private const string OutsidePool = "second";
@@ -301,7 +302,7 @@ public sealed class ActivationRemedyFunctionTests
     [Fact]
     public void A_start_whose_describe_overran_in_a_pool_that_connects_from_outside_needs_no_restart() =>
         Classify(Ran(RegOk(), Start(WaitingForOutsidePool(
-                TestPoolLaunches.ChildFailures().DescribeOverran("zwave", OutsidePool, PooledTypeVerification.DescribeBudget).Message))))
+                new PoolFailures().DescribeOverran("zwave", OutsidePool, PooledTypeVerification.DescribeBudget).Message))))
             .Remedy.Should().Be(ActivationRemedy.None);
 
     [Fact]
@@ -317,12 +318,12 @@ public sealed class ActivationRemedyFunctionTests
     [Fact]
     public void A_start_whose_pool_that_connects_from_outside_ended_its_session_needs_no_restart() =>
         Classify(Ran(RegOk(), Start(WaitingForOutsidePool(
-                TestPoolLaunches.ChildFailures().PoolEndedDuringVerification("zwave", OutsidePool).Message))))
+                new PoolFailures().PoolEndedDuringVerification("zwave", OutsidePool).Message))))
             .Remedy.Should().Be(ActivationRemedy.None);
 
     [Fact]
     public void A_start_whose_session_ended_in_create_in_a_pool_that_connects_from_outside_needs_no_restart() =>
-        Classify(Ran(RegOk(), Start(WaitingForOutsidePool(TestPoolLaunches.ChildFailures().PoolNotRunning(OutsidePool).Message))))
+        Classify(Ran(RegOk(), Start(WaitingForOutsidePool(new PoolFailures().PoolNotRunning(OutsidePool).Message))))
             .Remedy.Should().Be(ActivationRemedy.None);
 
     [Fact]

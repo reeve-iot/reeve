@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { server } from '../../test/server'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { setupUser } from '../../test/userEvent'
 import { queryClient } from '../../lib/queryClient'
 import type {
@@ -145,6 +145,12 @@ async function optionsOf(user: ReturnType<typeof setupUser>, combobox: string) {
   await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
   return names
 }
+
+beforeAll(async () => {
+  plan = simplePlan()
+  useControllerRoutes()
+  await warmUpRoute({ path: `/app/utility/tariffs/${PLAN_ID}` }, (wait) => screen.findByRole('heading', { name: 'G11 electricity' }, wait))
+})
 
 beforeEach(() => {
   queryClient.clear()

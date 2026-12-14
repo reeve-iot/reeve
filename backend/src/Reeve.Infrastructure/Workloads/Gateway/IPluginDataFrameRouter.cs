@@ -16,6 +16,10 @@ public interface IPluginDataFrameRouter
     string? GetPluginVersion(Guid pluginInstanceId);
 
     PluginIncarnation? ResolvePluginIncarnation(Guid pluginInstanceId);
+
+    bool IsSingleCopy(Guid pluginInstanceId) => false;
+
+    ValueTask<string?> UnreachableAsync(Guid pluginInstanceId, CancellationToken cancellationToken) => ValueTask.FromResult<string?>(null);
 }
 
 public sealed class NoPluginDataFrameRouter : IPluginDataFrameRouter
@@ -31,4 +35,6 @@ public sealed class NoPluginDataFrameRouter : IPluginDataFrameRouter
     public string? GetPluginVersion(Guid pluginInstanceId) => null;
 
     public PluginIncarnation? ResolvePluginIncarnation(Guid pluginInstanceId) => null;
+
+    public ValueTask<string?> UnreachableAsync(Guid pluginInstanceId, CancellationToken cancellationToken) => ValueTask.FromResult<string?>(null);
 }

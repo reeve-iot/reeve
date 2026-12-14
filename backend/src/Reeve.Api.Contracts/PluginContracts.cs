@@ -5,7 +5,9 @@ using Reeve.Contracts.Validation;
 namespace Reeve.Contracts;
 
 /// <summary>Operator-facing description of a plugin type (loaded factory + catalog metadata).
-/// <c>Verified</c> is computed server-side against <c>Plugins:VerifiedPublicKeys</c> — never settable from the manifest.</summary>
+/// <c>Verified</c> is computed server-side against <c>Plugins:VerifiedPublicKeys</c> — never settable from the manifest.
+/// <c>RunsInPool</c> is true for a native type, which runs only in the pool it is placed in; <c>PoolId</c> is that pool
+/// and is absent for a native type that is not placed, which does not run.</summary>
 public sealed record PluginTypeResponse(
     string PluginTypeId,
     string DisplayName,
@@ -21,7 +23,8 @@ public sealed record PluginTypeResponse(
     IReadOnlyList<string>? RequestedDeviceTypes = null,
     IReadOnlyList<string>? RequestedHosts = null,
     bool RequiresConsent = false,
-    string? PoolId = null);
+    string? PoolId = null,
+    bool RunsInPool = false);
 
 /// <summary>One requested permission from a plugin type's manifest, for the install consent screen.
 /// <c>Required</c> is a UI hint (the plugin won't function without it) — it never blocks install.</summary>
@@ -99,6 +102,11 @@ public sealed record PluginInstanceResponse(
     /// <summary>The message of <see cref="ReplicaHealthStatus"/>.</summary>
     public string? ReplicaHealthMessage { get; init; }
 
+    /// <summary>When the replica named by <see cref="HealthReplicaId"/> published the health this response shows; null
+    /// when the health was read live on the serving replica or no replica is named.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ReportedAtUtc { get; init; }
+
     /// <summary>When a delete of this instance began and has not finished; null for an instance that is not being deleted.
     /// Such an instance is disabled and refuses enabling, reloading and updating until a retried delete removes it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -144,8 +152,11 @@ public sealed record PluginNavEntryResponse(
     string? Icon);
 
 /// <summary>Preview data for the reload confirmation modal: loaded/pending SHA values, optional version
-/// strings (may be null), and the logical devices transiently affected by the reload.</summary>
+/// strings (may be null), and the logical devices transiently affected by the reload. <c>BuildKnown</c> is false when
+/// the instance runs at another replica and that replica could not be asked now, so the two SHA values are unknown and
+/// not absent.</summary>
 public sealed record PluginReloadPreviewResponse(
+    bool BuildKnown,
     string? LoadedSha,
     string? PendingSha,
     string? FromVersion,
@@ -182,7 +193,8 @@ public sealed record PluginReloadResponse(
     string PluginTypeId,
     string ReplicaId,
     DateTimeOffset ReloadedAtUtc,
-    string Message);
+    string Message,
+    DateTimeOffset? ReloadCompletedAtUtc = null);
 
 /// <summary>Response body for <c>GET /api/plugins/diagnostics/iframe-allowlist</c>: the configured
 /// <c>PluginDiagnostics:IframeAllowlist</c> values (trimmed, emptiness-filtered) that gate the <c>Iframe</c>-kind diagnostics view.</summary>

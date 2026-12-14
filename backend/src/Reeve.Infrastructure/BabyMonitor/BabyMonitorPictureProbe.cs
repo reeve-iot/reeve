@@ -28,11 +28,10 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
 
     public async Task<BabyMonitorVerdict?> ProbeAsync(BabyMonitorCameraRoute route, bool withinWarmup, CancellationToken ct)
     {
-        if (plugins.GetPlugin(route.PluginInstanceId) is not { } plugin)
-            return safeMode.IsActive || withinWarmup ? null : BabyMonitorVerdict.Failing;
+        if (plugins.GetPlugin(route.PluginInstanceId) is not { } plugin) return plugins.RemoteTableUnknown ? null : Absent(withinWarmup);
         var scope = scopes.CreateAsyncScope();
         var abandoned = new Call();
-        try { return await ProbeInScopeAsync(scope.ServiceProvider, plugin, route, abandoned, ct); }
+        try { return await ProbeInScopeAsync(scope.ServiceProvider, plugin, route, withinWarmup, abandoned, ct); }
         finally
         {
             if (abandoned.Abandoned is { } hung) _ = hung.ContinueWith(_ => { Release(abandoned.AbandonedSlot); return DisposeQuietlyAsync(scope); }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
@@ -40,7 +39,21 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
         }
     }
 
-    private async Task<BabyMonitorVerdict?> ProbeInScopeAsync(IServiceProvider services, IReevePlugin plugin, BabyMonitorCameraRoute route, Call abandoned, CancellationToken ct)
+    private BabyMonitorVerdict? Absent(bool withinWarmup) => safeMode.IsActive || withinWarmup ? null : BabyMonitorVerdict.Failing;
+
+    private async Task<bool> NotReachedAsync(IReevePlugin plugin, BabyMonitorCameraRoute route, Call abandoned, CancellationToken ct)
+    {
+        if (PluginCapabilities.Of<ICameraMediaSource>(plugin) is not { } source) return false;
+        try
+        {
+            await BoundedAsync(token => source.GetMediaOriginAsync(route.ExternalId, token).AsTask(), new Slot(route.PluginInstanceId, route.ExternalId, Step.Resolve), StepBudget, abandoned, ct);
+            return false;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception) { return true; }
+    }
+
+    private async Task<BabyMonitorVerdict?> ProbeInScopeAsync(IServiceProvider services, IReevePlugin plugin, BabyMonitorCameraRoute route, bool withinWarmup, Call abandoned, CancellationToken ct)
     {
         CameraMediaOrigin? origin;
         try
@@ -54,6 +67,7 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
             LogOriginNotResolved(logger, ex, route.ExternalId);
             return BabyMonitorVerdict.Failing;
         }
+        if (origin is null && await NotReachedAsync(plugin, route, abandoned, ct)) return Absent(withinWarmup);
         Uri? snapshot = null;
         try { if (origin is { SupportsSnapshot: true }) snapshot = origin.ResolveSnapshotUri(); }
         catch (Exception ex)
@@ -62,6 +76,11 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
             return BabyMonitorVerdict.Failing;
         }
         if (origin is not null && snapshot is not null) return await SnapshotAsync(services.GetRequiredService<CameraProxyClient>(), route, origin, snapshot, abandoned, ct);
+        return await NegotiationVerdictAsync(services, plugin, route, abandoned, ct);
+    }
+
+    private async Task<BabyMonitorVerdict?> NegotiationVerdictAsync(IServiceProvider services, IReevePlugin plugin, BabyMonitorCameraRoute route, Call abandoned, CancellationToken ct)
+    {
         try
         {
             var opener = services.GetRequiredService<ICameraWebRtcSessionOpener>();

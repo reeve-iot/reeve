@@ -487,6 +487,8 @@ public sealed class DeviceModelGate(
         var targetId = target?.Id ?? Guid.NewGuid();
 
         var now = RehomeTimestamp(old, target);
+        var oldPreviousAvailability = old.Availability;
+        DeviceAvailability? targetPreviousAvailability = target?.Availability;
         var result = LogicalDevice.RehomeSource(old, sourceId, descriptor.DeviceType.ToString(), target, targetId, now);
         if (old.IsRetired != plan.RetireOwner)
             throw new InvalidOperationException($"Device {oldDeviceId} was planned {(plan.RetireOwner ? "retired" : "kept")} but ended the other way.");
@@ -521,7 +523,11 @@ public sealed class DeviceModelGate(
         var changed = diff.Deltas.Where(delta => delta.Key is not null).Select(delta => delta.Key!).ToHashSet(StringComparer.Ordinal);
         return new DeviceModelGateResult(ModelChangePathKind.Structural, eventId, descriptor, changed)
         {
-            Rehome = new DeviceModelRehomeResult(oldDeviceId, result.Target.Id, result.TargetCreated, old.IsRetired),
+            Rehome = new DeviceModelRehomeResult(oldDeviceId, result.Target.Id, result.TargetCreated, old.IsRetired)
+            {
+                OldPreviousAvailability = oldPreviousAvailability,
+                TargetPreviousAvailability = targetPreviousAvailability,
+            },
             CollapseDeferred = deferred,
         };
     }

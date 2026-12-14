@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Reeve.Api.IntegrationTests.ClusterAcceptance;
+using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
@@ -21,6 +23,8 @@ namespace Reeve.Api.IntegrationTests.Automations;
 public sealed class WorkflowExecutionHistoryRetentionTests
 {
     private const int RetentionDays = 90;
+
+    private static readonly TimeSpan ServingBound = TimeSpan.FromMinutes(3);
 
     private readonly ReeveApiFactory factory;
     private readonly HttpClient client;
@@ -139,6 +143,7 @@ public sealed class WorkflowExecutionHistoryRetentionTests
     {
         var (workflowId, versionId) = await CreateWorkflowAsync();
         var run = Guid.NewGuid();
+        var control = Guid.NewGuid();
 
         var registered = factory.Services.GetServices<IHostedService>()
             .OfType<ReeveWorkflow.History.WorkflowExecutionHistoryRetentionService>()
@@ -149,9 +154,14 @@ public sealed class WorkflowExecutionHistoryRetentionTests
             factory.Clock.UtcNow = DateTimeOffset.UtcNow.AddYears(-5);
             await SeedRunAsync(run, workflowId, versionId, WorkflowExecutionStatus.Succeeded,
                 completedAt: factory.Clock.UtcNow.AddDays(-1));
+            await SeedRunAsync(control, workflowId, versionId, WorkflowExecutionStatus.Succeeded,
+                completedAt: factory.Clock.UtcNow.AddDays(-(RetentionDays + 1)));
+            await ReplicaPhases.WaitForPhaseAsync(factory.Services, ReplicaPhase.Serving, ServingBound);
 
             await registered.RunSweepTickAsync(CancellationToken.None);
 
+            (await CountLogsAsync(control)).Should()
+                .Be(0, "the registered sweep must have run and deleted the expired control run");
             (await CountLogsAsync(run)).Should()
                 .Be(1, "the registered sweep must read the clock Reeve owns, not TimeProvider.System");
         }

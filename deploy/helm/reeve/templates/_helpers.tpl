@@ -256,10 +256,9 @@ The backend pod spec — the entire `template:` block shared by the backend Depl
 MUST be invoked with the ROOT context `.` (for `$.Template.BasePath`) and `nindent 2` at the call site.
 */}}
 {{- define "reeve.backend.podSpec" -}}
-{{- $_ := include "reeve.defaultPool.validate" . -}}
+{{- $_ := include "reeve.pools.validate" . -}}
 {{- $_ := include "reeve.secrets.validateSources" . -}}
 {{- $mode := include "reeve.plugins.mode" . -}}
-{{- $defaultPoolSidecar := eq (include "reeve.defaultPool.mode" .) "sidecar" -}}
 template:
   metadata:
     annotations:
@@ -282,7 +281,7 @@ template:
     {{- end }}
     serviceAccountName: {{ include "reeve.serviceAccountName" . }}
     {{- /* No container of the pod gets the account's token from the platform: the backend container mounts it from
-           the projected volume below, and a sidecar that runs plugins mounts none. */}}
+           the projected volume below. */}}
     automountServiceAccountToken: false
     terminationGracePeriodSeconds: {{ include "reeve.backend.shutdownGracePeriodSeconds" . }}
     {{- $waitForRedis := or .Values.redis.builtin.enabled .Values.redis.external.enabled }}
@@ -298,11 +297,6 @@ template:
         {{- end }}
       {{- if $waitForRedis }}
       {{- include "reeve.redis.waitInitContainer" . | nindent 6 }}
-      {{- end }}
-      {{- if $defaultPoolSidecar }}
-      {{- /* A native sidecar: it starts before the backend container and stops after it. It has no probe, and its
-             container does not exit with the pool process. */}}
-      {{- include "reeve.defaultPool.container" . | nindent 6 }}
       {{- end }}
     containers:
       - name: backend
@@ -493,31 +487,14 @@ template:
             valueFrom:
               fieldRef:
                 fieldPath: status.podIP
-          {{- if $defaultPoolSidecar }}
-          {{- /* The default pool connects as every pool that connects, so the backend launches none. */}}
-          - name: Plugins__Pools__Default__Launch
-            value: "None"
-          - name: Plugins__Pools__Default__Token_FILE
-            value: {{ include "reeve.defaultPool.backendTokenFile" . | quote }}
-          {{- end }}
-          {{- if .Values.pools }}
-          {{- /* The proxy the pools of this chart reach the network through: the pool is told the port. With the
-                 default pool in this pod the pools reach it on the pod's own address. */}}
+          {{- /* The proxy the pools reach the network through. A binding's credentials live in the memory of the
+                 backend that holds the pool's session, so a pool reaches the proxy of that backend: its pod address. */}}
           - name: Plugins__Pools__EgressProxy__ListenAddress
             value: "0.0.0.0"
           - name: Plugins__Pools__EgressProxy__Port
             value: {{ include "reeve.pools.egressPort" . | quote }}
           - name: Plugins__Pools__EgressProxy__AdvertisedHost
-            value: {{ if $defaultPoolSidecar }}"$(REEVE_POD_IP)"{{ else }}{{ include "reeve.backend.serviceName" . | quote }}{{ end }}
-          {{- else if $defaultPoolSidecar }}
-          {{- /* Only the sidecar of this pod reaches the proxy, so it listens on the loopback address. */}}
-          - name: Plugins__Pools__EgressProxy__ListenAddress
-            value: "127.0.0.1"
-          - name: Plugins__Pools__EgressProxy__Port
-            value: {{ include "reeve.pools.egressPort" . | quote }}
-          - name: Plugins__Pools__EgressProxy__AdvertisedHost
-            value: "127.0.0.1"
-          {{- end }}
+            value: "$(REEVE_POD_IP)"
           {{- include "reeve.cluster.env" . | trim | nindent 10 }}
           {{- /* Start-up fails without a replica id, clustered or not, so the pod name is always exported. */}}
           - name: REPLICA_ID
@@ -696,11 +673,6 @@ template:
           - name: kube-api-access
             mountPath: /var/run/secrets/kubernetes.io/serviceaccount
             readOnly: true
-          {{- if $defaultPoolSidecar }}
-          - name: default-pool-token
-            mountPath: {{ include "reeve.defaultPool.backendTokenDirectory" . }}
-            readOnly: true
-          {{- end }}
           {{- if and .Values.adapters.matterBridge.enabled (include "reeve.matterBridge.tokenMountNeeded" .) }}
           - name: matter-bridge-token
             mountPath: /run/reeve-secrets/matter-bridge
@@ -756,9 +728,6 @@ template:
                   - path: namespace
                     fieldRef:
                       fieldPath: metadata.namespace
-      {{- if $defaultPoolSidecar }}
-      {{- include "reeve.defaultPool.volumes" . | nindent 6 }}
-      {{- end }}
       {{- include "reeve.backend.hostSecretVolumes" (dict "root" . "serving" true) | trim | nindent 6 }}
       {{- if include "reeve.managed.mountNeeded" . }}
       - name: managed-config
@@ -887,9 +856,6 @@ template:
 {{- if and (or $askPreviousKeySource.value $askPreviousKeySource.existingSecret $askPreviousKeySource.externalSecret $askPreviousKeySource.file $askPreviousKeySource.ref) (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.previousKeySource only verifies during a rotation and needs a key: remove cluster.ask.allowNoKey." -}}{{- end -}}
 {{- if and .Values.cluster.ask.acceptUnauthenticated (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.acceptUnauthenticated only applies while introducing the Ask key: remove cluster.ask.allowNoKey, or the flag." -}}{{- end -}}
 {{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "adapters.matterBridge.workloadToken" $matterTokenSource "adapters.matterBridge.dacKey" $matterDacKeySource "cameras.mediaPlane.auth.password" $mediaPasswordSource "cameras.mediaPlane.ingest.secret" $mediaIngestSource "cluster.ask.keySource" $askKeySource "cluster.ask.previousKeySource" $askPreviousKeySource -}}
-{{- if eq (include "reeve.defaultPool.mode" .) "sidecar" -}}
-{{- $_ := set $sources "defaultPool.tokenSource" (include "reeve.defaultPool.tokenSource" . | fromYaml) -}}
-{{- end -}}
 {{- range $name, $source := $sources }}
 {{- if and $source.ref (not (has $name (list "database.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek" "cluster.ask.keySource" "cluster.ask.previousKeySource"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
 {{- $count := 0 -}}
@@ -954,7 +920,6 @@ Call with (dict "root" $ "id" "<setting id>"); prints one of ref, file, existing
 {{- else if eq .id "media-ingest" }}{{ $s = include "reeve.mediaPlane.ingestSource" $r | fromYaml }}
 {{- else if eq .id "cluster-ask-key" }}{{ $s = include "reeve.clusterAsk.keySource" $r | fromYaml }}
 {{- else if eq .id "cluster-ask-previous-key" }}{{ $s = $r.Values.cluster.ask.previousKeySource | default dict }}
-{{- else if eq .id "default-pool-token" }}{{ $s = include "reeve.defaultPool.tokenSource" $r | fromYaml }}
 {{- else }}{{ fail (printf "reeve.secret.mode: unknown secret id %q" .id) }}
 {{- end -}}
 {{- if $s.ref }}{{- if has .id (list "jwt" "bootstrap" "oidc-state" "database-password" "dataprotection-kek" "dataprotection-kek-previous" "cluster-ask-key" "cluster-ask-previous-key") }}ref{{- else }}{{- fail (printf "secret id %q does not support a provider ref." .id) }}{{- end }}
@@ -2323,21 +2288,21 @@ paths: {}
 {{- end }}
 
 {{/*
-The port of the proxy the backend offers extra plugin pools, a whole number of 1-65535. Read only when pools is set.
+The port of the proxy the backend offers the pools, a whole number of 1-65535.
 */}}
 {{- define "reeve.pools.egressPort" -}}
 {{- include "reeve.wholeNumber" (dict "key" "backend.poolEgressProxy.port" "value" .Values.backend.poolEgressProxy.port "min" 1 "max" 65535 "authority" "a port has") -}}
 {{- end }}
 
 {{/*
-The name of the Deployment of one extra plugin pool. Input: dict "root" $ "id" <pool id>.
+The name of the Deployment of one plugin pool. Input: dict "root" $ "id" <pool id>.
 */}}
 {{- define "reeve.pools.name" -}}
 {{ include "reeve.fullname" .root }}-pool-{{ .id }}
 {{- end }}
 
 {{/*
-The Secret that holds the token of one extra plugin pool. Input: dict "root" $ "pool" <pool entry>.
+The Secret that holds the token of one plugin pool. Input: dict "root" $ "pool" <pool entry>.
 The pool's Deployment hashes this manifest, so a new token restarts that pool alone.
 */}}
 {{- define "reeve.pools.tokenSecret" -}}
@@ -2359,7 +2324,7 @@ stringData:
 {{- end }}
 
 {{/*
-Refuses the proxy port of the backend's own HTTP port. Read when pools is set or the default pool is a sidecar.
+Refuses the proxy port of the backend's own HTTP port.
 */}}
 {{- define "reeve.pools.validateEgressPort" -}}
 {{- if eq (include "reeve.pools.egressPort" . | int) 8080 -}}
@@ -2368,16 +2333,24 @@ Refuses the proxy port of the backend's own HTTP port. Read when pools is set or
 {{- end }}
 
 {{/*
-Refuses what the chart cannot render safely for pools. No message holds a token, and a message names an id only when
-the id has the shape of a pool id.
+Refuses what the chart cannot render safely for pools: a defaultPool setting, a proxy port that is the backend's own,
+a backend.extraEnv entry that sets what the chart sets for the pools, and a bad pools entry. No message holds a token,
+and a message names an id only when the id has the shape of a pool id.
 */}}
 {{- define "reeve.pools.validate" -}}
+{{- if hasKey .Values "defaultPool" -}}
+{{- fail "defaultPool is not a setting of this chart: every pool, the default one included, is created in the panel, which also chooses the default. List the pool under pools with the token the panel showed." -}}
+{{- end -}}
+{{- $_ := include "reeve.pools.validateEgressPort" . -}}
+{{- range $i, $entry := .Values.backend.extraEnv -}}
+{{- $name := toString (default "" $entry.name) -}}
+{{- if or (hasPrefix "plugins__pools__default__" (lower $name)) (hasPrefix "plugins__pools__egressproxy__" (lower $name)) -}}
+{{- fail (printf "backend.extraEnv[%d] sets %s, a setting the chart owns or the backend refuses: the pools and the backend must agree on them. Remove it; backend.poolEgressProxy sets the proxy port." $i $name) -}}
+{{- end -}}
+{{- end -}}
 {{- if .Values.pools -}}
 {{- if not (kindIs "slice" .Values.pools) -}}
 {{- fail "pools must be a list of entries, each with an id and either token or existingSecret." -}}
-{{- end -}}
-{{- if include "reeve.backend.clustered" . -}}
-{{- fail "pools cannot be combined with a clustered backend (coordination.clustered=true, or replicaCount above 1 while coordination.clustered is unset): a clustered backend refuses every extra pool at boot. Run one replica, or remove pools." -}}
 {{- end -}}
 {{- $ids := dict -}}
 {{- range $i, $pool := .Values.pools -}}
@@ -2393,9 +2366,6 @@ the id has the shape of a pool id.
 {{- if gt (len (include "reeve.pools.name" (dict "root" $ "id" $pool.id))) 63 -}}
 {{- fail (printf "pools[%d].id makes a Kubernetes name of more than 63 characters with the release's name. Use a shorter id of the pool or a shorter fullnameOverride." $i) -}}
 {{- end -}}
-{{- if eq $pool.id "default" -}}
-{{- fail (printf "pools[%d].id must not be \"default\": that id is the default pool, which runs as a sidecar of the backend pod or as a child of the backend (defaultPool.mode). Use the id of a pool created in the panel." $i) -}}
-{{- end -}}
 {{- if hasKey $ids $pool.id -}}
 {{- fail (printf "pools[%d].id %q is listed twice. Every pool has one entry." $i $pool.id) -}}
 {{- end -}}
@@ -2404,6 +2374,9 @@ the id has the shape of a pool id.
 {{- $hasExisting := not (empty $pool.existingSecret) -}}
 {{- if eq $hasToken $hasExisting -}}
 {{- fail (printf "pools entry %q must set exactly one of token and existingSecret, not both and not neither." $pool.id) -}}
+{{- end -}}
+{{- if and (hasKey $pool "extraEnv") (not (kindIs "invalid" $pool.extraEnv)) (not (kindIs "slice" $pool.extraEnv)) -}}
+{{- fail (printf "pools[%d].extraEnv must be a list of environment entries." $i) -}}
 {{- end -}}
 {{- if $hasToken -}}
 {{- if not (kindIs "string" $pool.token) -}}
@@ -2416,202 +2389,16 @@ the id has the shape of a pool id.
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- $_ := include "reeve.pools.validateEgressPort" . -}}
-{{- $port := include "reeve.pools.egressPort" . | int -}}
-{{- if eq $port (int .Values.service.backend.port) -}}
-{{- fail (printf "backend.poolEgressProxy.port must not equal service.backend.port (%d): the backend Service would carry two ports with one number. Choose another port, such as 1080." $port) -}}
-{{- end -}}
 {{- end -}}
 {{- end }}
 
 {{/*
-One container that runs the plugin host program as a pool that connects, in the image of the backend.
-Input: dict "root" $ "name" <container name> "id" <pool id> "url" <backend URL> "command" <list of words>
-"resources" <resources map> "tokenVolume" "filesVolume" "tmpVolume" <volume names>, and "ready" true to
-mark the pool ready while its session is accepted and to probe that mark. Optional: "script" in place of "command"
-(a shell script run as /bin/sh -c), "restartPolicy" (Always makes the container a native sidecar), "extraEnv" (a
-list of environment entries rendered after the pool's own).
+The loop a pool container runs: the pool program, started again after a pause that doubles from 1 to 30 seconds and
+starts over after a run of more than 60 seconds. A pool process that exits ends its session and nothing else, so the
+container stays up. The exit code 2 of the pool program, which means bad arguments, ends the loop with 2. SIGTERM and
+SIGINT are passed to the running process and, once it has ended, end the loop with 0.
 */}}
-{{- define "reeve.pool.container" -}}
-{{- $words := list }}
-{{- range .command }}
-{{- $words = append $words (quote .) }}
-{{- end -}}
-- name: {{ .name }}
-  {{- with .restartPolicy }}
-  restartPolicy: {{ . }}
-  {{- end }}
-  {{- /* Exactly the backend's image and tag: the handshake refuses any other build. */}}
-  image: {{ include "reeve.image" (merge (dict "defaultTag" .root.Chart.AppVersion) .root.Values.image.backend) | quote }}
-  imagePullPolicy: {{ .root.Values.image.backend.pullPolicy }}
-  {{- /* The image starts the backend by default; the pool is the plugin host program. */}}
-  {{- if .script }}
-  command:
-    - /bin/sh
-    - -c
-    - |
-      {{- .script | nindent 6 }}
-  {{- else }}
-  command: [{{ join ", " $words }}]
-  {{- end }}
-  {{- with .root.Values.securityContext }}
-  securityContext:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-  env:
-    - name: REEVE_POOL_ID
-      value: {{ .id | quote }}
-    - name: REEVE_POOL_URL
-      value: {{ .url | quote }}
-    - name: REEVE_POOL_TOKEN_FILE
-      value: /run/reeve-secrets/pool/token
-    - name: REEVE_POOL_FILES_DIR
-      value: /var/lib/reeve
-    {{- if .ready }}
-    - name: REEVE_POOL_READY_FILE
-      value: /tmp/reeve-pool-ready
-    {{- end }}
-    {{- with .extraEnv }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
-  {{- if .ready }}
-  readinessProbe:
-    exec:
-      command:
-        - /bin/sh
-        - -c
-        - '[ -f "$REEVE_POOL_READY_FILE" ]'
-    failureThreshold: 1
-  {{- end }}
-  volumeMounts:
-    - name: {{ .tokenVolume }}
-      mountPath: /run/reeve-secrets/pool
-      readOnly: true
-    - name: {{ .filesVolume }}
-      mountPath: /var/lib/reeve
-    - name: {{ .tmpVolume }}
-      mountPath: /tmp
-  resources:
-    {{- toYaml .resources | nindent 4 }}
-{{- end }}
-
-{{/*
-The volumes of a pool container: its token from a Secret, the plugin files it fetches and its temporary files.
-Input: dict "tokenVolume" "filesVolume" "tmpVolume" <volume names> "secretName" <Secret> "secretKey" <key in it>.
-*/}}
-{{- define "reeve.pool.volumes" -}}
-- name: {{ .tokenVolume }}
-  secret:
-    secretName: {{ .secretName }}
-    items:
-      - key: {{ .secretKey }}
-        path: token
-{{- /* Where the pool keeps the plugin files it fetches from the backend. */}}
-- name: {{ .filesVolume }}
-  emptyDir: {}
-{{- /* Temporary files. */}}
-- name: {{ .tmpVolume }}
-  emptyDir:
-    sizeLimit: 1Gi
-{{- end }}
-
-{{/*
-Where the default pool runs: "sidecar" (a container of the backend pod) or "child" (the backend launches it). Empty
-defaultPool.mode means sidecar, or child when the backend is clustered, which refuses a default pool it does not launch.
-*/}}
-{{- define "reeve.defaultPool.mode" -}}
-{{- $mode := .Values.defaultPool.mode | default "" | toString -}}
-{{- if not (has $mode (list "" "sidecar" "child")) -}}
-{{- fail (printf "defaultPool.mode=%q is invalid. Must be one of: sidecar, child, or empty." $mode) -}}
-{{- end -}}
-{{- $clustered := not (empty (include "reeve.backend.clustered" .)) -}}
-{{- if and (eq $mode "sidecar") $clustered -}}
-{{- fail "defaultPool.mode=sidecar cannot be combined with a clustered backend (coordination.clustered=true, or replicaCount above 1 while coordination.clustered is unset): a clustered host launches its own default pool on every replica. Set defaultPool.mode to child or leave it empty, or run one replica." -}}
-{{- end -}}
-{{- if $mode -}}{{ $mode }}{{- else if $clustered -}}child{{- else -}}sidecar{{- end -}}
-{{- end }}
-
-{{- /*
-The token the backend and the sidecar share. With no tokenSource the chart generates one once, keeps it in the
-<fullname>-default-pool-token Secret and reads it back on upgrade, memoised on .Values so every template in one render
-sees the same token. Under ArgoCD lookup returns nothing and a new token would be minted on every sync, so the chart
-refuses and asks for a tokenSource instead.
-*/ -}}
-{{- define "reeve.defaultPool.tokenSource" -}}
-{{- $source := .Values.defaultPool.tokenSource | default dict -}}
-{{- if or $source.file $source.ref -}}
-{{- fail "defaultPool.tokenSource does not support file or ref: the sidecar reads its token from a Secret the chart mounts, and it has no provider for a ref and no access to the backend's hostSecretMounts. Use value, existingSecret or externalSecret, or set defaultPool.mode=child." -}}
-{{- end -}}
-{{- if or $source.value $source.existingSecret $source.externalSecret -}}
-{{ toYaml $source }}
-{{- else -}}
-{{ toYaml (dict "value" (include "reeve.defaultPool.generatedToken" .)) }}
-{{- end -}}
-{{- end -}}
-
-{{- define "reeve.defaultPool.generatedToken" -}}
-{{- if not (hasKey .Values.defaultPool "generatedToken") -}}
-{{- if .Values.argocd.enabled -}}
-{{- fail "defaultPool.mode resolves to sidecar with argocd.enabled=true and no defaultPool.tokenSource.\nThe backend and the sidecar share a token, and the chart cannot keep a generated one: under ArgoCD `lookup` returns nothing, so a new token would be minted on every sync.\nSet defaultPool.tokenSource to value, existingSecret or externalSecret (a token is rpt_ followed by 43 characters of letters, digits, hyphen and underscore), or set defaultPool.mode=child." -}}
-{{- end -}}
-{{- $existing := lookup "v1" "Secret" .Release.Namespace (include "reeve.defaultPool.generatedSecretName" .) -}}
-{{- $token := "" -}}
-{{- if and $existing $existing.data (index $existing.data "token") -}}
-{{- $token = index $existing.data "token" | b64dec -}}
-{{- else -}}
-{{- $token = printf "rpt_%s" (randAlphaNum 43) -}}
-{{- end -}}
-{{- $_ := set .Values.defaultPool "generatedToken" $token -}}
-{{- end -}}
-{{- .Values.defaultPool.generatedToken -}}
-{{- end -}}
-
-{{- define "reeve.defaultPool.generatedSecretName" -}}
-{{ include "reeve.fullname" . }}-default-pool-token
-{{- end -}}
-
-{{- define "reeve.defaultPool.tokenSecretName" -}}
-{{ include "reeve.secret.name" (dict "root" . "source" (include "reeve.defaultPool.tokenSource" . | fromYaml) "fallback" (include "reeve.defaultPool.generatedSecretName" .) "existingName" "") }}
-{{- end -}}
-
-{{- define "reeve.defaultPool.tokenSecretKey" -}}
-{{ include "reeve.secret.key" (dict "source" (include "reeve.defaultPool.tokenSource" . | fromYaml) "fallback" "token") }}
-{{- end -}}
-
-{{- define "reeve.defaultPool.backendTokenDirectory" -}}
-/run/reeve-secrets/default-pool
-{{- end -}}
-
-{{- define "reeve.defaultPool.backendTokenFile" -}}
-{{ include "reeve.defaultPool.backendTokenDirectory" . }}/token
-{{- end -}}
-
-{{/*
-Refuses what the chart cannot render safely for the default pool: a proxy port that is the backend's own, and a
-backend.extraEnv entry that sets what the chart sets for the sidecar and so would give the backend a token or proxy
-address the sidecar does not have.
-*/}}
-{{- define "reeve.defaultPool.validate" -}}
-{{- if eq (include "reeve.defaultPool.mode" .) "sidecar" -}}
-{{- $_ := include "reeve.defaultPool.tokenSource" . -}}
-{{- $_ := include "reeve.pools.validateEgressPort" . -}}
-{{- range $i, $entry := .Values.backend.extraEnv -}}
-{{- $name := toString (default "" $entry.name) -}}
-{{- if or (hasPrefix "plugins__pools__default__" (lower $name)) (hasPrefix "plugins__pools__egressproxy__" (lower $name)) -}}
-{{- fail (printf "backend.extraEnv[%d] sets %s, which the chart sets itself while the default pool runs as a sidecar: the backend would read a token or a proxy address the sidecar does not have. Remove it and use defaultPool and backend.poolEgressProxy, or set defaultPool.mode=child." $i $name) -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- end }}
-
-{{/*
-The loop the sidecar's container runs: the pool program, started again after a pause that doubles from 1 to 30 seconds
-and starts over after a run of more than 60 seconds, the values of the supervisor that launches the child. A pool
-process that exits ends its session and nothing else, so the container stays up. The exit code 2
-of the pool program, which means bad arguments, ends the loop with 2. SIGTERM and SIGINT are passed to the running
-process and, once it has ended, end the loop with 0.
-*/}}
-{{- define "reeve.defaultPool.script" -}}
+{{- define "reeve.pool.script" -}}
 child=
 stopping=
 delay=1
@@ -2641,14 +2428,78 @@ done
 {{- end -}}
 
 {{/*
-The sidecar container of the backend pod: the pool program of the backend's own image, connected to the backend over
-the pod's loopback address as every pool that connects. It mounts nothing of the backend's.
+The container of a pool: the pool program of the backend's own image, run by the loop above, connected to the backend
+like every pool. It has no probe: a pool the backend does not admit is the backend's alert, not a state of
+the pod.
+Input: dict "root" $ "name" <container name> "id" <pool id> "url" <backend URL> "resources" <resources map>
+"tokenVolume" "filesVolume" "tmpVolume" <volume names>. Optional: "extraEnv" (a list of environment entries rendered
+after the pool's own).
 */}}
-{{- define "reeve.defaultPool.container" -}}
-{{- $env := concat (list (dict "name" "XDG_CACHE_HOME" "value" "/tmp/.cache")) (.Values.defaultPool.extraEnv | default list) -}}
-{{- include "reeve.pool.container" (dict "root" . "name" "default-pool" "id" "default" "url" "http://127.0.0.1:8080" "script" (include "reeve.defaultPool.script" .) "restartPolicy" "Always" "extraEnv" $env "resources" .Values.defaultPool.resources "tokenVolume" "default-pool-token" "filesVolume" "default-pool-files" "tmpVolume" "default-pool-tmp") -}}
-{{- end -}}
+{{- define "reeve.pool.container" -}}
+- name: {{ .name }}
+  {{- /* Exactly the backend's image and tag: the handshake refuses any other build. */}}
+  image: {{ include "reeve.image" (merge (dict "defaultTag" .root.Chart.AppVersion) .root.Values.image.backend) | quote }}
+  imagePullPolicy: {{ .root.Values.image.backend.pullPolicy }}
+  {{- /* The image starts the backend by default; the pool is the plugin host program. */}}
+  command:
+    - /bin/sh
+    - -c
+    - |
+      {{- include "reeve.pool.script" . | nindent 6 }}
+  {{- with .root.Values.securityContext }}
+  securityContext:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  env:
+    - name: REEVE_POOL_ID
+      value: {{ .id | quote }}
+    - name: REEVE_POOL_URL
+      value: {{ .url | quote }}
+    - name: REEVE_POOL_TOKEN_FILE
+      value: /run/reeve-secrets/pool/token
+    - name: REEVE_POOL_FILES_DIR
+      value: /var/lib/reeve
+    - name: XDG_CACHE_HOME
+      value: /tmp/.cache
+    {{- with .extraEnv }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  volumeMounts:
+    - name: {{ .tokenVolume }}
+      mountPath: /run/reeve-secrets/pool
+      readOnly: true
+    - name: {{ .filesVolume }}
+      mountPath: /var/lib/reeve
+    - name: {{ .tmpVolume }}
+      mountPath: /tmp
+  resources:
+    {{- toYaml .resources | nindent 4 }}
+{{- end }}
 
-{{- define "reeve.defaultPool.volumes" -}}
-{{- include "reeve.pool.volumes" (dict "tokenVolume" "default-pool-token" "filesVolume" "default-pool-files" "tmpVolume" "default-pool-tmp" "secretName" (include "reeve.defaultPool.tokenSecretName" .) "secretKey" (include "reeve.defaultPool.tokenSecretKey" .)) -}}
-{{- end -}}
+{{/*
+The volume that holds the token of a pool: a Secret with one key, mounted as the file `token`.
+Input: dict "tokenVolume" <volume name> "secretName" <Secret> "secretKey" <key in it>.
+*/}}
+{{- define "reeve.pool.tokenVolume" -}}
+- name: {{ .tokenVolume }}
+  secret:
+    secretName: {{ .secretName }}
+    items:
+      - key: {{ .secretKey }}
+        path: token
+{{- end }}
+
+{{/*
+The volumes of a pool container: its token from a Secret, the plugin files it fetches and its temporary files.
+Input: dict "tokenVolume" "filesVolume" "tmpVolume" <volume names> "secretName" <Secret> "secretKey" <key in it>.
+*/}}
+{{- define "reeve.pool.volumes" -}}
+{{ include "reeve.pool.tokenVolume" . }}
+{{- /* Where the pool keeps the plugin files it fetches from the backend. */}}
+- name: {{ .filesVolume }}
+  emptyDir: {}
+{{- /* Temporary files. */}}
+- name: {{ .tmpVolume }}
+  emptyDir:
+    sizeLimit: 1Gi
+{{- end }}

@@ -276,7 +276,7 @@ public sealed partial class PoolHttpEgressTests
     public async Task A_request_while_nothing_listens_at_an_ipv6_proxy_address_logs_the_proxy_in_brackets_once()
     {
         var logs = new RecordingLoggerFactory();
-        using var invoker = LogInvoker(logs, new FakeTimeProvider(), "::1", false, new HttpRequestException(HttpRequestError.ConnectionError, "refused"));
+        using var invoker = LogInvoker(logs, new FakeTimeProvider(), "::1", new HttpRequestException(HttpRequestError.ConnectionError, "refused"));
 
         await Assert.ThrowsAsync<HttpRequestException>(
             () => Guarded.For(invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://granted.test:8080/secret-segment"), TestContext.Current.CancellationToken), "the failure"));
@@ -289,7 +289,7 @@ public sealed partial class PoolHttpEgressTests
     public async Task A_request_whose_proxy_name_does_not_resolve_logs_the_proxy_at_the_handler()
     {
         var logs = new RecordingLoggerFactory();
-        using var invoker = LogInvoker(logs, new FakeTimeProvider(), "egress-proxy.invalid", false, new HttpRequestException(HttpRequestError.NameResolutionError, "no such host"));
+        using var invoker = LogInvoker(logs, new FakeTimeProvider(), "egress-proxy.invalid", new HttpRequestException(HttpRequestError.NameResolutionError, "no such host"));
 
         await Assert.ThrowsAsync<HttpRequestException>(
             () => Guarded.For(invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://granted.test:8080/"), TestContext.Current.CancellationToken), "the failure"));
@@ -314,10 +314,10 @@ public sealed partial class PoolHttpEgressTests
     }
 
     [Fact]
-    public async Task A_timeout_that_is_not_the_callers_logs_both_possibilities_in_a_pool_that_connects_from_outside()
+    public async Task A_timeout_that_is_not_the_callers_logs_both_possibilities()
     {
         var logs = new RecordingLoggerFactory();
-        using var invoker = LogInvoker(logs, new FakeTimeProvider(), "127.0.0.1", true, ProbeTimeout());
+        using var invoker = LogInvoker(logs, new FakeTimeProvider(), "127.0.0.1", ProbeTimeout());
 
         await Assert.ThrowsAsync<TaskCanceledException>(
             () => Guarded.For(invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://granted.test:8080/secret-segment"), TestContext.Current.CancellationToken), "the failure"));
@@ -333,7 +333,7 @@ public sealed partial class PoolHttpEgressTests
     public async Task A_timeout_that_is_not_the_callers_names_an_ipv6_proxy_in_brackets()
     {
         var logs = new RecordingLoggerFactory();
-        using var invoker = LogInvoker(logs, new FakeTimeProvider(), "::1", true, ProbeTimeout());
+        using var invoker = LogInvoker(logs, new FakeTimeProvider(), "::1", ProbeTimeout());
 
         await Assert.ThrowsAsync<TaskCanceledException>(
             () => Guarded.For(invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://granted.test:8080/"), TestContext.Current.CancellationToken), "the failure"));
@@ -343,24 +343,12 @@ public sealed partial class PoolHttpEgressTests
     }
 
     [Fact]
-    public async Task A_timeout_in_the_default_pool_logs_nothing_as_before()
-    {
-        var logs = new RecordingLoggerFactory();
-        using var invoker = LogInvoker(logs, new FakeTimeProvider(), "127.0.0.1", false, ProbeTimeout());
-
-        await Assert.ThrowsAsync<TaskCanceledException>(
-            () => Guarded.For(invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://granted.test:8080/"), TestContext.Current.CancellationToken), "the failure"));
-
-        logs.Entries.Where(entry => entry.Category == "plugin").Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_cancellation_by_the_caller_logs_nothing_in_a_pool_that_connects_from_outside()
+    public async Task A_cancellation_by_the_caller_logs_nothing()
     {
         var logs = new RecordingLoggerFactory();
         using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         await cancelled.CancelAsync();
-        using var invoker = LogInvoker(logs, new FakeTimeProvider(), "127.0.0.1", true, new TaskCanceledException("The request was cancelled.", new TimeoutException(), cancelled.Token));
+        using var invoker = LogInvoker(logs, new FakeTimeProvider(), "127.0.0.1", new TaskCanceledException("The request was cancelled.", new TimeoutException(), cancelled.Token));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => Guarded.For(invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://granted.test:8080/"), cancelled.Token), "the cancellation"));
@@ -369,9 +357,9 @@ public sealed partial class PoolHttpEgressTests
     }
 
     [Fact]
-    public async Task A_timeout_that_is_not_the_callers_through_the_egress_of_a_pool_that_connects_from_outside_logs_the_timeout()
+    public async Task A_timeout_that_is_not_the_callers_through_the_egress_logs_the_timeout()
     {
-        await using var rig = new EgressRig(_ => SocksAnswer.Refuse(RecordingSocksServer.NotAllowed), connectsFromOutside: true, transport: TimeoutTransport);
+        await using var rig = new EgressRig(_ => SocksAnswer.Refuse(RecordingSocksServer.NotAllowed), transport: TimeoutTransport);
         using var client = rig.Egress.CreateHttpClient();
 
         await Assert.ThrowsAsync<TaskCanceledException>(
@@ -385,25 +373,12 @@ public sealed partial class PoolHttpEgressTests
     }
 
     [Fact]
-    public async Task A_timeout_that_is_not_the_callers_through_the_egress_of_the_default_pool_logs_nothing()
-    {
-        await using var rig = new EgressRig(_ => SocksAnswer.Refuse(RecordingSocksServer.NotAllowed), connectsFromOutside: false, transport: TimeoutTransport);
-        using var client = rig.Egress.CreateHttpClient();
-
-        await Assert.ThrowsAsync<TaskCanceledException>(
-            () => Guarded.For(client.GetAsync("http://granted.test:8080/", TestContext.Current.CancellationToken), "the failure"));
-
-        rig.Logs.Entries.Where(entry => entry.Category == "plugin").Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task A_bare_ipv6_proxy_host_configures_the_chain_with_a_bracketed_proxy_that_the_line_names()
     {
         Uri? proxied = null;
         await using var rig = new EgressRig(
             _ => SocksAnswer.Refuse(RecordingSocksServer.NotAllowed),
             proxyHost: "::1",
-            connectsFromOutside: true,
             transport: sockets =>
             {
                 proxied = sockets.Proxy?.GetProxy(new Uri("http://granted.test:8080/"));
@@ -427,8 +402,8 @@ public sealed partial class PoolHttpEgressTests
 
     private static TaskCanceledException ProbeTimeout() => new("The request timed out.", new TimeoutException());
 
-    private static HttpMessageInvoker LogInvoker(RecordingLoggerFactory logs, TimeProvider time, string proxyHost, bool connectsFromOutside, Exception failure) =>
-        new(new PoolHttpCallLogHandler(logs.CreateLogger("plugin"), time, proxyHost, 1080, connectsFromOutside: connectsFromOutside) { InnerHandler = new ThrowingHandler(failure) });
+    private static HttpMessageInvoker LogInvoker(RecordingLoggerFactory logs, TimeProvider time, string proxyHost, Exception failure) =>
+        new(new PoolHttpCallLogHandler(logs.CreateLogger("plugin"), time, proxyHost, 1080) { InnerHandler = new ThrowingHandler(failure) });
 
     private sealed class ThrowingHandler(Exception failure) : HttpMessageHandler
     {

@@ -508,7 +508,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         var rehomed = registration with { LogicalDeviceId = rehome.TargetDeviceId };
         CacheLogicalSource(device.SourceId, rehomed, discovery.SourceTopic);
-        await discovery.RuntimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, DeferLogicalDevicePush, cancellationToken);
+        await discovery.RuntimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, rehome.OldPreviousAvailability, rehome.TargetPreviousAvailability, DeferLogicalDevicePush, cancellationToken);
         return new GatedRegistration(rehomed, applied);
     }
 
@@ -570,7 +570,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         _streamPredecessors.Forget(collapsed.RemovedSources.Select(removed => removed.SourceId).ToList());
         foreach (var oldDeviceId in collapsed.OldDeviceIds)
         {
-            try { await runtimeService.NotifyRehomedAsync(oldDeviceId, collapsed.NewDeviceId, DeferLogicalDevicePush, cancellationToken).ConfigureAwait(false); }
+            try { await runtimeService.NotifyRehomedAsync(oldDeviceId, collapsed.NewDeviceId, deferPush: DeferLogicalDevicePush, cancellationToken: cancellationToken).ConfigureAwait(false); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogWarning(ex, "Plugin instance {InstanceId}: viewers of device {DeviceId} were not told about the collapse; they catch up on their next refresh.", instanceId, oldDeviceId);
@@ -651,7 +651,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 effectiveResolution = logicalResolution with { LogicalDeviceId = rehome.TargetDeviceId };
                 _sources.CacheRehomedSource(effectiveResolution);
                 ownershipIndex.Upsert(logicalResolution.ExternalId.Trim(), new OwnedDevice(instanceId, rehome.TargetDeviceId, descriptor.DeviceType.ToString()));
-                await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, DeferLogicalDevicePush, cancellationToken);
+                await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, rehome.OldPreviousAvailability, rehome.TargetPreviousAvailability, DeferLogicalDevicePush, cancellationToken);
             }
             await PublishCapabilityDescriptorAsync(dbContext, realtimeNotifier, effectiveResolution, applied.Descriptor, now, cancellationToken);
         }
@@ -1363,7 +1363,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     {
         var dbContext = services.GetRequiredService<ReeveDbContext>();
         var runtimeService = services.GetRequiredService<IPluginDeviceRuntimeService>();
-        var realtimeNotifier = services.GetRequiredService<IDeviceRealtimeNotifier>();
         var now = services.GetRequiredService<ISystemClock>().UtcNow;
         if (!online)
         {
@@ -1400,11 +1399,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
             if (logicalDevice != null)
             {
-                var availabilityChanged = new DeviceAvailabilityChangedEvent(
-                    logicalDevice.Id, logicalDevice.Availability.ToString(), logicalDevice.UpdatedAtUtc);
-                _realtimePushes.Enqueue(
-                    ct => realtimeNotifier.NotifyDeviceAvailabilityChangedAsync(availabilityChanged, ct), deviceIngest.QueueItemOverheadBytes);
-
                 var projection = CanonicalLiveStateProjection.From(logicalDevice);
                 if (projection is not null)
                 {

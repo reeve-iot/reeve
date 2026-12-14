@@ -1,7 +1,5 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -21,8 +19,7 @@ namespace Reeve.Api.IntegrationTests.MultiReplicaPlugins;
 [Collection("IntegrationTests")]
 public sealed class PluginGrantCrossReplicaApiTests : IAsyncLifetime
 {
-    private const string PluginTypeId = "hello-world";
-    private const string Version = "1.0.0";
+    private const string PluginTypeId = "xreplica-stub-grants";
 
     private static readonly TimeSpan Convergence = TimeSpan.FromSeconds(10);
 
@@ -31,16 +28,13 @@ public sealed class PluginGrantCrossReplicaApiTests : IAsyncLifetime
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private TotpReplicaApiFactory origin = null!;
     private TotpReplicaApiFactory? peer;
-    private byte[] dllBytes = null!;
 
     public async ValueTask InitializeAsync()
     {
         await fixture.InitializeAsync();
-        dllBytes = await File.ReadAllBytesAsync(
-            HelloWorldManifest.DllPath);
-
         origin = CreateReplica("origin");
         _ = origin.Services;
+        CrossReplicaStubFactory.RegisterOn(origin.Services, PluginTypeId);
 
         var (adminId, _) = await origin.SeedTestUserWithPasswordAsync(
             $"xreplica-grants-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId, "XReplicaGrants!123");
@@ -66,7 +60,7 @@ public sealed class PluginGrantCrossReplicaApiTests : IAsyncLifetime
         var instanceId = await StartPeerRunningTheInstanceAsync();
         var before = PeerPlugin(instanceId);
         before.Should().NotBeNull();
-        PeerHoldsDevicesRead(instanceId).Should().BeTrue("the install granted the manifest's set");
+        PeerHoldsDevicesRead(instanceId).Should().BeTrue("the bundled type holds its requested set");
 
         var revoke = await origin.CreateClient().PutAsJsonAsync(
             $"/api/plugins/types/{PluginTypeId}/permissions",
@@ -120,10 +114,8 @@ public sealed class PluginGrantCrossReplicaApiTests : IAsyncLifetime
     {
         peer = CreateReplica("peer");
         _ = peer.Services;
-
-        await InstallOnOriginAsync();
-        (await WaitUntilAsync(() => Registry(peer).IsLoaded(PluginTypeId)))
-            .Should().BeTrue("the plugin_type generation registers the type on the peer");
+        CrossReplicaStubFactory.RegisterOn(peer.Services, PluginTypeId);
+        await SeedGrantAsync();
 
         var create = await origin.CreateClient().PostAsJsonAsync(
             "/api/plugins/instances",
@@ -151,7 +143,6 @@ public sealed class PluginGrantCrossReplicaApiTests : IAsyncLifetime
                 }
             },
         };
-        replica.GitHubHttpResponder = (request, _) => Task.FromResult(ArtifactResponse(request));
         replica.Settings["Workflow:Engine:ReplicaId"] = $"{name}-{Guid.NewGuid():N}";
         replica.Settings["Plugins:TypeCatchUpTimeout"] = "00:00:03";
         replica.Settings["Plugins:PluginsDirectory"] = Directory.CreateDirectory(Path.Combine(pluginRoots, name, "bundled")).FullName;
@@ -159,45 +150,14 @@ public sealed class PluginGrantCrossReplicaApiTests : IAsyncLifetime
         return replica;
     }
 
-    private async Task InstallOnOriginAsync()
+    private async Task SeedGrantAsync()
     {
-        var sha256 = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
-        var repositoryId = Guid.NewGuid();
-        using (var scope = origin.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var now = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow;
-            db.PluginRepositories.Add(new PluginRepository(
-                repositoryId, "octocat/xreplica-grants", "Cross-replica grant repo", null, true,
-                PluginRepositoryProvider.GitHub, TestAuthHandler.UserId, now));
-            db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-                Guid.NewGuid(), repositoryId, Version, now,
-                HelloWorldManifest.Json(PluginTypeId, Version, sha256, [PluginPermissions.DevicesRead]),
-                $"https://github.com/octocat/xreplica-grants/releases/download/v{Version}/{HelloWorldManifest.DllAssetName}",
-                sha256, isYanked: false, now));
-            await db.SaveChangesAsync();
-        }
-
-        var install = await origin.CreateClient().PostAsJsonAsync(
-            $"/api/plugins/repositories/{repositoryId}/install",
-            new InstallPluginFromRepositoryRequest(Version, "Cross-replica", IsEnabled: false,
-                AcknowledgedAnomalies: ["unsigned_install"]));
-        install.StatusCode.Should().Be(HttpStatusCode.Created, await install.Content.ReadAsStringAsync());
+        using var scope = origin.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var now = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow;
+        db.PluginGrants.Add(new PluginGrant(PluginGrant.BundledRepositoryId, PluginTypeId, [PluginPermissions.DevicesRead], [], [], now));
+        await db.SaveChangesAsync();
     }
-
-    private HttpResponseMessage ArtifactResponse(HttpRequestMessage request)
-    {
-        var response = new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            RequestMessage = request,
-            Content = new ByteArrayContent(dllBytes),
-        };
-        response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        return response;
-    }
-
-    private static PluginRegistry Registry(TotpReplicaApiFactory replica) =>
-        replica.Services.GetRequiredService<PluginRegistry>();
 
     private bool PeerHoldsDevicesRead(Guid instanceId) =>
         ((IRunningPluginGrants)peer!.Services.GetRequiredService<PluginInstanceManager>())

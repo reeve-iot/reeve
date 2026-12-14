@@ -1004,17 +1004,21 @@ export function createDefaultHandlers() {
     }),
 
     http.get('/api/plugins/instances', () => HttpResponse.json([])),
+    http.get('/api/plugins/types', () => HttpResponse.json([])),
+    http.get('/api/plugins/pools/unplaced', () => HttpResponse.json([])),
     http.get('/api/plugins/pools', () =>
       HttpResponse.json([
         {
           id: 'default',
           name: 'Default pool',
-          connectsFromOutside: false,
           connected: true,
           since: '2026-05-20T10:00:00Z',
           replicaId: null,
           build: '1.0.0',
           types: [],
+          requiredProcesses: 1,
+          isDefault: true,
+          hostReplicaId: null,
         },
       ]),
     ),

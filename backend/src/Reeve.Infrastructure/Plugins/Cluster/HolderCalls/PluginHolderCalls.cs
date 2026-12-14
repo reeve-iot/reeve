@@ -93,7 +93,7 @@ internal sealed class PluginHolderCalls(
     private async Task<bool> TryRunHereAsync(string pluginTypeId, Guid instanceId, string resourceId, PluginHolderCall call,
         CancellationToken cancellationToken)
     {
-        var plugin = plugins.Value.GetInputPlugin(instanceId);
+        var plugin = plugins.Value.IsInstanceRunning(instanceId) ? plugins.Value.GetInputPlugin(instanceId) : null;
         if (plugin is null || !string.Equals(plugins.Value.GetPluginTypeId(instanceId), pluginTypeId, StringComparison.Ordinal))
             return false;
         if (!await leases.HoldsAsync(LeaseKey(pluginTypeId, instanceId, resourceId), cancellationToken).ConfigureAwait(false))

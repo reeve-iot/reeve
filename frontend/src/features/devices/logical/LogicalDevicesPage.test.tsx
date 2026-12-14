@@ -12,7 +12,7 @@ import { ApiError } from '../../../lib/http'
 import { queryClient } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
 import { logicalDevicesFixture, testIds, typedDevicesFixture } from '../../../test/fixtures'
-import { renderApp } from '../../../test/render'
+import { renderApp, warmUpRoute } from '../../../test/render'
 import { server } from '../../../test/server'
 import { flushPending } from '../../../test/settle'
 import { resetViewModeStore } from '../../viewMode/viewModeStore'
@@ -72,8 +72,10 @@ function withSourceHealth(
 }
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/logical-devices' })
-  cleanup()
+  await warmUpRoute({ path: '/app/logical-devices' }, async (wait) => {
+    await screen.findByRole('heading', { level: 1, name: 'Logical devices' }, wait)
+    await screen.findAllByText('Kitchen Light', {}, wait)
+  })
 })
 
 afterEach(() => {

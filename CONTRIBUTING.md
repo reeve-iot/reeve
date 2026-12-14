@@ -11,7 +11,8 @@ cd deploy && cp .env.example .env
 docker compose up -d                 # TimescaleDB, Redis, backend, frontend
 ```
 
-Reeve ships no MQTT broker. An MQTT plugin connects to one you run.
+The stack starts no plugin pool; `deploy/docker-compose.plugin-pool.yml` adds one for native plugins. Reeve ships no
+MQTT broker. An MQTT plugin connects to one you run.
 
 Build the code:
 

@@ -194,6 +194,7 @@ export const queryKeys = {
   pluginRepositories: ['plugin-repositories'] as const,
   pluginTrustedKeys: ['plugin-trusted-keys'] as const,
   pluginPools: ['plugin-pools'] as const,
+  pluginPoolsUnplaced: ['plugin-pools', 'unplaced'] as const,
   pluginRepositoryReleases: (repositoryId: string) => ['plugin-repositories', repositoryId, 'releases'] as const,
   pluginMarketplaceSearch: (params: Record<string, unknown>) => ['plugin-marketplace', 'search', params] as const,
   pluginMarketplaceDetail: (repositoryId: string) => ['plugin-marketplace', 'detail', repositoryId] as const,

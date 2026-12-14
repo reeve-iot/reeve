@@ -8,7 +8,14 @@
       "applicationUrl": "http://localhost:5299",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "REPLICA_ID": "reeve-dev"
+        "REPLICA_ID": "reeve-dev",
+        "Managed__Pools__Pools__0__Id": "default",
+        "Managed__Pools__Pools__0__Name": "Default",
+        "Managed__Pools__Pools__0__Token": "rpt_DEVELOPMENT_ONLY_POOL_TOKEN_NOT_A_SECRET_01",
+        "Managed__Pools__Pools__0__Default": "true",
+        "Plugins__Pools__EgressProxy__ListenAddress": "127.0.0.1",
+        "Plugins__Pools__EgressProxy__Port": "0",
+        "Plugins__Pools__EgressProxy__AdvertisedHost": "127.0.0.1"
       }
     },
     "https": {
@@ -18,7 +25,14 @@
       "applicationUrl": "https://localhost:7220;http://localhost:5299",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "REPLICA_ID": "reeve-dev"
+        "REPLICA_ID": "reeve-dev",
+        "Managed__Pools__Pools__0__Id": "default",
+        "Managed__Pools__Pools__0__Name": "Default",
+        "Managed__Pools__Pools__0__Token": "rpt_DEVELOPMENT_ONLY_POOL_TOKEN_NOT_A_SECRET_01",
+        "Managed__Pools__Pools__0__Default": "true",
+        "Plugins__Pools__EgressProxy__ListenAddress": "127.0.0.1",
+        "Plugins__Pools__EgressProxy__Port": "0",
+        "Plugins__Pools__EgressProxy__AdvertisedHost": "127.0.0.1"
       }
     },
     "e2e": {

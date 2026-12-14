@@ -64,6 +64,7 @@ function renderDialog(manifestJson: string, extra: Partial<PluginInstallDialogPr
           repositoryId={REPO_ID}
           version="1.0.1"
           manifestJson={manifestJson}
+          target={{ kind: 'install' }}
           onClose={() => {}}
           {...extra}
         />
@@ -99,6 +100,7 @@ describe('install dialog instance setup', () => {
     const bodies = captureInstall()
     renderDialog(NO_PARAMS_MANIFEST)
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(bodies).toHaveLength(1))
@@ -111,6 +113,7 @@ describe('install dialog instance setup', () => {
     captureInstall()
     renderDialog(NO_PARAMS_MANIFEST)
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     const snackbar = await screen.findByTestId('install-configure-instance-snackbar')
@@ -138,6 +141,7 @@ describe('install dialog instance creation', () => {
     await userEvent.type(screen.getByLabelText('plugin instance display name'), 'Bedroom AC')
     await userEvent.click(screen.getByLabelText('enable plugin after install'))
     await userEvent.type(screen.getByRole('textbox', { name: /Device IP/ }), '10.0.0.5')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(createInstance).toHaveBeenCalledTimes(1))
@@ -154,6 +158,7 @@ describe('install dialog instance creation', () => {
     const createInstance = spyCreateInstance()
     renderDialog(NO_PARAMS_MANIFEST)
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(bodies).toHaveLength(1))
@@ -165,12 +170,14 @@ describe('install dialog instance creation', () => {
     const bodies = captureInstall()
     const createInstance = spyCreateInstance()
     renderDialog(WITH_PARAMS_MANIFEST, {
-      updateForInstanceId: INSTANCE_ID,
-      updateForInstanceName: 'Living room AC',
-      updateForInstanceEnabled: true,
+      target: {
+        kind: 'changeVersion',
+        instance: { pluginInstanceId: INSTANCE_ID, displayName: 'Living room AC', isEnabled: true, currentVersion: '1.0.0' },
+      },
       currentVersion: '1.0.0',
     })
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(bodies).toHaveLength(1))
@@ -185,6 +192,7 @@ describe('install dialog instance creation', () => {
     renderDialog(WITH_PARAMS_MANIFEST)
 
     await userEvent.type(screen.getByRole('textbox', { name: /Device IP/ }), '10.0.0.5')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     const snackbar = await screen.findByTestId('install-instance-not-created-snackbar')
@@ -209,6 +217,7 @@ describe('install dialog late create-instance result', () => {
             repositoryId={REPO_ID}
             version="1.0.1"
             manifestJson={WITH_PARAMS_MANIFEST}
+            target={{ kind: 'install' }}
             onClose={() => {}}
             {...p}
           />
@@ -232,6 +241,7 @@ describe('install dialog late create-instance result', () => {
     const { setProps } = renderWithProps({})
 
     await userEvent.type(screen.getByRole('textbox', { name: /Device IP/ }), '10.0.0.5')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
     await waitFor(() => expect(apiClient.plugins.createInstance).toHaveBeenCalledTimes(1))
 
@@ -248,6 +258,7 @@ describe('install dialog late create-instance result', () => {
     const { setProps } = renderWithProps({})
 
     await userEvent.type(screen.getByRole('textbox', { name: /Device IP/ }), '10.0.0.5')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
     await waitFor(() => expect(apiClient.plugins.createInstance).toHaveBeenCalledTimes(1))
 
@@ -292,6 +303,7 @@ describe('SingleStageInstallDialog config host refusal', () => {
     await userEvent.type(field, '10.0.0.5')
     expect(field).toHaveAttribute('aria-invalid', 'false')
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(bodies).toHaveLength(1))

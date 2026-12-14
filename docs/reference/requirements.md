@@ -334,7 +334,8 @@ The triggers are `StateChange`, `Cron`, `Sun`, `DeviceEvent`, `Webhook`, `Geofen
 Schedule and solar triggers use the household clock and coordinates. While the home has no location a `Sun` trigger does
 not fire, the editor and the home settings page say so, and System status shows `home.location_missing`. A trigger that
 cannot be armed for at least 30 seconds raises one warning alert per automation, `automation.trigger_unarmed`, which
-clears once the trigger arms.
+clears once the trigger arms. On a clustered backend a trigger of a pooled plugin raises
+`automation.pooled_trigger_unarmed` instead, one per automation and pool.
 
 A `Webhook` trigger is only a signal. The body of an accepted call is stored for inspection and replay but never mapped
 into workflow inputs. A call refused for its secret is not stored.
@@ -832,7 +833,8 @@ Several backend replicas can run behind a load balancer with no session affinity
   while a replica outside its build window holds a lease. The migration job does the same.
 - Admin hub membership is rechecked when an access change is applied and every 5 seconds, so a revoked user
   leaves the broadcast group within one interval.
-- Any replica serves a request for an installed plugin type, and every replica runs every enabled instance.
+- Any replica serves a request for an installed plugin type. A WASM instance runs on every replica, and a native
+  instance runs at the host of its pool.
   Enabling, disabling, editing or deleting an instance, or changing its grant, takes effect on every replica once
   the write is acknowledged. For a moment the instance can read "not running", and the plugins page refetches
   while an enabled instance starts. A disabled instance's workloads run only after it is enabled and consent

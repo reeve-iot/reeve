@@ -231,6 +231,46 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
     }
 
     [Fact]
+    public async Task A_state_report_that_lifts_a_source_the_host_held_Offline_publishes_Online_once()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var clock = new TestClock(At);
+        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
+        var provider = CreateProvider(db, clock, notifier);
+
+        var instanceId = Guid.NewGuid();
+        db.SeedPluginInstance(instanceId);
+        var deviceId = Guid.NewGuid();
+        LogicalDeviceTestBuilder.AddLogicalDevice(
+            db, deviceId, "light-held", "Lamp", "Light", null, DeviceAvailability.Online, clock.UtcNow, instanceId);
+        db.SaveChanges();
+        await db.DeviceSources.Where(s => EF.Property<Guid?>(s, "LogicalDeviceId") == deviceId)
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(p => p.Health, SourceHealth.Offline).SetProperty(p => p.OfflineByHost, true),
+                TestContext.Current.CancellationToken);
+        provider.GetRequiredService<DeviceIngestViewCache>().Invalidate([deviceId]);
+
+        var pushed = new ConcurrentQueue<DeviceAvailabilityChangedEvent>();
+        notifier.NotifyDeviceAvailabilityChangedAsync(Arg.Do<DeviceAvailabilityChangedEvent>(pushed.Enqueue), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        await using var sink = CreateSink(
+            provider, instanceId, clock, notifier,
+            new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>()));
+        await sink.DeviceCapabilitiesChangedAsync("light-held", BuildLightDescriptor(), CancellationToken.None);
+
+        await sink.DeviceStateChangedAsync("light-held", Light("light-held", brightness: 30), "{}", CancellationToken.None);
+        await sink.WaitForSinkFlushAsync();
+
+        var source = await db.DeviceSources.AsNoTracking()
+            .SingleAsync(s => EF.Property<Guid?>(s, "LogicalDeviceId") == deviceId, TestContext.Current.CancellationToken);
+        source.Health.Should().Be(SourceHealth.Online);
+        source.OfflineByHost.Should().BeFalse();
+        var online = pushed.Should().ContainSingle().Subject;
+        online.DeviceId.Should().Be(deviceId);
+        online.Availability.Should().Be(nameof(DeviceAvailability.Online));
+    }
+
+    [Fact]
     public async Task Disposing_the_sink_sheds_the_queued_backlog_instead_of_delivering_it()
     {
         await using var db = await TestDbContextFactory.CreateAsync();

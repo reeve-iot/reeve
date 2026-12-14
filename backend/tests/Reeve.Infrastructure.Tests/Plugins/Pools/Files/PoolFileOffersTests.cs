@@ -8,19 +8,6 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Files;
 public sealed class PoolFileOffersTests
 {
     [Fact]
-    public async Task The_default_pool_is_told_the_path_and_no_digest_and_nothing_is_listed()
-    {
-        var lists = new CountingLists();
-        await using var rig = new FilesRig(lists);
-        var replica = FilesRig.ReplicaOf(PoolIds.Default);
-
-        var offer = await rig.Offers.ForAsync(replica, FilesRig.TypeId, rig.EntryPath, CancellationToken.None);
-
-        offer.Should().Be(new PoolFileOffer(rig.EntryPath, null));
-        lists.Calls.Should().Be(0);
-    }
-
-    [Fact]
     public async Task A_pool_that_connects_from_outside_is_told_the_entry_within_the_build_and_the_digest()
     {
         await using var rig = new FilesRig();
@@ -41,7 +28,7 @@ public sealed class PoolFileOffersTests
     [Fact]
     public async Task The_default_pool_that_connects_is_told_the_entry_within_the_build_and_the_digest()
     {
-        await using var rig = new FilesRig(launches: TestPoolLaunches.None());
+        await using var rig = new FilesRig();
         rig.Write("Acme.dll", "entry");
         rig.Write("lib/Dep.dll", "dependency");
         var replica = FilesRig.ReplicaOf(PoolIds.Default);
@@ -80,7 +67,7 @@ public sealed class PoolFileOffersTests
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var rig = new FilesRig();
         var lists = new GatedLists(rig.Lists, started, gate.Task);
-        var offers = new PoolFileOffers(lists, TestPoolLaunches.Child(), Microsoft.Extensions.Logging.Abstractions.NullLogger<PoolFileOffers>.Instance);
+        var offers = new PoolFileOffers(lists, Microsoft.Extensions.Logging.Abstractions.NullLogger<PoolFileOffers>.Instance);
         var endpoints = new PluginFilesHostEndpoints(offers, Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginFilesHostEndpoints>.Instance);
         rig.Write("Acme.dll", "entry");
         var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);

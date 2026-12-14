@@ -81,6 +81,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateInterceptCallerTests : 
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         db = new ReeveDbContext(options);
+        TestPoolRows.AddDefault(db);
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-intercept-caller-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(pluginsRoot);

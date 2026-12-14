@@ -90,7 +90,9 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         IPluginFactory? registryFactory = null, string? registeredAt = Registered, IReadOnlySet<string>? instanceless = null,
         ILogger<PluginInstanceManager>? logger = null, DomainMetrics? metrics = null,
         Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes? pooledTypes = null, string? registryTypeId = null,
-        Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes? assemblyHashes = null)
+        Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes? assemblyHashes = null,
+        Reeve.Infrastructure.Plugins.Pools.IPoolHostRule? poolHostRule = null,
+        Func<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>? remotePlugins = null)
     {
         var services = new ServiceCollection();
         var ingestCacheClock = Substitute.For<ISystemClock>();
@@ -137,10 +139,11 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             runtimeRecords: _records,
             lifetime: _lifetime,
             instanceRows: CreateInstanceRowStore(scopeFactory),
-            timeProvider: ManagerTimeProvider, assemblyPaths: AssemblyPathsOverride ?? new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = _root }), failingScopes, ManagerRuntimeVersion, NullLogger<InstalledAssemblyPaths>.Instance), eligibility: _eligibility,
+            timeProvider: ManagerTimeProvider, poolHostRule: poolHostRule ?? FixedPoolHostRule.Never(), assemblyPaths: AssemblyPathsOverride ?? new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = _root }), failingScopes, ManagerRuntimeVersion, NullLogger<InstalledAssemblyPaths>.Instance), eligibility: _eligibility,
             generationGuard: CreateGenerationGuard(),
             pooledTypes: pooledTypes ?? new RefusingPooledTypes(),
-            assemblyHashes: assemblyHashes ?? new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
+            assemblyHashes: assemblyHashes ?? new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance),
+            remotePlugins: remotePlugins ?? NoRemotePlugins.Lookup);
     }
 
     protected virtual Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard CreateGenerationGuard() => PermissivePluginGenerationGuard.Instance;

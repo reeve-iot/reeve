@@ -58,7 +58,7 @@ public sealed class PooledBootPassTests : PooledManagerTestBase, IAsyncLifetime
         AddInstances(AbsentPoolType, absent.Skip(1));
         rig.Assignments.Assign(AbsentPoolType, AbsentPool);
         manager = NewManager(pooledTypes: PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications));
         var startup = new PluginStartupState();
         service = BootService(startup);
@@ -82,12 +82,36 @@ public sealed class PooledBootPassTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_boot_pass_leaves_an_instance_of_a_pool_another_replica_hosts_without_fault_wait_or_warning()
+    {
+        InstallPoolFixture();
+        rig.Assignments.Assign(AbsentPoolType, AbsentPool);
+        manager = NewManager(
+            registryFactory: rig.Factory, registryTypeId: AbsentPoolType,
+            poolHostRule: FixedPoolHostRule.Never().HostedElsewhere(AbsentPool).PlacedBy(rig.Assignments),
+            pooledTypes: PooledFactories.TypesOver(
+                rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+                options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications));
+        var startup = new PluginStartupState();
+        var logger = new RecordingLogger<PluginHostedService>();
+        service = BootService(startup, logger);
+
+        await service.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
+        await startup.WaitSettledAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().BeNull();
+        startup.OverdueStarts().Should().BeEmpty();
+        logger.Entries.Should().NotContain(entry => entry.Message.Contains(_instanceId.ToString(), StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task The_boot_pass_logs_no_Error_for_an_instance_that_waits_for_a_pool_that_connects_from_outside()
     {
         InstallPoolFixture();
         rig.Assignments.Assign(AbsentPoolType, AbsentPool);
         manager = NewManager(pooledTypes: PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications));
         var startup = new PluginStartupState();
         var logger = new RecordingLogger<PluginHostedService>();
@@ -105,15 +129,13 @@ public sealed class PooledBootPassTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         manager = NewManager(pooledTypes: PooledFactories.TypesOver(
-            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }));
         var startup = new PluginStartupState();
         var logger = new RecordingLogger<PluginHostedService>();
         service = BootService(startup, logger);
 
         await service.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
-        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, 1);
-        rig.Time.Advance(PooledPlugin.PoolComesUp);
         await startup.WaitSettledAsync(CancellationToken.None).WaitAsync(HangGuard);
 
         logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);

@@ -31,11 +31,15 @@ import { useIsCapabilityOn, useIsFeatureManaged, usePermissions } from '../auth/
 import { PageTabs } from '../layout/PageTabs'
 import { PLUGIN_TABS } from '../layout/pageTabsConfig'
 import { PoolSecretDialog } from './PoolSecretDialog'
+import { NO_PLUGIN_POOL_TEXT } from './NoPluginPoolNotice'
 
 const ID_MAX_LENGTH = 256
 const NAME_MAX_LENGTH = 200
-const DEFAULT_POOL_ID = 'default'
 const NO_OTHER_POOL_TITLE = 'No other pool exists'
+const NO_POOL_TITLE = 'No pool exists'
+const NO_DEFAULT_TEXT = 'No pool is the default: each native plugin install names its pool.'
+const DELETE_DEFAULT_TEXT =
+  'This pool is the default. After it is deleted no pool is the default, and installing a native plugin needs a pool chosen in the install dialog.'
 
 interface IssuedSecret {
   poolId: string
@@ -51,46 +55,29 @@ function withPool(pools: PluginPoolResponse[] | undefined, pool: PluginPoolRespo
 function sortedPools(pools: PluginPoolResponse[]): PluginPoolResponse[] {
   const byId = (a: PluginPoolResponse, b: PluginPoolResponse) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   return [
-    ...pools.filter((p) => p.id === DEFAULT_POOL_ID),
-    ...pools.filter((p) => p.id !== DEFAULT_POOL_ID).sort(byId),
+    ...pools.filter((p) => p.isDefault),
+    ...pools.filter((p) => !p.isDefault).sort(byId),
   ]
-}
-
-function presentLabel(pool: PluginPoolResponse): string {
-  return pool.connectsFromOutside ? 'Connected' : 'Running'
-}
-
-function absentLabel(pool: PluginPoolResponse): string {
-  return pool.connectsFromOutside ? 'Not connected' : 'Not running'
 }
 
 function PoolState({ pool }: { pool: PluginPoolResponse }) {
   return (
     <>
-      {!pool.connectsFromOutside && (
-        <Typography variant="body2" color="textSecondary">The backend runs this pool.</Typography>
-      )}
-      {pool.id === DEFAULT_POOL_ID && pool.connectsFromOutside && (
-        <Typography variant="body2" color="textSecondary">
-          Its token comes from the backend&apos;s configuration (Plugins:Pools:Default:Token).
-        </Typography>
+      {pool.hostReplicaId && (
+        <Typography variant="body2" color="textSecondary">Hosted by replica {pool.hostReplicaId}</Typography>
       )}
       {pool.connected ? (
         <Typography variant="body2" color="textSecondary">
-          {presentLabel(pool)} since <Timestamp value={pool.since} />
+          Connected since <Timestamp value={pool.since} />
           {pool.build ? <>. Build {pool.build}.</> : null}
         </Typography>
       ) : pool.since ? (
         <Typography variant="body2" color="textSecondary">
-          {absentLabel(pool)} since <Timestamp value={pool.since} />
-        </Typography>
-      ) : pool.connectsFromOutside ? (
-        <Typography variant="body2" color="textSecondary">
-          Has not connected since the backend started
+          Not connected since <Timestamp value={pool.since} />
         </Typography>
       ) : (
         <Typography variant="body2" color="textSecondary">
-          Not running since the backend started
+          Has not connected since the backend started
         </Typography>
       )}
     </>
@@ -100,11 +87,12 @@ function PoolState({ pool }: { pool: PluginPoolResponse }) {
 interface MoveTypeDialogProps {
   type: PluginPoolTypeResponse
   targets: PluginPoolResponse[]
+  unplaced: boolean
   onClose: () => void
   onMoved: () => void
 }
 
-function MoveTypeDialog({ type, targets, onClose, onMoved }: MoveTypeDialogProps) {
+function MoveTypeDialog({ type, targets, unplaced, onClose, onMoved }: MoveTypeDialogProps) {
   const [target, setTarget] = useState('')
   const typeName = type.displayName ?? type.pluginTypeId
 
@@ -121,12 +109,13 @@ function MoveTypeDialog({ type, targets, onClose, onMoved }: MoveTypeDialogProps
 
   return (
     <Dialog open onClose={mutation.isPending ? undefined : close} maxWidth="sm" fullWidth aria-labelledby="move-type-title">
-      <DialogTitle id="move-type-title">Move {typeName}</DialogTitle>
+      <DialogTitle id="move-type-title">{unplaced ? 'Assign' : 'Move'} {typeName}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Typography variant="body2" color="textSecondary">
-            The type&apos;s instances are reloaded in the chosen pool. A version that was installed and not yet
-            reloaded becomes the running one.
+            {unplaced
+              ? 'The type\'s instances start in the chosen pool.'
+              : 'The type\'s instances are reloaded in the chosen pool. A version that was installed and not yet reloaded becomes the running one.'}
           </Typography>
           <FormControl size="small" fullWidth>
             <InputLabel id="move-type-target-label">Target pool</InputLabel>
@@ -147,7 +136,7 @@ function MoveTypeDialog({ type, targets, onClose, onMoved }: MoveTypeDialogProps
       <DialogActions>
         <Button onClick={close} variant="outlined" disabled={mutation.isPending}>Cancel</Button>
         <Button onClick={() => mutation.mutate()} variant="contained" disabled={target === '' || mutation.isPending}>
-          Move
+          {unplaced ? 'Assign' : 'Move'}
         </Button>
       </DialogActions>
     </Dialog>
@@ -155,26 +144,31 @@ function MoveTypeDialog({ type, targets, onClose, onMoved }: MoveTypeDialogProps
 }
 
 function PoolTypes({
-  pool,
+  poolId,
+  types,
   canChange,
-  hasOtherPool,
+  hasTarget,
+  noTargetTitle,
   writeTitle,
-  onMove,
+  actionLabel,
+  onAct,
 }: {
-  pool: PluginPoolResponse
+  poolId: string | null
+  types: PluginPoolTypeResponse[]
   canChange: boolean
-  hasOtherPool: boolean
+  hasTarget: boolean
+  noTargetTitle: string
   writeTitle: string | undefined
-  onMove: (type: PluginPoolTypeResponse) => void
+  actionLabel: 'Move' | 'Assign'
+  onAct: (type: PluginPoolTypeResponse) => void
 }) {
-  const types = pool.types ?? []
   if (types.length === 0) return null
   return (
     <Stack spacing={1.5} sx={{ mt: 2 }}>
       {types.map((type) => {
         const typeName = type.displayName ?? type.pluginTypeId
         return (
-          <Box key={type.pluginTypeId} data-testid={`type-${pool.id}-${type.pluginTypeId}`}>
+          <Box key={type.pluginTypeId} data-testid={`type-${poolId ?? 'unplaced'}-${type.pluginTypeId}`}>
             <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
               <Box>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>{typeName}</Typography>
@@ -185,12 +179,12 @@ function PoolTypes({
               <Button
                 size="small"
                 variant="outlined"
-                disabled={!canChange || !hasOtherPool}
-                title={writeTitle ?? (hasOtherPool ? undefined : NO_OTHER_POOL_TITLE)}
-                aria-label={`Move ${typeName}`}
-                onClick={() => onMove(type)}
+                disabled={!canChange || !hasTarget}
+                title={writeTitle ?? (hasTarget ? undefined : noTargetTitle)}
+                aria-label={`${actionLabel} ${typeName}`}
+                onClick={() => onAct(type)}
               >
-                Move
+                {actionLabel}
               </Button>
             </Stack>
             <Stack component="ul" spacing={0.5} sx={{ listStyle: 'none', m: 0, mt: 0.5, p: 0, pl: 2 }}>
@@ -199,7 +193,7 @@ function PoolTypes({
                   <Typography variant="body2" component="span">{instance.name}</Typography>
                   {instance.runningPoolId === null ? (
                     <Typography variant="body2" color="textSecondary" component="span"> Not running</Typography>
-                  ) : instance.runningPoolId !== pool.id ? (
+                  ) : instance.runningPoolId !== poolId ? (
                     <Typography variant="body2" color="warningText" component="span">
                       {' '}Runs in {instance.runningPoolId}
                     </Typography>
@@ -300,11 +294,18 @@ export function PluginPoolsPage() {
   const [secret, setSecret] = useState<IssuedSecret | null>(null)
   const [rotateTarget, setRotateTarget] = useState<PluginPoolResponse | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<PluginPoolResponse | null>(null)
-  const [moving, setMoving] = useState<{ type: PluginPoolTypeResponse; pool: PluginPoolResponse } | null>(null)
+  const [moving, setMoving] = useState<{ type: PluginPoolTypeResponse; pool: PluginPoolResponse | null } | null>(null)
 
   const poolsQuery = useQuery({
     queryKey: queryKeys.pluginPools,
     queryFn: ({ signal }) => apiClient.pluginPools.list(signal),
+    enabled: canManage,
+    refetchInterval: 10_000,
+  })
+
+  const unplacedQuery = useQuery({
+    queryKey: queryKeys.pluginPoolsUnplaced,
+    queryFn: ({ signal }) => apiClient.pluginPools.listUnplaced(signal),
     enabled: canManage,
     refetchInterval: 10_000,
   })
@@ -329,6 +330,17 @@ export function PluginPoolsPage() {
         (old ?? []).filter((p) => p.id !== poolId))
       markStale()
       setDeleteTarget(null)
+    },
+    onError: () => undefined,
+  })
+
+  const defaultMutation = useMutation({
+    mutationFn: (change: { poolId: string; makeDefault: boolean }) =>
+      change.makeDefault
+        ? apiClient.pluginPools.setDefault(change.poolId)
+        : apiClient.pluginPools.clearDefault(change.poolId),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools })
     },
     onError: () => undefined,
   })
@@ -360,6 +372,10 @@ export function PluginPoolsPage() {
   }
 
   const pools = sortedPools(poolsQuery.data ?? [])
+  const unplacedTypes = unplacedQuery.data ?? []
+  const poolsLoaded = poolsQuery.data !== undefined
+  const noPool = poolsLoaded && pools.length === 0
+  const noDefault = pools.length > 0 && !pools.some((p) => p.isDefault)
   const writeTitle = !pluginInstallOn ? CAPABILITY_SWITCHED_OFF_TITLE : managed ? MANAGED_FEATURE_TITLE : undefined
   const revokeTitle = managed ? MANAGED_FEATURE_TITLE : undefined
 
@@ -385,6 +401,12 @@ export function PluginPoolsPage() {
 
       {!pluginInstallOn && <CapabilitySwitchedOffNotice sx={{ my: 2 }} />}
       {managed && <ManagedFeatureNotice sx={{ my: 2 }} />}
+      {noPool && (
+        <Alert severity="info" sx={{ my: 2 }} data-testid="pools-none-notice">{NO_PLUGIN_POOL_TEXT}</Alert>
+      )}
+      {noDefault && (
+        <Alert severity="info" sx={{ my: 2 }} data-testid="pools-no-default-notice">{NO_DEFAULT_TEXT}</Alert>
+      )}
 
       {poolsQuery.isLoading && (
         <Box sx={{ display: 'flex', justifyContent: 'center' }}><CircularProgress /></Box>
@@ -397,6 +419,31 @@ export function PluginPoolsPage() {
         </Alert>
       )}
 
+      {unplacedTypes.length > 0 && (
+        <Paper variant="outlined" sx={{ p: 2, mt: 2 }} data-testid="unplaced-types">
+          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Not assigned to a pool</Typography>
+          <Typography variant="body2" color="textSecondary">
+            These plugin types do not run until they are assigned to a pool.
+          </Typography>
+          <PoolTypes
+            poolId={null}
+            types={unplacedTypes}
+            canChange={canChange}
+            hasTarget={pools.length > 0}
+            noTargetTitle={NO_POOL_TITLE}
+            writeTitle={writeTitle}
+            actionLabel="Assign"
+            onAct={(type) => setMoving({ type, pool: null })}
+          />
+        </Paper>
+      )}
+
+      {defaultMutation.isError && (
+        <Alert severity="error" role="alert" sx={{ mt: 2 }} data-testid="pool-default-error">
+          {defaultMutation.error.message}
+        </Alert>
+      )}
+
       <Stack spacing={2} sx={{ mt: 2 }}>
         {pools.map((pool) => (
           <Paper key={pool.id} variant="outlined" sx={{ p: 2 }} data-testid={`pool-${pool.id}`}>
@@ -404,42 +451,67 @@ export function PluginPoolsPage() {
               <Box>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{pool.name}</Typography>
-                  <Chip size="small" variant="outlined" label={pool.connected ? presentLabel(pool) : absentLabel(pool)} color={pool.connected ? 'success' : 'warning'} />
+                  {pool.isDefault && <Chip size="small" color="primary" label="Default" />}
+                  <Chip size="small" variant="outlined" label={pool.connected ? 'Connected' : 'Not connected'} color={pool.connected ? 'success' : 'warning'} />
                 </Stack>
                 <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>{pool.id}</Typography>
                 <PoolState pool={pool} />
               </Box>
-              {pool.id !== DEFAULT_POOL_ID && (
-                <Stack direction="row" spacing={1}>
+              <Stack direction="row" spacing={1}>
+                {pool.isDefault ? (
                   <Button
                     size="small"
                     variant="outlined"
-                    disabled={!canRevoke}
+                    disabled={!canRevoke || defaultMutation.isPending}
                     title={revokeTitle}
-                    aria-label={`New token for ${pool.name}`}
-                    onClick={() => { rotateMutation.reset(); setRotateTarget(pool) }}
+                    aria-label={`Clear default ${pool.name}`}
+                    onClick={() => defaultMutation.mutate({ poolId: pool.id, makeDefault: false })}
                   >
-                    New token
+                    Clear default
                   </Button>
+                ) : (
                   <Button
                     size="small"
-                    color="error"
-                    disabled={!canRevoke}
-                    title={revokeTitle}
-                    aria-label={`Delete ${pool.name}`}
-                    onClick={() => { deleteMutation.reset(); setDeleteTarget(pool) }}
+                    variant="outlined"
+                    disabled={!canChange || defaultMutation.isPending}
+                    title={writeTitle}
+                    aria-label={`Make ${pool.name} the default`}
+                    onClick={() => defaultMutation.mutate({ poolId: pool.id, makeDefault: true })}
                   >
-                    Delete
+                    Make default
                   </Button>
-                </Stack>
-              )}
+                )}
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={!canRevoke}
+                  title={revokeTitle}
+                  aria-label={`New token for ${pool.name}`}
+                  onClick={() => { rotateMutation.reset(); setRotateTarget(pool) }}
+                >
+                  New token
+                </Button>
+                <Button
+                  size="small"
+                  color="error"
+                  disabled={!canRevoke}
+                  title={revokeTitle}
+                  aria-label={`Delete ${pool.name}`}
+                  onClick={() => { deleteMutation.reset(); setDeleteTarget(pool) }}
+                >
+                  Delete
+                </Button>
+              </Stack>
             </Stack>
             <PoolTypes
-              pool={pool}
+              poolId={pool.id}
+              types={pool.types ?? []}
               canChange={canChange}
-              hasOtherPool={pools.length > 1}
+              hasTarget={pools.length > 1}
+              noTargetTitle={NO_OTHER_POOL_TITLE}
               writeTitle={writeTitle}
-              onMove={(type) => setMoving({ type, pool })}
+              actionLabel="Move"
+              onAct={(type) => setMoving({ type, pool })}
             />
           </Paper>
         ))}
@@ -448,7 +520,8 @@ export function PluginPoolsPage() {
       {moving && (
         <MoveTypeDialog
           type={moving.type}
-          targets={pools.filter((p) => p.id !== moving.pool.id)}
+          targets={pools.filter((p) => p.id !== moving.pool?.id)}
+          unplaced={moving.pool === null}
           onClose={() => setMoving(null)}
           onMoved={() => {
             setMoving(null)
@@ -478,7 +551,7 @@ export function PluginPoolsPage() {
       <ConfirmDialog
         open={deleteTarget !== null}
         title="Delete pool"
-        message={`Delete the pool ${deleteTarget?.id ?? ''}? Its live session ends. This cannot be undone.`}
+        message={`Delete the pool ${deleteTarget?.id ?? ''}? Its live session ends. This cannot be undone.${deleteTarget?.isDefault ? ` ${DELETE_DEFAULT_TEXT}` : ''}`}
         confirmLabel="Delete"
         busy={deleteMutation.isPending}
         onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget.id) }}

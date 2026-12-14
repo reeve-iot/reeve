@@ -126,7 +126,47 @@ public sealed class VacuumSelectAreasCommandTests
         await act.Should().ThrowAsync<InvalidDeviceCommandException>().WithMessage("*at most*");
     }
 
-    private static (DeviceService Service, RecordingPlugin Plugin, Guid DeviceId) VacuumUnderTest()
+    [Fact]
+    public async Task A_command_for_an_instance_of_a_pool_another_replica_hosts_is_refused_with_the_name_of_the_host()
+    {
+        var refusals = FixedPoolHostRefusals.Never();
+        var (service, plugin, deviceId) = VacuumUnderTest(refusals, instanceRunsHere: false);
+        refusals.RefusingEveryInstance("The plugin instance runs in the pool 'garage', hosted by replica 'reeve-1'. This replica cannot reach it (not_pool_host).");
+
+        var act = async () => await service.SendCanonicalCommandBypassingAccessAsync(
+            Guid.NewGuid(), deviceId,
+            new CanonicalDeviceCommandRequest(DeviceType.Vacuum, new[]
+            {
+                DeviceCommandValue.TokenSet("vacuum.selectedAreas", new[] { "Kuchnia" }),
+            }),
+            CancellationToken.None);
+
+        var refused = (await act.Should().ThrowAsync<InvalidDeviceCommandException>()).Which;
+        refused.Code.Should().Be("not_pool_host");
+        refused.Message.Should().Contain("hosted by replica 'reeve-1'");
+        plugin.ReceivedCommands.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_command_for_an_instance_that_is_not_running_and_is_hosted_here_keeps_its_plain_refusal()
+    {
+        var (service, _, deviceId) = VacuumUnderTest(instanceRunsHere: false);
+
+        var act = async () => await service.SendCanonicalCommandBypassingAccessAsync(
+            Guid.NewGuid(), deviceId,
+            new CanonicalDeviceCommandRequest(DeviceType.Vacuum, new[]
+            {
+                DeviceCommandValue.TokenSet("vacuum.selectedAreas", new[] { "Kuchnia" }),
+            }),
+            CancellationToken.None);
+
+        var refused = (await act.Should().ThrowAsync<InvalidDeviceCommandException>()).Which;
+        refused.Code.Should().BeNull();
+        refused.Message.Should().Be("The plugin instance for this device is not running.");
+    }
+
+    private static (DeviceService Service, RecordingPlugin Plugin, Guid DeviceId) VacuumUnderTest(
+        FixedPoolHostRefusals? refusals = null, bool instanceRunsHere = true)
     {
         var db = CreateDb();
         var instanceId = Guid.NewGuid();
@@ -148,7 +188,7 @@ public sealed class VacuumSelectAreasCommandTests
 
         var plugin = new RecordingPlugin();
         var manager = Substitute.For<IPluginInstanceManager>();
-        manager.GetInputPlugin(instanceId).Returns(plugin);
+        manager.GetInputPlugin(instanceId).Returns(instanceRunsHere ? plugin : null);
         manager.GetPluginTypeId(instanceId).Returns("test.plugin");
 
         var clock = Substitute.For<ISystemClock>();
@@ -167,7 +207,8 @@ public sealed class VacuumSelectAreasCommandTests
             currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(db, Substitute.For<IMemoryCache>(), deviceAuthz, deviceAccessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(),
+            poolHostRefusals: refusals ?? FixedPoolHostRefusals.Never());
 
         return (service, plugin, deviceId);
     }

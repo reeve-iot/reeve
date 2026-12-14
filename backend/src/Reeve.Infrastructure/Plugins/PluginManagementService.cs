@@ -31,6 +31,7 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Application.Secrets;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -66,6 +67,7 @@ public sealed partial class PluginManagementService(
     Runtime.PluginRuntimeRecords runtimeRecords,
     IDeploymentCapabilities capabilities,
     Reeve.Infrastructure.Plugins.Flows.IPluginFlows flows,
+    Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals poolHostRefusals,
     Reeve.Infrastructure.Plugins.Wasm.IWasmRegistryReconciler? wasmRegistryReconciler = null,
     IPluginInstalledArtifactDeleter? artifactDeleter = null,
     ILogger<PluginManagementService>? logger = null,
@@ -150,7 +152,8 @@ public sealed partial class PluginManagementService(
                 RequestedDeviceTypes: requested.DeviceTypeNames.ToArray(),
                 RequestedHosts: requested.Hosts.ToArray(),
                 RequiresConsent: RequiresConsent(grants, grantRepositoryId, factory.PluginTypeId),
-                PoolId: (factory as PooledPluginFactory)?.AssignedPool));
+                PoolId: (factory as PooledPluginFactory)?.AssignedPool,
+                RunsInPool: factory is PooledPluginFactory));
         }
         return responses;
     }
@@ -265,7 +268,7 @@ public sealed partial class PluginManagementService(
 
     private void AddNavigationEntries(PluginInstance instance, List<PluginNavEntryResponse> entries)
     {
-        var plugin = pluginInstanceManager.GetLoadedPlugin(instance.Id);
+        var plugin = pluginInstanceManager.GetLoadedOrRemotePlugin(instance.Id);
         if (PluginCapabilities.Of<Reeve.PluginAbstractions.Navigation.IPluginNavigationProvider>(plugin) is not { } navProvider)
         {
             return;
@@ -943,12 +946,6 @@ public sealed partial class PluginManagementService(
                 dbContext.PluginGrants.RemoveRange(grants);
 
             await consentStore.RemoveAsync(instance.PluginTypeId, afterTeardown);
-
-            var poolAssignments = await dbContext.PluginPoolAssignments
-                .Where(a => a.PluginTypeId == instance.PluginTypeId)
-                .ToListAsync(afterTeardown);
-            if (poolAssignments.Count > 0)
-                dbContext.PluginPoolAssignments.RemoveRange(poolAssignments);
         }
 
         await dbContext.SaveChangesAsync(afterTeardown);
@@ -1425,11 +1422,18 @@ public sealed partial class PluginManagementService(
 
         await EnsureManageableInstanceExistsAsync(instanceId, ct);
 
-        var inputPlugin = pluginInstanceManager.GetInputPlugin(instanceId)
-            ?? throw new PluginNotInputException(instanceId);
+        var inputPlugin = pluginInstanceManager.GetInputPlugin(instanceId);
+        if (inputPlugin is null)
+        {
+            throw await poolHostRefusals.ForInstanceAsync(instanceId, null, ct) is { } refusal
+                ? new PluginInstanceNotPoolHostException(refusal.Message)
+                : new PluginNotInputException(instanceId);
+        }
 
         var now = systemClock.UtcNow;
-        await inputPlugin.TriggerResyncAsync(ct);
+        await Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardRefusals.RunAsync(
+            () => inputPlugin.TriggerResyncAsync(ct),
+            exception => new PluginInstanceForwardRefusedException(exception.Code, exception.Message));
 
         return new IntegrationResyncResponse(now, "Accepted");
     }
@@ -1441,6 +1445,42 @@ public sealed partial class PluginManagementService(
         var instance = await RequireManageableInstanceAsync(instanceId, ct);
         RefuseWhileDeleting(instance);
 
+        return pluginInstanceManager.GetPlugin(instanceId) is PooledRemotePlugin remote
+            ? await ReloadAtHostAsync(remote, actorUserId, instanceId, ct)
+            : await ReloadHereAsync(actorUserId, instance, ct);
+    }
+
+    public async Task<PluginReloadResponse> ReloadInstanceHereAsync(Guid actorUserId, Guid instanceId, CancellationToken ct)
+    {
+        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
+
+        var instance = await RequireManageableInstanceAsync(instanceId, ct);
+        RefuseWhileDeleting(instance);
+
+        return await ReloadHereAsync(actorUserId, instance, ct);
+    }
+
+    private static async Task<PluginReloadResponse> ReloadAtHostAsync(PooledRemotePlugin remote, Guid actorUserId, Guid instanceId, CancellationToken ct)
+    {
+        try
+        {
+            return await remote.CallAsync(
+                PoolForwardTargets.InstanceReload,
+                new InstanceReloadRequest(actorUserId),
+                PoolForwardJsonContext.Default.InstanceReloadRequest,
+                PoolForwardJsonContext.Default.PluginReloadResponse,
+                PoolForwardBudget.Reload,
+                ct);
+        }
+        catch (PooledPluginCallException exception) when (InstanceReloadCodes.IsRefusal(exception))
+        {
+            throw InstanceReloadCodes.Refusal(exception, instanceId);
+        }
+    }
+
+    private async Task<PluginReloadResponse> ReloadHereAsync(Guid actorUserId, PluginInstance instance, CancellationToken ct)
+    {
+        var instanceId = instance.Id;
         var pluginTypeId = instance.PluginTypeId;
         var replicaId = replicaIdentity.ReplicaId;
         var reloadedAtUtc = systemClock.UtcNow;
@@ -1477,14 +1517,20 @@ public sealed partial class PluginManagementService(
         catch (PluginInstanceNotRunningException)
         {
             stopwatch.Stop();
+            var refusal = await poolHostRefusals.ForInstanceAsync(instanceId, pluginTypeId, ct);
             await auditWriter.WriteAsync(new ApplicationAuditEntry(
                 actorUserId,
                 "plugin.reload.failed",
                 PluginInstanceEntityType,
                 instanceId,
-                new { instanceId, reason = $"Plugin instance '{instanceId}' is not running." }), ct);
+                new { instanceId, reason = refusal?.Message ?? $"Plugin instance '{instanceId}' is not running." }), ct);
 
-            throw new InvalidOperationException(
+            if (refusal is not null)
+            {
+                throw new PluginInstanceNotPoolHostException(refusal.Message);
+            }
+
+            throw new PluginInstanceNotReloadableException(
                 instance.IsEnabled
                     ? $"Plugin instance '{instanceId}' is not running on this replica. Check its health for the reason."
                     : $"Plugin instance '{instanceId}' is not running. Enable it before attempting reload.");
@@ -1512,7 +1558,7 @@ public sealed partial class PluginManagementService(
                 instanceId,
                 new { instanceId, reason = $"Plugin instance '{instanceId}' was disabled or removed before it could be reloaded." }), ct);
 
-            throw new InvalidOperationException(
+            throw new PluginInstanceNotReloadableException(
                 $"Plugin instance '{instanceId}' was disabled or removed before it could be reloaded; nothing was reloaded.");
         }
 
@@ -1532,20 +1578,17 @@ public sealed partial class PluginManagementService(
             pluginTypeId,
             replicaId,
             reloadedAtUtc,
-            PluginReloadMessages.MultiReplicaNote);
+            PluginReloadMessages.MultiReplicaNote,
+            systemClock.UtcNow);
     }
 
     public async Task<PluginReloadPreviewResponse> GetReloadPreviewAsync(Guid actorUserId, Guid instanceId, CancellationToken ct)
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
-        await RequireManageableInstanceAsync(instanceId, ct);
+        var instance = await RequireManageableInstanceAsync(instanceId, ct);
 
-        var snapshot = pluginInstanceManager.GetHealthSnapshot(instanceId);
-        var assemblyPath = snapshot.AssemblyPath;
-
-        var loadedSha = assemblyPath is not null ? pluginInstanceManager.GetLoadedAssemblySha(assemblyPath) : null;
-        var pendingSha = assemblyPath is not null ? assemblyChangeStore.GetPendingSha(assemblyPath) : null;
+        var (buildKnown, loadedSha, pendingSha) = await ReadBuildAsync(instance, ct);
 
         string? fromVersion = null;
         string? toVersion = null;
@@ -1555,7 +1598,47 @@ public sealed partial class PluginManagementService(
             .Select(d => new AffectedDeviceDto(d.Id, d.FriendlyName))
             .ToListAsync(ct);
 
-        return new PluginReloadPreviewResponse(loadedSha, pendingSha, fromVersion, toVersion, affectedDevices);
+        return new PluginReloadPreviewResponse(buildKnown, loadedSha, pendingSha, fromVersion, toVersion, affectedDevices);
+    }
+
+    private async Task<(bool BuildKnown, string? LoadedSha, string? PendingSha)> ReadBuildAsync(PluginInstance instance, CancellationToken ct)
+    {
+        if (pluginInstanceManager.GetPlugin(instance.Id) is PooledRemotePlugin remote)
+        {
+            return await ReadBuildAtHostAsync(remote, instance.Id, ct);
+        }
+
+        var hostedElsewhere = !pluginInstanceManager.IsInstanceRunning(instance.Id)
+            && await poolHostRefusals.ForInstanceAsync(instance.Id, instance.PluginTypeId, ct) is not null;
+        return hostedElsewhere ? (false, null, null) : ReadBuildHere(instance.Id);
+    }
+
+    private (bool BuildKnown, string? LoadedSha, string? PendingSha) ReadBuildHere(Guid instanceId)
+    {
+        var assemblyPath = pluginInstanceManager.GetHealthSnapshot(instanceId).AssemblyPath;
+        return assemblyPath is null
+            ? (true, null, null)
+            : (true, pluginInstanceManager.GetLoadedAssemblySha(assemblyPath), assemblyChangeStore.GetPendingSha(assemblyPath));
+    }
+
+    private static async Task<(bool BuildKnown, string? LoadedSha, string? PendingSha)> ReadBuildAtHostAsync(
+        PooledRemotePlugin remote, Guid instanceId, CancellationToken ct)
+    {
+        try
+        {
+            var answer = await remote.CallAsync(
+                PoolForwardTargets.ReloadPreviewRead,
+                new Reeve.PluginHost.Protocol.Plugins.InstanceRef(instanceId),
+                Reeve.PluginHost.Protocol.Plugins.PoolPluginJson.Default.InstanceRef,
+                PoolForwardJsonContext.Default.ReloadPreviewBuildAnswer,
+                Reeve.PluginHost.Protocol.PoolDeadlines.Call,
+                ct);
+            return (true, answer.LoadedSha, answer.PendingSha);
+        }
+        catch (Exception exception) when (!(exception is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            return (false, null, null);
+        }
     }
 
     private async Task<PluginInstallation?> FindInstallationAsync(string pluginTypeId, CancellationToken ct)
@@ -1564,6 +1647,16 @@ public sealed partial class PluginManagementService(
 
     private async Task<ComposedPluginHealth> ReadHealthAsync(PluginInstance instance, CancellationToken ct) =>
         (await pluginHealthView.ReadAsync([instance], ct))[instance.Id];
+
+    private (string? LoadedSha, string? PendingSha) BuildOf(Guid instanceId, string? assemblyPath)
+    {
+        if (assemblyPath is not null)
+        {
+            return (pluginInstanceManager.GetLoadedAssemblySha(assemblyPath), assemblyChangeStore.GetPendingSha(assemblyPath));
+        }
+
+        return pluginInstanceManager.GetPlugin(instanceId) is PooledRemotePlugin remote ? remote.Build : (null, null);
+    }
 
     private PluginInstanceResponse MapInstanceResponse(
         PluginInstance instance,
@@ -1576,9 +1669,7 @@ public sealed partial class PluginManagementService(
         var factory = pluginRegistry.Find(instance.PluginTypeId);
 
         var snapshot = pluginInstanceManager.GetHealthSnapshot(instance.Id);
-        var assemblyPath = snapshot.AssemblyPath;
-        var loadedSha = assemblyPath is not null ? pluginInstanceManager.GetLoadedAssemblySha(assemblyPath) : null;
-        var pendingSha = assemblyPath is not null ? assemblyChangeStore.GetPendingSha(assemblyPath) : null;
+        var (loadedSha, pendingSha) = BuildOf(instance.Id, snapshot.AssemblyPath);
         var updateAvailable = loadedSha is not null && pendingSha is not null &&
                               !string.Equals(loadedSha, pendingSha, StringComparison.OrdinalIgnoreCase);
 
@@ -1616,6 +1707,7 @@ public sealed partial class PluginManagementService(
         {
             ReplicaHealthStatus = snapshot.CurrentHealth.ToString(),
             ReplicaHealthMessage = snapshot.HealthMessage,
+            ReportedAtUtc = health.ReportedAtUtc,
             DeletingSinceUtc = instance.DeletingSinceUtc,
             DeletionCause = instance.DeletionCause,
         };
@@ -1651,7 +1743,7 @@ public sealed partial class PluginManagementService(
 
     private PluginViewDescriptorDto[]? BuildInstanceViews(Guid instanceId)
     {
-        var plugin = pluginInstanceManager.GetLoadedPlugin(instanceId);
+        var plugin = pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId);
         if (PluginCapabilities.Of<Reeve.PluginAbstractions.Views.IPluginViewProvider>(plugin) is not { } provider)
         {
             return null;
@@ -1673,7 +1765,7 @@ public sealed partial class PluginManagementService(
 
     private List<PluginInstanceActionDescriptor> BuildInstanceActions(Guid instanceId)
     {
-        var plugin = pluginInstanceManager.GetLoadedPlugin(instanceId);
+        var plugin = pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId);
         if (plugin is null)
         {
             return [];

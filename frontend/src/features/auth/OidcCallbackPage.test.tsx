@@ -3,15 +3,18 @@ import { setupUser } from '../../test/userEvent'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildUser } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { useAuthStore } from './authStore'
 import { clearBindingVerifier } from './challengeBinding'
 import { clearProviderRoundTrip, rememberProviderHandoff } from './stepUpProviderRoundTrip'
 
 beforeAll(async () => {
-  await renderApp({ path: '/login', status: 'anonymous' })
-  cleanup()
+  server.use(http.get('/api/auth/oidc/callback', () => HttpResponse.json(twoFactorCallbackBody)))
+  await warmUpRoute(
+    { path: CALLBACK_PATH, status: 'anonymous', user: null },
+    (wait) => screen.findByText(/choose how to verify your identity/i, {}, wait),
+  )
 })
 
 beforeEach(() => {

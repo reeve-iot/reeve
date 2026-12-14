@@ -21,7 +21,7 @@ public sealed class DeviceIngestViewInvalidationTests
     private static readonly DateTimeOffset Start = new(2026, 10, 3, 8, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task Reasserting_source_health_drops_the_cached_view()
+    public async Task Recording_source_health_drops_the_cached_view()
     {
         await using var rig = await ArrangeAsync();
         await rig.WarmAsync();
@@ -31,12 +31,12 @@ public sealed class DeviceIngestViewInvalidationTests
             scope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
             rig.Clock,
             new NoOpLogicalDeviceRealtimeNotifier(),
+            new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance,
             rig.Cache);
-        var written = await runtime.ReassertSourceHealthAsync(
+        await runtime.RecordSourceHealthAsync(
             rig.DeviceId, rig.SourceId, ContractSourceHealth.Offline, Start.AddSeconds(1));
 
-        written.Should().BePositive();
         await rig.ReadTwiceAsync();
         rig.Reads.Of(rig.DeviceId).Should().Be(2, "the health write moved the view, so exactly one read follows it");
     }

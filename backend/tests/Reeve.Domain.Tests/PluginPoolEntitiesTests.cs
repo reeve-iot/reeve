@@ -78,11 +78,56 @@ public sealed class PluginPoolEntitiesTests
     }
 
     [Fact]
-    public void The_reserved_default_id_is_not_a_pool_row()
+    public void A_pool_requires_one_process_unless_told_otherwise()
     {
-        var create = () => new PluginPool("default", "Default", "hash", T0);
+        new PluginPool("edge", "Edge", "hash", T0).RequiredProcesses.Should().Be(1);
+    }
 
-        create.Should().Throw<ArgumentException>();
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_pool_keeps_a_required_process_count_of_none_or_one(int count)
+    {
+        var pool = new PluginPool("edge", "Edge", "hash", T0, count);
+        pool.SetRequiredProcesses(1 - count);
+
+        pool.RequiredProcesses.Should().Be(1 - count);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(2)]
+    public void A_required_process_count_beyond_none_or_one_is_refused(int count)
+    {
+        var pool = new PluginPool("edge", "Edge", "hash", T0);
+
+        var create = () => new PluginPool("edge", "Edge", "hash", T0, count);
+        var set = () => pool.SetRequiredProcesses(count);
+
+        create.Should().Throw<ArgumentOutOfRangeException>();
+        set.Should().Throw<ArgumentOutOfRangeException>();
+        pool.RequiredProcesses.Should().Be(1);
+    }
+
+    [Fact]
+    public void Default_is_an_ordinary_pool_id()
+    {
+        var pool = new PluginPool("default", "Default", "hash", T0);
+
+        pool.Id.Should().Be("default");
+        pool.IsDefault.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_pool_becomes_the_default_and_stops_being_it()
+    {
+        var pool = new PluginPool("edge", "Edge", "hash", T0);
+
+        pool.MakeDefault();
+        pool.IsDefault.Should().BeTrue();
+
+        pool.ClearDefault();
+        pool.IsDefault.Should().BeFalse();
     }
 
     [Fact]
@@ -96,11 +141,11 @@ public sealed class PluginPoolEntitiesTests
     }
 
     [Fact]
-    public void An_assignment_to_the_default_pool_is_refused_because_no_row_means_the_default_pool()
+    public void An_assignment_to_a_pool_named_default_is_an_ordinary_assignment()
     {
-        var create = () => new PluginPoolAssignment("acme.driver", "default", T0);
+        var assignment = new PluginPoolAssignment("acme.driver", "default", T0);
 
-        create.Should().Throw<ArgumentException>();
+        assignment.PoolId.Should().Be("default");
     }
 
     [Fact]
@@ -115,11 +160,11 @@ public sealed class PluginPoolEntitiesTests
     }
 
     [Fact]
-    public void Moving_an_assignment_to_the_default_pool_is_refused_and_leaves_it_as_it_was()
+    public void Moving_an_assignment_to_an_id_of_the_wrong_shape_is_refused_and_leaves_it_as_it_was()
     {
         var assignment = new PluginPoolAssignment("acme.driver", "edge", T0);
 
-        var move = () => assignment.MoveTo("default", T1);
+        var move = () => assignment.MoveTo("Bad Id", T1);
 
         move.Should().Throw<ArgumentException>();
         assignment.PoolId.Should().Be("edge");

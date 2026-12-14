@@ -28,7 +28,7 @@ internal static class LongBackstopTriggerHost
 
             cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var token = cts.Token;
-            loop = Task.Run(() => runner.RunSyncLoopAsync(includeLeaderOwned: true, Backstop, token), token);
+            loop = Task.Run(() => runner.RunSyncLoopAsync(TriggerLoop.Leader, Backstop, token), token);
             return Task.CompletedTask;
         }
 

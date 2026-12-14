@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Reeve.Contracts.Serialization;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
@@ -18,6 +19,55 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
         }
 
         var written = WriteInputs(inputs, context);
+        var forwarding = host.Scope.Runtime.Forwarding;
+        return forwarding.DestinationOf(owner.PluginTypeId) is { } destination
+            ? await ForwardAsync(forwarding, destination, inputs, written, context, cancellationToken).ConfigureAwait(false)
+            : await ExecuteHereAsync(host, inputs, written, context, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyDictionary<string, object?>> ForwardAsync(
+        PooledBlockForwarding forwarding,
+        PoolTypeForwardDestination destination,
+        IReadOnlyDictionary<string, object?> inputs,
+        Dictionary<string, JsonElement> written,
+        WorkflowBlockContext context,
+        CancellationToken cancellationToken)
+    {
+        var reveal = written.Keys.Any(sensitiveInputs.Contains)
+            ? new PooledBlockReveal(context.Secrets, new Dictionary<string, object?>(inputs, StringComparer.Ordinal))
+            : null;
+        try
+        {
+            var response = await forwarding.ExecuteAsync(
+                destination,
+                new BlockExecuteRequest(
+                    blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], reveal is null ? null : Guid.NewGuid()),
+                Guid.NewGuid(),
+                reveal,
+                cancellationToken).ConfigureAwait(false);
+            return ReadOutputs(response, context);
+        }
+        catch (Exception exception) when (exception is not (PooledBlockCodedException or PooledBlockException))
+        {
+            throw ForwardFailure(exception, cancellationToken);
+        }
+    }
+
+    private Exception ForwardFailure(Exception exception, CancellationToken cancellationToken) =>
+        exception switch
+        {
+            TimeoutException when !cancellationToken.IsCancellationRequested => PooledBlockFailures.ForwardTimeout(blockTypeId),
+            JsonException when !cancellationToken.IsCancellationRequested => PooledBlockFailures.ForwardUnreadable(blockTypeId),
+            _ => Failure(exception, cancellationToken),
+        };
+
+    private async Task<IReadOnlyDictionary<string, object?>> ExecuteHereAsync(
+        PooledBlockHostServices host,
+        IReadOnlyDictionary<string, object?> inputs,
+        Dictionary<string, JsonElement> written,
+        WorkflowBlockContext context,
+        CancellationToken cancellationToken)
+    {
         PooledScope scope;
         try
         {

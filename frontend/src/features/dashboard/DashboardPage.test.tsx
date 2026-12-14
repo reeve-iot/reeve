@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { renderApp, renderWithDataRouter } from '../../test/render'
+import { renderApp, renderWithDataRouter, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { buildUser, testIds } from '../../test/fixtures'
 import { apiClient } from '../../lib/api'
@@ -17,8 +17,12 @@ import { DASHBOARD_TAB_BAR_TESTID } from './components/DashboardTabBar'
 
 describe('DashboardPage', () => {
   beforeAll(async () => {
-    await renderApp({ path: '/app/dashboard' })
-    cleanup()
+    server.use(
+      http.get('/api/dashboards/tabs', () => HttpResponse.json([])),
+      http.get('/api/dashboards/personal', () => HttpResponse.json([])),
+      http.get('/api/dashboards/shared', () => HttpResponse.json([])),
+    )
+    await warmUpRoute({ path: '/app/dashboard' }, (wait) => screen.findByText(/you don't have any dashboards yet/i, {}, wait))
   })
 
   it('renders empty state when no tabs exist', async () => {

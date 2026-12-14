@@ -9,7 +9,12 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Domain.Entities;
+using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+using Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions;
 using System.Net;
@@ -84,7 +89,8 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
         DateTimeOffset expiresAt,
         bool requiresReauth = false,
         string pluginTypeId = "spotify",
-        string? refreshToken = "refresh-token-abc")
+        string? refreshToken = "refresh-token-abc",
+        bool localContext = true)
     {
         await using var db = CreateDbContext();
 
@@ -108,12 +114,15 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
         db.OAuthClientTokens.Add(tokenRecord);
         await db.SaveChangesAsync();
 
-        using (PluginOAuthRefreshContexts.EnterOwnerScope(instanceId))
+        if (localContext)
         {
-            OAuthRefreshContextRegistry.Register(instanceId, new OAuthRefreshContext(
-                TokenEndpoint: TestTokenEndpoint,
-                ClientId: TestClientId,
-                ClientSecret: TestClientSecret));
+            using (PluginOAuthRefreshContexts.EnterOwnerScope(instanceId))
+            {
+                OAuthRefreshContextRegistry.Register(instanceId, new OAuthRefreshContext(
+                    TokenEndpoint: TestTokenEndpoint,
+                    ClientId: TestClientId,
+                    ClientSecret: TestClientSecret));
+            }
         }
 
         return instanceId;
@@ -133,7 +142,8 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
             .FirstOrDefaultAsync(t => t.PluginInstanceId == instanceId);
     }
 
-    private OAuthClientTokenRefreshRunner CreateFreshRunner(int minSecondsBetweenAttempts = 0, ILogger<OAuthClientTokenRefreshRunner>? logger = null)
+    private OAuthClientTokenRefreshRunner CreateFreshRunner(
+        int minSecondsBetweenAttempts = 0, ILogger<OAuthClientTokenRefreshRunner>? logger = null, IRemoteOAuthRefreshContexts? remoteContexts = null)
     {
         logger ??= LoggerFactory.Create(_ => { }).CreateLogger<OAuthClientTokenRefreshRunner>();
         return new OAuthClientTokenRefreshRunner(
@@ -147,6 +157,7 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
             }),
             new SafeModeState(false, null),
             ReauthAlert(),
+            remoteContexts ?? new FakeRemoteOAuthContexts(),
             logger);
     }
 
@@ -383,6 +394,112 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
 
         (await GetTokenRecordAsync(instanceId))!.ExpiresAt.Should().BeAfter(DateTimeOffset.UtcNow.AddMinutes(30));
         auditWriter.Events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_context_only_the_host_of_the_pool_holds_is_read_from_it_and_used_for_the_refresh()
+    {
+        var instanceId = await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4), localContext: false);
+        var remote = new FakeRemoteOAuthContexts { Answer = new OAuthRefreshContext("https://host.example.com/token", "remote-client", "remote-secret") };
+        var sent = new List<(Uri? Uri, string Form)>();
+        tokenHttpHandler.ResponseFactory = request =>
+        {
+            sent.Add((request.RequestUri, request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()));
+            return Ok("fresh-from-remote");
+        };
+
+        await CreateFreshRunner(remoteContexts: remote).RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
+
+        var request = sent.Should().ContainSingle().Subject;
+        request.Uri.Should().Be(new Uri("https://host.example.com/token"));
+        request.Form.Should().Contain("client_id=remote-client").And.Contain("client_secret=remote-secret");
+        dataProtector.Unprotect((await GetTokenRecordAsync(instanceId))!.AccessTokenEncrypted).Should().Be("fresh-from-remote");
+        remote.Reads.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_context_this_process_holds_is_used_without_asking_the_host()
+    {
+        await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4));
+        var remote = new FakeRemoteOAuthContexts { Answer = new OAuthRefreshContext("https://host.example.com/token", "remote-client", "remote-secret") };
+        tokenHttpHandler.ResponseFactory = _ => Ok("fresh-local");
+
+        await CreateFreshRunner(remoteContexts: remote).RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
+
+        remote.Reads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_instance_with_no_context_here_and_none_from_the_host_is_skipped_without_a_request_or_a_failure()
+    {
+        var instanceId = await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4), localContext: false);
+        var requests = 0;
+        tokenHttpHandler.ResponseFactory = _ =>
+        {
+            requests++;
+            return ServiceUnavailable();
+        };
+        var runner = CreateFreshRunner(remoteContexts: new FakeRemoteOAuthContexts());
+
+        for (var tick = 0; tick <= options.MaxTransientRefreshFailures; tick++)
+            await runner.RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
+
+        requests.Should().Be(0);
+        (await GetPluginInstanceAsync(instanceId)).RequiresReauth.Should().BeFalse();
+        auditWriter.Events.Should().BeEmpty();
+    }
+
+    public enum ForwardOutcome { NoAnswer, NotTaken, TargetGone, Failed, NotAdmitted }
+
+    [Theory]
+    [InlineData(ForwardOutcome.NoAnswer)]
+    [InlineData(ForwardOutcome.NotTaken)]
+    [InlineData(ForwardOutcome.TargetGone)]
+    [InlineData(ForwardOutcome.Failed)]
+    [InlineData(ForwardOutcome.NotAdmitted)]
+    public async Task A_forward_that_fails_moves_no_reauthorisation_count(ForwardOutcome outcome)
+    {
+        var instanceId = await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4), localContext: false);
+        var forward = new RemotePluginRig();
+        forward.Forward.SenderRelay.SendWithoutRosterAsync(
+                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<ReplicaRelayOutcome>(outcome switch
+            {
+                ForwardOutcome.NoAnswer => new ReplicaRelayOutcome.NoAnswer(),
+                ForwardOutcome.NotTaken => new ReplicaRelayOutcome.NotTaken(),
+                ForwardOutcome.TargetGone => new ReplicaRelayOutcome.TargetGone(),
+                ForwardOutcome.NotAdmitted => new ReplicaRelayOutcome.Answered(PoolForwardWire.Of(PoolForwardCodes.NotAdmitted)),
+                _ => new ReplicaRelayOutcome.Failed(),
+            }));
+        var manager = Substitute.For<IPluginInstanceManager>();
+        manager.GetPlugin(instanceId).Returns(forward.Plugin);
+        var remote = new RemoteOAuthRefreshContexts(new Lazy<IPluginInstanceManager>(manager), NullLogger<RemoteOAuthRefreshContexts>.Instance);
+        var requests = 0;
+        tokenHttpHandler.ResponseFactory = _ =>
+        {
+            requests++;
+            return ServiceUnavailable();
+        };
+        var runner = CreateFreshRunner(remoteContexts: remote);
+
+        for (var tick = 0; tick < options.MaxTransientRefreshFailures; tick++)
+            await runner.RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
+        requests.Should().Be(0);
+
+        forward.Forward.SenderRelay.SendWithoutRosterAsync(
+                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<ReplicaRelayOutcome>(new ReplicaRelayOutcome.Answered(PoolForwardWire.WriteAnswer(new PoolForwardAnswer(
+                PoolForwardWire.Ok,
+                System.Text.Json.JsonSerializer.SerializeToElement(
+                    new OAuthRefreshContextAnswer(new OAuthRefreshContext(TestTokenEndpoint, TestClientId, TestClientSecret)),
+                    PoolForwardJsonContext.Default.OAuthRefreshContextAnswer),
+                null, null, null)))));
+        for (var tick = 0; tick < options.MaxTransientRefreshFailures - 1; tick++)
+            await runner.RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
+
+        requests.Should().Be(options.MaxTransientRefreshFailures - 1);
+        (await GetPluginInstanceAsync(instanceId)).RequiresReauth.Should().BeFalse();
+        auditWriter.Events.Should().NotContain(e => e.Action == "plugin.oauth.reauth_required");
     }
 
     [Fact]

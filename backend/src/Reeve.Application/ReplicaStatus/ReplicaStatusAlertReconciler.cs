@@ -17,6 +17,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
     IPluginInstanceNames instanceNames,
     IAlertRegistry alerts,
     IOpenAlertReader openAlerts,
+    IPoolAlertFacts poolFacts,
     ISystemClock clock,
     ILogger<ReplicaStatusAlertReconciler> logger)
 {
@@ -40,7 +41,9 @@ public sealed partial class ReplicaStatusAlertReconciler(
 
     private sealed record Desired(AlertKindDefinition Kind, AlertFingerprint Fingerprint, string Message, string MetadataJson, string? DocsUrl);
 
-    private sealed record Evidence(IReadOnlyList<ReplicaStatusReport> Reports, IReadOnlyList<string> Silent, IReadOnlyList<ReplicaRefusal> Refusals)
+    private sealed record Evidence(
+        IReadOnlyList<ReplicaStatusReport> Reports, IReadOnlyList<string> Silent, IReadOnlyList<ReplicaRefusal> Refusals,
+        IReadOnlyList<AwayPool> AwayPools, IReadOnlySet<string> ConnectingPoolIds)
     {
         public ReplicaStatusReport? LatestReferenceScan { get; } = Reports.Where(report => report.UnresolvedSecretReferences is not null)
             .OrderByDescending(report => report.UnresolvedSecretReferencesScannedAtUtc ?? DateTimeOffset.MinValue)
@@ -111,12 +114,15 @@ public sealed partial class ReplicaStatusAlertReconciler(
         try
         {
             var roster = await rosterReader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var facts = roster.Clustered ? await poolFacts.ReadAsync(cancellationToken).ConfigureAwait(false) : null;
             return new Evidence(roster.Reports.Values.OrderBy(report => report.ReplicaId, StringComparer.Ordinal).ToList(), SilentReplicas(roster),
-                roster.Refusals.Values.OrderBy(refusal => refusal.ReplicaId, StringComparer.Ordinal).ToList());
+                roster.Refusals.Values.OrderBy(refusal => refusal.ReplicaId, StringComparer.Ordinal).ToList(),
+                facts is null ? [] : ClusterPoolAbsence.Of(facts, roster, clock.UtcNow),
+                facts is null ? new HashSet<string>(StringComparer.Ordinal) : facts.ConnectingPools.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal));
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "Replica status reconciliation skipped: the reports could not be read.");
+            logger.LogWarning(exception, "Replica status reconciliation skipped: the reports or the pools could not be read.");
             return null;
         }
     }
@@ -139,7 +145,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
         var desired = new Dictionary<string, Desired>(StringComparer.Ordinal);
 
         await AddLoadFaultsAsync(desired, reports, cancellationToken).ConfigureAwait(false);
-        AddPoolsNotConnected(desired, reports);
+        AddPoolsNotConnected(desired, evidence);
         AddUnhealthyProviders(desired, reports);
         AddUnresolvedReferences(desired, evidence, open, now);
         AddSafeMode(desired, reports);
@@ -182,9 +188,10 @@ public sealed partial class ReplicaStatusAlertReconciler(
         }
     }
 
-    private static void AddPoolsNotConnected(Dictionary<string, Desired> desired, IReadOnlyList<ReplicaStatusReport> reports)
+    private static void AddPoolsNotConnected(Dictionary<string, Desired> desired, Evidence evidence)
     {
-        foreach (var group in reports.SelectMany(report => (report.PoolsNotConnected ?? []).Select(pool => (report.ReplicaId, Pool: pool)))
+        foreach (var group in evidence.Reports.SelectMany(report => (report.PoolsNotConnected ?? []).Select(pool => (report.ReplicaId, Pool: pool)))
+                     .Where(item => !evidence.ConnectingPoolIds.Contains(item.Pool.PoolId))
                      .GroupBy(item => item.Pool.PoolId, StringComparer.Ordinal))
         {
             var replicas = group.Select(item => item.ReplicaId).Distinct(StringComparer.Ordinal).ToArray();
@@ -200,6 +207,19 @@ public sealed partial class ReplicaStatusAlertReconciler(
                     ["waiting"] = group.Max(item => item.Pool.WaitingInstances).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 }),
                 new PoolAlertMetadata(replicas, group.Key), ApplicationJsonContext.Default.PoolAlertMetadata);
+        }
+
+        foreach (var away in evidence.AwayPools.Where(pool => pool.RequiredProcesses > 0))
+        {
+            Add(desired, PoolNotConnected, new() { ["poolId"] = away.PoolId },
+                kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
+                {
+                    ["pool"] = away.PoolId,
+                    ["replicas"] = "any replica",
+                    ["since"] = ClusterPoolAbsence.NoHostText,
+                    ["waiting"] = away.WaitingInstances.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                }),
+                new PoolAlertMetadata([], away.PoolId), ApplicationJsonContext.Default.PoolAlertMetadata);
         }
     }
 

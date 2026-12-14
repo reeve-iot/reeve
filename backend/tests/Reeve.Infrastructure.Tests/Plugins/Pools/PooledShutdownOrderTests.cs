@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Tests.Cluster.Mutex;
+using Reeve.Infrastructure.Tests.Plugins.Pools.External;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -25,14 +26,12 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private readonly CapturingPoolLauncher launcher = new();
-    private readonly PooledBindings instances = new();
+    private PooledBindings instances = new();
     private readonly PoolHostFakes fakes = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
     private readonly Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig partsRig = new();
-    private DefaultPoolSupervisor? supervisor;
+    private PoolHostContainer? container;
     private PoolReplicaDirectory? directory;
-    private PoolMetrics? metrics;
     private IHost? host;
     private ProbeFile? probe;
 
@@ -58,42 +57,51 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         }
         finally
         {
-            await launcher.KillAllAndWaitAsync();
-            supervisor?.Dispose();
-            metrics?.Dispose();
-            partsRig.Dispose();
-            foreach (var probe in probes)
+            try
             {
-                probe.Dispose();
+                if (container is not null)
+                {
+                    await container.DisposeAsync();
+                }
+            }
+            finally
+            {
+                partsRig.Dispose();
+                foreach (var probe in probes)
+                {
+                    probe.Dispose();
+                }
             }
         }
     }
 
     [Fact]
-    public async Task Stopping_the_host_stops_pooled_instances_before_the_pool_exits_and_restarts_nothing()
+    public async Task Stopping_the_host_asks_the_pool_to_shut_down_then_stops_its_instances_before_its_Lost_and_the_pool_exits_with_zero()
     {
-        var (replica, manager, spy) = await StartRigAsync();
+        var askedWhenInstancesStop = false;
+        var (replica, manager, spy, process) = await StartRigAsync(beforeStopAll: lifetime => askedWhenInstancesStop = lifetime.ApplicationStopping.IsCancellationRequested);
         var runningWhenLost = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = replica.Lost.Register(() => runningWhenLost.TrySetResult(manager.IsInstanceRunning(_instanceId)));
-        var pool = launcher.Launched.Should().ContainSingle().Subject;
 
-        await host!.StopAsync(CancellationToken.None);
+        await host!.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
-        (await runningWhenLost.Task.WaitAsync(HangGuard)).Should().BeFalse("the instance is stopped before the pool is shut down");
+        (await runningWhenLost.Task.WaitAsync(HangGuard)).Should().BeFalse("the instances are stopped before the pool's replica is lost");
+        askedWhenInstancesStop.Should().BeTrue("the pool is asked to shut down when the host begins to stop, before the instances are stopped");
+        (await process.ExitCodeAsync()).Should().Be(0);
         probe!.Lines().Should().ContainInOrder("stopped", "disposed");
-        (await pool.Exited.WaitAsync(HangGuard)).Should().Be(0);
+        process.ErrorText.Should().Contain("The backend asked the pool default to shut down");
         await spy.DidNotReceiveWithAnyArgs().RestartInstanceWithResultAsync(default, default);
     }
 
     [Fact]
-    public async Task The_external_sessions_stop_after_the_plugin_instances_and_before_the_supervisor()
+    public async Task The_external_sessions_stop_after_the_plugin_instances()
     {
-        var external = new TaskCompletionSource<(bool InstancesStopped, bool DefaultLost)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var external = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var instancesStopped = false;
-        var (replica, manager, spy) = await StartRigAsync(onStopAll: () => instancesStopped = true);
+        var (_, _, spy, _) = await StartRigAsync(afterStopAll: () => instancesStopped = true);
         var sessions = host!.Services.GetRequiredService<ExternalPoolSessions>();
         await using var streams = new Reeve.PluginHost.Protocol.Tests.DuplexStreams();
-        var accept = sessions.AcceptAsync("garage", sessions.CloseStamp("garage"), new Reeve.Infrastructure.Tests.Plugins.Pools.External.DuplexStream(streams.AInput, streams.AOutput), CancellationToken.None);
+        var accept = sessions.AcceptAsync("garage", TestPoolTokenHashes.Hash, sessions.CloseStamp("garage"), new Reeve.Infrastructure.Tests.Plugins.Pools.External.DuplexStream(streams.AInput, streams.AOutput), CancellationToken.None, TestPoolTokenHashes.Current);
         await Reeve.PluginHost.Protocol.Handshake.PoolHandshake.SendHelloAsync(
             streams.BInput,
             streams.BOutput,
@@ -101,59 +109,43 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
             TimeProvider.System,
             CancellationToken.None).WaitAsync(HangGuard);
         var garage = await directory!.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
-        await using var registration = garage.Lost.Register(() => external.TrySetResult((instancesStopped, replica.Lost.IsCancellationRequested)));
+        await using var registration = garage.Lost.Register(() => external.TrySetResult(instancesStopped));
 
         await host.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
         await accept.WaitAsync(HangGuard);
 
-        var seen = await external.Task.WaitAsync(HangGuard);
-        seen.InstancesStopped.Should().BeTrue("the external sessions stop after the plugin instances");
-        seen.DefaultLost.Should().BeFalse("the external sessions stop before the supervisor");
-        replica.Lost.IsCancellationRequested.Should().BeTrue();
+        (await external.Task.WaitAsync(HangGuard)).Should().BeTrue("the external sessions stop after the plugin instances");
         await spy.DidNotReceiveWithAnyArgs().RestartInstanceWithResultAsync(default, default);
     }
 
-    private async Task<(PoolReplica Replica, PluginInstanceManager Manager, IPluginInstanceManager Spy)> StartRigAsync(Action? onStopAll = null)
+    private async Task<(PoolReplica Replica, PluginInstanceManager Manager, IPluginInstanceManager Spy, ConnectedPoolProcess Process)> StartRigAsync(Action<TestHostApplicationLifetime>? beforeStopAll = null, Action? afterStopAll = null)
     {
+        var lifetime = new TestHostApplicationLifetime();
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root, Lifetime = lifetime, HostStartsServices = true });
         probe = new ProbeFile();
         probes.Add(probe);
         InstallPoolFixture();
         SetConfig(("probe", probe.Path));
         HostServicesAre(fakes.Host);
-        directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
-        metrics = new PoolMetrics();
-        supervisor = new DefaultPoolSupervisor(
-            launcher,
-            Options.Create(new PluginPoolsOptions
-            {
-                Default = { HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"), RestartDelay = TimeSpan.FromMilliseconds(100) },
-            }),
-            TestPoolLaunches.Child(),
-            TimeProvider.System,
-            NullLoggerFactory.Instance,
-            new TestHostApplicationLifetime(),
-            directory,
-            new PoolSessionHost(
-                directory,
-                [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
-                TimeProvider.System,
-                NullLoggerFactory.Instance),
-            metrics);
-        var types = PooledFactories.TypesOver(
-            directory, new PoolCalls(() => directory, TestPoolLaunches.Child()), instances, TimeProvider.System, options: new PluginsOptions { PluginsDirectory = _root });
-        var manager = NewManager(pooledTypes: types);
+        directory = container.PoolDirectory;
+        instances = container.Bindings;
+        var manager = NewManager(pooledTypes: container.Types);
         var spy = Substitute.For<IPluginInstanceManager>();
         spy.StopAllAsync(Arg.Any<CancellationToken>()).Returns(async call =>
         {
+            beforeStopAll?.Invoke(lifetime);
             await manager.StopAllAsync(call.Arg<CancellationToken>());
-            onStopAll?.Invoke();
+            afterStopAll?.Invoke();
         });
         host = new HostBuilder().ConfigureServices(services => Register(services, spy)).Build();
-        await host.StartAsync();
-        var replica = await directory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        await host.StartAsync().WaitAsync(HangGuard);
+        host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(lifetime.StopApplication);
+        await container.StartAsync();
+        var replica = await container.ReplicaAsync();
+        var process = container.ConnectedProcess!;
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
-        instances.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), replica.ReplicaId, fakes.Host));
-        return (replica, manager, spy);
+        await probe.WaitForLineAsync($"started {process.ProcessId}");
+        return (replica, manager, spy, process);
     }
 
     private void Register(IServiceCollection services, IPluginInstanceManager manager)
@@ -161,17 +153,17 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         var scopes = EmptyInstallRecords.Scopes();
         var options = Options.Create(new PluginsOptions { PluginsDirectory = _root });
         services.AddLogging();
-        services.AddSingleton(supervisor!);
         services.AddSingleton<IPoolReplicas>(directory!);
         services.AddSingleton<IPoolPublications>(directory!);
-        services.AddSingleton(metrics!);
-        services.AddSingleton(TestPoolLaunches.Child());
-        services.AddSingleton(new PoolSessionHost(directory!, [], TimeProvider.System, NullLoggerFactory.Instance));
-        services.AddSingleton<ExternalPoolSessions>();
+        services.AddSingleton(container!.Services.GetRequiredService<PoolMetrics>());
+        services.AddSingleton(container.Services.GetRequiredService<PoolSessionHost>());
+        services.AddSingleton(container.Services.GetRequiredService<ExternalPoolSessions>());
+
         services.AddSingleton<IExternalPoolSessions>(sp => sp.GetRequiredService<ExternalPoolSessions>());
         services.AddSingleton(instances);
         services.AddSingleton(manager);
         services.AddSingleton(Substitute.For<IWaitingInstanceStarts>());
+        services.AddSingleton(Substitute.For<IPoolLossOutage>());
         services.AddSingleton(Substitute.For<IPoolAssignments>());
         services.AddSingleton(_records);
         services.AddSingleton(Registry);

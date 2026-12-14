@@ -27,11 +27,11 @@ public sealed class TriggerHostedServiceTypeRestartTests
         reloader.RequestTypeRestartHere("acme.trigger");
         reloader.RequestTypeRestartHere("other.trigger");
 
-        var drained = reloader.DrainTypeRestarts();
+        var drained = reloader.DrainTypeRestarts(_ => true);
 
         drained.Should().BeEquivalentTo(new[] { "acme.trigger", "other.trigger" },
             "every requested type must surface exactly once; duplicates collapse");
-        reloader.DrainTypeRestarts().Should().BeEmpty(
+        reloader.DrainTypeRestarts(_ => true).Should().BeEmpty(
             "draining must consume the pending set so a second drain sees nothing");
     }
 
@@ -69,7 +69,7 @@ public sealed class TriggerHostedServiceTypeRestartTests
             new SafeModeState(false, null), NullLogger<TriggerSyncRunner>.Instance,
             TestTriggerRunDispatcher.Unstarted(), TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.FixedSource(), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.FixedSource(), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         await runner.RunCycleAsync(CancellationToken.None);
 

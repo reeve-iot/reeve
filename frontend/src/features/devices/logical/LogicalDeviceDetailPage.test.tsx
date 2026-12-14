@@ -17,7 +17,7 @@ import {
   testIds,
   typedDeviceDetailsFixture,
 } from '../../../test/fixtures'
-import { renderApp } from '../../../test/render'
+import { renderApp, warmUpRoute } from '../../../test/render'
 import { DIAGNOSTICS_STORAGE_KEY } from '../components/diagnosticsBlocks'
 import { resetViewModeStore, useViewModeStore } from '../../viewMode/viewModeStore'
 import { CapabilityKind } from '../../../contracts/capabilityAvailability'
@@ -59,8 +59,11 @@ async function chooseFromMenu(name: string) {
 }
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/logical-devices' })
-  cleanup()
+  seedViewMode('advanced')
+  await warmUpRoute(
+    { path: `/app/logical-devices/${testIds.logicalKitchenLight}` },
+    (wait) => screen.findAllByText('Kitchen Light', {}, wait),
+  )
 })
 
 describe('LogicalDeviceDetailPage', () => {

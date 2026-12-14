@@ -46,7 +46,8 @@ public sealed partial class TriggerSyncRunner(
     ReplicaEligibility eligibility,
     Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard generationGuard,
     ITriggerSyncSource syncSource,
-    IReplicaPhase phase) : IArmedTriggerGrants
+    IReplicaPhase phase,
+    TriggerLanes lanes) : IArmedTriggerGrants
 {
     private static readonly TimeSpan TriggerStartTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan NotServingRetryPause = TimeSpan.FromMilliseconds(250);
@@ -57,14 +58,14 @@ public sealed partial class TriggerSyncRunner(
     internal const int ArmAlertSettledPassesBetweenReads = 10;
     private readonly ConcurrentDictionary<Guid, ArmFailureOwner> _armFailureOwners = new();
     private readonly ConcurrentDictionary<Guid, byte> _triggersWaitingForPool = new();
-    private HashSet<Guid>? _failingAtLastAlertPass;
-    private bool _armAlertsSettled;
-    private int _armAlertSettledSkips;
+    private readonly ArmAlertPass _leaderAlertPass = new();
+    private readonly ArmAlertPass _hostAlertPass = new();
     private readonly ConcurrentDictionary<Guid, TriggerStartAttempt> _pendingStarts = new();
     internal event Action<Guid>? PendingStartCleared;
     public IReadOnlyDictionary<Guid, TriggerArmFailure> ArmFailures =>
         new ReadOnlyDictionary<Guid, TriggerArmFailure>(_armFailures.ToDictionary(entry => entry.Key, entry => entry.Value));
     private readonly Dictionary<Guid, ArmedTrigger> _activeTriggers = [];
+    private readonly Dictionary<Guid, TriggerLane> _armedLanes = [];
 
     private readonly SemaphoreSlim _syncLock = new(1, 1);
 
@@ -72,7 +73,11 @@ public sealed partial class TriggerSyncRunner(
 
     private readonly ConcurrentDictionary<Guid, PluginGrantSnapshot> _staleArms = new();
 
-    private readonly HashSet<Guid> _danglingWarned = [];
+    private readonly Dictionary<TriggerLoop, HashSet<Guid>> _danglingWarned = new()
+    {
+        [TriggerLoop.Leader] = [],
+        [TriggerLoop.EveryReplica] = [],
+    };
 
     private readonly ConcurrentDictionary<(Guid AutomationId, Guid DeviceId), byte> _hiddenFiringDevices = new();
 
@@ -123,14 +128,14 @@ public sealed partial class TriggerSyncRunner(
     public static readonly IReadOnlySet<string> HostReservedTriggerConfigKeys =
         new[] { ReservedTriggerIdKey }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    public async Task<bool> RunCycleAsync(CancellationToken cancellationToken, bool includeLeaderOwned = true)
+    public async Task<bool> RunCycleAsync(CancellationToken cancellationToken, TriggerLoop loop = TriggerLoop.Leader)
     {
         if (safeModeState.IsActive) return true;
 
-        return await SyncTriggersAsync(includeLeaderOwned, cancellationToken);
+        return await SyncTriggersAsync(loop, cancellationToken);
     }
 
-    public async Task RunSyncLoopAsync(bool includeLeaderOwned, TimeSpan backstop, CancellationToken cancellationToken)
+    public async Task RunSyncLoopAsync(TriggerLoop loop, TimeSpan backstop, CancellationToken cancellationToken)
     {
         using var requests = reloader.SubscribeSyncRequests();
         while (true)
@@ -140,7 +145,7 @@ public sealed partial class TriggerSyncRunner(
             try
             {
                 var safeMode = safeModeState.IsActive;
-                served = await RunCycleAsync(cancellationToken, includeLeaderOwned);
+                served = await RunCycleAsync(cancellationToken, loop);
                 synced = served && !safeMode;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -149,26 +154,24 @@ public sealed partial class TriggerSyncRunner(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Trigger sync cycle failed (leader-owned lane: {IncludeLeaderOwned}).",
-                    includeLeaderOwned);
+                logger.LogError(ex, "Trigger sync cycle failed (loop: {Loop}).", loop);
             }
 
-            if (includeLeaderOwned && synced)
-            {
-                if (!await TryReconcileArmAlertsAsync(cancellationToken))
-                    return;
-            }
+            if (synced && !await TryReconcileArmAlertsAsync(loop, cancellationToken))
+                return;
 
             if (!await TryWaitForNextCycleAsync(requests, served, backstop, cancellationToken))
                 return;
         }
     }
 
-    private async Task<bool> TryReconcileArmAlertsAsync(CancellationToken cancellationToken)
+    private async Task<bool> TryReconcileArmAlertsAsync(TriggerLoop loop, CancellationToken cancellationToken)
     {
         try
         {
-            await ReconcileArmAlertsAsync(cancellationToken);
+            await (loop == TriggerLoop.Leader
+                ? ReconcileArmAlertsAsync(cancellationToken)
+                : ReconcileHostArmAlertsAsync(cancellationToken));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -204,29 +207,24 @@ public sealed partial class TriggerSyncRunner(
         return true;
     }
 
-    public Task StopFeedDrivenTriggersAsync() => StopPartitionAsync(feedDriven: true);
+    public Task StopFeedDrivenTriggersAsync() => StopLoopAsync(TriggerLoop.EveryReplica);
 
-    public Task StopLeaderOwnedTriggersAsync() => StopPartitionAsync(feedDriven: false);
+    public Task StopLeaderOwnedTriggersAsync() => StopLoopAsync(TriggerLoop.Leader);
 
-    private async Task StopPartitionAsync(bool feedDriven)
+    private async Task StopLoopAsync(TriggerLoop loop)
     {
         await _syncLock.WaitAsync(CancellationToken.None);
         try
         {
             foreach (var triggerId in _armFailureOwners
-                         .Where(entry => IsFeedDrivenTriggerType(entry.Value.TriggerTypeId) == feedDriven)
+                         .Where(entry => TriggerLanes.Stops(loop, entry.Value.Lane))
                          .Select(entry => entry.Key).ToArray())
                 ClearArmFailure(triggerId);
-            if (!feedDriven)
-            {
-                _failingAtLastAlertPass = null;
-                _armAlertsSettled = false;
-                _armAlertSettledSkips = 0;
-            }
+            (loop == TriggerLoop.Leader ? _leaderAlertPass : _hostAlertPass).Reset();
 
-            var ids = _activeTriggers
-                .Where(kv => IsFeedDrivenTriggerType(kv.Value.Identity.TriggerTypeId) == feedDriven)
-                .Select(kv => kv.Key)
+            var ids = _armedLanes
+                .Where(entry => TriggerLanes.Stops(loop, entry.Value))
+                .Select(entry => entry.Key)
                 .ToList();
             foreach (var triggerId in ids)
             {
@@ -239,7 +237,7 @@ public sealed partial class TriggerSyncRunner(
         }
     }
 
-    private async Task<bool> SyncTriggersAsync(bool includeLeaderOwned, CancellationToken cancellationToken)
+    private async Task<bool> SyncTriggersAsync(TriggerLoop loop, CancellationToken cancellationToken)
     {
         await _syncLock.WaitAsync(cancellationToken);
         try
@@ -247,49 +245,8 @@ public sealed partial class TriggerSyncRunner(
             var input = await syncSource.TryReadAsync(cancellationToken);
             if (input is null) return false;
 
-            IReadOnlyCollection<string> forceRestartTypes = includeLeaderOwned
-                ? reloader.DrainTypeRestarts()
-                : Array.Empty<string>();
-            var allActive = input.EnabledTriggers;
-
-            IReadOnlyList<TriggerSyncRow> activeTriggers = includeLeaderOwned
-                ? allActive
-                : allActive.Where(t => IsFeedDrivenTriggerType(t.TriggerTypeId)).ToList();
-            var danglingTriggerIds = WarnOnDanglingDeviceReferences(input.DeviceExists, activeTriggers);
-            if (danglingTriggerIds.Count > 0)
-            {
-                activeTriggers = activeTriggers.Where(t => !danglingTriggerIds.Contains(t.Id)).ToList();
-            }
-
-            var desiredTriggerIds = allActive.Where(t => !danglingTriggerIds.Contains(t.Id))
-                .Select(t => t.Id).ToHashSet();
-            ClearUndesiredArmFailures(desiredTriggerIds);
-
-            if (forceRestartTypes.Count > 0)
-            {
-                await StopForcedRestartsAsync(forceRestartTypes, activeTriggers);
-            }
-
-            if (includeLeaderOwned)
-            {
-                await StopStaleArmsAsync();
-            }
-
-            var activeTriggerIds = activeTriggers.Select(t => t.Id).ToHashSet();
-
-            var toRemove = includeLeaderOwned
-                ? _activeTriggers.Keys.Where(id => !activeTriggerIds.Contains(id)).ToList()
-                : _activeTriggers
-                    .Where(kv => !activeTriggerIds.Contains(kv.Key) && IsFeedDrivenTriggerType(kv.Value.Identity.TriggerTypeId))
-                    .Select(kv => kv.Key)
-                    .ToList();
-            foreach (var triggerId in toRemove)
-            {
-                await StopTriggerAsync(triggerId);
-            }
-
-            await ReconcileActiveTriggersAsync(activeTriggers, cancellationToken);
-
+            var plan = PlanSync(input, loop);
+            await ApplySyncAsync(plan, loop, cancellationToken);
             return true;
         }
         finally
@@ -298,11 +255,73 @@ public sealed partial class TriggerSyncRunner(
         }
     }
 
-    private void ClearUndesiredArmFailures(HashSet<Guid> desiredTriggerIds)
+    private SyncPlan PlanSync(TriggerSyncInput input, TriggerLoop loop)
     {
-        foreach (var triggerId in _armFailures.Keys)
+        var forceRestartTypes = reloader.DrainTypeRestarts(typeId => TriggerLanes.Drains(loop, lanes.LaneOf(typeId)));
+        var allActive = input.EnabledTriggers;
+
+        IReadOnlyList<TriggerSyncRow> activeTriggers = allActive.Where(t => lanes.Arms(loop, t)).ToList();
+        var danglingTriggerIds = WarnOnDanglingDeviceReferences(loop, input.DeviceExists, activeTriggers);
+        if (danglingTriggerIds.Count > 0)
         {
-            if (!desiredTriggerIds.Contains(triggerId))
+            activeTriggers = activeTriggers.Where(t => !danglingTriggerIds.Contains(t.Id)).ToList();
+        }
+
+        return new SyncPlan(forceRestartTypes, activeTriggers, HostLaneRowsHeldHere(loop, allActive));
+    }
+
+    private List<TriggerSyncRow> HostLaneRowsHeldHere(TriggerLoop loop, IReadOnlyList<TriggerSyncRow> rows) =>
+        loop == TriggerLoop.Leader
+            ? rows.Where(row => lanes.Arms(TriggerLoop.EveryReplica, row) && lanes.LaneOf(row) == TriggerLane.Host).ToList()
+            : [];
+
+    private async Task ApplySyncAsync(SyncPlan plan, TriggerLoop loop, CancellationToken cancellationToken)
+    {
+        var activeTriggerIds = plan.ActiveTriggers.Select(t => t.Id).ToHashSet();
+        ClearUndesiredArmFailures(loop, activeTriggerIds);
+
+        if (plan.ForceRestartTypes.Count > 0)
+        {
+            await StopForcedRestartsAsync(plan.ForceRestartTypes, plan.ActiveTriggers);
+        }
+
+        await StopStaleArmsAsync(loop);
+
+        AdoptHostLaneArms(plan.HostLaneRows);
+
+        var toRemove = _armedLanes
+            .Where(entry => TriggerLanes.Arms(loop, entry.Value) && !activeTriggerIds.Contains(entry.Key))
+            .Select(entry => entry.Key)
+            .ToList();
+        foreach (var triggerId in toRemove)
+        {
+            await StopTriggerAsync(triggerId);
+        }
+
+        await ReconcileActiveTriggersAsync(plan.ActiveTriggers, cancellationToken);
+    }
+
+    private void AdoptHostLaneArms(IReadOnlyList<TriggerSyncRow> hostLaneRows)
+    {
+        foreach (var row in hostLaneRows)
+        {
+            if (_activeTriggers.ContainsKey(row.Id))
+            {
+                _armedLanes[row.Id] = TriggerLane.Host;
+            }
+        }
+    }
+
+    private sealed record SyncPlan(
+        IReadOnlyCollection<string> ForceRestartTypes,
+        IReadOnlyList<TriggerSyncRow> ActiveTriggers,
+        IReadOnlyList<TriggerSyncRow> HostLaneRows);
+
+    private void ClearUndesiredArmFailures(TriggerLoop loop, HashSet<Guid> desiredTriggerIds)
+    {
+        foreach (var (triggerId, owner) in _armFailureOwners.ToArray())
+        {
+            if (TriggerLanes.Arms(loop, owner.Lane) && !desiredTriggerIds.Contains(triggerId))
                 ClearArmFailure(triggerId);
         }
     }
@@ -321,11 +340,13 @@ public sealed partial class TriggerSyncRunner(
         }
     }
 
-    private async Task StopStaleArmsAsync()
+    private async Task StopStaleArmsAsync(TriggerLoop loop)
     {
         foreach (var triggerId in _staleArms.Keys)
         {
-            if (_staleArms.TryRemove(triggerId, out var seen)
+            var armedLane = _armedLanes.GetValueOrDefault(triggerId, TriggerLane.Leader);
+            if (TriggerLanes.Arms(loop, armedLane)
+                && _staleArms.TryRemove(triggerId, out var seen)
                 && _armedGrants.TryGetValue(triggerId, out var held)
                 && ReferenceEquals(held, seen))
             {
@@ -339,6 +360,7 @@ public sealed partial class TriggerSyncRunner(
     {
         foreach (var trigger in activeTriggers)
         {
+            var lane = lanes.LaneOf(trigger);
             if (_activeTriggers.TryGetValue(trigger.Id, out var existing))
             {
                 if (existing.Identity == new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson)
@@ -346,15 +368,19 @@ public sealed partial class TriggerSyncRunner(
                     && existing.Plugin is not ILosableTrigger { IsLost: true })
                 {
                     existing.LastKnownRun = trigger.RunParameters;
+                    _armedLanes[trigger.Id] = lane;
                     continue;
                 }
                 await StopTriggerAsync(trigger.Id);
             }
             await StartTriggerAsync(trigger, cancellationToken);
+            if (_activeTriggers.ContainsKey(trigger.Id))
+                _armedLanes[trigger.Id] = lane;
         }
     }
 
     private HashSet<Guid> WarnOnDanglingDeviceReferences(
+        TriggerLoop loop,
         Func<Guid, bool> deviceExists,
         IReadOnlyCollection<TriggerSyncRow> activeTriggers)
     {
@@ -363,9 +389,10 @@ public sealed partial class TriggerSyncRunner(
             .Where(entry => entry.deviceId.HasValue)
             .ToList();
 
+        var danglingWarned = _danglingWarned[loop];
         if (referencing.Count == 0)
         {
-            _danglingWarned.Clear();
+            danglingWarned.Clear();
             return [];
         }
 
@@ -377,7 +404,7 @@ public sealed partial class TriggerSyncRunner(
 
             if (IsDeviceBoundTriggerType(trigger.TriggerTypeId))
                 stillDangling.Add(trigger.Id);
-            if (_danglingWarned.Add(trigger.Id))
+            if (danglingWarned.Add(trigger.Id))
             {
                 logger.LogWarning(
                     "Trigger {TriggerId} ({TriggerTypeId}) of automation {AutomationId} references device "
@@ -387,7 +414,7 @@ public sealed partial class TriggerSyncRunner(
             }
         }
 
-        _danglingWarned.IntersectWith(stillDangling);
+        danglingWarned.IntersectWith(stillDangling);
         return stillDangling;
     }
 
@@ -927,6 +954,7 @@ public sealed partial class TriggerSyncRunner(
     private async Task StopTriggerAsync(Guid triggerId)
     {
         _armedGrants.TryRemove(triggerId, out _);
+        _armedLanes.Remove(triggerId);
         if (_activeTriggers.Remove(triggerId, out var state))
         {
             if (await StopAndDisposeTriggerAsync(triggerId, state.Plugin).ConfigureAwait(false))
@@ -937,10 +965,17 @@ public sealed partial class TriggerSyncRunner(
 
     private void SetArmFailure(TriggerSyncRow trigger, TriggerArmFailure failure)
     {
+        var placement = lanes.PlacementOf(trigger.TriggerTypeId);
         _armFailureOwners.AddOrUpdate(
             trigger.Id,
-            _ => new ArmFailureOwner(trigger.TriggerTypeId, trigger.AutomationId, failure.FailedAtUtc),
-            (_, known) => known with { TriggerTypeId = trigger.TriggerTypeId, AutomationId = trigger.AutomationId });
+            _ => new ArmFailureOwner(trigger.TriggerTypeId, trigger.AutomationId, failure.FailedAtUtc, placement.Lane, placement.PoolId),
+            (_, known) => known with
+            {
+                TriggerTypeId = trigger.TriggerTypeId,
+                AutomationId = trigger.AutomationId,
+                Lane = placement.Lane,
+                PoolId = placement.PoolId,
+            });
         _armFailures[trigger.Id] = failure;
     }
 
@@ -953,6 +988,13 @@ public sealed partial class TriggerSyncRunner(
 
     private void LogStartFailure(TriggerSyncRow trigger, Exception exception)
     {
+        if (PooledCallFailures.IsNotPoolHost(exception))
+        {
+            _triggersWaitingForPool.TryRemove(trigger.Id, out _);
+            LogTriggerRefusedByNonHost(logger, trigger.Id, trigger.TriggerTypeId, exception.Message);
+            return;
+        }
+
         if (exception is not PooledPluginCallException { UnsettledPoolId: { } poolId, Absence: { } absence })
         {
             _triggersWaitingForPool.TryRemove(trigger.Id, out _);
@@ -966,32 +1008,78 @@ public sealed partial class TriggerSyncRunner(
             LogTriggerStillWaitsForPool(logger, trigger.Id, poolId, absence);
     }
 
-    internal async Task ReconcileArmAlertsAsync(CancellationToken cancellationToken)
+    internal Task ReconcileArmAlertsAsync(CancellationToken cancellationToken) =>
+        ReconcileArmAlertsAsync(
+            _leaderAlertPass,
+            lane => lane != TriggerLane.Host,
+            (alerts, failing, token) => alerts.ReconcileAsync(failing, token),
+            cancellationToken);
+
+    internal void NotePoolPublished() => _hostAlertPass.RequestReread();
+
+    internal Task ReconcileHostArmAlertsAsync(CancellationToken cancellationToken) =>
+        lanes.IsClustered
+            ? ReconcileArmAlertsAsync(
+                _hostAlertPass,
+                lane => lane == TriggerLane.Host,
+                (alerts, failing, token) => alerts.ReconcilePooledAsync(failing, lanes.HostsPool, token),
+                cancellationToken)
+            : Task.CompletedTask;
+
+    private async Task ReconcileArmAlertsAsync(
+        ArmAlertPass pass,
+        Func<TriggerLane, bool> inScope,
+        Func<TriggerArmAlerts, IReadOnlyCollection<UnarmedTrigger>, CancellationToken, Task<bool>> reconcile,
+        CancellationToken cancellationToken)
     {
-        var previous = _failingAtLastAlertPass;
+        if (pass.TakeRereadRequest()) pass.Settled = false;
+        var previous = pass.FailingAtLastPass;
         var oldEnough = _timeProvider.GetUtcNow() - ArmAlertMinimumAge;
         var failing = new List<UnarmedTrigger>();
         foreach (var (triggerId, failure) in _armFailures)
         {
-            if (_armFailureOwners.TryGetValue(triggerId, out var owner))
+            if (_armFailureOwners.TryGetValue(triggerId, out var owner) && inScope(owner.Lane))
                 failing.Add(new UnarmedTrigger(triggerId, owner.AutomationId, owner.TriggerTypeId, failure,
-                    previous?.Contains(triggerId) == true && owner.FirstFailedAtUtc <= oldEnough));
+                    previous?.Contains(triggerId) == true && owner.FirstFailedAtUtc <= oldEnough, owner.PoolId));
         }
-        _failingAtLastAlertPass = failing.Select(trigger => trigger.TriggerId).ToHashSet();
+        pass.FailingAtLastPass = failing.Select(trigger => trigger.TriggerId).ToHashSet();
 
-        if (failing.Count == 0 && previous is { Count: 0 } && _armAlertsSettled
-            && ++_armAlertSettledSkips < ArmAlertSettledPassesBetweenReads)
+        if (failing.Count == 0 && previous is { Count: 0 } && pass.Settled
+            && ++pass.SettledSkips < ArmAlertSettledPassesBetweenReads)
             return;
 
-        _armAlertsSettled = false;
-        _armAlertSettledSkips = 0;
+        pass.Settled = false;
+        pass.SettledSkips = 0;
         await using var scope = scopeFactory.CreateAsyncScope();
-        var applied = await scope.ServiceProvider.GetRequiredService<TriggerArmAlerts>()
-            .ReconcileAsync(failing, cancellationToken).ConfigureAwait(false);
-        _armAlertsSettled = applied && failing.Count == 0;
+        var applied = await reconcile(scope.ServiceProvider.GetRequiredService<TriggerArmAlerts>(), failing, cancellationToken)
+            .ConfigureAwait(false);
+        pass.Settled = applied && failing.Count == 0;
     }
 
-    private sealed record ArmFailureOwner(string TriggerTypeId, Guid AutomationId, DateTimeOffset FirstFailedAtUtc);
+    private sealed class ArmAlertPass
+    {
+        private int _rereadRequested;
+
+        public void RequestReread() => Volatile.Write(ref _rereadRequested, 1);
+
+        public bool TakeRereadRequest() => Interlocked.Exchange(ref _rereadRequested, 0) == 1;
+
+        public HashSet<Guid>? FailingAtLastPass { get; set; }
+
+        public bool Settled { get; set; }
+
+        public int SettledSkips { get; set; }
+
+        public void Reset()
+        {
+            FailingAtLastPass = null;
+            Settled = false;
+            SettledSkips = 0;
+        }
+    }
+
+    private sealed record ArmFailureOwner(
+        string TriggerTypeId, Guid AutomationId, DateTimeOffset FirstFailedAtUtc, TriggerLane Lane, string? PoolId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Skipping trigger {TriggerId}; its previous start is still pending.")]
     private static partial void LogStartStillPending(ILogger logger, Guid triggerId);
@@ -1010,6 +1098,9 @@ public sealed partial class TriggerSyncRunner(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Trigger {TriggerId} ({TriggerTypeId}) waits for the pool {PoolId}, which is {Absence}. It is armed when the pool is back.")]
     private static partial void LogTriggerWaitsForPool(ILogger logger, Guid triggerId, string triggerTypeId, string poolId, string absence);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Trigger {TriggerId} ({TriggerTypeId}) was refused: {Refusal} The replica that hosts the pool arms it.")]
+    private static partial void LogTriggerRefusedByNonHost(ILogger logger, Guid triggerId, string triggerTypeId, string refusal);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Trigger {TriggerId} still waits for the pool {PoolId}, which is {Absence}.")]
     private static partial void LogTriggerStillWaitsForPool(ILogger logger, Guid triggerId, string poolId, string absence);

@@ -60,15 +60,47 @@ describe('pool fields of the plugin contracts', () => {
 
   it('parses a pool that carries no types as holding none', () => {
     const parsed = pluginPoolResponseSchema.parse({
-      id: 'default', name: 'Default', connectsFromOutside: false, connected: true,
+      id: 'default', name: 'Default', connected: true,
       since: null, replicaId: null, build: null,
     })
     expect(parsed.types).toEqual([])
   })
 
+  it('parses a pool that carries no required process count as requiring one', () => {
+    const parsed = pluginPoolResponseSchema.parse({
+      id: 'default', name: 'Default', connected: true,
+      since: null, replicaId: null, build: null,
+    })
+    expect(parsed.requiredProcesses).toBe(1)
+  })
+
+  it('parses a pool that carries no host as hosted by no replica', () => {
+    const parsed = pluginPoolResponseSchema.parse({
+      id: 'garage', name: 'Garage', connected: false,
+      since: null, replicaId: null, build: null,
+    })
+    expect(parsed.hostReplicaId).toBeNull()
+  })
+
+  it('parses the replica that hosts a pool', () => {
+    const parsed = pluginPoolResponseSchema.parse({
+      id: 'garage', name: 'Garage', connected: true,
+      since: null, replicaId: null, build: null, hostReplicaId: 'reeve-1',
+    })
+    expect(parsed.hostReplicaId).toBe('reeve-1')
+  })
+
+  it('parses a pool whose absence raises no alert', () => {
+    const parsed = pluginPoolResponseSchema.parse({
+      id: 'garage', name: 'Garage', connected: false,
+      since: null, replicaId: null, build: null, requiredProcesses: 0,
+    })
+    expect(parsed.requiredProcesses).toBe(0)
+  })
+
   it('parses the types of a pool with their instances', () => {
     const parsed = pluginPoolResponseSchema.parse({
-      id: 'garage', name: 'Garage', connectsFromOutside: true, connected: true,
+      id: 'garage', name: 'Garage', connected: true,
       since: null, replicaId: null, build: null,
       types: [{
         pluginTypeId: 'x', displayName: null,

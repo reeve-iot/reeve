@@ -42,9 +42,12 @@ import { getInitialConfig } from './pluginConfigInitial'
 import { computeUpdatePrefillParameters, computeUpdatePrefillProvider } from './pluginUpdatePrefill'
 import { useUpdateDiff } from './useUpdateDiff'
 import { adoptableWorkloads } from './resourceAdoption'
+import { PoolPicker } from './PoolPicker'
+import { usePoolPlacement } from './usePoolPlacement'
 import { UpdateIdentityHeader } from './UpdateIdentityHeader'
 import { SourceSwitchNotice } from './SourceSwitchNotice'
 import {
+  instanceOf,
   manifestConfigSchema,
   resolveInstallIdentity,
   type PluginInstallDialogProps,
@@ -295,11 +298,8 @@ export function WorkloadInstallWizard({
   onClose,
   onInstalled,
   manifest,
-  updateForInstanceId,
-  updateForInstanceName,
-  updateForInstanceEnabled,
+  target,
   currentVersion,
-  alreadyInstalled = false,
   sourceSwitchFrom = null,
 }: PluginInstallDialogProps & { manifest: PluginManifest | null }) {
   const userPermissions = useAuthStore((s) => s.user)?.permissions ?? []
@@ -310,8 +310,9 @@ export function WorkloadInstallWizard({
   const requestedHosts = useMemo(() => manifestRequestedHosts(manifest), [manifest])
   const configFields = useMemo(() => manifestConfigSchema(manifest), [manifest])
   const labelFields = usePluginConfigFields(manifest?.pluginTypeId, manifest, requestedHosts)
+  const placement = usePoolPlacement(manifest, open, target.kind === 'changeVersion')
 
-  const target: WorkloadWizardTarget = useMemo(
+  const workloadTarget: WorkloadWizardTarget = useMemo(
     () => ({
       repositoryId,
       version: version ?? '',
@@ -322,8 +323,10 @@ export function WorkloadInstallWizard({
     [repositoryId, version, seedKey, manifest],
   )
 
-  const isUpdate = !!updateForInstanceId
-  const createsFirstInstance = !isUpdate && !alreadyInstalled
+  const targetInstance = instanceOf(target)
+  const updateForInstanceId = targetInstance?.pluginInstanceId
+  const isUpdate = targetInstance !== null
+  const createsFirstInstance = target.kind === 'install'
   const currentWorkloadsQuery = useQuery({
     queryKey: workloadQueryKeys.list(updateForInstanceId ?? ''),
     queryFn: ({ signal }) => apiClient.workloads.list(updateForInstanceId!, signal),
@@ -344,7 +347,7 @@ export function WorkloadInstallWizard({
   const { steps, asks: updateAsks, cleanUpdate, consentPreview, diffPending } = useUpdateDiff({
     open,
     isUpdate,
-    updateForInstanceId: updateForInstanceId ?? undefined,
+    updateForInstanceId,
     pluginTypeId: manifest?.pluginTypeId ?? undefined,
     version,
     currentVersion,
@@ -459,16 +462,13 @@ export function WorkloadInstallWizard({
 
   function installIdentity() {
     return resolveInstallIdentity({
-      isUpdate,
-      updateForInstanceName,
-      updateForInstanceEnabled,
+      target,
       displayName,
       isEnabled,
       manifest,
       version: version!,
       configFieldCount: configFields.length,
       configDirty,
-      alreadyInstalled,
     })
   }
 
@@ -488,7 +488,8 @@ export function WorkloadInstallWizard({
       adoptDeclaredResourceWorkloadIds: adoptedResourceWorkloadIds.filter((id) =>
         adoptableResourceWorkloads.some((w) => w.workloadId === id)),
     })
-    return isUpdate && updateForInstanceId ? { ...request, instanceId: updateForInstanceId } : request
+    const placed = placement.poolId !== undefined ? { ...request, poolId: placement.poolId } : request
+    return updateForInstanceId ? { ...placed, instanceId: updateForInstanceId } : placed
   }
 
   function isCurrentRun(runSeedKey: string | null): boolean {
@@ -573,7 +574,7 @@ export function WorkloadInstallWizard({
   const deployBusy = installMutation.isPending || createInstanceMutation.isPending
   const sendsConfig = installIdentity().includeConfig || createsFirstInstance
   const configHostInvalid = sendsConfig && Object.keys(configHostFieldErrors(requestedHosts, config)).length > 0
-  const canAdvance = stepValidity.canAdvance && !updateParamsGated && !diffPending && !deployBusy
+  const canAdvance = stepValidity.canAdvance && !updateParamsGated && !diffPending && !deployBusy && !placement.blocked
 
   function holdForConfigErrors(): boolean {
     if (!configHostInvalid) return false
@@ -600,7 +601,7 @@ export function WorkloadInstallWizard({
   }
 
   const stepProps = {
-    target,
+    target: workloadTarget,
     state: wizardState,
     patch,
     onValidityChange: setStepValidity,
@@ -680,7 +681,7 @@ export function WorkloadInstallWizard({
             {isUpdate ? (
               <>
                 <UpdateIdentityHeader
-                  instanceName={updateForInstanceName ?? null}
+                  instanceName={targetInstance?.displayName ?? null}
                   currentVersion={currentVersion ?? null}
                   targetVersion={version}
                 />
@@ -778,7 +779,7 @@ export function WorkloadInstallWizard({
           <Stack spacing={3}>
             {isUpdate && (
               <UpdateIdentityHeader
-                instanceName={updateForInstanceName ?? null}
+                instanceName={targetInstance?.displayName ?? null}
                 currentVersion={currentVersion ?? null}
                 targetVersion={version}
               />
@@ -808,6 +809,7 @@ export function WorkloadInstallWizard({
               onDeploy={() => deploy()}
               onRetry={retryDeploy}
               consentInherited={consentInherited}
+              deployBlockedReason={placement.blockedTitle}
             />
           </Stack>
         )
@@ -824,6 +826,11 @@ export function WorkloadInstallWizard({
           {sourceSwitchFrom && <SourceSwitchNotice fromSlug={sourceSwitchFrom} version={version} />}
           {diffPending ? renderUpdateDiffGate() : (
             <>
+              {placement.applies && (placement.needsChoice || placement.placedPoolId !== null) && (
+                <Box sx={{ pt: 1, pb: 2 }}>
+                  <PoolPicker placement={placement} disabled={deployBusy || installCommitted} />
+                </Box>
+              )}
               <Stepper activeStep={activeStepIndex} sx={{ pt: 1, pb: 3 }}>
                 {steps.map((id) => (
                   <Step key={id}>

@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Reeve.Application.Configuration;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
@@ -16,10 +17,8 @@ public sealed class ManagedPoolsTests
         string? id = "garage", string? name = "Garage", string? token = "", params string?[] types) =>
         new() { Id = id, Name = name, Token = token == "" ? TokenOf('a') : token, Types = [.. types] };
 
-    private static IReadOnlyList<string> Validate(bool clustered, params ManagedPoolOptions[] pools) =>
-        ManagedPools.Validate(new ManagedPoolsOptions { Pools = [.. pools] }, clustered);
-
-    private static IReadOnlyList<string> Validate(params ManagedPoolOptions[] pools) => Validate(false, pools);
+    private static IReadOnlyList<string> Validate(params ManagedPoolOptions[] pools) =>
+        ManagedPools.Validate(new ManagedPoolsOptions { Pools = [.. pools] });
 
     private static void AssertNoTokenIn(IEnumerable<string> texts, params string[] tokens)
     {
@@ -42,7 +41,7 @@ public sealed class ManagedPoolsTests
             ],
         };
 
-        ManagedPools.Validate(options, clustered: false).Should().BeEmpty();
+        ManagedPools.Validate(options).Should().BeEmpty();
         var config = ManagedPools.Build(options);
 
         config.Pools.Select(pool => pool.Id).Should().Equal("garage", "attic");
@@ -51,6 +50,32 @@ public sealed class ManagedPoolsTests
         config.Pools[1].Types.Should().BeEmpty();
         (config.Pools[0].Token.Raw == TokenOf('a')).Should().BeTrue();
         (config.Pools[0].Token.Hash == PoolTokens.Hash(TokenOf('a'))).Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_declared_required_count_is_built_and_an_omitted_one_is_one()
+    {
+        var quiet = Pool("quiet");
+        quiet.RequiredProcesses = 0;
+        var options = new ManagedPoolsOptions { Pools = [quiet, Pool("garage", token: TokenOf('b'))] };
+
+        ManagedPools.Validate(options).Should().BeEmpty();
+        var config = ManagedPools.Build(options);
+
+        config.Pools.Select(pool => pool.RequiredProcesses).Should().Equal(0, 1);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(2)]
+    public void A_declared_required_count_beyond_none_or_one_is_a_problem_naming_its_key(int count)
+    {
+        var pool = Pool();
+        pool.RequiredProcesses = count;
+
+        var problems = Validate(pool);
+
+        problems.Should().ContainSingle().Which.Should().Contain("Pools:0:RequiredProcesses").And.Contain(PluginPool.RequiredProcessesRuleText);
     }
 
     [Fact]
@@ -93,9 +118,42 @@ public sealed class ManagedPoolsTests
     }
 
     [Fact]
-    public void The_default_id_is_refused_because_the_default_pool_has_no_declaration()
+    public void The_id_default_is_an_ordinary_pool_id()
     {
-        Validate(Pool("default")).Should().ContainSingle().Which.Should().StartWith("Pools:0:Id").And.Contain("default pool");
+        Validate(Pool("default")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Two_declared_defaults_are_refused_at_the_second()
+    {
+        var first = Pool("alpha");
+        first.Default = true;
+        var second = Pool("beta", token: TokenOf('b'));
+        second.Default = true;
+
+        Validate(first, second).Should().ContainSingle().Which.Should()
+            .Be("Pools:1:Default repeats Pools:0:Default: at most one declared pool is the default");
+    }
+
+    [Fact]
+    public void One_declared_default_passes_and_no_declared_default_passes()
+    {
+        var only = Pool("alpha");
+        only.Default = true;
+
+        Validate(only, Pool("beta", token: TokenOf('b'))).Should().BeEmpty();
+        Validate(Pool("alpha"), Pool("beta", token: TokenOf('b'))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_binding_builds_the_declared_default_flag()
+    {
+        var chosen = Pool("alpha");
+        chosen.Default = true;
+
+        var config = ManagedPools.CreateBinding().Build(new ManagedPoolsOptions { Pools = [chosen, Pool("beta", token: TokenOf('b'))] });
+
+        config.Pools.Select(pool => pool.IsDefault).Should().Equal(true, false);
     }
 
     [Fact]
@@ -165,7 +223,7 @@ public sealed class ManagedPoolsTests
         }).Build();
 
         var options = ManagedPools.Bind(configuration.GetSection("Managed:Pools"), new ManagedSecretBindings());
-        var problems = ManagedPools.Validate(options, clustered: false);
+        var problems = ManagedPools.Validate(options);
 
         problems.Should().ContainSingle().Which.Should().Contain("more than one source");
         AssertNoTokenIn(problems, token);
@@ -182,7 +240,7 @@ public sealed class ManagedPoolsTests
 
         var options = ManagedPools.Bind(configuration.GetSection("Managed:Pools"), new ManagedSecretBindings());
 
-        ManagedPools.Validate(options, clustered: false).Should().ContainSingle().Which.Should().Contain("restart");
+        ManagedPools.Validate(options).Should().ContainSingle().Which.Should().Contain("restart");
     }
 
     [Fact]
@@ -199,7 +257,7 @@ public sealed class ManagedPoolsTests
 
         var options = ManagedPools.Bind(configuration.GetSection("Managed:Pools"), bindings);
 
-        ManagedPools.Validate(options, clustered: false).Should().BeEmpty();
+        ManagedPools.Validate(options).Should().BeEmpty();
         (ManagedPools.Build(options).Pools.Single().Token.Raw == token).Should().BeTrue();
     }
 
@@ -239,78 +297,25 @@ public sealed class ManagedPoolsTests
     }
 
     [Fact]
-    public void Any_pool_on_a_clustered_host_is_refused_and_an_empty_declaration_is_not()
+    public void A_clustered_host_validates_a_declaration_and_an_empty_one()
     {
-        var problems = Validate(clustered: true, Pool());
+        var binding = ManagedPools.CreateBinding();
 
-        problems.Should().ContainSingle().Which.Should().Contain("clustered").And.Contain("Coordination:Clustered");
-        Validate(clustered: true).Should().BeEmpty();
+        binding.Validate(new ManagedPoolsOptions { Pools = [Pool()] }).Should().BeEmpty();
+        binding.Validate(new ManagedPoolsOptions()).Should().BeEmpty();
     }
 
     [Fact]
-    public void A_pool_with_the_token_of_the_default_pool_is_refused_naming_its_entry_and_never_the_token()
+    public void The_binding_builds_the_declared_pools_with_their_types_and_required_count()
     {
-        var shared = TokenOf('s');
+        var binding = ManagedPools.CreateBinding();
+        var quiet = Pool("quiet", types: ["acme-lock"]);
+        quiet.RequiredProcesses = 0;
 
-        var problems = ManagedPools.Validate(
-            new ManagedPoolsOptions { Pools = [Pool("alpha", token: TokenOf('a')), Pool("garage", token: shared)] },
-            clustered: false,
-            defaultToken: shared);
+        var config = binding.Build(new ManagedPoolsOptions { Pools = [quiet] });
 
-        problems.Should().ContainSingle().Which.Should().Be(
-            "Pools:1 has the token of Plugins:Pools:Default:Token, so give the default pool a token of its own");
-        AssertNoTokenIn(problems, shared);
-    }
-
-    [Fact]
-    public void A_pool_with_a_token_of_its_own_passes_beside_a_default_token()
-    {
-        ManagedPools.Validate(new ManagedPoolsOptions { Pools = [Pool()] }, clustered: false, defaultToken: TokenOf('s')).Should().BeEmpty();
-    }
-
-    [Fact]
-    public void The_default_token_is_read_from_the_configuration_when_the_section_is_validated()
-    {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Plugins:Pools:Default:Launch"] = "None",
-            ["Plugins:Pools:Default:Token"] = TokenOf('a'),
-        }).Build();
-        var binding = ManagedPools.CreateBinding(configuration);
-
-        binding.Validate(new ManagedPoolsOptions { Pools = [Pool(token: TokenOf('a'))] })
-            .Should().ContainSingle().Which.Should().Contain("give the default pool a token of its own");
-        binding.Validate(new ManagedPoolsOptions { Pools = [Pool(token: TokenOf('b'))] }).Should().BeEmpty();
-    }
-
-    [Fact]
-    public void The_clustered_flag_is_read_from_the_configuration_when_the_section_is_validated()
-    {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Coordination:Clustered"] = "true",
-        }).Build();
-        var binding = ManagedPools.CreateBinding(configuration);
-        var options = new ManagedPoolsOptions { Pools = [Pool()] };
-
-        binding.Validate(options).Should().ContainSingle().Which.Should().Contain("Coordination:Clustered");
-        configuration["Coordination:Clustered"] = "false";
-        binding.Validate(options).Should().BeEmpty();
-        binding.ReadAtStartOnly.Should().BeTrue();
-    }
-
-    [Fact]
-    public void A_malformed_clustered_flag_refuses_the_validation_as_the_binding_of_the_options_does()
-    {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Coordination:Clustered"] = "yes",
-        }).Build();
-        var binding = ManagedPools.CreateBinding(configuration);
-
-        var act = () => binding.Validate(new ManagedPoolsOptions { Pools = [Pool()] });
-
-        act.Should().Throw<InvalidOperationException>();
+        config.Pools.Should().ContainSingle().Which.Should().Match<PoolConfig>(pool =>
+            pool.Id == "quiet" && pool.RequiredProcesses == 0 && pool.Types.SequenceEqual(new[] { "acme-lock" }));
     }
 
     [Fact]
@@ -319,7 +324,7 @@ public sealed class ManagedPoolsTests
         var first = TokenOf('g');
         var problems = Validate(
             Pool("Bad Id", token: first),
-            Pool("default", token: "rpt_short"),
+            Pool("also-bad", token: "rpt_short"),
             Pool("garage", "", first, "", "acme-lock"));
 
         problems.Should().HaveCountGreaterThan(3);

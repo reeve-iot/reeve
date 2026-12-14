@@ -10,33 +10,35 @@ public sealed class PoolAbsenceRule(
     IPoolAssignments assignments,
     IPoolPresence poolPresence,
     TimeProvider time,
-    HostStartMoment hostStart,
-    PoolLaunches launches)
+    HostStartMoment hostStart)
 {
     public PoolAbsence? Of(string pluginTypeId, StandingPluginFault? standing)
     {
         if (pluginRegistry.Find(pluginTypeId) is not PooledPluginFactory)
             return null;
-        var poolId = assignments.PoolOf(pluginTypeId);
+        if (assignments.PoolOf(pluginTypeId) is not { } poolId)
+            return null;
         if (standing is not null && !Carries(pluginTypeId, standing))
             return null;
         var present = poolPresence.Of(poolId);
         if (present.Replica is not null)
             return null;
-        if (!present.EverPublished && StillComingUp(poolId, present))
+        if (!present.EverPublished && StillComingUp())
             return null;
         return new PoolAbsence(poolId, present);
     }
 
+    public string? PooledPoolOf(string pluginTypeId) =>
+        pluginRegistry.Find(pluginTypeId) is PooledPluginFactory ? assignments.PoolOf(pluginTypeId) : null;
+
+    public bool IsUnplaced(string pluginTypeId) =>
+        pluginRegistry.Find(pluginTypeId) is PooledPluginFactory && assignments.PoolOf(pluginTypeId) is null;
+
     public bool Carries(string pluginTypeId, StandingPluginFault standing) =>
         pluginRegistry.Find(pluginTypeId) is PooledPluginFactory
-        && string.Equals(standing.AwayPoolId, assignments.PoolOf(pluginTypeId), StringComparison.Ordinal);
+        && assignments.PoolOf(pluginTypeId) is { } poolId
+        && string.Equals(standing.AwayPoolId, poolId, StringComparison.Ordinal);
 
-    private bool StillComingUp(string poolId, PoolPresence present)
-    {
-        var now = time.GetUtcNow();
-        if (launches.Connects(poolId))
-            return hostStart.At is not { } startedAt || now - startedAt < PooledPlugin.FirstDialWindow;
-        return now - present.Since < PooledPlugin.PoolComesUp;
-    }
+    private bool StillComingUp() =>
+        hostStart.At is not { } startedAt || time.GetUtcNow() - startedAt < PooledPlugin.FirstDialWindow;
 }

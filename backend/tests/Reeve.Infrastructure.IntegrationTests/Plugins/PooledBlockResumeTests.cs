@@ -30,7 +30,7 @@ using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
-public abstract class PooledBlockResumeTests(PoolTransport transport) : IAsyncLifetime
+public abstract class PooledBlockResumeTests : IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string Echoed = "echoed-by-the-pool";
@@ -49,7 +49,7 @@ public abstract class PooledBlockResumeTests(PoolTransport transport) : IAsyncLi
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = transport });
+        container = PoolHostContainer.Build(new PoolHostContainerOptions());
         await container.StartAsync();
         await container.ReplicaAsync();
         owner = new PooledPartsOwner(
@@ -93,7 +93,7 @@ public abstract class PooledBlockResumeTests(PoolTransport transport) : IAsyncLi
 
     private protected async Task<Dictionary<string, JsonElement>> ResumeParkedRunAsync(string definitionJson, string declaredOutputs, string testName)
     {
-        var db = TestDbContextFactory.Create($"{testName}_{transport}");
+        var db = TestDbContextFactory.Create(testName);
         WorkflowContextForTests.ServedBy(serviceProvider, db);
         var userId = Guid.NewGuid();
         await db.SeedUserAsync(userId);
@@ -221,10 +221,7 @@ public abstract class PooledBlockResumeTests(PoolTransport transport) : IAsyncLi
 }
 
 [Collection("InfrastructureIntegration")]
-public sealed class PooledBlockResumeTestsOverPipes() : PooledBlockResumeTests(PoolTransport.Pipes);
-
-[Collection("InfrastructureIntegration")]
-public sealed class PooledBlockResumeTestsOverWebSocket() : PooledBlockResumeTests(PoolTransport.WebSocket)
+public sealed class PooledBlockResumeTestsOverWebSocket : PooledBlockResumeTests
 {
     [Fact]
     public async Task A_resumed_run_executes_its_block_in_the_connecting_process()

@@ -275,7 +275,7 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
                 .Should().BeTrue("the peer serves the generation that holds the new trigger");
         }
 
-        var hosts = peers.Select(peer => peer.Services).Append(factory.Services).ToArray();
+        var hosts = factory.Hosts;
         var owner = await UnitKinds.WaitForHolderAsync(hosts, TriggerHostOwnedUnit.Key);
         await Waits.UntilAsync(
             () => ClusterAcceptanceFactory.TriggersOf(owner).Armed.Any(armed => armed.TriggerId == trigger && armed.IsRunning),

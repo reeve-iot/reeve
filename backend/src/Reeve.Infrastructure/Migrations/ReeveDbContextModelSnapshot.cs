@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261213151240_BindWebhookInvocationOwner";
+    public override string LastMigrationId => "20261214053221_AddPluginPoolDefaultAndRequiredProcesses";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2781,10 +2781,22 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at_utc");
 
+                b.Property<bool>("IsDefault")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("is_default");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasColumnType("text")
                     .HasColumnName("name");
+
+                b.Property<int>("RequiredProcesses")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(1)
+                    .HasColumnName("required_processes");
 
                 b.Property<string>("TokenHash")
                     .IsRequired()
@@ -2792,6 +2804,11 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("token_hash");
 
                 b.HasKey("Id");
+
+                b.HasIndex("IsDefault")
+                    .IsUnique()
+                    .HasDatabaseName("ux_plugin_pools_single_default")
+                    .HasFilter("is_default");
 
                 b.ToTable("plugin_pools", "integration");
             });
@@ -2807,6 +2824,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("assigned_at_utc");
 
                 b.Property<string>("PoolId")
+                    .IsConcurrencyToken()
                     .IsRequired()
                     .HasColumnType("text")
                     .HasColumnName("pool_id");

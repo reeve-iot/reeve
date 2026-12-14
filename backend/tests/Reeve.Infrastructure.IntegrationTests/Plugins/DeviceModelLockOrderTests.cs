@@ -604,7 +604,8 @@ public sealed class DeviceModelLockOrderTests
             distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>());
+            flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(),
+            poolHostRefusals: FixedPoolHostRefusals.Never());
     }
 
     private static (IDeviceModelGate Gate, IDeviceModelJobSignal Signal) Gate(ReeveDbContext db)
@@ -677,6 +678,7 @@ public sealed class DeviceModelLockOrderTests
                 .UseNpgsql(connectionString).AddInterceptors(interceptor).WithIngestViewCaching(sp).WithApplicationServices().Options));
             services.AddSingleton<ISystemClock>(clock);
             services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
+            services.AddSingleton<Reeve.Application.Devices.IDeviceRealtimeNotifier, Reeve.Infrastructure.Devices.NoOpDeviceRealtimeNotifier>();
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton<IDeviceHistorySweepSignal>(new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()));

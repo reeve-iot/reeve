@@ -45,13 +45,13 @@ public sealed class PooledTypeVerificationTests
     }
 
     private PooledTypeVerification BuildVerification(TimeProvider clock) =>
-        BuildVerification(clock, new PoolFileOffers(lists, TestPoolLaunches.Child(), NullLogger<PoolFileOffers>.Instance));
+        BuildVerification(clock, new PoolFileOffers(lists, NullLogger<PoolFileOffers>.Instance));
 
-    private PooledTypeVerification BuildVerification(TimeProvider clock, IPoolFileOffers offers, PoolLaunches? launches = null)
+    private PooledTypeVerification BuildVerification(TimeProvider clock, IPoolFileOffers offers)
     {
         var provider = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
         var built = new PooledTypeVerification(
-            clock, new PoolCalls(() => pool.Replicas, launches ?? TestPoolLaunches.Child()), offers, () => records, provider.GetRequiredService<IServiceScopeFactory>(), log);
+            clock, new PoolCalls(() => pool.Replicas), offers, () => records, provider.GetRequiredService<IServiceScopeFactory>(), log);
         built.Refused += raised.Add;
         return built;
     }
@@ -78,7 +78,7 @@ public sealed class PooledTypeVerificationTests
         await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the first verification");
         await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the second verification");
 
-        pool.Requests.Should().ContainSingle().Which.Should().Be(new DescribeTypeRequest("/plugins/verified/Verified.dll", TypeId, null));
+        pool.Requests.Should().ContainSingle().Which.Should().Be(new DescribeTypeRequest(FakeFileLists.EntryInBuild, TypeId, FakeFileLists.Digest));
         raised.Should().BeEmpty();
     }
 
@@ -106,15 +106,6 @@ public sealed class PooledTypeVerificationTests
         await verification.EnsureAsync(pool.Publish(poolId: OtherPool), Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification");
 
         pool.Requests.Should().ContainSingle().Which.Should().Be(new DescribeTypeRequest(FakeFileLists.EntryInBuild, TypeId, FakeFileLists.Digest));
-    }
-
-    [Fact]
-    public async Task A_describe_for_the_default_pool_carries_the_path_and_no_digest()
-    {
-        await verification.EnsureAsync(pool.Publish(), Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification");
-
-        pool.Requests.Should().ContainSingle().Which.Should().Be(new DescribeTypeRequest("/plugins/verified/Verified.dll", TypeId, null));
-        lists.Calls.Should().Be(0);
     }
 
     [Fact]
@@ -288,26 +279,12 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
-    public async Task A_describe_that_ended_with_the_launched_pool_names_the_pool_and_the_words_not_running()
-    {
-        pool.Fail(new PoolCallException(PoolCallCodes.SessionEnded, "The session ended."));
-
-        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(
-            () => verification.EnsureAsync(pool.Publish(), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the failure");
-
-        failure.UnsettledPoolId.Should().Be(PoolIds.Default);
-        failure.Absence.Should().Be(PoolFailures.NotRunningWords);
-    }
-
-    [Fact]
     public async Task A_describe_that_ended_with_the_pool_that_connects_names_the_pool_and_the_words_not_connected()
     {
-        var launches = TestPoolLaunches.None();
-        var connecting = BuildVerification(TimeProvider.System, new PoolFileOffers(lists, launches, NullLogger<PoolFileOffers>.Instance), launches);
         pool.Fail(new PoolCallException(PoolCallCodes.SessionEnded, "The session ended."));
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(
-            () => connecting.EnsureAsync(pool.Publish(PoolIds.Default), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the failure");
+            () => verification.EnsureAsync(pool.Publish(PoolIds.Default), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the failure");
 
         failure.UnsettledPoolId.Should().Be(PoolIds.Default);
         failure.Absence.Should().Be(PoolFailures.NotConnectedWords);
@@ -700,7 +677,7 @@ public sealed class PooledTypeVerificationTests
         failing.WriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("the store is down")));
         var provider = new ServiceCollection().AddSingleton(failing).BuildServiceProvider();
         var auditing = new PooledTypeVerification(
-            TimeProvider.System, new PoolCalls(() => pool.Replicas, TestPoolLaunches.Child()), InertFileOffers.Instance, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
+            TimeProvider.System, new PoolCalls(() => pool.Replicas), InertFileOffers.Instance, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
         pool.Answer(Described(WithBlock(Block() with { DisplayName = "Changed" })));
 
         await Assert.ThrowsAsync<PooledPluginCallException>(() => auditing.EnsureAsync(pool.Publish(), Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the refusal");
@@ -861,26 +838,6 @@ public sealed class PooledTypeVerificationTests
     [Fact]
     public async Task A_refusal_of_the_default_pool_that_connects_survives_the_loss_of_its_replica_and_says_what_ends_it()
     {
-        var launches = TestPoolLaunches.None();
-        var connecting = BuildVerification(TimeProvider.System, new PoolFileOffers(lists, launches, NullLogger<PoolFileOffers>.Instance), launches);
-        var lost = new CancellationTokenSource();
-        pool.Fail(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'."));
-        var first = await Assert.ThrowsAsync<PooledPluginCallException>(
-            () => connecting.EnsureAsync(pool.Publish(PoolIds.Default, lost.Token), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the first refusal");
-        await lost.CancelAsync();
-
-        var again = await Assert.ThrowsAsync<PooledPluginCallException>(
-            () => connecting.EnsureAsync(pool.Publish(poolId: PoolIds.Default), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the refusal after the pool reconnected");
-
-        pool.Requests.Should().ContainSingle();
-        first.Message.Should().EndWith(KeptSentence);
-        again.Message.Should().EndWith(KeptSentence);
-        again.Code.Should().Be(PluginCallCodes.TypeNotFound);
-    }
-
-    [Fact]
-    public async Task A_refusal_of_the_default_pool_the_backend_launches_survives_the_loss_of_its_replica_and_says_what_ends_it()
-    {
         var lost = new CancellationTokenSource();
         pool.Fail(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'."));
         var first = await Assert.ThrowsAsync<PooledPluginCallException>(
@@ -888,7 +845,7 @@ public sealed class PooledTypeVerificationTests
         await lost.CancelAsync();
 
         var again = await Assert.ThrowsAsync<PooledPluginCallException>(
-            () => verification.EnsureAsync(pool.Publish(poolId: PoolIds.Default), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the refusal after the pool process restarted");
+            () => verification.EnsureAsync(pool.Publish(poolId: PoolIds.Default), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the refusal after the pool reconnected");
 
         pool.Requests.Should().ContainSingle();
         first.Message.Should().EndWith(KeptSentence);
@@ -959,7 +916,7 @@ public sealed class PooledTypeVerificationTests
         recording.WriteAsync(Arg.Do<AuditEntry>(written.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         var provider = new ServiceCollection().AddSingleton(recording).BuildServiceProvider();
         var naming = new PooledTypeVerification(
-            TimeProvider.System, new PoolCalls(() => pool.Replicas, TestPoolLaunches.Child()), InertFileOffers.Instance, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
+            TimeProvider.System, new PoolCalls(() => pool.Replicas), InertFileOffers.Instance, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
         var refusals = new List<PooledTypeRefusal>();
         naming.Refused += refusals.Add;
         pool.Answer(Described(Changed));

@@ -258,16 +258,16 @@ public sealed class PluginDataFrameRouterTests
     public void ResolveIngestor_returns_the_ingestor_only_when_the_loaded_plugin_implements_it()
     {
         var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager);
+        var router = new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never());
 
         var implementerId = Guid.NewGuid();
         var nonImplementerId = Guid.NewGuid();
         var notLoadedId = Guid.NewGuid();
 
         var implementer = Substitute.For<IReevePlugin, IAdapterTelemetryIngestor>();
-        manager.GetLoadedPlugin(implementerId).Returns(implementer);
-        manager.GetLoadedPlugin(nonImplementerId).Returns(Substitute.For<IReevePlugin>());
-        manager.GetLoadedPlugin(notLoadedId).Returns((IReevePlugin?)null);
+        manager.GetLoadedOrRemotePlugin(implementerId).Returns(implementer);
+        manager.GetLoadedOrRemotePlugin(nonImplementerId).Returns(Substitute.For<IReevePlugin>());
+        manager.GetLoadedOrRemotePlugin(notLoadedId).Returns((IReevePlugin?)null);
 
         router.ResolveIngestor(implementerId).Should().BeSameAs(implementer);
         router.ResolveIngestor(nonImplementerId).Should().BeNull();
@@ -278,16 +278,16 @@ public sealed class PluginDataFrameRouterTests
     public void ResolveDataFrameIngestor_returns_the_ingestor_only_when_the_loaded_plugin_implements_it()
     {
         var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager);
+        var router = new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never());
 
         var implementerId = Guid.NewGuid();
         var telemetryOnlyId = Guid.NewGuid();
         var notLoadedId = Guid.NewGuid();
 
         var implementer = Substitute.For<IReevePlugin, IAdapterDataFrameIngestor>();
-        manager.GetLoadedPlugin(implementerId).Returns(implementer);
-        manager.GetLoadedPlugin(telemetryOnlyId).Returns(Substitute.For<IReevePlugin, IAdapterTelemetryIngestor>());
-        manager.GetLoadedPlugin(notLoadedId).Returns((IReevePlugin?)null);
+        manager.GetLoadedOrRemotePlugin(implementerId).Returns(implementer);
+        manager.GetLoadedOrRemotePlugin(telemetryOnlyId).Returns(Substitute.For<IReevePlugin, IAdapterTelemetryIngestor>());
+        manager.GetLoadedOrRemotePlugin(notLoadedId).Returns((IReevePlugin?)null);
 
         router.ResolveDataFrameIngestor(implementerId).Should().BeSameAs(implementer);
         router.ResolveDataFrameIngestor(telemetryOnlyId).Should().BeNull();
@@ -298,7 +298,7 @@ public sealed class PluginDataFrameRouterTests
     public void ResolveObservationConsumer_returns_the_consumer_only_when_the_loaded_plugin_implements_it()
     {
         var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager);
+        var router = new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never());
 
         var implementerId = Guid.NewGuid();
         var ingestorOnlyId = Guid.NewGuid();
@@ -318,7 +318,7 @@ public sealed class PluginDataFrameRouterTests
     public void An_in_process_plugin_s_version_is_read_from_its_assembly()
     {
         var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager);
+        var router = new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never());
         var loadedId = Guid.NewGuid();
         var notLoadedId = Guid.NewGuid();
         manager.GetLoadedPlugin(loadedId).Returns(new VersionedPlugin());
@@ -340,7 +340,7 @@ public sealed class PluginDataFrameRouterTests
         var notStarted = rig.NewInstance();
         await pooled.Plugin.StartAsync(CancellationToken.None).GuardedAsync("the pooled start");
         var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager);
+        var router = new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never());
         manager.GetLoadedPlugin(pooled.InstanceId).Returns(pooled.Plugin);
         manager.GetLoadedPlugin(notStarted.InstanceId).Returns(notStarted.Plugin);
 

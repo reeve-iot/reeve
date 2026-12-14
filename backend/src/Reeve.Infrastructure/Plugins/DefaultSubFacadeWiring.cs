@@ -14,6 +14,8 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster.Feeds;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
@@ -42,7 +44,9 @@ internal sealed class DefaultSubFacadeWiring(
     Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry workloadSessionRegistry,
     Reeve.Infrastructure.Workloads.Gateway.Observation.IWorkloadObservationViews observationViews,
     OpenEgressAlerts openEgressAlerts,
-    IOptions<PluginEgressOptions> egressOptions) : ISubFacadeWiring
+    IOptions<PluginEgressOptions> egressOptions,
+    PooledFeedStateReceiver foreignFeeds,
+    IPoolHostRule poolHostRule) : ISubFacadeWiring
 {
     private readonly Lazy<IOutputPluginsByType?> _outputPlugins = new(() =>
     {
@@ -127,9 +131,14 @@ internal sealed class DefaultSubFacadeWiring(
                     break;
 
                 case PluginPermissions.DevicesRead:
-                    var stateFeed = new PluginScopedDeviceStateFeed(instanceId, effectiveDeviceTypes, ownershipIndex, deviceStateFeed,
+                    var singleCopy = poolHostRule.SingleCopyFor(context.PluginTypeId);
+                    var stateFeed = new PluginScopedDeviceStateFeed(
+                        instanceId, effectiveDeviceTypes, ownershipIndex,
+                        singleCopy ? new MergedDeviceStateFeed(deviceStateFeed, foreignFeeds.State) : deviceStateFeed,
                         loggerFactory.CreateLogger<PluginScopedDeviceStateFeed>());
-                    var typedStateFeed = new PluginScopedTypedDeviceStateFeed(instanceId, effectiveDeviceTypes, ownershipIndex, typedDeviceStateFeed,
+                    var typedStateFeed = new PluginScopedTypedDeviceStateFeed(
+                        instanceId, effectiveDeviceTypes, ownershipIndex,
+                        singleCopy ? new MergedTypedDeviceStateFeed(typedDeviceStateFeed, foreignFeeds.Typed) : typedDeviceStateFeed,
                         loggerFactory.CreateLogger<PluginScopedTypedDeviceStateFeed>());
                     bag.AddOwned(typeof(IDeviceReadAccess), stateFeed);
                     bag.AddOwned(typeof(IDeviceReadAccess), typedStateFeed);

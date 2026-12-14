@@ -1,10 +1,12 @@
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Common;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Cluster;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Api.Flows;
 
@@ -20,12 +22,34 @@ public sealed partial class FlowSubmitRouter(
 {
     public const string ConfigFlowSubmit = "configflow.submit";
     public const string RepairFlowSubmit = "repairflow.submit";
+    public const string ConfigFlowStart = "configflow.start";
+    public const string RepairFlowStart = "repairflow.start";
 
     internal static readonly TimeSpan ForwardingSlack = TimeSpan.FromSeconds(10);
 
     internal static readonly TimeSpan TakeBudget = TimeSpan.FromSeconds(5);
 
+    internal static readonly TimeSpan PooledStartWait = PoolDeadlines.Call;
+
+    internal static TimeSpan TypeStartWait(TimeSpan typeCatchUp) => typeCatchUp + PooledStartWait;
+
     internal const int RetryAfterSeconds = 1;
+
+    internal const string NoHostText =
+        "No replica can take this request for the plugin's pool now. Check the pool in the cluster status and try again (not_pool_host).";
+
+    internal const string StartNoAnswerText =
+        "The server running this plugin did not finish starting the flow in time. The flow may have been started and holds one of your active flow slots until it expires; check before trying again.";
+
+    internal const string RepairStartNoAnswerText =
+        "The server running this plugin did not finish starting the repair flow in time. The flow may have been started and ends by itself 15 minutes after its last use; check before trying again.";
+
+    private const string SubmitNoAnswerText =
+        "The server running this flow did not finish the step in time. It may still complete; check before trying again.";
+
+    private const string SubmitFailedText = "The server running this flow could not complete the step. Please try again.";
+
+    private const string StartFailedText = "The server running this plugin could not start the flow. Please try again.";
 
     private static readonly JsonSerializerOptions EnvelopeOptions = new(JsonSerializerDefaults.Web);
 
@@ -56,23 +80,8 @@ public sealed partial class FlowSubmitRouter(
                 placement.SubmitTimeout + ForwardingSlack,
                 TakeBudget,
                 cancellationToken);
-            switch (outcome)
-            {
-                case ReplicaRelayOutcome.Answered answered:
-                    return ToResult(answered.Reply);
-                case ReplicaRelayOutcome.NotTaken:
-                    logger.LogWarning("Flow {FlowId}: its owner {ReplicaId} did not take a forwarded submit: it was busy, or not reached in time.",
-                        LogValue.Safe(envelope.FlowId), owner.ReplicaId);
-                    return OwnerBusy();
-                case ReplicaRelayOutcome.NoAnswer:
-                    logger.LogWarning("Flow {FlowId}: its owner {ReplicaId} took a forwarded submit and did not answer in time.",
-                        LogValue.Safe(envelope.FlowId), owner.ReplicaId);
-                    return ErrorResult(StatusCodes.Status504GatewayTimeout, ConfigFlowErrorCodes.FlowOwnerNoAnswer,
-                        "The server running this flow did not finish the step in time. It may still complete; check before trying again.");
-                case ReplicaRelayOutcome.Failed:
-                    return ErrorResult(StatusCodes.Status500InternalServerError, errorCode: null,
-                        "The server running this flow could not complete the step. Please try again.");
-            }
+            if (Forwarded(outcome, owner, LogValue.Safe(envelope.FlowId), "submit", SubmitNoAnswerText, SubmitFailedText) is { } forwarded)
+                return forwarded;
         }
 
         if (relay.IsStopping)
@@ -84,6 +93,57 @@ public sealed partial class FlowSubmitRouter(
         if (relay.IsStopping)
             return StoppingHere(envelope.FlowId);
         return IsFenced ? FencedHere(envelope.FlowId) : await runHere(cancellationToken);
+    }
+
+    public async Task<ActionResult> StartAsync<TStart>(
+        string kind,
+        FlowStartPlacement placement,
+        FlowStartEnvelope<TStart> envelope,
+        JsonTypeInfo<FlowStartEnvelope<TStart>> typeInfo,
+        TimeSpan wait,
+        string noAnswerText,
+        Func<CancellationToken, Task<ObjectResult>> runHere,
+        CancellationToken cancellationToken)
+    {
+        switch (placement)
+        {
+            case FlowStartPlacement.Host host:
+                var outcome = await relay.SendAsync(
+                    host.Process, kind, JsonSerializer.Serialize(envelope, typeInfo), wait + ForwardingSlack, TakeBudget, cancellationToken);
+                return Forwarded(outcome, host.Process, $"(a start of kind {kind})", "start", noAnswerText, StartFailedText) ?? NotPoolHost();
+            case FlowStartPlacement.NoHost:
+                return NotPoolHost();
+            default:
+                return await runHere(cancellationToken);
+        }
+    }
+
+    public static FlowStartEnvelope<TStart> ReadStartEnvelope<TStart>(string payload, JsonTypeInfo<FlowStartEnvelope<TStart>> typeInfo) =>
+        JsonSerializer.Deserialize(payload, typeInfo) ?? throw new JsonException("Empty flow start envelope.");
+
+    private static ObjectResult NotPoolHost() =>
+        ErrorResult(StatusCodes.Status503ServiceUnavailable, Reeve.Application.Plugins.PluginInstanceNotPoolHostException.ErrorCode, NoHostText);
+
+    private ActionResult? Forwarded(
+        ReplicaRelayOutcome outcome, ReplicaProcess owner, string? flowId, string call, string noAnswerText, string failedText)
+    {
+        switch (outcome)
+        {
+            case ReplicaRelayOutcome.Answered answered:
+                return ToResult(answered.Reply);
+            case ReplicaRelayOutcome.NotTaken:
+                logger.LogWarning("Flow {FlowId}: its owner {ReplicaId} did not take a forwarded {Call}: it was busy, or not reached in time.",
+                    flowId, owner.ReplicaId, call);
+                return OwnerBusy();
+            case ReplicaRelayOutcome.NoAnswer:
+                logger.LogWarning("Flow {FlowId}: its owner {ReplicaId} took a forwarded {Call} and did not answer in time.",
+                    flowId, owner.ReplicaId, call);
+                return ErrorResult(StatusCodes.Status504GatewayTimeout, ConfigFlowErrorCodes.FlowOwnerNoAnswer, noAnswerText);
+            case ReplicaRelayOutcome.Failed:
+                return ErrorResult(StatusCodes.Status500InternalServerError, errorCode: null, failedText);
+            default:
+                return null;
+        }
     }
 
     public string ToReply(ObjectResult result)
@@ -152,9 +212,9 @@ public sealed partial class FlowSubmitRouter(
     [LoggerMessage(Level = LogLevel.Information, Message = "Flow {FlowId}: not submitted, because this replica is fenced.")]
     private static partial void LogReplicaFenced(ILogger logger, string? flowId);
 
-    private sealed class RetryLaterResult(ObjectResult inner) : IActionResult
+    private sealed class RetryLaterResult(ObjectResult inner) : ActionResult
     {
-        public Task ExecuteResultAsync(ActionContext context)
+        public override Task ExecuteResultAsync(ActionContext context)
         {
             context.HttpContext.Response.Headers.RetryAfter = RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return inner.ExecuteResultAsync(context);

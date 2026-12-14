@@ -31,8 +31,12 @@ runtime and the backend deploys the simulator itself. `docker-compose.e2e.yml` i
    through `host.docker.internal`, the host's bridge address. It accepts pushes without authentication, so keep the
    machine off untrusted networks while the stack runs.
 3. `docker compose up -d --build` (`--no-build` skips the build), then waits for the backend to answer on
-   `127.0.0.1:${BACKEND_PORT:-5000}`. `E2E_UP_TIMEOUT_S` (default 600) bounds the wait, and `up.sh` stops early when the
-   backend container exits.
+   `127.0.0.1:${BACKEND_PORT:-5000}`, then seeds the row of the pool `default` through the test-only endpoint `POST /api/test/plugins/pools/default`
+   (the row holds the hash of the stack's pool token, is the default pool and holds every native type the backend
+   loaded), then waits for the `default-pool` service to be healthy. `E2E_UP_TIMEOUT_S` (default 600)
+   bounds the waits, and `up.sh` stops early when the backend or the pool container exits. The pool's healthcheck is
+   the readiness file `REEVE_POOL_READY_FILE`, which the pool writes once the backend has accepted its session, so the
+   suite starts only once a native type can start.
 
 The shared stack rotates the bootstrap administrator password between runs. `POST /api/test/reset` restores the
 default before a spec run.
@@ -97,7 +101,11 @@ on exit, never on the command line.
 image, runs `deploy/e2e/up.sh`, and sets `E2E_COMPOSE_NETWORK` and `E2E_WORKLOAD_GATEWAY_URL` so the orchestrator
 places workloads on the stack's network.
 
-Every native plugin type runs in the pool process (`Reeve.PluginHost`) of the published e2e image, so the one suite
+Every native plugin type runs in the pool `default`, the service `default-pool` that runs `Reeve.PluginHost` from the
+published e2e image and connects to the backend with a development token written in the compose file (the stack is
+throwaway). The backend reads the same token as `E2E__PoolToken`, only the test-only seed endpoint uses it, and the
+pool row it writes survives a reset of the database. The pool restarts on every exit (`restart: unless-stopped`), which a spec that restarts the backend needs,
+and the backend depends on it. The one suite
 proves that the released builds of both plugins the stack installs load and run there: their install and start, device
 commands and notifications. The job has one leg with its own compose project, network and report artifact
 (`e2e-reports-full`).
@@ -121,8 +129,10 @@ The full suite runs every night, on a pull request or a push to `main` that chan
 ## The three-replica observation run
 
 `deploy/e2e/observation-multi.sh` proves workload observation replication end to end on `deploy/docker-compose.yml`,
-`deploy/docker-compose.multi.yml` and `deploy/docker-compose.observation.yml`: three backends over one PostgreSQL and
-one Redis, and a registry for the fixture. Observation replication follows `Coordination__Clustered=true`, and the poll
+`deploy/docker-compose.multi.yml`, `deploy/docker-compose.plugin-pool.yml` and `deploy/docker-compose.observation.yml`:
+three backends over one PostgreSQL and one Redis, a plugin pool and a registry for the fixture. The script creates the
+pool through the API, writes its token to `deploy/secrets/plugin-pool-token`, starts the pool, waits until it is
+connected and makes it the default before it installs the fixture. Observation replication follows `Coordination__Clustered=true`, and the poll
 and checkpoint intervals are shortened. No CI job runs it. Run it by hand.
 
 **It is destructive.** See [What it destroys](#what-it-destroys) before the first run.

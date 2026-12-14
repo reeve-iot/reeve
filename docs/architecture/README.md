@@ -56,13 +56,13 @@ only their own.
 for automation clients, a personal access token). **The backend** owns everything that must be true for
 the whole household: identity and access, the canonical device model, automations and scenes, history,
 the real-time fan-out, and the lifecycle of everything beside it. **The estate** runs beside the backend:
-plugins loaded into its process, sidecar workloads it deploys and supervises, and the shared stores.
+plugins in pool processes, sidecar workloads it deploys and supervises, and the shared stores.
 
 | Tier | What runs there | What it owns |
 |---|---|---|
 | Clients | the web SPA, the Android companion, and any Matter controller paired with the bridge | presentation and local UI state; nothing another client could disagree about ([clients](clients.md)) |
 | Backend | one ASP.NET Core application, N interchangeable replicas | identity and access, the device model, automations, persistence, real time, the estate's lifecycle |
-| Estate | plugins in pool processes (the default pool a child of the backend or, on Kubernetes and in the Compose overlay, a container of its own, other pools in containers of their own); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, Redis, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
+| Estate | plugins in pool processes (every pool is a process that dials the backend: a container of its own on Kubernetes and in the Compose stack, a second command in the developer's run; a native plugin has one copy, at the host of its pool); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, Redis, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
 
 The backend is layered, with one-way dependencies
 ([layering and dependencies](constraints.md#layering-and-dependencies)):
@@ -74,7 +74,7 @@ The backend is layered, with one-way dependencies
 | `Reeve.Infrastructure` | EF Core and the persistence model, authentication, the plugin host, the workflow engine host, the workload reconciler, broker and cache clients |
 | `Reeve.Api` | controllers, the real-time hubs, middleware, the composition root |
 | `Reeve.Api.Contracts` | the REST, realtime and mobile DTOs the SPA and the mobile core exchange with the backend; referenced by the host tiers and the mobile core, never by a plugin; not published |
-| `Reeve.PluginHost`, `Reeve.PluginHost.Protocol` | the pool executable, which the backend supervises as a child process or a container runs of its own, as the Helm chart's sidecar and the Compose overlay run the default pool and an operator runs any other, and the private protocol the two speak over pipes or, for a pool in a container, a WebSocket |
+| `Reeve.PluginHost`, `Reeve.PluginHost.Protocol` | the pool executable, which a container runtime or the developer runs apart from the backend (the Helm chart's Deployment, the Compose service `plugin-pool`), and the private protocol the two speak over a WebSocket |
 | `Reeve.Egress` | the outbound-HTTP code (redirects including the GitLab project rule, recorded-path redaction, certificate pinning, listed-root trust, the record of a rejected certificate, the HTTP version cap, TLS options without session resumption) that the backend and the pool process both load |
 
 The plugin SDK (`Reeve.PluginAbstractions`, `Reeve.Contracts`, `Reeve.PluginAuthoring`, `Reeve.PluginPackaging`, the
@@ -102,14 +102,14 @@ They travel on a separate device-event channel that automations subscribe to.
 
 ### How a command reaches a device
 
-A client posts canonical capability assignments for a logical device. The device service resolves the
-caller's access through the single access evaluator ([authorization](security/authorization.md)) before
-anything else, then validates each assignment against the target's availability descriptor; an absent
-capability, an out-of-range number or a token outside the instance's set is refused server-side. The
-command goes to the logical device's active source, and the plugin encodes it onto the vendor wire. When the
-owning instance runs on another replica, the command is a durable row and the owner is nudged to deliver it
-([cluster](cluster.md)). The device's new value arrives separately, over the reading path. The only other
-way to write is the untranslated raw-property escape hatch.
+A client posts canonical capability assignments for a logical device. The device service resolves the caller's access
+through the single access evaluator ([authorization](security/authorization.md)) before anything else, then validates
+each assignment against the target's availability descriptor; an absent capability, an out-of-range number or a token
+outside the instance's set is refused server-side. The command goes to the logical device's active source, and the
+plugin encodes it onto the vendor wire. When the owning instance runs in a pool another replica hosts, the command is
+forwarded to the host, and when an adapter's session is on another replica it is a durable row and that replica is
+nudged to deliver it ([cluster](cluster.md)). The device's new value arrives separately, over the reading path. The only
+other way to write is the untranslated raw-property escape hatch.
 
 When several sources of one logical device declare the same capability, the device's capability is controllable if
 any source controls it, and its name, unit and allowed values come from the declaring source with the best

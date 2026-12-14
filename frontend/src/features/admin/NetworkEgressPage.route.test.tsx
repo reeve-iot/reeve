@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { renderApp } from '../../test/render'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { buildUser } from '../../test/fixtures'
 import { queryClient } from '../../lib/queryClient'
 import { server } from '../../test/server'
@@ -17,6 +17,22 @@ function seedViewMode(mode: ViewMode) {
     ),
   )
 }
+
+beforeAll(async () => {
+  seedViewMode('advanced')
+  await warmUpRoute(
+    { path: '/app/admin/egress', user: buildUser(['egress.view', 'egress.manage']) },
+    (wait) => screen.findByText('api.weather.example', {}, wait),
+  )
+})
+
+beforeAll(async () => {
+  seedViewMode('advanced')
+  await warmUpRoute(
+    { path: '/app/admin/users', user: buildUser(['users.manage', 'roles.manage', 'egress.view']) },
+    (wait) => screen.findByRole('link', { name: /network egress/i }, wait),
+  )
+})
 
 afterEach(() => {
   resetViewModeStore()

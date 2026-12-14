@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Api.Flows;
+using Reeve.Application.Abstractions;
 using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.Contracts;
@@ -13,7 +15,10 @@ namespace Reeve.Api.Controllers;
 [ApiController]
 [Route("api/plugins")]
 [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
-public sealed class PluginActionFlowController(IConfigFlowOrchestrator orchestrator) : ReeveControllerBase
+public sealed class PluginActionFlowController(
+    IConfigFlowOrchestrator orchestrator,
+    IFlowStartPlacement startPlacement,
+    FlowSubmitRouter submitRouter) : ReeveControllerBase
 {
     /// <summary>Start an action flow against a live plugin instance, returning the flow id and the first step
     /// in the same DTO the options-flow start returns.</summary>
@@ -23,6 +28,8 @@ public sealed class PluginActionFlowController(IConfigFlowOrchestrator orchestra
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
     public async Task<ActionResult<ConfigFlowStartResponse>> Start(
         Guid instanceId, string actionId, CancellationToken cancellationToken)
     {
@@ -30,32 +37,41 @@ public sealed class PluginActionFlowController(IConfigFlowOrchestrator orchestra
         {
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
         }
+        var placement = await startPlacement.ForRunningInstanceAsync(instanceId, cancellationToken);
+        return await submitRouter.StartAsync(
+            FlowSubmitRouter.ConfigFlowStart,
+            placement,
+            new FlowStartEnvelope<ConfigFlowStartCall>(userId, ConfigFlowStartCall.Action(instanceId, actionId), FlowSubmitRouter.PatTokenIdOf(User)),
+            FlowStartJsonContext.Config,
+            FlowSubmitRouter.PooledStartWait,
+            FlowSubmitRouter.StartNoAnswerText,
+            ct => StartHereAsync(orchestrator, userId, instanceId, actionId, HttpContext, ct),
+            cancellationToken);
+    }
+
+    internal static async Task<ObjectResult> StartHereAsync(
+        IConfigFlowOrchestrator orchestrator, Guid userId, Guid instanceId, string actionId, HttpContext httpContext, CancellationToken cancellationToken)
+    {
         try
         {
             var (flowId, firstStep) = await orchestrator.StartActionFlowAsync(userId, instanceId, actionId, cancellationToken);
-            return Ok(new ConfigFlowStartResponse(flowId, StepToDto(firstStep)));
+            return new OkObjectResult(new ConfigFlowStartResponse(flowId, StepToDto(firstStep)));
         }
         catch (PluginInstanceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found."));
+            return new NotFoundObjectResult(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found."));
         }
-        catch (ArgumentException ex)
+        catch (PluginInstanceForwardRefusedException ex)
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ex.Message));
-        }
-        catch (InvalidOperationException ex) when (!DatabaseContention.IsDatabaseFault(ex))
-        {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ex.Message));
-        }
-        catch (ConfigFlowCapExceededException)
-        {
-            return StatusCode(StatusCodes.Status429TooManyRequests,
-                CreateProblem(StatusCodes.Status429TooManyRequests,
-                    "Too many active config flows. Please complete or cancel an existing flow before starting a new one."));
+            return new BadRequestObjectResult(CreateProblemWithCode(StatusCodes.Status400BadRequest, ex.ErrorCode, ex.Message));
         }
         catch (UnauthorizedAccessException ex)
         {
-            return ForbiddenFromPermission(ex);
+            return ForbiddenFromPermission(ex, httpContext);
+        }
+        catch (Exception ex) when (PluginConfigFlowController.MapStartException(ex) is { } mapped)
+        {
+            return mapped;
         }
     }
 

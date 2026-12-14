@@ -10,6 +10,34 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 Upgrading:
 
+- The heartbeat of a pool session moved from `Plugins:Pools:Default:HeartbeatSeconds` to
+  `Plugins:Pools:HeartbeatSeconds` and now holds for every pool. The grace after a lost session (30 seconds with the
+  default heartbeat) follows the setting. The old key is ignored, so a value set under it has no effect; see [plugin
+  pools](docs/operations/configuration.md#plugin-pools).
+- The host refuses to start when `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` is not below
+  [the pool grace](docs/architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace); with the default
+  heartbeat and safety margin that is a time to live of 33 seconds or more. Raise `Plugins:Pools:HeartbeatSeconds` or
+  lower `ClusterMutex:TimeToLive`. The refusal holds for every host.
+- **The backend launches no pool process and speaks no pipes.** A pool is a process that dials the backend with a token,
+  in every deployment: the chart's Deployment, the Compose service `plugin-pool`, and the developer's second command
+  (`dotnet run --project backend/src/Reeve.PluginHost --launch-profile pool`, [getting
+  started](docs/development/getting-started.md#running-the-backend-from-source)).
+  - `Plugins:Pools:Default:Launch`, `HostPath`, `StartTimeout`, `RestartDelay`, `RestartDelayMax`, `StableAfter` and
+    `ShutdownTimeout` are removed. A leftover one is ignored like any unknown key, `Launch=Child` included: the backend
+    starts and launches nothing.
+  - `Reeve.PluginHost` refuses every argument with exit code 2 and takes the connect settings only. The pipe entry and
+    `PoolHostArguments` are gone: a tool that started the host with `--pool`, `--replica`, `--in` and `--out` has to
+    start it with `REEVE_POOL_ID`, `REEVE_POOL_URL`, `REEVE_POOL_FILES_DIR` and a token instead. Exit code 3 does not
+    occur.
+  - The loopback egress listener is gone: the egress proxy has one listener, and a pool receives its address from
+    `Plugins:Pools:EgressProxy`. `Port` may be 0 only when `ListenAddress` is a loopback address; any other address
+    needs a port from 1 to 65535. Every pool loads its plugins from the files it fetches by digest, never from a path
+    on the backend.
+  - `reeve_pool_restarts_total` and the alert `PluginPoolRestarting` count only the lost sessions of pools that
+    connect; there is no relaunch to count. The Error entries `Pool default replica … ended` and `Pool default could not
+    be run.` and the Information entries `Pool default: <line>` are no longer written.
+  - A dial of the pool id `default` is answered like a dial of any other id: 401 without a pool row that holds the
+    token, never 404.
 - **Webhook invocation history starts empty.** Each stored call of a webhook now carries the user whose trigger held the
   id when it arrived, and the history, the replay and the counters on the Webhooks page cover only that user's calls.
   The migration deletes every stored call that carries no owner, so after the upgrade every webhook shows no history and
@@ -42,39 +70,62 @@ Upgrading:
   when a release link points there.
 
 - An install of the chart with its own `ingress.hosts[].paths` should add `/ws/pools` (path type `Prefix`) to them, so
-  that the Ingress sends an extra plugin pool's connection straight to the backend. The chart's default paths and
+  that the Ingress sends a plugin pool's connection straight to the backend. The chart's default paths and
   `values.example.yaml` list it, a copy of the paths in your values does not; without it the connection reaches the
-  backend through the frontend's nginx, one hop more. With `pools` set the chart also adds the proxy's port
-  to the backend Service, as [the chart settings](docs/operations/helm-values.md#extra-plugin-pools) describe.
-- **The chart runs the default pool as a container of the backend pod.** `defaultPool.mode` is empty by default, which
-  means `sidecar`, or `child` when the backend is clustered; `child` keeps the process the backend launches.
-  [The default pool](docs/operations/helm-values.md#the-default-pool) has the rules; what changes for an install that
-  moves to the sidecar:
-  - The upgrade restarts the backend pod. The first upgrade creates the Secret `<fullname>-default-pool-token`, which
-    holds the generated token, and the pod gains a container that requests 100m CPU and 256Mi of memory, has no memory
-    limit (`defaultPool.resources`) and has a `/tmp` of its own capped at 1Gi.
-  - With `argocd.enabled` the render is refused until `defaultPool.tokenSource` is set, or `defaultPool.mode` is
-    `child`. A token from `existingSecret` or `externalSecret` is read once at start by the backend and the sidecar:
-    after a rotation, restart the backend pod. `helm template`, `helm install --dry-run` and `helm diff` without access
-    to the cluster show a new generated token on every run, because the chart reads the kept one from the cluster.
+  backend through the frontend's nginx, one hop more. [The chart settings](docs/operations/helm-values.md#plugin-pools)
+  describe the pools the chart runs.
+- **The chart runs the pools you list in `pools`, and plugins run only in a pool.** Each entry of `pools` is the id of
+  a pool created in the panel and its token, and renders a Deployment `<fullname>-pool-<id>` of one replica with the
+  `Recreate` strategy that connects to the backend Service as every pool does; the backend launches no pool, on
+  one replica or on several. `pools` is empty by default and the chart then runs no pool. An install or update of a
+  plugin is refused only while no pool exists in the panel, and a pool's plugins run only while a process runs that
+  pool; the chart has no setting for the default pool, which the panel chooses.
+  [The chart's plugin pools](docs/operations/helm-values.md#plugin-pools) have the rules; what changes for an install
+  that runs plugins today:
+  - Create the pool in Settings > Plugins > Pools, put its id and token in `pools` and run `helm upgrade`, then make it
+    the default in the panel. The upgrade restarts the backend pods and creates one Deployment, and one Secret
+    `<fullname>-pool-<id>-token` for an entry with a `token`, per entry. A pool requests 100m CPU and 256Mi of memory
+    and has no memory limit unless its entry sets `resources`, and has a `/tmp` of its own capped at 1Gi.
+  - A token from an `existingSecret` is read once at start: after a rotation, restart that pool's Deployment.
+  - A network policy of your own has to admit the pods with the component `plugin-pool` to the backend pods on 8080 and
+    on `backend.poolEgressProxy.port` (default 1080), because every native plugin runs in a pool pod; without that rule
+    every native plugin reads as not connected.
   - The render is refused while `backend.extraEnv` holds a `Plugins__Pools__Default__*` or
-    `Plugins__Pools__EgressProxy__*` name, which the chart sets itself in this mode: move the settings to
-    `defaultPool` and `backend.poolEgressProxy`, or set `defaultPool.mode=child`.
-  - The sidecar gets none of the backend's environment. What the child received from it (`DOTNET_*`, `TZ`, `LANG`,
-    `LC_ALL`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HOME`, `TMPDIR`) no longer reaches the default pool: set what plugins
-    need in `defaultPool.extraEnv`.
-  - With `pools`, the proxy for the pools is advertised as the pod's own address instead of the backend Service's name.
-  - The default pool is a pool that connects, and it is reported as every pool that connects is
-    ([plugin pools](docs/operations/plugin-pools.md#what-not-connected-means)): a start of a plugin type of the default
-    pool no longer waits 20 seconds for the pool but fails at once while the pool is away, a workflow block fails at
-    once with the retryable `plugin-pool-lost`, the triggers of its types stay unarmed until it is back, the Pools tab
-    says "Connected" and "Not connected", and after a backend start the alert and the health cause wait 50 seconds
-    for it. The backend no longer logs `Pool default replica … ended` or `Pool default: <line>`: the pool's output is
-    in the log of the `default-pool` container, and `PluginPoolRestarting` counts lost sessions.
-- A Compose stack is unchanged: the default pool stays a child process of the backend. The new overlay
-  `deploy/docker-compose.default-pool.yml` moves it to a service of its own, with the token in
-  `secrets/default-pool-token`, which `scripts/bootstrap-secrets.sh` now creates; run the script again on an existing
-  stack that uses the overlay.
+    `Plugins__Pools__EgressProxy__*` name, which the chart owns or the backend refuses: set the proxy port with
+    `backend.poolEgressProxy`.
+  - A pool gets none of the backend's environment. What a child process received from it (`DOTNET_*`, `TZ`, `LANG`,
+    `LC_ALL`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HOME`, `TMPDIR`) reaches a pool only through the `extraEnv` of its entry.
+  - Every backend pod listens for the pools' proxy on every address and advertises its own pod address, so the proxy is
+    reachable at the pod's address also with no pool; the backend Service does not carry a proxy port. The proxy
+    listens on `0.0.0.0` only, so a cluster whose pod addresses are IPv6 (IPv6-only, or dual-stack with IPv6 as the primary family) cannot reach it.
+  - A clustered backend runs the same pools, and every entry takes `hostNetwork`, `nodeSelector`, `tolerations` and
+    `affinity`; Pod Security `baseline` and `restricted` refuse `hostNetwork`, so the namespace of a pool with it must
+    admit it.
+  - A pool that is away is reported as ([plugin pools](docs/operations/plugin-pools.md#what-not-connected-means)): a
+    start of a plugin type of a pool fails at once while the pool is away, a workflow block fails at once with the
+    retryable `plugin-pool-lost`, the triggers of its types stay unarmed until it is back, the Pools tab says
+    "Connected" and "Not connected", and after a backend start the alert and the health cause wait 50 seconds for it.
+    The backend writes no `Pool default replica … ended` or `Pool default: <line>` for it: the pool's output is in the
+    log of its own pod, and `PluginPoolRestarting` counts lost sessions.
+- **Every plugin pool is created in the panel, and a native plugin runs only in the pool it is placed in.** The default
+  Compose stack runs no pool: `docker-compose.yml` has no `default-pool` service and no `default-pool-token` secret, and
+  the pool is the service `plugin-pool` of `docker-compose.plugin-pool.yml`. The backend reads no pool token from its
+  configuration: the pool `default` is an ordinary id, the default pool is a switch of one pool in the panel, and a type
+  keeps the pool it was placed in whatever pool is the default later. `deploy/docker-compose.default-pool.yml` is gone:
+  take it out of `-f` and `COMPOSE_FILE`. With `docker-compose.multi.yml` set
+  `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env`. The first roll with pools is the one between this
+  release and the next, as this release is a full stop.
+  [Upgrading](docs/operations/upgrading.md#pools-are-created-in-the-panel) has the steps:
+  1. Remove `Plugins:Pools:Default:Token` (and `Plugins__Pools__Default__Token_FILE`) and
+     `Plugins:Pools:Default:RequiredProcesses`; the start is refused while they are set.
+  2. Start. The log lists the native plugin types that are not in a pool, in one Warning. They do not run.
+  3. In Settings > Plugins > Pools create a pool, copy its token into the pool's Secret or `secrets/plugin-pool-token`,
+     run it (Compose: `docker-compose.plugin-pool.yml`; chart: an entry of `pools`) and make it the default.
+  4. Assign the listed types. Each one starts without a restart.
+  5. With no pool, installing and updating plugins from a repository is refused (`no_plugin_pool`); with pools and no
+     default, a native install names its pool (`install_pool_required`). `Managed:Pools` takes `Default: true` on one
+     pool, a type that it no longer lists keeps its pool, and a declaration that drops a pool holding installed types or
+     lists an installed WASM type refuses the start.
 - `Workflow:ExecutionHistory:*` enforces the ranges [the configuration reference](docs/operations/configuration.md) lists
   for it: a value outside them (for example `RetentionDays: 0`) refuses the start where it was accepted unchecked. Fix
   such a value before upgrading.
@@ -116,8 +167,8 @@ Upgrading:
   `Plugins:RequireSignature` or `Plugins:RequireSignatureWasm` on, and records `ml_dsa_unsupported` otherwise.
   [Upgrading](docs/operations/upgrading.md#plugin-signatures-move-to-ml-dsa-65) has the details.
 - **A build holding two paths with the same UTF-8 bytes is refused.** File names with invalid UTF-8 that decode to the
-  same text were listed twice before; the build's file list now refuses them, and verification and the file list of a
-  pool that connects from outside fail with the build named. Rename the files so that every path is valid Unicode.
+  same text were listed twice before; the build's file list now refuses them, and verification and the file list a pool
+  fetches fail with the build named. Rename the files so that every path is valid Unicode.
 - **Stored user scripts may stop compiling.** The scripts of workflows and automations get the SDK records
   (`Reeve.Contracts.Devices`, `.Scenes`, `.Household` and `.Automations`, which scripts import) in place of the REST
   types of the device, scene, room, home and workflow services. A script that names `TypedDeviceSummaryResponse`,
@@ -127,7 +178,7 @@ Upgrading:
 - **Breaking for chart users: the Helm chart no longer ships any NetworkPolicy.** `networkPolicy.enabled` and the other
   `networkPolicy.*` values are removed, and a render that still sets one is refused with a message saying so. An install
   that set `networkPolicy.enabled` loses the policies the chart rendered (the backend, the media plane, the built-in
-  Redis and the extra plugin pools), so its pods are open to each other and outward until you add policies of your own.
+  Redis and the plugin pools), so its pods are open to each other and outward until you add policies of your own.
   A policy has effect only where the cluster's network plugin enforces NetworkPolicy. [Network
   policy](docs/operations/deployment.md#network-policy) lists who dials whom on which port and gives examples to adapt.
 
@@ -157,35 +208,58 @@ Upgrading:
 - **Rain and freeze readings.** A `Sensor` can report `sensor.rainDetected` and `sensor.freezeDetected`. They show on
   tiles like a leak does ("Raining" and "Freezing"), a freeze raises the room's safety alarm and rain does not, and the
   Matter bridge exposes them as a Rain Sensor and a Water Freeze Detector.
-- **Extra plugin pools.** A pool is a process that runs plugin types. Besides the default pool, which the backend
-  launches, an operator can run pools in containers of their own that connect to the backend with a token, on one
-  backend (a clustered host refuses them). The new Pools tab of the Plugins pages (`/app/admin/plugin-pools`) creates a
-  pool and shows its token once, rotates and deletes it, lists the plugin types and instances of every pool and moves a
-  type to another pool; a type's card shows a chip with its pool when it is not `default`, and the system status links
-  an instance with the cause `Pool` to the tab for every pool. A pool runs exactly the backend's image and tag, and a
-  pool of another build is refused. A pool's id is a DNS label: 1 to 63 lowercase letters, digits and hyphens, beginning
-  and ending with a letter or digit. Creating a pool and moving a type need the capability `PluginInstall`; rotating a
-  token and deleting a pool do not, so a deployment that switched it off can still revoke a leaked token.
-  [Plugin pools](docs/operations/plugin-pools.md) describes it.
-- **The default pool as a sidecar.** On Kubernetes the chart runs the default pool as a native sidecar container of the
-  backend pod, connected as every pool that connects, so that a plugin of the default pool no longer shares the
-  backend's container, files, `/proc`, memory limit, environment or ServiceAccount token. Only the backend container
-  holds the token: the pod mounts none itself. The container's own loop starts the pool process again after each exit,
-  so a pool that is away does not take the pod out of its Service. A clustered backend keeps the child process. The
-  settings are `defaultPool.mode`, `defaultPool.tokenSource`, `defaultPool.extraEnv` and `defaultPool.resources`; what a
-  plugin shares with the backend in each mode is in [plugin
-  trust](docs/architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
-- **The default pool as a Compose service.** `deploy/docker-compose.default-pool.yml` runs the default pool as the
-  service `default-pool` on the internal network `plugin-pools`, with the backend's egress proxy section of the extra
-  pool's overlay, so that both overlays combine. [Plugin
-  pools](docs/operations/plugin-pools.md#run-the-default-pool-as-a-service-of-its-own) describes it.
-- **`REEVE_POOL_READY_FILE`.** A pool that connects keeps this file, when the variable is set, while the backend holds
+- **Plugin pools.** A pool is a process that runs plugin types and connects to the backend with a token. On a clustered
+  backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a person,
+  an automation or another plugin does with a running instance reaches it from every replica (see the next entry). The
+  start of a configuration, options, repair or action flow, a workflow block, an alert for a subscriber and the
+  assignment of a type are relayed to the host. No pool is created or assigned on a cluster until every replica runs
+  this build. The new Pools tab of the Plugins pages (`/app/admin/plugin-pools`) creates a pool and shows its token
+  once, rotates and deletes it, lists the plugin types and instances of every pool and moves a type to another pool; a
+  type's card shows a chip with its pool when it is not `default`, and the system status links an instance with the
+  cause `Pool` to the tab for every pool. A pool runs exactly the backend's image and tag, and a pool of another build
+  is refused. A pool's id is a DNS label: 1 to 63 lowercase letters, digits and hyphens, beginning and ending with a
+  letter or digit. Creating a pool and moving a type need the capability `PluginInstall`; rotating a token and deleting
+  a pool do not, so a deployment that switched it off can still revoke a leaked token. [Plugin
+  pools](docs/operations/plugin-pools.md) describes it.
+- **Calls for a plugin instance in a pool another replica hosts.** A replica that does not host a pool forwards to the host
+  what is done with a running instance of it: device commands and resync, redescribe, the plugin's HTTP endpoint, views,
+  navigation, the action list and the start and end of an action, diagnostics, onboarding, notification sinks and test
+  notifications, a camera's media origin, plane ingest and live WebRTC viewing, the peer calls of other plugins, the refresh
+  of a plugin's OAuth token (the owner of the refresh reads the client's refresh context from the host), the reload of
+  an instance, which the host runs and audits once and answers with its own replica id, and the telemetry, discovery and
+  data frames of an adapter session that another replica holds (each frame is one call to the host, in order within the
+  session; a frame that cannot be forwarded is dropped, and a frame for a pool that no replica hosts is dropped with a
+  warning that says so). A replica that holds an adapter session asks it to reconnect when its table first shows a new
+  incarnation of the instance, so the plugin receives the snapshot again after a start. A replica names the instances of
+  another replica's pool one or two status intervals after they started. A call that ran nothing is answered with the
+  code `gone`, `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`, `forward_not_taken` or `forward_too_large`
+  (400 for a device command, a resync and a test notification, 409 for a reload, 503 for the plugin's endpoint, 413 for a
+  request or answer that does not fit, and "not available" for a peer call); a forward that is not confirmed ends in a
+  timeout and may have run. A forwarded call carries less than the same call at the host, because it travels inside the
+  cluster relay's 1 MiB, and costs more time, so a caller's own time limit runs out earlier. The relay carries the OAuth
+  client secret only inside its sealed envelope. A forwarded reload is waited for 90 seconds and finishes at the host even
+  when the wait ends; the reload dialogue shows the host's loaded and pending build (or says it cannot read them) and
+  confirms from the host's health, and the instance page shows an update for such an instance from the host's status
+  report. The pool list answers 503 (`pool_hosts_unreadable`) while the replicas that host the pools cannot be read. Both
+  ends have to run the same build, so a deployment that spans builds is a full stop for these calls.
+- **Plugin pools as Deployments.** On Kubernetes the chart runs each pool of `pools` as a Deployment of its own,
+  connecting to the backend, so that a plugin no longer shares the backend's container, files, `/proc`,
+  memory limit, environment or ServiceAccount token. The pod mounts no ServiceAccount token. The container's own loop
+  starts the pool process again after each exit. An entry sets `token` or `existingSecret`, and may set `extraEnv`,
+  `resources` and the placement values; what a plugin shares with the backend is in
+  [plugin trust](docs/architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
+- **The plugin pool as a Compose service.** `deploy/docker-compose.plugin-pool.yml` runs a pool as the service
+  `plugin-pool`, on the stack's default network, with the backend's egress proxy section and a stop order that ends the
+  pool after the backend. `docker-compose.multi.yml` gives every backend its own egress address.
+  [Plugin pools](docs/operations/plugin-pools.md#the-pool-of-the-compose-stack) describes it.
+- **Egress for pools on a clustered backend.** A clustered backend takes `Plugins:Pools:EgressProxy`, and each replica
+  advertises its own address, so a type with `http.outbound` runs in a pool on a cluster.
+- **`REEVE_POOL_READY_FILE`.** A pool keeps this file, when the variable is set, while the backend holds
   its session: the pool deletes it at start, writes it when the handshake was accepted and removes it when the session
-  ends. The chart sets it for the pods of its `pools` and gives them a readiness probe on it, so such a pod is ready
-  while its pool has a session. The backend never reads the file;
-  [the variable](docs/operations/plugin-pools.md#settings-of-the-pool) says what it does not prove.
-- **Running a pool.** `deploy/docker-compose.plugin-pool.yml` adds one pool to the Compose stack, on a network of its
-  own (`plugin-pools`, internal) that the backend joins, with `REEVE_POOL_ID` in `.env` and the token in
+  ends. The backend never reads the file; [the variable](docs/operations/plugin-pools.md#settings-of-the-pool) says what
+  it does not prove. The chart sets no ready file and gives no pool a probe.
+- **Running a pool.** `deploy/docker-compose.plugin-pool.yml` adds one pool to the Compose stack, on the stack's
+  default network, with `REEVE_POOL_ID` in `.env` and the token in
   `secrets/plugin-pool-token`; the chart's `pools` list runs one Deployment per pool; the frontend's nginx proxies
   `/ws/pools/` and the chart's Ingress sends `/ws/pools` to the backend; an operator's own reverse proxy has to pass
   WebSocket upgrades on `/ws/pools` ([requirements](docs/operations/requirements.md#network)). The panel's dialog
@@ -196,44 +270,41 @@ Upgrading:
   code (0 after a stop signal or a shutdown the backend asked for, 4 after a lost session).
 - **`Managed:Pools`** declares the pools, their tokens and the types each runs, and the panel and the API stop writing
   them (`feature_managed`, 409). It is read once when the backend starts, so a change applies at the next restart and
-  raises `configuration.pending`; a pool that is not declared is removed. A clustered host refuses a declaration at
-  start (exit code 78).
+  raises `configuration.pending`; a pool that is not declared is removed. A declaration that lists an installed WASM type
+  refuses the start, naming the type. A clustered host applies a declaration as any other does.
 - **Moving a type to a pool** (`PUT api/plugins/pools/{id}/types/{pluginTypeId}`) refuses before it changes anything
   with `pool_unknown`, `type_not_offered` (a type installed at a version this host does not offer, 409; its text names
   the installed version), `type_not_pooled`, `pool_not_connected`, `pool_in_grace` (the type's current pool lost its
-  session less than 30 seconds ago), `egress_proxy_not_configured`, `verification_refused`, `pool_not_answering`,
-  `assignment_changed`, `plugin_files_unreadable` and `pools_clustered`. A move to `default` looks the type up and,
-  when it is not installed or not offered, removes the type's row, when it has one; it is the way to free a pool of
-  such a row.
+  session less than 30 seconds ago with the default heartbeat), `egress_proxy_not_configured`, `verification_refused`,
+  `pool_not_answering`, `assignment_changed`, `plugin_files_unreadable` and, on a clustered backend where no replica
+  hosts the pool or its host is not known, `not_pool_host`.
   The instances reload in the new pool and load the installed version of the type; an instance whose move is refused
   before its old copy stops (the build refused by this host, by its manifest or by the pool's verification,
   `egress_proxy_not_configured`, or a target pool that is not connected, which the move retries until it connects)
   stays where it runs and the list of pools shows the reason of the last attempt, while
   one whose start fails in the new pool stays stopped with the failure as its health until the cause is removed.
   `GET api/plugins/pools` answers each pool's types and instances, and a plugin type answers `poolId`.
-- **The pool's files.** A pool that connects from outside fetches the files of a plugin's build from the backend into
-  its own directory and loads them from there. A file in that copy that the build does not list is refused with "The
-  file '…' in this pool's copy of the plugin '…' is not one of the plugin's files; it was written there after the files
-  were fetched. A pool that connects from outside runs a plugin only from the files of its build. If the plugin writes
-  beside its assembly, use a release that does not. A restart of the pool fetches a clean copy." No plugin writes files
-  beside its assembly, in any pool.
-- The egress proxy serves the pools that connect from outside. The section `Plugins:Pools:EgressProxy` with
-  `ListenAddress`, `Port` and `AdvertisedHost`, all three or none, starts a second listener beside the loopback one,
-  and such a pool is told to dial the advertised host and the listen port. A partial or invalid section stops the
-  backend at start with a message that names the key, as does a listener that cannot be bound; a clustered host
-  refuses the section, and safe mode does not start the listener. A credential is valid on the listener of its pool
-  only. The listener counts its pending handshakes per source address and throttles its refusing Warning
-  ([the limits](docs/architecture/security/network-egress.md#limits), [the
+- **The pool's files.** A pool fetches the files of a plugin's build from the backend into its own directory and loads
+  them from there. A file in that copy that the build does not list is refused with "The file '…' in this pool's copy of
+  the plugin '…' is not one of the plugin's files; it was written there after the files were fetched. A pool runs a
+  plugin only from the files of its build. If the plugin writes beside its assembly, use a release that does not. A
+  restart of the pool fetches a clean copy." No plugin writes files beside its assembly, in any pool.
+- The egress proxy serves the pools. The section `Plugins:Pools:EgressProxy` with `ListenAddress`, `Port` and
+  `AdvertisedHost`, all three or none, starts its one listener, and a pool is told to dial the advertised host and the
+  listen port. A partial or invalid section stops the backend at start with a message that names the key, as does a
+  listener that cannot be bound; a clustered host takes the section on every replica, each advertising its own address;
+  safe mode does not start the listener. The listener counts its pending handshakes per source address and throttles its
+  refusing Warning ([the limits](docs/architecture/security/network-egress.md#limits), [the
   log](docs/architecture/security/network-egress.md#what-the-log-holds)).
-  [Configuration](docs/operations/configuration.md#the-default-pool-process) has the keys, and the port is to be
-  reachable from the pools' network only. A plugin of a pool that connects from outside that holds `http.outbound`
-  fails its start with `egress_proxy_not_configured` while the backend has no such section: the backend's log and the
-  instance's health show its text and not the code. The same code refuses the assignment of such a type to the pool, the
-  reload of an instance of it (which leaves the instance on its previous version, and the install reports no restart
-  remedy and no badge) and a configuration, repair or action flow, which answers a retry with the text. A pool placed in
-  the backend's own network namespace needs the section too, with a loopback `ListenAddress` and `AdvertisedHost`. The
-  Compose overlay and the chart's `pools` set the section for their pools; a pool on another machine of the site is
-  wired by the operator, and the hop between a pool and the proxy is not encrypted.
+  [Configuration](docs/operations/configuration.md#the-pool-processes) has the keys, and the port is to be reachable
+  from the pools' network only. A plugin of a pool that holds `http.outbound` fails its start with
+  `egress_proxy_not_configured` while the backend has no such section: the backend's log and the instance's health show
+  its text and not the code. The same code refuses the assignment of such a type to the pool, the reload of an instance
+  of it (which leaves the instance on its previous version, and the install reports no restart remedy and no badge) and
+  a configuration, repair or action flow, which answers a retry with the text. A pool placed in the backend's own
+  network namespace needs the section too, with a loopback `ListenAddress` and `AdvertisedHost`. The Compose files and
+  the chart's `pools` set the section for their pools; a pool on another machine of the site is wired by the operator,
+  and the hop between a pool and the proxy is not encrypted.
 - A plugin's floor is compared with the Reeve SDK this host provides, not with the application version: a build with
   floor `M` runs on a host that provides SDK `H` when both have the same major and `H` is at least `M`. A refusal
   carries the code `sdk_too_old` (the host provides an older SDK in the same major), `sdk_major_mismatch` or
@@ -244,15 +315,57 @@ Upgrading:
   `sdk_floor_below_build` once its signature verifies.
 - The system status response carries `sdkVersion`, the status page shows it beside the application version, and the
   install dialog shows the plugin's minimum Reeve SDK beside the SDK this Reeve provides.
-- **The backend can launch no default pool.** `Plugins:Pools:Default:Launch` is `Child` by default, which changes
-  nothing. With `None` the backend starts no child process, and a pool process that connects with the pool id
-  `default` and the token of `Plugins:Pools:Default:Token` is the default pool. That pool has no row, so the Pools tab
-  shows no New token and no Delete for it, and its token changes with the secret and a restart of the backend and the
-  pool. A clustered host refuses `None`. [Configuration](docs/operations/configuration.md#the-default-pool-process)
-  lists the settings and [plugin pools](docs/operations/plugin-pools.md) describes the pool that connects.
+- **Pool picker, Default switch and unassigned types in the web application.** The install dialog of a native plugin
+  has a pool picker with the default pool preselected; with no default pool the install button waits for a choice, and
+  an update of a placed type shows its pool read-only. A WASM plugin shows no picker. With no pool at all the
+  marketplace, the repository pages and the versions list say so and offer no install or update, while uninstalling
+  stays available. The Pools tab marks the default pool with a chip and puts it first, makes any pool the default or
+  clears it, and has New token and Delete on every pool; deleting the default asks for confirmation. A "Not assigned to
+  a pool" section lists the native types that run nowhere, each with an Assign button. A type's card shows its pool, or
+  a warning chip when it has none.
 
 ### Changed
 
+- On a clustered backend the triggers of a pooled plugin are armed by the replica that holds the pool's session, and no
+  longer by the replica that holds the `trigger-host` kind, which could not reach the pool and left them unarmed. They
+  arm when the session of the pool is admitted, a restart of their type restarts them at that replica, and losing the
+  `trigger-host` kind leaves them armed. A failure to arm one raises the new alert `automation.pooled_trigger_unarmed`,
+  one per automation and pool, where `automation.trigger_unarmed` covers the leader-owned and feed-driven triggers. A
+  pooled trigger that meets the not-pool-host refusal in a race is logged at Information and no longer waits for a
+  replica of the pool. See [the trigger
+  lanes](docs/architecture/automation.md#triggers-lie-in-three-lanes-feed-host-and-leader).
+- The start of a configuration, options, repair or action flow of a plugin type whose pool another replica hosts is
+  relayed to the replica that hosts the pool, which then owns the flow, where a replica that does not host the pool
+  answered `not_pool_host` before. Where no host is known the start answers 503 `not_pool_host`, where the type-keyed
+  starts answered 500. A host that took a start and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: the flow may have
+  been started and holds one of the user's active flow slots until it expires (a repair flow ends by itself 15 minutes
+  after its last use). A flow is not moved with its pool: its next step ends it with an error that says to start it
+  again once another replica hosts the pool. The relay kinds `configflow.start` and `repairflow.start` are new and need
+  no gate; a replica without their handler answers `NotTaken`. See [flows of a pooled
+  type](docs/architecture/cluster.md#flow-starts-of-a-pooled-type-run-at-the-host-of-its-pool).
+- A workflow block of a plugin type whose pool another replica hosts runs at the host of the pool, where a replica that does
+  not host the pool failed the node with `plugin-not-pool-host` before, and an alert for a subscriber of such a type is
+  delivered to the subscriber at the host, where it was dropped with a warning. The execution is bounded by five
+  minutes, carries inputs and outputs of what fits the replica relay (1 MiB sealed), and fails with a code of its own
+  when the forward fails; a secret input of the block is revealed by the replica that runs the workflow, over the same
+  relay, and the plaintext crosses it only sealed. The relay kind `plugin.pool-type-forward` is new and needs no gate; a
+  replica without its handler answers `NotTaken`. An alert that more than one replica publishes is delivered once for each
+  publishing replica, and alerts are not kept in order across replicas. See [a block of a type whose pool another backend
+  hosts](docs/architecture/plugins.md#a-block-of-a-type-whose-pool-another-backend-hosts) and [the type
+  forward](docs/architecture/cluster.md#a-call-for-a-type-of-a-pool-another-backend-hosts).
+- The assignment of a type to a pool that another replica hosts is made by that host, under the acting user, where the
+  replica that received the request answered `not_pool_host`. The forward codes that mean nothing ran answer 503 with
+  their own code, and an end the host did not confirm answers 504 `assignment_unconfirmed`: it may have been assigned, so
+  read the pool list before trying again. `capability_switched_off` is answered 409 for an assignment, as
+  `feature_managed` is. A move made while another backend holds the grace of the type's current pool can run an
+  instance in two processes for at most one grace. The relay operation `pool.assign` needs no gate: a replica of
+  another build answers `build_mismatch`. See [moving a type](docs/architecture/plugins.md#moving-a-type).
+- A device command whose forward to the host ended `forward_failed`, and so may have run, is recorded as timed out and
+  answers 504, as an unconfirmed forward does, where it was recorded as failed.
+- The reload dialog confirms a reload that another replica ran only from a health report that replica published after the
+  reload ended. The reload answer carries `reloadCompletedAtUtc`, and a plugin instance carries `reportedAtUtc`, the
+  time the replica named by `healthReplicaId` published its report; the filter assumes the replicas' clocks agree to well
+  under a second.
 - A setting that fails its range or required check is reported as `Redis:SessionLifetimeDays: The field
   SessionLifetimeDays must be between 1 and 365.` where it read `DataAnnotation validation failed for 'RedisOptions'
   members: 'SessionLifetimeDays' with the error: '...'.`; the rules and the wording of each rule are unchanged, and the
@@ -266,95 +379,103 @@ Upgrading:
 - The frontend image no longer runs as root. nginx keeps its PID file in `/tmp`, so the chart drops the `/var/run`
   volume of the frontend pod, and redirects carry a relative `Location`.
 - On a host with `Coordination:Clustered` unset, and on a clustered host whose roster read fails, a pooled plugin
-  instance whose pool is not running now reads `Faulted` with the text "The pool '…' that runs this plugin is not
-  running.", instead of a fault with the pool process's message. The system status carries the cause `Pool` and links
-  the instance to the Pools tab, for every pool; the plugin page shows the status and the text only. A pool that has not
-  been published since the process started is reported only after 20 seconds, for the default pool the backend
-  launches; until then the instance keeps its own report. For a pool that connects from outside the text reads "The
-  pool '…' that runs this plugin is not connected.", followed by "Its last session ended at …." or "It has not
-  connected since the backend started.".
+  instance whose pool is not connected now reads `Faulted` with the text "The pool '…' that runs this plugin is not
+  connected.", followed by "Its last session ended at …." or "It has not connected since the backend started.", instead
+  of a fault with the pool process's message. The system status carries the cause `Pool` and links the instance to the
+  Pools tab, for every pool; the plugin page shows the status and the text only. After a backend start, a pool that has
+  not connected since is reported only once the first-dial window has passed; until then the instance keeps its own
+  report. A clustered host whose roster is read reads the pool from the replicas' reports and says "No replica hosts it
+  now." when none does.
 - The `pool_not_running` fault texts of a plugin start and of a type's verification name the pool by its id ("the pool
-  'default'") instead of "the default pool", and the log line of a start reads "started in pool default". The texts of
-  a type's verification say what ended it: "The plugin type '…' cannot be verified while the pool '…' is not running
-  (not connected, for a pool that connects from outside): …", "… could not be verified: the pool '…' did not describe
-  it within 30 s." and "… could not be verified: the pool '…' ended while the type was described or, before that, while
-  its build was listed." (a "pool process" for the default pool).
-- A pool keeps one context of a type per build: the pool host finds it by the entry assembly's hash and, in a pool that
-  connects from outside, the digest of the build's files, in the default pool the path, so a context never serves
-  another build and an update that leaves the entry's bytes unchanged loads the new files.
+  'default'") instead of "the default pool", and the log line of a start reads "started in pool default". The texts of a
+  type's verification say what ended it: "The plugin type '…' cannot be verified while the pool '…' is not connected:
+  …", "… could not be verified: the pool '…' did not describe it within 30 s." and "… could not be verified: the pool
+  '…' ended while the type was described or, before that, while its build was listed.".
+- A pool keeps one context of a type per build: the pool host finds it by the entry assembly's hash and the digest of
+  the build's files, so a context never serves another build and an update that leaves the entry's bytes unchanged loads
+  the new files.
 - An update whose start or reload met no pool, or whose pool's session ended during the call or whose verification
-  overran, sets no *Requires restart* and no badge, whichever way the pool is launched (the pool comes back
-  without a restart of the backend, which relaunches a pool it launches, and the replica retries the start). A trigger
-  whose pool is away logs one Information line per stretch and Debug after it, whichever way the pool is launched.
+  overran, sets no *Requires restart* and no badge (the pool comes back without a restart of the backend, and the
+  replica retries the start). A trigger whose pool is away logs one Information line per stretch and Debug after it.
 - A rotation or a deletion of a pool sends the pool a shutdown request that carries the reason ("its token was
   rotated", "the pool was deleted"), and the pool ends with exit code 0 and one Information line that names it. The
   backend logs the restart of the pool's instances after such a close at Information, "Pool … was closed (…);
   restarting its … plugin instances.", where a lost session keeps the Warning "Pool … was lost; …".
 - A native type that the pool refuses at its first use (for example, its build differs from the declaration, its
-  assembly does not load or a host type it needs is missing) is refused with a text that ends with "Refused by the
-  pool '…'.", naming the pool. The faulted instance's health, the type's registration occurrence and the failure of a
-  block read it. The failure an operator reads, whichever way the pool is launched, ends with a sentence that says the
-  verdict is kept until the type is installed again or the backend restarts, and that a restart of the pool does not
-  clear it.
-- A plugin instance that waits for its pool because the pool had no replica is started when the pool is published
-  again, not only at the next recovery sweep. A publication of a pool that connects from outside inside the boot starts
-  its instances when the boot finishes; one of the default pool inside the boot starts nothing, and the first sweep
-  after the boot has finished starts its instances.
-- A start for a pool that connects from outside does not wait for the pool: with no live replica it fails at once with
-  `pool_not_running` and the text "The plugin type '…' cannot start while the pool '…' is not connected
-  (pool_not_running).". The start of the default pool the backend launches still waits up to 20 seconds and keeps its
-  text.
-- A pool that is not running or not connected, whether the backend launches it or it connects from outside, raises one
-  alert, `plugin.pool_not_connected`, while at least one plugin instance waits for it; a pool no instance waits for
-  raises nothing. The alert is titled "Plugin pool not available" and names the pool, the replicas that report it
-  away, the time it was last available ("it has not been available since the backend started" for a pool that has not
-  been available since then) and the number of waiting instances. Those instances raise no `plugin.load_fault` of
-  their own; an instance with another fault keeps its own alert. The alert clears at the first pass after the pool
-  is back. During a roll, a replica of an older 1.4.0 build reports its own waiting instances of a pool the backend
-  launches as faults, which raise `plugin.load_fault` naming that replica, and a reconciler of an older build writes
-  the pool alert with its older text.
+  assembly does not load or a host type it needs is missing) is refused with a text that ends with "Refused by the pool
+  '…'.", naming the pool. The faulted instance's health, the type's registration occurrence and the failure of a block
+  read it. The failure an operator reads ends with a sentence that says the verdict is kept until the type is installed
+  again or the backend restarts, and that a restart of the pool does not clear it.
+- A plugin instance that waits for its pool because the pool had no replica is started when the pool is published again,
+  not only at the next recovery sweep. A publication of a pool inside the boot starts its waiting instances when the
+  boot finishes.
+- A start of a pooled plugin does not wait for the pool: with no live replica it fails at once with `pool_not_running`
+  and the text "The plugin type '…' cannot start while the pool '…' is not connected (pool_not_running).".
+- A pool that is not connected raises one alert, `plugin.pool_not_connected`, while at least one plugin instance waits
+  for it; a pool no instance waits for raises nothing. The alert is titled "Plugin pool not available" and names the
+  pool, the replicas that report it away, the time it was last available ("it has not been available since the backend
+  started" for a pool that has not been available since then) and the number of waiting instances. Those instances raise
+  no `plugin.load_fault` of their own; an instance with another fault keeps its own alert. The alert clears at the first
+  pass after the pool is back. On a clustered backend a pool raises it while no replica hosts the pool, whether or not
+  an instance waits, with "any replica" for the replicas; a pool's required process count of 0 (the column
+  `plugin_pools.required_processes`, 1 by default, set on create, with `PATCH api/plugins/pools/{id}` and by
+  `Managed:Pools`) raises none. A change of host whose gap spans a run of the alert job raises the alert until the new
+  host reports.
 - The refusal of an assignment to a pool that has no live session (`pool_not_connected`) and the Pools tab say "not
-  running" of a pool the backend launches, which the tab says is "Running" while it is up, and "not connected" of a pool
-  that connects from outside. The System status page no longer marks an unhealthy line with the cause `Pool` with the
-  `plugin.load_fault` alert of its instance: the alert is a row of its own, as the pool's alert is.
-- While a pool that connects from outside is not connected, a type assigned to it stays quiet: the triggers of its
-  types are not armed and the trigger sync logs one Information line per trigger for the stretch and no Error, a
-  workflow block of such a type fails at once with the retryable `plugin-pool-lost`, and the opening of a type scope for
-  such a pool fails at once. The starts of its instances record one occurrence for the stretch and not one per sweep.
-  After a backend start, a pool that has not connected since is not reported (the health cause and
-  `plugin.pool_not_connected`) until 50 seconds have passed since the backend started.
+  connected" of every pool, and the tab says "Connected" while it is up. The System status page no longer marks an
+  unhealthy line with the cause `Pool` with the `plugin.load_fault` alert of its instance: the alert is a row of its
+  own, as the pool's alert is.
+- While a pool is not connected, a type assigned to it stays quiet: the triggers of its types are not armed and the
+  trigger sync logs one Information line per trigger for the stretch and no Error, a workflow block of such a type fails
+  at once with the retryable `plugin-pool-lost`, and the opening of a type scope for such a pool fails at once. The
+  starts of its instances record one occurrence for the stretch and not one per sweep. After a backend start, a pool
+  that has not connected since is not reported (the health cause and `plugin.pool_not_connected`) until 50 seconds have
+  passed since the backend started.
 - A start that meets no pool logs one Information line per stretch, "Plugin instance … waits for the pool …, which is
-  not running." (or "… not connected." for a pool that connects from outside), whatever pass met the absent pool, and no
-  Warning for it; the start of the default pool the backend launches still waits up to 20 seconds. A plugin grant
-  convergence does not end the stretch. `reeve_plugin_errors_total` is recorded only for a start logged at Error, so a
-  start that met no pool is never recorded and a start that was running when its pool ended is, as before; a dashboard
-  that counted every retry of the default pool shows fewer. A publication whose replica is lost when the boot finishes
-  starts nothing and logs nothing.
+  not connected.", whatever pass met the absent pool, and no Warning for it. A plugin grant convergence does not end the
+  stretch. `reeve_plugin_errors_total` is recorded only for a start logged at Error, so a start that met no pool is
+  never recorded and a start that was running when its pool ended is, as before; a dashboard that counted every retry of
+  the default pool shows fewer. A publication whose replica is lost when the boot finishes starts nothing and logs
+  nothing.
 - The lines of the egress proxy that name a listener now name its end point: "The egress proxy on <end point> is
-  refusing connections: …" (both lines), "The egress proxy on <end point> stopped accepting connections", "The SOCKS5
-  server on <end point> failed to accept a connection and tries again." and "A SOCKS5 client presented credentials that
-  match no running binding on <end point>; …", which also covers a credential sent to the other listener. A log match on
-  the old text of one of them misses it.
+  refusing connections …" (every refusing line), "The egress proxy on <end point> stopped accepting connections", "The
+  SOCKS5 server on <end point> failed to accept a connection and tries again." and "A SOCKS5 client presented
+  credentials that match no running binding on <end point>; …". A log match on the old text of one of them misses it.
 - The pool host's Warning for a plugin request that failed because the egress proxy could not be reached reads "Plugin
   HTTP <method> <host><path> failed (the egress proxy <host>:<port> cannot be reached: <error type>) after <n>ms
-  (reported by the plugin process)", for the default pool too. In a pool that connects from outside a connect or a
-  TLS handshake that times out writes "… failed (timed out: the egress proxy <host>:<port> or the target did not answer)
-  after <n>ms …", which cannot say which side did not answer. It is written only when the connect timeout ends the
-  request; a plugin whose own request timeout is not longer than the connect timeout leaves no line, only its own
-  timeout. Both lines are forwarded by the pool host and logged by the backend under the binding's category, at the
-  level the instance's minimum log level admits, so they are read in the backend's log and not in the pool's own. Such
-  a timeout reaches the plugin as an `OperationCanceledException` with an inner `TimeoutException`, not as an
-  `HttpRequestException`.
-- `reeve_pool_restarts_total` also counts, for an extra pool, each session that ended without the backend's request, and
-  the description of the rule `PluginPoolRestarting` says what the counter counts for each kind of pool; its expression
-  is unchanged.
+  (reported by the plugin process)". A connect or a TLS handshake that times out writes "… failed (timed out: the egress
+  proxy <host>:<port> or the target did not answer) after <n>ms …", which cannot say which side did not answer. It is
+  written only when the connect timeout ends the request; a plugin whose own request timeout is not longer than the
+  connect timeout leaves no line, only its own timeout. Both lines are forwarded by the pool host and logged by the
+  backend under the binding's category, at the level the instance's minimum log level admits, so they are read in the
+  backend's log and not in the pool's own. Such a timeout reaches the plugin as an `OperationCanceledException` with an
+  inner `TimeoutException`, not as an `HttpRequestException`.
+- `reeve_pool_restarts_total` counts, for every pool, each session that ended without the backend's request, and the
+  description of the rule `PluginPoolRestarting` says so; its expression is unchanged.
 - The text of a flow call that reached its deadline ("The pool '…' did not answer the flow call within its deadline.")
   and the Warning for an alert that a pooled subscriber dropped because its pool published no replica name the pool.
 - `Reeve.MatterBridge.Protocol` is no longer published to nuget.org. It is the host's wire contract with the Matter
   bridge sidecar, and no plugin references it.
+- A pooled plugin on a clustered installation has one copy, and observation replication is off for it on every backend,
+  the pool's host included: the host replicates no frames for its adapters and calls neither `ObserveAsync`,
+  `OnObservationGapAsync` nor the checkpoint members. Its `IWorkloadObservationView` reads `Local` while any backend
+  holds the adapter's session, and `GetSessionOwnershipAsync` answers `Local` instead of `Remote` in that case. An
+  in-process plugin and an installation of one backend keep today's behaviour.
+- The device-state and typed-state feeds of a pooled plugin on a clustered installation, carry the states every backend
+  ingests, not only those of the backend that hosts its pool. Each backend publishes what it ingests on the new bus
+  channel `pooled_feed_states` while the status report of another replica says that a pool holds a feed subscription
+  (`feedSubscribed` on a hosted pool of the `reeve` status section), and the host feeds what it receives to these
+  plugins' feeds only, never to feed-driven triggers or automations. The plain feed can deliver a state more than once
+  and out of order, and a state published during a Redis interruption is lost until the source's next change. During a
+  roll, a backend of an earlier build neither reports nor publishes, so the host misses the states that backend ingests
+  until it runs this build; see [the state feed of a plugin with one
+  copy](docs/operations/running-multiple-replicas.md#the-state-feed-of-a-plugin-with-one-copy). For such a plugin
+  `IPluginHostServices.ReplicaId` is the id of the backend that hosts its pool and changes when the pool moves.
 
 ### Fixed
 
+- A second reload of a plugin instance whose pool another replica hosts is refused with `reload_refused` while the first
+  reload holds the instance stopped, where it answered `gone`.
 - A user whose device access is revoked stops receiving realtime pushes for workload-fed devices without the adapter
   reconnecting, and a workload gateway frame sees configuration that changed after its socket opened. A frame that
   arrives while the replica does not serve ends the session, and the adapter reconnects.

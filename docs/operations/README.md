@@ -33,7 +33,7 @@ in [Architecture](../architecture/README.md).
 | Workloads | Plugin-declared sidecar containers under the Kubernetes, Docker or manual provider | The integrations that need a pinned radio or a heavy runtime |
 | [Matter bridge](matter-bridge.md) | Optional sidecar exposing Reeve devices over Matter | Ecosystem control; its fabric volume is backup-worthy |
 | [Camera media plane](media-plane.md) | Optional shared media server for cameras and viewers | Live view through the plane, until it restarts |
-| [Extra plugin pool](plugin-pools.md) | Optional container that runs plugin types apart from the backend | The plugins assigned to it, until it connects again |
+| [Plugin pool](plugin-pools.md) | Optional container that runs plugin types apart from the backend | The plugins assigned to it, until it connects again |
 
 Reeve exports observability and delegates backup; it bundles neither. There is no in-app backup button, no
 bundled Prometheus, no bundled identity provider and no bundled TLS terminator. Bring your own, or use the

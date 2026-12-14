@@ -19,7 +19,6 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
     private readonly PoolInstanceHost instances;
     private readonly TimeProvider timeProvider;
     private readonly ILoggerFactory loggerFactory;
-    private readonly bool connectsFromOutside;
     private readonly object gate = new();
     private readonly Dictionary<Guid, PoolTypeScope> scopes = [];
     private readonly Dictionary<string, List<PoolTypeContext>> contexts = new(StringComparer.OrdinalIgnoreCase);
@@ -29,9 +28,8 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
     private bool stopping;
     private TeardownClock? shutdownClock;
 
-    internal PoolTypeHost(IPoolCaller host, PoolPluginFiles files, PoolInstanceHost instances, TimeProvider timeProvider, ILoggerFactory loggerFactory, bool connectsFromOutside)
+    internal PoolTypeHost(IPoolCaller host, PoolPluginFiles files, PoolInstanceHost instances, TimeProvider timeProvider, ILoggerFactory loggerFactory)
     {
-        this.connectsFromOutside = connectsFromOutside;
         this.host = host;
         this.files = files;
         this.instances = instances;
@@ -193,11 +191,9 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
             throw new PoolCallException(PluginCallCodes.PluginArgumentInvalid, "A scope names the plugin type it belongs to.");
         }
 
-        var build = grant.FilesDigest is { } digest
-            ? await files.EnsureAsync(grant.PluginTypeId, digest, cancellationToken).ConfigureAwait(false)
-            : null;
+        var build = await files.EnsureAsync(grant.PluginTypeId, grant.FilesDigest, cancellationToken).ConfigureAwait(false);
         var identity = new HostCallIdentity(request.SubjectId, request.BindingId, PoolOwners.Type(grant.PluginTypeId), ForInstance: false);
-        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, connectsFromOutside: connectsFromOutside, outputPlugins: new PoolOutputPluginLocator(instances, grant.PluginTypeId));
+        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, outputPlugins: new PoolOutputPluginLocator(instances, grant.PluginTypeId));
         List<PoolTypeContext> retired = [];
         try
         {
@@ -217,7 +213,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
         }
     }
 
-    private void Admit(OpenScopeRequest request, FetchedBuild? build, PoolHostServices services, List<PoolTypeContext> retired, CancellationToken cancellationToken)
+    private void Admit(OpenScopeRequest request, FetchedBuild build, PoolHostServices services, List<PoolTypeContext> retired, CancellationToken cancellationToken)
     {
         var grant = request.Grant;
         if (stopping)
@@ -253,7 +249,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
         scopes.Add(request.BindingId, new PoolTypeScope(request.BindingId, request.SubjectId, context, services, logger));
     }
 
-    private PoolTypeContext FindOrLoad(ScopeGrant grant, FetchedBuild? build, out bool created)
+    private PoolTypeContext FindOrLoad(ScopeGrant grant, FetchedBuild build, out bool created)
     {
         created = false;
         var known = contexts.GetValueOrDefault(grant.PluginTypeId);
@@ -266,18 +262,13 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
         PluginLoadContext? loadContext = null;
         try
         {
-            var assemblyPath = grant.AssemblyPath;
-            if (build is not null)
-            {
-                build.Check();
-                assemblyPath = build.PathOf(grant.AssemblyPath);
-            }
-
+            build.Check();
+            var assemblyPath = build.PathOf(grant.AssemblyPath);
             loadContext = PoolFactoryScan.Open(assemblyPath, ContextName(grant));
             ContextCreated?.Invoke(loadContext);
             var assembly = PoolFactoryScan.LoadAssembly(loadContext, assemblyPath);
             PoolFactoryScan.ReportPartialLoad(assembly, logger);
-            var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, grant.FilesDigest, grant.AssemblyPath, assembly, loadContext, this);
+            var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, grant.FilesDigest, assembly, loadContext, this);
             if (known is null)
             {
                 known = [];
@@ -301,9 +292,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
     }
 
     private static string ContextName(ScopeGrant grant) =>
-        grant.FilesDigest is { } digest
-            ? $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}.{digest}"
-            : $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}.{Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(grant.AssemblyPath)))}";
+        $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}.{grant.FilesDigest}";
 
     private async Task CloseAsync(Guid bindingId, TeardownClock clock, CancellationToken cancellationToken)
     {

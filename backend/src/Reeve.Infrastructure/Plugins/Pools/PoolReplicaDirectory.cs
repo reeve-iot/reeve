@@ -10,8 +10,6 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
     {
         internal PoolPublication? Current { get; set; }
 
-        internal bool Retired { get; set; }
-
         internal bool EverPublished { get; set; }
 
         internal DateTimeOffset LastEnded { get; set; }
@@ -80,6 +78,23 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
         }
     }
 
+    public IReadOnlyList<PoolPresence> Live()
+    {
+        lock (gate)
+        {
+            var live = new List<PoolPresence>();
+            foreach (var state in pools.Values)
+            {
+                if (Live(state) is { } publication)
+                {
+                    live.Add(new PoolPresence(publication.Replica, publication.PublishedAt, true));
+                }
+            }
+
+            return live;
+        }
+    }
+
     public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
     {
         lock (gate)
@@ -90,9 +105,7 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
                 return Task.FromResult(publication.Replica);
             }
 
-            return state.Retired
-                ? Task.FromCanceled<PoolReplica>(new CancellationToken(true))
-                : state.Waiter.Task.WaitAsync(cancellationToken);
+            return state.Waiter.Task.WaitAsync(cancellationToken);
         }
     }
 
@@ -168,20 +181,6 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
         }
 
         return publication;
-    }
-
-    public void Retire(string poolId)
-    {
-        TaskCompletionSource<PoolReplica> waiters;
-        lock (gate)
-        {
-            var state = StateOf(poolId);
-            state.Retired = true;
-            waiters = state.Waiter;
-            state.Waiter = NewWaiter();
-        }
-
-        waiters.TrySetCanceled();
     }
 
     public IDisposable Observe(Action<PoolReplica> published)

@@ -82,6 +82,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         db = new ReeveDbContext(options);
+        TestPoolRows.AddDefault(db);
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-staged-signature-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(pluginsRoot);

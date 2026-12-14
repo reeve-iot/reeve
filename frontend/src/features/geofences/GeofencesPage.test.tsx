@@ -1,4 +1,4 @@
-import { screen, waitFor, cleanup } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setupUser } from '../../test/userEvent'
 import { http, HttpResponse } from 'msw'
@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
 import { buildUser, geofencesFixture, testIds } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { resetViewModeStore, useViewModeStore } from '../viewMode/viewModeStore'
 
@@ -32,8 +32,13 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/geofences' })
-  cleanup()
+  seedAdvanced()
+  vi.spyOn(apiClient.geofences, 'list').mockResolvedValue(geofencesFixture)
+  await warmUpRoute({ path: '/app/geofences' }, async (wait) => {
+    await screen.findByRole('heading', { level: 1, name: /^geofences$/i }, wait)
+    await screen.findAllByText('Home', {}, wait)
+  })
+  vi.restoreAllMocks()
 })
 
 describe('GeofencesPage', () => {

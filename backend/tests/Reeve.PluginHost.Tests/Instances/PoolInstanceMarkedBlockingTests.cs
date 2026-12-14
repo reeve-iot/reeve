@@ -24,13 +24,7 @@ public sealed class PoolInstanceMarkedBlockingTests
         try
         {
             using var cancellation = new CancellationTokenSource();
-            var describe = rig.CallAsync(
-                LifecycleTargets.Describe,
-                new DescribeTypeRequest(rig.CreateRequest(Guid.NewGuid()).Grant.AssemblyPath, "pool-fixture", null),
-                PoolPluginJson.Default.DescribeTypeRequest,
-                PoolPluginJson.Default.PluginTypeDescriptor,
-                null,
-                cancellation.Token);
+            var describe = rig.DescribeAsync(new DescribeTypeRequest(rig.CreateRequest(Guid.NewGuid()).Grant.AssemblyPath, "pool-fixture", null), cancellation.Token);
             await probe.WaitForLineAsync("constructing");
 
             await cancellation.CancelAsync();

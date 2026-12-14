@@ -432,7 +432,7 @@ public sealed class TriggerStartBoundTests
         await cycle.WaitAsync(WaitBound);
         h.Runner.ArmFailures[h.TriggerIds[0]].Reason.Should().Be(TriggerArmFailureReason.TimedOut);
         h.Runner.ArmFailures[h.TriggerIds[1]].Reason.Should().Be(TriggerArmFailureReason.TimedOut);
-        await h.Runner.RunCycleAsync(CancellationToken.None, includeLeaderOwned: false).WaitAsync(WaitBound);
+        await h.Runner.RunCycleAsync(CancellationToken.None, TriggerLoop.EveryReplica).WaitAsync(WaitBound);
         h.Runner.ArmFailures.Should().ContainKeys(h.TriggerIds[0], h.TriggerIds[1]);
         h.FactoryCreateCalls.Should().Be(2);
         await h.Runner.StopLeaderOwnedTriggersAsync();

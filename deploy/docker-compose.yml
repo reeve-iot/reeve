@@ -130,6 +130,9 @@ services:
       CameraMotion__PtzQuietSeconds: ${CAMERAMOTION__PTZQUIETSECONDS:-10}
       Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
       Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
+      Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
+      Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
+      Plugins__Pools__EgressProxy__AdvertisedHost: backend
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
     volumes:

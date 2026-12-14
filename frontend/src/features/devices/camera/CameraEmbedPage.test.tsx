@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react'
-import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { renderApp } from '../../../test/render'
+import { renderApp, warmUpRoute } from '../../../test/render'
 import * as media from './useCameraMedia'
 
 const DEVICE_ID = '11111111-2222-3333-4444-555555555555'
@@ -39,6 +39,17 @@ function stubMedia(overrides: Partial<media.CameraMedia> = {}) {
   vi.spyOn(media, 'useCameraMedia').mockReturnValue(mediaVerdict(overrides))
 }
 
+async function warmUpEmbed() {
+  stubMedia()
+  await warmUpRoute(
+    { path: `/embed/camera/${DEVICE_ID}` },
+    (wait) => waitFor(() => expect(document.querySelector('video')).not.toBeNull(), wait),
+  )
+  vi.restoreAllMocks()
+}
+
+beforeAll(warmUpEmbed, 300_000)
+
 const FRAME = { width: 400, height: 300 }
 
 async function openEmbed(search = '') {
@@ -69,11 +80,6 @@ function pinchOut(el: Element) {
 }
 
 describe('CameraEmbedPage zoom', () => {
-  beforeAll(async () => {
-    await renderApp({ path: '/app/automations' })
-    cleanup()
-  })
-
   it('leaves the picture alone until the host switches zoom on', async () => {
     stubMedia()
     const { frame, picture } = await openEmbed()
@@ -350,11 +356,6 @@ describe('CameraEmbedPage zoom', () => {
 })
 
 describe('CameraEmbedPage', () => {
-  beforeAll(async () => {
-    await renderApp({ path: '/app/automations' })
-    cleanup()
-  })
-
   it('shows the picture and none of the application shell', async () => {
     stubMedia()
 
@@ -405,11 +406,6 @@ describe('CameraEmbedPage', () => {
 })
 
 describe('CameraEmbedPage picture state', () => {
-  beforeAll(async () => {
-    await renderApp({ path: '/app/automations' })
-    cleanup()
-  })
-
   const still = { kind: 'snapshot', socketUrl: null, streamUrl: null } as const
 
   it('says connecting until the first frame has loaded, then live', async () => {

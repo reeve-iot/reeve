@@ -226,7 +226,10 @@ A trigger of a plugin that runs in a pool is armed again after its pool restarte
 in the pool, and the next sync after a pool is published again stops the lost trigger and starts a new one in the same
 pass. A start while no pool is published fails at once instead of waiting for one, so a restart that outlasts a pass
 leaves the trigger unarmed until the pass after the pool is back, and System status shows `automation.trigger_unarmed`
-only under the same bound as any failed start (30 s and two passes). While a pool is not running or not connected,
+(for a pooled trigger on a clustered backend, `automation.pooled_trigger_unarmed`) only under the same bound as any
+failed start (30 s and two passes). On a clustered backend a trigger of a pooled type is armed at the replica that holds
+the pool's session, not at the trigger host ([the
+lanes](../architecture/automation.md#triggers-lie-in-three-lanes-feed-host-and-leader)). While a pool is not connected,
 the triggers of its types are not armed, the log holds one Information line per trigger for the stretch and no Error,
 and they arm again when the pool connects or runs again ([what "not connected"
 means](../operations/plugin-pools.md#what-not-connected-means)). A pooled trigger whose `StartAsync` never returns is
@@ -679,7 +682,7 @@ lost while it ran, `plugin-block-input-too-large` and `plugin-block-input-not-ca
 the pool, and `block-output-too-large` and `block-output-type-mismatch` when its outputs cannot cross back or do not
 read as the port type. A failure of such a block that carries no code, is not an `HttpRequestException` and is not a
 `TaskCanceledException` has the type `PooledBlockException`, and its message starts with the type name of the exception
-the block threw. A block that meets `plugin_files_unavailable`, because a pool that connects from outside could not
+the block threw. A block that meets `plugin_files_unavailable`, because a pool could not
 fetch or check the build's files, ends as `block-failed` with a message that starts with the call's code, and a retry
 node does not retry it. A build the backend cannot list fails the block with that exception's type and no code.
 
@@ -1042,6 +1045,7 @@ dashboards and automations that have a missing reference, replacing the user's e
 | Inside a branch, a reference to an earlier top-level node resolves to nothing | The sub-canvas is seeded only with the branching node's inputs. Carry the value in on the parent node: ticking its name in that node's **passthrough** list gives the parent the input port to wire it into. See [crossing the sub-canvas boundary](#crossing-the-sub-canvas-boundary). |
 | A suspended run never resumes and never times out | For a trigger wait, the referenced trigger belongs to a disabled automation or a broken plugin. For a helper-only expression wait, the named helper does not exist, so the expression stays null. |
 | An automation never fires and System status shows `automation.trigger_unarmed` | The trigger host cannot arm a trigger: its type is not installed, or its start failed or timed out, for at least 30 seconds and two syncs. The message names the type and the reason. |
+| An automation with a trigger of a pooled plugin never fires and System status shows `automation.pooled_trigger_unarmed` | The replica that hosts the plugin's pool cannot arm the trigger, for at least 30 seconds and two syncs: its type is not registered at the pool's host, or its start failed or timed out. The message names the pool, the type and the reason. |
 | A sun-triggered automation never fires | The home has no location. There is no execution record and the debugger shows nothing. System status carries `home.location_missing` and the backend logs one warning per trigger. |
 | `${trigger.<field>}` is empty inside an `IfElse` branch, a `ForLoop`, `IterateOver` or `WhileLoop` body, or a `TryCatch` branch | Sub-canvases start with no trigger and no envelope. Read the field in the outer graph and pass it into the sub-canvas as an input. |
 | A camera media link answers "the camera workload answered unexpectedly" | The plugin's retention has expired the file, and the upstream 404 is restated as a gateway error. The same wording covers a genuinely broken workload, so the age of the link tells them apart. |

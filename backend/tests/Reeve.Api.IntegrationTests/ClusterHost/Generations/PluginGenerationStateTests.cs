@@ -169,14 +169,14 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
         await factory.ResetDatabaseAsync();
         var typeId = $"state.reach.{Guid.NewGuid():N}";
         var assignments = factory.Services.GetRequiredService<IPoolAssignments>();
-        assignments.PoolOf(typeId).Should().Be(PoolIds.Default);
+        assignments.PoolOf(typeId).Should().BeNull("a type with no row is unplaced");
 
         await SeedPoolAssignmentAsync(typeId, "reached-pool");
 
         await factory.AwaitAppliedAsync();
 
         assignments.PoolOf(typeId).Should().Be("reached-pool");
-        assignments.PoolOf($"state.reach.other.{Guid.NewGuid():N}").Should().Be(PoolIds.Default);
+        assignments.PoolOf($"state.reach.other.{Guid.NewGuid():N}").Should().BeNull();
     }
 
     private async Task SeedPoolAssignmentAsync(string typeId, string poolId)

@@ -137,7 +137,7 @@ public sealed class PluginHealthReplicaAttributionTests
             published.Keys.Append(replicaId).Distinct().Select(id => new ReplicaMember(id, "8.2.3", Now)).ToArray(),
             new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15)));
         var view = new PluginHealthView(Substitute.For<IPluginFaultSnapshot>(), identity, clustered, roster, workloads, sessions, presence, TimeProvider.System,
-            new Reeve.Infrastructure.Plugins.PoolAbsenceRule(new Reeve.Infrastructure.Plugins.PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), new Reeve.Tests.Shared.FixedPoolAssignments(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(), TimeProvider.System, Reeve.Tests.Shared.StartedHosts.StartedNow(TimeProvider.System), TestPoolLaunches.Child()), TestPoolLaunches.ChildFailures(), NullLogger<PluginHealthView>.Instance);
+            new Reeve.Infrastructure.Plugins.PoolAbsenceRule(new Reeve.Infrastructure.Plugins.PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), new Reeve.Tests.Shared.FixedPoolAssignments(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(), TimeProvider.System, Reeve.Tests.Shared.StartedHosts.StartedNow(TimeProvider.System)), new Reeve.Infrastructure.Plugins.Pools.PoolFailures(), new FixedPoolAlertFacts(), NullLogger<PluginHealthView>.Instance);
 
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
@@ -170,7 +170,8 @@ public sealed class PluginHealthReplicaAttributionTests
             distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
             pluginHealthView: view,
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            flows: TestPluginFlows.InProcess(instanceManager));
+            flows: TestPluginFlows.InProcess(instanceManager),
+            poolHostRefusals: FixedPoolHostRefusals.Never());
     }
 
     private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>

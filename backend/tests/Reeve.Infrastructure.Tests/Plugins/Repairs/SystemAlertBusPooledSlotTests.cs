@@ -268,6 +268,78 @@ public sealed class SystemAlertBusPooledSlotTests
         }
     }
 
+    [Fact]
+    public async Task An_alert_enqueued_by_the_name_of_a_pooled_slot_is_queued_to_that_slot_s_subscriber_and_delivered_once()
+    {
+        await using var rig = await BusRig.StartAsync();
+        var bus = await rig.NewBusAsync(rig.Alerts.Entry());
+
+        var result = bus.TryEnqueue(ScopeRig.TypeId, PooledAlertRig.SubscriberName, PooledAlertRig.Alert("front-door"));
+        await rig.Alerts.WaitForDeliveriesAsync(1);
+
+        result.Should().Be(AlertEnqueueResult.Queued);
+        rig.Alerts.Delivered.Select(entry => entry.Alert.Code).Should().Equal("front-door");
+    }
+
+    [Fact]
+    public async Task An_alert_enqueued_by_a_name_no_slot_holds_finds_no_slot()
+    {
+        await using var rig = await BusRig.StartAsync();
+        var bus = await rig.NewBusAsync(rig.Alerts.Entry());
+
+        bus.TryEnqueue(ScopeRig.TypeId, "Fixture.Alerts.Another", PooledAlertRig.Alert("front-door")).Should().Be(AlertEnqueueResult.NoSlot);
+    }
+
+    [Fact]
+    public async Task An_alert_enqueued_for_a_type_finds_the_slot_of_that_type_when_two_types_hold_a_slot_by_one_name()
+    {
+        await using var rig = await BusRig.StartAsync();
+        var other = new PluginAlertSubscriberType(typeof(PooledAlertSubscriber), "other.type", PluginManifestPermissions.Empty)
+        {
+            Name = PooledAlertRig.SubscriberName,
+            Pooled = rig.Alerts.Owner,
+        };
+        var bus = await rig.NewBusAsync(other, rig.Alerts.Entry());
+        var withdrawal = await bus.WithdrawOwnedAsync(ScopeRig.TypeId);
+        await withdrawal.Retired.WaitAsync(Guard);
+
+        var ofWithdrawnType = bus.TryEnqueue(ScopeRig.TypeId, PooledAlertRig.SubscriberName, PooledAlertRig.Alert("front-door"));
+        var ofOtherType = bus.TryEnqueue("other.type", PooledAlertRig.SubscriberName, PooledAlertRig.Alert("front-door"));
+
+        ofWithdrawnType.Should().Be(AlertEnqueueResult.NoSlot);
+        ofOtherType.Should().Be(AlertEnqueueResult.Queued);
+    }
+
+    [Fact]
+    public async Task An_alert_enqueued_for_a_slot_that_was_withdrawn_finds_no_slot()
+    {
+        await using var rig = await BusRig.StartAsync();
+        var bus = await rig.NewBusAsync(rig.Alerts.Entry());
+        var withdrawal = await bus.WithdrawOwnedAsync(ScopeRig.TypeId);
+        await withdrawal.Retired.WaitAsync(Guard);
+
+        bus.TryEnqueue(ScopeRig.TypeId, PooledAlertRig.SubscriberName, PooledAlertRig.Alert("front-door")).Should().Be(AlertEnqueueResult.NoSlot);
+    }
+
+    [Fact]
+    public async Task An_alert_enqueued_while_the_slot_s_queue_is_full_is_answered_full_and_is_not_delivered()
+    {
+        await using var rig = await BusRig.StartAsync();
+        rig.Alerts.OnDeliver = (_, _, token) => Task.Delay(Timeout.Infinite, token);
+        var bus = await rig.NewBusAsync(rig.Alerts.Entry());
+        bus.TryEnqueue(ScopeRig.TypeId, PooledAlertRig.SubscriberName, PooledAlertRig.Alert("held")).Should().Be(AlertEnqueueResult.Queued);
+        await rig.Alerts.WaitForDeliveriesAsync(1);
+        for (var queued = 0; queued < PooledAlertSubscriber.MaxQueued; queued++)
+        {
+            bus.TryEnqueue(ScopeRig.TypeId, PooledAlertRig.SubscriberName, PooledAlertRig.Alert($"queued-{queued}")).Should().Be(AlertEnqueueResult.Queued);
+        }
+
+        var result = bus.TryEnqueue(ScopeRig.TypeId, PooledAlertRig.SubscriberName, PooledAlertRig.Alert("one-too-many"));
+
+        result.Should().Be(AlertEnqueueResult.Full);
+        rig.Alerts.Delivered.Select(entry => entry.Alert.Code).Should().Equal("held");
+    }
+
     private sealed class BusRig : IAsyncDisposable
     {
         private readonly IPluginHostServicesFactory factory = Substitute.For<IPluginHostServicesFactory>();

@@ -9,6 +9,12 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions;
@@ -101,6 +107,38 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
 
         (await _outage.WaitForAsync(1)).Should().Equal(("lift", _instanceId));
+    }
+
+    [Fact]
+    public async Task A_fault_of_an_instance_of_a_pool_that_connects_is_recorded_in_a_clustered_fleet_and_the_next_start_lifts_it()
+    {
+        await StartAsync(clustered: true, pooledIn: "garage");
+
+        _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Faulted);
+        _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
+
+        (await _outage.WaitForAsync(2)).Should().Equal(("record", _instanceId), ("lift", _instanceId));
+    }
+
+    [Fact]
+    public async Task A_fault_of_an_instance_of_a_default_pool_that_connects_is_recorded_in_a_clustered_fleet()
+    {
+        await StartAsync(clustered: true, pooledIn: PoolIds.Default);
+
+        _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Faulted);
+
+        (await _outage.WaitForAsync(1)).Should().Equal(("record", _instanceId));
+    }
+
+    [Fact]
+    public async Task A_pool_that_was_lost_is_recorded_as_an_outage_in_a_clustered_fleet_until_a_start_lifts_it()
+    {
+        await StartAsync(clustered: true);
+
+        _recorder!.NotePoolLost(_instanceId);
+        _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
+
+        (await _outage.WaitForAsync(2)).Should().Equal(("record", _instanceId), ("lift", _instanceId));
     }
 
     [Fact]
@@ -252,21 +290,28 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     private void Reads(AdapterSessionReading reading) =>
         _presence.ReadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(reading));
 
-    private async Task StartAsync(bool clustered)
+    private async Task StartAsync(bool clustered, string? pooledIn = null)
     {
-        Create(clustered);
+        Create(clustered, pooledIn);
         await _recorder!.StartAsync(CancellationToken.None);
     }
 
-    private void Create(bool clustered)
+    private void Create(bool clustered, string? pooledIn = null)
     {
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_hostStopping.Token);
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-A");
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
-        var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
+        var assignments = new FixedPoolAssignments();
+        var factories = new Dictionary<string, IPluginFactory>(StringComparer.Ordinal);
+        if (pooledIn is not null)
+        {
+            assignments.Assign(TypeId, pooledIn);
+            factories[TypeId] = PooledType(assignments);
+        }
+
+        var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
         _records = new PluginRuntimeRecords(
             registry, new NativeBootLedger(), new SafeModeState(isActive: false, reason: null),
             identity, membership, Substitute.For<ISystemClock>(), lifetime);
@@ -278,7 +323,21 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         coordination.IsClustered.Returns(clustered);
         _recorder = new PluginInstanceOutageRecorder(
             _records, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), coordination,
+            new PoolHostRule(coordination, Substitute.For<IPoolReplicas>(), assignments),
             NullLogger<PluginInstanceOutageRecorder>.Instance);
+    }
+
+    private static PooledPluginFactory PooledType(IPoolAssignments assignments)
+    {
+        var replicas = Substitute.For<IPoolReplicas>();
+        var descriptor = new PluginTypeDescriptor(
+            TypeId,
+            new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),
+            new PluginPartsDescriptor([], [], []));
+        return PooledFactories.Of(
+            descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), replicas, new PoolCalls(() => replicas),
+            new PooledBindings(), TimeProvider.System, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3),
+            PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000, assignments: assignments);
     }
 
     private sealed class RecordingOutage : IPluginInstanceOutage

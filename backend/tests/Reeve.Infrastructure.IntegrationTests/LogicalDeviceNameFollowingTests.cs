@@ -137,7 +137,7 @@ public sealed class LogicalDeviceNameFollowingTests
     private Task<PluginDeviceRuntimeResolution> DiscoverAsync(
         ReeveDbContext dbContext, string externalId, string reportedName, string? sourceKey = null, bool isFallback = false) =>
         new PluginDeviceRuntimeService(
-                dbContext, _clock, new NoOpLogicalDeviceRealtimeNotifier(),
+                dbContext, _clock, new NoOpLogicalDeviceRealtimeNotifier(), new NoOpDeviceRealtimeNotifier(),
                 NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock))
             .SyncDiscoveredDeviceAsync(
                 new PluginDeviceRuntimeDiscoveryRequest(_pluginInstanceId, externalId, sourceKey ?? externalId, "Light", reportedName, null)

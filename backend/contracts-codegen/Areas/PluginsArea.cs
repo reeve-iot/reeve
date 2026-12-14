@@ -38,6 +38,7 @@ internal sealed class PluginsArea : ContractArea
             .Response<PluginPoolCreatedResponse>()
             .Response<PluginPoolTokenResponse>()
             .Request<PluginPoolCreateRequest>()
+            .Request<PluginPoolUpdateRequest>()
             .Request<CreatePluginInstanceRequest>()
             .Request<UpdatePluginInstanceRequest>()
             .Request<SetPluginInstanceEnabledRequest>();
@@ -49,10 +50,17 @@ internal sealed class PluginsArea : ContractArea
             .Member<PluginTypeResponse>(nameof(PluginTypeResponse.RequestedDeviceTypes)).DefaultEmpty(MayBeAbsent)
             .Member<PluginTypeResponse>(nameof(PluginTypeResponse.RequestedHosts)).DefaultEmpty(MayBeAbsent)
             .Member<PluginTypeResponse>(nameof(PluginTypeResponse.PoolId)).Default(null, MayBeAbsent)
+            .Member<PluginTypeResponse>(nameof(PluginTypeResponse.RunsInPool)).Default(false, MayBeAbsent)
             .Member<PluginTypeResponse>(nameof(PluginTypeResponse.RequiresConsent))
                 .Default(true, "a backend that does not write it still gets the consent screen; skipping it is the unsafe reading");
 
-        area.Member<PluginPoolResponse>(nameof(PluginPoolResponse.Types)).DefaultEmpty(MayBeAbsent);
+        area.Member<PluginReloadPreviewResponse>(nameof(PluginReloadPreviewResponse.BuildKnown))
+                .Default(true, "a backend that does not write it reads the runtime of the replica that served the request, as before");
+
+        area.Member<PluginPoolResponse>(nameof(PluginPoolResponse.Types)).DefaultEmpty(MayBeAbsent)
+            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.RequiredProcesses)).Default(1, MayBeAbsent)
+            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.HostReplicaId)).Default(null, MayBeAbsent)
+            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.IsDefault)).Default(false, MayBeAbsent);
 
         area.Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.SignatureStatus)).Default(0, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.LoadedAssemblySha256)).Optional(MayBeAbsent)
@@ -72,8 +80,10 @@ internal sealed class PluginsArea : ContractArea
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.SecretWaitReason)).Default(null, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.ReplicaHealthStatus)).Default(null, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.ReplicaHealthMessage)).Default(null, MayBeAbsent)
+            .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.ReportedAtUtc)).Default(null, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.DeletingSinceUtc)).Default(null, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.DeletionCause)).Default(null, MayBeAbsent)
+            .Member<PluginReloadResponse>(nameof(PluginReloadResponse.ReloadCompletedAtUtc)).Default(null, MayBeAbsent)
             .Member<PluginInstanceActionDescriptor>(nameof(PluginInstanceActionDescriptor.SupportedDeviceTypes)).DefaultEmpty(MayBeAbsent)
             .Member<PluginInstanceActionDescriptor>(nameof(PluginInstanceActionDescriptor.ActionId)).Optional(MayBeAbsent)
             .Member<PluginInstanceActionDescriptor>(nameof(PluginInstanceActionDescriptor.RequiredClientCapability)).Optional(MayBeAbsent)

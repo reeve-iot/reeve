@@ -177,6 +177,58 @@ public sealed class WorkloadNetworkModeApprovalApiTests : IDisposable
     }
 
     [Fact]
+    public async Task A_pool_refusal_of_an_install_covered_by_recorded_consent_writes_no_consent_audit_entry()
+    {
+        await SeedAdministratorAsync();
+        var (repoId, dll) = await SeedReleaseAsync("octocat/pool-before-consent", "1.0.0", ManifestShape.AttachmentSlot);
+        await SeedAdditionalReleaseAsync(repoId, "octocat/pool-before-consent", "1.1.0", dll, ManifestShape.AttachmentSlot);
+        ConfigureAssetDownload(dll);
+        using var gate = CreateGateFactory(SatisfiedEvaluator());
+        (await InstallAsync(gate, repoId, "1.0.0", OperatorNetworkParameters(), consentAcknowledged: true))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var refused = await gate.CreateClient().PostAsJsonAsync(
+            $"/api/plugins/repositories/{repoId}/install",
+            new InstallPluginFromRepositoryRequest(
+                "1.1.0",
+                "Network Mode Instance",
+                IsEnabled: false,
+                AcknowledgedAnomalies: new[] { "unsigned_install" },
+                WorkloadConsentAcknowledged: false,
+                DeploymentParameters: OperatorNetworkParameters(),
+                PoolId: "no-such-pool"));
+
+        refused.IsSuccessStatusCode.Should().BeFalse();
+        (await ConsentCoveredEntriesAsync()).Should().Be(0, "the pool is refused before the consent gate runs");
+
+        var accepted = await InstallAsync(gate, repoId, "1.1.0", OperatorNetworkParameters(), consentAcknowledged: false);
+
+        accepted.IsSuccessStatusCode.Should().BeTrue(await accepted.Content.ReadAsStringAsync());
+        (await ConsentCoveredEntriesAsync()).Should().Be(1, "without the pool refusal the same request is covered by the recorded consent");
+    }
+
+    private async Task<int> ConsentCoveredEntriesAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return await db.AuditEntries.AsNoTracking().CountAsync(entry => entry.EventType == "plugin.install.consent_covered");
+    }
+
+    private async Task SeedAdditionalReleaseAsync(Guid repoId, string slug, string version, byte[] dll, ManifestShape shape)
+    {
+        var sha = Convert.ToHexString(SHA256.HashData(dll)).ToLowerInvariant();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var clock = scope.ServiceProvider.GetRequiredService<ISystemClock>();
+        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
+            Guid.NewGuid(), repoId, version, clock.UtcNow,
+            BuildManifest(version, sha, shape),
+            $"https://github.com/{slug}/releases/download/v{version}/{HelloWorldManifest.DllAssetName}",
+            sha, isYanked: false, clock.UtcNow));
+        await db.SaveAllAsync();
+    }
+
+    [Fact]
     public async Task The_advisory_preview_checks_do_not_relieve_the_install_gate()
     {
         await SeedAdministratorAsync();

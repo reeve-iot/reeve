@@ -1,8 +1,8 @@
-import { act, screen, cleanup, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import userEvent from '@testing-library/user-event'
-import { renderApp, renderWithDataRouter } from '../../test/render'
+import { renderApp, renderWithDataRouter, warmUpRoute } from '../../test/render'
 import type { CurrentUser } from '../../contracts/generated/identity'
 import { useAuthStore } from '../auth/authStore'
 import { ScenesPage } from './ScenesPage'
@@ -32,8 +32,11 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/scenes' })
-  cleanup()
+  server.use(
+    http.get('/api/scenes', () => HttpResponse.json([mockScene])),
+    http.get('/api/devices', () => HttpResponse.json([])),
+  )
+  await warmUpRoute({ path: '/app/scenes' }, (wait) => screen.findByText('Good Morning', {}, wait))
 })
 
 const sceneId = '11111111-1111-4111-8111-111111111111'

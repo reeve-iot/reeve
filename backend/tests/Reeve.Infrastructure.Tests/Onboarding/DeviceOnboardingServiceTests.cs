@@ -1273,6 +1273,58 @@ public sealed class DeviceOnboardingServiceTests
         logs.Entries.Should().NotBeEmpty().And.OnlyContain(e => !e.Contains(SecretPasscode), "the passcode must never be logged");
     }
 
+    public static TheoryData<string> NothingRanCodes => new()
+    {
+        "gone", "not-host", "host_fenced", "not-admitted", "build_mismatch", "forward_not_taken", "forward_too_large",
+    };
+
+    [Theory]
+    [MemberData(nameof(NothingRanCodes))]
+    public async Task A_commission_the_host_never_ran_fails_the_session_as_retryable_with_the_reason_and_is_not_left_commissioning(string code)
+    {
+        var owner = Guid.NewGuid();
+        var (a, idA) = OnboardingProvider("matter", "Matter");
+        a.CompleteFault = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException(code, "nothing ran");
+        var manager = ManagerWith((a, idA));
+        var store = new FakeSessionStore();
+        var session = store.Seed(owner, "matter", idA, SessionPhase.Pending);
+        var service = Service(manager, store);
+
+        var result = await service.CompleteAsync(new OnboardingCaller(owner, Set(idA)),
+            new CompleteDeviceOnboardingRequest(
+                session.Id,
+                new DeviceOnboardingNetworkLocationDto("10.0.0.9", 5540),
+                SecretPasscode,
+                new DeviceOnboardingDeviceDescriptorDto(1, 2, 3)));
+
+        result.Session!.Status.Should().Be(DeviceOnboardingSessionState.Failed);
+        result.Session.FailureKind.Should().Be(DeviceOnboardingFailureReasonKind.Retryable);
+        result.Session.FailureReason.Should().Contain(code);
+    }
+
+    [Theory]
+    [InlineData("forward_failed")]
+    [InlineData("plugin_failed")]
+    public async Task A_commission_whose_forward_failed_may_have_run_and_stays_commissioning(string code)
+    {
+        var owner = Guid.NewGuid();
+        var (a, idA) = OnboardingProvider("matter", "Matter");
+        a.CompleteFault = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException(code, "may have run");
+        var manager = ManagerWith((a, idA));
+        var store = new FakeSessionStore();
+        var session = store.Seed(owner, "matter", idA, SessionPhase.Pending);
+        var service = Service(manager, store);
+
+        var result = await service.CompleteAsync(new OnboardingCaller(owner, Set(idA)),
+            new CompleteDeviceOnboardingRequest(
+                session.Id,
+                new DeviceOnboardingNetworkLocationDto("10.0.0.9", 5540),
+                SecretPasscode,
+                new DeviceOnboardingDeviceDescriptorDto(1, 2, 3)));
+
+        result.Session!.Status.Should().Be(DeviceOnboardingSessionState.Commissioning);
+    }
+
     [Fact]
     public void Complete_request_ToString_redacts_the_passcode()
     {

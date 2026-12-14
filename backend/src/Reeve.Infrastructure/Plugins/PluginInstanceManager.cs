@@ -70,6 +70,8 @@ public sealed partial class PluginInstanceManager(
     IPluginAssemblyPaths assemblyPaths,
     Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes pooledTypes,
     Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes assemblyHashes,
+    Reeve.Infrastructure.Plugins.Pools.IPoolHostRule poolHostRule,
+    Func<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins> remotePlugins,
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
     IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginPools, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter, Reeve.Infrastructure.Plugins.Pools.Pooled.IWaitingInstanceStarts
@@ -130,6 +132,7 @@ public sealed partial class PluginInstanceManager(
     internal ConcurrentDictionary<Guid, StandingFault> FaultedPlugins => faultedPlugins;
     internal PluginAbandonedCalls AbandonedCalls => abandonedCalls;
     internal SecretReferenceWaitTracker SecretWaits => secretWaits;
+    internal Reeve.Infrastructure.Plugins.Pools.IPoolHostRule PoolHostRule => poolHostRule;
     internal PluginRecoveryBackoff RecoveryBackoff => recoveryBackoff;
     internal ConcurrentDictionary<string, string> LoadedAssemblyShas => loadedAssemblyShas;
     internal PluginInstanceLifecycleCalls LifecycleCalls => new(abandonedCalls, _timeProvider, logger);
@@ -234,9 +237,13 @@ public sealed partial class PluginInstanceManager(
             .Where(instance => secretWaits.IsRetryDue(instance.Id, systemClock.UtcNow))
             .Where(instance => recoveryBackoff.IsRetryDue(instance.Id, systemClock.UtcNow))
             .Where(instance => !pluginRegistry.IsInstanceless(instance.PluginTypeId))
+            .Where(instance => !IsHostedElsewhere(instance.Id, instance.PluginTypeId))
             .Select(instance => instance.Id)
             .Distinct()
             .ToList();
+
+    private bool IsHostedElsewhere(Guid instanceId, string pluginTypeId) =>
+        poolHostRule.HoldsFor(pluginTypeId) && !faultedPlugins.ContainsKey(instanceId);
 
     internal async Task<CallExit> StartInstanceInternalAsync(Guid instanceId, InstanceLane lane, LaneOperation op)
     {
@@ -248,7 +255,7 @@ public sealed partial class PluginInstanceManager(
             if (exit.Result is CallResult.Ok)
                 recoveryBackoff.Reset(instanceId);
             else if (exit.Result is CallResult.Failed
-                && (exit.Failure?.SourceException is not { } failure || !Pools.Pooled.PooledCallFailures.MetNoPool(failure)))
+                && (exit.Failure?.SourceException is not { } failure || !Pools.Pooled.PooledCallFailures.WaitsForPool(failure)))
                 recoveryBackoff.RecordFailure(instanceId, op.ReadRevision, pluginsOptions.Value.InstanceSweepInterval, systemClock.UtcNow);
             return exit;
         }
@@ -725,7 +732,7 @@ public sealed partial class PluginInstanceManager(
             }
             return PluginCapabilities.Of<IInputPlugin>(plugin);
         }
-        return null;
+        return RemoteCapability<IInputPlugin>(instanceId);
     }
 
     public IDeviceEventSink? GetDeviceEventSink(Guid instanceId)
@@ -736,9 +743,10 @@ public sealed partial class PluginInstanceManager(
     internal Task AbandonedCallsSettled(Guid instanceId) => abandonedCalls.Settled(instanceId);
 
     public IOutputPlugin? GetOutputPlugin(Guid instanceId) =>
-        TryGetDispatchable(instanceId, out var plugin, out _) ? PluginCapabilities.Of<IOutputPlugin>(plugin) : null;
+        TryGetDispatchable(instanceId, out var plugin, out _) ? PluginCapabilities.Of<IOutputPlugin>(plugin) : RemoteCapability<IOutputPlugin>(instanceId);
 
-    public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() => OutputPluginsOfType(null);
+    public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() =>
+        WithRemote(OutputPluginsOfType(null), RemoteCapabilities<IOutputPlugin>());
 
     public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPluginsOf(string pluginTypeId) =>
         OutputPluginsOfType(pluginTypeId);
@@ -758,6 +766,16 @@ public sealed partial class PluginInstanceManager(
     }
 
     public IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances()
+    {
+        var local = LocalPeerCallableInstances().Select(item => (item.InstanceId, Plugin: (item.PluginTypeId, item.Handler))).ToList();
+        var remote = RemoteInstances()
+            .Select(instance => (instance.InstanceId, Plugin: (instance.PluginTypeId, Handler: PluginCapabilities.Of<IPeerCallHandler>(instance.Plugin))))
+            .Where(item => item.Plugin.Handler is { ExposesPeerCalls: true })
+            .Select(item => (item.InstanceId, Plugin: (item.Plugin.PluginTypeId, Handler: item.Plugin.Handler!)));
+        return [.. WithRemote(local, remote).Select(item => (item.InstanceId, item.Plugin.PluginTypeId, item.Plugin.Handler))];
+    }
+
+    private List<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> LocalPeerCallableInstances()
     {
         if (!eligibility.IsEligible)
             return [];
@@ -784,11 +802,12 @@ public sealed partial class PluginInstanceManager(
     public IReadOnlyCollection<IDeviceOnboardingProvider> GetOnboardingProviders()
     {
         using var view = generationGuard.OpenDispatch();
-        return runningPlugins
+        var local = runningPlugins
             .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
-            .Select(e => PluginCapabilities.Of<IDeviceOnboardingProvider>(e.Value.Plugin))
-            .OfType<IDeviceOnboardingProvider>()
-            .ToList();
+            .Select(e => (InstanceId: e.Key, Plugin: PluginCapabilities.Of<IDeviceOnboardingProvider>(e.Value.Plugin)))
+            .Where(e => e.Plugin is not null)
+            .Select(e => (e.InstanceId, Plugin: e.Plugin!));
+        return [.. WithRemote(local.ToList(), RemoteCapabilities<IDeviceOnboardingProvider>()).Select(item => item.Plugin)];
     }
 
     public PluginHealthReport GetHealth(Guid instanceId) => BoundedHealth.Read(instanceId);
@@ -813,6 +832,9 @@ public sealed partial class PluginInstanceManager(
     }
 
     public string? GetPluginTypeId(Guid instanceId) =>
+        LocalPluginTypeId(instanceId) ?? RemoteOf(instanceId)?.PluginTypeId;
+
+    private string? LocalPluginTypeId(Guid instanceId) =>
         runningPlugins.TryGetValue(instanceId, out var entry) ? entry.PluginTypeId : null;
 
     public IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId) =>
@@ -976,10 +998,16 @@ public sealed partial class PluginInstanceManager(
     }
 
     public IReevePlugin? GetPlugin(Guid instanceId) =>
-        TryGetAdmitted(instanceId, out var entry) ? entry.Plugin : null;
+        TryGetAdmitted(instanceId, out var entry) ? entry.Plugin : RemoteOf(instanceId)?.Plugin;
+
+    public bool IsPermissionGranted(Guid instanceId, string permission) =>
+        instanceGrantedCodes.TryGetValue(instanceId, out var codes) && codes.Contains(permission);
 
     public IReevePlugin? GetLoadedPlugin(Guid instanceId) =>
         runningPlugins.TryGetValue(instanceId, out var entry) ? entry.Plugin : null;
+
+    public IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) =>
+        GetLoadedPlugin(instanceId) ?? RemoteOf(instanceId)?.Plugin;
 
     public PluginIncarnation? GetPluginIncarnation(Guid instanceId) =>
         runningPlugins.TryGetValue(instanceId, out var entry)
@@ -1011,6 +1039,11 @@ public sealed partial class PluginInstanceManager(
             return null;
         }
 
+        return LocalEndpointPlugin(pluginTypeId) ?? RemoteEndpointPlugin(pluginTypeId);
+    }
+
+    private IHttpEndpointPlugin? LocalEndpointPlugin(string pluginTypeId)
+    {
         using var view = generationGuard.OpenDispatch();
         foreach (var (instanceId, entry) in runningPlugins)
         {
@@ -1024,8 +1057,7 @@ public sealed partial class PluginInstanceManager(
                 continue;
             }
 
-            if (instanceGrantedCodes.TryGetValue(instanceId, out var codes)
-                && codes.Contains(PluginPermissions.HttpEndpoints)
+            if (IsPermissionGranted(instanceId, PluginPermissions.HttpEndpoints)
                 && Admitted(view, instanceId, entry.PluginTypeId))
             {
                 return endpoint;
@@ -1103,6 +1135,9 @@ public sealed partial class PluginInstanceManager(
         }
     }
 
+    public string? GetLoadedAssemblyPath(Guid instanceId) =>
+        runningPlugins.TryGetValue(instanceId, out var entry) && !string.IsNullOrEmpty(entry.AssemblyPath) ? entry.AssemblyPath : null;
+
     public string? GetLoadedAssemblySha(string assemblyPath)
         => loadedAssemblyShas.TryGetValue(assemblyPath, out var sha) ? sha : null;
 
@@ -1143,6 +1178,9 @@ public sealed partial class PluginInstanceManager(
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) waits for the pool {PoolId}, which is {Absence}.")]
     internal static partial void LogStartWaitsForPool(ILogger logger, Guid instanceId, string pluginTypeId, string poolId, string absence);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) waits for its plugin type to be assigned to a pool.")]
+    internal static partial void LogStartWaitsForPlacement(ILogger logger, Guid instanceId, string pluginTypeId);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "Recovery start for plugin instance {InstanceId} met no pool; the next sweep retries it.")]
     internal static partial void LogRecoveryStartMetNoPool(ILogger logger, Exception exception, Guid instanceId);
 
@@ -1160,6 +1198,9 @@ public sealed partial class PluginInstanceManager(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: type '{PluginTypeId}' is registration-only (e.g. a workflow-block or trigger provider) and has no runnable instance; skipping start.")]
     internal static partial void LogSkippedRegistrationOnlyType(ILogger logger, Guid instanceId, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId} ({PluginTypeId}) not started: the pool '{PoolId}' is not hosted by this replica.")]
+    internal static partial void LogSkippedNotPoolHost(ILogger logger, Guid instanceId, string pluginTypeId, string poolId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) was not started: its row is {Row}.")]
     internal static partial void LogPluginInstanceNotStartedRow(ILogger logger, Guid instanceId, string pluginTypeId, string row);

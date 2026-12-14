@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import type {
   AutoUpdateSubscription,
   PluginMarketplaceDetail,
@@ -137,8 +137,13 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
-  cleanup()
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture(deploymentManifestJson, 'Z-Wave'))
+  vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(parkedSubscription)
+  await warmUpRoute(
+    { path: `/app/admin/plugin-marketplace/${repoId}` },
+    (wait) => screen.findByTestId('pending-approval-approve-btn', {}, wait),
+  )
+  vi.restoreAllMocks()
 }, 300_000)
 
 describe('PluginMarketplaceDetailPage — deployment approve routes through the diff dialog', () => {
@@ -300,6 +305,49 @@ describe('PluginMarketplaceDetailPage — user-initiated update routes deploymen
     expect(body.workloadConsentAcknowledged).toBeUndefined()
     expect(body.version).toBe('2.0.0')
     expect(screen.queryByTestId('wizard-next')).toBeNull()
+  })
+
+  it('routes an update of a type that is not assigned to a pool through the dialog with the pool picker', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(
+      detailFixture(plainManifestJson, 'Acme Foo'),
+    )
+    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([
+      {
+        pluginTypeId: 'acme-foo',
+        displayName: 'Acme Foo',
+        description: '',
+        category: 'x',
+        instanceCount: 1,
+        isLoaded: true,
+        loadError: null,
+        configurationSchema: [],
+        poolId: null,
+        runsInPool: true,
+      } as never,
+    ])
+    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
+      pluginTypeId: 'acme-foo',
+      version: '2.0.0',
+      assemblyPath: 'x',
+      requiresRestart: false,
+      artifactRejectedReason: null,
+    })
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+
+    const updateBtn = await screen.findByTestId('user-update-btn')
+    await waitFor(() => expect(updateBtn).toBeEnabled())
+    await userEvent.click(updateBtn)
+    expect(await screen.findByTestId('pool-picker')).toBeInTheDocument()
+    expect(installSpy).not.toHaveBeenCalled()
+    const submit = await screen.findByTestId('install-submit')
+    await waitFor(() => expect(submit).toBeEnabled())
+    await userEvent.click(submit)
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    expect(installSpy.mock.calls[0][1]).toMatchObject({ version: '2.0.0', poolId: 'default' })
   })
 
   it('fetches THIS instance\'s live workloads on open so the Parameters step can prefill the running config', async () => {

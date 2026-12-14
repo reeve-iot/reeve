@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Authorization;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
+using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -28,6 +29,8 @@ public sealed class PluginDiagnosticsService(
     IOptions<PluginsOptions> pluginsOptions,
     IReplicaIdentity replicaIdentity,
     ILogger<PluginDiagnosticsService> logger,
+    IPluginHealthView healthView,
+    Pools.IPoolHostRule poolHostRule,
     TimeProvider? timeProvider = null)
 {
     private const string ErrorKey = "_error";
@@ -63,7 +66,8 @@ public sealed class PluginDiagnosticsService(
 
         var factory = pluginRegistry.Find(instance.PluginTypeId);
         var schema = factory?.ConfigurationSchema ?? Array.Empty<PluginConfigField>();
-        var snapshot = pluginInstanceManager.GetHealthSnapshot(instanceId);
+        var runningPlugin = pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId);
+        var (snapshot, healthReplicaId) = await HealthSnapshotAsync(instance, cancellationToken).ConfigureAwait(false);
 
         var version = factory is Pools.Pooled.PooledPluginFactory
             ? pluginRegistry.FindRegistered(instance.PluginTypeId)?.Version
@@ -77,7 +81,6 @@ public sealed class PluginDiagnosticsService(
         var deviceEvents = await LoadDeviceEventsAsync(instanceId, cancellationToken);
 
         IReadOnlyDictionary<string, object?>? pluginCustomData = null;
-        var runningPlugin = pluginInstanceManager.GetLoadedPlugin(instanceId);
         if (PluginCapabilities.Of<IPluginDiagnostics>(runningPlugin) is { } diagnosticsPlugin)
         {
             pluginCustomData = await CollectPluginCustomDataAsync(diagnosticsPlugin, instanceId, cancellationToken);
@@ -109,8 +112,33 @@ public sealed class PluginDiagnosticsService(
             LastDeviceEvents: deviceEvents,
             PluginCustomData: pluginCustomData,
             View: view,
-            ReplicaId: replicaIdentity.ReplicaId);
+            ReplicaId: replicaIdentity.ReplicaId,
+            HealthReplicaId: healthReplicaId);
     }
+
+    private async Task<(PluginRuntimeHealthSnapshot Snapshot, string? HealthReplicaId)> HealthSnapshotAsync(
+        PluginInstance instance, CancellationToken cancellationToken)
+    {
+        var local = pluginInstanceManager.GetHealthSnapshot(instance.Id);
+        if (pluginInstanceManager.IsInstanceRunning(instance.Id) || !PoolIsHostedElsewhere(instance.PluginTypeId))
+        {
+            return (local, null);
+        }
+
+        var composed = await healthView.ReadAsync([instance], cancellationToken).ConfigureAwait(false);
+        return composed.TryGetValue(instance.Id, out var health)
+            ? (local with
+            {
+                CurrentHealth = health.Status,
+                HealthMessage = health.Message,
+                FaultedReason = health.Status == PluginHealthStatus.Faulted ? health.Message : null,
+                PluginTypeId = instance.PluginTypeId,
+            }, health.ReplicaId)
+            : (local, null);
+    }
+
+    private bool PoolIsHostedElsewhere(string pluginTypeId) =>
+        poolHostRule.HoldsFor(pluginTypeId);
 
     private async Task<DiagnosticsViewDescriptor?> BuildPluginViewAsync(
         IPluginDiagnosticsView plugin,
@@ -205,7 +233,7 @@ public sealed class PluginDiagnosticsService(
                 instanceId, ex.GetType().Name);
             return new Dictionary<string, object?>
             {
-                [ErrorKey] = ex.GetType().Name,
+                [ErrorKey] = ex is PooledPluginCallException { Code: var code } && Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardCodes.RanNothing(code) ? code : ex.GetType().Name,
                 ["_message"] = truncatedMessage
             };
         }
@@ -535,7 +563,8 @@ public sealed record PluginDiagnosticsPayload(
     IReadOnlyDictionary<string, object?>? PluginCustomData,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     DiagnosticsViewDescriptor? View,
-    string ReplicaId);
+    string ReplicaId,
+    string? HealthReplicaId = null);
 
 public sealed record PluginDiagnosticsAuditEntry(
     DateTimeOffset TimestampUtc,

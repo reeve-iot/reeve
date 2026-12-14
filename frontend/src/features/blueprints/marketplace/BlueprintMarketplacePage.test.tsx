@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { setupUser } from '../../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../../lib/api'
@@ -8,11 +8,16 @@ import {
   blueprintMarketplaceListFixture,
   blueprintRepositoriesFixture,
 } from '../../../test/fixtures'
-import { renderApp } from '../../../test/render'
+import { renderApp, warmUpRoute } from '../../../test/render'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/blueprints/marketplace' })
-  cleanup()
+  vi.spyOn(apiClient.blueprints, 'listMarketplace').mockResolvedValue(blueprintMarketplaceListFixture)
+  vi.spyOn(apiClient.blueprints, 'getRepositories').mockResolvedValue(blueprintRepositoriesFixture)
+  await warmUpRoute(
+    { path: '/app/blueprints/marketplace', user: userWithBlueprintsPermission },
+    (wait) => screen.findByText('Motion-triggered Lights', {}, wait),
+  )
+  vi.restoreAllMocks()
 })
 
 afterEach(() => {

@@ -208,7 +208,7 @@ public sealed partial class PooledWorkflowBlockPluginTests
         await using var run = rig.NewRun();
         await ExecuteAsync(rig, factory, run);
 
-        await rig.RelaunchAsync(2);
+        await rig.ReplacePoolAsync(2);
         await ExecuteAsync(rig, factory, run);
 
         rig.Scopes.Opened.Should().HaveCount(2);
@@ -223,7 +223,9 @@ public sealed partial class PooledWorkflowBlockPluginTests
         await using var run = rig.NewRun();
         await ExecuteAsync(rig, factory, run);
 
-        await rig.Scopes.RelaunchAsync(2);
+        await rig.Scopes.LosePoolAsync();
+        await rig.Scopes.PassGraceAsync();
+        await rig.Scopes.ConnectNewPoolAsync(2);
         await ExecuteAsync(rig, factory, run);
 
         rig.Scopes.Opened.Should().HaveCount(2);
@@ -277,7 +279,8 @@ public sealed partial class PooledWorkflowBlockPluginTests
         await ExecuteAsync(rig, factory, run);
 
         var opened = rig.Scopes.Opened.Single();
-        opened.Grant.AssemblyPath.Should().Be(rig.Owner.AssemblyPath);
+        opened.Grant.AssemblyPath.Should().Be(FakeFileLists.EntryInBuild);
+        rig.Scopes.FileLists.Asked.Should().ContainSingle().Which.Should().Be(rig.Owner.AssemblyPath);
         opened.Grant.PluginTypeId.Should().Be(rig.Owner.PluginTypeId);
         rig.Scopes.Bindings.Find(opened.BindingId, rig.Scopes.Replica.ReplicaId)!.HostServices.Should().BeSameAs(rig.Facades.Single());
     }
@@ -503,7 +506,7 @@ public sealed partial class PooledWorkflowBlockPluginTests
 
         var execution = ExecuteAsync(rig, factory, run, cancellationToken: live.Token);
         await rig.Scopes.WaitForExecutedAsync(1);
-        await rig.LoseReplicaAsync();
+        await rig.Scopes.LosePoolAsync();
         var failure = await FailureAsync(() => execution);
 
         failure.Should().BeOfType<PooledBlockPoolLostException>().Which.Code.Should().Be("plugin-pool-lost");
@@ -547,49 +550,13 @@ public sealed partial class PooledWorkflowBlockPluginTests
 
         var first = factory.Create().ExecuteAsync(Inputs(("Text", "a")), context, CancellationToken.None);
         await rig.Scopes.WaitForExecutedAsync(1);
-        await rig.RelaunchAsync(2);
+        await rig.ReplacePoolAsync(2);
         (await FailureAsync(() => first)).Should().BeOfType<PooledBlockPoolLostException>();
         park.SetResult(true);
         await factory.Create().ExecuteAsync(Inputs(("Text", "a")), context, CancellationToken.None).WaitAsync(HangGuard);
 
         rig.Scopes.Opened.Should().HaveCount(2);
         rig.HostBuilds.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task An_attempt_during_a_relaunch_waits_for_the_replica_inside_the_node_s_token()
-    {
-        await using var rig = await PooledBlockRig.StartAsync();
-        var factory = rig.Factory();
-        await using var run = rig.NewRun();
-        await ExecuteAsync(rig, factory, run);
-        await rig.LoseReplicaAsync();
-
-        var attempt = ExecuteAsync(rig, factory, run);
-        await rig.Scopes.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
-        attempt.IsCompleted.Should().BeFalse();
-        rig.Scopes.Time.Advance(TimeSpan.FromSeconds(1));
-        await rig.Scopes.PublishAsync(2);
-        await attempt;
-
-        rig.Scopes.Executed.Should().HaveCount(2);
-    }
-
-    [Fact]
-    public async Task An_attempt_cancelled_while_it_waits_for_the_replica_ends_as_a_cancellation()
-    {
-        await using var rig = await PooledBlockRig.StartAsync();
-        var factory = rig.Factory();
-        await using var run = rig.NewRun();
-        await ExecuteAsync(rig, factory, run);
-        await rig.LoseReplicaAsync();
-        using var cancel = new CancellationTokenSource();
-
-        var attempt = ExecuteAsync(rig, factory, run, cancellationToken: cancel.Token);
-        await rig.Scopes.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
-        await cancel.CancelAsync();
-
-        (await FailureAsync(() => attempt)).Should().BeAssignableTo<OperationCanceledException>();
     }
 
     [Fact]
@@ -673,7 +640,7 @@ public sealed partial class PooledWorkflowBlockPluginTests
 
         var execution = ExecuteAsync(rig, factory, run);
         await rig.Scopes.WaitForExecutedAsync(1);
-        await rig.LoseReplicaAsync();
+        await rig.Scopes.LosePoolAsync();
         var failure = await FailureAsync(() => execution);
 
         failure.Should().BeAssignableTo<HttpRequestException>();
@@ -774,7 +741,6 @@ public sealed partial class PooledWorkflowBlockPluginTests
         rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
         var factory = rig.Factory();
         await using var run = rig.NewRun();
-        var timersBefore = rig.Scopes.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         var failure = await FailureAsync(() => ExecuteAsync(rig, factory, run));
 
@@ -782,7 +748,6 @@ public sealed partial class PooledWorkflowBlockPluginTests
         ((IWorkflowCodedException)failure).Code.Should().Be(PooledBlockCodes.PoolLost);
         failure.Should().BeAssignableTo<HttpRequestException>("the executor retries it");
         failure.Message.Should().Contain("'second'").And.Contain("not connected");
-        rig.Scopes.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
         rig.Scopes.Opened.Should().BeEmpty();
     }
 
@@ -803,23 +768,6 @@ public sealed partial class PooledWorkflowBlockPluginTests
         rig.Scopes.OpenedIn.Should().ContainSingle().Which.PoolId.Should().Be("second");
         second.Calls.CountOf(BlockTargets.Execute).Should().Be(1);
         rig.Scopes.Calls.CountOf(BlockTargets.Execute).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_block_waiting_for_the_default_pool_ends_with_the_nodes_token()
-    {
-        await using var rig = await PooledBlockRig.StartAsync();
-        await rig.Scopes.LoseReplicaAsync();
-        var factory = rig.Factory();
-        await using var run = rig.NewRun();
-        using var cancel = new CancellationTokenSource();
-
-        var execution = ExecuteAsync(rig, factory, run, cancellationToken: cancel.Token);
-        await rig.Scopes.ScopeWaits.WaitedAsync(1);
-        await cancel.CancelAsync();
-
-        (await FailureAsync(() => execution)).Should().BeAssignableTo<OperationCanceledException>();
-        rig.Scopes.Opened.Should().BeEmpty();
     }
 
     [Fact]

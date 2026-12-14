@@ -1,14 +1,16 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
 import { blueprintsFixture, blueprintRepositoriesFixture } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/blueprints' })
-  cleanup()
+  vi.spyOn(apiClient.blueprints, 'listBlueprints').mockResolvedValue(blueprintsFixture)
+  vi.spyOn(apiClient.blueprints, 'getRepositories').mockResolvedValue(blueprintRepositoriesFixture)
+  await warmUpRoute({ path: '/app/blueprints' }, (wait) => screen.findByText('Motion-triggered Lights', {}, wait))
+  vi.restoreAllMocks()
 })
 
 afterEach(() => {

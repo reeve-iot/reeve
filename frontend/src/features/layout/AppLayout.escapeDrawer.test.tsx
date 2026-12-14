@@ -1,11 +1,13 @@
 import { screen, waitFor, cleanup } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { beforeAll, describe, expect, it, afterEach } from 'vitest'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/dashboard' })
-  cleanup()
+  await warmUpRoute(
+    { path: '/app/dashboard' },
+    (wait) => screen.findByRole('button', { name: /open navigation menu/i }, wait),
+  )
 })
 
 afterEach(() => {

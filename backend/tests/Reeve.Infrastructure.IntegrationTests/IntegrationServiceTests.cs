@@ -31,7 +31,7 @@ public sealed class IntegrationServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(UpdateOidcAsync_throws_when_DisableLocalLogin_but_OIDC_is_disabled));
         var store = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance);
-        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager);
+        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager, poolHostRefusals: FixedPoolHostRefusals.Never());
 
         var request = new UpdateOidcSettingsRequest(false, true, []);
 
@@ -46,7 +46,7 @@ public sealed class IntegrationServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(UpdateOidcAsync_throws_when_DisableLocalLogin_but_no_providers_configured));
         var store = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance);
-        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager);
+        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager, poolHostRefusals: FixedPoolHostRefusals.Never());
 
         var request = new UpdateOidcSettingsRequest(true, true, []);
 
@@ -61,7 +61,7 @@ public sealed class IntegrationServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(UpdateOidcAsync_throws_when_DisableLocalLogin_but_no_admin_is_linked));
         var store = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance);
-        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager);
+        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager, poolHostRefusals: FixedPoolHostRefusals.Never());
 
         var request = new UpdateOidcSettingsRequest(true, true, [CreateProviderRequest()]);
 
@@ -76,7 +76,7 @@ public sealed class IntegrationServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(UpdateOidcAsync_throws_when_disabling_OIDC_while_local_login_is_disabled));
         var store = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance);
-        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager);
+        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager, poolHostRefusals: FixedPoolHostRefusals.Never());
 
         await store.SaveOidcAsync(new UpdateOidcSettingsRequest(true, true, [CreateProviderRequest()]), DateTimeOffset.UtcNow);
 
@@ -93,7 +93,7 @@ public sealed class IntegrationServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(UpdateOidcAsync_throws_when_removing_all_providers_while_local_login_is_disabled));
         var store = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance);
-        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager);
+        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager, poolHostRefusals: FixedPoolHostRefusals.Never());
 
         await store.SaveOidcAsync(new UpdateOidcSettingsRequest(true, true, [CreateProviderRequest()]), DateTimeOffset.UtcNow);
 
@@ -110,7 +110,7 @@ public sealed class IntegrationServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(UpdateOidcAsync_succeeds_when_DisableLocalLogin_is_true_and_admin_is_linked));
         var store = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance);
-        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager);
+        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager, poolHostRefusals: FixedPoolHostRefusals.Never());
 
         var issuer = "https://auth.example.com/";
         var providerRequest = CreateProviderRequest() with { Issuer = issuer };
@@ -134,7 +134,7 @@ public sealed class IntegrationServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(UpdateOidcAsync_reports_no_linked_administrator_when_only_a_non_admin_is_linked));
         var store = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance);
-        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager);
+        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager, poolHostRefusals: FixedPoolHostRefusals.Never());
         var issuer = "https://auth.example.com/";
         var member = new User(Guid.NewGuid(), "member", "Member", "member@example.com", UserStatus.Active, true);
         dbContext.Users.Add(member);
@@ -152,7 +152,7 @@ public sealed class IntegrationServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(GetIntegrationsAsync_lists_the_host_integrations_and_leaves_out_plugin_instance_statuses));
         var store = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance);
-        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager);
+        var service = new IntegrationService(dbContext, store, NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authorizationService, systemClock, pluginInstanceManager, poolHostRefusals: FixedPoolHostRefusals.Never());
         var instanceId = Guid.NewGuid();
         dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Instance", true, DateTimeOffset.UtcNow));
         dbContext.IntegrationStatuses.Add(new IntegrationStatus(Guid.NewGuid(), instanceId, IntegrationHealthStatus.Unknown, null, null));

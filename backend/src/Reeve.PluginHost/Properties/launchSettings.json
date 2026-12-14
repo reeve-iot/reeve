@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "pool": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "REEVE_POOL_ID": "default",
+        "REEVE_POOL_URL": "http://localhost:5299",
+        "REEVE_POOL_TOKEN": "rpt_DEVELOPMENT_ONLY_POOL_TOKEN_NOT_A_SECRET_01"
+      }
+    }
+  }
+}

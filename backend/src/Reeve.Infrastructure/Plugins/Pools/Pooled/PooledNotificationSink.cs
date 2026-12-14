@@ -6,7 +6,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledNotificationSink(PooledPlugin owner) : PooledPluginProxy(owner), INotificationSink
+internal sealed class PooledNotificationSink(IPooledInstance owner) : PooledPluginProxy(owner), INotificationSink
 {
     public Task SendNotificationAsync(string title, string message, string? level = null, Guid? userId = null, CancellationToken cancellationToken = default) =>
         Owner.CallAsync(

@@ -24,6 +24,7 @@ public static class ReeveReconcilers
         typeof(PluginTypeStateReconciler),
         typeof(PluginInstanceStateReconciler),
         typeof(PluginGrantStateReconciler),
+        typeof(PluginPoolStateReconciler),
         typeof(PluginPoolAssignmentStateReconciler),
         typeof(DeviceReconciler),
         typeof(AccessReconciler),

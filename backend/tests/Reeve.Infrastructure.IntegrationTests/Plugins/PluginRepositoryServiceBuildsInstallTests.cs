@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Tests.Plugins;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using System.Formats.Tar;
 using System.Reflection;
@@ -56,6 +57,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     public PluginRepositoryServiceBuildsInstallTests()
     {
         _db = TestDbContextFactory.Create(_dbName);
+        TestPoolRows.AddDefault(_db);
         var authz = Substitute.For<IAuthorizationService>();
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         authz.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -236,10 +238,10 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             Reeve.Tests.Shared.InertFileOffers.Instance,
             replicas,
             new Reeve.Tests.Shared.FixedPoolAssignments(),
-            new Reeve.Infrastructure.Plugins.Pools.PoolCalls(() => replicas, TestPoolLaunches.Child()),
+            new Reeve.Infrastructure.Plugins.Pools.PoolCalls(() => replicas),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings(),
             TimeProvider.System,
-            new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess(grants, proxy, ssrf, NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginGrantStore>(), NSubstitute.Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(), TestPoolLaunches.Child()),
+            new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess(grants, proxy, ssrf, NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginGrantStore>(), NSubstitute.Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()),
             NullLoggerFactory.Instance,
             Options.Create(new PluginsOptions()),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallBudgets(

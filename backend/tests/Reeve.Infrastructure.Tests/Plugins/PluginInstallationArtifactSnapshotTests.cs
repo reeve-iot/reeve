@@ -69,6 +69,7 @@ public sealed class PluginInstallationArtifactSnapshotTests : IDisposable
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         db = new ReeveDbContext(options);
+        TestPoolRows.AddDefault(db);
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-install-snapshot-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(pluginsRoot);

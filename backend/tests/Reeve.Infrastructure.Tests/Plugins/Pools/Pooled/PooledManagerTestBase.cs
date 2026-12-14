@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +11,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Automations;
@@ -91,6 +93,19 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
         {
             throw new InvalidOperationException($"The call did not succeed: {result}");
         }
+    }
+
+    private protected async Task InstanceStartsOnTheReturnedPoolAsync(PluginInstanceManager manager, ProbeFile probe, PoolReplica returned)
+    {
+        await probe.WaitForLineAsync($"started {returned.ProcessId}");
+        var (how, completion) = manager.RequestStart(_instanceId);
+        if (how == PluginInstanceManager.StartRequest.Enqueued)
+        {
+            throw new InvalidOperationException("The plugin instance was not started by the recovery after the pool returned; the probe showed its start, yet no start was in flight and the instance was not running.");
+        }
+
+        RequireOk((await completion.WaitAsync(PoolHostContainer.Guard)).Result);
+        manager.GetHealth(_instanceId).Status.Should().Be(PluginHealthStatus.Healthy);
     }
 
     protected void HostServicesAre(IPluginHostServices host) =>

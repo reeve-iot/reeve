@@ -66,5 +66,5 @@ internal static class LeaseWaits
     }
 
     private static string LoggedBy(LeaseReplica replica) =>
-        string.Join(" | ", replica.Logs.Entries.Select(entry => $"{entry.Level}: {entry.Message}"));
+        string.Join(" | ", replica.Logs.Entries.Select(entry => $"{entry.Level}: {entry.Message}").Concat(replica.LeaseLogger.Entries.Select(entry => $"{entry.Level}: {entry.Message}")));
 }

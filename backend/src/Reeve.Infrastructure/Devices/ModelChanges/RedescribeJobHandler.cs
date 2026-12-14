@@ -51,6 +51,7 @@ public sealed class RedescribeJobHandler(
         if (job.SourceId is not { } sourceId) return RunResult.Failed(PluginNotRunning);
         var source = await sources.ResolveAsync(sourceId, cancellationToken).ConfigureAwait(false);
         if (source is null) return RunResult.Failed(PluginNotRunning);
+        if (plugins.GetDeviceEventSink(source.PluginInstanceId) is null) return RunResult.NoPlugin;
         var plugin = plugins.GetInputPlugin(source.PluginInstanceId);
         if (plugin is null) return RunResult.NoPlugin;
         RedescribeOptions options;

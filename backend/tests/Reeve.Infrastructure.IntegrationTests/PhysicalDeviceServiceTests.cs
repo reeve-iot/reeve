@@ -633,7 +633,7 @@ public sealed class PhysicalDeviceServiceTests
         await logicalDevices.RenameSourceAsync(source.Id, "Kitchen lamp");
 
         var runtime = new PluginDeviceRuntimeService(
-            dbContext, _clock, _notifier,
+            dbContext, _clock, _notifier, new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock));
         await runtime.SyncDiscoveredDeviceAsync(
             new PluginDeviceRuntimeDiscoveryRequest(

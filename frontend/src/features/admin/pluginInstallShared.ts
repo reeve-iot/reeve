@@ -1,4 +1,9 @@
-import type { InstallPluginFromRepositoryResponse, PluginConfigFieldResponse } from '../../contracts/generated/plugins'
+import type {
+  InstallPluginFromRepositoryResponse,
+  PluginConfigFieldResponse,
+  PluginMarketplaceDetail,
+  PluginMarketplaceInstance,
+} from '../../contracts/generated/plugins'
 import type { PluginManifest } from '../../contracts/pluginRepositoryContracts'
 
 export function parseManifest(raw: string | null): PluginManifest | null {
@@ -36,6 +41,20 @@ export function manifestConfigSchema(manifest: PluginManifest | null): PluginCon
     .filter((f): f is PluginConfigFieldResponse => f !== null)
 }
 
+export type InstallTarget =
+  | { kind: 'install' }
+  | { kind: 'changeVersion'; instance: PluginMarketplaceInstance | null }
+
+export function installTargetOf(detail: PluginMarketplaceDetail): InstallTarget {
+  if (detail.isInstalled) return { kind: 'changeVersion', instance: detail.installedInstances[0] ?? null }
+  if (detail.installedFrom) return { kind: 'changeVersion', instance: detail.installedFrom.instances[0] ?? null }
+  return { kind: 'install' }
+}
+
+export function instanceOf(target: InstallTarget): PluginMarketplaceInstance | null {
+  return target.kind === 'changeVersion' ? target.instance : null
+}
+
 export interface PluginInstallDialogProps {
   open: boolean
   seedKey: string | null
@@ -43,10 +62,7 @@ export interface PluginInstallDialogProps {
   version: string | null
   manifestJson: string | null
   sha256?: string | null
-  updateForInstanceId?: string | null
-  alreadyInstalled?: boolean
-  updateForInstanceName?: string
-  updateForInstanceEnabled?: boolean
+  target: InstallTarget
   currentVersion?: string | null
   installedVersion?: string | null
   sourceSwitchFrom?: string | null
@@ -56,16 +72,13 @@ export interface PluginInstallDialogProps {
 }
 
 export interface InstallIdentityInputs {
-  isUpdate: boolean
-  updateForInstanceName: string | undefined
-  updateForInstanceEnabled: boolean | undefined
+  target: InstallTarget
   displayName: string
   isEnabled: boolean
   manifest: PluginManifest | null
   version: string
   configFieldCount: number
   configDirty: boolean
-  alreadyInstalled?: boolean
 }
 
 export interface InstallIdentity {
@@ -75,22 +88,25 @@ export interface InstallIdentity {
 }
 
 export function resolveInstallIdentity({
-  isUpdate,
-  updateForInstanceName,
-  updateForInstanceEnabled,
+  target,
   displayName,
   isEnabled,
   manifest,
   version,
   configFieldCount,
   configDirty,
-  alreadyInstalled = false,
 }: InstallIdentityInputs): InstallIdentity {
+  const instance = instanceOf(target)
+  if (instance !== null) {
+    return {
+      displayName: instance.displayName,
+      isEnabled: instance.isEnabled,
+      includeConfig: configFieldCount > 0 && configDirty,
+    }
+  }
   return {
-    displayName: isUpdate
-      ? (updateForInstanceName ?? '')
-      : (displayName.trim() || manifest?.displayName || version),
-    isEnabled: isUpdate ? (updateForInstanceEnabled ?? false) : isEnabled,
-    includeConfig: configFieldCount > 0 && (isUpdate ? configDirty : !alreadyInstalled),
+    displayName: displayName.trim() || manifest?.displayName || version,
+    isEnabled,
+    includeConfig: configFieldCount > 0 && target.kind === 'install',
   }
 }

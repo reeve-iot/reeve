@@ -15,6 +15,7 @@ export const pluginDiagnosticsResponseSchema = z.object({
   instanceId: guidSchema,
   currentHealth: z.string(),
   faultedReason: z.string().nullable().optional(),
+  healthReplicaId: z.string().nullable().optional(),
   view: diagnosticsViewDescriptorSchema.nullable().optional(),
 }).loose()
 

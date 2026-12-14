@@ -2,8 +2,9 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
-import { renderApp } from '../../test/render'
-import type { PluginMarketplaceDetail, PluginRepositoryRelease } from '../../contracts/generated/plugins'
+import { ApiError } from '../../lib/http'
+import { renderApp, warmUpRoute } from '../../test/render'
+import type { PluginMarketplaceDetail, PluginPermissionsResponse, PluginRepositoryRelease } from '../../contracts/generated/plugins'
 
 const repoId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 
@@ -69,27 +70,74 @@ function detailFixture(overrides: Partial<PluginMarketplaceDetail> = {}): Plugin
   }
 }
 
+function permissionsFixture(): PluginPermissionsResponse {
+  return {
+    repositoryId: repoId,
+    pluginTypeId: 'acme-foo',
+    permissions: [],
+    deviceTypesRequested: [],
+    deviceTypesGranted: [],
+    allDeviceTypesGranted: false,
+    missingRequiredCodes: [],
+    hostsRequested: [],
+    hostsGranted: [],
+    allHostsGranted: false,
+  }
+}
+
+function mockApis(detail = detailFixture()) {
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detail)
+  vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
+  vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue(releases)
+  vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(permissionsFixture())
+}
+
 afterEach(() => {
   vi.restoreAllMocks()
   cleanup()
 })
 
 beforeAll(async () => {
-  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
-  vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
-  vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue(releases)
-  await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
-  cleanup()
+  mockApis()
+  vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
+  await warmUpRoute({ path: `/app/admin/plugin-marketplace/${repoId}` }, async (wait) => {
+    await screen.findByTestId('version-row-2.8.0', {}, wait)
+    await waitFor(() => expect(screen.getByTestId('version-action-2.10.0')).toBeDisabled(), wait)
+  })
   vi.restoreAllMocks()
 }, 300_000)
 
-describe('PluginMarketplaceDetailPage — Versions section', () => {
-  function mockApis(detail = detailFixture()) {
-    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detail)
-    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
-    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue(releases)
-  }
+describe('PluginMarketplaceDetailPage — Versions section without a plugin pool', () => {
+  it('withNoPoolInstallIsUnavailable', async () => {
+    mockApis()
+    vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
 
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+
+    await screen.findByTestId('version-row-2.8.0')
+    for (const version of ['2.10.0', '2.8.0']) {
+      const action = screen.getByTestId(`version-action-${version}`)
+      await waitFor(() => expect(action).toBeDisabled())
+      expect(action).toHaveAttribute('title', expect.stringContaining('no plugin pool exists'))
+    }
+  })
+})
+
+describe('PluginMarketplaceDetailPage — Versions section with a failed pool list', () => {
+  it('aFailedPoolListDisablesTheVersionActions', async () => {
+    mockApis()
+    vi.spyOn(apiClient.pluginPools, 'list').mockRejectedValue(new ApiError('Pool hosts unreadable', 503))
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+
+    await screen.findByTestId('version-row-2.8.0')
+    const action = screen.getByTestId('version-action-2.8.0')
+    await waitFor(() => expect(action).toHaveAttribute('title', expect.stringContaining('plugin pools could not be read')))
+    expect(action).toBeDisabled()
+  })
+})
+
+describe('PluginMarketplaceDetailPage — Versions section', () => {
   it('renders a row per release with status chips + the installed row marked & disabled', async () => {
     mockApis()
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
@@ -111,6 +159,89 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
 
     expect(within(screen.getByTestId('version-row-2.10.0')).getByTestId('version-action-2.10.0')).toHaveTextContent('Update')
     expect(within(screen.getByTestId('version-row-2.8.0')).getByTestId('version-action-2.8.0')).toHaveTextContent('Roll back')
+  })
+
+  const typeEntry = (poolId: string | null) => ({
+    pluginTypeId: 'acme-foo',
+    displayName: 'Acme Foo',
+    description: '',
+    category: 'x',
+    instanceCount: 0,
+    isLoaded: true,
+    loadError: null,
+    configurationSchema: [],
+    poolId,
+    runsInPool: true,
+  })
+
+  async function rollBackOverATypeWithoutAnInstance() {
+    mockApis(detailFixture({ installedInstances: [] }))
+    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
+      pluginTypeId: 'acme-foo',
+      version: '2.8.0',
+      assemblyPath: '/plugins/.../Reeve.Plugins.AcmeFoo.dll',
+    })
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+    await screen.findByTestId('version-row-2.8.0')
+    await userEvent.click(screen.getByTestId('version-action-2.8.0'))
+    await screen.findByRole('dialog', { name: /Install version 2\.8\.0/i })
+    return installSpy
+  }
+
+  it('anInstalledTypeMissingFromTheTypeListShowsNoPickerAndSendsNoPool', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
+    const installSpy = await rollBackOverATypeWithoutAnInstance()
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    expect(installSpy.mock.calls[0][1]).not.toHaveProperty('poolId')
+  })
+
+  it('anInstalledTypeWithoutAnAssignmentOffersThePicker', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([typeEntry(null) as never])
+    const installSpy = await rollBackOverATypeWithoutAnInstance()
+
+    await screen.findByTestId('pool-picker')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    expect(installSpy.mock.calls[0][1]).toMatchObject({ poolId: 'default' })
+  })
+
+  it('aRollBackOverAnInstalledTypeWithoutAnInstanceOffersNoInstanceFieldsAndCreatesNone', async () => {
+    const configured = JSON.stringify({
+      ...JSON.parse(manifestJson),
+      configSchema: [{ name: 'Port', label: 'Port', type: 'text', defaultValue: '80' }],
+    })
+    mockApis(detailFixture({ installedInstances: [], installedVersion: undefined }))
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([
+      release({ version: '2.8.0', manifestJson: configured }),
+    ])
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
+    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
+      pluginTypeId: 'acme-foo',
+      version: '2.8.0',
+      assemblyPath: '/plugins/.../Reeve.Plugins.AcmeFoo.dll',
+    })
+    const createSpy = vi.spyOn(apiClient.plugins, 'createInstance')
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+    await userEvent.click(await screen.findByTestId('version-action-2.8.0'))
+    await screen.findByRole('dialog', { name: /version 2\.8\.0/i })
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    expect(screen.queryByLabelText(/instance display name/i)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByTestId('install-submit')).not.toBeInTheDocument())
+    expect(installSpy.mock.calls[0][1]).not.toHaveProperty('poolId')
+    expect(installSpy.mock.calls[0][1]).not.toHaveProperty('instanceId')
+    expect(createSpy).not.toHaveBeenCalled()
   })
 
   it('filters rows by the case-insensitive version search box', async () => {
@@ -248,7 +379,9 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
 
     await screen.findByTestId('version-row-2.8.0')
     await userEvent.click(screen.getByTestId('version-action-2.8.0'))
-    await userEvent.click(await screen.findByTestId('install-submit'))
+    await screen.findByTestId('install-submit')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
     expect(installSpy.mock.calls[0][0]).toBe(repoId)
@@ -294,7 +427,9 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
     await screen.findByTestId('version-row-2.8.0')
     expect(screen.getByTestId('version-action-2.8.0')).toHaveTextContent('Roll back')
     await userEvent.click(screen.getByTestId('version-action-2.8.0'))
-    await userEvent.click(await screen.findByTestId('install-submit'))
+    await screen.findByTestId('install-submit')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
     expect(createSpy).not.toHaveBeenCalled()

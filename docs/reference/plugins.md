@@ -148,7 +148,8 @@ joiner too, and the instance stays down until the next recovery sweep or start r
 An operator's write reaches every replica as a generation of two aggregates, `plugin_instance` and `plugin_grant`. A
 request that creates, enables, disables or edits an instance, or changes its permissions, writes and returns. It does
 not start, restart or reload anything itself. The generation that carries the write converges the instance on every
-replica alike, the writer included. Installing a plugin type is the exception: it pulls and loads inline, because no
+replica alike, the writer included: a WASM instance runs on each, while a native instance starts at the host of its pool
+and every other replica leaves it out. Installing a plugin type is the exception: it pulls and loads inline, because no
 generation carries the files.
 
 - The response does not wait for the replica to apply its own generation. The Plugins page refetches its instance list
@@ -187,7 +188,7 @@ Baseline capabilities need no declaration and are each instance-bound:
 | Issue registry | Surfaces repairable problems to the operator |
 | Data protector | Pre-derived under a purpose the plugin cannot rebase |
 | Replica id | |
-| Connection-ownership lease | Needs no grant, so every plugin can avoid connecting from every replica |
+| Connection-ownership lease | Needs no grant, so every plugin can avoid a second connection to one device |
 
 The services a plugin sees are scoped to it:
 
@@ -406,7 +407,9 @@ needs the `plugins.invoke` grant. There is no target allowlist and no extra perm
 Serialization and meaning are a contract between the two plugins. Calling a type with no running
 peer-callable instance is a distinct error from an empty reply; calling a type with several running
 instances without naming one is another. Call depth is capped so a cycle terminates. Peer invoke
-resolves through the replica-local plugin map, so it does not cross replicas. While the replica is fenced, an empty
+resolves through the instances that run on the replica and those that run in a pool another replica hosts, each
+instance id once; a call to the second kind is forwarded to the host of the pool, so it can end as not available when
+the forward ran nothing and as a failed call when it may have run. While the replica is fenced, an empty
 peer list or a not-available error means "not now", not "no such peer": the peer keeps running and answers again after
 readmission, so the plugin re-queries or retries. A WASM guest sees it as `not_supported` with code `peer_unavailable`,
 which is the same mapping a missing peer gets, so a guest must not treat that code as permanent.
@@ -420,7 +423,10 @@ and the version field in the frame, not the package version, is what a receiver 
 
 ## Multiple replicas
 
-Every plugin loads on **every** replica. A native plugin's code runs in the pool process of each replica.
+Every replica installs every plugin type and reads its manifest, and what differs is where an instance runs. A native
+plugin has one copy: its instances run in the pool its type is assigned to, at the host of that pool only, which is the
+replica that holds the pool's session. The other replicas read the loaded and pending build of such an instance from the
+host's status report and forward a call for it to the host. A WASM plugin has no pool and runs on every replica.
 
 ### Plugin instance health
 
@@ -428,7 +434,7 @@ Two answers travel on every `/api/plugins/instances` response, for two kinds of 
 
 | Field | Means | Read by |
 |---|---|---|
-| `healthStatus`, `healthMessage`, `healthReplicaId` | The fleet's verdict, the same from every replica at the same moment where the published sections are read. `healthReplicaId` names the replica whose own plugin report decided it, null when a workload, the session or the pool did. | SPA plugin card (chip, tooltip, message); System status Plugins box (the same view, server side); System status Devices box (its session-lost fact) |
+| `healthStatus`, `healthMessage`, `healthReplicaId` | The fleet's verdict, the same from every replica at the same moment where the published sections are read. `healthReplicaId` names the replica whose own plugin report decided it, null when a workload, the session or the pool did. `reportedAtUtc` is when that replica published the report, read from the published status, and is absent when the serving replica read its own report live. | SPA plugin card (chip, tooltip, message); System status Plugins box (the same view, server side); System status Devices box (its session-lost fact) |
 | `replicaHealthStatus`, `replicaHealthMessage` (with `replicaId`) | The serving replica's own live `GetHealth` report, to confirm an action taken on that replica. | SPA reload modal (success, failure); SPA starting poll (with the fleet verdict: either `Unknown` keeps it polling) |
 
 The mobile app reads neither. Workload state and the adapter session are shared, so two replicas compute them from the
@@ -454,23 +460,23 @@ where they are not (the list ends with it):
    parameters or adoption, suspended or terminating, or no replica reports the instance at all within two minutes
    of its last change (a plugin start and a status interval). A plugin's own Unknown explains nothing. An
    unreadable session adds nothing.
-4. **The pool of a pooled instance**, on a host that reads its own live report: a host with `Coordination:Clustered`
-   unset, and a clustered one whose roster read fails. When the instance's plugin type is pooled and the pool the type
-   is assigned to has no published replica on this replica, and the picked report is Faulted, Unhealthy or Unknown,
-   unless the instance has a standing fault that does not carry that pool ([a pool that is not connected raises one
+4. **The pool of a pooled instance.** On a host that reads its own live report (a host with `Coordination:Clustered`
+   unset, and a clustered one whose roster read fails) the pool is read from this replica's own sessions: when the
+   instance's plugin type is pooled and the pool the type is assigned to has no published replica on this replica, and
+   the picked report is Faulted, Unhealthy or Unknown, unless the instance has a standing fault that does not carry that
+   pool ([a pool that is not connected raises one
    alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the verdict is Faulted with the
-   text "The pool '<id>' that runs this plugin is not running.", the cause `Pool` and no replica id. For a pool that
-   connects, the default pool of the chart's sidecar included ([plugin pools](../operations/plugin-pools.md)) the text
-   reads "The pool '<id>' that runs this plugin is not connected.", followed by " Its last session ended at <time>." or
-   " It has not connected since the backend started." It replaces the verdict of the first three inputs for those
-   reports: the workload reasons and the plugin's own text are left out of the message. The session-lost fact still
-   passes through. A Healthy, Degraded or NotConfigured report keeps the verdict of the first three inputs. A clustered
-   host whose roster is read never reads this input: it shows the plugin's own report. The default pool the backend
-   launches, when it has not been published since the process started, counts as absent only after 20 seconds have
-   passed since the start; until then the report of the first three inputs stands. A pool that connects and has not
-   connected since the backend started counts as absent only after the first-dial window after the backend's start
-   ([what "not connected" means](../operations/plugin-pools.md#what-not-connected-means)); a pool that was published and
-   lost counts as absent at once.
+   text "The pool '<id>' that runs this plugin is not connected." ([plugin pools](../operations/plugin-pools.md)), the
+   cause `Pool` and no replica id, followed by " Its last session ended at <time>." or " It has not connected since the
+   backend started." It replaces the verdict of the first three inputs for those reports: the workload reasons and the
+   plugin's own text are left out of the message. The session-lost fact still passes through. A Healthy, Degraded or
+   NotConfigured report keeps the verdict of the first three inputs. A pool that has not connected since the backend
+   started counts as absent only after the first-dial window after the backend's start ([what "not connected"
+   means](../operations/plugin-pools.md#what-not-connected-means)); a pool that was published and lost counts as absent
+   at once. A clustered host whose roster is read reads the pool of an instance from the reports of the roster instead:
+   the pool is absent when no replica hosts it and the first-dial window has passed, counted from the later of the
+   reading process's start and the creation of the pool's row, and the text after "is not connected." is " No replica
+   hosts it now."
 
 Without the fourth input the status is the worst of the three, and the message puts the host's reasons before the
 plugin's own text (`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every
@@ -484,8 +490,8 @@ One request reads the workload rows once for all instances and the session prese
 | Degraded | The picked report is Degraded, or a workload is Degraded, VersionSkew or Unknown, or every workload is suspended. |
 | NotConfigured | The picked report says so, or a workload waits for its parameters or its adoption. |
 | Unhealthy | A workload is Failed, or the owed adapter session is not connected on any replica: its devices cannot be reached. |
-| Faulted | A replica could not load or start the plugin, or the pool its type is assigned to is not running (not connected, for a pool that connects from outside) and the host reads its own live report (cause `Pool`). |
-| Unknown | No replica reports the instance running yet (with an owed session absent, for two minutes at most), or it is disabled. On a host that reads its own live report an enabled instance with no report becomes Faulted when its pool is not running. |
+| Faulted | A replica could not load or start the plugin, or the pool its type is assigned to is not connected and the host reads its own live report (cause `Pool`). |
+| Unknown | No replica reports the instance running yet (with an owed session absent, for two minutes at most), or it is disabled. On a host that reads its own live report an enabled instance with no report becomes Faulted when its pool is not connected. |
 
 The cause (`Plugin`, `Workload`, `Session` or `Pool`) travels in the `unhealthy` list of the System status Plugins box
 (`cause` of each entry), which links an instance with the cause `Pool` to the Pools tab, for every pool, and leaves it
@@ -520,8 +526,8 @@ when its cluster lease runs out, but there is no overall wait timeout. It proces
 census.
 See [running multiple replicas](../operations/running-multiple-replicas.md#a-plugin-update-reloads-one-replica-at-a-time).
 
-- **Never keep device state in plugin memory.** Replicas are stateless and horizontally scaled; an
-  in-process cache goes stale and produces wrong behaviour.
+- **Never keep device state in plugin memory.** A pool process is replaced or moved, and a WASM plugin runs on every
+  replica, so a cache goes stale and produces wrong behaviour.
 - Take a lease from the connection-ownership facade before opening a long-lived connection, observe
   its `Lost` token (or poll `IsStillOwnedAsync`), and self-fence when it is lost. `Lost` is final. It fires at a
   fence, at a drain start and at disposal. At a drain the lease stays held until the plugin disposes it, so close
@@ -535,22 +541,22 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
 - Do not build a leader election on the broker or on the distributed cache. The cache does offer
   set-if-absent (`TrySetAsync`, one atomic round trip), but winning it is not a lease: it has no
   fencing and no renewal, and the winner may already be gone. Use it for a value that must be
-  **the same on every replica** — a credential the plugin mints once and hands to its workload, say
-  — and take the connection-ownership lease for anything that must be **done by one replica**.
-- **Never mint a per-replica secret for something a single peer verifies.** A `readonly` field
-  initialised from a random generator is a different value in every replica's plugin object, so
-  whichever replica configured the peer last is the only one that can then talk to it; every other
-  replica is refused, deterministically and for as long as the process lives.
+  **the same in every process that runs your plugin** — a credential the plugin mints once and hands to its workload,
+  say — and take the connection-ownership lease for anything that must be **done by one process**.
+- **Never mint a per-process secret for something a single peer verifies.** A `readonly` field
+  initialised from a random generator is a different value in every process's plugin object, so
+  whichever process configured the peer last is the only one that can then talk to it; every other
+  process, an earlier process of the same pool included, is refused, deterministically and for as long as the process
+  lives.
 - Plugin object storage is shared across replicas but last-write-wins, with no version precondition.
   Pair it with a fixed-resource lease when mutual exclusion matters. Switching its backend to the
   filesystem makes it silently per-replica.
-- An operator's edit restarts your instance on every replica. The PUT advances a revision on the
-  instance row, and each replica rebuilds a copy still on an older one — so configuration read at
-  start is applied when the plugin_instance generation reaches the replica, once the write is acknowledged. A newer edit
-  supersedes a start still under way: the host cancels the token it gave `StartAsync` and discards the instance if
-  it returns anyway. Writes
-  your plugin makes to its own settings stay state: they advance nothing and restart nothing.
-- A device command runs on the replica that received it: the plugin instance is resolved from a replica-local map.
+- An operator's edit restarts your instance. The PUT advances a revision on the instance row, and the replica that runs
+  the instance (the host of its pool, for a native plugin) rebuilds a copy still on an older one — so configuration read
+  at start is applied when the plugin_instance generation reaches that replica, once the write is acknowledged. A newer
+  edit supersedes a start still under way: the host cancels the token it gave `StartAsync` and discards the instance if
+  it returns anyway. Writes your plugin makes to its own settings stay state: they advance nothing and restart nothing.
+- A device command runs on the replica that received it, or at the host of the pool the instance runs in when another replica hosts it: the plugin instance is resolved from the instances that run on the replica, else from a remote object of the instance.
   A plugin whose connection lives on another replica passes the command on with
   `IPluginConnectionOwnership.SendDeviceCommandToHolderAsync`, and a resync with `TriggerResyncOnHolderAsync`; the
   host carries the call to the replica that holds the lease on that resource and runs the same instance's own

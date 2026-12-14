@@ -370,6 +370,14 @@ public sealed class PluginsController(
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, exception.Message));
         }
+        catch (PluginInstanceNotPoolHostException exception)
+        {
+            return BadRequest(CreateNotPoolHostProblem(StatusCodes.Status400BadRequest, exception));
+        }
+        catch (PluginInstanceForwardRefusedException exception)
+        {
+            return BadRequest(CreateProblemWithCode(StatusCodes.Status400BadRequest, exception.ErrorCode, exception.Message));
+        }
         catch (UnauthorizedAccessException exception)
         {
             return ForbiddenFromPermission(exception);
@@ -422,6 +430,14 @@ public sealed class PluginsController(
         catch (PluginInstanceNotFoundException)
         {
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
+        }
+        catch (PluginInstanceNotPoolHostException exception)
+        {
+            return StatusCode(StatusCodes.Status409Conflict, CreateNotPoolHostProblem(StatusCodes.Status409Conflict, exception));
+        }
+        catch (PluginInstanceForwardRefusedException exception)
+        {
+            return StatusCode(StatusCodes.Status409Conflict, CreateProblemWithCode(StatusCodes.Status409Conflict, exception.ErrorCode, exception.Message));
         }
         catch (InvalidOperationException exception) when (!DatabaseContention.IsDatabaseFault(exception))
         {

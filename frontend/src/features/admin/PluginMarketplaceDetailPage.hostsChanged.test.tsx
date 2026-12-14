@@ -1,7 +1,7 @@
-import { cleanup, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import type {
   AutoUpdateSubscription,
@@ -78,8 +78,15 @@ const installedType: PluginTypeResponse = {
 }
 
 beforeAll(async () => {
-  await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
-  cleanup()
+  server.use(
+    http.get(`/api/plugins/marketplace/${repoId}`, () => HttpResponse.json(detail)),
+    http.get('/api/plugins/types/acme.cam/auto-update', () => HttpResponse.json(heldForHosts)),
+    http.get('/api/plugins/types', () => HttpResponse.json([installedType])),
+  )
+  await warmUpRoute(
+    { path: `/app/admin/plugin-marketplace/${repoId}` },
+    (wait) => screen.findByTestId('pending-approval-alert', {}, wait),
+  )
 }, 300_000)
 
 describe('PluginMarketplaceDetailPage — an update held for new hosts', () => {

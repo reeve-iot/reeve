@@ -246,6 +246,15 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
     }
 
+    public bool Holds<T>(PoolReplicaId replicaId)
+        where T : class
+    {
+        lock (gate)
+        {
+            return table.Any(pair => pair.Key.ReplicaId == replicaId && pair.Value.Values.Any(held => held.Resource is T));
+        }
+    }
+
     private int CountInReplica(PoolReplicaId replicaId, Type resourceType) =>
         table.Where(pair => pair.Key.ReplicaId == replicaId)
             .Sum(pair => pair.Value.Values.Count(held => held.Resource.GetType() == resourceType))

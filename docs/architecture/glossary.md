@@ -422,7 +422,7 @@ own permission.
 sign-in. "Dismiss for now" hides one from this user's bubble only; "dismiss forever" silences it for everyone.
 
 **Replica status report** — what each replica reports about itself every 3 seconds as the `reeve` section of the cluster status registry (no report once 45 seconds old): its
-safe mode, faulted plugin instances, secret health, held kinds and process id; its build is its member row's version. The owner of the `replica-status-alert` kind turns the reports into alerts and
+safe mode, faulted plugin instances, secret health, held kinds, process id and hosted pools; its build is its member row's version. The owner of the `replica-status-alert` kind turns the reports into alerts and
 clears them only on positive evidence that a condition is gone. **Status registry** — the cluster library's per-member status
 sections on PostgreSQL, read through `IClusterStatus` and at `/api/admin/cluster/status`. **Silent replica** — one the status
 page expects that has no fresh report; its boxes read incomplete.

@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.DataProtection;
@@ -10,7 +12,18 @@ public sealed record ReplicaRelayRequest(
     [property: JsonPropertyName("type"), JsonRequired] string Type,
     [property: JsonPropertyName("expectedProcess")] Guid? ExpectedProcess,
     [property: JsonPropertyName("body"), JsonRequired] string Body,
-    [property: JsonPropertyName("issuedAt")] DateTimeOffset? IssuedAtUtc = null);
+    [property: JsonPropertyName("issuedAt"), JsonConverter(typeof(FixedWidthInstantConverter))] DateTimeOffset? IssuedAtUtc = null);
+
+public sealed class FixedWidthInstantConverter : JsonConverter<DateTimeOffset>
+{
+    private const string Layout = "yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'";
+
+    public override DateTimeOffset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.GetDateTimeOffset();
+
+    public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.UtcDateTime.ToString(Layout, CultureInfo.InvariantCulture));
+}
 
 [JsonConverter(typeof(JsonStringEnumConverter<ReplicaRelayStatus>))]
 public enum ReplicaRelayStatus
@@ -58,19 +71,33 @@ public sealed class ReplicaRelayEnvelope
         this.time = time;
         requests = dataProtectionProvider.CreateProtector(ProtectorPurpose, "request");
         answers = dataProtectionProvider.CreateProtector(ProtectorPurpose, "answer");
+        requestGeometry = new Lazy<SealGeometry>(() => Calibrate(requests));
+        answerGeometry = new Lazy<SealGeometry>(() => Calibrate(answers));
     }
 
     private const byte Format = 1;
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { RespectNullableAnnotations = true };
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        RespectNullableAnnotations = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     private readonly IDataProtector requests;
+    private readonly Lazy<SealGeometry> requestGeometry;
+    private readonly Lazy<SealGeometry> answerGeometry;
     private readonly IDataProtector answers;
 
     public ReadOnlyMemory<byte> SealRequest(ReplicaRelayRequest request) =>
         Seal(requests, request.IssuedAtUtc is null ? request with { IssuedAtUtc = time.GetUtcNow() } : request);
 
     public ReadOnlyMemory<byte> SealAnswer(ReplicaRelayAnswer answer) => Seal(answers, answer);
+
+    public int SealedRequestSize(string kind, string body, bool processAddressed) =>
+        SealedSize(requestGeometry.Value, new ReplicaRelayRequest(Guid.Empty, kind, processAddressed ? Guid.Empty : null, body, DateTimeOffset.UnixEpoch));
+
+    public int SealedAnswerSize(string body) =>
+        SealedSize(answerGeometry.Value, new ReplicaRelayAnswer(Guid.Empty, ReplicaRelayStatus.Ok, body));
 
     public ReplicaRelayRequest? OpenRequest(ReadOnlyMemory<byte> bytes)
     {
@@ -97,6 +124,28 @@ public sealed class ReplicaRelayEnvelope
 
     public ReplicaRelayAnswer? OpenAnswer(ReadOnlyMemory<byte> bytes, Guid requestId) =>
         Open<ReplicaRelayAnswer>(answers, bytes) is { } answer && answer.Id == requestId ? answer : null;
+
+    private static int SealedSize<T>(SealGeometry geometry, T value) =>
+        geometry.SealedLength(JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions).Length);
+
+    private const int MaxBlockProbe = 256;
+
+    private static SealGeometry Calibrate(IDataProtector protector)
+    {
+        var empty = protector.Protect([]).Length;
+        for (var block = 1; block <= MaxBlockProbe; block++)
+        {
+            if (protector.Protect(new byte[block]).Length != empty)
+                return new SealGeometry(1 + empty, block);
+        }
+
+        throw new InvalidOperationException("The data protection algorithm does not seal in blocks of at most 256 bytes, so the relay cannot compute the size of what it seals.");
+    }
+
+    private readonly record struct SealGeometry(int EmptyLength, int Block)
+    {
+        public int SealedLength(int plaintextLength) => EmptyLength + (Block * (plaintextLength / Block));
+    }
 
     private static ReadOnlyMemory<byte> Seal<T>(IDataProtector protector, T value)
     {

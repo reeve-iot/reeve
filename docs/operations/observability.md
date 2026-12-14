@@ -78,24 +78,24 @@ Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked sep
 Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or later.
 
 No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation. A
-pool that connects can keep a file that says its handshake was accepted
-([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it. A replica whose
-launched pool does not start stays ready; its signals are the `Faulted` instances (on a host with
-`Coordination:Clustered` unset, or a clustered host whose roster read fails, the system status line of each pooled
-instance that found the pool away when it started, with the cause `Pool`, linking to the Pools tab; an instance whose
-own call was running when the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which
-instances the pool's alert counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the Error
-entry `Pool default replica … ended` (or `Pool default could not be run.` when the launch itself throws, with no `ended`
-entry after it), the alert `plugin.pool_not_connected` while an instance waits for the pool ([what "not connected"
-means](plugin-pools.md#what-not-connected-means)) and `PluginPoolRestarting`. For a [pool that
-connects](../architecture/plugins.md#a-pool-that-connects-from-outside) that is not connected, the signals are the same
-instances, the same alert (after a backend start, once [the first-dial window](plugin-pools.md#what-not-connected-means)
-has passed) and the Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus
-rules do not see a pool that never connected, since it has no lost session and no error count; the alert
-`plugin.pool_not_connected` and the health cause `Pool` do. The chart's default pool, a sidecar of the backend pod, and
-the `default-pool` service of the Compose overlay are pools that connect: these are their signals, and the backend
-writes no `Pool default replica … ended` and no `Pool default: <line>` for them. A pool that is away does not change the
-backend pod's readiness on Kubernetes.
+pool can keep a file that says its handshake was accepted
+([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it. A replica whose pool is
+not connected stays ready; its signals are the `Faulted` instances (on a host with `Coordination:Clustered` unset, or a
+clustered host whose roster read fails, the system status line of each pooled instance that found the pool away when it
+started, with the cause `Pool`, linking to the Pools tab; on a clustered host the cause `Pool` is read from the roster's
+reports instead, for an instance of a pool when no replica hosts the pool; an instance whose own call was running when
+the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which instances the pool's alert
+counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the alert
+`plugin.pool_not_connected` while an instance waits for the pool ([what "not connected"
+means](plugin-pools.md#what-not-connected-means)) and `PluginPoolRestarting`. For a
+[pool](../architecture/plugins.md#the-connection-of-a-pool) that is not connected, the signals are the same instances,
+the same alert (after a backend start, once [the first-dial window](plugin-pools.md#what-not-connected-means) has
+passed; on a clustered backend raised while no replica hosts the pool, whether or not an instance waits for it) and the
+Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus rules do not see a
+pool that never connected, since it has no lost session and no error count; the alert `plugin.pool_not_connected` and
+the health cause `Pool` do. The pools the chart runs, one Deployment each, and the `plugin-pool` service of
+`docker-compose.plugin-pool.yml` are pools of their own containers: these are their signals, and the backend writes the
+output of none of them. A pool that is away does not change the backend pod's readiness on Kubernetes.
 
 The permission-filtered `GET /api/system/status` adds what a probe should not expose: the security box reports
 key-ring posture, the active and oldest key-encryption-key versions and the count of key rows still wrapped by an older
@@ -118,7 +118,7 @@ with a `home.manage` credential. Degraded checks never pull a pod out of rotatio
 | `PluginUnhealthy` | `reeve_plugin_errors_total` above 0.1 per second; a start that met no pool does not increment it, so the pool's alert `plugin.pool_not_connected` and `PluginPoolRestarting` are what name a pool that is away | 2 min | Warning |
 | `DbConnectionsExhausted` | `pg_stat_activity_count` above 80 (needs a PostgreSQL exporter) | 1 min | Critical |
 | `BackendDown` | `absent(reeve_workload_instances)`: the workload gauge is observed on every scrape, so it is present whenever the backend is | 2 min | Critical |
-| `PluginPoolRestarting` | `reeve_pool_restarts_total` (label `pool_id`, present from the first relaunch or lost session of a backend process) rose by 3 or more in 15 minutes on one replica: a pool the backend launches fails to start or a plugin crashes or hangs it, or a pool that connects keeps losing its session | (the 15 minute window) | Warning |
+| `PluginPoolRestarting` | `reeve_pool_restarts_total` (label `pool_id`, present from the first lost session of a backend process) rose by 3 or more in 15 minutes on one replica: a pool keeps losing its session, because a plugin in it crashes or hangs it or the network between the pool and the backend breaks | (the 15 minute window) | Warning |
 
 ### The `reeve-cluster` group
 
@@ -255,7 +255,7 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.MediaPlane` | Viewer negotiations through the media plane, when viewer STUN is configured |
 | `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
-| `Reeve.Infrastructure.Plugins` | Relaunches of pools the backend launches and lost sessions of pools that connect (`reeve_pool_restarts_total`) |
+| `Reeve.Infrastructure.Plugins` | Lost sessions of pools (`reeve_pool_restarts_total`) |
 | `Reeve.Wasm` | The embedded WASM runtime: compiled modules held in its cache |
 | `Reeve.Cluster` | The cluster library (membership, ownership, fencing, change log, request admission), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
 | `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin is collected from its pool process |
@@ -279,12 +279,11 @@ reaches the exporters up to five seconds after the plugin records it.
 - **The warning `The pool dropped <n> plugin measurements before they reached the backend.`** means the pool left out or
   lost n measurements since its last report: a measurement over a limit (a whole-number value beyond 2^53 included), a
   value that is not finite, a negative delta on a counter, or a report the backend did not receive or refused.
-- **The pool's own warnings.** A pool process the backend launches writes them to its output, and the backend logs each
-  line of that output at Information as `Pool default: <line>`, with the pool's level and category in the line. The
-  output of a pool that connects is not in the backend's log: it is in the log of the pool's own container, which for
-  the default pool the chart or the Compose overlay runs is the `default-pool` container or service. An installation
-  that keeps Warning and above sees none of them, only the backend's warning above; to read the cause, keep Information
-  for the pool supervisor (see [troubleshooting plugins](troubleshooting.md#plugins)). The lines are:
+- **The pool's own warnings.** A pool writes them to its output, which is not in the backend's log: it is in the log of
+  the pool's own container, which for a pool the chart runs is the pod of the Deployment `<fullname>-pool-<id>`, and for
+  the pool `docker-compose.plugin-pool.yml` runs the `plugin-pool` service. An installation that keeps Warning and above
+  in the backend sees none of them, only the backend's warning above; read the pool's own log for the cause (see
+  [troubleshooting plugins](troubleshooting.md#plugins)). The lines are:
   - `The instrument <name> of the meter <meter> is not collected: <reason>.` names an instrument the pool refuses,
     among other reasons because the pool has used every identifier it can number meters and instruments with.
   - `An instrument of a plugin meter could not be handled and is not collected.` an instrument that failed while the
@@ -351,7 +350,7 @@ advises.
 | Login attempts | Result | Authentication health |
 | Analytics routing | Source (`raw` or `hourly`) | Which store analytics queries land on; a ratio near zero or one means the routing threshold is mistuned for the workload |
 | Database activity and query timing | — | Connection pressure and slow queries |
-| Pool restarts | `pool_id` | A pool process the backend launches, launched again after it ended or failed to start, and a session of a [pool that connects](../architecture/plugins.md#a-pool-that-connects-from-outside) that ended without the backend's request. The backend counts each relaunch it schedules and each such lost session, so a rate that stays above zero for a pool that nobody stopped is a crash loop or a pool that cannot hold its session; the Error entry `Pool default replica … ended`, or `Pool default could not be run.` when the launch throws, names the cause for a pool the backend launches, and the pool's own log and the Warning "Pool … is not connected: its session ended" for a pool that connects |
+| Pool restarts | `pool_id` | A session of a [pool](../architecture/plugins.md#the-connection-of-a-pool) that ended without the backend's request. The backend counts each such lost session, so a rate that stays above zero for a pool that nobody stopped is a crash loop or a pool that cannot hold its session; the pool's own log and the Warning "Pool … is not connected: its session ended" name the cause |
 | Observation replication | Workload id, plus kind, reason, outcome, side or path | Traffic replicated per workload, stream bytes against their share, gaps by reason, how far replicas trail the owner, handovers by outcome, paused writers and the budget report |
 
 To compare the query plan and timing of a changed statement against the current one on a scaled copy of production
@@ -397,7 +396,7 @@ data, use `tools/sql-plan-compare`.
 | `reeve_helper_evaluation_queue_depth` | observable gauge | — |
 | `reeve_wasm_cached_modules` | observable gauge | Compiled WASM modules in the runtime cache (native memory); one per live WASM block plugin |
 | `reeve_known_secret_oversized_registrations_total` | counter | Observed secret values skipped by the masking registry for size ([secret masking](#secret-masking)) |
-| `reeve_pool_restarts_total` | counter | `pool_id`: for a pool the backend launches, each relaunch the supervisor schedules after a pool process ended or failed to start; for a pool that connects, each session that ended without the backend's request. Not counted: a stop with the backend, and a session the backend closed (a rotation or a deletion) |
+| `reeve_pool_restarts_total` | counter | `pool_id`: each session of a pool that ended without the backend's request. Not counted: a stop with the backend, and a session the backend closed (a rotation or a deletion) |
 | `reeve.analytics.routing` | counter | `source` (`raw \| hourly`) |
 | `reeve_cluster_replica_phase` | observable gauge | `phase` (`starting`, `loading`, `catching_up`, `activated`, `serving`, `fencing`, `fenced`, `draining`, `exited`): 1 for the current phase, 0 for the others |
 | `reeve_cluster_fences_total` | counter | `trigger` (`fence_start`, `applier_stall`, `stuck_attempt`, `fatal_fault`, `zero_row_renewal`, `timeline`, `unanswered_activation`). A database switchover or failover fences a serving replica once: with `timeline` when its renewal reaches the new primary before its fence start, otherwise with `fence_start` or `zero_row_renewal` |

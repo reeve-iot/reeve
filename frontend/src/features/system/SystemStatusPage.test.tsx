@@ -1,10 +1,10 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
 import { buildUser } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { alertPage, statusResponse, wireAlert, wireBox, wireReplica } from '../../test/systemFixtures'
 import { resetViewModeStore, useViewModeStore } from '../viewMode/viewModeStore'
@@ -12,17 +12,24 @@ import { resetViewModeStore, useViewModeStore } from '../viewMode/viewModeStore'
 const OPERATOR = ['integrations.manage', 'home.manage']
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/dashboard' })
-  cleanup()
+  seedAdvancedHost()
+  serveAlerts({})
+  serveStatus(statusResponse({ boxes: [wireBox('cluster', 'Ok', '3 replicas running'), wireBox('plugins', 'Ok', '14 instances healthy')] }))
+  await warmUpRoute(
+    { path: '/app/system', user: buildUser(OPERATOR, ['Operator']) },
+    (wait) => screen.findByTestId('system-status-line', {}, wait),
+  )
 })
 
-beforeEach(() => {
+function seedAdvancedHost() {
   useViewModeStore.setState({ mode: 'advanced' })
   queryClient.clear()
   server.use(
     http.get('/api/users/me/preferences', () => HttpResponse.json({ favoriteDeviceIds: [], customProperties: { viewMode: 'advanced' } })),
   )
-})
+}
+
+beforeEach(seedAdvancedHost)
 
 afterEach(() => {
   resetViewModeStore()

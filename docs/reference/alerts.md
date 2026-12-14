@@ -18,7 +18,7 @@ Severities are Info, Warning, Error and Critical.
 | `plugin.issue` | plugins | set by the plugin | condition | `integrations.manage` | A plugin instance reported a problem. Follow the fix hint on the alert. See [repairs](repairs.md#which-alert-an-issue-becomes). |
 | `plugin.secret_unreadable` | plugins | Error | condition | `integrations.manage` / `secrets.bind` | The instance cannot start because a secret reference does not resolve. Fix the secret on the Secrets page. |
 | `plugin.load_fault` | plugins | Error | condition | `integrations.manage` | The instance failed to start on one or more replicas. Open its diagnostics page. |
-| `plugin.pool_not_connected` | plugins | Error | condition | `integrations.manage` | A plugin pool, whether the backend launches it or it [connects from outside](../architecture/plugins.md#a-pool-that-connects-from-outside), is not available and at least one plugin instance waits for it; after a backend start, only once the grace of the pool's launch has passed. Start a pool that connects and read its own log (for the chart's default pool the `default-pool` container of the backend pod, for the Compose overlay the service `default-pool`), or read the backend's log for a pool it launches (`Pool default replica … ended`, or `Pool default could not be run.`). See [plugin pools](../operations/plugin-pools.md#what-not-connected-means). |
+| `plugin.pool_not_connected` | plugins | Error | condition | `integrations.manage` | A [plugin pool](../architecture/plugins.md#the-connection-of-a-pool) is not available and at least one plugin instance waits for it; after a backend start, only once the first-dial window has passed. On a clustered backend it is raised while no replica hosts the pool, whether or not an instance waits, and the text says "any replica"; a pool whose required process count is 0 raises none. Start the pool and read its own log (for a pool the chart runs, the pod of the Deployment `<fullname>-pool-<id>`, for Compose the service `plugin-pool` of `docker-compose.plugin-pool.yml`) and the backend's Warning `Pool … is not connected: its session ended`. See [plugin pools](../operations/plugin-pools.md#what-not-connected-means). |
 | `plugin.roll_incomplete` | roll | Warning while the roll waits, Error when halted | condition | `integrations.manage` / `workloads.approve` | A plugin update did not finish for one workload. Retry or give up on the Plugins page. See [a plugin update that halts](../operations/upgrading.md#a-plugin-update-that-halts). |
 | `workload.diagnostic` | workloads | set by the raise | condition | `integrations.manage` / `workloads.approve` | A workload container reported a problem. Open the instance's deployment page. |
 | `workload.rollback_failed` | roll | set by the raise | condition | `integrations.manage` / `workloads.approve` | Rolling a workload back failed. Open the instance's deployment page. |
@@ -37,6 +37,7 @@ Severities are Info, Warning, Error and Critical.
 | `workflow.scripting_switched_off` | automations | Warning | event | `automations.manage` | A workflow was not started because it holds a C# script block while `Managed:Capabilities:CSharpScripting` is `false`. |
 | `automation.resumed` | automations | Info | event | `automations.manage` | The host re-enabled an automation after the devices it uses declared its targets again. |
 | `automation.trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger cannot be armed and never fires. Install the plugin that provides it or fix its configuration. |
+| `automation.pooled_trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger of a pooled plugin cannot be armed at the replica that hosts its pool and never fires. Fix or update the plugin. |
 | `home.location_missing` | automations | Warning | condition | `automations.manage` | Sun triggers never fire because the home has no location. Set the location in the home settings (needs `home.manage`). |
 | `automation.references_missing` | automations | Warning | condition | `automations.manage` | An automation refers to removed devices or helpers. See [removed devices](../operations/troubleshooting.md#removed-devices). |
 | `scene.references_missing` | automations | Warning | condition | `scenes.manage` | A scene has actions on removed devices; activation skips them. |
@@ -210,12 +211,29 @@ A Warning event in the automations box. A replica raises it the first time it re
 
 ### `automation.trigger_unarmed`
 
-A Warning condition for each enabled automation with an enabled trigger the trigger host cannot arm: its type is not installed, or its start threw or did not finish within five seconds.
+A Warning condition for each enabled automation with an enabled trigger that the trigger host, or for a feed-driven type
+the replica that arms it, cannot arm: its type is not installed, or its start threw or did not finish within five
+seconds. It covers the leader and feed lanes; a trigger of a pooled plugin on a clustered backend is covered by
+`automation.pooled_trigger_unarmed`.
 
-- The replica that hosts the trigger lane checks after each sync. The alert is raised once a failure has been recorded across two syncs and the first failed arm is at least 30 seconds old.
+- The replica that holds the trigger host checks after each sync. The alert is raised once a failure has been recorded across two syncs and the first failed arm is at least 30 seconds old.
 - The message and metadata hold the count of such triggers and the reasons.
 - It clears once every trigger of the automation arms, or the trigger or automation is removed or disabled.
 - A replica that takes over the trigger host keeps an open alert whose trigger still fails there and clears the others on its first sync.
+- The alert is shown to holders of `automations.manage` under the owner rule and links to the automation.
+
+### `automation.pooled_trigger_unarmed`
+
+On a clustered backend, a Warning condition for each enabled automation and pool with an enabled trigger that the
+replica hosting the pool cannot arm: its type is not registered at the pool's host (refused or withdrawn), or its start
+threw or did not finish within five seconds. The message names the pool.
+
+- Every replica of a clustered backend checks after each sync of its every-replica loop, and an unclustered backend never raises it. The alert is raised once a failure has been recorded across two syncs and the first failed arm is at least 30 seconds old.
+- A replica reads and clears only the open alerts of pools whose session it holds. A pool that moved is cleared by its new host on its next pass after the pool's session is published there, and the old host leaves the alert alone.
+- A pool that has no host leaves its open alert open, also when the trigger's type was assigned to another pool meanwhile. It clears when a replica hosts the pool again, or when the trigger is disabled and a host passes. A pool with no host, with `requiredProcesses` 0, or inside its first dial window raises no alert of this kind.
+- An open alert also stays open when the backend runs unclustered, because no replica hosts the pool then and the
+  trigger arms in the leader lane. No replica clears it. Silence it, or restore `Coordination:Clustered` so that a host
+  passes and clears it.
 - The alert is shown to holders of `automations.manage` under the owner rule and links to the automation.
 
 ### `home.location_missing`
@@ -261,10 +279,10 @@ For each condition a report can show, a replica is in one of three states: known
 An alert is raised on known-present evidence from any live report. It is cleared only on positive evidence of absence, never on missing data.
 
 - A fault, provider or pool alert clears when no live report lists it and every live report knows that condition. A
-  pool alert clears at the first pass of the check after the pool is back (it connects, or a pool the backend launches
-  runs again), which runs every 30 seconds. While a pool the backend launches crash-loops, the alert can clear and
-  return ([why](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), and `PluginPoolRestarting`
-  is the steady signal.
+  pool alert clears at the first pass of the check after the pool is back (it connects), which runs every 30 seconds.
+  While a pool crash-loops, the alert can clear and return
+  ([why](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), and `PluginPoolRestarting` is the
+  steady signal.
 - The reference alert follows the most recent completed scan among the reports that know a count. It clears only when every live report knows its count and one shows zero from a scan newer than the moment the alert was raised.
 - A safe-mode alert clears when its replica's report no longer shows safe mode.
 - Every clear also needs every expected replica to have reported. Expected replicas are the reading replica, the running cluster members and any replica last seen live within `Coordination:MissingReplicaWindow` (default 24 hours).

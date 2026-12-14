@@ -87,6 +87,14 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Build
+        run: |
+          set -euo pipefail
+          mapfile -t projects < <(find backend/tests tools -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
+          dotnet new sln -n unit-tests --format slnx
+          dotnet sln unit-tests.slnx add --in-root --include-references false "${projects[@]}"
+          dotnet build unit-tests.slnx --verbosity=minimal
+          dotnet build-server shutdown
       - name: Test
         env:
           DOTNET_DbgEnableMiniDump: "1"
@@ -99,10 +107,23 @@ jobs:
           if [ "$COVERAGE" = true ]; then
             coverage=(--collect "XPlat Code Coverage;Format=opencover")
           fi
-          mapfile -t projects < <(find backend/tests tools -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
-          dotnet new sln -n unit-tests --format slnx
-          dotnet sln unit-tests.slnx add --in-root --include-references false "${projects[@]}"
-          dotnet test unit-tests.slnx --verbosity=minimal "${coverage[@]}" \
+          dotnet sln unit-tests.slnx remove backend/tests/Reeve.Infrastructure.Tests/Reeve.Infrastructure.Tests.csproj
+          dotnet test unit-tests.slnx --no-build --verbosity=minimal "${coverage[@]}" \
+            --logger "trx;LogFilePrefix=unit" \
+            --blame-hang-timeout 300s --blame-hang-dump-type none
+      - name: Test infrastructure
+        env:
+          DOTNET_DbgEnableMiniDump: "1"
+          DOTNET_EnableCrashReportOnly: "1"
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/unit-crash-reports/core.%p
+        run: |
+          set -euo pipefail
+          coverage=()
+          if [ "$COVERAGE" = true ]; then
+            coverage=(--collect "XPlat Code Coverage;Format=opencover")
+          fi
+          dotnet test backend/tests/Reeve.Infrastructure.Tests/Reeve.Infrastructure.Tests.csproj --no-build --verbosity=minimal "${coverage[@]}" \
+            --logger "trx;LogFilePrefix=unit" \
             --blame-hang-timeout 300s --blame-hang-dump-type none
       - name: Upload coverage
         if: env.COVERAGE == 'true'
@@ -120,6 +141,21 @@ jobs:
           path: ${{ runner.temp }}/unit-crash-reports/*.crashreport.json
           if-no-files-found: ignore
           retention-days: 7
+      - name: Upload test records
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-test-records-${{ matrix.arch }}
+          path: |
+            **/TestResults/**/*.trx
+            **/TestResults/**/Sequence_*.xml
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Memory report
+        if: failure()
+        run: |
+          sudo dmesg -T | grep -iE 'out of memory|killed process' || true
+          free -m
 
   mobile-unit:
     name: Mobile unit tests
@@ -617,6 +653,7 @@ jobs:
               - *workflows
               - 'deploy/docker-compose*.yml'
               - 'deploy/.env.example'
+              - 'deploy/balancer/**'
               - 'deploy/scripts/**'
             sonar:
               - *dotnet

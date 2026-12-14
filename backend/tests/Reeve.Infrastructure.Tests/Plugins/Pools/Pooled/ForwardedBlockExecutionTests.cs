@@ -1,0 +1,137 @@
+using System.Text.Json;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Infrastructure.Observability;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+
+public sealed class ForwardedBlockExecutionTests
+{
+    private static readonly TimeSpan HangGuard = PooledBlockRig.HangGuard;
+
+    private static ForwardedBlockExecution Operation(PooledBlockRig rig, bool known = true) =>
+        new(rig.ScopeFactory, typeId => known && typeId == ScopeRig.TypeId ? rig.Owner : null, Substitute.For<Reeve.Application.Abstractions.IReplicaRequestRelay>(), NullLoggerFactory.Instance, new KnownSecretRegistry());
+
+    private static PoolTypeForwardRequest Request(string blockTypeId = PooledBlockRig.EchoId) =>
+        new(
+            Reeve.PluginHost.Protocol.PoolBuild.Current, "garage", Guid.NewGuid(), ScopeRig.TypeId, PoolTypeForwardOperations.BlockExecute,
+            JsonSerializer.SerializeToElement(
+                new BlockExecuteRequest(
+                    blockTypeId, new Dictionary<string, JsonElement> { ["Text"] = JsonSerializer.SerializeToElement("hello") }, "n", Guid.NewGuid(), Guid.NewGuid(), ["Result"], null),
+                PoolPluginJson.Default.BlockExecuteRequest),
+            300_000);
+
+    private static async Task AssertEverythingClosedAsync(PooledBlockRig rig, int builds)
+    {
+        await rig.Scopes.WaitForClosedAsync(builds).WaitAsync(HangGuard);
+        rig.Facades.Should().HaveCount(builds);
+        foreach (var facade in rig.Facades)
+        {
+            await ((IAsyncDisposable)facade).Received(1).DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task A_forwarded_execute_runs_the_block_in_a_type_scope_the_host_opens_and_answers_its_outputs()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        rig.Scopes.OnExecute = (_, _, _) => Task.FromResult(PooledWorkflowBlockPluginTests.Outputs(("Result", "echoed")));
+
+        var answer = await Operation(rig).RunAsync(Request(), CancellationToken.None).WaitAsync(HangGuard);
+
+        answer.Deserialize(PoolPluginJson.Default.BlockExecuteResponse)!.Outputs["Result"].GetString().Should().Be("echoed");
+        var executed = rig.Scopes.Executed.Should().ContainSingle().Which;
+        executed.BlockTypeId.Should().Be(PooledBlockRig.EchoId);
+        executed.Inputs["Text"].GetString().Should().Be("hello");
+        rig.Scopes.Opened.Single().SubjectId.Should().Be(Reeve.Infrastructure.Plugins.PluginExtensionGrantScope.DeriveInstanceId(ScopeRig.TypeId));
+    }
+
+    [Fact]
+    public async Task The_scope_and_the_facade_of_a_forwarded_execute_are_closed_after_success()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+
+        await Operation(rig).RunAsync(Request(), CancellationToken.None).WaitAsync(HangGuard);
+
+        await AssertEverythingClosedAsync(rig, 1);
+    }
+
+    [Fact]
+    public async Task The_scope_and_the_facade_are_closed_after_a_failure_and_the_failure_reaches_the_caller_with_its_code_and_data()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        rig.Scopes.OnExecute = (_, _, _) => throw PooledWorkflowBlockPluginTests.BlockFailed(BlockFaults.KindCoded, "it threw", "vendor-code");
+
+        var failure = await PooledWorkflowBlockPluginTests.FailureAsync(() => Operation(rig).RunAsync(Request(), CancellationToken.None));
+
+        var call = failure.Should().BeOfType<PooledPluginCallException>().Which;
+        call.Code.Should().Be(BlockFaults.Failed);
+        call.Data[BlockFaults.WorkflowCodeKey].Should().Be("vendor-code");
+        await AssertEverythingClosedAsync(rig, 1);
+    }
+
+    [Fact]
+    public async Task The_scope_and_the_facade_are_closed_after_a_cancellation()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Scopes.OnExecute = async (_, _, token) =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, token);
+            return default!;
+        };
+        using var cancellation = new CancellationTokenSource();
+
+        var running = Operation(rig).RunAsync(Request(), cancellation.Token);
+        await started.Task.WaitAsync(HangGuard);
+        await cancellation.CancelAsync();
+
+        await running.Awaiting(r => r.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
+        await AssertEverythingClosedAsync(rig, 1);
+    }
+
+    [Fact]
+    public async Task Each_forwarded_execute_builds_its_own_facade_and_opens_its_own_scope()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var operation = Operation(rig);
+
+        await operation.RunAsync(Request(), CancellationToken.None).WaitAsync(HangGuard);
+        await operation.RunAsync(Request(), CancellationToken.None).WaitAsync(HangGuard);
+
+        rig.HostBuilds.Should().Be(2);
+        rig.Scopes.Opened.Should().HaveCount(2);
+        await AssertEverythingClosedAsync(rig, 2);
+    }
+
+    [Fact]
+    public async Task A_type_the_host_holds_no_parts_of_is_refused_before_anything_is_built_or_opened()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+
+        var failure = await PooledWorkflowBlockPluginTests.FailureAsync(() => Operation(rig, known: false).RunAsync(Request(), CancellationToken.None));
+
+        failure.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(BlockFaults.Unknown);
+        rig.HostBuilds.Should().Be(0);
+        rig.Scopes.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_body_that_is_not_a_block_execute_request_is_refused_before_anything_is_built()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var request = Request() with { Body = JsonSerializer.SerializeToElement(new { nope = 1 }) };
+
+        var failure = await PooledWorkflowBlockPluginTests.FailureAsync(() => Operation(rig).RunAsync(request, CancellationToken.None));
+
+        failure.Should().BeAssignableTo<JsonException>();
+        rig.HostBuilds.Should().Be(0);
+    }
+}

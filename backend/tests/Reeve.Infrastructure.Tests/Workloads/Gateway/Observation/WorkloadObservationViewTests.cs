@@ -119,6 +119,56 @@ public sealed class WorkloadObservationViewTests
     }
 
     [Fact]
+    public async Task A_single_copy_owner_is_local_and_complete_while_another_backend_holds_the_session()
+    {
+        var h = new Harness();
+        h.SingleCopy = owner => owner == h.Plugin;
+        h.Locality(WorkloadSessionLocality.Remote);
+
+        var freshness = await h.View().GetFreshnessAsync(h.Instance);
+        var caught = await h.View().CatchUpAsync(h.Instance, TimeSpan.FromMinutes(5));
+
+        freshness.Should().Be(new ObservationFreshness(ObservationAvailability.Local, true, null, false));
+        caught.Should().Be(freshness);
+        h.Store.ReceivedCalls().Should().BeEmpty("the frames arrive live, so no cursor is read");
+    }
+
+    [Theory]
+    [InlineData(WorkloadSessionLocality.NoSession)]
+    [InlineData(WorkloadSessionLocality.Unknown)]
+    public async Task A_single_copy_owner_is_unavailable_while_no_backend_is_known_to_hold_the_session(WorkloadSessionLocality locality)
+    {
+        var h = new Harness { SingleCopy = _ => true };
+        h.Locality(locality);
+
+        (await h.View().GetFreshnessAsync(h.Instance)).Should().Be(WorkloadObservationView.Nothing);
+    }
+
+    [Fact]
+    public async Task An_owner_that_is_not_a_single_copy_stays_unavailable_while_another_backend_holds_the_session()
+    {
+        var h = new Harness { SingleCopy = _ => false };
+        h.Locality(WorkloadSessionLocality.Remote);
+
+        (await h.View().GetFreshnessAsync(h.Instance)).Should().Be(WorkloadObservationView.Nothing);
+    }
+
+    [Fact]
+    public async Task The_single_copy_question_is_asked_about_the_owner_and_only_for_a_session_another_backend_holds()
+    {
+        var asked = new List<Guid>();
+        var h = new Harness { SingleCopy = owner => { asked.Add(owner); return true; } };
+        h.Locality(WorkloadSessionLocality.Local);
+        await h.View().GetFreshnessAsync(h.Instance);
+        asked.Should().BeEmpty("a local session needs no answer");
+
+        h.Locality(WorkloadSessionLocality.Remote);
+        await h.View().GetFreshnessAsync(h.Instance);
+
+        asked.Should().Equal(h.Plugin);
+    }
+
+    [Fact]
     public async Task A_local_owner_that_cannot_vouch_for_its_own_view_reports_it_incomplete()
     {
         var h = new Harness();
@@ -458,6 +508,8 @@ public sealed class WorkloadObservationViewTests
         public IObservationReplicationMode ReplicationMode { get; }
         public ObservationLocalSessions LocalSessions { get; } = new(TimeProvider.System);
 
+        public Func<Guid, bool> SingleCopy { get; set; } = _ => false;
+
         public void Locality(WorkloadSessionLocality locality) =>
             Sessions.GetLocalityAsync(Instance, Arg.Any<CancellationToken>()).Returns(locality);
 
@@ -486,6 +538,6 @@ public sealed class WorkloadObservationViewTests
 
         public WorkloadObservationView View() =>
             new(Plugin, Instances, new ObservationViewServices(ReplicationMode, Sessions, () => Readers, Store, LocalSessions,
-                Time, NullLogger.Instance));
+                Time, NullLogger.Instance, SingleCopy));
     }
 }

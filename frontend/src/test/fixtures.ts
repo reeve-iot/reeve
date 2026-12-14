@@ -102,6 +102,7 @@ export function buildPluginInstance(overrides: Partial<PluginInstanceResponse> =
     healthReplicaId: null,
     replicaHealthStatus: null,
     replicaHealthMessage: null,
+    reportedAtUtc: null,
     deletingSinceUtc: null,
     deletionCause: null,
     replicaId: null,

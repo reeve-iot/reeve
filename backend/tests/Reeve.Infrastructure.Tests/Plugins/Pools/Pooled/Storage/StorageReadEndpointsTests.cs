@@ -306,7 +306,7 @@ public sealed class StorageReadEndpointsTests
         refusal.Code.Should().Be(HostFaultCodes.LimitReached);
         refusal.Data[HostFaultData.Resource].Should().Be(HostLimitResources.Handles);
         refusal.Data[HostFaultData.Limit].Should().Be("64");
-        await WaitUntilAsync(() => rig.Storage.ListingDisposals >= 1);
+        await rig.Storage.ListingDisposed.WaitAsync(Guard);
         rig.Storage.ListingDisposals.Should().Be(1);
         rig.Storage.SecondListingDisposal.IsCompleted.Should().BeFalse();
         rig.Storage.OpenListings.Should().Be(0);

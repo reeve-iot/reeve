@@ -95,7 +95,8 @@ public sealed record InstallPluginFromRepositoryRequest(
     bool WorkloadConsentAcknowledged = false,
     IReadOnlyDictionary<string, string?>? DeploymentParameters = null,
     IReadOnlyList<string>? AdoptDeclaredResourceWorkloadIds = null,
-    Guid? InstanceId = null);
+    Guid? InstanceId = null,
+    [StringLength(63)] string? PoolId = null);
 
 public sealed record InstallPluginFromRepositoryResponse(
     string PluginTypeId,

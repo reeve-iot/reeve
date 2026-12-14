@@ -127,6 +127,9 @@ public sealed class TestController : ControllerBase
                       -- What a plugin was installed from and at which version: auto-update follows it, and the
                       -- module row is how a workload resolves its manifest (without it: HOLD, and 404 on edits).
                       'integration.plugin_installations',
+                      -- The pool the stack runs, with the types placed in it: the pool process holds the token of the row.
+                      'integration.plugin_pools',
+                      'integration.plugin_pool_assignments',
                       {{workloadModules}},
                       {{workloadInstances}},
                       'integration.workload_tokens',
@@ -326,6 +329,48 @@ public sealed class TestController : ControllerBase
         return Ok(new { issueId = alert?.Id, pluginInstanceId = pluginInstance.Id });
     }
 
+    [HttpPost("plugins/pools/default")]
+    public async Task<IActionResult> SeedDefaultPool(CancellationToken cancellationToken)
+    {
+        var services = HttpContext.RequestServices;
+        var token = services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["E2E:PoolToken"];
+        if (string.IsNullOrEmpty(token))
+            return BadRequest("E2E:PoolToken is not set.");
+
+        var hash = Reeve.Infrastructure.Plugins.Pools.External.PoolTokens.Hash(token);
+        const string poolId = "default";
+        var row = await _dbContext.PluginPools.SingleOrDefaultAsync(pool => pool.Id == poolId, cancellationToken);
+        if (row is null)
+        {
+            row = new Reeve.Domain.Entities.PluginPool(poolId, "Default", hash, _clock.UtcNow);
+            _dbContext.PluginPools.Add(row);
+        }
+        else if (!string.Equals(row.TokenHash, hash, StringComparison.Ordinal))
+        {
+            row.ReplaceTokenHash(hash);
+        }
+
+        if (!row.IsDefault)
+        {
+            foreach (var other in await _dbContext.PluginPools.Where(pool => pool.IsDefault && pool.Id != poolId).ToListAsync(cancellationToken))
+                other.ClearDefault();
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            row.MakeDefault();
+        }
+
+        var actorUserId = await _dbContext.Users
+            .Where(user => user.IsBuiltInAdministrator)
+            .Select(user => user.Id)
+            .FirstAsync(cancellationToken);
+        var unplaced = await services.GetRequiredService<Reeve.Application.Plugins.IPluginPoolService>()
+            .ListUnplacedAsync(actorUserId, cancellationToken);
+        foreach (var type in unplaced)
+            _dbContext.PluginPoolAssignments.Add(new Reeve.Domain.Entities.PluginPoolAssignment(type.PluginTypeId, poolId, _clock.UtcNow));
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return Ok(new { poolId, placed = unplaced.Select(type => type.PluginTypeId).ToArray() });
+    }
+
     [HttpPost("plugins/marketplace/seed-repository")]
     public async Task<IActionResult> SeedMarketplaceRepository(
         [FromBody] SeedMarketplaceRepositoryRequest request,
@@ -457,6 +502,13 @@ public sealed class TestController : ControllerBase
         if (request == null)
             return BadRequest(RequestBodyIsRequiredMessage);
 
+        var defaultPoolId = await _dbContext.PluginPools
+            .Where(pool => pool.IsDefault)
+            .Select(pool => pool.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (defaultPoolId is null)
+            return Conflict("There is no default plugin pool to place the seeded type in. Seed it with POST plugins/pools/default first.");
+
         var instance = new Reeve.Domain.Entities.PluginInstance(
             Guid.NewGuid(),
             request.PluginTypeId,
@@ -477,6 +529,11 @@ public sealed class TestController : ControllerBase
         {
             _dbContext.PluginInstallations.Add(new Reeve.Domain.Entities.PluginInstallation(
                 request.RepositoryId, pluginTypeId, request.Version, Guid.Empty, _clock.UtcNow));
+        }
+
+        if (!await _dbContext.PluginPoolAssignments.AnyAsync(row => row.PluginTypeId == pluginTypeId, cancellationToken))
+        {
+            _dbContext.PluginPoolAssignments.Add(new Reeve.Domain.Entities.PluginPoolAssignment(pluginTypeId, defaultPoolId, _clock.UtcNow));
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);

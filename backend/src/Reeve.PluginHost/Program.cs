@@ -1,4 +1,3 @@
-using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol.Session.Client;
@@ -16,28 +15,8 @@ static async Task<int> RunHostAsync(string[] args)
         return await RunConnectedAsync(exitBound);
     }
 
-    if (!PoolHostArguments.TryParse(args, out var arguments, out var error))
-    {
-        await Console.Error.WriteLineAsync(error);
-        return PoolHostExitCodes.BadArguments;
-    }
-
-    return await RunUntilStoppedAsync(utcTimestamp: false, async (loggerFactory, stop) =>
-    {
-        await using var input = await OpenAsync(PipeDirection.In, arguments.InHandle, "--in");
-        if (input is null)
-        {
-            return PoolHostExitCodes.BadArguments;
-        }
-
-        await using var output = await OpenAsync(PipeDirection.Out, arguments.OutHandle, "--out");
-        if (output is null)
-        {
-            return PoolHostExitCodes.BadArguments;
-        }
-
-        return await new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, connectsFromOutside: false).RunAsync(input, output, arguments, stop);
-    });
+    await Console.Error.WriteLineAsync(PoolConnectSettings.RefusedStartText);
+    return PoolHostExitCodes.BadArguments;
 }
 
 static async Task<int> RunConnectedAsync(PoolExitBound exitBound)
@@ -70,7 +49,7 @@ static async Task<int> RunConnectedAsync(PoolExitBound exitBound)
 
     return await RunUntilStoppedAsync(utcTimestamp: true, (loggerFactory, stop) =>
     {
-        var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, connectsFromOutside: true, filesDirectory: settings.FilesDirectory, readyMarker: settings.ReadyMarker);
+        var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, settings.FilesDirectory, readyMarker: settings.ReadyMarker);
         return new ConnectedPoolHost(settings, TimeProvider.System, loggerFactory, runner, new ReconnectBackoff()).RunAsync(stop);
     });
 }
@@ -110,19 +89,6 @@ static string? ReadTokenFile(string path)
     }
     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
     {
-        return null;
-    }
-}
-
-static async Task<AnonymousPipeClientStream?> OpenAsync(PipeDirection direction, string handle, string option)
-{
-    try
-    {
-        return new AnonymousPipeClientStream(direction, handle);
-    }
-    catch (Exception exception) when (exception is IOException or ArgumentException or UnauthorizedAccessException)
-    {
-        await Console.Error.WriteLineAsync($"The handle given to {option} cannot be opened as a pipe.");
         return null;
     }
 }

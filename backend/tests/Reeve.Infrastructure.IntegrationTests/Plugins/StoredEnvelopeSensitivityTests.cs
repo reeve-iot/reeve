@@ -107,7 +107,8 @@ public sealed class StoredEnvelopeSensitivityTests
             .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, null, null));
         var service = new PluginDiagnosticsService(db, EmptyRegistry(), manager, store,
             Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new PluginsOptions()),
-            Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(), NullLogger<PluginDiagnosticsService>.Instance);
+            Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(), NullLogger<PluginDiagnosticsService>.Instance, Substitute.For<Reeve.Infrastructure.Plugins.IPluginHealthView>(),
+            Reeve.Tests.Shared.FixedPoolHostRule.Never());
 
         var payload = await service.BuildAsync(Guid.NewGuid(), instanceId, CancellationToken.None);
 

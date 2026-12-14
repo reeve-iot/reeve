@@ -1,4 +1,7 @@
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -65,6 +68,11 @@ internal sealed class PluginPeerInvokeAccess(
         {
             await AuditAsync(pluginTypeId, target.InstanceId, "failed").ConfigureAwait(false);
             throw;
+        }
+        catch (PooledPluginCallException exception) when (PoolForwardCodes.RanNothing(exception.Code))
+        {
+            await AuditAsync(pluginTypeId, target.InstanceId, "unavailable").ConfigureAwait(false);
+            throw new PeerPluginNotAvailableException(pluginTypeId, PoolCallLimits.CutMessage(exception.Message));
         }
         catch (Exception)
         {

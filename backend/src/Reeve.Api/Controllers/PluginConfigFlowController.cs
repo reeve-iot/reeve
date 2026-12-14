@@ -6,6 +6,7 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Api.Controllers;
@@ -17,7 +18,9 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
 public sealed class PluginConfigFlowController(
     IConfigFlowOrchestrator orchestrator,
-    FlowSubmitRouter submitRouter) : ReeveControllerBase
+    FlowSubmitRouter submitRouter,
+    IFlowStartPlacement startPlacement,
+    IInstalledPluginTypeResolver typeResolver) : ReeveControllerBase
 {
     /// <summary>Starts a config flow for the plugin type, returning the flow id and first step.</summary>
     [HttpPost("start")]
@@ -26,6 +29,7 @@ public sealed class PluginConfigFlowController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
     public async Task<ActionResult<ConfigFlowStartResponse>> Start(
         [FromBody] ConfigFlowStartRequest request,
         CancellationToken cancellationToken)
@@ -35,29 +39,54 @@ public sealed class PluginConfigFlowController(
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
         }
 
+        var placement = await startPlacement.ForTypeAsync(request.PluginTypeId, cancellationToken);
+        return WithRetryAfter(Response, await submitRouter.StartAsync(
+            FlowSubmitRouter.ConfigFlowStart,
+            placement,
+            new FlowStartEnvelope<ConfigFlowStartCall>(userId, ConfigFlowStartCall.Configuration(request.PluginTypeId), FlowSubmitRouter.PatTokenIdOf(User)),
+            FlowStartJsonContext.Config,
+            FlowSubmitRouter.TypeStartWait(typeResolver.CatchUpTimeout),
+            FlowSubmitRouter.StartNoAnswerText,
+            ct => StartHereAsync(orchestrator, userId, request.PluginTypeId, ct),
+            cancellationToken));
+    }
+
+    internal static async Task<ObjectResult> StartHereAsync(
+        IConfigFlowOrchestrator orchestrator, Guid userId, string pluginTypeId, CancellationToken cancellationToken)
+    {
         try
         {
-            var (flowId, firstStep) = await orchestrator.StartAsync(userId, request.PluginTypeId, cancellationToken);
-            return Ok(new ConfigFlowStartResponse(flowId, StepToDto(firstStep)));
+            var (flowId, firstStep) = await orchestrator.StartAsync(userId, pluginTypeId, cancellationToken);
+            return new OkObjectResult(new ConfigFlowStartResponse(flowId, StepToDto(firstStep)));
         }
-        catch (PluginTypeNotLoadedException ex)
+        catch (Exception ex) when (MapStartException(ex) is { } mapped)
         {
-            return TypeNotLoaded(Response, ex);
+            return mapped;
         }
-        catch (ArgumentException ex)
+    }
+
+    internal static ObjectResult? MapStartException(Exception exception) => exception switch
+    {
+        PluginTypeNotLoadedException ex => TypeNotLoadedProblem(ex),
+        ArgumentException ex => new BadRequestObjectResult(CreateProblem(StatusCodes.Status400BadRequest, ex.Message)),
+        InvalidOperationException ex when !DatabaseContention.IsDatabaseFault(ex) =>
+            new BadRequestObjectResult(CreateProblem(StatusCodes.Status400BadRequest, ex.Message)),
+        ConfigFlowCapExceededException => CapExceededProblem(),
+        _ => null,
+    };
+
+    internal static ObjectResult CapExceededProblem() =>
+        new(CreateProblem(StatusCodes.Status429TooManyRequests,
+            "Too many active config flows. Please complete or cancel an existing flow before starting a new one."))
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ex.Message));
-        }
-        catch (InvalidOperationException ex) when (!DatabaseContention.IsDatabaseFault(ex))
-        {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ex.Message));
-        }
-        catch (ConfigFlowCapExceededException)
-        {
-            return StatusCode(StatusCodes.Status429TooManyRequests,
-                CreateProblem(StatusCodes.Status429TooManyRequests,
-                    "Too many active config flows. Please complete or cancel an existing flow before starting a new one."));
-        }
+            StatusCode = StatusCodes.Status429TooManyRequests,
+        };
+
+    internal static ActionResult WithRetryAfter(HttpResponse response, ActionResult result)
+    {
+        if (result is TypeNotLoadedResult)
+            response.Headers.RetryAfter = PluginsController.PluginTypeNotLoadedRetryAfterSeconds;
+        return result;
     }
 
     /// <summary>Submits answers for the current step; returns the next step, done/retry/error, or a poll instruction.
@@ -157,11 +186,17 @@ public sealed class PluginConfigFlowController(
         return TypeNotLoadedProblem(exception);
     }
 
-    private static ObjectResult TypeNotLoadedProblem(PluginTypeNotLoadedException exception)
+    internal static ObjectResult TypeNotLoadedProblem(PluginTypeNotLoadedException exception)
     {
         var problem = CreateProblemWithCode(
             StatusCodes.Status503ServiceUnavailable, ConfigFlowErrorCodes.PluginTypeNotLoaded, exception.Message);
-        return new ObjectResult(problem) { StatusCode = StatusCodes.Status503ServiceUnavailable };
+        return new TypeNotLoadedResult(problem);
+    }
+
+    internal sealed class TypeNotLoadedResult : ObjectResult
+    {
+        public TypeNotLoadedResult(ProblemDetails problem)
+            : base(problem) => StatusCode = StatusCodes.Status503ServiceUnavailable;
     }
 
     /// <summary>Aborts a config flow. Subsequent submits with the same flow id return 410 Gone.</summary>
@@ -200,7 +235,7 @@ public sealed class PluginConfigFlowController(
         return problem;
     }
 
-    private static ConfigFlowStepDto StepToDto(ConfigFlowStep step) =>
+    internal static ConfigFlowStepDto StepToDto(ConfigFlowStep step) =>
         new ConfigFlowStepDto
         {
             Id = step.Id,

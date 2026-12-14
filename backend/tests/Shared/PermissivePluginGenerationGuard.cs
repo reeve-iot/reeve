@@ -38,13 +38,21 @@ internal sealed class PermissivePluginGenerationGuard : IPluginGenerationGuard
 
 internal static class PermissivePluginGenerationGuardServices
 {
-    public static IServiceCollection AddPermissivePluginGenerationGuard(this IServiceCollection services)
+    public static IServiceCollection AddPermissivePluginGenerationGuard(this IServiceCollection services, params string[] placedInDefault)
     {
         services.RemoveAll<IPluginGenerationGuard>();
         services.RemoveAll<IPoolAssignments>();
-        services.AddSingleton<IPoolAssignments>(new FixedPoolAssignments());
+        services.AddSingleton<IPoolAssignments>(FixedPoolAssignments.Placing(placedInDefault));
+        services.TryAddSingleton<Reeve.Cluster.IClusterGenerations>(new NoClusterGenerations());
         return services.AddSingleton<IPluginGenerationGuard>(PermissivePluginGenerationGuard.Instance);
     }
+}
+
+internal sealed class NoClusterGenerations : Reeve.Cluster.IClusterGenerations
+{
+    public Reeve.Cluster.IGeneration? Current => null;
+
+    public Reeve.Cluster.IGeneration? TryPin() => null;
 }
 
 internal sealed class TablePluginInstanceRowStore(IServiceScopeFactory scopeFactory) : IPluginInstanceRowStore

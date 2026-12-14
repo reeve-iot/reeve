@@ -52,6 +52,7 @@ public sealed class PluginRepositoryServiceAutoUpdateHostConsentTests : IDisposa
         db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"autoupdate-host-consent-{Guid.NewGuid()}")
             .Options);
+        TestPoolRows.AddDefault(db);
         systemAdministratorId = SystemAdministratorSeed.Add(db);
     }
 

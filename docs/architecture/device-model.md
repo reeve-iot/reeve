@@ -62,13 +62,24 @@ not Offline as Offline and sets `OfflineByHost` on it. The instance's next succe
 sources to Online. Any health report, discovery or state update from the driver clears the mark first, so the host never
 overwrites what the driver itself reported. A source held over a Degraded comes back Online.
 
+A state report from a running owner records the source Online, clears the mark and, when that changes the device's
+availability, sends the same availability change as a driver's availability report, so open browsers and phones leave
+the Offline reading without a refetch. The outage's own writes send theirs when they commit. The runtime service sends
+the availability change with the device change, once, when a health write moves the availability it read before the
+write. A rehome of one source sends it for the old device and for a target it returns to when the move changed their
+availability; a collapse sends none.
+
 - **Session plugins.** For a plugin whose workload declares `health.mode: adapter-session`, the presence sweep marks the
   sources once the session has read absent on every tick for 180 s (`InstallFenceMaxHoldSeconds` + 30 s +
   `PresenceSweepSeconds`). It skips any source reported on since that tick's read. A replica that takes the sweep unit over
   starts the grace afresh. A start lifts marks only while the session is up, and only for sources reported on at or after
   the live session connected. The reconnect snapshot lifts the rest, so a session plugin must report every device it knows
   when it connects. A device goes Offline within 210 s of a clean stop and 300 s of a crash.
-- **Clustered fleets** record an outage on a disable only. A peer may still run an instance whose start failed here, so an
+- **Clustered fleets** record an outage on a disable only, with one exception: an instance of a type that runs in a pool
+  that connects exists on the pool's host only, so a start of such an instance that fails there records the outage, and so
+  does the restart after a lost pool that finds this replica no longer hosts the pool (the instance's sources go Offline
+  at the replica that held the pool). The start of the instance on whichever replica admits the pool lifts it, unless the outage record the host queued lands after that lift: then the sources read Offline while the instance runs, until the plugin's next report or the instance's next start. For any
+  other instance a peer may still run an instance whose start failed here, so an
   instance that fails to start on every replica keeps its sources' last health. Several replicas with
   `Coordination:Clustered` unset or false is a misconfiguration the peer monitor reports. There, one replica's failed start
   takes the sources Offline for every replica.

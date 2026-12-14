@@ -7,7 +7,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Adapters;
 
-internal sealed class PooledTelemetryIngestor(PooledPlugin owner) : IAdapterTelemetryIngestor
+internal sealed class PooledTelemetryIngestor(IPooledInstance owner) : IAdapterTelemetryIngestor
 {
     public async Task IngestDiscoveredDeviceAsync(DiscoveredDeviceMessage message, CancellationToken cancellationToken = default)
     {

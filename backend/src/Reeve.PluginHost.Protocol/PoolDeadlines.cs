@@ -16,6 +16,10 @@ public static class PoolDeadlines
 
     public static readonly TimeSpan Health = TimeSpan.FromSeconds(2);
 
+    public static readonly TimeSpan HostSlotAcquire = TimeSpan.FromSeconds(5);
+
+    public static readonly TimeSpan HostSlotRelease = TimeSpan.FromSeconds(3);
+
     public static readonly TimeSpan LeaseCheckInterval = TimeSpan.FromSeconds(5);
 
     public static readonly TimeSpan LeaseCheck = TimeSpan.FromSeconds(5);

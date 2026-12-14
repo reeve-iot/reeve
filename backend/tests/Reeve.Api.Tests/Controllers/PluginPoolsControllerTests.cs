@@ -11,6 +11,7 @@ using Reeve.Api.Http;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools;
 using Xunit;
 
@@ -30,8 +31,8 @@ public sealed class PluginPoolsControllerTests
         var replica = Guid.NewGuid();
         service.ListAsync(ActorId, Arg.Any<CancellationToken>()).Returns(new[]
         {
-            new PluginPoolView("default", "Default", false, true, null, null, null, []),
-            new PluginPoolView("garage", "Garage", true, true, since, replica, "1.2.3", []),
+            new PluginPoolView("default", "Default", true, null, null, null, []),
+            new PluginPoolView("garage", "Garage", true, since, replica, "1.2.3", []),
         });
 
         var result = await CreateController(service).List(CancellationToken.None);
@@ -39,7 +40,7 @@ public sealed class PluginPoolsControllerTests
         var pools = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
             .Should().BeAssignableTo<IReadOnlyList<PluginPoolResponse>>().Subject;
         pools.Select(p => p.Id).Should().Equal("default", "garage");
-        pools[1].Should().BeEquivalentTo(new PluginPoolResponse("garage", "Garage", true, true, since, replica, "1.2.3", []));
+        pools[1].Should().BeEquivalentTo(new PluginPoolResponse("garage", "Garage", true, since, replica, "1.2.3", []));
     }
 
     [Fact]
@@ -49,8 +50,8 @@ public sealed class PluginPoolsControllerTests
         var instanceId = Guid.NewGuid();
         service.ListAsync(ActorId, Arg.Any<CancellationToken>()).Returns(new[]
         {
-            new PluginPoolView("default", "Default", false, true, null, null, null, []),
-            new PluginPoolView("garage", "Garage", true, true, null, null, null,
+            new PluginPoolView("default", "Default", true, null, null, null, []),
+            new PluginPoolView("garage", "Garage", true, null, null, null,
             [
                 new PluginPoolTypeView("acme-pooled", "Acme", [new PluginPoolInstanceView(instanceId, "Hall", true, "default", "refused")]),
                 new PluginPoolTypeView("acme-gone", null, []),
@@ -74,8 +75,8 @@ public sealed class PluginPoolsControllerTests
     {
         var token = NewToken();
         var service = Substitute.For<IPluginPoolService>();
-        service.CreateAsync(ActorId, "garage", "Garage", CapabilityCaller.Actor, Arg.Any<CancellationToken>())
-            .Returns(new PluginPoolCreated(new PluginPoolView("garage", "Garage", true, false, null, null, null, []), token));
+        service.CreateAsync(ActorId, "garage", "Garage", null, CapabilityCaller.Actor, Arg.Any<CancellationToken>())
+            .Returns(new PluginPoolCreated(new PluginPoolView("garage", "Garage", false, null, null, null, []), token));
 
         var result = await CreateController(service)
             .Create(new PluginPoolCreateRequest("garage", "Garage"), CancellationToken.None);
@@ -86,6 +87,47 @@ public sealed class PluginPoolsControllerTests
         (body.Token == token).Should().BeTrue("the create answer carries the token it was given");
         body.Pool.Id.Should().Be("garage");
         body.Pool.Types.Should().NotBeNull().And.BeEmpty();
+    }
+
+    [Fact]
+    public async Task Create_passes_the_required_count_of_the_request()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+        service.CreateAsync(ActorId, "garage", "Garage", 0, CapabilityCaller.Actor, Arg.Any<CancellationToken>())
+            .Returns(new PluginPoolCreated(new PluginPoolView("garage", "Garage", false, null, null, null, [], 0), NewToken()));
+
+        var result = await CreateController(service)
+            .Create(new PluginPoolCreateRequest("garage", "Garage", 0), CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeOfType<PluginPoolCreatedResponse>()
+            .Which.Pool.RequiredProcesses.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Update_answers_204_and_passes_the_actor_the_pool_and_the_count()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+
+        var result = await CreateController(service).Update("garage", new PluginPoolUpdateRequest(0), CancellationToken.None);
+
+        result.Should().BeOfType<NoContentResult>();
+        await service.Received(1).UpdateAsync(ActorId, "garage", 0, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_list_answers_the_required_count_of_each_pool()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+        service.ListAsync(default, default).ReturnsForAnyArgs(new[]
+        {
+            new PluginPoolView("default", "Default", true, null, null, null, [], 1),
+            new PluginPoolView("garage", "Garage", true, null, null, null, [], 0),
+        });
+
+        var result = await CreateController(service).List(CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<IReadOnlyList<PluginPoolResponse>>()
+            .Which.Select(pool => pool.RequiredProcesses).Should().Equal(1, 0);
     }
 
     [Fact]
@@ -118,8 +160,8 @@ public sealed class PluginPoolsControllerTests
     {
         var token = NewToken();
         var service = Substitute.For<IPluginPoolService>();
-        var view = new PluginPoolView("garage", "Garage", true, false, null, null, null, []);
-        service.CreateAsync(default, default!, default!, default, default).ReturnsForAnyArgs(new PluginPoolCreated(view, token));
+        var view = new PluginPoolView("garage", "Garage", false, null, null, null, []);
+        service.CreateAsync(default, default!, default!, default, default, default).ReturnsForAnyArgs(new PluginPoolCreated(view, token));
         service.RotateTokenAsync(default, default!, default).ReturnsForAnyArgs(token);
         service.ListAsync(default, default).ReturnsForAnyArgs(new[] { view });
         var controller = CreateController(service);
@@ -137,7 +179,7 @@ public sealed class PluginPoolsControllerTests
     public void A_contract_record_that_carries_a_token_does_not_print_it()
     {
         var token = NewToken();
-        var pool = new PluginPoolResponse("garage", "Garage", true, false, null, null, null);
+        var pool = new PluginPoolResponse("garage", "Garage", false, null, null, null);
 
         (new PluginPoolCreatedResponse(pool, token).ToString()!.Contains(token, StringComparison.Ordinal))
             .Should().BeFalse("a created answer prints without its token");
@@ -150,10 +192,11 @@ public sealed class PluginPoolsControllerTests
         { PoolRequestRefusals.PoolUnknownCode, 404 },
         { PoolRequestRefusals.PoolIdInvalidCode, 400 },
         { PoolRequestRefusals.PoolNameInvalidCode, 400 },
-        { PoolRequestRefusals.PoolReservedCode, 400 },
+        { PoolRequestRefusals.RequiredProcessesInvalidCode, 400 },
         { PoolRequestRefusals.PoolExistsCode, 409 },
         { PoolRequestRefusals.PoolHasTypesCode, 409 },
-        { PoolRequestRefusals.PoolsClusteredCode, 409 },
+        { PoolRequestRefusals.PoolDefaultChangedCode, 409 },
+        { PoolRequestRefusals.PoolHostsUnreadableCode, 503 },
     };
 
     [Theory]
@@ -163,9 +206,10 @@ public sealed class PluginPoolsControllerTests
         var refusal = new PluginPoolRefusedException(code, "The reason.");
         var service = Substitute.For<IPluginPoolService>();
         service.ListAsync(default, default).ReturnsForAnyArgs(Task.FromException<IReadOnlyList<PluginPoolView>>(refusal));
-        service.CreateAsync(default, default!, default!, default, default).ReturnsForAnyArgs(Task.FromException<PluginPoolCreated>(refusal));
+        service.CreateAsync(default, default!, default!, default, default, default).ReturnsForAnyArgs(Task.FromException<PluginPoolCreated>(refusal));
         service.RotateTokenAsync(default, default!, default).ReturnsForAnyArgs(Task.FromException<string>(refusal));
         service.DeleteAsync(default, default!, default).ReturnsForAnyArgs(Task.FromException(refusal));
+        service.UpdateAsync(default, default!, default, default).ReturnsForAnyArgs(Task.FromException(refusal));
         var controller = CreateController(service);
 
         var answers = new[]
@@ -174,6 +218,7 @@ public sealed class PluginPoolsControllerTests
             (await controller.Create(new PluginPoolCreateRequest("garage", "Garage"), CancellationToken.None)).Result,
             (await controller.RotateToken("garage", CancellationToken.None)).Result,
             await controller.Delete("garage", CancellationToken.None),
+            await controller.Update("garage", new PluginPoolUpdateRequest(0), CancellationToken.None),
         };
 
         foreach (var answer in answers)
@@ -204,11 +249,21 @@ public sealed class PluginPoolsControllerTests
         { PoolAssignmentRefusals.TypeNotOfferedCode, 409 },
         { PoolAssignmentRefusals.TypeNotPooledCode, 409 },
         { PoolAssignmentRefusals.PoolNotConnectedCode, 409 },
+        { PoolAssignmentRefusals.NotPoolHostCode, 409 },
         { PoolAssignmentRefusals.PoolNotAnsweringCode, 409 },
         { PoolAssignmentRefusals.VerificationRefusedCode, 409 },
         { PoolAssignmentRefusals.AssignmentChangedCode, 409 },
         { PoolAssignmentRefusals.EgressProxyNotConfiguredCode, 409 },
         { PoolAssignmentRefusals.PoolInGraceCode, 409 },
+        { FeatureManagedException.ErrorCode, 409 },
+        { CapabilitySwitchedOffException.ErrorCode, 409 },
+        { PoolForwardCodes.NotHost, 503 },
+        { PoolForwardCodes.HostFenced, 503 },
+        { PoolForwardCodes.BuildMismatch, 503 },
+        { PoolForwardCodes.NotTaken, 503 },
+        { PoolForwardCodes.Refused, 503 },
+        { PoolAssignmentRefusals.ForwardRequestTooLargeCode, 503 },
+        { PoolAssignmentRefusals.AssignmentUnconfirmedCode, 504 },
     };
 
     [Theory]
@@ -226,21 +281,6 @@ public sealed class PluginPoolsControllerTests
         var problem = objectResult.Value.Should().BeOfType<ProblemDetails>().Subject;
         problem.Extensions["errorCode"].Should().Be(code);
         problem.Detail.Should().Be("The reason.");
-    }
-
-    [Fact]
-    public async Task Pool_refusals_of_the_assignment_request_use_the_pool_request_table()
-    {
-        var service = Substitute.For<IPluginPoolService>();
-        service.AssignAsync(default, default!, default!, default, default).ReturnsForAnyArgs(
-            Task.FromException(new PluginPoolRefusedException(PoolRequestRefusals.PoolsClusteredCode, "The reason.")));
-
-        var answer = await CreateController(service).Assign("garage", "acme.lamp", CancellationToken.None);
-
-        var objectResult = answer.Should().BeAssignableTo<ObjectResult>().Subject;
-        objectResult.StatusCode.Should().Be(409);
-        objectResult.Value.Should().BeOfType<ProblemDetails>().Subject
-            .Extensions["errorCode"].Should().Be(PoolRequestRefusals.PoolsClusteredCode);
     }
 
     [Fact]

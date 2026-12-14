@@ -1,8 +1,12 @@
 using Microsoft.Extensions.Hosting;
+using Reeve.Infrastructure.Plugins.Pools;
 
 namespace Reeve.Infrastructure.Automations;
 
-public sealed class FeedDrivenTriggerHostedService(TriggerSyncRunner runner) : BackgroundService
+public sealed class FeedDrivenTriggerHostedService(
+    TriggerSyncRunner runner,
+    IPoolPublications publications,
+    AutomationTriggerReloader reloader) : BackgroundService
 {
     private static readonly TimeSpan SyncInterval = TimeSpan.FromSeconds(30);
 
@@ -14,7 +18,12 @@ public sealed class FeedDrivenTriggerHostedService(TriggerSyncRunner runner) : B
         {
             await Task.Delay(StartupDelay, stoppingToken);
 
-            await runner.RunSyncLoopAsync(includeLeaderOwned: false, SyncInterval, stoppingToken);
+            using var observation = publications.Observe(_ =>
+            {
+                runner.NotePoolPublished();
+                reloader.RequestSyncHere();
+            });
+            await runner.RunSyncLoopAsync(TriggerLoop.EveryReplica, SyncInterval, stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {

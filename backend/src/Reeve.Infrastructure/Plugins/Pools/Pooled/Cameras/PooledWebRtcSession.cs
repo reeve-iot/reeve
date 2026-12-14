@@ -7,7 +7,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 
 internal sealed partial class PooledWebRtcSession(
-    PooledPlugin owner,
+    IPooledInstance owner,
     PooledBinding binding,
     Guid sessionId,
     PooledHandles handles,
@@ -55,7 +55,7 @@ internal sealed partial class PooledWebRtcSession(
         }
     }
 
-    internal static async Task CloseInPoolAsync(PooledPlugin owner, Guid sessionId, ILogger logger)
+    internal static async Task CloseInPoolAsync(IPooledInstance owner, Guid sessionId, ILogger logger)
     {
         try
         {

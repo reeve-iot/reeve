@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
@@ -20,6 +22,8 @@ internal sealed partial class PooledPluginFlows(
     ILogger<PooledPluginFlows> logger)
 {
     internal const string RestartedMessage = "The plugin's process restarted. Submit this step again.";
+
+    internal const string HostChangedMessage = "The plugin's pool is now hosted by another replica, so this flow ended. Start it again.";
 
     public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(
         PooledPluginFactory type, Guid subjectId, CancellationToken cancellationToken) =>
@@ -69,7 +73,7 @@ internal sealed partial class PooledPluginFlows(
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.ConfigSubmit, request, PoolPluginJson.Default.ConfigSubmitRequest, deadline, instanceKeyed: false, token),
             cancellationToken,
-            onProxyAddressMissing: RefusedAnswer);
+            onNamedRefusal: RefusedAnswer);
     }
 
     public Task ConfigEndedAsync(
@@ -136,12 +140,12 @@ internal sealed partial class PooledPluginFlows(
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.RepairSubmit, request, PoolPluginJson.Default.RepairSubmitRequest, deadline, instanceKeyed: false, token),
             cancellationToken,
-            onProxyAddressMissing: RefusedAnswer);
+            onNamedRefusal: RefusedAnswer);
     }
 
     public IReadOnlyList<ActionEntry> Actions(Guid instanceId)
     {
-        if (instances.GetLoadedPlugin(instanceId) is not PooledPlugin plugin || plugin.Menu.Read().Actions is not { } actions)
+        if (instances.GetLoadedOrRemotePlugin(instanceId) is not PooledInstance plugin || plugin.Menu.Read().Actions is not { } actions)
         {
             return [];
         }
@@ -151,7 +155,7 @@ internal sealed partial class PooledPluginFlows(
 
     public async Task<FlowAnswer<ConfigFlowStep>> ActionStartAsync(Guid instanceId, string actionId, CancellationToken cancellationToken)
     {
-        if (instances.GetPlugin(instanceId) is not PooledPlugin plugin)
+        if (instances.GetPlugin(instanceId) is not PooledInstance plugin)
         {
             return FlowAnswer<ConfigFlowStep>.Missing(FlowLookup.NotRunning);
         }
@@ -177,6 +181,10 @@ internal sealed partial class PooledPluginFlows(
         {
             return FlowAnswer<ConfigFlowStep>.Missing(lookup);
         }
+        catch (PooledPluginCallException exception) when (PoolForwardCodes.RanNothing(exception.Code))
+        {
+            throw new PluginInstanceForwardRefusedException(exception.Code, exception.Message);
+        }
     }
 
     public Task<FlowAnswer<ConfigFlowResult>> ActionSubmitAsync(
@@ -187,7 +195,7 @@ internal sealed partial class PooledPluginFlows(
         TimeSpan bound,
         CancellationToken cancellationToken)
     {
-        if (instances.GetPlugin(context.PluginInstanceId) is not PooledPlugin)
+        if (instances.GetPlugin(context.PluginInstanceId) is not PooledInstance)
         {
             return Task.FromResult(FlowAnswer<ConfigFlowResult>.Missing(FlowLookup.NotRunning));
         }
@@ -207,13 +215,13 @@ internal sealed partial class PooledPluginFlows(
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.ActionSubmit, request, PoolPluginJson.Default.ActionSubmitRequest, deadline, instanceKeyed: true, token),
             cancellationToken,
-            onProxyAddressMissing: RefusedAnswer);
+            onNamedRefusal: RefusedAnswer);
     }
 
     public async Task ActionEndedAsync(
         Guid instanceId, string actionId, string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken)
     {
-        if (instances.GetPlugin(instanceId) is not PooledPlugin plugin || !plugin.Has(InstanceContracts.Actions))
+        if (instances.GetPlugin(instanceId) is not PooledInstance plugin || !plugin.Has(InstanceContracts.Actions))
         {
             return;
         }
@@ -236,8 +244,11 @@ internal sealed partial class PooledPluginFlows(
     private static FlowAnswer<ConfigFlowResult> RetryAnswer() =>
         FlowAnswer<ConfigFlowResult>.Found(new ConfigFlowResult.Retry(RestartedMessage));
 
-    private static FlowAnswer<ConfigFlowResult> RefusedAnswer(string text) =>
-        FlowAnswer<ConfigFlowResult>.Found(new ConfigFlowResult.Retry(text));
+    private static FlowAnswer<ConfigFlowResult> RefusedAnswer(PooledPluginCallException refusal) =>
+        FlowAnswer<ConfigFlowResult>.Found(
+            refusal.NamesOtherHost
+                ? new ConfigFlowResult.Error(HostChangedMessage)
+                : new ConfigFlowResult.Retry(refusal.Message));
 
     private static FlowLookup? LookupOf(PooledPluginCallException exception, bool instanceKeyed) =>
         exception.Code switch
@@ -295,7 +306,7 @@ internal sealed partial class PooledPluginFlows(
         Func<TResult>? onLoss,
         Func<PooledScope, CancellationToken, Task<TResult>> call,
         CancellationToken cancellationToken,
-        Func<string, TResult>? onProxyAddressMissing = null)
+        Func<PooledPluginCallException, TResult>? onNamedRefusal = null)
     {
         using var expiry = new CancellationTokenSource(deadline, timeProvider);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
@@ -316,9 +327,9 @@ internal sealed partial class PooledPluginFlows(
         {
             return onLoss();
         }
-        catch (PooledPluginCallException exception) when (onProxyAddressMissing is not null && exception.Code == PooledCallFailures.EgressProxyNotConfigured)
+        catch (PooledPluginCallException exception) when (onNamedRefusal is not null && (exception.Code == PooledCallFailures.EgressProxyNotConfigured || PooledCallFailures.IsNotPoolHost(exception)))
         {
-            return onProxyAddressMissing(exception.Message);
+            return onNamedRefusal(exception);
         }
 
         var answered = false;
@@ -350,7 +361,7 @@ internal sealed partial class PooledPluginFlows(
     }
 
     private static TResult LostOrThrow<TResult>(PooledPluginFactory type, Func<TResult>? onLoss) =>
-        onLoss is null ? throw type.Failures.PoolNotRunning(type.AssignedPool) : onLoss();
+        onLoss is null ? throw type.Failures.PoolNotRunning(type.AssignedPool, type.PluginTypeId) : onLoss();
 
     private async Task CloseInBackgroundAsync(PooledScope scope)
     {

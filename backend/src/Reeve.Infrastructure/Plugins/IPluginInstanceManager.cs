@@ -26,6 +26,10 @@ public interface IPluginInstanceManager
 
     IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances();
 
+    bool RemoteTableUnknown => false;
+
+    string? GetLoadedAssemblyPath(Guid instanceId) => null;
+
     IReadOnlyCollection<IDiscoveryProvider> GetDiscoveryProviders();
 
     IReadOnlyCollection<IDeviceOnboardingProvider> GetOnboardingProviders()
@@ -63,11 +67,19 @@ public interface IPluginInstanceManager
 
     IReevePlugin? GetLoadedPlugin(Guid instanceId) => GetPlugin(instanceId);
 
+    IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) => GetLoadedPlugin(instanceId);
+
+    bool HasRemoteInstanceOf(string pluginTypeId) => false;
+
+    bool IsSingleCopy(Guid instanceId) => false;
+
     PluginIncarnation? GetPluginIncarnation(Guid instanceId);
 
     Reeve.PluginAbstractions.Repairs.IRepairFlowFactory? GetRepairFlowFactory(Guid instanceId);
 
     IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId);
+
+    bool IsPermissionGranted(Guid instanceId, string permission) => false;
 }
 
 public readonly record struct PluginIncarnation(IReevePlugin Plugin, long Number);

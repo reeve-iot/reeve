@@ -221,6 +221,70 @@ public sealed class ClusterAskReplicaRequestRelayTests : IDisposable
     }
 
     [Fact]
+    public async Task A_send_that_skips_the_roster_asks_a_member_the_roster_would_not_have_listed()
+    {
+        RosterIs(Member("a", "active", true), Member("b", "draining", true));
+        using var _ = targetDispatcher.Handle(Kind, (body, _) => Task.FromResult("echo:" + body));
+
+        var outcome = await relay.SendWithoutRosterAsync(Target, Kind, "hi", Budget, TimeSpan.FromSeconds(5), CancellationToken.None);
+
+        outcome.Should().Be(new ReplicaRelayOutcome.Answered("echo:hi"));
+        await status.DidNotReceive().ReadAsync(Arg.Any<CancellationToken>());
+        ask.Timeouts.Should().Equal(Budget + ClusterAskReplicaRequestRelay.AskShare);
+        ask.TakeTimeouts.Should().Equal(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task A_send_that_skips_the_roster_still_names_the_process_so_another_process_answers_gone()
+    {
+        using var _ = targetDispatcher.Handle(Kind, (body, _) => Task.FromResult(body));
+
+        var outcome = await relay.SendWithoutRosterAsync(
+            new ReplicaProcess("b", Guid.NewGuid()), Kind, "x", Budget, TimeSpan.FromSeconds(5), CancellationToken.None);
+
+        outcome.Should().BeOfType<ReplicaRelayOutcome.TargetGone>();
+        ask.Timeouts.Should().HaveCount(1);
+        new ReplicaRelayEnvelope(keys).OpenRequest(ask.Requests.Single())!.ExpectedProcess.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_send_that_skips_the_roster_refuses_this_process_and_answers_gone_for_another_process_of_this_replica()
+    {
+        var local = () => relay.SendWithoutRosterAsync(relay.Local, Kind, "x", Budget, TimeSpan.FromSeconds(5), CancellationToken.None);
+        await local.Should().ThrowAsync<ArgumentException>();
+
+        (await relay.SendWithoutRosterAsync(new ReplicaProcess("a", Guid.NewGuid()), Kind, "x", Budget, TimeSpan.FromSeconds(5), CancellationToken.None))
+            .Should().BeOfType<ReplicaRelayOutcome.TargetGone>();
+        ask.Timeouts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_caller_that_cancels_a_send_that_skips_the_roster_gets_the_cancellation()
+    {
+        using var caller = new CancellationTokenSource();
+        ask.Result = _ =>
+        {
+            caller.Cancel();
+            return AskResult.NotTaken;
+        };
+
+        var send = () => relay.SendWithoutRosterAsync(Target, Kind, "x", Budget, TimeSpan.FromSeconds(5), caller.Token);
+
+        await send.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public void The_relay_gives_the_sizes_its_envelope_seals()
+    {
+        var envelope = new ReplicaRelayEnvelope(keys);
+        var sealing = new ClusterAskReplicaRequestRelay(
+            Identity("a"), localDispatcher, envelope, new Lazy<IClusterAsk>(() => ask), status, time, NullLogger<ClusterAskReplicaRequestRelay>.Instance);
+
+        sealing.RequestSize(Kind, "payload", true).Should().Be(envelope.SealedRequestSize(Kind, "payload", true));
+        sealing.AnswerSize("payload").Should().Be(envelope.SealedAnswerSize("payload"));
+    }
+
+    [Fact]
     public async Task Live_peers_are_the_running_members_other_than_this_one()
     {
         RosterIs(Member("a", "active", true), Member("b", "fenced", false), Member("c", "draining", true), Member("d", "active", false));

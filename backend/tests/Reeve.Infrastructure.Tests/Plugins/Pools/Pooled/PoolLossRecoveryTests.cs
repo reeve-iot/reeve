@@ -23,6 +23,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     private readonly PooledBindings instances = new();
     private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
     private readonly IExternalPoolSessions sessions = Substitute.For<IExternalPoolSessions>();
+    private readonly IPoolLossOutage lossOutage = Substitute.For<IPoolLossOutage>();
     private readonly List<Guid> restarted = [];
     private readonly object gate = new();
     private readonly List<PoolLossRecovery> services = [];
@@ -71,7 +72,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
                 return await Record(call.Arg<Guid>());
             });
         Expect(3);
-        var recovery = new PoolLossRecovery(replicas, bindings, manager, sessions, NullLogger<PoolLossRecovery>.Instance);
+        var recovery = new PoolLossRecovery(replicas, bindings, manager, sessions, lossOutage, NullLogger<PoolLossRecovery>.Instance);
         services.Add(recovery);
         await recovery.StartAsync(CancellationToken.None);
         await replicas.ObservedAsync(replica).WaitAsync(HangGuard);
@@ -244,6 +245,82 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_walk_logs_no_Warning_for_a_restart_that_ended_on_a_replica_that_does_not_host_the_pool()
+    {
+        var replica = replicas.PublishIn(ExtraPool);
+        var bound = Bind(replica, 2);
+        manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await Record(call.Arg<Guid>());
+                return (CallResult)new CallResult.NotStarted(NotStartedReason.NotPoolHost);
+            });
+        var logger = new RecordingLogger<PoolLossRecovery>();
+        Expect(2);
+        await StartedAsync(logger);
+        await replicas.ObservedAsync(replica).WaitAsync(HangGuard);
+
+        await replicas.LoseAsync(replica);
+        await restartCount.Task.WaitAsync(HangGuard);
+        await Spin.UntilAsync(() => logger.Entries.Count(entry => entry.Message.Contains("met no pool", StringComparison.Ordinal)) == 2, HangGuard);
+
+        RestartedIds().Should().BeEquivalentTo(bound);
+        logger.Entries.Where(entry => entry.Message.Contains("met no pool", StringComparison.Ordinal)).Should().OnlyContain(entry => entry.Level == LogLevel.Debug);
+        logger.Entries.Should().NotContain(entry => entry.Message.Contains("did not succeed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_restart_that_ended_on_a_replica_that_does_not_host_the_pool_records_the_outage_of_each_instance()
+    {
+        var replica = replicas.PublishIn(ExtraPool);
+        var bound = Bind(replica, 2);
+        manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await Record(call.Arg<Guid>());
+                return (CallResult)new CallResult.NotStarted(NotStartedReason.NotPoolHost);
+            });
+        Expect(2);
+        await StartedAsync();
+        await replicas.ObservedAsync(replica).WaitAsync(HangGuard);
+
+        await replicas.LoseAsync(replica);
+        await restartCount.Task.WaitAsync(HangGuard);
+        await Spin.UntilAsync(() => lossOutage.ReceivedCalls().Count() == 2, HangGuard);
+
+        foreach (var instanceId in bound)
+        {
+            lossOutage.Received(1).NotePoolLost(instanceId);
+        }
+    }
+
+    [Fact]
+    public async Task A_restart_that_succeeded_or_failed_for_another_reason_records_no_pool_outage()
+    {
+        var replica = replicas.PublishIn(ExtraPool);
+        Bind(replica, 2);
+        var answers = new Queue<CallResult>([new CallResult.Ok(null), new CallResult.Failed("the pool refused the start", null)]);
+        manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await Record(call.Arg<Guid>());
+                lock (gate)
+                {
+                    return answers.Dequeue();
+                }
+            });
+        Expect(2);
+        await StartedAsync();
+        await replicas.ObservedAsync(replica).WaitAsync(HangGuard);
+
+        await replicas.LoseAsync(replica);
+        await restartCount.Task.WaitAsync(HangGuard);
+        await StopAllAsync();
+
+        lossOutage.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_lost_session_keeps_its_Warning()
     {
         var replica = replicas.PublishIn(ExtraPool);
@@ -317,7 +394,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
         var bound = Bind(replica, 2);
         var logger = new RecordingLogger<PoolLossRecovery>();
         var spy = new ObservedReplicas(directory);
-        var recovery = new PoolLossRecovery(spy, instances, manager, sessions, logger);
+        var recovery = new PoolLossRecovery(spy, instances, manager, sessions, lossOutage, logger);
         services.Add(recovery);
         Expect(2);
         var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -446,18 +523,26 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await StopAllAsync();
         foreach (var service in services)
         {
-            await service.StopAsync(CancellationToken.None);
             service.Dispose();
         }
 
         replicas.Dispose();
     }
 
+    private async Task StopAllAsync()
+    {
+        foreach (var service in services)
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
     private async Task<PoolLossRecovery> StartedAsync(ILogger<PoolLossRecovery>? logger = null)
     {
-        var recovery = new PoolLossRecovery(replicas, instances, manager, sessions, logger ?? NullLogger<PoolLossRecovery>.Instance);
+        var recovery = new PoolLossRecovery(replicas, instances, manager, sessions, lossOutage, logger ?? NullLogger<PoolLossRecovery>.Instance);
         services.Add(recovery);
         await recovery.StartAsync(CancellationToken.None);
         return recovery;

@@ -117,7 +117,7 @@ Rotation and recovery are in [Configuration](configuration.md#data-protection-ke
 
 ## Optional profile credentials
 
-The Matter bridge, the media plane, the default pool as a service of its own and an extra plugin pool are opt-in Compose
+The Matter bridge, the media plane and a plugin pool are opt-in Compose
 additions with their own credential overlays:
 
 | Overlay | Supplies | Files under `deploy/secrets/` |
@@ -126,8 +126,7 @@ additions with their own credential overlays:
 | `docker-compose.media-plane-secrets.yml` | The media plane's `Password` and `IngestSecret` to the backend | `cameras-media-plane-password`, `cameras-media-plane-ingest-secret` |
 | `docker-compose.matter-dac-key-secrets.yml` | The bridge's production DAC key (`MATTER_DAC_KEY_FILE`) | `matter-dac-key` |
 | `docker-compose.multi.profile-secrets.yml` | The same profile credentials to replicas two and three | as above |
-| `docker-compose.default-pool.yml` | The default pool's token, to the backend (`Plugins__Pools__Default__Token_FILE`) and to the `default-pool` service (`REEVE_POOL_TOKEN_FILE`); `bootstrap-secrets.sh` creates it | `default-pool-token` |
-| `docker-compose.plugin-pool.yml` | An extra plugin pool's token (`REEVE_POOL_TOKEN_FILE`) | `plugin-pool-token` |
+| `docker-compose.plugin-pool.yml` | A plugin pool's token, as the panel showed it (`REEVE_POOL_TOKEN_FILE`); the backend holds no pool token | `plugin-pool-token` |
 
 Create the files with restrictive host permissions. The pool's token file follows the pattern of the other files:
 the directory at mode `0700` and the file at mode `0644`, owned by the operator; on another machine, a directory only
@@ -152,8 +151,7 @@ supplies credentials to replicas two and three.
 | Default | `docker-compose.yml` |
 | Multi-replica | `docker-compose.yml`, `docker-compose.multi.yml` |
 | Profiles | `docker-compose.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.media-plane-secrets.yml` |
-| Default pool as a service | `docker-compose.yml`, `docker-compose.default-pool.yml` |
-| Extra plugin pool | `docker-compose.yml`, `docker-compose.plugin-pool.yml` |
+| Plugin pool | `docker-compose.yml`, `docker-compose.plugin-pool.yml` |
 | Optional Matter DAC key | `docker-compose.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.matter-dac-key-secrets.yml` |
 | Multi-replica profiles | `docker-compose.yml`, `docker-compose.multi.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
 | Single provider | `docker-compose.yml`, `docker-compose.secret-providers.yml` |
@@ -169,7 +167,7 @@ supplies credentials to replicas two and three.
 that no service has two sources (value, `_FILE`, `_REF`) for one secret. An empty value or reference is
 ignored by the backend; a `_FILE` setting is a source even when its path is empty. It checks every row again
 with non-empty profile values, taking the remaining settings from `.env.example`. Run it by hand after changing
-an overlay. CI runs it when a Compose file, `.env.example` or a file under `deploy/scripts/` changes.
+an overlay. CI runs it when a Compose file, `.env.example` or a file under `deploy/scripts/` or `deploy/balancer/` changes.
 
 ## Moving stored secrets to a provider
 

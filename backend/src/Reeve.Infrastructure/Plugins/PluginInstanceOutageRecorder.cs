@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Workloads.Gateway;
 
@@ -14,35 +15,46 @@ public interface IPluginInstanceOutageDrain
     Task WhenAppliedAsync(CancellationToken cancellationToken);
 }
 
-public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IPluginInstanceOutageDrain
+public interface IPoolLossOutage
+{
+    void NotePoolLost(Guid instanceId);
+}
+
+public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IPluginInstanceOutageDrain, IPoolLossOutage
 {
     private readonly Channel<Change> _changes =
         Channel.CreateUnbounded<Change>(new UnboundedChannelOptions { SingleReader = true });
     private readonly IServiceScopeFactory _scopes;
     private readonly bool _clustered;
+    private readonly IPoolHostRule _poolHostRule;
     private readonly ILogger<PluginInstanceOutageRecorder> _logger;
 
     public PluginInstanceOutageRecorder(
         PluginRuntimeRecords records,
         IServiceScopeFactory scopes,
         IOwnershipCoordinationMode coordination,
+        IPoolHostRule poolHostRule,
         ILogger<PluginInstanceOutageRecorder> logger)
     {
         _scopes = scopes;
         _clustered = coordination.IsClustered;
+        _poolHostRule = poolHostRule;
         _logger = logger;
         records.InstanceStatusChanged += record =>
         {
             if (record.Status is InstanceStatus.Running or InstanceStatus.Faulted)
-                _changes.Writer.TryWrite(new Change(record.InstanceId, record.Status, null, record.PluginTypeId, record.Version));
+                _changes.Writer.TryWrite(new Change(record.InstanceId, record.Status, null, record.PluginTypeId, record.Version, false));
         };
-        records.InstanceStopCompleted += instanceId => _changes.Writer.TryWrite(new Change(instanceId, InstanceStatus.Stopped, null, string.Empty, null));
+        records.InstanceStopCompleted += instanceId => _changes.Writer.TryWrite(new Change(instanceId, InstanceStatus.Stopped, null, string.Empty, null, false));
     }
+
+    public void NotePoolLost(Guid instanceId) =>
+        _changes.Writer.TryWrite(new Change(instanceId, InstanceStatus.Faulted, null, string.Empty, null, true));
 
     public Task WhenAppliedAsync(CancellationToken cancellationToken)
     {
         var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        return _changes.Writer.TryWrite(new Change(Guid.Empty, default, drained, string.Empty, null))
+        return _changes.Writer.TryWrite(new Change(Guid.Empty, default, drained, string.Empty, null, false))
             ? drained.Task.WaitAsync(cancellationToken)
             : Task.CompletedTask;
     }
@@ -71,11 +83,11 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
     }
 
     private readonly record struct Change(
-        Guid InstanceId, InstanceStatus Status, TaskCompletionSource? Drained, string PluginTypeId, string? Version);
+        Guid InstanceId, InstanceStatus Status, TaskCompletionSource? Drained, string PluginTypeId, string? Version, bool PoolLost);
 
     private async Task ApplyAsync(Change change, CancellationToken cancellationToken)
     {
-        var (instanceId, status, _, _, _) = change;
+        var (instanceId, status, _, _, _, _) = change;
         using var scope = _scopes.CreateScope();
         var outage = scope.ServiceProvider.GetRequiredService<IPluginInstanceOutage>();
         switch (status)
@@ -83,7 +95,7 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
             case InstanceStatus.Running:
                 await LiftOnStartAsync(outage, scope.ServiceProvider.GetRequiredService<IAdapterSessionPresence>(), change, cancellationToken);
                 break;
-            case InstanceStatus.Faulted when !_clustered:
+            case InstanceStatus.Faulted when RecordsFault(change):
                 await outage.RecordAsync(instanceId, cancellationToken);
                 break;
             case InstanceStatus.Stopped:
@@ -91,6 +103,9 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
                 break;
         }
     }
+
+    private bool RecordsFault(Change change) =>
+        !_clustered || change.PoolLost || _poolHostRule.SingleCopyFor(change.PluginTypeId);
 
     private async Task LiftOnStartAsync(
         IPluginInstanceOutage outage, IAdapterSessionPresence presence, Change change, CancellationToken cancellationToken)

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
+using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
@@ -21,6 +22,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
     private readonly ReeveDbContext dbContext;
     private readonly ISystemClock clock;
     private readonly ILogicalDeviceRealtimeNotifier notifier;
+    private readonly IDeviceRealtimeNotifier availabilityNotifier;
     private readonly ILogger<PluginDeviceRuntimeService> logger;
     private readonly AutomationFreshnessOptions freshness;
     private readonly Plugins.DeviceIngestViewCache ingestViews;
@@ -29,6 +31,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         ReeveDbContext dbContext,
         ISystemClock clock,
         ILogicalDeviceRealtimeNotifier notifier,
+        IDeviceRealtimeNotifier availabilityNotifier,
         ILogger<PluginDeviceRuntimeService> logger,
         Plugins.DeviceIngestViewCache ingestViews,
         Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null)
@@ -37,6 +40,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         this.dbContext = dbContext;
         this.clock = clock;
         this.notifier = notifier;
+        this.availabilityNotifier = availabilityNotifier;
         this.logger = logger;
         this.freshness = freshnessOptions?.Value ?? new AutomationFreshnessOptions();
     }
@@ -69,6 +73,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         LogicalDevice aggregate;
         DeviceSource source;
         string previousFriendlyName;
+        DeviceAvailability? previousAvailability;
         bool createdLogicalDevice, createdDeviceSource;
         var baseNow = now;
         for (var attempt = 0; ; attempt++)
@@ -85,6 +90,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
                     cancellationToken);
             DeviceSource? foundSource = found?.Sources.First(s => s.PluginInstanceId == request.PluginInstanceId && s.ExternalId == externalId);
 
+            previousAvailability = found?.Availability;
             if (found != null)
             {
                 now = EnsureMonotonicTimestamp(now, found.UpdatedAtUtc);
@@ -141,7 +147,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             await GenerateMergeSuggestionsAsync(aggregate, now, cancellationToken);
         }
 
-        await NotifyChangedAsync(aggregate, deferPush, cancellationToken);
+        await NotifyChangedAsync(aggregate, previousAvailability, deferPush, cancellationToken);
 
         if (!string.Equals(previousFriendlyName, aggregate.FriendlyName, StringComparison.Ordinal))
         {
@@ -367,12 +373,13 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         }
 
         var now = EnsureMonotonicTimestamp(timestamp ?? clock.UtcNow, aggregate.UpdatedAtUtc);
+        var previousAvailability = aggregate.Availability;
 
         try
         {
             RecordHealth(aggregate, sourceId, (DomainSourceHealth)health, now);
             await dbContext.SaveChangesAsync(cancellationToken);
-            await NotifyChangedAsync(aggregate, deferPush, cancellationToken);
+            await NotifyChangedAsync(aggregate, previousAvailability, deferPush, cancellationToken);
         }
         catch (InvalidLogicalDeviceOperationDomainException ex)
         {
@@ -388,61 +395,69 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         Guid logicalDeviceId,
         Guid sourceId,
         ContractSourceHealth health,
-        DateTimeOffset timestamp,
         CancellationToken cancellationToken = default)
     {
         var domainHealth = (DomainSourceHealth)health;
 
-        var sourceUpdated = await dbContext.DeviceSources
-            .Where(s => s.Id == sourceId
+        var drifted = await dbContext.DeviceSources
+            .AsNoTracking()
+            .AnyAsync(s => s.Id == sourceId
                 && EF.Property<Guid?>(s, "LogicalDeviceId") == logicalDeviceId
-                && (s.Health != domainHealth || s.OfflineByHost))
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(p => p.Health, domainHealth)
-                .SetProperty(p => p.OfflineByHost, false)
-                .SetProperty(p => p.LastSeenAtUtc, timestamp),
+                && (s.Health != domainHealth || s.OfflineByHost),
                 cancellationToken);
 
-        if (sourceUpdated > 0)
-        {
-            await dbContext.LogicalDevices
-                .Where(d => d.Id == logicalDeviceId && d.UpdatedAtUtc < timestamp)
-                .ExecuteUpdateAsync(d => d.SetProperty(p => p.UpdatedAtUtc, timestamp), cancellationToken);
-
-            ingestViews.InvalidateAfterCommit(dbContext, logicalDeviceId);
-        }
-
-        return sourceUpdated;
+        return drifted ? 1 : 0;
     }
 
     public async Task NotifyRehomedAsync(
         Guid oldDeviceId,
         Guid targetDeviceId,
+        DeviceAvailability? oldPreviousAvailability = null,
+        DeviceAvailability? targetPreviousAvailability = null,
         Action<Func<CancellationToken, Task>>? deferPush = null,
         CancellationToken cancellationToken = default)
     {
-        foreach (var id in new[] { oldDeviceId, targetDeviceId }.Distinct())
+        var previousById = new Dictionary<Guid, DeviceAvailability?>
+        {
+            [oldDeviceId] = oldPreviousAvailability,
+            [targetDeviceId] = targetPreviousAvailability,
+        };
+        foreach (var (id, previous) in previousById)
         {
             var aggregate = await dbContext.LogicalDevices.Include(device => device.Sources)
                 .ThenInclude(source => source.CurrentState).SingleOrDefaultAsync(device => device.Id == id, cancellationToken);
-            if (aggregate is not null) await NotifyChangedAsync(aggregate, deferPush, cancellationToken);
+            if (aggregate is not null) await NotifyChangedAsync(aggregate, previous, deferPush, cancellationToken);
         }
     }
 
     private async Task NotifyChangedAsync(
-        LogicalDevice aggregate, Action<Func<CancellationToken, Task>>? deferPush, CancellationToken cancellationToken)
+        LogicalDevice aggregate,
+        DeviceAvailability? previousAvailability,
+        Action<Func<CancellationToken, Task>>? deferPush,
+        CancellationToken cancellationToken)
     {
         try
         {
             var changed = new LogicalDeviceChangedEvent(aggregate.Id, aggregate.ToDto(clock.UtcNow, freshness));
-            if (deferPush is null)
-                await notifier.NotifyLogicalDeviceChangedAsync(changed, cancellationToken);
-            else
-                deferPush(ct => notifier.NotifyLogicalDeviceChangedAsync(changed, ct));
+            await PushAsync(ct => notifier.NotifyLogicalDeviceChangedAsync(changed, ct));
+            if (previousAvailability is { } previous && previous != aggregate.Availability)
+            {
+                var availabilityChanged = new DeviceAvailabilityChangedEvent(
+                    aggregate.Id, aggregate.Availability.ToString(), aggregate.UpdatedAtUtc);
+                await PushAsync(ct => availabilityNotifier.NotifyDeviceAvailabilityChangedAsync(availabilityChanged, ct));
+            }
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Failed to send logical device runtime notification for {LogicalDeviceId}.", aggregate.Id);
+        }
+
+        async Task PushAsync(Func<CancellationToken, Task> push)
+        {
+            if (deferPush is null)
+                await push(cancellationToken);
+            else
+                deferPush(push);
         }
     }
 

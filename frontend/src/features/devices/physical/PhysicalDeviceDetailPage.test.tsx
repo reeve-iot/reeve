@@ -9,7 +9,7 @@ import { queryClient } from '../../../lib/queryClient'
 import { formatTimestamp } from '../../../lib/formatDate'
 import { queryKeys } from '../../../lib/queryKeys'
 import { buildUser, physicalDeviceDetailsFixture, testIds } from '../../../test/fixtures'
-import { renderApp } from '../../../test/render'
+import { renderApp, warmUpRoute } from '../../../test/render'
 import { server } from '../../../test/server'
 import { DIAGNOSTICS_STORAGE_KEY } from '../components/diagnosticsBlocks'
 import { resetViewModeStore, useViewModeStore } from '../../viewMode/viewModeStore'
@@ -42,9 +42,7 @@ async function chooseFromMenu(name: string) {
 
 beforeAll(async () => {
   seedViewMode('advanced')
-  await renderApp({ path: STANDBY })
-  await screen.findByRole('heading', { name: 'Kitchen Light Cloud' })
-  cleanup()
+  await warmUpRoute({ path: STANDBY }, (wait) => screen.findByRole('heading', { name: 'Kitchen Light Cloud' }, wait))
 })
 
 beforeEach(() => {

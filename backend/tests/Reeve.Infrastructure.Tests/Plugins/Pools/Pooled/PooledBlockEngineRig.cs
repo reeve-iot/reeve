@@ -132,19 +132,22 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
         }
     }
 
-    public static Task<PooledBlockEngineRig> StartAsync(PoolTransport transport, params (string TypeId, string AssemblyPath)[] owners) =>
-        StartAsync(transport, false, null, owners);
+    public static Task<PooledBlockEngineRig> StartAsync(params (string TypeId, string AssemblyPath)[] owners) =>
+        StartAsync(false, null, owners);
 
-    public static Task<PooledBlockEngineRig> StartLiveAsync(PoolTransport transport, params (string TypeId, string AssemblyPath)[] owners) =>
-        StartAsync(transport, true, null, owners);
+    public static Task<PooledBlockEngineRig> StartLiveAsync(params (string TypeId, string AssemblyPath)[] owners) =>
+        StartAsync(true, null, owners);
 
     public static Task<PooledBlockEngineRig> StartLiveAsync(TimeProvider clock, params (string TypeId, string AssemblyPath)[] owners) =>
-        StartAsync(PoolTransport.Pipes, true, clock, owners);
+        StartAsync(true, clock, owners);
 
-    private static async Task<PooledBlockEngineRig> StartAsync(PoolTransport transport, bool live, TimeProvider? clock, (string TypeId, string AssemblyPath)[] owners)
+    private static async Task<PooledBlockEngineRig> StartAsync(bool live, TimeProvider? clock, (string TypeId, string AssemblyPath)[] owners)
     {
         var chosen = owners.Length == 0 ? [(FixtureTypeId, FixturePath)] : owners;
-        var container = PoolHostContainer.Build(new PoolHostContainerOptions() { Clock = clock, Transport = transport });
+        var container = PoolHostContainer.Build(new PoolHostContainerOptions()
+        {
+            Clock = clock,
+        });
         var rig = new PooledBlockEngineRig(
             container, [.. chosen.Select(owner => OwnerOf(owner.TypeId, owner.AssemblyPath, "1.0.0"))], live);
         try
@@ -278,7 +281,7 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
             Paths, TestTypeRegistry.Create(), Registry,
             Live?.TriggerRegistry ?? new TriggerPluginRegistry([], []), Live?.Reloader ?? new AutomationTriggerReloader(), new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
             new SafeModeState(false, null),
-            Live?.TriggerServices ?? InertTriggerServices.Create(), new FixedPoolAssignments(), (Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots?)Live?.Bus ?? new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(), new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, owners);
+            Live?.TriggerServices ?? InertTriggerServices.Create(), FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds), (Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots?)Live?.Bus ?? new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(), new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, owners);
 
     private ReeveDbContext NewDb() =>
         new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(database).ConfigureWarnings(IgnoreTransactions).Options);

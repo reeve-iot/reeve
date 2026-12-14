@@ -90,8 +90,7 @@ interface WizardProps {
   open?: boolean
   seedKey?: string
   manifest?: PluginManifest
-  updateForInstanceId?: string
-  updateForInstanceName?: string
+  instance?: { pluginInstanceId: string; displayName: string }
   currentVersion?: string
   version?: string
 }
@@ -106,9 +105,11 @@ function wizardElement(props: WizardProps = {}) {
       version={version}
       manifestJson={JSON.stringify(m)}
       manifest={m}
-      updateForInstanceId={props.updateForInstanceId}
-      updateForInstanceName={props.updateForInstanceName}
-      updateForInstanceEnabled={false}
+      target={
+        props.instance
+          ? { kind: 'changeVersion', instance: { ...props.instance, isEnabled: false, currentVersion: props.currentVersion ?? null } }
+          : { kind: 'install' }
+      }
       currentVersion={props.currentVersion}
       onClose={() => {}}
     />
@@ -181,7 +182,9 @@ describe('the install request body', () => {
     await clickNext()
     await clickNext()
     await clickNext()
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
     const body = install.mock.calls[0][1] as Record<string, unknown>
@@ -308,7 +311,9 @@ describe('WorkloadInstallWizard — a fresh install creates its own instance', (
     await clickNext()
     await clickNext()
     await clickNext()
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
   }
 
   it('creates the instance with the identity the wizard collected', async () => {
@@ -331,7 +336,9 @@ describe('WorkloadInstallWizard — a fresh install creates its own instance', (
     await userEvent.type(deviceIp, '10.0.0.5')
     await clickNext()
     await clickNext()
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(createInstance).toHaveBeenCalledTimes(1))
     expect(createInstance).toHaveBeenCalledWith({
@@ -363,7 +370,9 @@ describe('WorkloadInstallWizard — a fresh install creates its own instance', (
     await userEvent.type(logLevel, 'trace')
     await clickNext()
     await clickNext()
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(createInstance).toHaveBeenCalledTimes(1))
     const installed = install.mock.calls[0][1] as Record<string, unknown>
@@ -419,7 +428,9 @@ describe('WorkloadInstallWizard — a fresh install creates its own instance', (
     await driveAndDeploy()
     await screen.findByTestId('wizard-install-instance-not-created-snackbar')
 
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await screen.findByTestId('workload-deploy-status')
     await waitFor(() =>
@@ -443,7 +454,9 @@ describe('WorkloadInstallWizard — a fresh install creates its own instance', (
     await clickNext()
     await clickNext()
     await clickNext()
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
     await waitFor(() => expect(createInstance).toHaveBeenCalledTimes(1))
 
     view.setProps({ open: false })
@@ -525,10 +538,12 @@ describe('WorkloadInstallWizard — update request target', () => {
       hostsRequested: [], hostsGranted: [], allHostsGranted: false,
     })
 
-    renderWizard({ updateForInstanceId: targetId, updateForInstanceName: 'Newer', currentVersion: '1.0.0', version: '1.1.0' })
+    renderWizard({ instance: { pluginInstanceId: targetId, displayName: 'Newer' }, currentVersion: '1.0.0', version: '1.1.0' })
     await userEvent.click(await screen.findByTestId('consent-ack'))
     await clickNext()
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(screen.getByTestId('anomaly-confirm')).toBeInTheDocument())
     expect(install.mock.calls[0]![1].instanceId).toBe(targetId)

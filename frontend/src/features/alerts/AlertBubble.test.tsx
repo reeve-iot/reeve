@@ -1,17 +1,21 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
 import { buildUser } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { alertPage, wireAlert } from '../../test/systemFixtures'
 import { resetViewModeStore, useViewModeStore } from '../viewMode/viewModeStore'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/dashboard' })
-  cleanup()
+  seedViewMode('advanced')
+  serveBubble([wireAlert({ severity: 'Error' }), wireAlert({ severity: 'Warning' }), wireAlert({ severity: 'Warning' })])
+  await warmUpRoute(
+    { path: '/app/dashboard', user: buildUser(OPERATOR, ['Operator']) },
+    (wait) => screen.findByRole('button', { name: 'Notifications, 3 new' }, wait),
+  )
 })
 
 function seedViewMode(mode: 'basic' | 'advanced') {

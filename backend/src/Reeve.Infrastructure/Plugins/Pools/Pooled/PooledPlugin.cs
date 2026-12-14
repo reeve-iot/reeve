@@ -23,15 +23,10 @@ using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVersionFact
+internal class PooledPlugin : PooledInstance
 {
-    public const string PoolNotRunningMessage = "The pool process that ran this plugin is not running.";
-
-    public static readonly TimeSpan PoolComesUp = TimeSpan.FromSeconds(20);
-
     public static readonly TimeSpan FirstDialWindow = ReconnectBackoff.DefaultMaxDelay + (2 * PoolHandshake.Timeout);
 
-    private readonly string pluginTypeId;
     private readonly string assemblyPath;
     private readonly string? version;
     private readonly PluginDeclaration declared;
@@ -41,22 +36,16 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     private readonly IReadOnlyDictionary<string, string> config;
     private readonly IPluginHostServices host;
     private readonly IPoolReplicas replicas;
-    private readonly IPoolAssignments assignments;
-    private readonly PoolCalls calls;
     private readonly PooledBindings bindings;
-    private readonly TimeProvider timeProvider;
     private readonly ILoggerFactory loggerFactory;
     private readonly PooledHandles handles;
     private readonly PoolEgressAccess egress;
     private readonly PooledHealth health;
-    private readonly TimeSpan contractBound;
     private readonly int cacheMaxEntries;
     private volatile bool started;
-    private volatile string? poolId;
     private volatile PooledBinding? startedBinding;
-    private volatile Exposed? exposed;
-
-    private static readonly InstanceFacts NoFacts = new(null, null, null, null, null, null);
+    private volatile Live? live;
+    private readonly IPooledFunnel funnel;
 
     public PooledPlugin(
         Guid instanceId,
@@ -80,12 +69,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         PooledCallBudgets budgets,
         PooledHandles handles,
         int cacheMaxEntries)
+        : base(instanceId, pluginTypeId, assignments, calls, timeProvider, loggerFactory, contractBound, budgets, null)
     {
         this.cacheMaxEntries = cacheMaxEntries;
-        this.contractBound = contractBound;
-        Budgets = budgets;
-        InstanceId = instanceId;
-        this.pluginTypeId = pluginTypeId;
         this.assemblyPath = assemblyPath;
         this.version = version;
         this.declared = declared;
@@ -95,58 +81,28 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         this.config = config;
         this.host = host;
         this.replicas = replicas;
-        this.assignments = assignments;
-        this.calls = calls;
         this.bindings = bindings;
-        this.timeProvider = timeProvider;
         this.loggerFactory = loggerFactory;
         this.handles = handles;
         this.egress = egress;
-        health = new PooledHealth(ReadHealthAsync, () => calls.Failures.PoolNotRunningText(PoolForFailures), timeProvider);
-        Menu = new PooledMenu(ReadMenuAsync, loggerFactory.CreateLogger<PooledMenu>(), instanceId);
+        funnel = new PooledSessionFunnel(calls, RunningOn, () => PoolForFailures, pluginTypeId);
+        health = new PooledHealth(ReadHealthAsync, () => calls.Failures.PoolNotRunningText(PoolForFailures, pluginTypeId), timeProvider);
     }
 
-    public Guid InstanceId { get; }
-
-    internal string? PoolId => poolId;
-
-    internal PoolFailures Failures => calls.Failures;
-
-    internal string PoolForFailures => poolId ?? assignments.PoolOf(pluginTypeId);
-
-    internal string? AssignedElsewhere()
-    {
-        if (poolId is not { } bound)
-        {
-            return null;
-        }
-
-        var assigned = assignments.PoolOf(pluginTypeId);
-        return string.Equals(assigned, bound, StringComparison.Ordinal) ? null : assigned;
-    }
+    public override PoolReplicaId? BoundReplica => live?.Binding.ReplicaId;
 
     internal Task HealthSettled => health.Settled;
 
-    internal PooledMenu Menu { get; }
+    internal PooledBinding? Binding => live?.Binding;
 
-    internal TimeSpan ContractBound => contractBound;
+    protected override PooledExposure? Exposure => live?.Exposure;
 
-    internal PooledCallBudgets Budgets { get; }
+    protected override IPooledFunnel Funnel => funnel;
 
-    internal InstanceFacts Facts => exposed?.Facts ?? NoFacts;
-
-    internal TimeProvider TimeProvider => timeProvider;
-
-    internal PooledBinding? Binding => exposed?.Binding;
-
-    string? IPluginVersionFact.PluginVersion => exposed?.Facts.PluginVersion;
-
-    internal bool Has(string contract) => exposed?.Contracts.Contains(contract) ?? false;
-
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public override async Task StartAsync(CancellationToken cancellationToken)
     {
         var (running, assemblySha256) = await VerifyTypeAsync(
-            replicas, calls.Launches, timeProvider, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+            replicas, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
         var offer = await offers.ForAsync(running, pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
         poolId = running.PoolId;
         var replicaId = running.ReplicaId;
@@ -198,12 +154,12 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             bound.EndStart();
             health.Prime(answer.Health);
             Menu.Prime(answer.Menu);
-            exposed = Expose(created.Capabilities, contracts, bound);
+            live = new Live(PooledExposure.Build(this, created.Capabilities, contracts, () => new PooledWebRtcSource(this, () => Binding, handles, loggerFactory)), bound);
         }
         catch
         {
             started = false;
-            exposed = null;
+            live = null;
             if (cancellationToken.IsCancellationRequested)
             {
                 bindings.Unbind(bound);
@@ -227,39 +183,25 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
     internal static async Task<(PoolReplica Replica, string AssemblySha256)> VerifyTypeAsync(
         IPoolReplicas replicas,
-        PoolLaunches launches,
-        TimeProvider timeProvider,
         IPooledTypeVerification verification,
         PluginAssemblyHashes hashes,
         string pluginTypeId,
-        string poolId,
+        string? poolId,
         string? version,
         string assemblyPath,
         PluginDeclaration declared,
         CancellationToken cancellationToken)
     {
-        var running = launches.Connects(poolId)
-            ? replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotConnectedForStart(pluginTypeId, poolId)
-            : await WaitForDefaultPoolAsync(replicas, timeProvider, pluginTypeId, poolId, cancellationToken).ConfigureAwait(false);
+        if (poolId is null)
+        {
+            throw PooledCallFailures.TypeUnplaced(pluginTypeId);
+        }
+
+        var running = replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotConnectedForStart(pluginTypeId, poolId);
 
         var assemblySha256 = await VerifyTypeInAsync(
             running, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
         return (running, assemblySha256);
-    }
-
-    private static async Task<PoolReplica> WaitForDefaultPoolAsync(
-        IPoolReplicas replicas, TimeProvider timeProvider, string pluginTypeId, string poolId, CancellationToken cancellationToken)
-    {
-        using var budget = new CancellationTokenSource(PoolComesUp, timeProvider);
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
-        try
-        {
-            return await replicas.WaitForLocalAsync(poolId, waiting.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, poolId, PoolComesUp);
-        }
     }
 
     internal static async Task<string> VerifyTypeInAsync(
@@ -278,7 +220,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         return assemblySha256;
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken)
+    public override async Task StopAsync(CancellationToken cancellationToken)
     {
         if (RunningOn() is not { } running)
         {
@@ -302,11 +244,11 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public override async ValueTask DisposeAsync()
     {
         var running = RunningOn();
         started = false;
-        exposed = null;
+        live = null;
         try
         {
             if (running is not null)
@@ -323,7 +265,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         }
     }
 
-    public PluginHealthReport GetHealth()
+    public override PluginHealthReport GetHealth()
     {
         if (!started || startedBinding is not { } current)
         {
@@ -332,180 +274,10 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
         return calls.IsPublished(current.ReplicaId)
             ? health.Read()
-            : new PluginHealthReport(PluginHealthStatus.Faulted, calls.Failures.PoolNotRunningText(PoolForFailures), timeProvider.GetUtcNow());
+            : new PluginHealthReport(PluginHealthStatus.Faulted, calls.Failures.PoolNotRunningText(PoolForFailures, pluginTypeId), timeProvider.GetUtcNow());
     }
 
-    public T? TryGetCapability<T>()
-        where T : class
-    {
-        if (exposed is not { } current)
-        {
-            return null;
-        }
-
-        if (!TryFirstCapability<T>(current, out var capability))
-        {
-            TrySecondCapability<T>(current, out capability);
-        }
-
-        return capability as T;
-    }
-
-    private bool TryFirstCapability<T>(Exposed current, out object? capability)
-    {
-        if (typeof(T) == typeof(IReevePlugin))
-        {
-            capability = this;
-            return true;
-        }
-
-        if (typeof(T) == typeof(IInputPlugin))
-        {
-            capability = current.Input;
-            return true;
-        }
-
-        if (typeof(T) == typeof(INotificationSink))
-        {
-            capability = current.Sink;
-            return true;
-        }
-
-        if (typeof(T) == typeof(IOutputPlugin))
-        {
-            capability = current.Sink ?? (object?)current.Output;
-            return true;
-        }
-
-        if (typeof(T) == typeof(IPeerCallHandler))
-        {
-            capability = current.Peer;
-            return true;
-        }
-
-        if (typeof(T) == typeof(IPluginViewProvider))
-        {
-            capability = current.Views;
-            return true;
-        }
-
-        if (typeof(T) == typeof(IPluginNavigationProvider))
-        {
-            capability = current.Navigation;
-            return true;
-        }
-
-        if (typeof(T) == typeof(IPluginDiagnostics))
-        {
-            capability = current.Diagnostics;
-            return true;
-        }
-
-        if (typeof(T) == typeof(IPluginDiagnosticsView))
-        {
-            capability = current.DiagnosticsView;
-            return true;
-        }
-
-        if (typeof(T) == typeof(IDeviceSourceRemovalHandler))
-        {
-            capability = current.SourceRemoval;
-            return true;
-        }
-
-        capability = null;
-        return false;
-    }
-
-    private static void TrySecondCapability<T>(Exposed current, out object? capability)
-    {
-        if (typeof(T) == typeof(IDiscoveryProvider))
-        {
-            capability = current.Discovery;
-            return;
-        }
-
-        if (typeof(T) == typeof(IDeviceOnboardingProvider))
-        {
-            capability = current.Onboarding;
-            return;
-        }
-
-        if (typeof(T) == typeof(IHttpEndpointPlugin))
-        {
-            capability = current.HttpEndpoint;
-            return;
-        }
-
-        if (typeof(T) == typeof(ICameraWebRtcSource))
-        {
-            capability = current.WebRtc;
-            return;
-        }
-
-        if (typeof(T) == typeof(ICameraMediaSource))
-        {
-            capability = current.CameraMedia;
-            return;
-        }
-
-        if (typeof(T) == typeof(ICameraPlaneIngestSource))
-        {
-            capability = current.PlaneIngest;
-            return;
-        }
-
-        if (typeof(T) == typeof(IAdapterTelemetryIngestor))
-        {
-            capability = current.Telemetry;
-            return;
-        }
-
-        if (typeof(T) == typeof(IAdapterDataFrameIngestor))
-        {
-            capability = current.DataFrames;
-            return;
-        }
-
-        if (typeof(T) == typeof(IAdapterObservationConsumer))
-        {
-            capability = current.Observation;
-            return;
-        }
-
-        if (typeof(T) == typeof(IAdapterObservationCheckpointSource))
-        {
-            capability = current.Checkpoints;
-            return;
-        }
-
-        if (typeof(T) == typeof(IPluginDrainable))
-        {
-            capability = current.Drain;
-            return;
-        }
-
-        capability = null;
-    }
-
-    internal async Task<TResponse> CallAsync<TRequest, TResponse>(
-        string target,
-        TRequest request,
-        JsonTypeInfo<TRequest> requestInfo,
-        JsonTypeInfo<TResponse> responseInfo,
-        TimeSpan deadline,
-        CancellationToken cancellationToken) =>
-        await InvokeAsync(
-            RunningOn() ?? throw calls.Failures.PoolNotRunning(PoolForFailures),
-            target,
-            request,
-            requestInfo,
-            responseInfo,
-            deadline,
-            cancellationToken,
-            PoolOwners.Instance(InstanceId)).ConfigureAwait(false);
-
-    private async Task<TResponse> InvokeAsync<TRequest, TResponse>(
+    private Task<TResponse> InvokeAsync<TRequest, TResponse>(
         PoolReplicaId replicaId,
         string target,
         TRequest request,
@@ -514,17 +286,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         TimeSpan deadline,
         CancellationToken cancellationToken,
         string? owner = null,
-        PoolCallClass callClass = PoolCallClass.Normal)
-    {
-        try
-        {
-            return await calls.CallAsync(replicaId, target, request, requestInfo, responseInfo, new PoolCallOptions(deadline, Owner: owner, Class: callClass), cancellationToken).ConfigureAwait(false);
-        }
-        catch (PoolCallException exception)
-        {
-            throw calls.Failures.Map(exception, PoolForFailures);
-        }
-    }
+        PoolCallClass callClass = PoolCallClass.Normal) =>
+        MappedAsync(calls.CallAsync(replicaId, target, request, requestInfo, responseInfo, new PoolCallOptions(deadline, Owner: owner, Class: callClass), cancellationToken));
 
     private PoolReplicaId? RunningOn() =>
         started && startedBinding is { } current && calls.IsPublished(current.ReplicaId) ? current.ReplicaId : null;
@@ -561,7 +324,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
     private async Task<PluginHealthReport> ReadHealthAsync() =>
         await calls.CallAsync(
-            ((started ? startedBinding : null) ?? throw new PoolCallException(PoolCallCodes.SessionEnded, calls.Failures.PoolNotRunningText(PoolForFailures))).ReplicaId,
+            ((started ? startedBinding : null) ?? throw new PoolCallException(PoolCallCodes.SessionEnded, calls.Failures.PoolNotRunningText(PoolForFailures, pluginTypeId))).ReplicaId,
             LifecycleTargets.Health,
             new InstanceRef(InstanceId),
             PoolPluginJson.Default.InstanceRef,
@@ -633,80 +396,5 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         }
     }
 
-    private Task<InstanceMenu> ReadMenuAsync(CancellationToken cancellationToken) =>
-        CallAsync(
-            LifecycleTargets.Menu,
-            new InstanceRef(InstanceId),
-            PoolPluginJson.Default.InstanceRef,
-            PoolPluginJson.Default.InstanceMenu,
-            PoolDeadlines.Call,
-            cancellationToken);
-
-    private Exposed Expose(InstanceCapabilities capabilities, HashSet<string> contracts, PooledBinding bound)
-    {
-        PooledNotificationSink? sink = contracts.Contains(InstanceContracts.NotificationSink) ? new PooledNotificationSink(this) : null;
-        PooledOutputPlugin? output = contracts.Contains(InstanceContracts.Output) && sink is null ? new PooledOutputPlugin(this) : null;
-        PooledInputPlugin? input = contracts.Contains(InstanceContracts.Input) ? new PooledInputPlugin(this, contracts) : null;
-        PooledPeerCallHandler? peer = contracts.Contains(InstanceContracts.PeerCalls) ? new PooledPeerCallHandler(this) : null;
-        var facts = new InstanceFacts(
-            PoolCallLimits.CutMessage(capabilities.Facts.DiscoveryProviderType),
-            PoolCallLimits.CutMessage(capabilities.Facts.OnboardingKind),
-            PoolCallLimits.CutMessage(capabilities.Facts.OnboardingDisplayName),
-            capabilities.Facts.ObservedDataKinds,
-            capabilities.Facts.ObservedTelemetry,
-            PoolCallLimits.CutMessage(capabilities.Facts.PluginVersion));
-        return new Exposed(
-            input,
-            sink,
-            output,
-            peer,
-            When(contracts, InstanceContracts.Views, this, static self => new PooledViewProvider(self)),
-            When(contracts, InstanceContracts.Navigation, this, static self => new PooledNavigationProvider(self)),
-            When(contracts, InstanceContracts.Diagnostics, this, static self => new PooledDiagnostics(self)),
-            When(contracts, InstanceContracts.DiagnosticsView, this, static self => new PooledDiagnosticsView(self)),
-            When(contracts, InstanceContracts.SourceRemoval, this, static self => new PooledSourceRemovalHandler(self)),
-            When(contracts, InstanceContracts.Discovery, this, static self => new PooledDiscoveryProvider(self)),
-            When(contracts, InstanceContracts.Onboarding, this, static self => new PooledOnboardingProvider(self)),
-            When(contracts, InstanceContracts.HttpEndpoint, this, static self => new PooledHttpEndpoint(self)),
-            When(contracts, InstanceContracts.CameraWebRtc, this, static self => new PooledWebRtcSource(self, self.handles, self.loggerFactory)),
-            When(contracts, InstanceContracts.CameraMedia, this, static self => new PooledCameraMediaSource(self)),
-            When(contracts, InstanceContracts.CameraPlaneIngest, this, static self => new PooledPlaneIngestSource(self)),
-            When(contracts, InstanceContracts.AdapterTelemetry, this, static self => new PooledTelemetryIngestor(self)),
-            When(contracts, InstanceContracts.AdapterDataFrames, this, static self => new PooledDataFrameIngestor(self)),
-            contracts.Contains(InstanceContracts.Observation) ? new PooledObservationConsumer(this, facts) : null,
-            When(contracts, InstanceContracts.ObservationCheckpoints, this, static self => new PooledCheckpointSource(self)),
-            When(contracts, InstanceContracts.Drain, this, static self => new PooledDrainable(self)),
-            contracts,
-            facts,
-            bound);
-    }
-
-    private static T? When<T>(HashSet<string> contracts, string contract, PooledPlugin self, Func<PooledPlugin, T> create)
-        where T : class =>
-        contracts.Contains(contract) ? create(self) : null;
-
-    private sealed record Exposed(
-        PooledInputPlugin? Input,
-        PooledNotificationSink? Sink,
-        PooledOutputPlugin? Output,
-        PooledPeerCallHandler? Peer,
-        PooledViewProvider? Views,
-        PooledNavigationProvider? Navigation,
-        PooledDiagnostics? Diagnostics,
-        PooledDiagnosticsView? DiagnosticsView,
-        PooledSourceRemovalHandler? SourceRemoval,
-        PooledDiscoveryProvider? Discovery,
-        PooledOnboardingProvider? Onboarding,
-        PooledHttpEndpoint? HttpEndpoint,
-        PooledWebRtcSource? WebRtc,
-        PooledCameraMediaSource? CameraMedia,
-        PooledPlaneIngestSource? PlaneIngest,
-        PooledTelemetryIngestor? Telemetry,
-        PooledDataFrameIngestor? DataFrames,
-        PooledObservationConsumer? Observation,
-        PooledCheckpointSource? Checkpoints,
-        PooledDrainable? Drain,
-        IReadOnlySet<string> Contracts,
-        InstanceFacts Facts,
-        PooledBinding Binding);
+    private sealed record Live(PooledExposure Exposure, PooledBinding Binding);
 }

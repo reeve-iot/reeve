@@ -103,7 +103,8 @@ public sealed class PluginManagementServiceTests
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            flows: TestPluginFlows.InProcess(pluginInstanceManager));
+            flows: TestPluginFlows.InProcess(pluginInstanceManager),
+            poolHostRefusals: FixedPoolHostRefusals.Never());
         return (service, dbContext);
     }
 
@@ -1140,9 +1141,9 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
-    public async Task Removing_the_last_instance_of_a_type_that_is_not_installed_removes_its_assignment()
+    public async Task Removing_the_last_instance_of_a_type_that_is_not_installed_keeps_its_placement()
     {
-        var (service, dbContext) = CreateService(nameof(Removing_the_last_instance_of_a_type_that_is_not_installed_removes_its_assignment));
+        var (service, dbContext) = CreateService(nameof(Removing_the_last_instance_of_a_type_that_is_not_installed_keeps_its_placement));
 
         var instanceId = Guid.NewGuid();
         dbContext.PluginPools.Add(new PluginPool("edge", "Edge", "hash", systemClock.UtcNow));
@@ -1153,8 +1154,8 @@ public sealed class PluginManagementServiceTests
         await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
         dbContext.ChangeTracker.Clear();
-        (await dbContext.PluginPoolAssignments.AsNoTracking().CountAsync(a => a.PluginTypeId == "plugin.assigned"))
-            .Should().Be(0);
+        (await dbContext.PluginPoolAssignments.AsNoTracking().CountAsync(a => a.PluginTypeId == "plugin.assigned" && a.PoolId == "edge"))
+            .Should().Be(1);
         (await dbContext.PluginPools.AsNoTracking().CountAsync(pool => pool.Id == "edge")).Should().Be(1);
     }
 
@@ -2018,7 +2019,7 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.action", "Action Instance", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetLoadedPlugin(instanceId).Returns(new ActionFlowLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId).Returns(new ActionFlowLivePlugin());
 
         var result = await service.GetInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
@@ -2058,7 +2059,7 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.view", "View Instance", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetLoadedPlugin(instanceId).Returns(new ViewLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId).Returns(new ViewLivePlugin());
 
         var result = await service.GetInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
@@ -2080,7 +2081,7 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.noview", "No View Instance", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetLoadedPlugin(instanceId).Returns(Substitute.For<IReevePlugin>());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId).Returns(Substitute.For<IReevePlugin>());
 
         var result = await service.GetInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
@@ -2149,7 +2150,7 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.nav", "Nav Instance", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetLoadedPlugin(instanceId).Returns(new NavLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId).Returns(new NavLivePlugin());
 
         var result = await service.GetNavigationEntriesAsync(actorUserId, CancellationToken.None);
 
@@ -2174,7 +2175,7 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.nav", "Disabled Nav", false, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetLoadedPlugin(instanceId).Returns(new NavLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId).Returns(new NavLivePlugin());
 
         var result = await service.GetNavigationEntriesAsync(actorUserId, CancellationToken.None);
 
@@ -2210,7 +2211,7 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.nonnav", "Non-nav", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetLoadedPlugin(instanceId).Returns(Substitute.For<IReevePlugin>());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId).Returns(Substitute.For<IReevePlugin>());
 
         var result = await service.GetNavigationEntriesAsync(actorUserId, CancellationToken.None);
 
@@ -2231,8 +2232,8 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Add(new PluginInstance(instanceB, "plugin.nav", "Nav B", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetLoadedPlugin(instanceA).Returns(new NavLivePlugin());
-        pluginInstanceManager.GetLoadedPlugin(instanceB).Returns(new NavLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(instanceA).Returns(new NavLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(instanceB).Returns(new NavLivePlugin());
 
         var result = await service.GetNavigationEntriesAsync(actorUserId, CancellationToken.None);
 
@@ -2291,8 +2292,8 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Add(new PluginInstance(goodId, "plugin.view", "Good Views", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetLoadedPlugin(badId).Returns(new ThrowingViewLivePlugin());
-        pluginInstanceManager.GetLoadedPlugin(goodId).Returns(new ViewLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(badId).Returns(new ThrowingViewLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(goodId).Returns(new ViewLivePlugin());
 
         var result = await service.GetInstancesAsync(actorUserId, CancellationToken.None);
 
@@ -2315,7 +2316,7 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.action", "Bad Flows", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetLoadedPlugin(instanceId).Returns(new ThrowingActionFlowLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId).Returns(new ThrowingActionFlowLivePlugin());
 
         var result = await service.GetInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
@@ -2340,8 +2341,8 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Add(new PluginInstance(goodId, "plugin.nav", "Good Nav", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetLoadedPlugin(badId).Returns(new ThrowingNavLivePlugin());
-        pluginInstanceManager.GetLoadedPlugin(goodId).Returns(new NavLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(badId).Returns(new ThrowingNavLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(goodId).Returns(new NavLivePlugin());
 
         var result = await service.GetNavigationEntriesAsync(actorUserId, CancellationToken.None);
 
@@ -2392,7 +2393,7 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.nav", "Dangling Nav", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetLoadedPlugin(instanceId).Returns(new DanglingNavLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId).Returns(new DanglingNavLivePlugin());
 
         var result = await service.GetNavigationEntriesAsync(actorUserId, CancellationToken.None);
 
@@ -2413,7 +2414,7 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.nav", "Nav Only", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetLoadedPlugin(instanceId).Returns(new NavOnlyLivePlugin());
+        pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId).Returns(new NavOnlyLivePlugin());
 
         var result = await service.GetNavigationEntriesAsync(actorUserId, CancellationToken.None);
 

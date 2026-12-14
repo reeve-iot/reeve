@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -41,21 +42,35 @@ public sealed class PoolGatewayWebSocketTests
         ((int)response.StatusCode).Should().Be(400);
     }
 
-    [Theory]
-    [InlineData("default")]
-    [InlineData("Bad_Id")]
-    public async Task A_pool_id_that_does_not_match_the_pattern_or_is_default_is_refused_with_404(string poolId)
+    [Fact]
+    public async Task A_pool_id_that_does_not_match_the_pattern_is_refused_with_404()
     {
-        var failure = await FailureOfAsync(factory, poolId, PoolTokens.Generate().Raw);
+        var failure = await FailureOfAsync(factory, "Bad_Id", PoolTokens.Generate().Raw);
 
         failure.Should().Contain("404");
     }
 
     [Fact]
-    public async Task A_dial_of_default_with_the_configured_token_is_admitted_and_publishes_the_default_replica()
+    public async Task A_dial_of_default_without_a_pool_row_is_refused_with_401_like_the_dial_of_any_id_without_a_row()
     {
-        var token = PoolTokens.Generate().Raw;
-        await using var host = WithDefaultPoolConnecting(token);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            database.PluginPoolAssignments.RemoveRange(await database.PluginPoolAssignments.Where(assignment => assignment.PoolId == "default").ToListAsync());
+            database.PluginPools.RemoveRange(await database.PluginPools.Where(pool => pool.Id == "default").ToListAsync());
+            await database.SaveChangesAsync();
+        }
+
+        var failure = await FailureOfAsync(factory, "default", PoolTokens.Generate().Raw);
+
+        failure.Should().Contain("401");
+    }
+
+    [Fact]
+    public async Task A_pool_row_named_default_is_admitted_with_its_row_token_and_publishes_the_replica()
+    {
+        await using var host = HostWith();
+        var token = await SetTokenOfAsync(host, "default");
         var minted = Guid.NewGuid();
 
         await using var dial = await DialAsync(host, "default", token, minted);
@@ -67,24 +82,24 @@ public sealed class PoolGatewayWebSocketTests
     }
 
     [Fact]
-    public async Task A_dial_of_default_without_the_configured_token_is_refused_with_401_and_one_warning_that_names_only_the_pool()
+    public async Task A_dial_of_an_id_without_a_row_is_refused_with_401_and_one_warning_per_dial_that_names_only_pools()
     {
-        var token = PoolTokens.Generate().Raw;
         var wrong = PoolTokens.Generate().Raw;
         var logs = new CapturedLogEvents();
-        await using var host = WithDefaultPoolConnecting(token, logs);
+        await using var host = HostWith(logs);
         var garage = NewPoolId();
         var garageToken = await InsertPoolAsync(host, garage);
 
-        var withWrong = await FailureOfAsync(host, "default", wrong);
-        var withRow = await FailureOfAsync(host, "default", garageToken);
-        var unparsed = await FailureOfAsync(host, "default", "not-a-pool-token");
+        var withWrong = await FailureOfAsync(host, "ghost", wrong);
+        var withRow = await FailureOfAsync(host, "ghost", garageToken);
+        var unparsed = await FailureOfAsync(host, "ghost", "not-a-pool-token");
 
         withWrong.Should().Contain("401");
         withRow.Should().Contain("401");
         unparsed.Should().Contain("401");
-        logs.Count(LogEventLevel.Warning, "A pool gateway credential for '{PoolId}' is not valid.", "default").Should().Be(3);
-        foreach (var secret in new[] { token, wrong, garageToken })
+        logs.Count(LogEventLevel.Warning, "A pool gateway credential for '{PoolId}' is not valid.", "ghost").Should().Be(2);
+        logs.Count(LogEventLevel.Warning, "The pool gateway credential presented for '{PoolId}' belongs to another pool, '{OwnerPoolId}'.", "ghost", garage).Should().Be(1);
+        foreach (var secret in new[] { wrong, garageToken })
         {
             logs.Events.Any(entry => entry.Text.Contains(secret, StringComparison.Ordinal)).Should().BeFalse("no log event holds a token");
             logs.Events.Any(entry => entry.Text.Contains(PoolTokens.Hash(secret), StringComparison.Ordinal)).Should().BeFalse("no log event holds the hash of a token");
@@ -92,10 +107,10 @@ public sealed class PoolGatewayWebSocketTests
     }
 
     [Fact]
-    public async Task The_configured_token_of_default_does_not_open_a_pool_with_a_row()
+    public async Task The_token_of_default_does_not_open_another_pool()
     {
-        var token = PoolTokens.Generate().Raw;
-        await using var host = WithDefaultPoolConnecting(token);
+        await using var host = HostWith();
+        var token = await SetTokenOfAsync(host, "default");
         var garage = NewPoolId();
         await InsertPoolAsync(host, garage);
 
@@ -105,14 +120,13 @@ public sealed class PoolGatewayWebSocketTests
     }
 
     [Fact]
-    public async Task A_refused_dial_of_default_is_charged_to_the_caller_like_any_refused_dial()
+    public async Task A_refused_dial_is_charged_to_the_caller_like_any_refused_dial()
     {
-        var token = PoolTokens.Generate().Raw;
-        await using var host = WithDefaultPoolConnecting(token, permits: 2);
+        await using var host = HostWith(permits: 2);
 
-        var first = await FailureOfAsync(host, "default", PoolTokens.Generate().Raw);
-        var second = await FailureOfAsync(host, "default", PoolTokens.Generate().Raw);
-        var third = await FailureOfAsync(host, "default", PoolTokens.Generate().Raw);
+        var first = await FailureOfAsync(host, "ghost", PoolTokens.Generate().Raw);
+        var second = await FailureOfAsync(host, "ghost", PoolTokens.Generate().Raw);
+        var third = await FailureOfAsync(host, "ghost", PoolTokens.Generate().Raw);
 
         first.Should().Contain("401");
         second.Should().Contain("401");
@@ -120,11 +134,28 @@ public sealed class PoolGatewayWebSocketTests
     }
 
     [Fact]
+    public async Task Rotating_the_token_of_the_pool_default_closes_its_session()
+    {
+        await using var host = HostWith();
+        var token = await SetTokenOfAsync(host, "default");
+        await using var dial = await DialAsync(host, "default", token);
+        var stream = dial.Stream;
+        dial.Ack.Accepted.Should().BeTrue();
+        await host.Services.GetRequiredService<IPoolReplicas>().WaitForLocalAsync("default", CancellationToken.None).WaitAsync(HangGuard);
+        await using var session = new PoolSession(stream, stream, new PoolSessionOptions(), TimeProvider.System, NullLogger.Instance);
+        var run = session.RunAsync(CancellationToken.None);
+
+        await SetTokenOfAsync(host, "default");
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.PeerClosed);
+    }
+
+    [Fact]
     public async Task No_log_line_of_an_accepted_dial_of_default_holds_the_token_or_its_hash()
     {
-        var token = PoolTokens.Generate().Raw;
         var logs = new CapturedLogEvents();
-        await using var host = WithDefaultPoolConnecting(token, logs);
+        await using var host = HostWith(logs);
+        var token = await SetTokenOfAsync(host, "default");
 
         await using var dial = await DialAsync(host, "default", token);
 
@@ -134,11 +165,9 @@ public sealed class PoolGatewayWebSocketTests
         logs.Events.Any(entry => entry.Text.Contains(PoolTokens.Hash(token), StringComparison.Ordinal)).Should().BeFalse("no log event holds the hash of a token");
     }
 
-    private WebApplicationFactory<Program> WithDefaultPoolConnecting(string token, CapturedLogEvents? logs = null, int? permits = null) =>
+    private WebApplicationFactory<Program> HostWith(CapturedLogEvents? logs = null, int? permits = null) =>
         factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Plugins:Pools:Default:Launch", "None");
-            builder.UseSetting("Plugins:Pools:Default:Token", token);
             if (permits is not null)
             {
                 builder.UseSetting("Workloads:Gateway:HandshakeRateLimitPermits", permits.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -151,8 +180,19 @@ public sealed class PoolGatewayWebSocketTests
             }
         });
 
+    private static async Task<string> SetTokenOfAsync(WebApplicationFactory<Program> host, string poolId)
+    {
+        var token = PoolTokens.Generate();
+        using var scope = host.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var row = await database.PluginPools.SingleAsync(pool => pool.Id == poolId);
+        row.ReplaceTokenHash(token.Hash);
+        await database.SaveChangesAsync();
+        return token.Raw;
+    }
+
     [Fact]
-    public async Task A_clustered_host_refuses_the_dial()
+    public async Task A_clustered_host_admits_the_dial_and_publishes_the_pool()
     {
         await using var clustered = factory.WithWebHostBuilder(builder =>
         {
@@ -164,10 +204,14 @@ public sealed class PoolGatewayWebSocketTests
             builder.UseSetting("Managed:WorkloadOrchestrator:Provider", "kubernetes");
         });
         await clustered.Services.WaitUntilServingAsync();
+        var poolId = NewPoolId();
+        var token = await InsertPoolAsync(clustered, poolId);
 
-        var failure = await FailureOfAsync(clustered, NewPoolId(), PoolTokens.Generate().Raw);
+        await using var dial = await DialAsync(clustered, poolId, token);
 
-        failure.Should().Contain("409");
+        dial.Ack.Accepted.Should().BeTrue();
+        var replica = await clustered.Services.GetRequiredService<IPoolReplicas>().WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(HangGuard);
+        replica.PoolId.Should().Be(poolId);
     }
 
     [Fact]

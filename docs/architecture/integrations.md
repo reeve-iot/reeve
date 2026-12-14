@@ -94,9 +94,10 @@ A plugin build that still uses the removed `IMqttEgress` is refused with `prefli
 it when it describes the assembly, at the first use of the type on each pool process, and `reeve-plugindev validate`
 checks the same before the build is installed.
 
-A plugin that talks to a broker follows these rules, because every replica loads it:
+A plugin that talks to a broker follows these rules, because a pool that is replaced or moved can run two processes of
+it for a while:
 
-- Every client id is replica-unique, built from `IPluginHostServices.ReplicaId`. The broker disconnects the older of
+- Every client id is replica-unique, built from `IPluginHostServices.ReplicaId` (for a plugin that has one copy, the id of the backend that hosts its pool, which changes when the pool moves). The broker disconnects the older of
   two connections sharing an id, so a fixed id across replicas is a permanent reconnect storm
   ([Transport identity is per replica](constraints.md#transport-identity-is-per-replica-and-nothing-may-depend-on-affinity)).
 - A connection that publishes a retained status topic with a will is opened only by the replica holding the
@@ -116,7 +117,7 @@ A plugin that talks to a broker follows these rules, because every replica loads
 ## Rules for any integration across replicas
 
 - **A plugin holding a long-lived per-device connection takes the connection-ownership lease before
-  connecting**, or every replica opens its own socket to the same device
+  connecting**, or a second process opens its own socket to the same device
   ([Plugins hold no device state and lease before connecting](constraints.md#plugins-hold-no-device-state-and-lease-before-connecting)).
 - A correlated request/response stream is never sharded: the response has to return to the replica
   that issued the request. A stream mixing a correlated response with ongoing events on one channel
@@ -124,17 +125,21 @@ A plugin that talks to a broker follows these rules, because every replica loads
 - A fleet-wide sweep (re-interviewing every stored node) runs only on the replica that owns the
   adapter's session; individual commands stay available everywhere. If locality cannot be determined,
   sweeping fails **open** (every replica sweeps, wastefully) rather than closed (nobody sweeps, and
-  devices never settle). Locality follows shared presence, never a lingering local socket handle.
+  devices never settle). Locality follows shared presence, never a lingering local socket handle. A
+  pooled plugin on a cluster has one copy, which the session counts as its own whenever any backend
+  holds it, so that copy sweeps once.
 - A synchronous command await is honest or absent. When the owning socket is not local, return "no
   session" rather than fabricating a client-side timeout for a delivery that never awaited a response.
 - Ingestion time is not observation time. Freshness keys off the source's own timestamp where the
   protocol supplies one, or a replayed state fires an automation for something that happened hours
   ago. The freshness check gates *side effects*, not persistence, and fails open on a missing or
   skewed timestamp.
-- State built from adapter frames is observable; effects stay in the ingestor. Only the replica
-  holding an adapter's session receives its frames. With observation replication on, a plugin that
+- State built from adapter frames is observable; effects stay in the ingestor. The replica
+  holding an adapter's session receives its frames. A pooled plugin on a cluster has one copy: the
+  replica that holds the session forwards each telemetry, discovery and data frame to the host of the pool, so that copy receives
+  the frames of every session, one call per frame and in order within a session. With observation replication on, a plugin that
   opts in also receives, on every other replica, the frame kinds it lists, through an observer that
-  applies state and nothing else. The ingestor on the owner keeps every effect (device events,
+  applies state and nothing else. That one copy replicates nothing. The ingestor on the owner keeps every effect (device events,
   key-value replies, commands), so a frame is acted on once, never once per replica. Never opt in a
   correlated reply or a frame carrying a secret, such as a key-value store holding fabric credentials
   or camera signalling carrying ICE credentials. A kind not listed never leaves the owner's process. A

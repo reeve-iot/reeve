@@ -58,7 +58,8 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
         {
             await using var scope = world.Scope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            await db.PluginPools.Where(pool => pool.Id == poolId).ExecuteDeleteAsync();
+            db.PluginPools.RemoveRange(await db.PluginPools.Where(pool => pool.Id == poolId).ToListAsync());
+            await db.SaveChangesAsync();
             await db.AuditEntries.Where(entry => entry.EventType == PluginPoolService.CreatedAuditEvent && entry.UserId == actor).ExecuteDeleteAsync();
         }
     }
@@ -73,7 +74,8 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
                 db, Substitute.For<IAuthorizationService>(), new MeetingClock(bothChecked), EmptyRegistry(),
                 directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, directory,
                 Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
-                Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures());
+                Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), new PoolFailures(),
+            new Reeve.Infrastructure.Cluster.ReplicaIdentity("replica-A"), () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement());
             try
             {
                 await service.CreateAsync(actor, poolId, "Race");

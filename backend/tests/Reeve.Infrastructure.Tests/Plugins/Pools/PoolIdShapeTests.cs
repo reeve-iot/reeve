@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginHost;
 using Xunit;
 
@@ -35,16 +36,16 @@ public sealed class PoolIdShapeTests
     [MemberData(nameof(Ids))]
     public void The_pool_host_and_the_domain_agree_on_the_shape_of_a_pool_id(string id, bool valid)
     {
-        PoolHostArguments.IsPoolId(id).Should().Be(valid);
+        PoolConnectSettings.IsPoolId(id).Should().Be(valid);
         PluginPool.HasShape(id).Should().Be(valid);
     }
 
     [Fact]
-    public void The_connect_settings_read_the_pool_id_the_domain_reserves()
+    public void The_connect_settings_read_default_as_an_ordinary_pool_id()
     {
         var variables = new Dictionary<string, string>
         {
-            [PoolConnectSettings.PoolIdVariable] = PluginPool.ReservedId,
+            [PoolConnectSettings.PoolIdVariable] = PoolIds.Default,
             [PoolConnectSettings.UrlVariable] = "ws://backend.example:8080",
             [PoolConnectSettings.TokenVariable] = "a-token",
             [PoolConnectSettings.FilesDirectoryVariable] = Path.GetFullPath(Path.GetTempPath()),
@@ -54,6 +55,6 @@ public sealed class PoolIdShapeTests
 
         read.Should().BeTrue();
         error.Should().BeNull();
-        settings!.PoolId.Should().Be(PluginPool.ReservedId);
+        settings!.PoolId.Should().Be(PoolIds.Default);
     }
 }
