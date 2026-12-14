@@ -501,15 +501,13 @@ connections opened with them end at that moment. Another binding of the same poo
 either kind of pool. They cross the pools' network in clear and protect one binding and its allowlist, and so do every
 destination host name and port and the whole request and answer of a plain-HTTP target, which TLS on `REEVE_POOL_URL`
 does not cover. A connection is judged against the grant of the binding its credentials name, never against anything the
-client sends. The proxy has two listeners. The loopback one is always there, on `127.0.0.1` and a port the system
-chooses; no pool is told its address, because every pool connects. A network one exists only when
-`Plugins:Pools:EgressProxy` is set and serves the pools that connect, the default pool of the chart's Deployment and of
-the Compose service included; it is not started in safe mode. A credential is valid on the listener of its binding's pool only, and the other listener
-answers it as wrong credentials. The pool a binding runs in decides which address it is told, and a binding with an
-egress gate in a pool that connects from outside is refused while no address is configured. The lines of both listeners
-name the end point they belong to, and the pool host's warning for a request that failed because it could not reach the
-proxy names the proxy by host and port, for the default pool too; the pool host forwards it to the backend, which logs
-it under the binding's category when the instance's minimum log level admits a Warning, so it is read in the backend's
+client sends. The proxy has one listener, started only when `Plugins:Pools:EgressProxy` is set and not in safe mode; it serves
+every pool, the default pool of the chart's Deployment and of the Compose service included. Port 0 is accepted only on a
+loopback listen address, where the system chooses the port. A credential is valid at the replica that holds its binding's
+pool session. The pool a binding runs in is told the advertised address, and a binding with an egress gate is refused
+while no address is configured. The lines of the listener name the end point it belongs to, and the pool host's warning
+for a request that failed because it could not reach the proxy names the proxy by host and port; the pool host forwards
+it to the backend, which logs it under the binding's category when the instance's minimum log level admits a Warning, so it is read in the backend's
 log and not in the pool's own.
 
 ### A report from a pool is never trusted to clear what the backend observed itself

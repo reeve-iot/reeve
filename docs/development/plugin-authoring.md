@@ -523,11 +523,9 @@ What a plugin notices in a pool:
 - **Environment.** A plugin in a pool sees the environment of the pool's container, including the variable that may
   hold the pool's credential, `LD_LIBRARY_PATH` and every `DOTNET_` variable. Take configuration from the plugin's own
   settings, not from the environment.
-- **Machine name.** `Environment.MachineName` is the backend's in the default pool the backend launches, being its child
-  process in the same container; in a pool that connects it is that pool's container.
-- **Memory.** The default pool the backend launches shares the backend container's memory limit with the host, so a leak
-  in a pooled plugin can end the replica; a pool that connects, the default pool of the chart or the Compose stack included, has
-  the limit of its own container.
+- **Machine name.** `Environment.MachineName` is the machine name of the pool's container.
+- **Memory.** A pool has the memory limit of its own container, so a leak in a pooled plugin ends the pool and not a
+  backend replica.
 - **Metrics.** A `Meter` you create is collected from the pool ([how the pool collects your
   meter](#how-the-pool-collects-your-meter)).
 - **Traces.** The pool exports no span: a call through the vended client is a log line, and an `Activity` your code
@@ -766,7 +764,7 @@ of one adapter session reach your plugin one after the other, in the order the a
 them, while each call honours its token. A call ends after 30 s (see [limits of a pooled
 instance](#limits-of-a-pooled-instance)).
 
-A plugin that runs in a pool that connects (every pool but the default pool the backend launches itself) on a clustered
+A plugin that runs in a pool on a clustered
 installation has one copy, and no other replica holds one. For it observation replication is off: the host replicates no
 frames and never calls `ObserveAsync`, `OnObservationGapAsync` or the checkpoint members. `IWorkloadObservationView` reads `Local` while any backend holds the session, and
 `GetSessionOwnershipAsync` answers `Local` and never `Remote`. The ingestors of that plugin receive the telemetry, discovery and data frames of

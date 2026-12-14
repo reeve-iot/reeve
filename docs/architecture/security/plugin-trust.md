@@ -7,10 +7,10 @@ what it does not. How plugins are built, distributed and loaded is in [plugins](
 
 | | Native lane | Sandboxed (WASM) lane |
 |---|---|---|
-| What runs | A .NET assembly in a pool process: the default pool, a child of the backend in its container unless `Plugins:Pools:Default:Launch` is `None` (the Helm chart runs it as a Deployment of its own, `docker-compose.yml` as a service), or a pool the operator runs in a container of its own | A WebAssembly guest behind a host-function ABI |
-| Isolation | **None.** A pool process the backend launches shares the backend's operating-system user, container and network; a [pool that connects](../plugins.md#a-pool-that-connects-from-outside) has the user, files and network its operator gives its container, none of which the backend decides (the image's default user is `app`); load contexts are for reload, not containment. What the default pool shares with the backend in each of its modes is [stated below](#what-a-plugin-of-the-default-pool-shares-with-the-backend) | Real. A memory cap and a per-call time limit on every module |
+| What runs | A .NET assembly in a pool process: a process the operator runs in a container of its own (the Helm chart runs it as a Deployment of its own, `docker-compose.yml` as a service) | A WebAssembly guest behind a host-function ABI |
+| Isolation | **None.** A [pool](../plugins.md#a-pool-that-connects-from-outside) has the user, files and network its operator gives its container, none of which the backend decides (the image's default user is `app`); load contexts are for reload, not containment. What a pool shares with the backend is [stated below](#what-a-plugin-of-the-default-pool-shares-with-the-backend) | Real. A memory cap and a per-call time limit on every module |
 | Capabilities | Declared permissions are consent and an audit trail | Each capability is a host function callable only when granted |
-| Reach | What the pool process's operating-system user can read or connect to (for a pool the backend launches, the backend's container; for a pool that connects from outside, what its operator gave its container, which in the backend's pod or network namespace includes the backend's loopback, and its vended client reaches the proxy only through the network listener configured for such pools), and every binding of the pool by name | Only what was granted |
+| Reach | What the pool process's operating-system user can read or connect to (what its operator gave its container, which in the backend's pod or network namespace includes the backend's loopback, and its vended client reaches the proxy only through the listener configured for pools), and every binding of the pool by name | Only what was granted |
 | Use for | Code from a publisher you would trust to run any program on your server | Community code |
 | Status | Stable | [Experimental](../plugins.md#the-wasm-lane-is-experimental): unproven in use, and a release may change or remove it |
 
@@ -18,9 +18,7 @@ what it does not. How plugins are built, distributed and loaded is in [plugins](
 a native plugin cannot bind their types through the normal assembly resolution. Plugins are also never handed a raw
 cache connection, HTTP client factory, data-protection provider or service provider, and the facades they do get are
 built from their grant. For a native plugin all of that narrows accidental coupling and closes the obvious paths. **It
-is not a security boundary**: the pool process holds none of the backend's objects, but a pool process the backend
-launches runs as the backend's operating-system user with the backend's network, and a pool that connects from outside
-with the user and network its operator gives its container (for the default pool of the chart, the pod's), and code that
+is not a security boundary**: the pool process holds none of the backend's objects, but it runs with the user and network its operator gives its container (for a pool of the chart, the pod's), and code that
 wants more than its facades give it can reach it by files, sockets and the host calls of every binding in its pool. The
 facades are a real boundary only for the WASM lane. Neither is the SDK's `internal` surface: the published
 `Reeve.PluginAbstractions` grants internal access to the host's assembly names, which any plugin assembly can take.
@@ -32,27 +30,27 @@ containment** ([constraint](../constraints.md#a-native-plugin-is-trusted-code-no
 
 ## What a plugin of the default pool shares with the backend
 
-The default pool runs in one of three ways, and every native plugin type that is not assigned to another pool runs in
-it. The child is the developer's run and the test rigs; the chart and the Compose stack run a pool that connects. The three differ in what a plugin of the pool reaches of the backend:
+A pool runs in a container of its own, and every native plugin type runs in the pool it is assigned to. The two shipped
+ways differ in what a plugin of the pool reaches of the backend:
 
-| | A child process of the backend | A Deployment of the chart | A service of the Compose stack (`docker-compose.yml`) |
-|---|---|---|---|
-| Container, files | The backend's: the image, its `/tmp`, the plugins volume and every volume and secret the backend mounts | Its own container, with a Secret volume that holds the pool token only, an `emptyDir` for the plugin files and an `emptyDir` for `/tmp`; none of the backend's volumes | Its own container: the token secret, a volume for the plugin files and a `tmpfs` for `/tmp` |
-| Processes and environment | The backend's `/proc`: its process list and its environment, with the user the backend runs as | Its own `/proc`, in a pod of its own. Its environment is its own, the chart's and the `extraEnv` of its entry of `pools`, and none of `backend.extraEnv` | Its own, as the Deployment |
-| Memory | The memory limit of the backend's container | Its own container's resources (the `resources` of its entry of `pools`, by default a request and no limit) | Its own limit of 1G |
-| Network | The backend's, loopback included | The network namespace of its own pod (the node's with `hostNetwork` on its entry of `pools`), not the backend's loopback: what the cluster's network lets a pod reach, the database and Redis included unless a network policy of your own stops it | The stack's default network: the backend and every other service of it, the database and Redis included by network, whose passwords only the backend mounts |
-| IPC namespace, user id | The backend's | Its own pod's namespace, and the user id of the backend's security context | Its own IPC namespace; the image's user, the same as the backend's |
-| ServiceAccount token | Reads the backend's, which the backend container mounts | None: the pod mounts no token | Not applicable |
+| | A Deployment of the chart | A service of the Compose stack (`docker-compose.yml`) |
+|---|---|---|
+| Container, files | Its own container, with a Secret volume that holds the pool token only, an `emptyDir` for the plugin files and an `emptyDir` for `/tmp`; none of the backend's volumes | Its own container: the token secret, a volume for the plugin files and a `tmpfs` for `/tmp` |
+| Processes and environment | Its own `/proc`, in a pod of its own. Its environment is its own, the chart's and the `extraEnv` of its entry of `pools`, and none of `backend.extraEnv` | Its own `/proc` and environment |
+| Memory | Its own container's resources (the `resources` of its entry of `pools`, by default a request and no limit) | Its own limit of 1G |
+| Network | The network namespace of its own pod (the node's with `hostNetwork` on its entry of `pools`), not the backend's loopback: what the cluster's network lets a pod reach, the database and Redis included unless a network policy of your own stops it | The stack's default network: the backend and every other service of it, the database and Redis included by network, whose passwords only the backend mounts |
+| IPC namespace, user id | Its own pod's namespace, and the user id of the backend's security context | Its own IPC namespace; the image's user, the same as the backend's |
+| ServiceAccount token | None: the pod mounts no token | Not applicable |
 
-A pool that is a Deployment or a service connects as every pool that connects does: it holds the token of its pool, and what its plugins reach through the session is what [a pool token allows](#who-holds-a-pool-token-and-what-it-allows).
+A pool holds the token of its pool, and what its plugins reach through the session is what [a pool token allows](#who-holds-a-pool-token-and-what-it-allows).
 A clustered install runs the same pools ([the chart's plugin pools](../../operations/helm-values.md#plugin-pools)).
 In safe mode the pool gateway answers 503 and the pool keeps dialling ([the route and the order of its
-refusals](../plugins.md#the-route-and-the-order-of-its-refusals)). None of the three is a boundary between the plugin
+refusals](../plugins.md#the-route-and-the-order-of-its-refusals)). Neither is a boundary between the plugin
 types of the pool: they share its process.
 
 ## Who holds a pool token and what it allows
 
-A pool that connects from outside presents a token to `/ws/pools/{pool id}`: `rpt_` and 32 random bytes in the URL-safe
+A pool presents a token to `/ws/pools/{pool id}`: `rpt_` and 32 random bytes in the URL-safe
 base64 alphabet. The backend stores only its hash, the panel shows the token once, at the creation of the pool or at a
 rotation, and `Managed:Pools` takes it from the operator's own file, secret or environment. Whoever holds it can start a
 pool of that id from the backend's build, and the backend then treats that process as the pool: it serves it the files
@@ -70,15 +68,14 @@ pools](../../operations/plugin-pools.md#the-token-and-its-rotation).
 
 ## What the backend takes on trust from a pool
 
-A pool speaks a private protocol to the backend, as a child process or, for a pool that connects from outside, as a peer
-on the network. Its token admits a process the operator started from the backend's image, and a plugin in the default
-pool can do everything a pool process can do over the same protocol, so the backend bounds what it can, names what it
-cannot, and adds no bound in the name of a pool that connects from outside. What the backend takes on trust from a pool
+A pool speaks a private protocol to the backend, as a peer on the network. Its token admits a process the operator started
+from the backend's image, and a plugin in a pool can do everything a pool process can do over the same protocol, so the
+backend bounds what it can and names what it cannot. What the backend takes on trust from a pool
 that was admitted:
 
 | What the pool names | Bound | Held in |
 |---|---|---|
-| Its build, pool id and replica id in the hello | The build is compared ordinally; for a [pool that connects](../plugins.md#a-pool-that-connects-from-outside) the pool id must be the route's, the replica id must not be published now, and the pool presents its token; the hello of a pool the backend launches must name `default` and the replica id the backend launched, else `replica_unexpected` | `PoolHandshake`, `DefaultPoolSupervisor`, `ExternalPoolSessions`, `PoolGatewayEndpoint` |
+| Its build, pool id and replica id in the hello | The build is compared ordinally; the pool id must be the route's, the replica id must not be published now, and the pool presents its token | `PoolHandshake`, `ExternalPoolSessions`, `PoolGatewayEndpoint` |
 | The binding and the subject of a `host.*` call | The binding must be one of the calling replica's, as a `Guid` in `N` format, and its subject the request's, else `instance_unknown`; a binding of the wrong kind is `facade_not_granted`. The pool holds every binding of its process, so a plugin can name any of them | `HostEndpoints` |
 | The text of a log entry and its event name | Cut at 4096 and 256 characters; the level must be a defined one | `BaselineHostEndpoints`, `LogWireLimits` |
 | A reported certificate rejection | A host of at most 255 characters that reads as a host, a certificate text of 1024, a thumbprint of 128, at most 16 chain statuses of 64 | `EgressHostEndpoints`, `TlsReportLimits` |
@@ -116,12 +113,11 @@ Six things the backend takes on trust without a bound:
   another with `malformed_request`; a pool that sends a lower depth lifts the limit of 8 for its calls.
 
 The trust runs the other way for one item: a request that names an assembly (`ScopeGrant`, `DescribeTypeRequest`)
-carries the backend's absolute path, which a pool opens as given, except for a pool that connects from outside. A pool
-that connects from outside has no access to the backend's file system: its requests carry a files digest and the path of
-the entry within the build, the backend serves it the files of a build only through the two calls in the table above,
-and the pool loads its own fetched copy. The pool checks each fetched file against the size and the SHA-256 of the list
-the same backend sent, and checks the copy again before a load, which detects a damaged transfer or a copy that changed
-on the pool's disk, not a backend that names another build. The architecture of a pool that connects from outside is in
+carries a files digest and the path of the entry within the build. A pool has no access to the backend's file system:
+the backend serves it the files of a build only through the two calls in the table above, and the pool loads its own
+fetched copy. The pool checks each fetched file against the size and the SHA-256 of the list the same backend sent, and
+checks the copy again before a load, which detects a damaged transfer or a copy that changed on the pool's disk, not a
+backend that names another build. The architecture of a pool is in
 [plugins](../plugins.md#a-pool-that-connects-from-outside), and the copies a pool keeps are in
 [known limitations](known-limitations.md#a-native-plugin-is-not-contained).
 
@@ -257,10 +253,9 @@ provider works through a namespaced Role. The overlay refuses an unset `DOCKER_G
 open it can create a container that is privileged, runs in the host's PID and network namespaces, and
 bind-mounts the host's root filesystem. That is root on the host, not a narrower Docker permission.
 
-**Who holds it.** Everything that runs in the backend process or in the pool process it launches, its child: the host
-itself, every native plugin of a pool it launches (see [the two lanes](#the-two-lanes)) and every workflow script. A
-pool that connects, the default pool of the chart's Deployment and of the Compose service included, runs in a container of
-its own and holds the socket only where the operator mounted it.
+**Who holds it.** Everything that runs in the backend process: the host itself and every workflow script. A pool, the
+default pool of the chart's Deployment and of the Compose service included, runs in a container of its own and holds the
+socket only where the operator mounted it, and so does every native plugin of it (see [the two lanes](#the-two-lanes)).
 A native plugin needs no permission to reach the socket; it opens the same file the provider does. A
 remote-code-execution bug in the backend, or in any library it loads, is root on the host too.
 

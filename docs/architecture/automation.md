@@ -215,12 +215,11 @@ Some failures have no signal:
 - An open pooled alert of a pool that has no host stays open. That includes the alert of a trigger whose type was
   meanwhile assigned elsewhere. It clears when the pool has a host again, or when the automation's trigger is disabled and
   a host passes.
-- An open pooled alert stays open when its pool stops having one session for the whole cluster (a connecting pool
-  becomes a launched pool) or when the backend runs unclustered: no replica hosts the pool then, the trigger arms in the
-  leader lane, and nothing clears the alert. The operator silences it, or restores the earlier pool kind or clustering so
-  that a host passes and clears it.
+- An open pooled alert stays open when the backend runs unclustered: no replica hosts the pool then, the trigger arms in
+  the leader lane, and nothing clears the alert. The operator silences it, or restores clustering so that a host passes
+  and clears it.
 - A trigger armed twice because a host moved between two passes fires twice. The same holds while replicas apply
-  different configuration generations: a type reassigned between the launched default pool and a connecting pool is
+  different configuration generations: a type placed in a pool on a cluster is
   armed at the replica that holds `trigger-host`, which still reads the leader lane, and at the pool's host, which already
   reads the host lane, until the first applies the generation. A fire without a fire key is not de-duplicated.
 

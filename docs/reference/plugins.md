@@ -466,16 +466,12 @@ where they are not (the list ends with it):
    reads "The pool '<id>' that runs this plugin is not connected.", followed by " Its last session ended at <time>." or
    " It has not connected since the backend started." It replaces the verdict of the first three inputs for those
    reports: the workload reasons and the plugin's own text are left out of the message. The session-lost fact still
-   passes through. A Healthy, Degraded or NotConfigured report keeps the verdict of the first three inputs. The default pool the backend
-   launches, when it has not been published since the process started, counts as absent only after 20 seconds have
-   passed since the start; until then the report of the first three inputs stands. A pool that connects and has not
+   passes through. A Healthy, Degraded or NotConfigured report keeps the verdict of the first three inputs. A pool that has not
    connected since the backend started counts as absent only after the first-dial window after the backend's start
    ([what "not connected" means](../operations/plugin-pools.md#what-not-connected-means)); a pool that was published and
-   lost counts as absent at once. A clustered host whose roster is read reads the pool of an instance of a pool that
-   connects from the reports of the roster instead: the pool is absent when no replica hosts it and the first-dial window
+   lost counts as absent at once. A clustered host whose roster is read reads the pool of an instance from the reports of the roster instead: the pool is absent when no replica hosts it and the first-dial window
    has passed, counted from the later of the reading process's start and the creation of the pool's row, and the text
-   after "is not connected." is " No replica hosts it now." For the pool the backend launches, such a host shows the
-   plugin's own report.
+   after "is not connected." is " No replica hosts it now."
 
 Without the fourth input the status is the worst of the three, and the message puts the host's reasons before the
 plugin's own text (`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every
