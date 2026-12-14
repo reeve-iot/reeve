@@ -6,7 +6,6 @@ VALUES_ENV=$(mktemp)
 DOCKER_ENV=$(mktemp)
 trap 'rm -f "$VALUES_ENV" "$DOCKER_ENV"' EXIT HUP INT TERM
 cat > "$VALUES_ENV" <<'EOF'
-MATTER_BRIDGE_WORKLOAD_TOKEN=probe-token
 CAMERAS_MEDIA_PLANE_PASSWORD=probe-password
 CAMERAS_MEDIA_PLANE_INGEST_SECRET=probe-ingest-secret
 EOF
@@ -270,12 +269,10 @@ check 'Docker workloads' \
   --env-file "$DOCKER_ENV" -f docker-compose.yml -f docker-compose.docker-workloads.yml
 check 'Docker workloads with profiles' \
   --env-file "$DOCKER_ENV" -f docker-compose.yml -f docker-compose.docker-workloads.yml \
-  -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml
+  -f docker-compose.media-plane-secrets.yml
 check 'Single provider with Docker workloads' \
   --env-file "$DOCKER_ENV" -f docker-compose.yml -f docker-compose.secret-providers.yml \
   -f docker-compose.docker-workloads.yml
-check 'Matter DAC key overlay' \
-  -f docker-compose.yml -f docker-compose.matter-bridge-secrets.yml -f docker-compose.matter-dac-key-secrets.yml
 check 'Plugin pool' \
   -f docker-compose.yml -f docker-compose.plugin-pool.yml
 check 'Multi-replica' \
@@ -283,11 +280,10 @@ check 'Multi-replica' \
 check 'Multi-replica with a plugin pool' \
   -f docker-compose.yml -f docker-compose.multi.yml -f docker-compose.plugin-pool.yml
 check 'Profiles' \
-  -f docker-compose.yml -f docker-compose.matter-bridge-secrets.yml \
-  -f docker-compose.media-plane-secrets.yml
+  -f docker-compose.yml -f docker-compose.media-plane-secrets.yml
 check 'Multi-replica profiles' \
   -f docker-compose.yml -f docker-compose.multi.yml \
-  -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml \
+  -f docker-compose.media-plane-secrets.yml \
   -f docker-compose.multi.profile-secrets.yml
 check 'Single provider' \
   -f docker-compose.yml -f docker-compose.secret-providers.yml
@@ -296,11 +292,11 @@ check 'Multi provider' \
   -f docker-compose.multi.yml -f docker-compose.multi.secret-providers.yml
 check 'Single provider with profiles' \
   -f docker-compose.yml -f docker-compose.secret-providers.yml \
-  -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml
+  -f docker-compose.media-plane-secrets.yml
 check 'Multi provider with profiles' \
   -f docker-compose.yml -f docker-compose.secret-providers.yml -f docker-compose.multi.yml \
   -f docker-compose.multi.secret-providers.yml \
-  -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml \
+  -f docker-compose.media-plane-secrets.yml \
   -f docker-compose.multi.profile-secrets.yml
 check 'Single Agent' \
   -f docker-compose.yml -f docker-compose.secret-providers.yml \
@@ -312,21 +308,19 @@ check 'Multi Agent' \
 check 'Single Agent with profiles' \
   -f docker-compose.yml -f docker-compose.secret-providers.yml \
   -f docker-compose.secret-providers-agent.yml \
-  -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml
+  -f docker-compose.media-plane-secrets.yml
 check 'Multi Agent with profiles' \
   -f docker-compose.yml -f docker-compose.secret-providers.yml -f docker-compose.multi.yml \
   -f docker-compose.multi.secret-providers.yml -f docker-compose.secret-providers-agent.yml \
   -f docker-compose.multi.secret-providers-agent.yml \
-  -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml \
+  -f docker-compose.media-plane-secrets.yml \
   -f docker-compose.multi.profile-secrets.yml
 
 check_values 'Default' \
   -f docker-compose.yml
 check_values 'Docker workloads with profiles' \
   --env-file "$DOCKER_ENV" -f docker-compose.yml -f docker-compose.docker-workloads.yml \
-  -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml
-check_values 'Matter DAC key overlay' \
-  -f docker-compose.yml -f docker-compose.matter-bridge-secrets.yml -f docker-compose.matter-dac-key-secrets.yml
+  -f docker-compose.media-plane-secrets.yml
 check_values 'Plugin pool' \
   -f docker-compose.yml -f docker-compose.plugin-pool.yml
 check_values 'Multi-replica' \
@@ -334,21 +328,20 @@ check_values 'Multi-replica' \
 check_values 'Multi-replica with a plugin pool' \
   -f docker-compose.yml -f docker-compose.multi.yml -f docker-compose.plugin-pool.yml
 check_values 'Profiles' \
-  -f docker-compose.yml -f docker-compose.matter-bridge-secrets.yml \
-  -f docker-compose.media-plane-secrets.yml
+  -f docker-compose.yml -f docker-compose.media-plane-secrets.yml
 check_values 'Multi-replica profiles' \
   -f docker-compose.yml -f docker-compose.multi.yml \
-  -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml \
+  -f docker-compose.media-plane-secrets.yml \
   -f docker-compose.multi.profile-secrets.yml
 check_values 'Single provider with profiles' \
   -f docker-compose.yml -f docker-compose.secret-providers.yml \
-  -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml
+  -f docker-compose.media-plane-secrets.yml
 check_values 'Single provider' \
   -f docker-compose.yml -f docker-compose.secret-providers.yml
 check_values 'Multi provider with profiles' \
   -f docker-compose.yml -f docker-compose.secret-providers.yml -f docker-compose.multi.yml \
   -f docker-compose.multi.secret-providers.yml \
-  -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml \
+  -f docker-compose.media-plane-secrets.yml \
   -f docker-compose.multi.profile-secrets.yml
 check_values 'Multi provider' \
   -f docker-compose.yml -f docker-compose.secret-providers.yml \
@@ -363,12 +356,12 @@ check_values 'Multi Agent' \
 check_values 'Single Agent with profiles' \
   -f docker-compose.yml -f docker-compose.secret-providers.yml \
   -f docker-compose.secret-providers-agent.yml \
-  -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml
+  -f docker-compose.media-plane-secrets.yml
 check_values 'Multi Agent with profiles' \
   -f docker-compose.yml -f docker-compose.secret-providers.yml -f docker-compose.multi.yml \
   -f docker-compose.multi.secret-providers.yml -f docker-compose.secret-providers-agent.yml \
   -f docker-compose.multi.secret-providers-agent.yml \
-  -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml \
+  -f docker-compose.media-plane-secrets.yml \
   -f docker-compose.multi.profile-secrets.yml
 
 printf 'All documented Compose configurations are valid.\n'

@@ -13,7 +13,7 @@ printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
   || { echo "package-chart: $TAG is not a vX.Y.Z release tag" >&2; exit 2; }
 
 tags="$(grep -Ec '^[[:space:]]+tag:[[:space:]]*""[[:space:]]*$' "$HERE/reeve/values.yaml" || true)"
-[ "$tags" -eq 3 ] || { echo "package-chart: values.yaml must leave the three image tags empty, found $tags" >&2; exit 1; }
+[ "$tags" -eq 2 ] || { echo "package-chart: values.yaml must leave the two image tags empty, found $tags" >&2; exit 1; }
 
 mkdir -p "$OUT"
 helm package "$HERE/reeve" --version "$VERSION" --app-version "$VERSION" --destination "$OUT" >&2

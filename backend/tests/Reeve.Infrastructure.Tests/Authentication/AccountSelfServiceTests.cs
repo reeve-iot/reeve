@@ -98,7 +98,6 @@ public sealed class AccountSelfServiceTests : IAsyncDisposable
             Options.Create(jwt),
             Options.Create(new OidcOptions { StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234" }),
             new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()), Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance),
-            Options.Create(new ClientFeaturesOptions()),
             Substitute.For<IOidcBackchannelClient>(),
             TestDomainMetrics.Create(),
             totpService: null!,

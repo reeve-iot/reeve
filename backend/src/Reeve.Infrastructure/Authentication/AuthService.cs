@@ -18,6 +18,7 @@ using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 
@@ -33,7 +34,6 @@ public sealed class AuthService(
     IOptions<JwtOptions> jwtOptionsAccessor,
     IOptions<OidcOptions> oidcOptionsAccessor,
     LoginAttemptGate loginAttemptGate,
-    IOptions<ClientFeaturesOptions> clientFeaturesOptionsAccessor,
     IOidcBackchannelClient oidcBackchannelClient,
     DomainMetrics domainMetrics,
     ITotpService totpService,
@@ -60,7 +60,6 @@ public sealed class AuthService(
     private readonly JwtOptions jwtOptions = jwtOptionsAccessor.Value;
     private readonly OidcOptions oidcOptions = oidcOptionsAccessor.Value;
     private readonly LoginAttemptGate loginAttemptGate = loginAttemptGate;
-    private readonly ClientFeaturesOptions clientFeaturesOptions = clientFeaturesOptionsAccessor.Value;
     private readonly IOidcBackchannelClient oidcBackchannelClient = oidcBackchannelClient;
     private readonly DomainMetrics domainMetrics = domainMetrics;
     private readonly ITotpService totpService = totpService;
@@ -135,7 +134,7 @@ public sealed class AuthService(
                 return new LoginResponse(true, bootstrapToken.Token, null, null);
             }
 
-            var session = await CreateSessionAsync(user, orderedRoles, permissions);
+            var session = await CreateSessionAsync(user, orderedRoles, permissions, cancellationToken);
             dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.succeeded", "auth", "User logged in.", null, now));
             await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -280,7 +279,7 @@ public sealed class AuthService(
         var roles = user.UserRoles.Select(entity => entity.Role).ToArray();
         var permissions = AuthorizationPolicyEvaluator.ResolvePermissions(roles);
         var orderedRoles = roles.Select(entity => entity.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        var session = await CreateSessionAsync(user, orderedRoles, permissions);
+        var session = await CreateSessionAsync(user, orderedRoles, permissions, cancellationToken);
 
         dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.bootstrap_password.changed", "auth", "Bootstrap password changed.", null, now));
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -774,7 +773,7 @@ public sealed class AuthService(
         var nativeHandoffToken = await IssueNativeHandoffAsync(user, provider, state, exchangeResult, totpChallengeToken, availableMethods, cancellationToken);
 
         return new OidcCallbackResponse(
-            MapCurrentUser(user, permissions, orderedRoles),
+            await MapCurrentUserAsync(user, permissions, orderedRoles, cancellationToken),
             linked,
             created,
             provider.Id,
@@ -901,7 +900,7 @@ public sealed class AuthService(
 
         var permissions = await authorizationService.GetPermissionCodesAsync(userId, cancellationToken);
 
-        return MapCurrentUser(user, permissions, roles.Select(entity => entity.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray());
+        return await MapCurrentUserAsync(user, permissions, roles.Select(entity => entity.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray(), cancellationToken);
     }
 
     public Task<string> GetCallbackBaseUrlAsync(CancellationToken cancellationToken = default)
@@ -1147,7 +1146,7 @@ public sealed class AuthService(
         }
     }
 
-    private async Task<AuthSessionResponse> CreateSessionAsync(User user, IReadOnlyCollection<string> roles, IReadOnlyCollection<string> permissions)
+    private async Task<AuthSessionResponse> CreateSessionAsync(User user, IReadOnlyCollection<string> roles, IReadOnlyCollection<string> permissions, CancellationToken cancellationToken)
     {
         var now = systemClock.UtcNow;
         var accessToken = tokenService.IssueAccessToken(user, roles, permissions, now);
@@ -1157,7 +1156,7 @@ public sealed class AuthService(
             accessToken.ExpiresAtUtc,
             string.Empty,
             DateTimeOffset.MinValue,
-            MapCurrentUser(user, permissions, roles));
+            await MapCurrentUserAsync(user, permissions, roles, cancellationToken));
     }
 
     internal string CreateSignedState(
@@ -1295,8 +1294,11 @@ public sealed class AuthService(
         return Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
     }
 
-    private CurrentUserResponse MapCurrentUser(User user, IReadOnlyCollection<string> permissions, IReadOnlyCollection<string> roles)
+    private async Task<CurrentUserResponse> MapCurrentUserAsync(
+        User user, IReadOnlyCollection<string> permissions, IReadOnlyCollection<string> roles, CancellationToken cancellationToken)
     {
+        var matterBridgeDeployed = await dbContext.WorkloadApplications.AsNoTracking()
+            .AnyAsync(application => application.TypeId == MatterBridgeWellKnownIds.ApplicationTypeId, cancellationToken);
         return new CurrentUserResponse(
             user.Id,
             user.UserName,
@@ -1305,7 +1307,7 @@ public sealed class AuthService(
             user.LocalCredential?.MustChangePassword ?? false,
             roles,
             permissions,
-            new ClientFeatureFlags(MatterBridge: clientFeaturesOptions.MatterBridge)
+            new ClientFeatureFlags(MatterBridge: matterBridgeDeployed)
             {
                 BabyMonitor = babyMonitorEnabled,
                 ManagedFeatures = managedFeatures.Keys.ToArray(),

@@ -56,7 +56,6 @@ public sealed class ConfigurationBindingTests
         Setting<TelemetryIngestOptions>("TelemetryIngest:SourceTimeWindow", "00:03:00", o => o.SourceTimeWindow, TimeSpan.FromMinutes(3)),
         Setting<DeviceIngestOptions>("DeviceIngest:BatchWindow", "00:00:00.100", o => o.BatchWindow, TimeSpan.FromMilliseconds(100)),
         Setting<LoginLockoutOptions>("Auth:Lockout:MaxAttempts", "9", o => o.MaxAttempts, 9),
-        Setting<ClientFeaturesOptions>("Features:MatterBridge", "true", o => o.MatterBridge, true),
         Setting<DatabaseStartupOptions>("Database:Startup:RunMigrationsOnStartup", "false", o => o.RunMigrationsOnStartup, false),
         Setting<BootstrapOptions>("Bootstrap:MaxStartupSeconds", "90", o => o.MaxStartupSeconds, 90),
         Setting<OidcOptions>("Authentication:Oidc:CallbackBaseUrl", "https://reeve.example.test", o => o.CallbackBaseUrl, "https://reeve.example.test"),

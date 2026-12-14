@@ -418,10 +418,6 @@ public static class ServiceCollectionExtensions
             .ValidateOnStart();
 
         services
-            .AddOptions<ClientFeaturesOptions>()
-            .Bind(configuration.GetSection(ClientFeaturesOptions.SectionName));
-
-        services
             .AddOptions<DatabaseStartupOptions>()
             .Bind(configuration.GetSection(DatabaseStartupOptions.SectionName));
 

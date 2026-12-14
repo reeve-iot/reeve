@@ -85,7 +85,7 @@ docker compose up -d
 `bootstrap-secrets.sh` creates the missing files under `deploy/secrets/`, in a directory only its owner can enter,
 and never replaces an existing file. The stack brings up TimescaleDB, Redis, the backend
 and the frontend on <http://localhost:5173>, which proxies the API to the backend. The Swagger UI is served
-only by a backend in the Development environment, not by this stack. The default services bind their ports to loopback. The optional `media-plane` profile publishes port 8189 on all interfaces, and the `matter-bridge` profile runs on the host network, so its ports (5540, 5541 and 8090) are on every interface. Set `FRONTEND_BIND` in `.env` to publish
+only by a backend in the Development environment, not by this stack. The default services bind their ports to loopback. The optional `media-plane` profile publishes port 8189 on all interfaces. The Matter bridge, when Reeve deploys it as an [application](matter-bridge.md#deploying-it), runs on the host network, so its ports (5540, 5541 and 8090) are on every interface. Set `FRONTEND_BIND` in `.env` to publish
 the frontend on another interface for your reverse proxy. Publish the frontend, never the backend:
 embedded pages need one shared origin. Behind that proxy set `FORWARDEDHEADERS__FORWARDLIMIT=2` in `.env`
 (`3` with the multi-replica overlay), or the per-address sign-in lock counts every client as the proxy, and

@@ -38,11 +38,11 @@ Each ecosystem joins as its own fabric. The fabric and credential state lives on
 ## Requirements
 
 - An account with the `integrations.manage` permission.
-- The sidecar running on a LAN-reachable host, exactly one process per bridge instance.
+- The bridge deployed as a Reeve application ([Deploying it](#deploying-it)) on a LAN-reachable host; an installation runs
+  one.
 - **IPv6 on the LAN segment** and **mDNS on one layer-2 segment** between the bridge and every controller.
   Matter over IP needs a usable non-loopback IPv6 address on the interface the bridge advertises
   (link-local with a scope id counts). The sidecar checks this at start and exits non-zero without one.
-- The client feature flag `Features:MatterBridge` on, or the bridge is invisible in every client.
 - Per ecosystem, the hub needed for remote access and voice (see [Hub requirements](#hub-requirements)).
   Control on the same network needs only the controller app.
 
@@ -81,9 +81,10 @@ parameters are:
 | `deviceName` | `Reeve Bridge` | The name controllers show |
 | `vendorId`, `productId` | `0xFFF1`, `0x8001` | The attestation identity; see [production attestation](#production-attestation) |
 | `mediaPort` | `5541` | The UDP port of camera media |
+| `healthPort` | `8090` | The TCP port of the health endpoint. On the host network it must be free on the host, where the backend may hold 8080 and 8081 |
 | `backendUrl` | unset | The backend's HTTP origin, no trailing slash. Needed only for camera media: without it the camera media path refuses and everything else works |
-| `logLevel` | `notice` | `debug`, `info`, `notice`, `warn`, `error` or `fatal` |
-| `logFormat` | `plain` | `plain`, `ansi` or `html` |
+| `logLevel` | `notice` | `debug`, `info`, `notice`, `warn` or `error` |
+| `logFormat` | `plain` | `plain` or `ansi` |
 
 The fabric and credential state lives on the workload's `fabric` volume at `/data/matter-bridge`, which is also
 `HOME`. Removing the application keeps the volume unless `purgeData=true` is given. The image is the
@@ -100,8 +101,8 @@ Every other variable of the container, with its default, is in
 | 5540 | UDP | Matter operational and commissioning traffic. Alexa requires 5540 |
 | 5540 | TCP | The same port over TCP. Required for cameras: WebRTC signalling is a large-payload command that matter.js serves only over TCP. A UDP-only firewall rule commissions and then answers every play button with `InvalidTransportType` |
 | 5353 | UDP | mDNS multicast |
-| media port (`MATTER_BRIDGE_MEDIA_PORT`, 5541 on Compose) | UDP | Camera media. Every concurrent WebRTC session multiplexes onto this one port, so the firewall rule does not grow with viewers. An ephemeral port fails behind a firewall |
-| health port | TCP | The health endpoint. On Kubernetes it must match the pod's `http` container port; on Compose it is 8090, off the backend's 8080 and 8081 |
+| media port (`mediaPort`, 5541) | UDP | Camera media. Every concurrent WebRTC session multiplexes onto this one port, so the firewall rule does not grow with viewers. An ephemeral port fails behind a firewall |
+| health port (`healthPort`, 8090) | TCP | The health endpoint. On the host network it is a port of the host, so it stays off the backend's 8080 and 8081 |
 
 Never forward 5540 to the internet.
 
@@ -440,46 +441,11 @@ bad value stops the start.
 | `MATTER_BRIDGE_NETWORK_INTERFACE` | unset | Limits mDNS to one interface. Unset, the bridge picks one, which is wrong on a multi-homed host; a name that matches no interface fails the boot |
 | `MATTER_BRIDGE_PORT` | `5540` | Matter port, UDP and TCP. Alexa requires 5540 |
 | `MATTER_BRIDGE_MEDIA_PORT` | `5541` | The one UDP port all camera media is multiplexed on, announced as a single host candidate |
-| `MATTER_BRIDGE_VENDOR_ID`, `MATTER_BRIDGE_PRODUCT_ID` | `0xFFF1`, `0x8000` (Compose and the chart set `0x8001`) | Test vendor and product ids, used with test attestation. Register the product id the bridge actually runs with, `0x8001` under Compose and the chart |
+| `MATTER_BRIDGE_VENDOR_ID`, `MATTER_BRIDGE_PRODUCT_ID` | `0xFFF1`, `0x8000` (the application sets `0x8001`) | Test vendor and product ids, used with test attestation. Register the product id the bridge actually runs with, `0x8001` as an application |
 | `MATTER_BRIDGE_STORAGE_PATH` | `/data/matter-bridge` | Fabric storage; must survive restarts |
-| `MATTER_BRIDGE_HEALTH_PORT` | `8080` (Compose sets `8090`) | Health endpoint |
+| `MATTER_BRIDGE_HEALTH_PORT` | `8080` (the application sets its `healthPort`, `8090`) | Health endpoint |
 | `MATTER_BRIDGE_SUPPORTED_FABRICS` | `254` | Fabrics the node accepts |
 | `MATTER_VENDOR_ID`, `MATTER_PRODUCT_ID`, `MATTER_DAC_PEM`, `MATTER_PAI_PEM`, `MATTER_CD_DER`, `MATTER_DAC_KEY` or `MATTER_DAC_KEY_FILE` | unset | Production attestation. All or nothing: a partial set falls back to the test vendor id |
-
-### Helm chart values (`adapters.matterBridge`)
-
-The backend does not accept the bridge these values render: it has no workload row, so its token authenticates
-nothing. Deploy the bridge as an application instead ([Deploying it](#deploying-it)).
-
-| Key | Default | Effect |
-|---|---|---|
-| `adapters.matterBridge.enabled` | `false` | Renders the bridge Deployment, its token Secret and PVC, and sets `Features__MatterBridge` so the menu item follows the sidecar. |
-| `adapters.matterBridge.image.{repository,tag,digest,pullPolicy}` | `ghcr.io/reeve-iot/reeve-matter-bridge`, `""`, `""`, `IfNotPresent` | Bridge image; an empty tag runs the release the chart belongs to (`appVersion`), like the backend and frontend images; `digest` works as for the backend image. |
-| `adapters.matterBridge.nodeSelector` | `{}` | Optional pin. Set it only when some nodes cannot reach the commissioners' LAN. |
-| `adapters.matterBridge.networkAttachment` | `""` | A Multus NetworkAttachmentDefinition giving the pod its own LAN NIC instead of `hostNetwork`, requested by an annotation on this pod alone. Requires `hostNetwork: false`. |
-| `adapters.matterBridge.hostNetwork` | `true` | Matter discovery is link-local mDNS and needs a routable IPv6 address on the LAN segment, which a pod network lacks. Turn off only when the pod has its own LAN identity. |
-| `adapters.matterBridge.mediaPort` | `5541` | The single UDP port all camera media sessions mux onto (ICE UDP mux); the container port and `MATTER_BRIDGE_MEDIA_PORT` take this one value. Can collide on a busy node. |
-| `adapters.matterBridge.runAsUser` | `2000` | Non-root UID the container runs as; also the `fsGroup`, so the PVC and `/tmp` stay writable. |
-| `adapters.matterBridge.vendorId` | `"0xFFF1"` | Matter attestation vendor id. The default is the matter.js test chain; a certified vendor id is a configuration change. |
-| `adapters.matterBridge.productId` | `"0x8001"` | Matter product id. |
-| `adapters.matterBridge.deviceName` | `"Reeve Bridge"` | Name controllers show. |
-| `adapters.matterBridge.storagePath` | `/data/matter-bridge` | Fabric, operational-certificate and credential store (also `HOME`), on the PVC. Losing it means commissioning every ecosystem again. |
-| `adapters.matterBridge.networkInterface` | `""` | LAN advertise interface (a NIC name or an address the node holds). Multi-NIC nodes must set it; empty lets matter.js choose, and under `networkAttachment` it follows the attachment's NIC. A value matching no interface fails the boot with exit code 78. |
-| `adapters.matterBridge.gatewayUrl` | `""` | Full per-instance workload-gateway WebSocket URL. Empty derives `ws://<fullname>-backend.<namespace>.svc:<port>/ws/workloads/<bridge instance id>`; set it to dial an ingress or external gateway. Do not add an `instanceId` key: it comes from this URL. |
-| `adapters.matterBridge.specHash` | `""` | Spec hash echoed in the gateway HELLO, the health-gate identity anchor. Empty derives a stable per-release value from the chart's `appVersion`. |
-| `adapters.matterBridge.workloadTokenSource` | `null` | Source of the raw `rwt_` gateway token (`ref` refused: the backend and the bridge both read it). Empty makes the chart generate a stable token (kept across upgrades by `lookup`). Required under `argocd.enabled`, where `helm template` would mint a new one on every sync. |
-| `adapters.matterBridge.workloadTokenSecret` | `""` | Alias: your own Secret holding the token. |
-| `adapters.matterBridge.workloadTokenSecretKey` | `"REEVE_WORKLOAD_TOKEN"` | Key of the token in that Secret. |
-| `adapters.matterBridge.dacKeySource` | `null` | Device-attestation key for a certified identity, delivered to the bridge as `MATTER_DAC_KEY_FILE`. Only the bridge reads it, and it does not resolve provider references; a `file` path must be mounted into the bridge. |
-| `adapters.matterBridge.{extraVolumes,extraVolumeMounts}` | `[]`, `[]` | Extra mounts for the bridge pod. |
-| `adapters.matterBridge.backendUrl` | `""` | In-cluster HTTP origin the bridge fetches camera media from after the backend issues it a media ticket. Empty derives the backend Service. |
-| `adapters.matterBridge.logLevel` | `notice` | `debug`, `info`, `notice`, `warn`, `error` or `fatal`; any other value crash-loops the bridge. Raise it temporarily for diagnosis. |
-| `adapters.matterBridge.logFormat` | `plain` | `plain`, `ansi` or `html`. |
-| `adapters.matterBridge.nodeOptions` | `"--max-old-space-size-percentage=35"` | Node options; the old-space heap tracks 35 % of the pod limit, and V8 adds the young generation on top. |
-| `adapters.matterBridge.persistence.enabled` | `true` | Fabric store PVC. Off, commissioning is lost at every restart. |
-| `adapters.matterBridge.persistence.{size,storageClassName}` | `256Mi`, `""` | Size and class of that PVC. |
-| `adapters.matterBridge.resources.limits.{cpu,memory}` | `1000m`, `512Mi` | Sized from measurement: matter.js dominates (about 113 MB RSS at five bridged endpoints), grows with the device count and bursts CPU while building endpoints at boot. |
-| `adapters.matterBridge.resources.requests.{cpu,memory}` | `100m`, `192Mi` | Bridge requests. |
 
 ## Troubleshooting
 

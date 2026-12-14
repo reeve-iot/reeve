@@ -221,8 +221,6 @@ aux_source_case() {
   local value_source="" value_secret_name="" value_secret_key=""
   for arg in "$@"; do
     case "$env_name:$arg" in
-      REEVE_WORKLOAD_TOKEN:*workloadTokenSource.value=*) value_source="${arg#*workloadTokenSource.value=}" ;;
-      MATTER_DAC_KEY:*dacKeySource.value=*) value_source="${arg#*dacKeySource.value=}" ;;
       Cameras__MediaPlane__Password:*auth.passwordSource.value=*) value_source="${arg#*auth.passwordSource.value=}" ;;
       Cameras__MediaPlane__IngestSecret:*ingest.secretSource.value=*) value_source="${arg#*ingest.secretSource.value=}" ;;
       *) ;;
@@ -231,7 +229,6 @@ aux_source_case() {
   if [[ -n "$value_source" ]]; then
     value_secret_name="$(grep -oE 'secretName: [^ ]+' <<<"$expected" | head -n1 | cut -d' ' -f2)"
     case "$env_name" in
-      REEVE_WORKLOAD_TOKEN|MATTER_DAC_KEY) value_secret_key="$env_name" ;;
       Cameras__MediaPlane__Password) value_secret_key="password" ;;
       Cameras__MediaPlane__IngestSecret) value_secret_key="ingest-secret" ;;
       *) ;;
@@ -275,15 +272,12 @@ aux_source_case() {
       target="$(awk "$K_AWK_TARGET_NAME" <<<"$external_doc")"
       for arg in "$@"; do
         case "$env_name:$arg" in
-          REEVE_WORKLOAD_TOKEN:*workloadTokenSource.externalSecret.remoteRef.key=*) remote_expected="${arg#*remoteRef.key=}" ;;
-          MATTER_DAC_KEY:*dacKeySource.externalSecret.remoteRef.key=*) remote_expected="${arg#*remoteRef.key=}" ;;
           Cameras__MediaPlane__Password:*auth.passwordSource.externalSecret.remoteRef.key=*) remote_expected="${arg#*remoteRef.key=}" ;;
           Cameras__MediaPlane__IngestSecret:*ingest.secretSource.externalSecret.remoteRef.key=*) remote_expected="${arg#*remoteRef.key=}" ;;
           *) ;;
         esac
       done
       case "$env_name" in
-        REEVE_WORKLOAD_TOKEN|MATTER_DAC_KEY) target_key_expected="$env_name" ;;
         Cameras__MediaPlane__Password) target_key_expected="password" ;;
         Cameras__MediaPlane__IngestSecret) target_key_expected="ingest-secret" ;;
         *) ;;
@@ -569,14 +563,13 @@ if want rm; then
   refuses "the workloads Role is never bound to the namespace default ServiceAccount workload pods run under" \
     "cannot bind the workloads Role to the namespace's \"default\" ServiceAccount" "${SETS[@]}" \
     --set workloads.kubernetes.enabled=true --set serviceAccount.create=false --set serviceAccount.name=default
-  sa_tokens="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set adapters.matterBridge.enabled=true 2>&1)"
+  sa_tokens="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" 2>&1)"
   if grep -q 'automountServiceAccountToken: false' <<<"$(doc "$sa_tokens" Deployment 'rel-reeve-frontend$')" \
-    && grep -q 'automountServiceAccountToken: false' <<<"$(doc "$sa_tokens" Deployment 'matter-bridge$')" \
     && grep -q 'automountServiceAccountToken: false' <<<"$(doc "$sa_tokens" Deployment 'pool-edge$')" \
     && grep -q 'automountServiceAccountToken: false' <<<"$(doc "$sa_tokens" Deployment 'pool-lab$')"; then
-    ok "the web app, the Matter bridge and the plugin pools run without the backend ServiceAccount's token"
+    ok "the web app and the plugin pools run without the backend ServiceAccount's token"
   else
-    bad "the web app, the Matter bridge and the plugin pools must not mount the backend ServiceAccount token, which may read Secrets"
+    bad "the web app and the plugin pools must not mount the backend ServiceAccount token, which may read Secrets"
   fi
 
   refuses "a file source for the built-in Redis password is refused" "file and ref are refused" "${SETS[@]}" \
@@ -620,11 +613,10 @@ if want rm; then
     bad "a rendered *_FILE environment path has no mount in its receiving container"
   fi
   source_mount_regression="$(helm template rel "$CHART" "${SETS[@]}" \
-    --set adapters.matterBridge.enabled=true \
     --set metrics.prometheusEnabled=true --set metrics.bearerTokenSource.value=render-metrics-token \
     --set cameras.mediaPlane.enabled=true --set cameras.mediaPlane.auth.passwordSource.value=render-media-password 2>&1)"
   if file_env_mounts_ok "$source_mount_regression"; then
-    ok "Matter Bridge, metrics and media-plane file settings have receiving-container mounts"
+    ok "metrics and media-plane file settings have receiving-container mounts"
   else
     bad "an optional backend *_FILE path has no mount in its receiving container"
   fi
@@ -701,48 +693,6 @@ if want rm; then
   fi
   refuses "two sources for one setting are rejected by name" "secrets.jwtSigningKey has multiple secret sources set: secrets.jwtSigningKey.value, secrets.jwtSigningKey.existingSecret" "${SETS[@]}" \
     --set secrets.jwtSigningKey.existingSecret=jwt-secret
-
-  matter_common=(--set adapters.matterBridge.enabled=true)
-  aux_source_case "Matter Bridge token value is mounted and read through *_FILE" REEVE_WORKLOAD_TOKEN REEVE_WORKLOAD_TOKEN reeve-db-app 'secretName: rel-reeve-matter-bridge-token' \
-    "${matter_common[@]}" --set adapters.matterBridge.workloadTokenSource.value=rwt_test_value_source
-  aux_source_case "Matter Bridge token existingSecret object is cross-referenced" REEVE_WORKLOAD_TOKEN REEVE_WORKLOAD_TOKEN 'reeve-db-app,operator-matter' 'secretName: operator-matter' \
-    "${matter_common[@]}" --set adapters.matterBridge.workloadTokenSource.existingSecret.name=operator-matter --set adapters.matterBridge.workloadTokenSource.existingSecret.key=token
-  aux_source_case "Matter Bridge token ExternalSecret target is mounted" REEVE_WORKLOAD_TOKEN REEVE_WORKLOAD_TOKEN reeve-db-app 'secretName: rel-reeve-matter-bridge-token' \
-    "${matter_common[@]}" --set adapters.matterBridge.workloadTokenSource.externalSecret.storeRef.name=vault --set adapters.matterBridge.workloadTokenSource.externalSecret.remoteRef.key=reeve/matter
-  aux_source_case "Matter Bridge token file source reaches *_FILE" REEVE_WORKLOAD_TOKEN REEVE_WORKLOAD_TOKEN reeve-db-app '/run/csi/matter-token' \
-    "${matter_common[@]}" --set adapters.matterBridge.workloadTokenSource.file=/run/csi/matter-token \
-    --set backend.extraVolumes[0].name=matter-csi --set 'backend.extraVolumes[0].emptyDir={}' \
-    --set backend.extraVolumeMounts[0].name=matter-csi --set backend.extraVolumeMounts[0].mountPath=/run/csi \
-    --set adapters.matterBridge.extraVolumes[0].name=matter-csi --set 'adapters.matterBridge.extraVolumes[0].emptyDir={}' \
-    --set adapters.matterBridge.extraVolumeMounts[0].name=matter-csi --set adapters.matterBridge.extraVolumeMounts[0].mountPath=/run/csi
-  refuses "Matter Bridge two token sources are refused" "adapters.matterBridge.workloadToken has multiple secret sources" "${SETS[@]}" "${matter_common[@]}" \
-    --set adapters.matterBridge.workloadTokenSource.value=rwt_test_value_source --set adapters.matterBridge.workloadTokenSource.file=/run/csi/matter-token
-
-  aux_source_case "Matter Bridge DAC key value is mounted and read through *_FILE" MATTER_DAC_KEY MATTER_DAC_KEY 'reeve-db-app,rel-reeve-matter-dac-key' 'secretName: rel-reeve-matter-dac-key' \
-    "${matter_common[@]}" --set adapters.matterBridge.dacKeySource.value=TestDacKey
-  aux_source_case "Matter Bridge DAC key existingSecret is cross-referenced" MATTER_DAC_KEY MATTER_DAC_KEY 'reeve-db-app,operator-dac' 'secretName: operator-dac' \
-    "${matter_common[@]}" --set adapters.matterBridge.dacKeySource.existingSecret.name=operator-dac --set adapters.matterBridge.dacKeySource.existingSecret.key=dac-key
-  aux_source_case "Matter Bridge DAC key ExternalSecret target is mounted" MATTER_DAC_KEY MATTER_DAC_KEY 'reeve-db-app,rel-reeve-matter-dac-key' 'secretName: rel-reeve-matter-dac-key' \
-    "${matter_common[@]}" --set adapters.matterBridge.dacKeySource.externalSecret.storeRef.name=vault --set adapters.matterBridge.dacKeySource.externalSecret.remoteRef.key=reeve/matter-dac
-  aux_source_case "Matter Bridge DAC key file source reaches *_FILE" MATTER_DAC_KEY MATTER_DAC_KEY reeve-db-app '/run/csi/matter-dac-key' \
-    "${matter_common[@]}" --set adapters.matterBridge.dacKeySource.file=/run/csi/matter-dac-key \
-    --set adapters.matterBridge.extraVolumes[0].name=dac-csi --set 'adapters.matterBridge.extraVolumes[0].emptyDir={}' \
-    --set adapters.matterBridge.extraVolumeMounts[0].name=dac-csi --set adapters.matterBridge.extraVolumeMounts[0].mountPath=/run/csi
-  refuses "Matter Bridge two DAC key sources are refused" "adapters.matterBridge.dacKey has multiple secret sources" "${SETS[@]}" "${matter_common[@]}" \
-    --set adapters.matterBridge.dacKeySource.value=TestDacKey --set adapters.matterBridge.dacKeySource.file=/run/csi/matter-dac-key
-  dac_default="$(tmpl matter-bridge-deployment.yaml "${matter_common[@]}")"
-  if ! grep -q 'name: MATTER_DAC_KEY_FILE' <<<"$dac_default" && ! grep -q 'name: matter-dac-key' <<<"$dac_default"; then
-    ok "Matter Bridge default DAC key source renders no env var or mount"
-  else
-    bad "Matter Bridge default DAC key source renders no env var or mount"
-  fi
-  dac_and_token="$(helm template rel "$CHART" "${SETS[@]}" "${matter_common[@]}" \
-    --set adapters.matterBridge.dacKeySource.value=TestDacKey --set adapters.matterBridge.workloadTokenSource.value=rwt_token 2>&1)"
-  if grep -q 'mountPath: /run/reeve-secrets/matter-bridge$' <<<"$dac_and_token" && grep -q 'mountPath: /run/reeve-secrets/matter-dac-key$' <<<"$dac_and_token"; then
-    ok "Matter Bridge token and DAC key use distinct mount paths"
-  else
-    bad "Matter Bridge token and DAC key use distinct mount paths"
-  fi
 
   media_common=(--set cameras.mediaPlane.enabled=true)
   aux_source_case "Media-plane auth value is mounted for backend and server file generation" Cameras__MediaPlane__Password Cameras__MediaPlane__Password reeve-db-app 'secretName: rel-reeve-media-plane-password' \
@@ -1111,9 +1061,9 @@ fi
 
 if want u; then
 echo "== (u) The chart ships no NetworkPolicy, and a networkPolicy value left in the values is refused =="
-u_all="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" "${PLANE_ON[@]}" --set cameras.mediaPlane.ingest.enabled=true --set cameras.mediaPlane.ingest.secretSource.value=IngestValueSource-21 --set adapters.matterBridge.enabled=true --set workloads.kubernetes.enabled=true --set ingress.enabled=true --set errorReporting.backend.enabled=true --set errorReporting.backend.dsn=https://public@errors.example.com/1 2>&1)"
+u_all="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" "${PLANE_ON[@]}" --set cameras.mediaPlane.ingest.enabled=true --set cameras.mediaPlane.ingest.secretSource.value=IngestValueSource-21 --set workloads.kubernetes.enabled=true --set ingress.enabled=true --set errorReporting.backend.enabled=true --set errorReporting.backend.dsn=https://public@errors.example.com/1 2>&1)"
 if grep -q '^kind: Deployment$' <<<"$u_all" && ! grep -q '^kind: NetworkPolicy$' <<<"$u_all"; then
-  ok "(u-1) a render with the media plane, pools, workloads and the Matter bridge on contains no NetworkPolicy"
+  ok "(u-1) a render with the media plane, pools and workloads on contains no NetworkPolicy"
 else
   bad "(u-1) a full render must not contain a NetworkPolicy"
 fi
@@ -1122,6 +1072,9 @@ refuses "(u-2) networkPolicy.enabled is refused, saying the chart ships no netwo
 refuses "(u-2) networkPolicy.enabled=false is refused too" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=false
 refuses "(u-2) a left-over networkPolicy.egressSecretProviders is refused" "$NP_REFUSAL" "${SETS[@]}" --set-json 'networkPolicy.egressSecretProviders=[{"cidr":"192.0.2.10/32","port":8443}]'
 refuses "(u-2) the refusal points at the documentation section" "docs/operations/deployment.md#network-policy" "${SETS[@]}" --set networkPolicy.egressAllowOidc=true
+ADAPTERS_REFUSAL="the chart no longer deploys the Matter bridge"
+refuses "(u-2) adapters.matterBridge.enabled is refused, naming the bridge application" "$ADAPTERS_REFUSAL" "${SETS[@]}" --set adapters.matterBridge.enabled=true
+refuses "(u-2) a left-over adapters.matterBridge block is refused even when disabled" "$ADAPTERS_REFUSAL" "${SETS[@]}" --set adapters.matterBridge.enabled=false
 U_PER_REPLICA=(--set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica)
 refuses "(u-3) the refusal fires in the default mode" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=true
 refuses "(u-3) the refusal fires in the perReplica mode" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=true "${U_PER_REPLICA[@]}"
@@ -1143,83 +1096,6 @@ grep -q 'until nc -z reeve-db-rw 6432;' <<<"$WAIT_PG" \
   && ok "(u-4) wait-for-postgres probes postgresql.external.port" \
   || bad "(u-4) wait-for-postgres must probe postgresql.external.port"
 fi
-
-echo
-echo "== (v) matter-bridge camera media port: the declaration and the env var cannot drift =="
-
-media_out="$(helm template rel "$CHART" "${SETS[@]}" \
-  --set adapters.matterBridge.enabled=true \
-  -s templates/matter-bridge-deployment.yaml 2>&1)"
-
-media_declared="$(printf '%s\n' "$media_out" | grep -A 1 'name: matter-media' | grep 'containerPort:' | tr -dc '0-9')"
-media_env="$(printf '%s\n' "$media_out" | grep -A 1 'name: MATTER_BRIDGE_MEDIA_PORT' | grep 'value:' | tr -dc '0-9')"
-
-[[ -n "$media_declared" ]] \
-  && ok "(v-1) a matter-media containerPort is declared ($media_declared)" \
-  || bad "(v-1) no matter-media containerPort is declared — nothing tells an operator which port to open"
-[[ -n "$media_env" ]] \
-  && ok "(v-2) MATTER_BRIDGE_MEDIA_PORT is passed to the container ($media_env)" \
-  || bad "(v-2) MATTER_BRIDGE_MEDIA_PORT is not set — the bridge would pick an ephemeral port"
-[[ -n "$media_declared" ]] && [[ "$media_declared" = "$media_env" ]] \
-  && ok "(v-3) the declaration and the env var are the same port" \
-  || bad "(v-3) declared $media_declared but told the bridge $media_env — a firewall rule for the wrong port"
-printf '%s\n' "$media_out" | grep -A 2 'name: matter-media' | grep -q 'protocol: UDP' \
-  && ok "(v-4) the media port is UDP (ICE/DTLS/SRTP; TCP would be silently unreachable)" \
-  || bad "(v-4) the media port is not declared UDP"
-
-printf '%s\n' "$media_out" | grep -A 2 'name: matter-op-tcp' | grep -q 'protocol: TCP' \
-  && ok "(v-4b) the Matter operational port is also declared TCP (WebRTC signalling needs it)" \
-  || bad "(v-4b) 5540/tcp is not declared — a firewall rule from this chart would block WebRTC signalling"
-
-media_over="$(helm template rel "$CHART" "${SETS[@]}" \
-  --set adapters.matterBridge.enabled=true \
-  --set adapters.matterBridge.mediaPort=6541 \
-  -s templates/matter-bridge-deployment.yaml 2>&1)"
-over_declared="$(printf '%s\n' "$media_over" | grep -A 1 'name: matter-media' | grep 'containerPort:' | tr -dc '0-9')"
-over_env="$(printf '%s\n' "$media_over" | grep -A 1 'name: MATTER_BRIDGE_MEDIA_PORT' | grep 'value:' | tr -dc '0-9')"
-[[ "$over_declared" = "6541" ]] && [[ "$over_env" = "6541" ]] \
-  && ok "(v-5) an override reaches both the declaration and the env var" \
-  || bad "(v-5) override reached declaration=$over_declared env=$over_env — one of them is hardcoded"
-
-lan_out="$(helm template rel "$CHART" "${SETS[@]}" \
-  --set adapters.matterBridge.enabled=true \
-  --set adapters.matterBridge.hostNetwork=false \
-  --set adapters.matterBridge.networkAttachment=lan-iot \
-  -s templates/matter-bridge-deployment.yaml 2>&1)"
-printf '%s\n' "$lan_out" | grep -q 'k8s.v1.cni.cncf.io/networks: "lan-iot"' \
-  && ok "(v-6) the attachment is requested on the bridge pod" \
-  || bad "(v-6) the attachment annotation never rendered — the pod would come up with no LAN NIC"
-printf '%s\n' "$lan_out" | grep -q 'dnsPolicy: ClusterFirst$' \
-  && ok "(v-7) dnsPolicy follows hostNetwork: false" \
-  || bad "(v-7) dnsPolicy stayed ClusterFirstWithHostNet on a pod that no longer uses the host netns"
-printf '%s\n' "$lan_out" | grep -A 1 'name: MATTER_BRIDGE_NETWORK_INTERFACE' | grep -q '"net1"' \
-  && ok "(v-8) the advertise interface defaults to the one Multus creates (net1)" \
-  || bad "(v-8) MATTER_BRIDGE_NETWORK_INTERFACE did not follow the attachment"
-helm template rel "$CHART" "${SETS[@]}" \
-  --set adapters.matterBridge.enabled=true \
-  --set adapters.matterBridge.hostNetwork=false \
-  --set adapters.matterBridge.networkAttachment=lan-iot \
-  --set adapters.matterBridge.networkInterface=eth1 \
-  -s templates/matter-bridge-deployment.yaml 2>&1 \
-  | grep -A 1 'name: MATTER_BRIDGE_NETWORK_INTERFACE' | grep -q '"eth1"' \
-  && ok "(v-9) and an explicit interface still wins over that default" \
-  || bad "(v-9) networkInterface was overridden by the attachment default"
-if helm template rel "$CHART" "${SETS[@]}" \
-    --set adapters.matterBridge.enabled=true \
-    --set adapters.matterBridge.networkAttachment=lan-iot \
-    -s templates/matter-bridge-deployment.yaml >/dev/null 2>"$TMP"/mb-net.txt; then
-  bad "(v-10) an attachment together with hostNetwork rendered"
-else
-  grep -q 'Set hostNetwork=false' "$TMP"/mb-net.txt \
-    && ok "(v-10) an attachment together with hostNetwork is refused, by name" \
-    || { bad "(v-10) refused, but not by the network guard"; head -1 "$TMP"/mb-net.txt; }
-fi
-printf '%s\n' "$(helm template rel "$CHART" "${SETS[@]}" \
-  --set adapters.matterBridge.enabled=true \
-  --set-string 'podAnnotations.example\.io/global=1' \
-  -s templates/matter-bridge-deployment.yaml 2>&1)" | grep -q 'example.io/global' \
-  && bad "(v-11) the chart-wide podAnnotations leak onto the bridge pod" \
-  || ok "(v-11) the bridge pod takes only what its own settings put there"
 
 echo
 echo "== (w) media-plane credentials: what MediaMTX will not take must not render =="
@@ -2600,13 +2476,12 @@ grep -q 'kind: PodDisruptionBudget' <<<"$cl_pdb_three" && grep -q 'minAvailable:
   || bad "(cl-8) podDisruptionBudget.enabled=false must drop it and true must render it at one replica"
 
 cl_dg=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-cl_dg_args=(--set "image.backend.digest=$cl_dg" --set "image.frontend.digest=$cl_dg" --set "adapters.matterBridge.enabled=true" --set "adapters.matterBridge.image.digest=$cl_dg")
+cl_dg_args=(--set "image.backend.digest=$cl_dg" --set "image.frontend.digest=$cl_dg")
 cl_img() { printf '%s\n' "$1" | sed -n 's/^ *image: "\{0,1\}\(ghcr\.io\/reeve-iot[^"]*\)"\{0,1\}$/\1/p' | sort -u; }
 cl_dg_sts="$(tmpl backend-statefulset.yaml --set replicaCount=3 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica "${cl_dg_args[@]}")"
 cl_dg_dep="$(tmpl backend-deployment.yaml "${cl_dg_args[@]}")"
 cl_dg_job="$(tmpl backend-migration-job.yaml "${cl_dg_args[@]}")"
 cl_dg_fe="$(tmpl frontend-deployment.yaml "${cl_dg_args[@]}")"
-cl_dg_mb="$(tmpl matter-bridge-deployment.yaml "${cl_dg_args[@]}")"
 cl_be="ghcr.io/reeve-iot/reeve-backend@$cl_dg"
 [[ "$(cl_img "$cl_dg_sts")" = "$cl_be" ]] && [[ "$(cl_img "$cl_dg_dep")" = "$cl_be" ]] && [[ "$(cl_img "$cl_dg_job")" = "$cl_be" ]] \
   && ok "(cl-7) image.backend.digest is the image of the StatefulSet pods, the Deployment pods and the migration Job" \
@@ -2614,9 +2489,6 @@ cl_be="ghcr.io/reeve-iot/reeve-backend@$cl_dg"
 [[ "$(cl_img "$cl_dg_fe")" = "ghcr.io/reeve-iot/reeve-frontend@$cl_dg" ]] \
   && ok "(cl-7) image.frontend.digest is the frontend image" \
   || bad "(cl-7) image.frontend.digest must render repository@digest (got '$(cl_img "$cl_dg_fe")')"
-[[ "$(cl_img "$cl_dg_mb")" = "ghcr.io/reeve-iot/reeve-matter-bridge@$cl_dg" ]] \
-  && ok "(cl-7) adapters.matterBridge.image.digest is the Matter bridge image" \
-  || bad "(cl-7) adapters.matterBridge.image.digest must render repository@digest (got '$(cl_img "$cl_dg_mb")')"
 cl_tag_pods="$(cl_img "$(tmpl backend-deployment.yaml --set replicaCount=3 --set image.backend.tag=v7.7.7)")"
 cl_tag_job="$(cl_img "$(tmpl backend-migration-job.yaml --set image.backend.tag=v7.7.7)")"
 [[ "$cl_tag_job" = "$cl_tag_pods" ]] && [[ "${cl_tag_pods##*:}" = "v7.7.7" ]] \
@@ -3192,9 +3064,9 @@ else
 fi
 
 if po_pkg="$(sh "$CHART/../package-chart.sh" v0.0.1 "$TMP/pool-package" 2>/dev/null)" && [[ -f "$po_pkg" ]]; then
-  ok "(pool-19) package-chart.sh still finds its three empty image tags and packages the chart"
+  ok "(pool-19) package-chart.sh still finds its two empty image tags and packages the chart"
 else
-  bad "(pool-19) package-chart.sh must still find the three empty image tags"
+  bad "(pool-19) package-chart.sh must still find the two empty image tags"
 fi
 fi
 

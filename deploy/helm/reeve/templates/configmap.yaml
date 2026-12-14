@@ -1,5 +1,6 @@
 {{- include "reeve.validateSecrets" . }}
 {{- include "reeve.networkPolicy.validate" . }}
+{{- include "reeve.adapters.validate" . }}
 apiVersion: v1
 kind: ConfigMap
 metadata:

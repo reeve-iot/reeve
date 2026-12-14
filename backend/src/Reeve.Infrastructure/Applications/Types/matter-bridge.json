@@ -112,6 +112,13 @@
           "description": "The UDP port of the bridge's camera streams."
         },
         {
+          "name": "healthPort",
+          "type": "integer",
+          "default": 8090,
+          "displayName": "Health port",
+          "description": "The TCP port of the bridge's health endpoint. On the host network it must be free on the host, away from the backend's ports."
+        },
+        {
           "name": "backendUrl",
           "type": "text",
           "displayName": "Backend URL",
@@ -142,6 +149,7 @@
         { "name": "MATTER_BRIDGE_PRODUCT_ID", "from": "parameter:productId" },
         { "name": "MATTER_BRIDGE_NETWORK_INTERFACE", "from": "parameter:networkInterface" },
         { "name": "MATTER_BRIDGE_MEDIA_PORT", "from": "parameter:mediaPort" },
+        { "name": "MATTER_BRIDGE_HEALTH_PORT", "from": "parameter:healthPort" },
         { "name": "MATTER_LOG_LEVEL", "from": "parameter:logLevel" },
         { "name": "MATTER_LOG_FORMAT", "from": "parameter:logFormat" },
         { "name": "MATTER_BRIDGE_PORT", "from": "literal:5540" },

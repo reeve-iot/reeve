@@ -117,22 +117,17 @@ Rotation and recovery are in [Configuration](configuration.md#data-protection-ke
 
 ## Optional profile credentials
 
-The Matter bridge, the media plane and a plugin pool are opt-in Compose
-additions with their own credential overlays:
+The media plane and a plugin pool are opt-in Compose additions with their own credential overlays:
 
 | Overlay | Supplies | Files under `deploy/secrets/` |
 |---|---|---|
-| `docker-compose.matter-bridge-secrets.yml` | The bridge's workload token to the backend and the bridge | `matter-bridge-workload-token` |
 | `docker-compose.media-plane-secrets.yml` | The media plane's `Password` and `IngestSecret` to the backend | `cameras-media-plane-password`, `cameras-media-plane-ingest-secret` |
-| `docker-compose.matter-dac-key-secrets.yml` | The bridge's production DAC key (`MATTER_DAC_KEY_FILE`) | `matter-dac-key` |
 | `docker-compose.multi.profile-secrets.yml` | The same profile credentials to replicas two and three | as above |
 | `docker-compose.plugin-pool.yml` | A plugin pool's token, as the panel showed it (`REEVE_POOL_TOKEN_FILE`); the backend holds no pool token | `plugin-pool-token` |
 
 Create the files with restrictive host permissions. The pool's token file follows the pattern of the other files:
 the directory at mode `0700` and the file at mode `0644`, owned by the operator; on another machine, a directory only
-the operator can read and the file at mode `0644`. The DAC key is needed only with production
-attestation; the bridge waits up to 30 seconds for a missing key file and then refuses to start, and refuses
-an empty file at once.
+the operator can read and the file at mode `0644`.
 
 MediaMTX has no file-backed setting for its internal user's password. With the `media-plane` profile, set
 `CAMERAS_MEDIA_PLANE_PASSWORD` in the Compose environment; Compose passes it only to the MediaMTX process.
@@ -150,18 +145,17 @@ supplies credentials to replicas two and three.
 |---|---|
 | Default | `docker-compose.yml` |
 | Multi-replica | `docker-compose.yml`, `docker-compose.multi.yml` |
-| Profiles | `docker-compose.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.media-plane-secrets.yml` |
+| Profiles | `docker-compose.yml`, `docker-compose.media-plane-secrets.yml` |
 | Plugin pool | `docker-compose.yml`, `docker-compose.plugin-pool.yml` |
-| Optional Matter DAC key | `docker-compose.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.matter-dac-key-secrets.yml` |
-| Multi-replica profiles | `docker-compose.yml`, `docker-compose.multi.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
+| Multi-replica profiles | `docker-compose.yml`, `docker-compose.multi.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
 | Single provider | `docker-compose.yml`, `docker-compose.secret-providers.yml` |
 | Multi provider | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.multi.yml`, `docker-compose.multi.secret-providers.yml` |
-| Single provider with profiles | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.media-plane-secrets.yml` |
-| Multi provider with profiles | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.multi.yml`, `docker-compose.multi.secret-providers.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
+| Single provider with profiles | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.media-plane-secrets.yml` |
+| Multi provider with profiles | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.multi.yml`, `docker-compose.multi.secret-providers.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
 | Single Agent | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.secret-providers-agent.yml` |
 | Multi Agent | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.multi.yml`, `docker-compose.multi.secret-providers.yml`, `docker-compose.secret-providers-agent.yml`, `docker-compose.multi.secret-providers-agent.yml` |
-| Single Agent with profiles | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.secret-providers-agent.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.media-plane-secrets.yml` |
-| Multi Agent with profiles | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.multi.yml`, `docker-compose.multi.secret-providers.yml`, `docker-compose.secret-providers-agent.yml`, `docker-compose.multi.secret-providers-agent.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
+| Single Agent with profiles | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.secret-providers-agent.yml`, `docker-compose.media-plane-secrets.yml` |
+| Multi Agent with profiles | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.multi.yml`, `docker-compose.multi.secret-providers.yml`, `docker-compose.secret-providers-agent.yml`, `docker-compose.multi.secret-providers-agent.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
 
 `scripts/compose-config-check.sh` renders every row with `docker compose config --format json` and checks
 that no service has two sources (value, `_FILE`, `_REF`) for one secret. An empty value or reference is

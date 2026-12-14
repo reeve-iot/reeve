@@ -381,7 +381,7 @@ public sealed partial class WorkloadApplicationService(
     }
 
     private async Task RecordReleaseAsync(ApplicationType type, CancellationToken cancellationToken)
-        => await db.Database.ExecuteSqlInterpolatedAsync(
+        => await db.Database.ExecuteSqlAsync(
                 $"""
                  INSERT INTO core.workload_application_releases (type_id, version, deployment_json, recorded_at_utc)
                  VALUES ({type.TypeId}, {type.Version}, {type.DeploymentJson}, {clock.UtcNow})

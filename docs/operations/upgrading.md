@@ -189,6 +189,31 @@ The migration adds the column `plugin_pools.required_processes`, 1 for every poo
 ignores it. A clustered install takes [`Plugins:Pools:EgressProxy`](configuration.md) on every replica, each advertising
 its own address, so a type that holds `http.outbound` runs in a pool there.
 
+### The Matter bridge is a Reeve application
+
+The chart and the Compose files no longer run the Matter bridge: Reeve deploys it as an
+[application](matter-bridge.md#deploying-it) through its workload provider. An install that ran the chart's bridge
+(`adapters.matterBridge`) or the Compose `matter-bridge` profile:
+
+1. To keep the ecosystems' pairings, copy the old bridge's `/data/matter-bridge` out before the upgrade (on the chart,
+   the PersistentVolumeClaim `<fullname>-matter-bridge-fabric`; on Compose, the `matter-bridge-fabric` volume).
+2. Chart: remove the `adapters` block from your values. The chart refuses any `adapters` value and says so. The
+   upgrade then deletes the bridge's Deployment, its token Secret and its PersistentVolumeClaim.
+3. Compose: remove `MATTER_BRIDGE_WORKLOAD_TOKEN`, `FEATURES_MATTER_BRIDGE` and the other `MATTER_BRIDGE_*` variables
+   from `.env`, take `docker-compose.matter-bridge-secrets.yml` and `docker-compose.matter-dac-key-secrets.yml` out of
+   `-f` and `COMPOSE_FILE`, and delete `secrets/matter-bridge-workload-token` and `secrets/matter-dac-key`. Run
+   `docker compose up -d --remove-orphans` once to remove the old `matter-bridge` container. The `matter-bridge-fabric`
+   volume stays until you remove it with `docker volume rm`.
+4. Deploy the bridge from **Admin, Matter Bridge, Overview**. It keeps its fabric on a volume of its own, the
+   workload's `fabric` volume. To keep the pairings, stop it from the same card, put the copied contents on that
+   volume and start it; otherwise commission it again in every ecosystem. What Reeve stored, such as which devices are
+   exposed and their names, stays either way.
+
+The backend no longer reads `MatterBridge:WorkloadToken` or `Features:MatterBridge`. A `MatterBridge__WorkloadToken_FILE`
+left in the environment is named in the start-up warning about unknown secret files. The panel and the app show the bridge
+as deployed while its application exists. The application runs the test attestation chain only, so an install whose
+bridge ran with a production attestation identity cannot keep it.
+
 ### Migrations that refuse
 
 A migration that meets data it cannot resolve stops rather than guess, and applies nothing. The changelog names a release whose migration can do that, with the query that finds the offending rows beforehand.
@@ -436,7 +461,7 @@ A stopping replica first finishes the requests it took from peers (5/16 of the t
 
 ### The published chart
 
-Every release tag publishes the chart as an OCI artifact, `oci://ghcr.io/reeve-iot/charts/reeve`, at a version equal to the tag without its `v` (`1.0.0`, or `1.1.0-rc.1` for a release candidate). Its default image tags are the tag's images, so pinning the chart version pins the images too. Only a release moves `latest`, never a candidate. `image.backend.digest`, `image.frontend.digest` and `adapters.matterBridge.image.digest` name an image by digest instead of by tag. A registry without TLS, such as a mirror you run, needs `--plain-http` (`helm pull oci://… --plain-http`, or an insecure OCI repository in Argo CD).
+Every release tag publishes the chart as an OCI artifact, `oci://ghcr.io/reeve-iot/charts/reeve`, at a version equal to the tag without its `v` (`1.0.0`, or `1.1.0-rc.1` for a release candidate). Its default image tags are the tag's images, so pinning the chart version pins the images too. Only a release moves `latest`, never a candidate. `image.backend.digest` and `image.frontend.digest` name an image by digest instead of by tag. A registry without TLS, such as a mirror you run, needs `--plain-http` (`helm pull oci://… --plain-http`, or an insecure OCI repository in Argo CD).
 
 ### Rolling back after a floor raise
 

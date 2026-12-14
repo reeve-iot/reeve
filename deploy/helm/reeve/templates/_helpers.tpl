@@ -22,8 +22,8 @@ Create a default fully qualified app name.
 {{- end }}
 
 {{/*
-The backend's ClusterIP Service name: the ingress, the matter-bridge and the gateway URL the workloads
-library builds for adapter pods all dial it, so they take it from here rather than spell it.
+The backend's ClusterIP Service name: the ingress and the gateway URL the workloads library builds for
+adapter pods both dial it, so they take it from here rather than spell it.
 */}}
 {{- define "reeve.backend.serviceName" -}}
 {{ include "reeve.fullname" . }}-backend
@@ -140,6 +140,12 @@ every backend workload template so the guard fires regardless of which workload 
 {{- if and $target.enabled (not $target.dsn) -}}
 {{- fail (printf "errorReporting.%s.enabled needs errorReporting.%s.dsn." $side $side) -}}
 {{- end -}}
+{{- end -}}
+{{- end }}
+
+{{- define "reeve.adapters.validate" -}}
+{{- if hasKey .Values "adapters" -}}
+{{- fail "adapters.* values are not accepted: the chart no longer deploys the Matter bridge. Remove the adapters block from your values and deploy the bridge from Admin, Matter Bridge, Overview, where Reeve runs it as an application; docs/operations/upgrading.md says what to expect." -}}
 {{- end -}}
 {{- end }}
 
@@ -387,12 +393,6 @@ template:
               configMapKeyRef:
                 name: {{ include "reeve.fullname" . }}-config
                 key: bootstrap.email
-          {{- if .Values.adapters.matterBridge.enabled }}
-          {{- /* Matter-bridge sidecar: the backend reads the SAME raw rwt_ token the Deployment mounts
-                 and idempotently SEEDS its hash at boot (only the hash is persisted). */}}
-          - name: MatterBridge__WorkloadToken_FILE
-            value: {{ include "reeve.matterBridge.tokenFile" . | quote }}
-          {{- end }}
           - name: Database__Startup__RunMigrationsOnStartup
             value: "{{ .Values.databaseMigration.runMigrationsOnStartup }}"
           {{- /* OIDC identity providers are configured at runtime via the DB/admin API, not static
@@ -539,10 +539,6 @@ template:
           {{- /* Its pair is the pod's terminationGracePeriodSeconds; the chart refuses a pair with no room. */}}
           - name: Hosting__ShutdownTimeoutSeconds
             value: {{ include "reeve.backend.shutdownTimeoutSeconds" . | quote }}
-          {{- /* Deployment-capability flag surfaced to the SPA, sourced from the SAME value that gates
-                 the matter-bridge Deployment so the menu item follows the sidecar. */}}
-          - name: Features__MatterBridge
-            value: {{ .Values.adapters.matterBridge.enabled | default false | quote }}
           {{- if .Values.cameras.mediaPlane.enabled }}
           {{- /* Both of the plane's APIs are ClusterIP-only and named here rather than by an operator:
                  whoever can write a path can point a camera at an address of their choosing. */}}
@@ -673,11 +669,6 @@ template:
           - name: kube-api-access
             mountPath: /var/run/secrets/kubernetes.io/serviceaccount
             readOnly: true
-          {{- if and .Values.adapters.matterBridge.enabled (include "reeve.matterBridge.tokenMountNeeded" .) }}
-          - name: matter-bridge-token
-            mountPath: /run/reeve-secrets/matter-bridge
-            readOnly: true
-          {{- end }}
           {{- if and (eq (include "reeve.prometheusScrapeEnabled" .) "true") (include "reeve.metrics.bearerTokenMountNeeded" .) }}
           - name: metrics-token
             mountPath: /run/reeve-secrets/metrics
@@ -741,14 +732,6 @@ template:
           items:
             - key: {{ include "reeve.redis.passwordSecretKey" . }}
               path: password
-      {{- end }}
-      {{- if and .Values.adapters.matterBridge.enabled (include "reeve.matterBridge.tokenMountNeeded" .) }}
-      - name: matter-bridge-token
-        secret:
-          secretName: {{ include "reeve.matterBridge.tokenSecretName" . }}
-          items:
-            - key: {{ include "reeve.matterBridge.tokenSecretKey" . }}
-              path: token
       {{- end }}
       {{- if and (eq (include "reeve.prometheusScrapeEnabled" .) "true") (include "reeve.metrics.bearerTokenMountNeeded" .) }}
       - name: metrics-token
@@ -846,8 +829,6 @@ template:
 {{- if and .Values.startupProbe.enabled (gt (add $postgresWait 20) $startupBudget) -}}{{- fail "backend.postgresStartupWaitSeconds plus 20 seconds (one connect timeout and retry) must fit inside the enabled startup probe budget." -}}{{- end -}}
 {{- $redisPasswordSource := include "reeve.redis.passwordSource" . | fromYaml -}}
 {{- $metricsTokenSource := include "reeve.metrics.bearerTokenSource" . | fromYaml -}}
-{{- $matterTokenSource := include "reeve.matterBridge.tokenSource" . | fromYaml -}}
-{{- $matterDacKeySource := include "reeve.matterBridge.dacKeySource" . | fromYaml -}}
 {{- $mediaPasswordSource := include "reeve.mediaPlane.passwordSource" . | fromYaml -}}
 {{- $mediaIngestSource := include "reeve.mediaPlane.ingestSource" . | fromYaml -}}
 {{- $redisPasswordName := ternary "redis.builtin.passwordSource" "redis.external.password" (and .Values.redis.builtin.enabled true) -}}
@@ -855,7 +836,7 @@ template:
 {{- $askPreviousKeySource := .Values.cluster.ask.previousKeySource | default dict -}}
 {{- if and (or $askPreviousKeySource.value $askPreviousKeySource.existingSecret $askPreviousKeySource.externalSecret $askPreviousKeySource.file $askPreviousKeySource.ref) (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.previousKeySource only verifies during a rotation and needs a key: remove cluster.ask.allowNoKey." -}}{{- end -}}
 {{- if and .Values.cluster.ask.acceptUnauthenticated (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.acceptUnauthenticated only applies while introducing the Ask key: remove cluster.ask.allowNoKey, or the flag." -}}{{- end -}}
-{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "adapters.matterBridge.workloadToken" $matterTokenSource "adapters.matterBridge.dacKey" $matterDacKeySource "cameras.mediaPlane.auth.password" $mediaPasswordSource "cameras.mediaPlane.ingest.secret" $mediaIngestSource "cluster.ask.keySource" $askKeySource "cluster.ask.previousKeySource" $askPreviousKeySource -}}
+{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "cameras.mediaPlane.auth.password" $mediaPasswordSource "cameras.mediaPlane.ingest.secret" $mediaIngestSource "cluster.ask.keySource" $askKeySource "cluster.ask.previousKeySource" $askPreviousKeySource -}}
 {{- range $name, $source := $sources }}
 {{- if and $source.ref (not (has $name (list "database.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek" "cluster.ask.keySource" "cluster.ask.previousKeySource"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
 {{- $count := 0 -}}
@@ -874,10 +855,6 @@ template:
 {{- if eq $name "metrics.bearerToken" -}}
 {{- $canonical := $.Values.metrics.bearerTokenSource | default dict -}}
 {{- if and (or $canonical.value $canonical.existingSecret $canonical.externalSecret $canonical.file) $.Values.metrics.bearerToken -}}{{- fail "metrics.bearerTokenSource cannot be combined with metrics.bearerToken." -}}{{- end -}}
-{{- end -}}
-{{- if eq $name "adapters.matterBridge.workloadToken" -}}
-{{- $canonical := $.Values.adapters.matterBridge.workloadTokenSource | default dict -}}
-{{- if and (or $canonical.value $canonical.existingSecret $canonical.externalSecret $canonical.file) $.Values.adapters.matterBridge.workloadTokenSecret -}}{{- fail "adapters.matterBridge.workloadTokenSource cannot be combined with adapters.matterBridge.workloadTokenSecret." -}}{{- end -}}
 {{- end -}}
 {{- if eq $name "cameras.mediaPlane.auth.password" -}}
 {{- $canonical := $.Values.cameras.mediaPlane.auth.passwordSource | default dict -}}
@@ -914,8 +891,6 @@ Call with (dict "root" $ "id" "<setting id>"); prints one of ref, file, existing
 {{- else if eq .id "database-password" }}{{ $s = $r.Values.database.password }}
 {{- else if eq .id "redis-password" }}{{ $s = include "reeve.redis.passwordSource" $r | fromYaml }}
 {{- else if eq .id "metrics-token" }}{{ $s = include "reeve.metrics.bearerTokenSource" $r | fromYaml }}
-{{- else if eq .id "matter-token" }}{{ $s = include "reeve.matterBridge.tokenSource" $r | fromYaml }}
-{{- else if eq .id "matter-dac-key" }}{{ $s = include "reeve.matterBridge.dacKeySource" $r | fromYaml }}
 {{- else if eq .id "media-password" }}{{ $s = include "reeve.mediaPlane.passwordSource" $r | fromYaml }}
 {{- else if eq .id "media-ingest" }}{{ $s = include "reeve.mediaPlane.ingestSource" $r | fromYaml }}
 {{- else if eq .id "cluster-ask-key" }}{{ $s = include "reeve.clusterAsk.keySource" $r | fromYaml }}
@@ -1589,40 +1564,6 @@ The Ask key and the previous key that the backend reads from a mounted Secret: a
 {{- if $source.file }}{{ $source.file }}{{ else }}/run/reeve-secrets/metrics/bearer-token{{ end -}}
 {{- end -}}
 
-{{- define "reeve.matterBridge.tokenSource" -}}
-{{- $s := .Values.adapters.matterBridge.workloadTokenSource | default dict -}}
-{{- if or $s.value $s.existingSecret $s.externalSecret $s.file -}}{{ toYaml $s }}
-{{- else if .Values.adapters.matterBridge.workloadTokenSecret -}}{{ toYaml (dict "existingSecret" (dict "name" .Values.adapters.matterBridge.workloadTokenSecret "key" .Values.adapters.matterBridge.workloadTokenSecretKey)) }}
-{{- else -}}{{ toYaml dict }}{{- end -}}
-{{- end -}}
-{{- define "reeve.matterBridge.tokenFile" -}}
-{{- $s := include "reeve.matterBridge.tokenSource" . | fromYaml -}}
-{{- if $s.file }}{{ $s.file }}{{ else }}/run/reeve-secrets/matter-bridge/token{{ end -}}
-{{- end -}}
-{{- define "reeve.matterBridge.tokenMountNeeded" -}}
-{{- $mode := include "reeve.secret.mode" (dict "root" . "id" "matter-token") -}}
-{{- if and (ne $mode "file") (or (ne $mode "") .Values.adapters.matterBridge.enabled) }}true{{ end -}}
-{{- end -}}
-{{- define "reeve.matterBridge.dacKeySource" -}}
-{{- if not .Values.adapters.matterBridge.enabled -}}{{ toYaml dict }}
-{{- else -}}
-{{- $s := .Values.adapters.matterBridge.dacKeySource | default dict -}}
-{{- if or $s.value $s.existingSecret $s.externalSecret $s.file -}}{{ toYaml $s }}{{- else -}}{{ toYaml dict }}{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- define "reeve.matterBridge.dacKeyFile" -}}
-{{- $s := include "reeve.matterBridge.dacKeySource" . | fromYaml -}}
-{{- if $s.file }}{{ $s.file }}{{ else }}/run/reeve-secrets/matter-dac-key/dac-key{{ end -}}
-{{- end -}}
-{{- define "reeve.matterBridge.dacKeyMountNeeded" -}}
-{{- $mode := include "reeve.secret.mode" (dict "root" . "id" "matter-dac-key") -}}
-{{- if and .Values.adapters.matterBridge.enabled (ne $mode "") (ne $mode "file") }}true{{ end -}}
-{{- end -}}
-{{- define "reeve.matterBridge.dacKeyConfigured" -}}
-{{- $mode := include "reeve.secret.mode" (dict "root" . "id" "matter-dac-key") -}}
-{{- if and .Values.adapters.matterBridge.enabled (ne $mode "") }}true{{ end -}}
-{{- end -}}
-
 {{- define "reeve.mediaPlane.passwordSource" -}}
 {{- $s := .Values.cameras.mediaPlane.auth.passwordSource | default dict -}}
 {{- if or $s.value $s.existingSecret $s.externalSecret $s.file -}}{{ toYaml $s }}
@@ -1782,65 +1723,6 @@ RedisMaxmemoryBytes: an explicit value wins; otherwise the built-in Redis's maxm
 - name: Workloads__ObservationReplication__RedisMaxmemoryBytes
   value: {{ include "reeve.redis.builtinMaxmemoryBytes" . | quote }}
 {{- end }}
-{{- end }}
-
-{{/*
-The FIXED well-known Matter-bridge workload instance id (MatterBridgeWellKnownIds.MatterBridge in the backend).
-It is the {instanceId} URL segment the bridge session claims at the gateway and the token-binding target — it
-MUST stay byte-identical to the backend constant. Not operator-tunable.
-*/}}
-{{- define "reeve.matterBridge.instanceGuid" -}}
-a1b2c3d4-0003-4e5f-8a9b-000000000003
-{{- end }}
-
-{{/*
-The in-cluster WS workload-gateway URL the matter-bridge sidecar dials. Reuses the SAME
-backend Service the ingress/gateway convention exposes: ws://<fullname>-backend.<namespace>.svc:<port>/ws/workloads/<bridgeInstanceGuid>.
-Override with adapters.matterBridge.gatewayUrl to point at an external/ingress gateway (e.g. wss://reeve.example/...).
-*/}}
-{{- define "reeve.matterBridge.gatewayUrl" -}}
-{{- if .Values.adapters.matterBridge.gatewayUrl -}}
-{{ .Values.adapters.matterBridge.gatewayUrl }}
-{{- else -}}
-ws://{{ include "reeve.backend.serviceName" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.backend.port }}/ws/workloads/{{ include "reeve.matterBridge.instanceGuid" . }}
-{{- end -}}
-{{- end }}
-
-{{/*
-The backend's HTTP origin the matter-bridge fetches camera media from once the backend has issued it a
-media ticket. Deliberately the SAME Service as the session plane, differing only in
-scheme and in having no path — the bridge asks on ws:// and fetches on http://, and both are in-cluster.
-
-Override with adapters.matterBridge.backendUrl when the backend is reached through something else. Note
-that the workload is never exposed to the world: this is an in-cluster origin, not an ingress.
-*/}}
-{{- define "reeve.matterBridge.backendUrl" -}}
-{{- if .Values.adapters.matterBridge.backendUrl -}}
-{{ .Values.adapters.matterBridge.backendUrl }}
-{{- else -}}
-http://{{ include "reeve.backend.serviceName" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.backend.port }}
-{{- end -}}
-{{- end }}
-
-{{/*
-Name of the Secret holding the matter-bridge's per-instance rwt_ workload gateway token.
-Precedence: operator-supplied existing Secret (adapters.matterBridge.workloadTokenSecret) > chart-generated
-<fullname>-matter-bridge-token (rendered by matter-bridge-token-secret.yaml with the lookup+randAlphaNum
-generate-if-absent idiom, so the value is STABLE across upgrades).
-*/}}
-{{- define "reeve.matterBridge.tokenSecretName" -}}
-{{- $s := include "reeve.matterBridge.tokenSource" . | fromYaml -}}
-{{ include "reeve.secret.name" (dict "source" $s "fallback" (printf "%s-matter-bridge-token" (include "reeve.fullname" .))) }}
-{{- end }}
-
-{{/*
-Secret key under which the raw rwt_ token is stored (default REEVE_WORKLOAD_TOKEN so the DaemonSet can
-consume it directly via secretKeyRef, and the backend reads the same key). Override with
-adapters.matterBridge.workloadTokenSecretKey when supplying an existing Secret with a different key.
-*/}}
-{{- define "reeve.matterBridge.tokenSecretKey" -}}
-{{- $s := include "reeve.matterBridge.tokenSource" . | fromYaml -}}
-{{ include "reeve.secret.key" (dict "source" $s "fallback" "REEVE_WORKLOAD_TOKEN") }}
 {{- end }}
 
 {{/*
