@@ -29,10 +29,10 @@ The API lives under `api/applications` and needs `integrations.manage`.
 | --- | --- |
 | `GET types` | the types this build can deploy |
 | `GET`, `GET {id}` | the deployed applications, each with its workload rows |
-| `POST types/{typeId}/preview` | the consent preview for the parameters given, its requirements fingerprint, and whether the deploy needs a privileged install |
+| `POST types/{typeId}/preview` | the consent preview for the parameters given, rendered for the effective provider unless one is named, its requirements fingerprint, and whether the deploy needs a privileged install |
 | `POST types/{typeId}/deploy` | deploys it; needs `workloads.approve` and the fingerprint the preview returned |
 | `PUT {id}/enabled` | starts or stops it |
-| `DELETE {id}?purgeData=` | tears its workloads down, keeping their volumes unless `purgeData` is true |
+| `DELETE {id}?purgeData=` | tears its workloads down, keeping their volumes unless `purgeData` is true; when a workload could not be marked for teardown the application stays and the request ends in `409 busy`, to be repeated |
 
 A deploy is refused, and writes nothing, when:
 
@@ -42,11 +42,13 @@ A deploy is refused, and writes nothing, when:
 | the requirements widen into a privileged install while the `privileged-install` switch is off | refused by the switch | turn the switch on, or change the parameters |
 | a workload provider switch is pending | `409 held` | deploy after the switch |
 | a single type is deployed already | `409 invalid` | change or remove the deployed one |
+| another deploy of the same single type is in progress | `409 busy` | try again once it finishes |
 | the library refuses the materialization | `409 invalid`, with the library's reason | correct the parameters |
 
 The consent is derived from the manifest, the parameters and the effective provider, as for a plugin
 ([the consented profile](workloads.md#the-consented-profile)), and recorded on the application. A deploy also
-records the manifest it deployed in `core.workload_application_releases`, keyed by type and version.
+records the manifest it deployed in `core.workload_application_releases`, keyed by type and version, and stores
+each workload's share of the parameters before the reconciler first applies it.
 
 ## Enforcement
 

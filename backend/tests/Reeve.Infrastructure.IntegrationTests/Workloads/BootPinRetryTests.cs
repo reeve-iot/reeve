@@ -75,6 +75,8 @@ public sealed class BootPinRetryTests
             .AddSingleton<IWorkloadLifecycleService>(lifecycle)
             .AddSingleton(requirements)
             .AddSingleton(Substitute.For<IWorkloadConsentEnforcer>())
+            .AddSingleton(Substitute.For<Reeve.Infrastructure.Applications.IApplicationConsentEnforcer>())
+            .AddSingleton(Substitute.For<Reeve.Infrastructure.Applications.IApplicationTypeCatalog>())
             .AddSingleton(attachmentPins)
             .AddScoped<IDeploymentConsentStore>(sp => HostModuleStore.ConsentStore(sp.GetRequiredService<ReeveDbContext>()))
             .BuildServiceProvider();

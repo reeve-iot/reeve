@@ -4,9 +4,12 @@ namespace Reeve.Domain.Applications;
 
 public static partial class ApplicationTypeIdForm
 {
+    public const int MaxLength = 63;
+
     public const string Rule = "an application type id is lower-case letters, digits and single hyphens, at most 63 characters";
 
-    public static bool IsCanonical(string? typeId) => typeId is not null && Pattern().IsMatch(typeId);
+    public static bool IsCanonical(string? typeId)
+        => typeId is not null && typeId.Length <= MaxLength && Pattern().IsMatch(typeId);
 
     public static string Require(string typeId, string paramName) =>
         IsCanonical(typeId)

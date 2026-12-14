@@ -9,6 +9,7 @@ using Reeve.Contracts.Applications;
 using Reeve.Domain.Applications;
 using Reeve.Domain.Permissions;
 using Reeve.Domain.Workloads;
+using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Consent;
@@ -18,6 +19,7 @@ using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Providers;
+using Reeve.Workloads.Domain.DesiredSpec;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Applications;
@@ -31,6 +33,8 @@ public sealed class ApplicationRefusedException(string code, string message) : E
     public const string Invalid = "invalid";
 
     public const string Held = "held";
+
+    public const string Busy = "busy";
 
     public string Code { get; } = code;
 }
@@ -66,6 +70,7 @@ public sealed partial class WorkloadApplicationService(
     IWorkloadProviderRegistry providers,
     IAttachmentPinBuilder attachmentPins,
     IApplicationConsentEnforcer enforcer,
+    IClusterMutexProvider mutexes,
     IAuthorizationService authorization,
     IDeploymentCapabilities capabilities,
     IAuditWriter auditWriter,
@@ -108,8 +113,10 @@ public sealed partial class WorkloadApplicationService(
         ArgumentNullException.ThrowIfNull(request);
         var type = RequireType(typeId);
         var parameters = request.Parameters ?? NoValues;
+        var provider = request.Provider
+            ?? (await orchestratorSettings.GetAsync(cancellationToken).ConfigureAwait(false)).EffectiveProvider;
         var consent = await preview.GetDeploymentConsentPreviewAsync(
-                type.Deployment, type.TypeId, type.Version, parameters, request.Provider, cancellationToken)
+                type.Deployment, type.TypeId, type.Version, parameters, provider, cancellationToken)
             .ConfigureAwait(false);
         if (!consent.Ok)
         {
@@ -132,6 +139,9 @@ public sealed partial class WorkloadApplicationService(
         await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
             .ConfigureAwait(false);
         var type = RequireType(typeId);
+        await using var admission = type.Singleton
+            ? await AdmitSingletonAsync(type, cancellationToken).ConfigureAwait(false)
+            : null;
         if (type.Singleton
             && await db.WorkloadApplications.AnyAsync(application => application.TypeId == type.TypeId, cancellationToken)
                 .ConfigureAwait(false))
@@ -189,6 +199,7 @@ public sealed partial class WorkloadApplicationService(
                 Parameters = parameters,
                 AttachmentPins = pins,
                 RequirementsFingerprint = read.Fingerprint,
+                SuppressReconcileNudge = true,
             },
             cancellationToken).ConfigureAwait(false);
         if (materialized.Outcome != WorkloadMaterializeOutcome.Materialized)
@@ -207,6 +218,7 @@ public sealed partial class WorkloadApplicationService(
             now);
         db.WorkloadApplications.Add(application);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await StoreParametersAsync(type, id, parameters, cancellationToken).ConfigureAwait(false);
         await auditWriter.WriteAsync(
             new AuditEntry(actorUserId, "application.deployed", "WorkloadApplication", id, new
             {
@@ -245,6 +257,14 @@ public sealed partial class WorkloadApplicationService(
         await lifecycle.BeginUninstallAsync(
                 id, purgeData ? WorkloadRetention.PurgeAll : WorkloadRetention.RetainAll, cancellationToken)
             .ConfigureAwait(false);
+        var rows = await workloadInstances.ListByPluginInstanceAsync(id, cancellationToken).ConfigureAwait(false);
+        if (rows.Any(row => row.State != WorkloadInstanceState.Terminating))
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Busy,
+                "Not every workload of the application could be torn down, so it was not removed. Remove it again.");
+        }
+
         db.WorkloadApplications.Remove(application);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await auditWriter.WriteAsync(
@@ -254,6 +274,29 @@ public sealed partial class WorkloadApplicationService(
                 purgeData,
             }),
             cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IClusterMutex> AdmitSingletonAsync(ApplicationType type, CancellationToken cancellationToken)
+        => await mutexes.TryAcquireAsync($"application-deploy:{type.TypeId}", cancellationToken).ConfigureAwait(false)
+            ?? throw new ApplicationRefusedException(
+                ApplicationRefusedException.Busy,
+                $"Another deployment of '{type.DisplayName}' is in progress. Try again once it finishes.");
+
+    private async Task StoreParametersAsync(
+        ApplicationType type, Guid id, IReadOnlyDictionary<string, string?> parameters, CancellationToken cancellationToken)
+    {
+        var rows = await workloadInstances.ListByPluginInstanceAsync(id, cancellationToken).ConfigureAwait(false);
+        foreach (var row in rows)
+        {
+            var workload = type.Deployment.Workloads
+                .FirstOrDefault(candidate => string.Equals(candidate.Id, row.WorkloadId, StringComparison.Ordinal));
+            if (workload is not null)
+            {
+                await lifecycle.SetParametersAsync(
+                        row.Id, WorkloadDeploymentParameterScope.ForWorkload(workload, parameters), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
     }
 
     private ApplicationType RequireType(string typeId)
