@@ -188,6 +188,44 @@ describe('useUpdateDiff', () => {
     expect(result.current.cleanUpdate).toBe(false)
   })
 
+  it('does not ask for an optional permission the old manifest declared and the operator left ungranted', async () => {
+    stubBoth(
+      cleanPreview(),
+      currentPermissions({
+        permissions: [
+          { code: 'devices.read', requested: true, required: false, granted: true },
+          { code: 'http.outbound', requested: true, required: false, granted: false },
+        ],
+      }),
+    )
+    const { result } = renderDiff(
+      baseInput({
+        requested: [
+          { code: 'devices.read', required: false },
+          { code: 'http.outbound', required: false },
+        ],
+      }),
+    )
+
+    await waitFor(() => expect(result.current.cleanUpdate).toBe(true))
+    expect(result.current.asks.permissions).toEqual([])
+  })
+
+  it('asks for an optional permission the old manifest did not declare', async () => {
+    stubBoth()
+    const { result } = renderDiff(
+      baseInput({
+        requested: [
+          { code: 'devices.read', required: false },
+          { code: 'http.outbound', required: false },
+        ],
+      }),
+    )
+
+    await waitFor(() => expect(result.current.asks.permissions.map((p) => p.code)).toEqual(['http.outbound']))
+    expect(result.current.cleanUpdate).toBe(false)
+  })
+
   it('keeps the full five-step install and fires neither query for a FRESH install', async () => {
     const preview = vi.spyOn(apiClient.workloads.updates, 'preview')
     const permissions = vi.spyOn(apiClient.pluginPermissions, 'get')

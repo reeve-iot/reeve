@@ -188,7 +188,7 @@ describe('PluginInstallDialog — non-deployment plugin keeps the single-stage f
     expect(req.workloadConsentAcknowledged).toBeUndefined()
     expect(req.deploymentParameters).toBeUndefined()
     expect(req.version).toBe('1.0.0')
-    expect(req.grantedPermissions).toEqual(['devices.read'])
+    expect(req.grantedPermissions).toEqual([])
   })
 
   it('treats a malformed deployment ARRAY as a non-deployment plugin (single-stage form)', async () => {

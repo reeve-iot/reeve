@@ -32,6 +32,7 @@ import {
 } from '../../contracts/pluginRepositoryContracts'
 import { PluginInstallAnomalyModal } from './PluginInstallAnomalyModal'
 import { PluginPermissionConsent } from './PluginPermissionConsent'
+import { defaultGrantedCodes } from './pluginUpdateGrant'
 import { PluginConfigFields } from './PluginConfigFields'
 import { configHostFieldErrors, serverRefusedFields } from './pluginConfigHosts'
 import { usePluginConfigFields } from './usePluginConfigFields'
@@ -274,7 +275,7 @@ export function SingleStageInstallDialog({
   const [seededKey, setSeededKey] = useState<string | null>(null)
   if (open && seedKey !== seededKey) {
     setSeededKey(seedKey)
-    setGrantedCodes(requested.map((r) => r.code))
+    setGrantedCodes(defaultGrantedCodes(requested))
     setGrantedTypes(requestedTypes)
     setGrantedHosts(requestedHosts)
     setConfig(getInitialConfig(configFields))

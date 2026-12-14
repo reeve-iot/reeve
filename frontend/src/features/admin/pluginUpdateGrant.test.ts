@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { additionalUpdateAsks, mergeUpdateGrant } from './pluginUpdateGrant'
+import { additionalUpdateAsks, defaultGrantedCodes, mergeUpdateGrant } from './pluginUpdateGrant'
 import type { RequestedPermission } from '../../contracts/generated/plugins'
 
 const perm = (code: string): RequestedPermission => ({ code, required: false })
@@ -7,20 +7,51 @@ const perm = (code: string): RequestedPermission => ({ code, required: false })
 describe('additionalUpdateAsks', () => {
   it('offers only asks not already granted (new + previously revoked), never the carried-forward grant', () => {
     const latest = [perm('devices.read'), perm('devices.control'), perm('cache')]
-    const { permissions } = additionalUpdateAsks(latest, [], [], ['devices.read'], [], [])
+    const { permissions } = additionalUpdateAsks(latest, [], [], ['devices.read'], [], [], [])
     expect(permissions.map((p) => p.code)).toEqual(['devices.control', 'cache'])
   })
 
   it('returns empty when everything requested is already granted', () => {
     const latest = [perm('devices.read')]
-    const { permissions, deviceTypes } = additionalUpdateAsks(latest, ['Climate'], [], ['devices.read'], ['Climate'], [])
+    const { permissions, deviceTypes } = additionalUpdateAsks(latest, ['Climate'], [], ['devices.read'], ['Climate'], [], [])
     expect(permissions).toEqual([])
     expect(deviceTypes).toEqual([])
   })
 
   it('offers only the not-yet-granted device types', () => {
-    const { deviceTypes } = additionalUpdateAsks([], ['Climate', 'Lock'], [], [], ['Climate'], [])
+    const { deviceTypes } = additionalUpdateAsks([], ['Climate', 'Lock'], [], [], ['Climate'], [], [])
     expect(deviceTypes).toEqual(['Lock'])
+  })
+})
+
+describe('additionalUpdateAsks and optional permissions', () => {
+  const optional = (code: string): RequestedPermission => ({ code, required: false })
+  const required = (code: string): RequestedPermission => ({ code, required: true })
+
+  it('does not treat an optional permission the old manifest declared and the operator left ungranted as new', () => {
+    const { permissions } = additionalUpdateAsks([optional('http.outbound')], [], [], [], [], [], ['http.outbound'])
+    expect(permissions).toEqual([])
+  })
+
+  it('marks an optional permission the old manifest did not declare as new', () => {
+    const { permissions } = additionalUpdateAsks(
+      [optional('http.outbound'), optional('cache')], [], [], [], [], [], ['http.outbound'],
+    )
+    expect(permissions.map((p) => p.code)).toEqual(['cache'])
+  })
+
+  it('still asks for a previously declared permission that became required and is not granted', () => {
+    const { permissions } = additionalUpdateAsks([required('http.outbound')], [], [], [], [], [], ['http.outbound'])
+    expect(permissions.map((p) => p.code)).toEqual(['http.outbound'])
+  })
+})
+
+describe('defaultGrantedCodes', () => {
+  it('pre-checks required permissions only', () => {
+    expect(defaultGrantedCodes([
+      { code: 'devices.read', required: true },
+      { code: 'http.outbound', required: false },
+    ])).toEqual(['devices.read'])
   })
 })
 
@@ -45,9 +76,9 @@ describe('mergeUpdateGrant', () => {
 describe('additionalUpdateAsks — host axis', () => {
   it('offers only host tokens not already granted', () =>
     expect(additionalUpdateAsks([perm('http.outbound')], [], ['api.spotify.com', '*.spotify.com'],
-      ['http.outbound'], [], ['api.spotify.com']).hosts).toEqual(['*.spotify.com']))
+      ['http.outbound'], [], ['api.spotify.com'], []).hosts).toEqual(['*.spotify.com']))
   it('returns no host asks when every requested host is granted', () =>
-    expect(additionalUpdateAsks([], [], ['api.spotify.com'], [], [], ['api.spotify.com', '*.spotify.com']).hosts).toEqual([]))
+    expect(additionalUpdateAsks([], [], ['api.spotify.com'], [], [], ['api.spotify.com', '*.spotify.com'], []).hosts).toEqual([]))
 })
 
 describe('mergeUpdateGrant — host axis', () => {
@@ -187,7 +218,7 @@ describe('additionalUpdateAsks — allHostsGranted=true produces no new host ask
     const hostsGrantedRaw: string[] = []
     const currentGrantedHosts = allHostsGranted ? ['*'] : hostsGrantedRaw
 
-    const result = additionalUpdateAsks([], [], ['*'], [], [], currentGrantedHosts)
+    const result = additionalUpdateAsks([], [], ['*'], [], [], currentGrantedHosts, [])
     expect(result.hosts).toEqual(['*'])
   })
 })

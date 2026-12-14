@@ -332,7 +332,7 @@ describe('PluginRepositoryDetailPage', () => {
     expect(installSpy.mock.calls[0][1].config).toBeUndefined()
   })
 
-  it('renders pre-checked permission + device-type rows and sends the granted subset on install', async () => {
+  it('pre-checks required permissions and device types, leaves optional permissions unchecked, and sends the granted subset on install', async () => {
     const permissionedRelease: PluginRepositoryRelease = {
       ...releaseFixture,
       manifestJson: JSON.stringify({
@@ -361,7 +361,7 @@ describe('PluginRepositoryDetailPage', () => {
     expect((ctrlRow.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBe(true)
     expect((screen.getByTestId('devtype-row-Climate').querySelector('input') as HTMLInputElement).checked).toBe(true)
 
-    await userEvent.click(screen.getByTestId('perm-row-http.outbound').querySelector('input')!)
+    expect((screen.getByTestId('perm-row-http.outbound').querySelector('input') as HTMLInputElement).checked).toBe(false)
     await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 

@@ -8,6 +8,7 @@ import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import { PluginPermissionConsent } from './PluginPermissionConsent'
 import type { PluginConfigFieldResponse, RequestedPermission } from '../../contracts/generated/plugins'
+import { defaultGrantedCodes } from './pluginUpdateGrant'
 
 export interface PluginAdditionalAsksDialogProps {
   open: boolean
@@ -23,14 +24,14 @@ export interface PluginAdditionalAsksDialogProps {
 export function PluginAdditionalAsksDialog({
   open, newPermissions, newDeviceTypes, newHosts, onConfirm, onClose, busy, configFields,
 }: PluginAdditionalAsksDialogProps) {
-  const [codes, setCodes] = useState<string[]>(newPermissions.map((p) => p.code))
+  const [codes, setCodes] = useState<string[]>(defaultGrantedCodes(newPermissions))
   const [types, setTypes] = useState<string[]>(newDeviceTypes)
   const [hosts, setHosts] = useState<string[]>(newHosts)
   const [prevOpen, setPrevOpen] = useState(open)
   if (open !== prevOpen) {
     setPrevOpen(open)
     if (open) {
-      setCodes(newPermissions.map((p) => p.code))
+      setCodes(defaultGrantedCodes(newPermissions))
       setTypes(newDeviceTypes)
       setHosts(newHosts)
     }

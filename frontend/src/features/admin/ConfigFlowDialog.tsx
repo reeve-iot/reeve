@@ -16,6 +16,7 @@ import { useMutation } from '@tanstack/react-query'
 import { QRCodeSVG } from 'qrcode.react'
 import type { ConfigFlowStep, ConfigFlowSubmitResponse } from '../../contracts/generated/configFlow'
 import type { PluginConfigFieldResponse, RequestedPermission } from '../../contracts/generated/plugins'
+import { defaultGrantedCodes } from './pluginUpdateGrant'
 import { USER_FACING_DEVICE_TYPES } from '../../contracts/deviceTypes'
 import { ApiError } from '../../lib/http'
 import { apiClient } from '../../lib/api'
@@ -338,7 +339,7 @@ export function ConfigFlowDialog({
       consent.requestedDeviceTypes.length > 0 ||
       consent.requestedHosts.length > 0)
 
-  const [grantedCodes, setGrantedCodes] = useState<string[]>(consent?.requestedPermissions.map((p) => p.code) ?? [])
+  const [grantedCodes, setGrantedCodes] = useState<string[]>(defaultGrantedCodes(consent?.requestedPermissions ?? []))
   const [grantedDeviceTypes, setGrantedDeviceTypes] = useState<string[]>(consent?.requestedDeviceTypes ?? [])
   const [grantedHosts, setGrantedHosts] = useState<string[]>(consent?.requestedHosts ?? [])
 

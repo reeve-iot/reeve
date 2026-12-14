@@ -70,6 +70,7 @@ export function useUpdateDiff({
   const currentGrantedCodes = (permissionsQuery.data?.permissions ?? [])
     .filter((p) => p.granted)
     .map((p) => p.code)
+  const previouslyDeclaredCodes = (permissionsQuery.data?.permissions ?? []).map((p) => p.code)
   const currentGrantedTypes = permissionsQuery.data?.deviceTypesGranted ?? []
   const currentGrantedHosts = permissionsQuery.data?.allHostsGranted
     ? ['*']
@@ -82,6 +83,7 @@ export function useUpdateDiff({
     currentGrantedCodes,
     currentGrantedTypes,
     currentGrantedHosts,
+    previouslyDeclaredCodes,
   )
 
   const updateDiffResolved = updatePreviewQuery.isSuccess && permissionsQuery.isSuccess

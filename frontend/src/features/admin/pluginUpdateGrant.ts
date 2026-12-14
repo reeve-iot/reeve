@@ -6,6 +6,10 @@ export interface GrantSelection {
   grantedHosts: string[]
 }
 
+export function defaultGrantedCodes(requested: RequestedPermission[]): string[] {
+  return requested.filter((r) => r.required).map((r) => r.code)
+}
+
 export function additionalUpdateAsks(
   latestRequestedPermissions: RequestedPermission[],
   latestRequestedDeviceTypes: string[],
@@ -13,12 +17,16 @@ export function additionalUpdateAsks(
   currentGrantedCodes: string[],
   currentGrantedDeviceTypes: string[],
   currentGrantedHosts: string[],
+  previouslyDeclaredCodes: string[],
 ): { permissions: RequestedPermission[]; deviceTypes: string[]; hosts: string[] } {
   const grantedCodes = new Set(currentGrantedCodes)
+  const declaredCodes = new Set(previouslyDeclaredCodes)
   const grantedTypes = new Set(currentGrantedDeviceTypes)
   const grantedHostsLower = new Set(currentGrantedHosts.map((h) => h.toLowerCase()))
   return {
-    permissions: latestRequestedPermissions.filter((p) => !grantedCodes.has(p.code)),
+    permissions: latestRequestedPermissions.filter(
+      (p) => !grantedCodes.has(p.code) && (p.required || !declaredCodes.has(p.code)),
+    ),
     deviceTypes: latestRequestedDeviceTypes.filter((t) => !grantedTypes.has(t)),
     hosts: latestRequestedHosts.filter((h) => !grantedHostsLower.has(h.toLowerCase())),
   }

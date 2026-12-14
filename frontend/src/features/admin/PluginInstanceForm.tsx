@@ -7,6 +7,7 @@ import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import type { PluginInstanceResponse, PluginTypeResponse } from '../../contracts/generated/plugins'
+import { defaultGrantedCodes } from './pluginUpdateGrant'
 import { PluginConfigFields } from './PluginConfigFields'
 import { getInitialConfig } from './pluginConfigInitial'
 import { configHostFieldErrors, serverRefusedFields } from './pluginConfigHosts'
@@ -58,7 +59,7 @@ export function PluginInstanceForm({ pluginType, existingInstance, initialConfig
 
   const [step, setStep] = useState<'config' | 'permissions'>('config')
 
-  const [grantedCodes, setGrantedCodes] = useState<string[]>(requestedPermissions.map((p) => p.code))
+  const [grantedCodes, setGrantedCodes] = useState<string[]>(defaultGrantedCodes(requestedPermissions))
   const [grantedDeviceTypes, setGrantedDeviceTypes] = useState<string[]>(requestedDeviceTypes)
   const [grantedHosts, setGrantedHosts] = useState<string[]>(requestedHosts)
   const [revealErrors, setRevealErrors] = useState(false)

@@ -12,7 +12,7 @@ function wrap(ui: React.ReactElement) {
 }
 
 describe('PluginAdditionalAsksDialog (UPD escalation)', () => {
-  it('pre-checks the new asks and confirms the chosen subset (all/none/subset)', async () => {
+  it('leaves optional permissions unchecked and confirms only what the operator ticks', async () => {
     const user = setupUser()
     const onConfirm = vi.fn()
     wrap(
@@ -25,10 +25,10 @@ describe('PluginAdditionalAsksDialog (UPD escalation)', () => {
         onClose={vi.fn()}
       />,
     )
-    expect((screen.getByTestId('perm-row-cache').querySelector('input') as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByTestId('perm-row-cache').querySelector('input') as HTMLInputElement).checked).toBe(false)
     await user.click(screen.getByTestId('perm-row-storage').querySelector('input')!)
     await user.click(screen.getByTestId('additional-asks-confirm'))
-    expect(onConfirm).toHaveBeenCalledWith({ grantedCodes: ['cache'], grantedDeviceTypes: ['MediaPlayer'], grantedHosts: [] })
+    expect(onConfirm).toHaveBeenCalledWith({ grantedCodes: ['storage'], grantedDeviceTypes: ['MediaPlayer'], grantedHosts: [] })
   })
 })
 

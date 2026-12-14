@@ -41,6 +41,7 @@ import { usePluginConfigFields } from './usePluginConfigFields'
 import { getInitialConfig } from './pluginConfigInitial'
 import { computeUpdatePrefillParameters, computeUpdatePrefillProvider } from './pluginUpdatePrefill'
 import { useUpdateDiff } from './useUpdateDiff'
+import { defaultGrantedCodes } from './pluginUpdateGrant'
 import { adoptableWorkloads } from './resourceAdoption'
 import { PoolPicker } from './PoolPicker'
 import { usePoolPlacement } from './usePoolPlacement'
@@ -409,7 +410,7 @@ export function WorkloadInstallWizard({
       retainedRestore: {},
     })
     setStepValidity({ canAdvance: false })
-    setGrantedCodes(requested.map((r) => r.code))
+    setGrantedCodes(isUpdate ? [] : defaultGrantedCodes(requested))
     setGrantedTypes(requestedTypes)
     setGrantedHosts(requestedHosts)
     setConfig(getInitialConfig(configFields))

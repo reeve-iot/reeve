@@ -554,3 +554,70 @@ describe('WorkloadInstallWizard — update request target', () => {
     expect(install.mock.calls[1]![1].acknowledgedAnomalies).toEqual(['signing_key_changed'])
   })
 })
+
+describe('WorkloadInstallWizard — permission defaults', () => {
+  const targetId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+  const optionalManifest: PluginManifest = {
+    ...manifest,
+    version: '1.1.0',
+    permissions: [
+      { code: 'devices.read', required: false },
+      { code: 'http.outbound', required: false },
+      { code: 'cache', required: false },
+    ],
+  }
+
+  function stubUpdate(): void {
+    vi.spyOn(apiClient.workloads, 'list').mockResolvedValue({ instances: [], pluginHealth: [] } as never)
+    vi.spyOn(apiClient.workloads.updates, 'preview').mockResolvedValue({
+      ok: true,
+      pluginInstanceId: targetId,
+      fromVersion: '1.0.0',
+      toVersion: '1.1.0',
+      addedWorkloadIds: [],
+      removedWorkloadIds: [],
+      changedWorkloadIds: [],
+      anyNewRequiredParameters: false,
+      anyAddedWorkloadRequiresApproval: false,
+      anySecurityEscalation: false,
+      anyProtocolFloorRaised: false,
+      anyProtocolUnparseable: false,
+      requiresApprove: false,
+      informationalNotes: [],
+      workloads: [],
+      instances: [],
+    } as never)
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue({
+      repositoryId: WIZARD_REPO_ID,
+      pluginTypeId: manifest.pluginTypeId,
+      permissions: [
+        { code: 'devices.read', requested: true, required: false, granted: true },
+        { code: 'http.outbound', requested: true, required: false, granted: false },
+      ],
+      deviceTypesRequested: [], deviceTypesGranted: [], allDeviceTypesGranted: false, missingRequiredCodes: [],
+      hostsRequested: [], hostsGranted: [], allHostsGranted: false,
+    })
+  }
+
+  it('does not list an already declared, ungranted optional permission as new and leaves a truly new optional one unchecked', async () => {
+    stubUpdate()
+    renderWizard({
+      manifest: optionalManifest,
+      instance: { pluginInstanceId: targetId, displayName: 'Newer' },
+      currentVersion: '1.0.0',
+      version: '1.1.0',
+    })
+
+    const asks = await screen.findByTestId('update-consent-asks')
+    expect(within(asks).queryByTestId('perm-row-http.outbound')).not.toBeInTheDocument()
+    expect(within(asks).queryByTestId('perm-row-devices.read')).not.toBeInTheDocument()
+    expect(within(asks).getByLabelText('permission cache')).not.toBeChecked()
+  })
+
+  it('leaves every optional permission unchecked on a fresh install', async () => {
+    renderWizard({ manifest: optionalManifest })
+
+    expect(await screen.findByLabelText('permission http.outbound')).not.toBeChecked()
+    expect(screen.getByLabelText('permission cache')).not.toBeChecked()
+  })
+})

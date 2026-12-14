@@ -112,6 +112,8 @@ describe('ConfigFlowDialog — install-time consent step', () => {
     await user.click(nextButton)
 
     expect(await screen.findByTestId('perm-row-http.outbound')).toBeInTheDocument()
+    expect(screen.getByLabelText('permission http.outbound')).not.toBeChecked()
+    await user.click(screen.getByLabelText('permission http.outbound'))
 
     const grantButton = screen.getByRole('button', { name: /grant & finish/i })
     expect(grantButton).toBeInTheDocument()

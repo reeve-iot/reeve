@@ -303,7 +303,7 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
     expect(screen.queryByTestId('update-clean-summary')).not.toBeInTheDocument()
   })
 
-  it('treats a REVOKED permission as a new ask — the baseline is the grant, not the manifest', async () => {
+  it('does not offer an optional permission the old manifest declared and the operator left ungranted', async () => {
     vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(
       currentPermissions({
         permissions: [{ code: 'devices.read', requested: true, required: false, granted: false }],
@@ -311,9 +311,9 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
     )
     renderWizardUpdate()
 
-    expect(await screen.findByTestId('update-consent-asks')).toBeInTheDocument()
-    expect(screen.getByLabelText('permission devices.read')).toBeInTheDocument()
-    expect(stepLabels()).toEqual(['Consent', 'Deploy'])
+    expect(await screen.findByTestId('update-clean-summary')).toBeInTheDocument()
+    expect(screen.queryByLabelText('permission devices.read')).not.toBeInTheDocument()
+    expect(stepLabels()).toEqual(['Deploy'])
   })
 
   it('honours the allHostsGranted sentinel instead of re-prompting for "*"', async () => {
