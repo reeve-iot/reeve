@@ -30,6 +30,10 @@ Upgrading:
     `PoolHostArguments` are gone: a tool that started the host with `--pool`, `--replica`, `--in` and `--out` has to
     start it with `REEVE_POOL_ID`, `REEVE_POOL_URL`, `REEVE_POOL_FILES_DIR` and a token instead. Exit code 3 does not
     occur.
+  - The loopback egress listener is gone: the egress proxy has one listener, and a pool receives its address from
+    `Plugins:Pools:EgressProxy`. `Port` may be 0 only when `ListenAddress` is a loopback address; any other address
+    needs a port from 1 to 65535. Every pool loads its plugins from the files it fetches by digest, never from a path
+    on the backend.
   - `reeve_pool_restarts_total` and the alert `PluginPoolRestarting` count only the lost sessions of pools that
     connect; there is no relaunch to count. The Error entries `Pool default replica … ended` and `Pool default could not
     be run.` and the Information entries `Pool default: <line>` are no longer written.
