@@ -800,7 +800,9 @@ public sealed class PoolEgressProxyTests
         var start = () => proxy.StartAsync(TestContext.Current.CancellationToken);
 
         (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Message
-            .Should().Contain($"[::1]:{heldPort} for pools");
+            .Should().Contain($"[::1]:{heldPort}")
+            .And.Contain("Plugins:Pools:EgressProxy:ListenAddress")
+            .And.Contain("Plugins:Pools:EgressProxy:Port");
     }
 
     [Fact]
