@@ -117,9 +117,9 @@ dotnet test mobile/Reeve.Mobile.Tests
 ```
 
 End-to-end tests run Playwright against a real containerised stack. See
-[docs/development/e2e-testing.md](docs/development/e2e-testing.md). CI runs them every night, and on a pull request
-or a push to `main` that changes the backend, the frontend, `services/adapter-protocol/` or the E2E stack; they can
-also be started by hand from the Actions tab (E2E workflow).
+[docs/development/e2e-testing.md](docs/development/e2e-testing.md). CI runs them every night, and on a pull request or
+a push to `main` or a `release/` branch that changes the backend, the frontend, `services/adapter-protocol/` or the
+E2E stack; they can also be started by hand from the Actions tab (E2E workflow).
 
 Tests use no fixed sleeps to wait for a result, and a test never hard-codes `/tmp`. A test that asserts a refusal pins
 the specific failure, because a test that accepts any error also passes when the code breaks in an unrelated way.
@@ -154,25 +154,25 @@ not reviewed automatically: comment `@coderabbitai review` to review the commits
 `@coderabbitai full review` to review the whole change again. Renovate's pull requests are skipped. Its settings live
 in `.coderabbit.yaml`.
 
-CI runs on every pull request, every push to `main` and every night on the newest `main` through GitHub Actions
-(`ci.yml`): the backend build, unit and integration tests, the end-to-end suite, the mobile unit tests, the protocol
-package tests, the frontend tests and lint, the Matter bridge typecheck and tests, the contracts code-generation
-check, the Helm checks and the Compose configurations. On a pull request and a push to `main` each job runs
-only when a path it depends on changed: a change to the docs alone runs none of them, and a change to the frontend
-alone skips the backend build and the integration tests. The `changes` job in `ci.yml` lists the paths behind each job;
-when a job starts reading files from a new place, add that place to its list; the `sonar` list names every path the
-SonarQube Cloud analysis reads. A change to `ci.yml` or `e2e.yml` runs every job, and so do the nightly run and a run
-started by hand. A pull request needs a green pipeline to merge.
+CI runs on every pull request against and every push to `main` or a `release/` branch, and every night on the newest
+`main` through GitHub Actions (`ci.yml`): the backend build, unit and integration tests, the end-to-end suite, the
+mobile unit tests, the protocol package tests, the frontend tests and lint, the Matter bridge typecheck and tests, the
+contracts code-generation check, the Helm checks and the Compose configurations. On a pull request and a push each job
+runs only when a path it depends on changed: a change to the docs alone runs none of them, and a change to the
+frontend alone skips the backend build and the integration tests. The `changes` job in `ci.yml` lists the paths behind
+each job; when a job starts reading files from a new place, add that place to its list; the `sonar` list names every
+path the SonarQube Cloud analysis reads. A change to `ci.yml` or `e2e.yml` runs every job, and so do the nightly run
+and a run started by hand. A pull request needs a green pipeline to merge.
 CodeQL runs from its own workflow, `.github/workflows/codeql.yml`, and skips `backend/tests`, because that tree holds test doubles such as a mock OAuth provider.
-The SonarQube Cloud analysis runs on a pull request and a push to `main` that change a path it reads (every folder it
+The SonarQube Cloud analysis runs on a pull request and a push that change a path it reads (every folder it
 analyses, the .NET build files, `.github/` and the root configuration files), and on a run started by hand; a change
 to the docs alone skips it, and so does the nightly run. It reuses the work the pipeline already does: the build job
 starts the analysis before it builds the solution and the contracts code generator, then uploads the `.sonarqube`
 folder, which also holds the scanner's home; the .NET unit test jobs (amd64), the frontend job and the matter-bridge job (amd64) collect coverage and upload
 their OpenCover and LCOV reports; the `sonar` job downloads all of them into the same workspace paths and runs the
-scanner's `end` step. A run that analyses forces the build job, and on a push to `main` also every job that reports
-coverage, so the analysis of `main` always carries the coverage of every language. The `sonar` job runs only when
-every job it waits for passed or was skipped, so a failed test never uploads partial coverage. Without the
+scanner's `end` step. A run that analyses forces the build job, and on a push also every job that reports
+coverage, so the analysis of `main` or a release branch always carries the coverage of every language. The `sonar`
+job runs only when every job it waits for passed or was skipped, so a failed test never uploads partial coverage. Without the
 `SONAR_TOKEN` secret, as on a fork's pull request, nothing begins, no coverage is collected and the job is skipped. It
 never waits for the quality gate. The scanner turns warnings-as-errors off for the build it wraps; the libraries that
 make analyzer warnings errors are built again, with them on, by the unit test jobs. A .NET test project reports coverage only when it references `coverlet.collector`.
@@ -230,7 +230,8 @@ narrowest permission set your plugin actually needs.
 
 ## Releasing
 
-Maintainers cut a release like this:
+Maintainers cut a release like this. Steps 1 to 3 land on `main` for the first release candidate of a minor release,
+and through a pull request against the release branch for every later tag of that line:
 
 1. Optionally keep `<Version>` in `backend/Directory.Build.props` and `version` and `appVersion` in
    `deploy/helm/reeve/Chart.yaml` in step with the release. The release workflow takes the version from the tag and
@@ -241,7 +242,19 @@ Maintainers cut a release like this:
    built with an empty window. See [upgrading](docs/operations/upgrading.md#the-window-reeverollfrom).
 3. Add a `## [X.Y.Z] - <date>` section to [CHANGELOG.md](CHANGELOG.md). A prerelease tag such as `v1.1.0-rc.1` needs
    its own `## [1.1.0-rc.1]` section, or the release notes build fails and nothing is published.
-4. Merge to `main` and push the tag `vX.Y.Z`.
+4. Push the tag `vX.Y.Z` on the release branch of its line (see below).
+
+### Release branches
+
+Every change lands on `main`. When a minor release reaches its first release candidate, a branch `release/X.Y.0` is
+cut from `main`, and every tag of that line is pushed on it: the release candidates `vX.Y.0-rc.N`, the release
+`vX.Y.0` and its patches `vX.Y.Z`. From then on `main` is the next minor release. A release branch is protected like
+`main`: it takes changes only through reviewed pull requests and is never force-pushed or deleted.
+
+Apart from the preparation of its next tag, a change reaches a release branch only as a backport of a change already merged to `main`, and only when it is a
+security fix or a fix of a significant defect; features and other fixes wait for the next minor release. A backport is
+a pull request against the release branch that cherry-picks the change from `main` and adds its entry to the CHANGELOG
+section of the next tag of that line. A fix whose code no longer exists on `main` goes to the release branch directly.
 
 `release.yml` first builds everything: the three images, the Helm chart, the Android APK and the release notes. Only when
 every build has passed does it push the images to ghcr.io (tags `X.Y.Z`, `X.Y`, `X` and `latest`; a prerelease image

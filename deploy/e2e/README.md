@@ -114,7 +114,7 @@ commands and notifications. The job has one leg with its own compose project, ne
 `deploy/docker-compose.e2e.yml`; `up.sh` refuses a `COMPOSE_FILE` whose first entry is not a path ending in
 `deploy/docker-compose.e2e.yml`, so an exported `COMPOSE_FILE` never brings up another stack.
 
-The full suite runs every night, on a pull request or a push to `main` that changes the backend, the frontend,
+The full suite runs every night, on a pull request or a push to `main` or a `release/` branch that changes the backend, the frontend,
 `services/adapter-protocol/` or the E2E stack in `deploy/`, and by hand (Actions, E2E).
 
 ### Other scripts
