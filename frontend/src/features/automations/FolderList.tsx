@@ -13,6 +13,7 @@ import {
   DialogActions,
   Chip,
   Skeleton,
+  Alert,
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import EditIcon from '@mui/icons-material/Edit'
@@ -66,6 +67,11 @@ export function FolderList({ selectedFolderId, onFilterChange }: FolderListProps
       setDeleteConfirmId(null)
     }
   })
+
+  const closeDeleteConfirm = () => {
+    setDeleteConfirmId(null)
+    deleteMutation.reset()
+  }
 
   const handleOpen = (folder?: AutomationFolderResponse) => {
     if (folder) {
@@ -149,15 +155,20 @@ export function FolderList({ selectedFolderId, onFilterChange }: FolderListProps
         </Stack>
       )}
 
-      <Dialog open={!!deleteConfirmId} onClose={() => setDeleteConfirmId(null)}>
+      <Dialog open={!!deleteConfirmId} onClose={closeDeleteConfirm}>
         <DialogTitle>Delete folder?</DialogTitle>
         <DialogContent>
           <Typography variant="body2">
             Are you sure you want to delete this folder? Workflows and automations in this folder will become ungrouped.
           </Typography>
+          {deleteMutation.isError && (
+            <Alert severity="error" role="alert" sx={{ mt: 1.5 }}>
+              {deleteMutation.error.message}
+            </Alert>
+          )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDeleteConfirmId(null)}>Cancel</Button>
+          <Button onClick={closeDeleteConfirm}>Cancel</Button>
           <Button 
             color="error" 
             variant="contained"

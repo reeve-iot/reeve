@@ -264,6 +264,7 @@ export function WorkflowsPage() {
     mutationFn: apiClient.workflows.delete,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
+      setDeleteConfirmWorkflow(null)
     }
   })
 
@@ -556,14 +557,23 @@ export function WorkflowsPage() {
         title="Delete workflow"
         message={`Are you sure you want to delete "${deleteConfirmWorkflow?.name ?? ''}"? This cannot be undone.`}
         confirmLabel="Delete"
+        busy={deleteMutation.isPending}
         onConfirm={() => {
           if (deleteConfirmWorkflow) {
             deleteMutation.mutate(deleteConfirmWorkflow.id)
           }
-          setDeleteConfirmWorkflow(null)
         }}
-        onCancel={() => setDeleteConfirmWorkflow(null)}
-      />
+        onCancel={() => {
+          setDeleteConfirmWorkflow(null)
+          deleteMutation.reset()
+        }}
+      >
+        {deleteMutation.isError && (
+          <Alert severity="error" role="alert" sx={{ mt: 1.5 }} data-testid="workflow-delete-error">
+            {deleteMutation.error.message}
+          </Alert>
+        )}
+      </ConfirmDialog>
     </Stack>
   )
 }

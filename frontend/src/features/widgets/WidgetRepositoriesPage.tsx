@@ -185,9 +185,10 @@ interface DeleteConfirmDialogProps {
   onConfirm: () => void
   onCancel: () => void
   isPending: boolean
+  error?: Error | null
 }
 
-function DeleteConfirmDialog({ repoName, onConfirm, onCancel, isPending }: DeleteConfirmDialogProps) {
+function DeleteConfirmDialog({ repoName, onConfirm, onCancel, isPending, error }: DeleteConfirmDialogProps) {
   return (
     <Dialog open onClose={onCancel} maxWidth="xs" fullWidth>
       <DialogTitle>Delete repository</DialogTitle>
@@ -195,6 +196,11 @@ function DeleteConfirmDialog({ repoName, onConfirm, onCancel, isPending }: Delet
         <Typography>
           Are you sure you want to delete <strong>{repoName}</strong>? This cannot be undone.
         </Typography>
+        {error && (
+          <Alert severity="error" sx={{ mt: 2 }}>
+            {error.message}
+          </Alert>
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={onCancel} disabled={isPending}>Cancel</Button>
@@ -409,8 +415,9 @@ export function WidgetRepositoriesPage() {
         <DeleteConfirmDialog
           repoName={deleteTarget.name}
           onConfirm={() => deleteMutation.mutate(deleteTarget.id)}
-          onCancel={() => setDeleteTarget(null)}
+          onCancel={() => { setDeleteTarget(null); deleteMutation.reset() }}
           isPending={deleteMutation.isPending}
+          error={deleteMutation.error}
         />
       )}
     </Box>

@@ -586,6 +586,11 @@ function AutomationCard({
             <Typography variant="caption" sx={{ display: 'block', mb: 2 }}>
               Triggers and execution history for this automation will be removed.
             </Typography>
+            {deleteMutation.isError && (
+              <Alert severity="error" role="alert" sx={{ mb: 2 }}>
+                {deleteMutation.error.message}
+              </Alert>
+            )}
             <Stack direction="row" spacing={1}>
               <Button
                 size="small"
@@ -599,7 +604,10 @@ function AutomationCard({
               <Button
                 size="small"
                 variant="outlined"
-                onClick={() => setDeleteConfirm(null)}
+                onClick={() => {
+                  setDeleteConfirm(null)
+                  deleteMutation.reset()
+                }}
                 disabled={deleteMutation.isPending}
               >
                 Cancel

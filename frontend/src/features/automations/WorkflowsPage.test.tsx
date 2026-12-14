@@ -279,6 +279,21 @@ describe('WorkflowsPage', () => {
     expect(deleteSpy.mock.calls[0][0]).toBe(mockWorkflow.id)
   })
 
+  it('shows the reason the server refuses to delete a workflow and keeps the workflow listed', async () => {
+    const user = setupUser()
+    mockListsWith([mockWorkflow])
+    const detail = 'The workflow was installed from a blueprint. Uninstall the blueprint installation(s) first.'
+    vi.spyOn(apiClient.workflows, 'delete').mockRejectedValue(new ApiError(detail, 409))
+
+    await renderApp({ path: '/app/workflows' })
+    await user.click(await screen.findByLabelText(/delete morning routine/i))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: /^delete$/i }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(detail)
+    expect(screen.getByText('Morning Routine')).toBeInTheDocument()
+  })
+
   it('does not delete the workflow when the confirmation is cancelled', async () => {
     const user = setupUser()
     mockListsWith([mockWorkflow])
