@@ -25,7 +25,7 @@ internal sealed class BlueprintRepositoryUrlAdmission(
 
         if ((string.IsNullOrWhiteSpace(request.RawUrlTemplate) || BlueprintRevisionProbe.UsesProviderApi(request.Url))
             && !hostPolicy.IsAllowed(request.Url))
-            throw new InvalidBlueprintRepositoryUrlException(request.Url);
+            throw new InvalidBlueprintRepositoryUrlException(request.Url, detail: RepositoryHostPolicy.RefusalDetail(request.Url));
 
         if (string.IsNullOrWhiteSpace(request.RawUrlTemplate))
             return;
@@ -35,7 +35,7 @@ internal sealed class BlueprintRepositoryUrlAdmission(
             .Replace(BlueprintRepositorySource.PathPlaceholder, "reeve-blueprints.json", StringComparison.Ordinal);
         EnsureNotBlocked(resolvedTemplate, request.RawUrlTemplate, userId);
         if (!hostPolicy.IsAllowed(resolvedTemplate))
-            throw new InvalidBlueprintRepositoryUrlException(request.RawUrlTemplate);
+            throw new InvalidBlueprintRepositoryUrlException(request.RawUrlTemplate, detail: RepositoryHostPolicy.RefusalDetail(resolvedTemplate));
     }
 
     public static void ValidateTemplate(string url, string? rawUrlTemplate)
@@ -59,7 +59,7 @@ internal sealed class BlueprintRepositoryUrlAdmission(
         catch (SsrfBlockedException ex)
         {
             RecordBoundaryEgressBlock(ex, url, userId);
-            throw new InvalidBlueprintRepositoryUrlException(refusedUrl);
+            throw new InvalidBlueprintRepositoryUrlException(refusedUrl, detail: ex.RefusalDetail);
         }
     }
 

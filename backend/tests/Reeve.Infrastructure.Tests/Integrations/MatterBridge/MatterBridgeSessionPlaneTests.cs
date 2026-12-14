@@ -85,12 +85,28 @@ public sealed class MatterBridgeSessionPlaneTests
         handle.LastFrame.Should().BeNull();
     }
 
+    [Fact]
+    public async Task The_session_channel_looks_the_bridge_up_again_when_the_row_it_remembers_has_no_session()
+    {
+        var registry = NewRegistry();
+        var handle = new FakeBridgeHandle(BridgeInstanceId, Guid.NewGuid());
+        await registry.RegisterAsync(handle);
+        var locator = BridgeLocator();
+        locator.Known(MatterBridgeWellKnownIds.ApplicationTypeId, MatterBridgeWellKnownIds.WorkloadId).Returns(Guid.NewGuid());
+        var channel = new WorkloadRegistryMatterBridgeSessionChannel(registry, locator);
+
+        (await channel.GetBridgeSessionIdAsync()).Should().Be(handle.SessionId);
+        (await channel.SendCommandAsync(SessionProtocol.CreateCommand(new AdapterCommand("k", Guid.NewGuid())))).Should().BeTrue();
+        handle.LastFrame.Should().NotBeNull();
+    }
+
     private static IApplicationWorkloadLocator BridgeLocator()
     {
         var locator = Substitute.For<IApplicationWorkloadLocator>();
         locator.FindAsync(MatterBridgeWellKnownIds.ApplicationTypeId, MatterBridgeWellKnownIds.WorkloadId, Arg.Any<CancellationToken>())
             .Returns((Guid?)BridgeInstanceId);
-        locator.IsWorkloadOfAsync(BridgeInstanceId, MatterBridgeWellKnownIds.ApplicationTypeId, Arg.Any<CancellationToken>())
+        locator.IsCurrentAsync(
+                BridgeInstanceId, MatterBridgeWellKnownIds.ApplicationTypeId, MatterBridgeWellKnownIds.WorkloadId, Arg.Any<CancellationToken>())
             .Returns(true);
         return locator;
     }

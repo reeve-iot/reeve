@@ -9,6 +9,7 @@ using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Applications;
 using Reeve.Contracts.Workloads;
+using Reeve.Domain.Applications;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
@@ -275,6 +276,51 @@ public sealed class WorkloadApplicationServiceTests
         (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
             .WithMessage("The fabric volume does not fit.");
         (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_deploy_with_a_name_too_long_materializes_nothing()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_deploy_with_a_name_too_long_materializes_nothing));
+
+        var deploy = () => Service(db).DeployAsync(
+            ActorId, TypeId,
+            new ApplicationDeployRequest
+            {
+                RequirementsFingerprint = Fingerprint,
+                DisplayName = new string('b', WorkloadApplication.DisplayNameMaxLength + 1),
+            },
+            CancellationToken.None);
+
+        await deploy.Should().ThrowAsync<ArgumentException>();
+        await lifecycle.DidNotReceive().MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_deploy_whose_parameters_could_not_be_stored_records_no_application()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_deploy_whose_parameters_could_not_be_stored_records_no_application));
+        workloadInstances.ListByPluginInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => [Row(Guid.NewGuid(), call.Arg<Guid>())]);
+        lifecycle.SetParametersAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string?>>(), Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw new InvalidOperationException("The parameters could not be encrypted."));
+
+        var deploy = () => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+
+        await deploy.Should().ThrowAsync<InvalidOperationException>();
+        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_deploy_at_a_version_another_deploy_recorded_keeps_that_record()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_deploy_at_a_version_another_deploy_recorded_keeps_that_record));
+        db.WorkloadApplicationReleases.Add(new WorkloadApplicationRelease(TypeId, Version, "{}", clock.UtcNow));
+        await db.SaveChangesAsync();
+
+        await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+
+        (await db.WorkloadApplicationReleases.AsNoTracking().SingleAsync()).DeploymentJson.Should().Be("{}");
     }
 
     [Fact]

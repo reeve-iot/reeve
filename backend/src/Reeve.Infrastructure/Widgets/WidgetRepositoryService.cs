@@ -92,9 +92,10 @@ internal sealed class WidgetRepositoryService(
     {
         if (provider == WidgetRepositoryProvider.Oci)
         {
-            if (!Reeve.Application.Repositories.OciReference.TryParse($"{request.Url}:latest", out var oci)
-                || !hostPolicy.IsHostAllowed(oci.Host))
+            if (!Reeve.Application.Repositories.OciReference.TryParse($"{request.Url}:latest", out var oci))
                 throw new InvalidWidgetRepositoryUrlException(request.Url);
+            if (!hostPolicy.IsHostAllowed(oci.Host))
+                throw new InvalidWidgetRepositoryUrlException(request.Url, detail: RepositoryHostPolicy.HostRefusalDetail(oci.Host));
         }
         else
         {
@@ -112,10 +113,10 @@ internal sealed class WidgetRepositoryService(
                     PluginInstanceId: null,
                     WorkflowExecutionId: null,
                     ActorUserId: userId));
-                throw new InvalidWidgetRepositoryUrlException(request.Url);
+                throw new InvalidWidgetRepositoryUrlException(request.Url, detail: ex.RefusalDetail);
             }
             if (!hostPolicy.IsAllowed(request.Url))
-                throw new InvalidWidgetRepositoryUrlException(request.Url);
+                throw new InvalidWidgetRepositoryUrlException(request.Url, detail: RepositoryHostPolicy.RefusalDetail(request.Url));
         }
     }
 

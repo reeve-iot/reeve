@@ -17,7 +17,8 @@ public sealed class MatterBridgeSessionSink(
     private readonly ILogger<MatterBridgeSessionSink> logger = logger;
 
     private ValueTask<bool> IsBridgeAsync(Guid instanceId, CancellationToken cancellationToken)
-        => workloads.IsWorkloadOfAsync(instanceId, MatterBridgeWellKnownIds.ApplicationTypeId, cancellationToken);
+        => workloads.IsCurrentAsync(
+            instanceId, MatterBridgeWellKnownIds.ApplicationTypeId, MatterBridgeWellKnownIds.WorkloadId, cancellationToken);
 
     public async ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default)
     {

@@ -10,19 +10,33 @@ internal sealed class WorkloadRegistryMatterBridgeSessionChannel(
 {
     public async ValueTask<Guid?> GetBridgeSessionIdAsync(CancellationToken cancellationToken = default)
     {
-        var workloadInstanceId = await FindBridgeAsync(cancellationToken).ConfigureAwait(false);
-        return workloadInstanceId is { } id
-            ? (await registry.GetSessionAsync(id, cancellationToken).ConfigureAwait(false))?.SessionId
+        var known = Known();
+        if (known is { } id && await registry.GetSessionAsync(id, cancellationToken).ConfigureAwait(false) is { } session)
+        {
+            return session.SessionId;
+        }
+
+        return await FindAsync(cancellationToken).ConfigureAwait(false) is { } found && found != known
+            ? (await registry.GetSessionAsync(found, cancellationToken).ConfigureAwait(false))?.SessionId
             : null;
     }
 
     public async ValueTask<bool> SendCommandAsync(SessionEnvelope command, CancellationToken cancellationToken = default)
     {
-        var workloadInstanceId = await FindBridgeAsync(cancellationToken).ConfigureAwait(false);
-        return workloadInstanceId is { } id
-            && await registry.SendFrameAsync(id, command, cancellationToken).ConfigureAwait(false);
+        var known = Known();
+        if (known is { } id && await registry.SendFrameAsync(id, command, cancellationToken).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        return await FindAsync(cancellationToken).ConfigureAwait(false) is { } found
+            && found != known
+            && await registry.SendFrameAsync(found, command, cancellationToken).ConfigureAwait(false);
     }
 
-    private ValueTask<Guid?> FindBridgeAsync(CancellationToken cancellationToken)
+    private Guid? Known()
+        => workloads.Known(MatterBridgeWellKnownIds.ApplicationTypeId, MatterBridgeWellKnownIds.WorkloadId);
+
+    private ValueTask<Guid?> FindAsync(CancellationToken cancellationToken)
         => workloads.FindAsync(MatterBridgeWellKnownIds.ApplicationTypeId, MatterBridgeWellKnownIds.WorkloadId, cancellationToken);
 }
