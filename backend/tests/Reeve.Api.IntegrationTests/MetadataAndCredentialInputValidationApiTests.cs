@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Http;
 using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -67,6 +68,24 @@ public sealed class MetadataAndCredentialInputValidationApiTests : IDisposable
         var response = await client.PostAsJsonAsync("/api/repository-credentials", request);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Theory(DisplayName = "a refused repository credential host is explained by its accepted forms, not by the pattern")]
+    [InlineData("gitlab.example.org/group/repo")]
+    [InlineData("ftp://gitlab.example.org")]
+    [InlineData("gitlab.example.org:99999")]
+    public async Task CreateRepositoryCredential_refusedHost_names_the_accepted_forms(string host)
+    {
+        await AuthenticateAsAdminAsync("input-cred-host-form");
+        var request = new CreateRepositoryCredentialRequest(host, "label", "token");
+
+        var response = await client.PostAsJsonAsync("/api/repository-credentials", request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<HttpValidationProblemDetails>();
+        var refusal = problem!.Errors.Should().ContainKey(nameof(CreateRepositoryCredentialRequest.Host)).WhoseValue.Should().ContainSingle().Which;
+        refusal.Should().NotContain("regular expression").And.NotContain("[A-Za-z0-9]");
+        refusal.Should().Contain("gitlab.example.org:8443").And.Contain("https://gitlab.example.org");
     }
 
     [Fact(DisplayName = "repository credential label with NUL byte returns 400 (not 500)")]
