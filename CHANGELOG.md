@@ -500,6 +500,15 @@ Upgrading:
   are now the instance's, so the device events and issues of an action step in a pool reach the instance, where they
   were dropped.
 
+## [1.4.0-rc.3]
+
+### Fixed
+
+- A host stopped a second time after it was disposed, as a test host is when its application stopped itself first, no
+  longer fails with `ObjectDisposedException` in the publisher that forwards device state changes to plugin pools on
+  other replicas. The failed stop kept the cluster acceptance tests from replacing a retired replica and failed the
+  tests after it.
+
 ## [1.4.0-rc.2] - 2026-12-14
 
 The second prerelease of 1.4.0, for testing. It is not meant for production.
