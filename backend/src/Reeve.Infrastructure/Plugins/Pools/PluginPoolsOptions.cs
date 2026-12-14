@@ -40,24 +40,7 @@ public enum DefaultPoolLaunch
 
 public sealed class DefaultPoolOptions
 {
-    internal const string HostFileName = "Reeve.PluginHost.dll";
-
-    public DefaultPoolLaunch Launch { get; set; } = DefaultPoolLaunch.Child;
-
-    public string? HostPath { get; set; }
-
-    public TimeSpan StartTimeout { get; set; } = TimeSpan.FromSeconds(30);
-
-    public TimeSpan RestartDelay { get; set; } = TimeSpan.FromSeconds(1);
-
-    public TimeSpan RestartDelayMax { get; set; } = TimeSpan.FromSeconds(30);
-
-    public TimeSpan StableAfter { get; set; } = TimeSpan.FromSeconds(60);
-
-    public TimeSpan ShutdownTimeout { get; set; } = TimeSpan.FromSeconds(15);
-
-    public string ResolveHostPath() =>
-        Path.GetFullPath(HostPath ?? Path.Combine(AppContext.BaseDirectory, HostFileName));
+    public DefaultPoolLaunch Launch { get; set; } = DefaultPoolLaunch.None;
 }
 
 internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) : IValidateOptions<PluginPoolsOptions>
@@ -67,6 +50,12 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
         + "is created in Settings > Plugins > Pools, and which pool is the default is chosen there. "
         + "Remove these settings (and Plugins__Pools__Default__Token_FILE) and start again. "
         + "Then create a pool, make it the default, run its process with the token the panel shows, and assign the native plugin types the start lists.";
+
+    internal const string LaunchRefusedText =
+        "Plugins:Pools:Default:Launch is Child, but the backend no longer launches a pool process. "
+        + "Remove the setting, or set it to None, and run the pool as a process that connects: the plugin-pool service of Compose, "
+        + "the pool Deployment of the chart, or `dotnet run --project backend/src/Reeve.PluginHost` with REEVE_POOL_ID, REEVE_POOL_URL, "
+        + "REEVE_POOL_FILES_DIR and a pool token set. The token is the one Settings > Plugins > Pools shows for the pool.";
 
     private const string KeyPrefix = PluginPoolsOptions.SectionName + ":Default:";
     private const string EgressKeyPrefix = PluginPoolsOptions.SectionName + ":EgressProxy:";
@@ -92,7 +81,7 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
         }
         else if (pool.Launch == DefaultPoolLaunch.Child)
         {
-            ValidateLaunchedPool(failures, pool);
+            failures.Add(LaunchRefusedText);
         }
 
         ValidateEgressProxy(failures, options.EgressProxy);
@@ -102,28 +91,6 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
 
     private bool HasLeftoverDefaultSettings() =>
         configuration[KeyPrefix + "Token"] is not null || configuration[KeyPrefix + "RequiredProcesses"] is not null;
-
-    private static void ValidateLaunchedPool(List<string> failures, DefaultPoolOptions pool)
-    {
-        if (pool.HostPath is not null && string.IsNullOrWhiteSpace(pool.HostPath))
-        {
-            failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.HostPath)} must not be empty. Leave it unset to use the Reeve.PluginHost.dll beside the backend.");
-        }
-        else
-        {
-            var hostPath = pool.ResolveHostPath();
-            if (!File.Exists(hostPath))
-            {
-                failures.Add($"The pool host file '{hostPath}' does not exist. Set {KeyPrefix}HostPath to the Reeve.PluginHost.dll of this build.");
-            }
-        }
-
-        Require(failures, nameof(DefaultPoolOptions.StartTimeout), pool.StartTimeout >= TimeSpan.FromSeconds(1) && pool.StartTimeout <= TimeSpan.FromMinutes(5), "between 1 second and 5 minutes");
-        Require(failures, nameof(DefaultPoolOptions.RestartDelay), pool.RestartDelay >= TimeSpan.FromMilliseconds(100) && pool.RestartDelay <= pool.RestartDelayMax, "at least 100 milliseconds and at most RestartDelayMax");
-        Require(failures, nameof(DefaultPoolOptions.RestartDelayMax), pool.RestartDelayMax <= TimeSpan.FromMinutes(5), "at most 5 minutes");
-        Require(failures, nameof(DefaultPoolOptions.StableAfter), pool.StableAfter >= pool.RestartDelayMax, "at least RestartDelayMax");
-        Require(failures, nameof(DefaultPoolOptions.ShutdownTimeout), pool.ShutdownTimeout >= TimeSpan.FromSeconds(1) && pool.ShutdownTimeout <= TimeSpan.FromSeconds(60), "between 1 and 60 seconds");
-    }
 
     private static void ValidateEgressProxy(List<string> failures, PoolEgressProxyOptions? section)
     {
@@ -178,12 +145,4 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
     private static bool IsAdvertisableHost(string value) =>
         value.Length is > 0 and <= MaxHostLength
         && Uri.CheckHostName(value) != UriHostNameType.Unknown;
-
-    private static void Require(List<string> failures, string key, bool valid, string requirement)
-    {
-        if (!valid)
-        {
-            failures.Add($"{KeyPrefix}{key} must be {requirement}.");
-        }
-    }
 }

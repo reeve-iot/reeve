@@ -1,9 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 using Reeve.PluginHost.Files;
 
 namespace Reeve.PluginHost;
 
-internal sealed class PoolConnectSettings
+internal sealed partial class PoolConnectSettings
 {
     public const string PoolIdVariable = "REEVE_POOL_ID";
     public const string UrlVariable = "REEVE_POOL_URL";
@@ -11,6 +12,11 @@ internal sealed class PoolConnectSettings
     public const string TokenFileVariable = "REEVE_POOL_TOKEN_FILE";
     public const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
     public const string ReadyFileVariable = "REEVE_POOL_READY_FILE";
+
+    internal const string PoolIdShape = @"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z";
+
+    internal static readonly string RefusedStartText =
+        $"This process takes no arguments. Set {PoolIdVariable}, {UrlVariable}, {FilesDirectoryVariable} and a token ({TokenVariable} or {TokenFileVariable}) to run it as a pool that connects to a backend.";
 
     private const char FirstVisibleAscii = '!';
     private const char LastVisibleAscii = '~';
@@ -37,9 +43,9 @@ internal sealed class PoolConnectSettings
     {
         settings = null;
         var poolId = lookup(PoolIdVariable);
-        if (poolId is null || !PoolHostArguments.IsPoolId(poolId))
+        if (poolId is null || !IsPoolId(poolId))
         {
-            error = $"{PoolIdVariable} must match {PoolHostArguments.PoolIdShape}.";
+            error = $"{PoolIdVariable} must match {PoolIdShape}.";
             return false;
         }
 
@@ -80,6 +86,11 @@ internal sealed class PoolConnectSettings
         };
         return true;
     }
+
+    internal static bool IsPoolId(string value) => PoolIdPattern().IsMatch(value);
+
+    [GeneratedRegex(PoolIdShape)]
+    private static partial Regex PoolIdPattern();
 
     public override string ToString() => $"Pool {PoolId} at {Url.Scheme}://{Url.Authority}";
 

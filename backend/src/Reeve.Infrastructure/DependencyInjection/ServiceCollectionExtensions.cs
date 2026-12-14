@@ -864,7 +864,6 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Application.ReplicaStatus.IPoolHostTable>,
             sp.GetRequiredService<Reeve.Cluster.IClusterGenerations>(),
             sp.GetRequiredService<Reeve.Infrastructure.Cluster.ReplicaProcessIdentity>()));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolProcessLauncher, Reeve.Infrastructure.Plugins.Pools.DotnetPoolProcessLauncher>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments, Reeve.Infrastructure.Plugins.Pools.PoolAssignments>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>());
@@ -879,16 +878,6 @@ public static class ServiceCollectionExtensions
             sp.GetServices<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILoggerFactory>()));
-        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.DefaultPoolSupervisor(
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolProcessLauncher>(),
-            sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolLaunches>(),
-            sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILoggerFactory>(),
-            sp.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolSessionHost>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolMetrics>()));
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.External.PoolHostSlots(
             new Lazy<Reeve.Cluster.IClusterSlots>(() => sp.GetRequiredService<Reeve.Cluster.IClusterSlots>()),
             sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>>(),
