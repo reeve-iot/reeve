@@ -148,7 +148,8 @@ joiner too, and the instance stays down until the next recovery sweep or start r
 An operator's write reaches every replica as a generation of two aggregates, `plugin_instance` and `plugin_grant`. A
 request that creates, enables, disables or edits an instance, or changes its permissions, writes and returns. It does
 not start, restart or reload anything itself. The generation that carries the write converges the instance on every
-replica alike, the writer included. Installing a plugin type is the exception: it pulls and loads inline, because no
+replica alike, the writer included: a WASM instance runs on each, while a native instance starts at the host of its pool
+and every other replica leaves it out. Installing a plugin type is the exception: it pulls and loads inline, because no
 generation carries the files.
 
 - The response does not wait for the replica to apply its own generation. The Plugins page refetches its instance list
@@ -187,7 +188,7 @@ Baseline capabilities need no declaration and are each instance-bound:
 | Issue registry | Surfaces repairable problems to the operator |
 | Data protector | Pre-derived under a purpose the plugin cannot rebase |
 | Replica id | |
-| Connection-ownership lease | Needs no grant, so every plugin can avoid connecting from every replica |
+| Connection-ownership lease | Needs no grant, so every plugin can avoid a second connection to one device |
 
 The services a plugin sees are scoped to it:
 
@@ -422,9 +423,10 @@ and the version field in the frame, not the package version, is what a receiver 
 
 ## Multiple replicas
 
-Every plugin loads on **every** replica. The instances of a native plugin run in the pool its type is assigned to, in
-that pool's host replica only, and the other replicas read the loaded and pending build of such an instance from the
-host's status report.
+Every replica installs every plugin type and reads its manifest, and what differs is where an instance runs. A native
+plugin has one copy: its instances run in the pool its type is assigned to, at the host of that pool only, which is the
+replica that holds the pool's session. The other replicas read the loaded and pending build of such an instance from the
+host's status report and forward a call for it to the host. A WASM plugin has no pool and runs on every replica.
 
 ### Plugin instance health
 
@@ -524,8 +526,8 @@ when its cluster lease runs out, but there is no overall wait timeout. It proces
 census.
 See [running multiple replicas](../operations/running-multiple-replicas.md#a-plugin-update-reloads-one-replica-at-a-time).
 
-- **Never keep device state in plugin memory.** Replicas are stateless and horizontally scaled; an
-  in-process cache goes stale and produces wrong behaviour.
+- **Never keep device state in plugin memory.** A pool process is replaced or moved, and a WASM plugin runs on every
+  replica, so a cache goes stale and produces wrong behaviour.
 - Take a lease from the connection-ownership facade before opening a long-lived connection, observe
   its `Lost` token (or poll `IsStillOwnedAsync`), and self-fence when it is lost. `Lost` is final. It fires at a
   fence, at a drain start and at disposal. At a drain the lease stays held until the plugin disposes it, so close
@@ -539,21 +541,21 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
 - Do not build a leader election on the broker or on the distributed cache. The cache does offer
   set-if-absent (`TrySetAsync`, one atomic round trip), but winning it is not a lease: it has no
   fencing and no renewal, and the winner may already be gone. Use it for a value that must be
-  **the same on every replica** — a credential the plugin mints once and hands to its workload, say
-  — and take the connection-ownership lease for anything that must be **done by one replica**.
-- **Never mint a per-replica secret for something a single peer verifies.** A `readonly` field
-  initialised from a random generator is a different value in every replica's plugin object, so
-  whichever replica configured the peer last is the only one that can then talk to it; every other
-  replica is refused, deterministically and for as long as the process lives.
+  **the same in every process that runs your plugin** — a credential the plugin mints once and hands to its workload,
+  say — and take the connection-ownership lease for anything that must be **done by one process**.
+- **Never mint a per-process secret for something a single peer verifies.** A `readonly` field
+  initialised from a random generator is a different value in every process's plugin object, so
+  whichever process configured the peer last is the only one that can then talk to it; every other
+  process, an earlier process of the same pool included, is refused, deterministically and for as long as the process
+  lives.
 - Plugin object storage is shared across replicas but last-write-wins, with no version precondition.
   Pair it with a fixed-resource lease when mutual exclusion matters. Switching its backend to the
   filesystem makes it silently per-replica.
-- An operator's edit restarts your instance on every replica. The PUT advances a revision on the
-  instance row, and each replica rebuilds a copy still on an older one — so configuration read at
-  start is applied when the plugin_instance generation reaches the replica, once the write is acknowledged. A newer edit
-  supersedes a start still under way: the host cancels the token it gave `StartAsync` and discards the instance if
-  it returns anyway. Writes
-  your plugin makes to its own settings stay state: they advance nothing and restart nothing.
+- An operator's edit restarts your instance. The PUT advances a revision on the instance row, and the replica that runs
+  the instance (the host of its pool, for a native plugin) rebuilds a copy still on an older one — so configuration read
+  at start is applied when the plugin_instance generation reaches that replica, once the write is acknowledged. A newer
+  edit supersedes a start still under way: the host cancels the token it gave `StartAsync` and discards the instance if
+  it returns anyway. Writes your plugin makes to its own settings stay state: they advance nothing and restart nothing.
 - A device command runs on the replica that received it, or at the host of the pool the instance runs in when another replica hosts it: the plugin instance is resolved from the instances that run on the replica, else from a remote object of the instance.
   A plugin whose connection lives on another replica passes the command on with
   `IPluginConnectionOwnership.SendDeviceCommandToHolderAsync`, and a resync with `TriggerResyncOnHolderAsync`; the

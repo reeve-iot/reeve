@@ -142,7 +142,7 @@ See [discovery](discovery.md) for the pipeline and
 ## Replica-aware integrations
 
 - Any plugin holding a long-lived per-device connection must take the connection-ownership lease
-  before connecting, or every replica opens its own socket to the same device.
+  before connecting, or a second process opens its own socket to the same device.
 - A correlated request/response stream must never be sharded across replicas — the response has
   to return to the replica that issued the request. A stream that mixes a correlated response with
   ongoing events on one channel cannot be classified per channel; route by deserialised message type.

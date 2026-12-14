@@ -77,7 +77,7 @@ connection-ownership lease need none. The egress address rule applies to the hos
 raw sockets, so the plugin's raw TLS socket to the receiver is not gated by any manifest
 declaration.
 
-Every replica loads the plugin, so before opening a socket it takes a connection-ownership lease per
-device. A replica that fails to acquire it does not connect, and commands routed to a non-owning
-replica fail rather than silently no-op. The owner polls its lease and disposes the connection when
+The plugin has one copy, in its pool at the pool's host, and before opening a socket it takes a connection-ownership
+lease per device. A process that fails to acquire it does not connect, and a command routed to a process that does not
+hold the lease fails rather than silently no-op. The owner polls its lease and disposes the connection when
 it is lost, so a peer reclaims within one poll interval; stopping releases every lease immediately.
