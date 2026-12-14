@@ -422,7 +422,7 @@ and the version field in the frame, not the package version, is what a receiver 
 
 ## Multiple replicas
 
-Every plugin loads on **every** replica. A native plugin's code runs in the pool process of each replica, except for a type in a pool that connects from outside: its instances run in that pool's host replica only, and the other replicas read the loaded and pending build of such an instance from the host's status report.
+Every plugin loads on **every** replica. The instances of a native plugin run in the pool its type is assigned to, in that pool's host replica only, and the other replicas read the loaded and pending build of such an instance from the host's status report.
 
 ### Plugin instance health
 
@@ -461,9 +461,8 @@ where they are not (the list ends with it):
    is assigned to has no published replica on this replica, and the picked report is Faulted, Unhealthy or Unknown,
    unless the instance has a standing fault that does not carry that pool ([a pool that is not connected raises one
    alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the verdict is Faulted with the
-   text "The pool '<id>' that runs this plugin is not running.", the cause `Pool` and no replica id. For a pool that
-   connects, the default pool of the chart's Deployment included ([plugin pools](../operations/plugin-pools.md)) the text
-   reads "The pool '<id>' that runs this plugin is not connected.", followed by " Its last session ended at <time>." or
+   text "The pool '<id>' that runs this plugin is not connected." ([plugin pools](../operations/plugin-pools.md)), the cause
+   `Pool` and no replica id, followed by " Its last session ended at <time>." or
    " It has not connected since the backend started." It replaces the verdict of the first three inputs for those
    reports: the workload reasons and the plugin's own text are left out of the message. The session-lost fact still
    passes through. A Healthy, Degraded or NotConfigured report keeps the verdict of the first three inputs. A pool that has not
@@ -485,7 +484,7 @@ One request reads the workload rows once for all instances and the session prese
 | Degraded | The picked report is Degraded, or a workload is Degraded, VersionSkew or Unknown, or every workload is suspended. |
 | NotConfigured | The picked report says so, or a workload waits for its parameters or its adoption. |
 | Unhealthy | A workload is Failed, or the owed adapter session is not connected on any replica: its devices cannot be reached. |
-| Faulted | A replica could not load or start the plugin, or the pool its type is assigned to is not running (not connected, for a pool that connects from outside) and the host reads its own live report (cause `Pool`). |
+| Faulted | A replica could not load or start the plugin, or the pool its type is assigned to is not connected and the host reads its own live report (cause `Pool`). |
 | Unknown | No replica reports the instance running yet (with an owed session absent, for two minutes at most), or it is disabled. On a host that reads its own live report an enabled instance with no report becomes Faulted when its pool is not running. |
 
 The cause (`Plugin`, `Workload`, `Session` or `Pool`) travels in the `unhealthy` list of the System status Plugins box

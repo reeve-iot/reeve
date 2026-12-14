@@ -94,7 +94,7 @@ Managed__Pools__Pools__0__Types__0=<your-plugin-type-id> \
     dotnet run --project backend/src/Reeve.Api
 ```
 
-The backend launches no pool process, so a second terminal runs the pool that hosts your plugin. The `http` launch
+A pool is a process of its own, so a second terminal runs the pool that hosts your plugin. The `http` launch
 profile of the backend declares the pool `default` with a development token and the `pool` launch profile of
 `Reeve.PluginHost` dials it with the same token; the files directory has to be an absolute path the pool may empty:
 

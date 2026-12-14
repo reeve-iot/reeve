@@ -49,7 +49,7 @@ docker compose up -d     # TimescaleDB, Redis, backend, frontend
 The stack runs no plugin pool, so no native plugin runs yet. Once per database, create a pool in Settings > Plugins >
 Pools, run its process with `docker-compose.plugin-pool.yml` ([plugin
 pools](../operations/plugin-pools.md#run-it-beside-the-backends-compose-stack)), make it the default and assign the native
-types the backend's start lists. The backend launches no pool process in any form, so `dotnet run` needs the second command
+types the backend's start lists. A pool is a process of its own, so `dotnet run` needs the second command
 below.
 
 ## Running the backend from source
@@ -77,9 +77,9 @@ Nothing starts the pool for you, and `Reeve.PluginHost` refuses any argument.
 The launch profile declares the pools of the run, so the panel refuses every pool write while it runs (creating,
 deleting, assigning a type, making a pool the default). On every start the backend removes the pools of that database
 that the profile does not declare, and refuses to start when such a pool holds an installed type: use a database of its own. A native plugin type runs only in the pool it is assigned to, so add the type
-id under `Managed__Pools__Pools__0__Types__0` of the first command. A plugin that
-holds `http.outbound` also needs the `Plugins:Pools:EgressProxy` section ([plugin
-pools](../operations/plugin-pools.md#network-egress-of-a-pool)). The pool runs plugin code with the privileges
+id under `Managed__Pools__Pools__0__Types__0` of the first command. The profiles
+set the `Plugins:Pools:EgressProxy` section on loopback with a port the system chooses, so a plugin that holds
+`http.outbound` reaches its proxy ([plugin pools](../operations/plugin-pools.md#network-egress-of-a-pool)). The pool runs plugin code with the privileges
 of your own user.
 
 That stack runs plugin workloads on the Manual provider. To have the backend run them on your Docker daemon, add

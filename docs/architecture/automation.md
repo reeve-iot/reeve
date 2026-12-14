@@ -166,8 +166,8 @@ describe a state, not a transition. Time windows are not `All` siblings.
 | Lane | Types | Where armed |
 |---|---|---|
 | Feed | `StateChange`, `DeviceEvent`, geofence enter and leave, the camera triggers | Every replica, because the replica that ingested an event is the only one that can fire on it |
-| Host | A trigger type declared by a pooled plugin whose pool connects from outside, on a clustered backend | The replica that holds the pool's session, whichever replica holds the `trigger-host` unit kind |
-| Leader | `Cron`, `Sun`, `Webhook`, every WASM type, and every pooled type whose pool runs beside the backend | The replica holding the `trigger-host` unit kind |
+| Host | A trigger type declared by a pooled plugin, on a clustered backend | The replica that holds the pool's session, whichever replica holds the `trigger-host` unit kind |
+| Leader | `Cron`, `Sun`, `Webhook`, every WASM type, and every pooled type on an unclustered backend | The replica holding the `trigger-host` unit kind |
 
 The lane is a function of the trigger type id alone. A feed id is in the feed lane. A type id that a pooled plugin
 declares in its manifest is in the host lane when the plugin's assigned pool has one session for the whole cluster. Every

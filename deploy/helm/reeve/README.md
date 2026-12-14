@@ -217,7 +217,7 @@ container's environment, rendered last, where `DOTNET_*` settings go), `resource
 limit when absent), `hostNetwork`, `nodeSelector`, `tolerations` and `affinity`. The chart renders one Deployment of one
 replica per entry that runs the backend's own image and tag, with a loop that starts the pool program again when it ends
 and no probe, and does not declare the pool to the backend. The pod mounts no ServiceAccount token and nothing of the
-backend's. The backend launches no pool, whatever the number of replicas.
+backend's.
 
 The chart refuses to render `defaultPool`, an id that is not a pool id (1 to 63 lowercase letters, digits and hyphens,
 beginning and ending with a letter or digit) or that makes a name of more than 63 characters with the release's name, a

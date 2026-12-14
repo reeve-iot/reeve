@@ -226,9 +226,9 @@ A trigger of a plugin that runs in a pool is armed again after its pool restarte
 in the pool, and the next sync after a pool is published again stops the lost trigger and starts a new one in the same
 pass. A start while no pool is published fails at once instead of waiting for one, so a restart that outlasts a pass
 leaves the trigger unarmed until the pass after the pool is back, and System status shows `automation.trigger_unarmed`
-(for a pool that connects from outside, `automation.pooled_trigger_unarmed`) only under the same bound as any failed
-start (30 s and two passes). A trigger of a pool that connects from outside is armed at the replica that holds the
-pool's session, not at the trigger host ([the lanes](../architecture/automation.md#triggers-lie-in-three-lanes-feed-host-and-leader)). While a pool is not running or not connected,
+(for a pooled trigger on a clustered backend, `automation.pooled_trigger_unarmed`) only under the same bound as any failed
+start (30 s and two passes). On a clustered backend a trigger of a pooled type is armed at the replica that holds the
+pool's session, not at the trigger host ([the lanes](../architecture/automation.md#triggers-lie-in-three-lanes-feed-host-and-leader)). While a pool is not connected,
 the triggers of its types are not armed, the log holds one Information line per trigger for the stretch and no Error,
 and they arm again when the pool connects or runs again ([what "not connected"
 means](../operations/plugin-pools.md#what-not-connected-means)). A pooled trigger whose `StartAsync` never returns is

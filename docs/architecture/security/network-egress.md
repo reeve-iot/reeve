@@ -314,9 +314,9 @@ depends on them. A request that completed is written as `Plugin HTTP {Method} {H
 exception's type name. Two more Warning lines of the pool host name the proxy by host and port, and never carry a
 credential: `Plugin HTTP {Method} {Host}{Path} failed (the egress proxy {Proxy} cannot be reached: {Error}) after
 {DurationMs}ms (reported by the plugin process)` when the request failed because the pool could not connect to the proxy
-or resolve its name, in either kind of pool; and, in a pool that connects from outside only, `Plugin HTTP {Method}
+or resolve its name; and `Plugin HTTP {Method}
 {Host}{Path} failed (timed out: the egress proxy {Proxy} or the target did not answer) after {DurationMs}ms (reported by
-the plugin process)` for a timeout that is not the caller's own cancellation. The timeout line covers a silent TCP
+the plugin process)` for a timeout that is not the caller's own cancellation. Both lines are written in every pool. The timeout line covers a silent TCP
 connect and a silent TLS handshake, not a proxy that accepts the connection and then holds its SOCKS reply, which keeps
 the line of a failed request. A proxy whose port drops packets therefore shows as the timeout line in the pool and as
 the plugin's own timeout, and the line cannot say which side did not answer. The line is written only when the connect

@@ -326,8 +326,7 @@ the rows and the pause, and appends the `workload_settings` change entry in the 
 
 The protocol between the backend and `Reeve.PluginHost` is one that nothing else speaks and that is not a
 contract: it has no version negotiation and may change in any release. It travels over one carrier, the WebSocket of a
-pool process an operator starts from the backend's image and that connects with a token. The backend launches no pool
-process and speaks no pipes. The hello carries each side's build, compared ordinally, and a different build is refused.
+pool process an operator starts from the backend's image and that connects with a token. The hello carries each side's build, compared ordinally, and a different build is refused.
 The pool executable therefore ships in the same artefact as the backend, and nothing but that image and the pool
 process that dials the backend may start it or talk to it. A change to a frame or message needs no
 compatibility shim, because the two sides are never different builds.
@@ -399,8 +398,7 @@ token when it admits a hello, which is no call. No other caller keeps
 one: every other caller holds the `PoolReplicaId` and calls through `PoolCalls`, which looks the replica up with
 `IPoolReplicas.Find`, which the pool replica directory answers, at each call and fails the call with `session_ended`
 when the replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
-`IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process
-was killed, or, for a pool that connects from outside, after its grace. `PoolCalls` is registered once. Apart from the
+`IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after its grace. `PoolCalls` is registered once. Apart from the
 two owners above, only `PoolCalls` calls through a `PoolReplica`. A new caller takes `PoolCalls` and never a replica
 or a wrapper of its own. The instance calls of a pooled plugin go through `IPooledFunnel` below the failure mapping, whose session
 implementation takes `PoolCalls`, and the host of a pool forward replays the forwarded call through `PoolCalls`.
@@ -496,9 +494,9 @@ The pool egress proxy offers username and password authentication and no other m
 "no authentication". Credentials are per binding, an instance's or a type scope's, and per start or open, held in
 memory, and refused once the binding is unbound: its instance is disposed, its start fails or is cancelled, its scope is
 closed or its open fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
-session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the
+session or an abandoned replica is after the grace of the pool's session has ended, and the
 connections opened with them end at that moment. Another binding of the same pool can read a binding's credentials in
-either kind of pool. They cross the pools' network in clear and protect one binding and its allowlist, and so do every
+the pool. They cross the pools' network in clear and protect one binding and its allowlist, and so do every
 destination host name and port and the whole request and answer of a plain-HTTP target, which TLS on `REEVE_POOL_URL`
 does not cover. A connection is judged against the grant of the binding its credentials name, never against anything the
 client sends. The proxy has one listener, started only when `Plugins:Pools:EgressProxy` is set and not in safe mode; it serves
@@ -860,7 +858,7 @@ How each kind of holder learns of the loss:
 - Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.
 - The OIDC refresh lease is held for one provider call, at most `IdpTimeout` (10 s).
 - Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
-- A pooled plugin's connection learns of the loss from the backend, which sends the notice at once with a 2 s deadline and kills a pool that does not acknowledge it, so the pool's copy of the lease is told, or the process is killed, within 2 s of the backend's mutex being lost. When the backend cannot tell it, the copy ends at its own deadline, at most the remaining validity of the mutex counted from the moment the pool asked, and at once when the session ends. The pool never outlasts the backend's mutex, and `IsStillOwnedAsync` in a pool is a local clock check.
+- A pooled plugin's connection learns of the loss from the backend, which sends the notice at once with a 2 s deadline and abandons a pool that does not acknowledge it, so the pool's copy of the lease is told, or its session is ended, within 2 s of the backend's mutex being lost. When the backend cannot tell it, the copy ends at its own deadline, at most the remaining validity of the mutex counted from the moment the pool asked, and at once when the session ends. The pool never outlasts the backend's mutex, and `IsStillOwnedAsync` in a pool is a local clock check.
 - Plugin flows are not a tenure. Every step write and end is conditioned on the recorded owner and refused with `FLOW_OWNER_BUSY` otherwise.
 
 ### A pooled lease is released only when its pool cannot act on it

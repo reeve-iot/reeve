@@ -11,7 +11,7 @@ and [secrets and audit](secrets-and-audit.md).
 ### A native plugin is not contained
 
 A native plugin is a .NET assembly that runs in the process of a [pool](../plugins.md#a-pool-that-connects-from-outside),
-a process in a container of its own. The backend launches no pool, so it decides none of its user, files or network:
+a process in a container of its own. The operator runs it, so the backend decides none of its user, files or network:
 they are those its operator gives its container, and the image's default user is `app`. An operator who places a pool in
 the backend's pod or network namespace gives it the backend's network, loopback included, though its vended client then
 reaches the proxy only through the proxy's listener, which needs the `Plugins:Pools:EgressProxy` section too; one who
