@@ -44,6 +44,7 @@ import { sendableTokens, staleTokens, tokenChips } from '../devices/controls/tok
 import { catalogueCapabilityLabel } from '../devices/capabilityRole'
 import { useDeviceAreaLabels } from '../devices/useDeviceAreaLabels'
 import { areaTextFor, VACUUM_SELECTED_AREAS_KEY } from '../devices/areaNames'
+import { formatEnumLabel } from '../../lib/enumLabel'
 import { formatNumber } from '../../lib/formatNumber'
 import { DecimalField } from '../../components/DecimalField'
 
@@ -477,17 +478,24 @@ export function SceneDeviceActionEditor({ action, devices, deviceDetailsById, de
             size="small"
             options={devices}
             getOptionLabel={(option) => option.friendlyName}
+            getOptionKey={(option) => option.id}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
             value={selectedDevice || null}
             onChange={(_, newValue) => newValue && handleDeviceChange(newValue.id)}
             renderInput={(params) => <TextField {...params} label="Device" />}
-            renderOption={(props, option) => (
-              <li {...props}>
-                <Box>
-                  <Typography variant="body2">{option.friendlyName}</Typography>
-                  <Typography variant="caption" color="textSecondary">{option.roomName || 'No room'}</Typography>
-                </Box>
-              </li>
-            )}
+            renderOption={(props, option) => {
+              const { key, ...optionProps } = props as typeof props & { key: string }
+              return (
+                <li key={key} {...optionProps}>
+                  <Box>
+                    <Typography variant="body2">{option.friendlyName}</Typography>
+                    <Typography variant="caption" color="textSecondary">
+                      {formatEnumLabel(option.deviceType)} · {option.roomName || 'No room'}
+                    </Typography>
+                  </Box>
+                </li>
+              )
+            }}
           />
         </Box>
         <Tooltip title="Remove action">

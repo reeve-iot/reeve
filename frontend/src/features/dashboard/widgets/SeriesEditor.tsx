@@ -99,6 +99,7 @@ export function SeriesEditor({ series, showColor = true, removedDeviceIds, onCha
               onChange={(_, value) => {
                 handleChange(s.id, { deviceId: value?.[0] ?? '', metricName: '' })
               }}
+              getOptionKey={([id]) => id}
               renderInput={(params) => <TextField {...params} label="Device" size="small" />}
               isOptionEqualToValue={([id], [vid]) => id === vid}
             />
