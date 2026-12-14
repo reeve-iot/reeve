@@ -503,8 +503,9 @@ type and no code ([automation reference](../reference/automation-and-workflows.m
 
 ### Workload rows without a plugin instance
 
-The orphaned-workload sweep removes workload rows whose plugin instance is gone; the workloads schema has no foreign
-key back to plugin instances, so nothing else notices one. It runs on the leader only, every
+The orphaned-workload sweep removes workload rows whose owner, a plugin instance or an application, is gone; the
+workloads schema has no foreign key back to either, so nothing else notices one. A pass is refused while there is
+no plugin instance and no application at all, since every row would then read as orphaned. It runs on the leader only, every
 `Workloads:OrphanSweep:Interval` (5 minutes), and tears a row down only when it sees the same row on two consecutive
 passes, so an orphan survives about two intervals and a restore caught mid-flight is not mistaken for a leak. When
 more than `Workloads:OrphanSweep:MaxOrphansPerPass` (5) rows qualify in one pass, it reports them and acts on none:
