@@ -56,8 +56,9 @@ public sealed class PoolGatewayWebSocketTests
         using (var scope = factory.Services.CreateScope())
         {
             var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            await database.PluginPoolAssignments.Where(assignment => assignment.PoolId == "default").ExecuteDeleteAsync();
-            await database.PluginPools.Where(pool => pool.Id == "default").ExecuteDeleteAsync();
+            database.PluginPoolAssignments.RemoveRange(await database.PluginPoolAssignments.Where(assignment => assignment.PoolId == "default").ToListAsync());
+            database.PluginPools.RemoveRange(await database.PluginPools.Where(pool => pool.Id == "default").ToListAsync());
+            await database.SaveChangesAsync();
         }
 
         var failure = await FailureOfAsync(factory, "default", PoolTokens.Generate().Raw);
