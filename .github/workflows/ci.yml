@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "release/**"]
   schedule:
     # Nightly run of the whole pipeline on the newest main, the end-to-end suite and every SDK included.
     - cron: "17 2 * * *"
@@ -513,11 +513,11 @@ jobs:
   changes:
     # Every other job waits for this one and runs only when a path it depends on changed. A change to
     # ci.yml or e2e.yml runs everything, and so does every nightly and every run started by hand. A push to
-    # main is compared with the last successful push run on main, so areas changed by a run that was replaced
-    # or failed are tested by the next one; with no usable green run, everything runs.
+    # main or a release branch is compared with the last successful push run on that branch, so areas changed
+    # by a run that was replaced or failed are tested by the next one; with no usable green run, everything runs.
     # The SonarQube Cloud analysis runs when a path it reads changed and the token is there (never on the
-    # nightly run). It needs the solution build, so it starts the build job. On a push to main it also starts
-    # every job that reports coverage, so the analysis of main always carries the coverage of every language.
+    # nightly run). It needs the solution build, so it starts the build job. On a push it also starts every job
+    # that reports coverage, so the analysis of a branch always carries the coverage of every language.
     name: Detect changed areas
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -547,21 +547,22 @@ jobs:
         if: env.ALL != 'true'
         with:
           fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
-      - name: Find the last green run on main
+      - name: Find the last green run on this branch
         id: base
         if: env.ALL != 'true' && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          sha="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')"
+          sha="$(gh api -X GET "repos/${{ github.repository }}/actions/workflows/ci.yml/runs" -f branch="$BRANCH" -f event=push -f status=success -f per_page=1 --jq '.workflow_runs[0].head_sha // empty')"
           if [ -n "$sha" ] && git merge-base --is-ancestor "$sha" HEAD; then
             echo "sha=$sha" >> "$GITHUB_OUTPUT"
             echo "all=false" >> "$GITHUB_OUTPUT"
-            echo "Comparing with the last green run on main: $sha"
+            echo "Comparing with the last green run on $BRANCH: $sha"
           else
             echo "all=true" >> "$GITHUB_OUTPUT"
-            echo "No usable green run on main (found: '${sha}'); every job runs"
+            echo "No usable green run on $BRANCH (found: '${sha}'); every job runs"
           fi
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
