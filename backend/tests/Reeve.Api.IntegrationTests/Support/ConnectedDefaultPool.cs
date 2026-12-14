@@ -16,16 +16,20 @@ internal sealed class ConnectedDefaultPool : IAsyncDisposable
     private readonly WebApplicationFactory<Program> backend;
     private readonly PoolReplicaBridge bridge;
     private readonly ConnectedPoolProcess process;
+    private readonly PoolReplica replica;
+    private readonly bool backendOutlivesTheFact;
 
-    private ConnectedDefaultPool(WebApplicationFactory<Program> backend, PoolReplicaBridge bridge, ConnectedPoolProcess process)
+    private ConnectedDefaultPool(WebApplicationFactory<Program> backend, PoolReplicaBridge bridge, ConnectedPoolProcess process, PoolReplica replica, bool backendOutlivesTheFact)
     {
         this.backend = backend;
+        this.replica = replica;
+        this.backendOutlivesTheFact = backendOutlivesTheFact;
         this.bridge = bridge;
         this.process = process;
     }
 
-    public static async Task<ConnectedDefaultPool> StartAsync(WebApplicationFactory<Program> backend) =>
-        await StartAsync(backend, await SetTokenAsync(backend));
+    public static async Task<ConnectedDefaultPool> StartAsync(WebApplicationFactory<Program> backend, bool backendOutlivesTheFact = false) =>
+        await StartAsync(backend, await SetTokenAsync(backend), backendOutlivesTheFact);
 
     public static async Task<GeneratedPoolToken> SetTokenAsync(WebApplicationFactory<Program> backend)
     {
@@ -38,7 +42,7 @@ internal sealed class ConnectedDefaultPool : IAsyncDisposable
         return token;
     }
 
-    public static async Task<ConnectedDefaultPool> StartAsync(WebApplicationFactory<Program> backend, GeneratedPoolToken token)
+    public static async Task<ConnectedDefaultPool> StartAsync(WebApplicationFactory<Program> backend, GeneratedPoolToken token, bool backendOutlivesTheFact = false)
     {
         var bridge = await PoolReplicaBridge.StartAsync(backend.Server);
         var process = ConnectedPoolProcess.Start(new Dictionary<string, string>
@@ -47,35 +51,33 @@ internal sealed class ConnectedDefaultPool : IAsyncDisposable
             [ConnectedPoolProcess.UrlVariable] = bridge.Address.ToString(),
             [ConnectedPoolProcess.TokenVariable] = token.Raw,
         });
-        var connected = new ConnectedDefaultPool(backend, bridge, process);
         try
         {
             await process.WaitForErrorAsync("accepted the handshake", bound: Admission);
-            await backend.Services.GetRequiredService<IPoolReplicas>().WaitForLocalAsync(PoolSeeding.DefaultPoolId, CancellationToken.None).WaitAsync(Admission);
-            return connected;
+            var replica = await backend.Services.GetRequiredService<IPoolReplicas>().WaitForLocalAsync(PoolSeeding.DefaultPoolId, CancellationToken.None).WaitAsync(Admission);
+            return new ConnectedDefaultPool(backend, bridge, process, replica, backendOutlivesTheFact);
         }
         catch
         {
-            await connected.DisposeAsync();
+            await process.DisposeAsync();
+            await bridge.DisposeAsync();
             throw;
         }
     }
 
     public async ValueTask DisposeAsync()
     {
-        await EndSessionAsync();
+        if (backendOutlivesTheFact)
+        {
+            await EndSessionAsync();
+        }
+
         await process.DisposeAsync();
         await bridge.DisposeAsync();
     }
 
     private async Task EndSessionAsync()
     {
-        var replica = backend.Services.GetRequiredService<IPoolReplicas>().TryGetLocal(PoolSeeding.DefaultPoolId);
-        if (replica is null)
-        {
-            return;
-        }
-
         var graceEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = replica.Lost.Register(() => graceEnded.TrySetResult());
         await backend.Services.GetRequiredService<IExternalPoolSessions>().CloseAsync(PoolSeeding.DefaultPoolId, "the test ended");

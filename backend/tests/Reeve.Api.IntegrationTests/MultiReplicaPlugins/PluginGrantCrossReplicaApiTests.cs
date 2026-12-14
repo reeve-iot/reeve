@@ -1,7 +1,5 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -62,7 +60,7 @@ public sealed class PluginGrantCrossReplicaApiTests : IAsyncLifetime
         var instanceId = await StartPeerRunningTheInstanceAsync();
         var before = PeerPlugin(instanceId);
         before.Should().NotBeNull();
-        PeerHoldsDevicesRead(instanceId).Should().BeTrue("the install granted the manifest's set");
+        PeerHoldsDevicesRead(instanceId).Should().BeTrue("the bundled type holds its requested set");
 
         var revoke = await origin.CreateClient().PutAsJsonAsync(
             $"/api/plugins/types/{PluginTypeId}/permissions",
