@@ -22,10 +22,9 @@ Upgrading:
   in every deployment: the chart's Deployment, the Compose service `plugin-pool`, and the developer's second command
   (`dotnet run --project backend/src/Reeve.PluginHost --launch-profile pool`, [getting
   started](docs/development/getting-started.md#running-the-backend-from-source)).
-  - `Plugins:Pools:Default:Launch` defaults to `None`. `Child` stops the backend at start with a message that says it no
-    longer launches a pool and names the pool service or command to run instead; remove the key or set it to `None`.
-  - `Plugins:Pools:Default:HostPath`, `StartTimeout`, `RestartDelay`, `RestartDelayMax`, `StableAfter` and
-    `ShutdownTimeout` are removed. A leftover one is ignored like any unknown key.
+  - `Plugins:Pools:Default:Launch`, `HostPath`, `StartTimeout`, `RestartDelay`, `RestartDelayMax`, `StableAfter` and
+    `ShutdownTimeout` are removed. A leftover one is ignored like any unknown key, `Launch=Child` included: the backend
+    starts and launches nothing.
   - `Reeve.PluginHost` refuses every argument with exit code 2 and takes the connect settings only. The pipe entry and
     `PoolHostArguments` are gone: a tool that started the host with `--pool`, `--replica`, `--in` and `--out` has to
     start it with `REEVE_POOL_ID`, `REEVE_POOL_URL`, `REEVE_POOL_FILES_DIR` and a token instead. Exit code 3 does not
@@ -84,9 +83,8 @@ Upgrading:
   configuration: the pool `default` is an ordinary id, the default pool is a switch of one pool in the panel, and a
   type keeps the pool it was placed in whatever pool is the default later. `deploy/docker-compose.default-pool.yml` is
   gone: take it out of `-f` and `COMPOSE_FILE`. With `docker-compose.multi.yml` set
-  `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env`. `Plugins:Pools:Default:Launch` has to be equal on every
-  replica, and a change of it is a full stop. The first roll with pools is the one between this release and the next, as
-  this release is a full stop. [Upgrading](docs/operations/upgrading.md#pools-are-created-in-the-panel) has the steps:
+  `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env`. The first roll with pools is the one between this
+  release and the next, as this release is a full stop. [Upgrading](docs/operations/upgrading.md#pools-are-created-in-the-panel) has the steps:
   1. Remove `Plugins:Pools:Default:Token` (and `Plugins__Pools__Default__Token_FILE`) and
      `Plugins:Pools:Default:RequiredProcesses`; the start is refused while they are set.
   2. Start. The log lists the native plugin types that are not in a pool, in one Warning. They do not run.
@@ -262,16 +260,15 @@ Upgrading:
   were fetched. A pool that connects from outside runs a plugin only from the files of its build. If the plugin writes
   beside its assembly, use a release that does not. A restart of the pool fetches a clean copy." No plugin writes files
   beside its assembly, in any pool.
-- The egress proxy serves the pools that connect from outside. The section `Plugins:Pools:EgressProxy` with
-  `ListenAddress`, `Port` and `AdvertisedHost`, all three or none, starts a second listener beside the loopback one,
-  and such a pool is told to dial the advertised host and the listen port. A partial or invalid section stops the
+- The egress proxy serves the pools. The section `Plugins:Pools:EgressProxy` with
+  `ListenAddress`, `Port` and `AdvertisedHost`, all three or none, starts its one listener, and a pool is told to dial
+  the advertised host and the listen port. A partial or invalid section stops the
   backend at start with a message that names the key, as does a listener that cannot be bound; a clustered host takes
-  the section on every replica, each advertising its own address; safe mode does not start the listener. A credential is valid on the listener of its pool
-  only. The listener counts its pending handshakes per source address and throttles its refusing Warning
+  the section on every replica, each advertising its own address; safe mode does not start the listener. The listener counts its pending handshakes per source address and throttles its refusing Warning
   ([the limits](docs/architecture/security/network-egress.md#limits), [the
   log](docs/architecture/security/network-egress.md#what-the-log-holds)).
-  [Configuration](docs/operations/configuration.md#the-default-pool-process) has the keys, and the port is to be
-  reachable from the pools' network only. A plugin of a pool that connects from outside that holds `http.outbound`
+  [Configuration](docs/operations/configuration.md#the-pool-processes) has the keys, and the port is to be
+  reachable from the pools' network only. A plugin of a pool that holds `http.outbound`
   fails its start with `egress_proxy_not_configured` while the backend has no such section: the backend's log and the
   instance's health show its text and not the code. The same code refuses the assignment of such a type to the pool, the
   reload of an instance of it (which leaves the instance on its previous version, and the install reports no restart
@@ -289,14 +286,6 @@ Upgrading:
   `sdk_floor_below_build` once its signature verifies.
 - The system status response carries `sdkVersion`, the status page shows it beside the application version, and the
   install dialog shows the plugin's minimum Reeve SDK beside the SDK this Reeve provides.
-- **The backend can launch no default pool.** `Plugins:Pools:Default:Launch` is `Child` by default, which changes
-  nothing. With `None` the backend starts no child process, and the pool `default` is a pool of the panel like every
-  other: it has a row, its token is the one the panel shows when it is created, and a pool process that connects
-  with that token and the pool id `default` serves it. On a clustered backend `None` makes the default pool one pool
-  that connects, hosted by one replica: set `Launch` to the same value on every replica and change it only after a
-  roll has finished.
-  [Configuration](docs/operations/configuration.md#the-default-pool-process)
-  lists the settings and [plugin pools](docs/operations/plugin-pools.md) describes the pool that connects.
 - **Pool picker, Default switch and unassigned types in the web application.** The install dialog of a native plugin
   has a pool picker with the default pool preselected; with no default pool the install button waits for a choice, and
   an update of a placed type shows its pool read-only. A WASM plugin shows no picker. With no pool at all the
