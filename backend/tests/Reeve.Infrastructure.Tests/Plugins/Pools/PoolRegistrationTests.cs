@@ -37,33 +37,6 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 public sealed class PoolRegistrationTests
 {
     private const string WiredTypeId = "wired-type";
-    private const string WiredAssemblyPath = "/plugins/wired/Wired.dll";
-
-    [Fact]
-    public void The_pool_process_launcher_and_the_supervisor_are_built_from_the_real_registration()
-    {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
-            ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
-            ["REPLICA_ID"] = "test-replica",
-            ["Authentication:Jwt:SigningKey"] = new string('j', 64),
-            ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "127.0.0.1:1",
-        }).Build();
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IConfiguration>(configuration);
-        services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddPermissivePluginGenerationGuard();
-        services.RemoveAll<IConnectionMultiplexer>();
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        using var provider = services.BuildServiceProvider();
-
-        provider.GetRequiredService<IPoolProcessLauncher>().Should().BeOfType<DotnetPoolProcessLauncher>();
-        provider.GetRequiredService<DefaultPoolSupervisor>().Should().NotBeNull();
-    }
 
     [Fact]
     public void A_heartbeat_whose_grace_does_not_outlast_the_mutex_validity_stops_the_host_and_names_the_three_keys()
@@ -168,6 +141,8 @@ public sealed class PoolRegistrationTests
     [Fact]
     public async Task The_container_builds_the_registry_the_manager_the_pruner_the_verification_and_the_registrar()
     {
+        using var build = new WiredBuild();
+        var wiredAssemblyPath = build.AssemblyPath;
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
@@ -202,11 +177,11 @@ public sealed class PoolRegistrationTests
         verification.Should().BeOfType<PooledTypeVerification>();
 
         var declared = PooledFactories.MinimalDeclaration;
-        var owner = new PooledPartsOwner(WiredTypeId, WiredAssemblyPath, "1.0.0", PluginManifestPermissions.Empty, declared);
+        var owner = new PooledPartsOwner(WiredTypeId, wiredAssemblyPath, "1.0.0", PluginManifestPermissions.Empty, declared);
         registrar.CommitMakingCurrent(owner, RegistryCommits.Immediate)(() => { });
-        directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(WiredAssemblyPath))!));
+        directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(wiredAssemblyPath))!));
         var describing = new DescribingPool(new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts));
-        var source = new PooledTypeSource(WiredTypeId, "1.0.0", WiredAssemblyPath, "a1b2c3", declared);
+        var source = new PooledTypeSource(WiredTypeId, "1.0.0", wiredAssemblyPath, "a1b2c3", declared);
         var replica = describing.Publish();
         using var publication = provider.GetRequiredService<PoolReplicaDirectory>().Publish(replica, _ => { }, CancellationToken.None);
         var refused = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, source, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(60));
@@ -216,6 +191,21 @@ public sealed class PoolRegistrationTests
         var outcome = records.Read(WiredTypeId).Blocks!;
         outcome.Result.Should().Be(PartSwapResult.NotSwapped);
         outcome.Reason.Should().Contain("does not match its manifest at factory.displayName").And.NotContain(PluginCallCodes.DeclarationMismatch);
+    }
+
+    private sealed class WiredBuild : IDisposable
+    {
+        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("pool-wired-");
+
+        public WiredBuild()
+        {
+            AssemblyPath = Path.Combine(directory.FullName, "Wired.dll");
+            File.WriteAllBytes(AssemblyPath, [1, 2, 3]);
+        }
+
+        public string AssemblyPath { get; }
+
+        public void Dispose() => directory.Delete(recursive: true);
     }
 
     private sealed class DescribingPool(PluginTypeDescriptor answer) : IPoolCaller

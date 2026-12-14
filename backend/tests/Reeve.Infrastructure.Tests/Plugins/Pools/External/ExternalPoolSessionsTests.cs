@@ -515,6 +515,68 @@ public sealed partial class ExternalPoolSessionsTests
     }
 
     [Fact]
+    public async Task The_shutdown_request_of_a_stopping_host_is_sent_while_every_urgent_place_is_taken()
+    {
+        await using var rig = new Rig();
+        var dial = await rig.ConnectAsync("garage");
+        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        var holding = Enumerable.Range(0, PoolCallLimits.MaxUrgentOutstanding)
+            .Select(_ => replica.Caller.CallAsync(
+                Dial.ParkTarget,
+                new PoolEmpty(),
+                PoolProtocolJson.Default.PoolEmpty,
+                PoolProtocolJson.Default.PoolEmpty,
+                new PoolCallOptions(Class: PoolCallClass.Urgent),
+                CancellationToken.None))
+            .ToList();
+        await dial.WaitForParkedAsync(PoolCallLimits.MaxUrgentOutstanding).WaitAsync(HangGuard);
+        dial.HoldShutdownAnswer();
+
+        await rig.Lifetime.SignalStoppingAsync();
+        await dial.ShutdownRequested.WaitAsync(HangGuard);
+
+        dial.ParkedAtShutdown.Should().Be(PoolCallLimits.MaxUrgentOutstanding);
+        dial.ReleaseParked(PoolCallLimits.MaxUrgentOutstanding);
+        await Task.WhenAll(holding).WaitAsync(HangGuard);
+        dial.AnswerShutdown();
+        await dial.Accept.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_lost_session_is_counted_on_the_restart_counter_of_the_meter_the_host_exports()
+    {
+        await using var rig = new Rig();
+        var measured = new List<(string Meter, string Instrument, long Value, string? PoolId)>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, subscription) =>
+        {
+            if (ReferenceEquals(instrument.Meter.Scope, rig.Metrics))
+            {
+                subscription.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+        {
+            var poolId = tags.ToArray().Where(tag => tag.Key == "pool_id").Select(tag => tag.Value as string).SingleOrDefault();
+            lock (measured)
+            {
+                measured.Add((instrument.Meter.Name, instrument.Name, value, poolId));
+            }
+        });
+        listener.Start();
+        var dial = await rig.ConnectAsync("garage");
+        await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+
+        await dial.ClosePeerAsync();
+        await dial.Accept.WaitAsync(HangGuard);
+
+        lock (measured)
+        {
+            measured.Should().Equal([(PoolMeters.MeterName, "reeve_pool_restarts_total", 1L, "garage")]);
+        }
+    }
+
+    [Fact]
     public async Task A_pool_that_does_not_answer_the_shutdown_request_is_ended_at_the_bound()
     {
         await using var rig = new Rig();
@@ -1189,6 +1251,46 @@ public sealed partial class ExternalPoolSessionsTests
 
         internal ConcurrentQueue<string?> ShutdownReasons { get; } = new();
 
+        internal const string ParkTarget = "test.park";
+
+        private readonly SemaphoreSlim parkReleases = new(0);
+        private readonly object parkGate = new();
+        private readonly List<(int Count, TaskCompletionSource Signal)> parkWaiters = [];
+        private int parked;
+
+        internal int ParkedAtShutdown { get; private set; } = -1;
+
+        private volatile TaskCompletionSource shutdownAnswer = AnsweredAtOnce();
+
+        internal void HoldShutdownAnswer() =>
+            shutdownAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal void AnswerShutdown() => shutdownAnswer.TrySetResult();
+
+        private static TaskCompletionSource AnsweredAtOnce()
+        {
+            var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            answered.SetResult();
+            return answered;
+        }
+
+        internal void ReleaseParked(int count) => parkReleases.Release(count);
+
+        internal Task WaitForParkedAsync(int count)
+        {
+            lock (parkGate)
+            {
+                if (parked >= count)
+                {
+                    return Task.CompletedTask;
+                }
+
+                var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                parkWaiters.Add((count, signal));
+                return signal.Task;
+            }
+        }
+
         internal Task<PoolHelloAck> HelloAsync() => Hello();
 
         internal void StartPeer()
@@ -1200,8 +1302,14 @@ public sealed partial class ExternalPoolSessionsTests
                 PoolProtocolJson.Default.PoolEmpty,
                 async (request, _, cancellationToken) =>
                 {
+                    lock (parkGate)
+                    {
+                        ParkedAtShutdown = parked;
+                    }
+
                     ShutdownReasons.Enqueue(request.Reason);
                     ShutdownSeen.TrySetResult();
+                    await shutdownAnswer.Task.WaitAsync(cancellationToken);
                     if (!AnswersShutdown)
                     {
                         await Task.Delay(Timeout.Infinite, cancellationToken);
@@ -1209,7 +1317,46 @@ public sealed partial class ExternalPoolSessionsTests
 
                     return new PoolEmpty();
                 });
+            session.Handle(
+                ParkTarget,
+                PoolProtocolJson.Default.PoolEmpty,
+                PoolProtocolJson.Default.PoolEmpty,
+                async (_, _, cancellationToken) =>
+                {
+                    EnterPark();
+                    try
+                    {
+                        await parkReleases.WaitAsync(cancellationToken);
+                    }
+                    finally
+                    {
+                        LeavePark();
+                    }
+
+                    return new PoolEmpty();
+                });
             run = session.RunAsync(peerStop.Token);
+        }
+
+        private void EnterPark()
+        {
+            lock (parkGate)
+            {
+                parked++;
+                foreach (var waiter in parkWaiters.Where(waiter => parked >= waiter.Count).ToList())
+                {
+                    parkWaiters.Remove(waiter);
+                    waiter.Signal.TrySetResult();
+                }
+            }
+        }
+
+        private void LeavePark()
+        {
+            lock (parkGate)
+            {
+                parked--;
+            }
         }
 
         internal async Task ClosePeerAsync() => await streams.BOutput.DisposeAsync();

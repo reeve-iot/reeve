@@ -259,25 +259,43 @@ public sealed class ConnectedPoolProcessTests
         gateway.HasPending.Should().BeFalse("the process never dialled");
     }
 
+    [Fact]
+    public async Task Without_settings_it_exits_with_two_and_names_the_variables_that_make_it_a_pool_that_connects()
+    {
+        await using var process = ConnectedPoolProcess.Start(new Dictionary<string, string>(), addFilesDirectory: false);
+
+        var exitCode = await process.ExitCodeAsync();
+
+        exitCode.Should().Be(2);
+        process.ErrorText.Should().Contain(PoolConnectSettings.PoolIdVariable)
+            .And.Contain(PoolConnectSettings.UrlVariable)
+            .And.Contain(PoolConnectSettings.FilesDirectoryVariable)
+            .And.Contain(PoolConnectSettings.TokenVariable);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task The_pipe_mode_ignores_the_ready_file_variable(bool absoluteAndPresent)
+    public async Task An_argument_is_refused_with_exit_code_2_and_the_same_text_even_with_complete_settings(bool withSettings)
     {
-        var root = Path.Combine(Path.GetTempPath(), "pool-ready-pipe-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "pool-args-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
             var marker = Path.Combine(root, "ready");
             await File.WriteAllTextAsync(marker, string.Empty);
-            var variables = new Dictionary<string, string> { [PoolConnectSettings.ReadyFileVariable] = absoluteAndPresent ? marker : "relative-ready" };
-            await using var process = ConnectedPoolProcess.Start(variables, arguments: ["--pool", "default", "--replica", Guid.NewGuid().ToString("D"), "--in", "999999", "--out", "999998"]);
+            await using var gateway = await LoopbackPoolGateway.StartAsync();
+            var variables = withSettings
+                ? new Dictionary<string, string>(Variables(gateway)) { [PoolConnectSettings.ReadyFileVariable] = marker }
+                : new Dictionary<string, string> { [PoolConnectSettings.ReadyFileVariable] = marker };
+            await using var process = ConnectedPoolProcess.Start(variables, arguments: ["--pool", "default"]);
 
             var exitCode = await process.ExitCodeAsync();
 
             exitCode.Should().Be(2);
-            process.ErrorText.Should().Contain("--in").And.NotContain(PoolConnectSettings.ReadyFileVariable);
-            File.Exists(marker).Should().BeTrue("the pipe mode neither deletes nor writes the marker");
+            process.ErrorText.Should().Contain(PoolConnectSettings.PoolIdVariable).And.Contain(PoolConnectSettings.TokenVariable);
+            File.Exists(marker).Should().BeTrue("a refused start neither deletes nor writes the marker");
+            gateway.HasPending.Should().BeFalse("a refused start never dials");
         }
         finally
         {

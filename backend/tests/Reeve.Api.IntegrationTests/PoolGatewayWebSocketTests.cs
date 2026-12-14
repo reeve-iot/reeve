@@ -42,20 +42,26 @@ public sealed class PoolGatewayWebSocketTests
         ((int)response.StatusCode).Should().Be(400);
     }
 
-    [Theory]
-    [InlineData("default")]
-    [InlineData("Bad_Id")]
-    public async Task A_pool_id_that_does_not_match_the_pattern_or_is_default_is_refused_with_404(string poolId)
+    [Fact]
+    public async Task A_pool_id_that_does_not_match_the_pattern_is_refused_with_404()
     {
-        var failure = await FailureOfAsync(factory, poolId, PoolTokens.Generate().Raw);
+        var failure = await FailureOfAsync(factory, "Bad_Id", PoolTokens.Generate().Raw);
 
         failure.Should().Contain("404");
     }
 
     [Fact]
+    public async Task A_dial_of_default_without_a_pool_row_is_refused_with_401_like_the_dial_of_any_id_without_a_row()
+    {
+        var failure = await FailureOfAsync(factory, "default", PoolTokens.Generate().Raw);
+
+        failure.Should().Contain("401");
+    }
+
+    [Fact]
     public async Task A_pool_row_named_default_is_admitted_with_its_row_token_and_publishes_the_replica()
     {
-        await using var host = WithDefaultPoolConnecting();
+        await using var host = HostWith();
         var token = await SetTokenOfAsync(host, "default");
         var minted = Guid.NewGuid();
 
@@ -72,7 +78,7 @@ public sealed class PoolGatewayWebSocketTests
     {
         var wrong = PoolTokens.Generate().Raw;
         var logs = new CapturedLogEvents();
-        await using var host = WithDefaultPoolConnecting(logs);
+        await using var host = HostWith(logs);
         var garage = NewPoolId();
         var garageToken = await InsertPoolAsync(host, garage);
 
@@ -95,7 +101,7 @@ public sealed class PoolGatewayWebSocketTests
     [Fact]
     public async Task The_token_of_default_does_not_open_another_pool()
     {
-        await using var host = WithDefaultPoolConnecting();
+        await using var host = HostWith();
         var token = await SetTokenOfAsync(host, "default");
         var garage = NewPoolId();
         await InsertPoolAsync(host, garage);
@@ -108,7 +114,7 @@ public sealed class PoolGatewayWebSocketTests
     [Fact]
     public async Task A_refused_dial_is_charged_to_the_caller_like_any_refused_dial()
     {
-        await using var host = WithDefaultPoolConnecting(permits: 2);
+        await using var host = HostWith(permits: 2);
 
         var first = await FailureOfAsync(host, "ghost", PoolTokens.Generate().Raw);
         var second = await FailureOfAsync(host, "ghost", PoolTokens.Generate().Raw);
@@ -122,7 +128,7 @@ public sealed class PoolGatewayWebSocketTests
     [Fact]
     public async Task Rotating_the_token_of_the_pool_default_closes_its_session()
     {
-        await using var host = WithDefaultPoolConnecting();
+        await using var host = HostWith();
         var token = await SetTokenOfAsync(host, "default");
         await using var dial = await DialAsync(host, "default", token);
         var stream = dial.Stream;
@@ -140,7 +146,7 @@ public sealed class PoolGatewayWebSocketTests
     public async Task No_log_line_of_an_accepted_dial_of_default_holds_the_token_or_its_hash()
     {
         var logs = new CapturedLogEvents();
-        await using var host = WithDefaultPoolConnecting(logs);
+        await using var host = HostWith(logs);
         var token = await SetTokenOfAsync(host, "default");
 
         await using var dial = await DialAsync(host, "default", token);
@@ -151,10 +157,9 @@ public sealed class PoolGatewayWebSocketTests
         logs.Events.Any(entry => entry.Text.Contains(PoolTokens.Hash(token), StringComparison.Ordinal)).Should().BeFalse("no log event holds the hash of a token");
     }
 
-    private WebApplicationFactory<Program> WithDefaultPoolConnecting(CapturedLogEvents? logs = null, int? permits = null) =>
+    private WebApplicationFactory<Program> HostWith(CapturedLogEvents? logs = null, int? permits = null) =>
         factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Plugins:Pools:Default:Launch", "None");
             if (permits is not null)
             {
                 builder.UseSetting("Workloads:Gateway:HandshakeRateLimitPermits", permits.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));

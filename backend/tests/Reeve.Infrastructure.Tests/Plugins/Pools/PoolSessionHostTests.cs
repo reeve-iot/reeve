@@ -1,8 +1,12 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
 using Xunit;
@@ -154,6 +158,59 @@ public sealed class PoolSessionHostTests
         replica.Lost.IsCancellationRequested.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Registered_endpoints_answer_a_call_from_the_pool()
+    {
+        var endpoints = new EchoEndpoints();
+        await using var rig = new Rig(endpoints);
+        var running = rig.Start("garage");
+        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        var peer = rig.StartPeer();
+
+        var answer = await peer.CallAsync("test.echo", JsonSerializer.SerializeToElement(new { a = 7 })).WaitAsync(HangGuard);
+
+        answer.GetProperty("a").GetInt32().Should().Be(7);
+        endpoints.Registered.Should().ContainSingle().Which.Should().Be(replica.ReplicaId);
+        running.IsCompleted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_published_replica_calls_through_the_gate()
+    {
+        await using var rig = new Rig();
+        _ = rig.Start("garage");
+        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        rig.StartPeer(peer => peer.Handle(
+            PoolTargets.Ping,
+            PoolProtocolJson.Default.PoolEmpty,
+            PoolProtocolJson.Default.PoolPingResponse,
+            (_, _, _) => Task.FromResult(new PoolPingResponse(4242, PoolBuild.Current))));
+
+        var ping = await replica.Caller.CallAsync(
+            PoolTargets.Ping,
+            new PoolEmpty(),
+            PoolProtocolJson.Default.PoolEmpty,
+            PoolProtocolJson.Default.PoolPingResponse,
+            new PoolCallOptions(Lane: "x"),
+            CancellationToken.None).WaitAsync(HangGuard);
+
+        ping.ProcessId.Should().Be(4242);
+        replica.Caller.Should().BeOfType<GatedPoolCaller>();
+    }
+
+    private sealed class EchoEndpoints : IPoolHostEndpoints
+    {
+        private readonly List<PoolReplicaId> registered = [];
+
+        public IReadOnlyList<PoolReplicaId> Registered => registered;
+
+        public void Register(PoolSession session, PoolReplicaId replicaId)
+        {
+            registered.Add(replicaId);
+            session.Handle("test.echo", (_, payload, _) => Task.FromResult(payload));
+        }
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly DuplexStreams streams = new();
@@ -161,13 +218,16 @@ public sealed class PoolSessionHostTests
         private readonly PoolSessionHost host;
         private readonly TaskCompletionSource copiesGoneCalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource stopCalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly CancellationTokenSource peerStop = new();
         private Task<PoolSessionResult>? running;
+        private PoolSession? peer;
+        private Task<PoolSessionEnd>? peerRun;
 
-        public Rig()
+        public Rig(params IPoolHostEndpoints[] endpoints)
         {
             loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
             Directory = new PoolReplicaDirectory(loggerFactory.CreateLogger<PoolReplicaDirectory>(), TimeProvider.System);
-            host = new PoolSessionHost(Directory, [], new FakeTimeProvider(), loggerFactory);
+            host = new PoolSessionHost(Directory, endpoints, new FakeTimeProvider(), loggerFactory);
         }
 
         public PoolReplicaDirectory Directory { get; }
@@ -224,6 +284,14 @@ public sealed class PoolSessionHostTests
             return running;
         }
 
+        public PoolSession StartPeer(Action<PoolSession>? register = null)
+        {
+            peer = new PoolSession(streams.BInput, streams.BOutput, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
+            register?.Invoke(peer);
+            peerRun = peer.RunAsync(peerStop.Token);
+            return peer;
+        }
+
         public async Task ClosePeerAsync() => await streams.BOutput.DisposeAsync();
 
         public async ValueTask DisposeAsync()
@@ -231,6 +299,7 @@ public sealed class PoolSessionHostTests
             ReleaseCopies.TrySetResult();
             ReleaseStop.TrySetResult();
             await Stopping.CancelAsync();
+            await peerStop.CancelAsync();
             await streams.BOutput.DisposeAsync();
             if (running is not null)
             {
@@ -243,7 +312,24 @@ public sealed class PoolSessionHostTests
                 }
             }
 
+            if (peerRun is not null)
+            {
+                try
+                {
+                    await peerRun.WaitAsync(HangGuard);
+                }
+                catch (Exception exception) when (exception is not TimeoutException)
+                {
+                }
+            }
+
+            if (peer is not null)
+            {
+                await peer.DisposeAsync();
+            }
+
             await streams.DisposeAsync();
+            peerStop.Dispose();
             Stopping.Dispose();
             loggerFactory.Dispose();
         }

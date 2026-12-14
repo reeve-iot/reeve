@@ -72,7 +72,6 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
         var token = PoolTokens.Generate().Raw;
         using var leftover = factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Plugins:Pools:Default:Launch", "None");
             builder.UseSetting(key, key.EndsWith("Token", StringComparison.Ordinal) ? token : "1");
         });
 
@@ -81,6 +80,17 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
         var failure = start.Should().Throw<Exception>().Which.ToString();
         failure.Should().Contain("Plugins:Pools:Default:Token and Plugins:Pools:Default:RequiredProcesses are not read")
             .And.Contain("Settings > Plugins > Pools").And.NotContain(token);
+    }
+
+    [Fact]
+    public void A_launch_of_child_fails_the_boot_and_names_the_pool_to_run_instead()
+    {
+        using var launching = factory.WithWebHostBuilder(builder => builder.UseSetting("Plugins:Pools:Default:Launch", "Child"));
+
+        var start = () => launching.CreateClient();
+
+        var failure = start.Should().Throw<Exception>().Which.ToString();
+        failure.Should().Contain("Plugins:Pools:Default:Launch is Child").And.Contain("no longer launches a pool process").And.Contain("plugin-pool");
     }
 
     [Fact]

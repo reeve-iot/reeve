@@ -28,7 +28,7 @@ public sealed class SingleCopyCompositionTests
         var rule = provider.GetRequiredService<IPoolHostRule>();
 
         rule.SingleCopy("garage").Should().Be(clustered);
-        rule.SingleCopy(PoolIds.Default).Should().BeFalse("the launched default pool is one process of one backend");
+        rule.SingleCopy(PoolIds.Default).Should().Be(clustered, "the default pool connects like every other pool");
         var views = provider.GetRequiredService<IWorkloadObservationViews>().Should().BeOfType<WorkloadObservationViews>().Subject;
         views.SingleCopy(Guid.NewGuid()).Should().BeFalse("the view's question reaches the real manager, which knows no such instance");
     }

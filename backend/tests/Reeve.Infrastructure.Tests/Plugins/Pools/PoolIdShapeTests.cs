@@ -36,7 +36,7 @@ public sealed class PoolIdShapeTests
     [MemberData(nameof(Ids))]
     public void The_pool_host_and_the_domain_agree_on_the_shape_of_a_pool_id(string id, bool valid)
     {
-        PoolHostArguments.IsPoolId(id).Should().Be(valid);
+        PoolConnectSettings.IsPoolId(id).Should().Be(valid);
         PluginPool.HasShape(id).Should().Be(valid);
     }
 

@@ -23,7 +23,7 @@ public sealed partial class PoolConnectSettingsTests
     [InlineData("Garage")]
     [InlineData("")]
     public void The_shape_an_operator_is_shown_decides_what_is_a_pool_id_as_the_rule_does(string id) =>
-        PoolIdPattern().IsMatch(id).Should().Be(PoolHostArguments.IsPoolId(id));
+        PoolIdPattern().IsMatch(id).Should().Be(PoolConnectSettings.IsPoolId(id));
 
     [Fact]
     public void A_complete_environment_with_a_token_is_read()
@@ -301,6 +301,6 @@ public sealed partial class PoolConnectSettingsTests
         return (settings, error);
     }
 
-    [GeneratedRegex(PoolHostArguments.PoolIdShape)]
+    [GeneratedRegex(PoolConnectSettings.PoolIdShape)]
     private static partial Regex PoolIdPattern();
 }

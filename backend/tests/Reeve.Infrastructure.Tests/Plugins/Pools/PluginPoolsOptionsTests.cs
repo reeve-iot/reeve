@@ -2,82 +2,52 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
-using Reeve.PluginHost.Instances;
-using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public sealed class PluginPoolsOptionsTests : IDisposable
+public sealed class PluginPoolsOptionsTests
 {
-    private readonly string hostFile = Path.Combine(Path.GetTempPath(), $"reeve-pool-host-{Guid.NewGuid():N}.dll");
-
-    public static TheoryData<string, Action<DefaultPoolOptions>> OutOfRange => new()
+    [Fact]
+    public void Without_any_default_pool_setting_the_start_is_valid()
     {
-        { "StartTimeout", options => options.StartTimeout = TimeSpan.Zero },
-        { "StartTimeout", options => options.StartTimeout = TimeSpan.FromMinutes(6) },
-        { "RestartDelay", options => options.RestartDelay = options.RestartDelayMax + TimeSpan.FromSeconds(1) },
-        { "RestartDelay", options => options.RestartDelay = TimeSpan.FromMilliseconds(99) },
-        { "RestartDelayMax", options => options.RestartDelayMax = TimeSpan.FromMinutes(6) },
-        { "StableAfter", options => options.StableAfter = options.RestartDelayMax - TimeSpan.FromSeconds(1) },
-        { "ShutdownTimeout", options => options.ShutdownTimeout = TimeSpan.FromMinutes(2) },
-        { "ShutdownTimeout", options => options.ShutdownTimeout = TimeSpan.FromMilliseconds(500) },
-    };
+        Validator().Validate(null, new PluginPoolsOptions()).Succeeded.Should().BeTrue();
+    }
 
     [Fact]
-    public void Validation_fails_when_the_host_file_does_not_exist()
+    public void A_launch_of_child_refuses_the_start_and_names_the_pool_to_run_instead()
     {
-        var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
+        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.Child } };
 
         var result = Validator().Validate(null, options);
 
         result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain(hostFile).And.Contain("Plugins:Pools:Default:HostPath");
+        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Launch is Child").And.Contain("no longer launches a pool process")
+            .And.Contain("plugin-pool").And.Contain("REEVE_POOL_ID");
     }
 
     [Fact]
-    public void Validation_passes_for_the_defaults_when_the_host_file_exists()
+    public void A_launch_of_child_read_from_the_configuration_refuses_the_start()
     {
-        File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Plugins:Pools:Default:Launch"] = "Child" }).Build();
+        var options = configuration.GetSection(PluginPoolsOptions.SectionName).Get<PluginPoolsOptions>()!;
 
-        var result = Validator().Validate(null, options);
-
-        result.Succeeded.Should().BeTrue();
-    }
-
-    [Fact]
-    public void The_default_shutdown_timeout_covers_the_pools_session_end()
-    {
-        var sessionEnd = PoolInstanceHost.ShutdownBudget + new PoolSessionOptions().DisposeDrainTimeout;
-
-        new PluginPoolsOptions().Default.ShutdownTimeout.Should().BeGreaterThan(sessionEnd);
-    }
-
-    [Fact]
-    public void A_relative_host_path_resolves_to_a_full_path()
-    {
-        var relative = Path.GetRelativePath(Environment.CurrentDirectory, hostFile);
-        var options = new DefaultPoolOptions { HostPath = relative };
-
-        var resolved = options.ResolveHostPath();
-
-        Path.IsPathFullyQualified(resolved).Should().BeTrue();
-        resolved.Should().Be(hostFile);
+        Validator().Validate(null, options).FailureMessage.Should().Contain("no longer launches a pool process");
     }
 
     [Theory]
-    [MemberData(nameof(OutOfRange))]
-    public void A_value_out_of_range_fails_and_names_its_key(string key, Action<DefaultPoolOptions> change)
+    [InlineData("HostPath", "Reeve.PluginHost.dll")]
+    [InlineData("StartTimeout", "00:00:00")]
+    [InlineData("RestartDelay", "00:00:00.010")]
+    [InlineData("RestartDelayMax", "01:00:00")]
+    [InlineData("StableAfter", "00:00:00")]
+    [InlineData("ShutdownTimeout", "00:10:00")]
+    public void A_setting_only_the_launched_pool_read_is_ignored_like_any_unknown_key(string key, string value)
     {
-        File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
-        change(options.Default);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [$"Plugins:Pools:Default:{key}"] = value }).Build();
+        var options = configuration.GetSection(PluginPoolsOptions.SectionName).Get<PluginPoolsOptions>()!;
 
-        var result = Validator().Validate(null, options);
-
-        result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain($"Plugins:Pools:Default:{key}");
+        Validator().Validate(null, options).Succeeded.Should().BeTrue();
     }
 
     [Theory]
@@ -85,8 +55,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     [InlineData("Plugins:Pools:Default:RequiredProcesses")]
     public void A_leftover_default_pool_setting_refuses_the_start_and_says_what_to_do(string key)
     {
-        File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
+        var options = new PluginPoolsOptions();
 
         var result = Validator((key, "set")).Validate(null, options);
 
@@ -100,8 +69,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     [InlineData(DefaultPoolLaunch.None)]
     public void A_leftover_default_pool_setting_refuses_the_start_whatever_the_launch_is(DefaultPoolLaunch launch)
     {
-        File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { Default = { Launch = launch, HostPath = hostFile } };
+        var options = new PluginPoolsOptions { Default = { Launch = launch } };
 
         Validator(("Plugins:Pools:Default:Token", ConnectingToken)).Validate(null, options).Failed.Should().BeTrue();
     }
@@ -109,45 +77,17 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     [Fact]
     public void A_leftover_default_pool_token_is_never_echoed()
     {
-        File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
+        var options = new PluginPoolsOptions();
 
         var result = Validator(("Plugins:Pools:Default:Token", ConnectingToken)).Validate(null, options);
 
         result.FailureMessage.Should().NotContain(ConnectingToken);
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void An_empty_host_path_fails_and_names_its_key(string hostPath)
-    {
-        var options = new PluginPoolsOptions { Default = { HostPath = hostPath } };
-
-        var result = Validator().Validate(null, options);
-
-        result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain("Plugins:Pools:Default:HostPath");
-    }
-
-    [Fact]
-    public void The_host_path_defaults_to_the_file_beside_the_backend()
-    {
-        new DefaultPoolOptions().ResolveHostPath().Should().Be(Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"));
-    }
-
-    [Fact]
-    public void A_configured_host_path_is_used_as_given()
-    {
-        new DefaultPoolOptions { HostPath = hostFile }.ResolveHostPath().Should().Be(hostFile);
-    }
-
     private PluginPoolsOptions WithSection(string? listenAddress, int? port, string? advertisedHost)
     {
-        File.WriteAllBytes(hostFile, []);
         return new PluginPoolsOptions
         {
-            Default = { HostPath = hostFile },
             EgressProxy = new PoolEgressProxyOptions { ListenAddress = listenAddress, Port = port, AdvertisedHost = advertisedHost },
         };
     }
@@ -155,8 +95,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     [Fact]
     public void Without_the_egress_proxy_section_the_options_are_valid()
     {
-        File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
+        var options = new PluginPoolsOptions();
 
         Validator().Validate(null, options).Succeeded.Should().BeTrue();
     }
@@ -335,14 +274,11 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     private static string ConnectingToken => PoolTokens.Prefix + new string('a', 43);
 
     [Theory]
-    [InlineData(DefaultPoolLaunch.Child, 0)]
-    [InlineData(DefaultPoolLaunch.Child, 31)]
-    [InlineData(DefaultPoolLaunch.None, 0)]
-    [InlineData(DefaultPoolLaunch.None, 31)]
-    public void A_heartbeat_out_of_range_is_refused_whatever_the_default_pool_launch_is(DefaultPoolLaunch launch, int seconds)
+    [InlineData(0)]
+    [InlineData(31)]
+    public void A_heartbeat_out_of_range_is_refused(int seconds)
     {
-        File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { HeartbeatSeconds = seconds, Default = { Launch = launch, HostPath = hostFile } };
+        var options = new PluginPoolsOptions { HeartbeatSeconds = seconds };
 
         var result = Validator().Validate(null, options);
 
@@ -351,14 +287,11 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(DefaultPoolLaunch.Child, 1)]
-    [InlineData(DefaultPoolLaunch.Child, 30)]
-    [InlineData(DefaultPoolLaunch.None, 1)]
-    [InlineData(DefaultPoolLaunch.None, 30)]
-    public void A_heartbeat_of_one_to_thirty_seconds_passes_whatever_the_default_pool_launch_is(DefaultPoolLaunch launch, int seconds)
+    [InlineData(1)]
+    [InlineData(30)]
+    public void A_heartbeat_of_one_to_thirty_seconds_passes(int seconds)
     {
-        File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { HeartbeatSeconds = seconds, Default = { Launch = launch, HostPath = hostFile } };
+        var options = new PluginPoolsOptions { HeartbeatSeconds = seconds };
 
         Validator().Validate(null, options).Succeeded.Should().BeTrue();
     }
@@ -375,8 +308,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     [Fact]
     public void A_launch_value_that_names_no_mode_is_refused_naming_its_key()
     {
-        File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { Default = { HostPath = hostFile, Launch = (DefaultPoolLaunch)7 } };
+        var options = new PluginPoolsOptions { Default = { Launch = (DefaultPoolLaunch)7 } };
 
         var result = Validator().Validate(null, options);
 
@@ -384,27 +316,6 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         result.FailureMessage.Should().Contain("Plugins:Pools:Default:Launch").And.Contain("Child").And.Contain("None");
     }
 
-    [Fact]
-    public void With_no_launch_a_missing_host_file_is_not_a_failure()
-    {
-        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None, HostPath = hostFile } };
-
-        Validator().Validate(null, options).Succeeded.Should().BeTrue();
-    }
-
-    [Fact]
-    public void With_no_launch_the_keys_of_a_launched_pool_are_not_validated()
-    {
-        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None, StartTimeout = TimeSpan.Zero } };
-
-        Validator().Validate(null, options).Succeeded.Should().BeTrue();
-    }
-
     private static PluginPoolsOptionsValidator Validator(params (string Key, string Value)[] settings) =>
         new(new ConfigurationBuilder().AddInMemoryCollection(settings.Select(setting => KeyValuePair.Create(setting.Key, (string?)setting.Value))).Build());
-
-    public void Dispose()
-    {
-        File.Delete(hostFile);
-    }
 }

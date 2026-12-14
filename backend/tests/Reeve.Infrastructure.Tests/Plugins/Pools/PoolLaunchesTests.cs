@@ -10,7 +10,7 @@ public sealed class PoolLaunchesTests
     [Fact]
     public void With_the_default_launch_the_default_pool_does_not_connect_and_every_other_pool_does()
     {
-        var launches = new PoolLaunches(Options.Create(new PluginPoolsOptions()));
+        var launches = new PoolLaunches(Options.Create(new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.Child } }));
 
         launches.LaunchesDefault.Should().BeTrue();
         launches.Connects(PoolIds.Default).Should().BeFalse();
