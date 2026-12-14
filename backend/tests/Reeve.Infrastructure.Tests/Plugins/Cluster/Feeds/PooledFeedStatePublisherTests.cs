@@ -12,17 +12,6 @@ namespace Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds;
 public sealed class PooledFeedStatePublisherTests
 {
     [Fact]
-    public async Task A_host_stopping_the_publisher_after_it_was_disposed_finds_it_already_stopped()
-    {
-        var rig = await PublisherRig.StartAsync();
-        await rig.DisposeAsync();
-
-        var stop = () => rig.Publisher.StopAsync(CancellationToken.None);
-
-        await stop.Should().NotThrowAsync();
-    }
-
-    [Fact]
     public async Task Nothing_is_published_while_no_pool_reports_a_feed_subscription()
     {
         await using var rig = await PublisherRig.StartAsync();
@@ -310,6 +299,21 @@ public sealed class PooledFeedStatePublisherTests
         await rig.PublishStateAsync("after-stop");
         await rig.PublishTypedAsync("after-stop-typed", Guid.NewGuid(), 1);
 
+        rig.Publisher.Pending.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_host_stopping_the_publisher_again_after_it_was_disposed_stops_without_an_error()
+    {
+        var rig = await PublisherRig.StartAsync();
+        await rig.SubscriberReportsAsync(true);
+        await rig.Publisher.StopAsync(CancellationToken.None);
+        await rig.Publisher.DisposeAsync();
+
+        var stopAgain = () => rig.Publisher.StopAsync(CancellationToken.None);
+
+        await stopAgain.Should().NotThrowAsync();
+        await rig.PublishStateAsync("after-dispose");
         rig.Publisher.Pending.Should().Be(0);
     }
 }

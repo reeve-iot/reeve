@@ -70,22 +70,21 @@ internal sealed partial class PooledFeedStatePublisher(
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        if (Interlocked.Exchange(ref stopped, 1) != 0)
+        if (Interlocked.Exchange(ref stopped, 1) == 0)
         {
-            return;
+            if (stateHandler is not null)
+            {
+                stateFeed.Unsubscribe(stateHandler);
+            }
+
+            if (typedHandler is not null)
+            {
+                typedFeed.UnsubscribeCanonical(typedHandler);
+            }
+
+            await stop.CancelAsync().ConfigureAwait(false);
         }
 
-        if (stateHandler is not null)
-        {
-            stateFeed.Unsubscribe(stateHandler);
-        }
-
-        if (typedHandler is not null)
-        {
-            typedFeed.UnsubscribeCanonical(typedHandler);
-        }
-
-        await stop.CancelAsync().ConfigureAwait(false);
         if (loop is not null)
         {
             try
