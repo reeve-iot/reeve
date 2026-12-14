@@ -719,7 +719,7 @@ private static Task<DeviceModelReconcileResult> ScanRaisingWorkflowErrorAsync(Re
     private static AutomationService NewService(ReeveDbContext db, IDeviceModelRevalidator revalidator)
     {
         var registry = new TriggerPluginRegistry([], []);
-        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
     }
 
     internal static async Task<Guid> SeedDeviceAsync(ReeveDbContext db, params string[]? descriptorKeys)

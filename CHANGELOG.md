@@ -526,6 +526,10 @@ Upgrading:
   device with the Matter plugin in a pool failed at once with `The host services of type:matter are disposed`. These
   are now the instance's, so the device events and issues of an action step in a pool reach the instance, where they
   were dropped.
+- Creating, editing, enabling, disabling and deleting an automation, and adding, changing or removing its triggers,
+  are audited as `automation.created`, `automation.updated`, `automation.enabled_changed`, `automation.deleted` and
+  `automation.trigger.added`, `automation.trigger.updated`, `automation.trigger.removed`. They were not. A trigger
+  entry names the trigger type and never its configuration, so a webhook secret does not reach the audit trail.
 
 ## [1.4.0-rc.2] - 2026-12-14
 
