@@ -536,7 +536,10 @@ A plugin update reloads one replica at a time, so an adapter the reloading repli
 
 A clean reload logs `Fenced N workload instance(s) of plugin instance … for its reload` and nothing else. That line is the only positive evidence: without it, a reload that fenced nothing reads exactly like one that fenced everything.
 
-An assembly swap is not the only thing that replaces a plugin object. Editing an instance's configuration does it too, on each replica that runs the instance (the host of its pool, for a native plugin), and so does activating a WASM plugin. All three take the same fence, so expect one session recycle per workload instance when you edit a live integration.
+An assembly swap is not the only thing that replaces a plugin object. Editing an instance's configuration does it too,
+on each replica that runs the instance (the host of its pool, for a native plugin), and so does activating a WASM
+plugin. All three take the same fence, so expect one session recycle per workload instance when you edit a live
+integration.
 
 A WASM activation can trip the fence's deadline routinely. It holds a fence for every instance of that plugin type that is running or enabled (a row that is down can already own a session) and then stops and starts them in sequence, so one slow instance spends `InstallFenceMaxHoldSeconds` on behalf of all of them. A burst of expired-hold warnings naming different instances of one plugin type after a WASM install means the deadline needs raising for a fleet that size, not that any one instance misbehaved.
 
