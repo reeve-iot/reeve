@@ -391,7 +391,7 @@ Paths whose prefix is `/api`, `/hubs`, `/ws/workloads` or `/ws/pools` go to the 
 goes to the frontend. `/ws/workloads/{instanceId}` is the raw-WebSocket workload gateway: sidecars connect to
 `wss://<host>/ws/workloads/{instanceId}` on the same origin as the API. nginx-ingress performs the WebSocket upgrade
 without extra configuration, and the gateway pings every 25 s or so, far inside the 3600 s read timeout.
-`/ws/pools` is the gateway of the plugin pools that connect from outside the backend, and the chart's default
+`/ws/pools` is the gateway of the plugin pools, and the chart's default
 paths list it. An install with its own `hosts[].paths` adds it itself so that the Ingress sends the path straight to
 the backend. Without it the pool's connection reaches the backend through the frontend's nginx (`location /ws/pools/`,
 with the same one-hour timeouts as `/hubs/`), one hop more.
@@ -775,7 +775,7 @@ rollout from running two pods of one pool; after a pod deletion, an eviction or 
 can run for a while, and the backend admits one of them.
 
 The pod has no startup, readiness or liveness probe, and the chart sets no readiness mark: a pool that the backend does
-not admit is reported the way every pool that connects is, by [the alert for a pool that is not
+not admit is reported the way every pool is, by [the alert for a pool that is not
 connected](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert), and is not a state of the pod.
 `helm install --wait` therefore does not wait for a pool's session.
 

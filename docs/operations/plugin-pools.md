@@ -15,7 +15,7 @@ or none), and it is only the pool that new installs choose when they name none. 
 not run until you assign it in the panel ([a type that is in no pool](#a-type-that-is-in-no-pool)). [Plugin
 trust](../architecture/security/plugin-trust.md) states what a plugin of a pool shares with the backend. A pool gives a
 plugin type a process and a container limit of its own, and on another machine hardware of its own. How the session
-works inside is in [a pool that connects from outside](../architecture/plugins.md#a-pool-that-connects-from-outside).
+works inside is in [a pool](../architecture/plugins.md#the-connection-of-a-pool).
 
 A pool is meant to run on the network of the site the backend manages, which is at most one complex of
 buildings: on the backend's own Compose stack, in its cluster, or on another machine of the same site.
@@ -37,7 +37,7 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
   the pools from the very image Compose built for the backend of the stack, which makes them one build.
 - **No readiness check.** Nothing in the backend's readiness reads a pool, so a pool that is away leaves the replica
   ready. What shows is the instances' health, the alert `plugin.pool_not_connected` and the Pools tab
-  ([what "not connected" means](#what-not-connected-means)). A pool that connects can keep a file for whatever starts
+  ([what "not connected" means](#what-not-connected-means)). A pool can keep a file for whatever starts
   it to read ([`REEVE_POOL_READY_FILE`](#settings-of-the-pool)); the backend does not read it. The pools of the chart have
   no probe and set no ready file.
 - **The backend does not run it.** The backend neither starts, supervises nor kills a pool. Only the container's
@@ -60,7 +60,7 @@ then the Pools tab (`/app/admin/plugin-pools`). The tab needs the permission `in
 making a pool the default and assigning a type need the capability `PluginInstall`; rotating a token, clearing the
 default and deleting a pool do not ([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)).
 It lists every pool with whether it is connected, since when, and the
-plugin types it holds with their instances. On a clustered host a pool that connects shows the replica that hosts it
+plugin types it holds with their instances. On a clustered host a pool shows the replica that hosts it
 ("Hosted by replica ...") with the host's session, build and instances, and no host line when no replica hosts it;
 [the pool's alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert) says that no replica hosts
 it. A card shows the host one or two status intervals after the pool connected.
@@ -304,7 +304,7 @@ that tops out at 30 seconds.
   also reach a backend directly with a header of its own, and only plugin code written for it does so.
 - **One session per pool.** A second process that presents the same pool's token is refused with
   `pool_already_connected` while the first holds its session, and until the grace of a session that ended has passed.
-  Every backend also takes a host slot in its database for each pool that connects, so a session needs the database to
+  Every backend also takes a host slot in its database for each pool, so a session needs the database to
   answer: while it does not, the backend refuses a new session with `host_slot_unknown` and the pool dials again, and a
   session already admitted stays until the database answers again after more than the slot's time to live, when the first
   renewal ends the session and the pool dials again. A pool whose slot another backend holds (the same process dialing another backend meets it until the first host's grace has ended), or a new process of a pool
@@ -523,13 +523,13 @@ The frontend's nginx proxies `/ws/pools/` to the backend with the upgrade header
 
 ## A pool on a clustered backend
 
-On a backend with `Coordination:Clustered` a pool that connects dials the backend's address and one replica admits it.
+On a backend with `Coordination:Clustered` a pool dials the backend's address and one replica admits it.
 That replica hosts the pool, and each pool has one host at a time: the first replica to take the pool's host slot, in
 the database, admits the session, and a second dial is refused with `pool_hosted_elsewhere` until the slot is free
 ([the session and the gateway's limits](#the-session-and-the-gateways-limits)). A pool that dials again after its
 session ended may be admitted by another replica, which then is the host.
 
-- **What runs where.** The plugin instances of a type that runs in a pool that connects start on the host of the pool
+- **What runs where.** The plugin instances of a type that runs in a pool start on the host of the pool
   only. A replica that is not the host skips the start without a fault, a back-off or an alert, and forwards what a
   person, an automation or another plugin does with the running instance to the host: device commands, a resync, a
   redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of actions and the start and
@@ -622,7 +622,7 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 |---|---|---|
 | The devices of a pooled instance read Offline while the instance runs | The host of the pool lost the pool's session and queued an outage record for its devices. When another replica admitted the pool and started the instance before that record was written, the record lands after the start's lift | The next report of the plugin or the next start of the instance brings the devices back. Restart the instance to bring them back at once |
 
-[clustered]: running-multiple-replicas.md#plugin-pools-that-connect
+[clustered]: running-multiple-replicas.md#plugin-pools
 [not-get]: ../architecture/plugins.md#what-an-external-pool-does-not-get-from-the-backend
 [proxy-limit]: ../architecture/security/known-limitations.md
 [egress-log]: ../architecture/security/network-egress.md#what-the-log-holds

@@ -11,7 +11,7 @@ and [secrets and audit](secrets-and-audit.md).
 ### A native plugin is not contained
 
 A native plugin is a .NET assembly that runs in the process of a
-[pool](../plugins.md#a-pool-that-connects-from-outside), a process in a container of its own. The operator runs it, so
+[pool](../plugins.md#the-connection-of-a-pool), a process in a container of its own. The operator runs it, so
 the backend decides none of its user, files or network: they are those its operator gives its container, and the image's
 default user is `app`. An operator who places a pool in the backend's pod or network namespace gives it the backend's
 network, loopback included, though its vended client then reaches the proxy only through the proxy's listener, which
@@ -83,7 +83,7 @@ try to intercept such calls in the application. Mitigation: a Kubernetes network
 ### A plugin reaches the network through the proxy only by its vended client
 
 A plugin sends its vended HTTP client's requests through the backend's SOCKS5 proxy, where the grant and the address
-rule apply: a plugin of a [pool](../plugins.md#a-pool-that-connects-from-outside) goes through the proxy's listener,
+rule apply: a plugin of a [pool](../plugins.md#the-connection-of-a-pool) goes through the proxy's listener,
 which exists when `Plugins:Pools:EgressProxy` is set. Its own sockets do not pass the proxy. A pool has the network its
 operator gives its container, which the backend does not see, so a raw socket or a client the plugin builds itself
 reaches any address the container reaches, and the backend sees nothing of it. Mitigation: a network policy or an egress

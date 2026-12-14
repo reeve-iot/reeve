@@ -8,7 +8,7 @@ what it does not. How plugins are built, distributed and loaded is in [plugins](
 | | Native lane | Sandboxed (WASM) lane |
 |---|---|---|
 | What runs | A .NET assembly in a pool process: a process the operator runs in a container of its own (the Helm chart runs it as a Deployment of its own, `docker-compose.yml` as a service) | A WebAssembly guest behind a host-function ABI |
-| Isolation | **None.** A [pool](../plugins.md#a-pool-that-connects-from-outside) has the user, files and network its operator gives its container, none of which the backend decides (the image's default user is `app`); load contexts are for reload, not containment. What a pool shares with the backend is [stated below](#what-a-plugin-of-the-default-pool-shares-with-the-backend) | Real. A memory cap and a per-call time limit on every module |
+| Isolation | **None.** A [pool](../plugins.md#the-connection-of-a-pool) has the user, files and network its operator gives its container, none of which the backend decides (the image's default user is `app`); load contexts are for reload, not containment. What a pool shares with the backend is [stated below](#what-a-plugin-of-the-default-pool-shares-with-the-backend) | Real. A memory cap and a per-call time limit on every module |
 | Capabilities | Declared permissions are consent and an audit trail | Each capability is a host function callable only when granted |
 | Reach | What the pool process's operating-system user can read or connect to (what its operator gave its container, which in the backend's pod or network namespace includes the backend's loopback, and its vended client reaches the proxy only through the listener configured for pools), and every binding of the pool by name | Only what was granted |
 | Use for | Code from a publisher you would trust to run any program on your server | Community code |
@@ -119,7 +119,7 @@ the backend serves it the files of a build only through the two calls in the tab
 fetched copy. The pool checks each fetched file against the size and the SHA-256 of the list the same backend sent, and
 checks the copy again before a load, which detects a damaged transfer or a copy that changed on the pool's disk, not a
 backend that names another build. The architecture of a pool is in
-[plugins](../plugins.md#a-pool-that-connects-from-outside), and the copies a pool keeps are in
+[plugins](../plugins.md#the-connection-of-a-pool), and the copies a pool keeps are in
 [known limitations](known-limitations.md#a-native-plugin-is-not-contained).
 
 ## Signing

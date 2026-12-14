@@ -188,7 +188,7 @@ values most installs set:
 | `secrets.*`, `database.password.*` | Where the signing keys and the passwords come from |
 | `replicaCount`, `coordination.clustered` | More than one backend replica |
 | `persistence.plugins.mode` | Where installed plugins are stored |
-| `pools`, `backend.poolEgressProxy.port` | The plugin pools the chart runs, and the port of the proxy the pools that connect use |
+| `pools`, `backend.poolEgressProxy.port` | The plugin pools the chart runs, and the port of the proxy the pools use |
 
 ## Plugin pools
 

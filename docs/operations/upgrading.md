@@ -32,7 +32,7 @@ To check before starting, compare the running version (`/version`, or the Cluste
 - Back up retained workload volumes. Mark the claims worth keeping with the storage-retention annotation before the chart upgrade, or a pruning sync deletes them.
 - Pin the release with a chart version from the registry, which fixes the chart and its images together, or with an image tag. Do not use `latest`. On a mutable tag with `imagePullPolicy: Always`, a pod re-created during the upgrade pulls whatever the tag points to by then.
 - Check that no plugin update or install is running. While host builds are split, an install or update answers `409 host_builds_mixed`. One already running finishes or halts first ([a plugin update that halts](#a-plugin-update-that-halts)).
-- Plan to update the image of every [pool that connects](plugin-pools.md#stops-upgrades-and-the-way-back) together with the
+- Plan to update the image of every [pool](plugin-pools.md#stops-upgrades-and-the-way-back) together with the
   backend's. The pool Deployments of the chart and the Compose pool services run the image of the backend, [the chart
   roll](#the-pools-of-the-chart) replaces them with the backends, and [the Compose roll](#compose) recreates them before
   the backends.
@@ -185,7 +185,7 @@ backend](plugin-pools.md#a-pool-on-a-clustered-backend)). Three things follow:
 
 The migration adds the column `plugin_pools.required_processes`, 1 for every pool; an earlier build of this release
 ignores it. A clustered install takes [`Plugins:Pools:EgressProxy`](configuration.md) on every replica, each advertising
-its own address, so a type that holds `http.outbound` runs in a pool that connects there.
+its own address, so a type that holds `http.outbound` runs in a pool there.
 
 ### Migrations that refuse
 
@@ -279,7 +279,7 @@ done
 docker compose -f … up -d            # the frontend, the balancer and anything else whose image changed
 ```
 
-`--no-deps` leaves the database, Redis and the other services running and replaces only that container. A clean stop takes up to 214 s, so the requests it was serving finish first. No roll with pools has been run: 1.4.0 is a full-stop release and no earlier release has a pool that connects, so the first roll with pools is the one between 1.4.0 and the release after it. Replace the next replica only once the new one is `active`, which means it has joined, passed the start-up window check and serves.
+`--no-deps` leaves the database, Redis and the other services running and replaces only that container. A clean stop takes up to 214 s, so the requests it was serving finish first. No roll with pools has been run: 1.4.0 is a full-stop release and no earlier release has a pool, so the first roll with pools is the one between 1.4.0 and the release after it. Replace the next replica only once the new one is `active`, which means it has joined, passed the start-up window check and serves.
 
 The final `up -d` also replaces the database container when a release moves the pinned TimescaleDB image. The database keeps the extension version it was created with, because the image still carries the libraries of older versions. After a backup, bring it to the image's version with `ALTER EXTENSION timescaledb UPDATE;` as the first command of a fresh session:
 

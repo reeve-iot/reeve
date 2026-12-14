@@ -78,17 +78,16 @@ Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked sep
 Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or later.
 
 No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation. A
-pool that connects can keep a file that says its handshake was accepted
+pool can keep a file that says its handshake was accepted
 ([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it. A replica whose pool is
 not connected stays ready; its signals are the `Faulted` instances (on a host with `Coordination:Clustered` unset, or a
 clustered host whose roster read fails, the system status line of each pooled instance that found the pool away when it
 started, with the cause `Pool`, linking to the Pools tab; on a clustered host the cause `Pool` is read from the roster's
-reports instead, for an instance of a pool that connects when no replica hosts the pool; an instance whose own call was
+reports instead, for an instance of a pool when no replica hosts the pool; an instance whose own call was
 running when the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which instances the pool's
 alert counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the alert
 `plugin.pool_not_connected` while an instance waits for the pool ([what "not connected"
-means](plugin-pools.md#what-not-connected-means)) and `PluginPoolRestarting`. For a [pool that
-connects](../architecture/plugins.md#a-pool-that-connects-from-outside) that is not connected, the signals are the same
+means](plugin-pools.md#what-not-connected-means)) and `PluginPoolRestarting`. For a [pool](../architecture/plugins.md#the-connection-of-a-pool) that is not connected, the signals are the same
 instances, the same alert (after a backend start, once [the first-dial window](plugin-pools.md#what-not-connected-means)
 has passed; on a clustered backend raised while no replica hosts the pool, whether or not an instance waits for it) and
 the Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus rules do not see a
@@ -350,7 +349,7 @@ advises.
 | Login attempts | Result | Authentication health |
 | Analytics routing | Source (`raw` or `hourly`) | Which store analytics queries land on; a ratio near zero or one means the routing threshold is mistuned for the workload |
 | Database activity and query timing | — | Connection pressure and slow queries |
-| Pool restarts | `pool_id` | A session of a [pool that connects](../architecture/plugins.md#a-pool-that-connects-from-outside) that ended without the backend's request. The backend counts each such lost session, so a rate that stays above zero for a pool that nobody stopped is a crash loop or a pool that cannot hold its session; the pool's own log and the Warning "Pool … is not connected: its session ended" name the cause |
+| Pool restarts | `pool_id` | A session of a [pool](../architecture/plugins.md#the-connection-of-a-pool) that ended without the backend's request. The backend counts each such lost session, so a rate that stays above zero for a pool that nobody stopped is a crash loop or a pool that cannot hold its session; the pool's own log and the Warning "Pool … is not connected: its session ended" name the cause |
 | Observation replication | Workload id, plus kind, reason, outcome, side or path | Traffic replicated per workload, stream bytes against their share, gaps by reason, how far replicas trail the owner, handovers by outcome, paused writers and the budget report |
 
 To compare the query plan and timing of a changed statement against the current one on a scaled copy of production

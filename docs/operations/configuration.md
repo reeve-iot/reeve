@@ -222,7 +222,7 @@ administrator password for presence only. No example values ship, so choose all 
 every open request before any hosted service stops. The unbounded endpoints (the workload gateway
 `/ws/workloads`, the pool gateway `/ws/pools`, the camera sockets, the progressive camera stream and the Matter
 bridge's media stream) therefore end the moment the host begins stopping: a WebSocket gets a going-away close (1001)
-and the adapter or viewer reconnects to a peer, and a pool that connects from outside is asked to shut down, ends with
+and the adapter or viewer reconnects to a peer, and a pool is asked to shut down, ends with
 exit code 0 and starts again with its container. A bounded download (a snapshot, an event clip) runs to its own
 deadline; an event clip's is 60 s, so a slow clip in flight can spend the whole budget before a service stops. Kestrel
 then cuts it, and the connection is aborted rather than closed as complete. Any endpoint that holds a
@@ -768,7 +768,7 @@ not a plugin is installed, with `ClusterMutex leaves {seconds} s of validity aft
 check their connection leases every 5 s and need at least 12 s.` The defaults leave 17 s. The host also refuses to
 start, with every pool configuration, when `ClusterMutex:TimeToLive`
 minus `SafetyMargin` is not below [the pool grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace): the backend frees the
-leases of a pool that connects at the end of that grace without knowing whether its process has exited, and a pool
+leases of a pool at the end of that grace without knowing whether its process has exited, and a pool
 treats a lease as valid for at most that validity. The refusal says `A pool's grace is {seconds} s (3 × Plugins:Pools:HeartbeatSeconds + 15 s)
 and ClusterMutex gives a holder {seconds} s (ClusterMutex:TimeToLive minus Cluster:SafetyMargin); the grace must be the
 longer one. Raise Plugins:Pools:HeartbeatSeconds or lower ClusterMutex:TimeToLive.` With the defaults the grace is 30 s
@@ -1195,7 +1195,7 @@ default may be left out.
 | `ANALYTICS__RAWRETENTIONDAYS`, `ANALYTICS__HOURLYRETENTIONDAYS`, `ANALYTICS__ROUTINGTHRESHOLDDAYS` | `90`, `1825`, `7` | `Analytics__*` | See [history and retention](#history-and-retention) |
 | `CAMERAMOTION__PTZQUIETSECONDS` | `10` | `CameraMotion__PtzQuietSeconds` | |
 | `REEVE_POOL_ID` | none; required by `docker-compose.plugin-pool.yml` | the pool container's `REEVE_POOL_ID` | The id of the plugin pool the overlay runs, as created in the panel. The token is never set here: it is the file `secrets/plugin-pool-token` ([plugin pools](plugin-pools.md#run-it-beside-the-backends-compose-stack)) |
-| `REEVE_POOL_GATEWAY_URL` | `http://backend:8080` | the pools' `REEVE_POOL_URL` | The address the pool of the Compose files dials. With `docker-compose.multi.yml` set it to `http://balancer:8080` so a pool reaches any backend ([running multiple replicas](running-multiple-replicas.md#plugin-pools-that-connect)) |
+| `REEVE_POOL_GATEWAY_URL` | `http://backend:8080` | the pools' `REEVE_POOL_URL` | The address the pool of the Compose files dials. With `docker-compose.multi.yml` set it to `http://balancer:8080` so a pool reaches any backend ([running multiple replicas](running-multiple-replicas.md#plugin-pools)) |
 | `REEVE_POOL_EGRESS_PORT` | `1080` | `Plugins__Pools__EgressProxy__Port` | The port of each backend's egress proxy for the pools, in `docker-compose.yml`, `docker-compose.multi.yml` and so for the pool of `docker-compose.plugin-pool.yml`. The port is published on no host interface. The pool host's own variables (`REEVE_POOL_URL`, `REEVE_POOL_TOKEN_FILE`, `REEVE_POOL_FILES_DIR`) are in [plugin pools](plugin-pools.md#settings-of-the-pool) |
 | `DATABASE__POOL__MAXSIZE` | `20` | `Database__Pool__MaxSize` | Raise with Postgres `max_connections` |
 | `DOCKER_GID` | none; required by `docker-compose.docker-workloads.yml` | the backend's supplementary group | The group owning `/var/run/docker.sock` on the host (`stat -c '%g' /var/run/docker.sock`). Read only by the Docker workloads overlay |
@@ -1579,7 +1579,7 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 | `backend.shutdown.timeoutSeconds` | `199` | `Hosting__ShutdownTimeoutSeconds` (5-600): one budget for the whole stop, spent by hosted services one after another (trigger-run drain, plugin shutdown, the blocked-egress writer, durable-sleep saves). Size it against the plugins and triggers you run. |
 | `backend.shutdown.gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15-3600, the chart's bound), after which the kubelet kills what is left. Some stops (a trigger plugin's dispose) do not observe the shutdown token, which is what the room between the two is for. |
 | `backend.shutdown.preStopSleepSeconds` | `5` | A native `preStop` sleep (0-60, the chart's bound; 0 renders none) before the backend gets SIGTERM. The native sleep action needs Kubernetes 1.30, the chart's minimum. The endpoint removal and the signal start together and the gateway learns of the removal later, so without it new requests reach a pod that has stopped accepting. The kubelet counts it inside the grace period. |
-| `backend.poolEgressProxy.port` | `1080` | The port of the proxy a pool that connects reaches the network through (`Plugins__Pools__EgressProxy__Port`). Every backend pod listens on it on every address and advertises its own pod address; the backend Service does not carry it. It must not be 8080. |
+| `backend.poolEgressProxy.port` | `1080` | The port of the proxy a pool reaches the network through (`Plugins__Pools__EgressProxy__Port`). Every backend pod listens on it on every address and advertises its own pod address; the backend Service does not carry it. It must not be 8080. |
 | `pools` | `[]` | The plugin pools the chart runs: one Deployment of one replica per entry and, for `token`, a Secret. An entry is `id` (the id of a pool created in the panel or in managed configuration) and exactly one of `token` (the token the panel showed; the backend reads no pool token from its configuration) and `existingSecret` (`name` and `key`), and may set `extraEnv` (the pool container's environment, rendered last so it wins; the pool gets none of `backend.extraEnv`, so a `DOTNET_*` setting goes here), `resources` (a request of `100m` and `256Mi` and no limit when absent; never taken from `resources.backend`), `hostNetwork` (which also sets `dnsPolicy: ClusterFirstWithHostNet`), `nodeSelector`, `tolerations` and `affinity`. The panel chooses the default pool; the chart has no setting for it, and `defaultPool` fails the render. Pools render with any number of backend replicas. See [Plugin pools](helm-values.md#plugin-pools). |
 
 Both shutdown values are set instead of the platform's 30 s on each side, where a save beginning at the host's

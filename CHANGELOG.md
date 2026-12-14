@@ -11,7 +11,7 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 Upgrading:
 
 - The heartbeat of a pool session moved from `Plugins:Pools:Default:HeartbeatSeconds` to `Plugins:Pools:HeartbeatSeconds`
-  and now holds for every pool: a pool that connects ran at a fixed 5 seconds before, whatever the old key said, and
+  and now holds for every pool: a pool created in the panel ran at a fixed 5 seconds before, whatever the old key said, and
   the grace after a lost session (30 seconds with the default heartbeat) follows the setting. The old key is ignored,
   so a value set under it has no effect; see [plugin pools](docs/operations/configuration.md#plugin-pools).
 - The host refuses to start when `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` is not below
@@ -45,7 +45,7 @@ Upgrading:
   describe the pools the chart runs.
 - **The chart runs the pools you list in `pools`, and plugins run only in a pool.** Each entry of `pools` is the id of
   a pool created in the panel and its token, and renders a Deployment `<fullname>-pool-<id>` of one replica with the
-  `Recreate` strategy that connects to the backend Service as every pool that connects; the backend launches no pool, on
+  `Recreate` strategy that connects to the backend Service as every pool does; the backend launches no pool, on
   one replica or on several. `pools` is empty by default and the chart then runs no pool. An install or update of a plugin is refused only while no
   pool exists in the panel, and a pool's plugins run only while a process runs that pool; the chart has no setting for
   the default pool, which the panel chooses.
@@ -177,7 +177,7 @@ Upgrading:
 - **Rain and freeze readings.** A `Sensor` can report `sensor.rainDetected` and `sensor.freezeDetected`. They show on
   tiles like a leak does ("Raining" and "Freezing"), a freeze raises the room's safety alarm and rain does not, and the
   Matter bridge exposes them as a Rain Sensor and a Water Freeze Detector.
-- **Plugin pools that connect.** A pool is a process that runs plugin types. An operator can run pools in containers of their own that connect to the backend with a token. On a
+- **Plugin pools.** A pool is a process that runs plugin types. An operator can run pools in containers of their own that connect to the backend with a token. On a
   clustered backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a
   person, an automation or another plugin does with a running instance reaches it from every replica (see the next
   entry). The start of

@@ -117,7 +117,7 @@ Rotation and recovery are in [Configuration](configuration.md#data-protection-ke
 
 ## Optional profile credentials
 
-The Matter bridge, the media plane and a plugin pool that connects are opt-in Compose
+The Matter bridge, the media plane and a plugin pool are opt-in Compose
 additions with their own credential overlays:
 
 | Overlay | Supplies | Files under `deploy/secrets/` |
@@ -151,7 +151,7 @@ supplies credentials to replicas two and three.
 | Default | `docker-compose.yml` |
 | Multi-replica | `docker-compose.yml`, `docker-compose.multi.yml` |
 | Profiles | `docker-compose.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.media-plane-secrets.yml` |
-| Plugin pool that connects | `docker-compose.yml`, `docker-compose.plugin-pool.yml` |
+| Plugin pool | `docker-compose.yml`, `docker-compose.plugin-pool.yml` |
 | Optional Matter DAC key | `docker-compose.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.matter-dac-key-secrets.yml` |
 | Multi-replica profiles | `docker-compose.yml`, `docker-compose.multi.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
 | Single provider | `docker-compose.yml`, `docker-compose.secret-providers.yml` |

@@ -15,7 +15,7 @@ What a Reeve installation needs from the machines, the network and the clients. 
 | Matter bridge sidecar | optional | Exposes Reeve devices to Apple, Google, Alexa and Home Assistant; see [Matter bridge](matter-bridge.md) |
 | Camera media plane (MediaMTX and go2rtc) | optional | One shared media server for cameras and viewers; see [the camera media plane](media-plane.md) |
 | Workload sidecars | per plugin | Plugin-declared containers run under the Kubernetes, Docker or manual provider |
-| Plugin pool that connects | optional | A container of the backend's own image that runs plugin types apart from the backend, on the network of the site; see [plugin pools](plugin-pools.md) |
+| Plugin pool | optional | A container of the backend's own image that runs plugin types apart from the backend, on the network of the site; see [plugin pools](plugin-pools.md) |
 
 Reeve bundles no identity provider, no TLS terminator, no metrics or tracing stack and no backup tool.
 Bring your own; see [Observability](observability.md) and [Backup and restore](backup-and-restore.md).

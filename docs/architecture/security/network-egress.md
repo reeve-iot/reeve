@@ -162,7 +162,7 @@ cluster's relay only inside its sealed envelope.
 
 ## Egress of a pooled plugin
 
-A plugin that runs in a [pool](../plugins.md#a-pool-that-connects-from-outside) holds no sockets the backend
+A plugin that runs in a [pool](../plugins.md#the-connection-of-a-pool) holds no sockets the backend
 judges: the vended `IHttpEgress` client in the pool sends every request through a SOCKS5 proxy that the backend runs,
 and the backend decides what that proxy reaches. The pool process performs no authorization. It asks the backend before
 a dial only to choose the exception the plugin sees; the proxy enforces the grant and the address rule whatever the pool
@@ -174,7 +174,7 @@ Each replica runs one proxy, started with the host, with one listener. The liste
 `Plugins:Pools:EgressProxy` is set and the host is not in safe mode (the chart sets the section on every backend pod,
 listening on every address and advertised as the pod's own address, the Compose files set it to the service name of each
 backend, and a developer's run sets a loopback address with the port 0). It listens on the configured address and port
-and serves the [pools](../plugins.md#a-pool-that-connects-from-outside). It speaks SOCKS5 `CONNECT` only, offers
+and serves the [pools](../plugins.md#the-connection-of-a-pool). It speaks SOCKS5 `CONNECT` only, offers
 username and password authentication only and never selects "no authentication", even when a client offers nothing else.
 Another command is answered `CommandNotSupported`.
 

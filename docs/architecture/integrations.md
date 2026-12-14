@@ -125,7 +125,7 @@ A plugin that talks to a broker follows these rules, because every replica loads
   adapter's session; individual commands stay available everywhere. If locality cannot be determined,
   sweeping fails **open** (every replica sweeps, wastefully) rather than closed (nobody sweeps, and
   devices never settle). Locality follows shared presence, never a lingering local socket handle. A
-  pooled plugin on a cluster, in a pool that connects, has one copy, which the session counts as its own whenever any backend
+  pooled plugin on a cluster, in a pool, has one copy, which the session counts as its own whenever any backend
   holds it, so that copy sweeps once.
 - A synchronous command await is honest or absent. When the owning socket is not local, return "no
   session" rather than fabricating a client-side timeout for a delivery that never awaited a response.
@@ -134,7 +134,7 @@ A plugin that talks to a broker follows these rules, because every replica loads
   ago. The freshness check gates *side effects*, not persistence, and fails open on a missing or
   skewed timestamp.
 - State built from adapter frames is observable; effects stay in the ingestor. The replica
-  holding an adapter's session receives its frames. A pooled plugin on a cluster, in a pool that connects, has one copy: the
+  holding an adapter's session receives its frames. A pooled plugin on a cluster, in a pool, has one copy: the
   replica that holds the session forwards each telemetry, discovery and data frame to the host of the pool, so that copy receives
   the frames of every session, one call per frame and in order within a session. With observation replication on, a plugin that
   opts in also receives, on every other replica, the frame kinds it lists, through an observer that

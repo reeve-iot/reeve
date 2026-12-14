@@ -2429,7 +2429,7 @@ done
 
 {{/*
 The container of a pool: the pool program of the backend's own image, run by the loop above, connected to the backend
-as every pool that connects. It has no probe: a pool the backend does not admit is the backend's alert, not a state of
+as every pool. It has no probe: a pool the backend does not admit is the backend's alert, not a state of
 the pod.
 Input: dict "root" $ "name" <container name> "id" <pool id> "url" <backend URL> "resources" <resources map>
 "tokenVolume" "filesVolume" "tmpVolume" <volume names>. Optional: "extraEnv" (a list of environment entries rendered

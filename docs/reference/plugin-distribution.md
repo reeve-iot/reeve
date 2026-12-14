@@ -297,8 +297,7 @@ The validated manifest is persisted next to the artifact, and the backend resolv
 `dllAssetName`, never from a filename glob.
 
 The backend builds a native type from the manifest's `declared` section and loads no assembly to do so. Before the first
-use of the type on a pool process, the pool describes the assembly beside the manifest (a pool that connects from
-outside describes its fetched copy of the build, which holds no manifest) and the backend compares the answer with the
+use of the type on a pool process, the pool describes the assembly beside the manifest (a pool describes its fetched copy of the build, which holds no manifest) and the backend compares the answer with the
 section: an assembly that exports no plugin of the manifest's type id is refused `type_not_found`, one that differs
 anywhere is refused `declaration_mismatch` naming the member path, and either refusal is audited as
 `plugin.load.rejected`. A hand-edited on-disk manifest is obeyed as far as it matches its assembly, which is inside the

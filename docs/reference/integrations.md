@@ -150,12 +150,12 @@ See [discovery](discovery.md) for the pipeline and
   session, while individual commands stay available from every replica. If session locality cannot be
   determined, sweeping fails **open** (every replica sweeps, wastefully) rather than closed (nobody
   sweeps and devices never settle). Locality must follow shared presence, never a lingering local
-  socket handle. A pooled plugin on a cluster, in a pool that connects, has one copy, which the session counts as its own
+  socket handle. A pooled plugin on a cluster, in a pool, has one copy, which the session counts as its own
   whenever any backend holds it, so that copy sweeps once.
 - A synchronous command await is honest or absent: when the owning socket is not local, return
   "no session" rather than fabricating a client-side timeout for a delivery that never awaited a
   response.
-- A pooled plugin on a cluster, in a pool that connects, has one copy, and the telemetry, discovery and data frames of every
+- A pooled plugin on a cluster, in a pool, has one copy, and the telemetry, discovery and data frames of every
   adapter session reach it, whichever backend holds the session: the backend that holds it forwards each frame to the host
   of the pool. A frame that cannot be forwarded is dropped and not retried, and the adapter's next snapshot re-asserts it.
 - Locality-aware plugin APIs are added as default-implemented members on an existing facade —

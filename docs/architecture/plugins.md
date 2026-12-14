@@ -752,8 +752,8 @@ backend log at Information.
 
 ## The pool session on the backend
 
-Every pool is a process that an operator runs and that dials the backend with a token ([a pool that connects from
-outside](#a-pool-that-connects-from-outside), [the operator's guide](../operations/plugin-pools.md)): the Compose stack
+Every pool is a process that an operator runs and that dials the backend with a token ([the connection of a
+pool](#the-connection-of-a-pool), [the operator's guide](../operations/plugin-pools.md)): the Compose stack
 and the chart run it as a service of their own, and a developer runs it as a second command. A native plugin type runs
 in a pool only when a row places it there ([pools and the assignment of a type](#pools-and-the-assignment-of-a-type));
 `default` is an ordinary pool id, and its pool has a row like every other. The backend loads no native plugin assembly.
@@ -1826,8 +1826,8 @@ label: 1 to 63 characters of lowercase letters, digits and hyphens, beginning an
 (`required_processes`, 0 or 1, 1 by default, which the alert reads: [a pool no replica hosts, on a clustered
 host](#a-pool-no-replica-hosts-on-a-clustered-host)) and its default flag (`is_default`). A partial unique index,
 `ux_plugin_pools_single_default`, allows at most one row with the flag, so there is one default pool or none. Every
-pool, `default` included, is a process that connects from outside ([a pool that connects from
-outside](#a-pool-that-connects-from-outside)). The entity `PluginPool` is where the backend's rule on the shape of an id
+pool, `default` included, is a process that connects to the backend ([the connection of a
+pool](#the-connection-of-a-pool)). The entity `PluginPool` is where the backend's rule on the shape of an id
 lives; the pool process checks its own pool id at its own edge.
 
 The assignment of a type to a pool is a row of `integration.plugin_pool_assignments`: the type id and the id of a pool,
@@ -1853,7 +1853,7 @@ gateway admits every session by the hash of its token in that table, so a rotati
 #### Creating, rotating and deleting a pool
 
 The requests that create, rotate the token of, delete and list a pool, the controller that reaches them and the
-refusals each answers are described with the pool that connects from outside
+refusals each answers are described with the pool
 ([what a pool request answers](#what-a-pool-request-answers)).
 
 #### Moving a type
@@ -1879,7 +1879,7 @@ list, or whose list is larger than 768 KiB, fails the request with `plugin_files
 file list of a build](#the-file-list-of-a-build)). After the move the first scope the
 pool opens for the type checks the whole fetched build under the type host's lock, which delays the opens of other types
 for the time of one hash. The check covers every listed file and every file present in the build's directory ([plugin
-files in a pool that connects from outside](#plugin-files-in-a-pool-that-connects-from-outside); [known
+files in a pool](#plugin-files-in-a-pool); [known
 limitations](security/known-limitations.md#a-native-plugin-is-not-contained)).
 
 Two requests that meet are arbitrated by the database, with no lock and no retry. The row's primary key catches two
@@ -2312,7 +2312,7 @@ with a deadline. `DisposeAsync` runs once: it sends `plugin.camera.webrtc.close`
 ended and then closes the handle, which disposes the sink. It never throws, and a close that failed is logged at debug
 level.
 
-When the pool is lost, which for a pool that connects is the end of the grace of its session, and on a clustered host is
+When the pool is lost, which for a pool is the end of the grace of its session, and on a clustered host is
 observed by the replica that hosted the pool (no other replica holds a binding of its instances), the instance's binding
 ends before its handles close: every sink queues one `End` signal with the
 end reason `Unknown`, also on a full queue, and accepts nothing after it, and the handle's disposal still hands over
@@ -2741,7 +2741,7 @@ does not end the session. Plaintext crosses only inside the sealed envelope of t
 A contract that crosses the process boundary is proven with the real pool process, the real registrar, the real sandbox
 and the workflow engine of the suites under `Automations/`, in `PooledBlockEndToEndTests` (the unit test project, which
 needs no Docker) and `PooledBlockResumeTests` (the integration project, which needs Docker and runs in CI). The tests of
-`PooledBlockEndToEndTests` and `PooledBlockResumeTests` run over a default pool that connects through the gateway, and
+`PooledBlockEndToEndTests` and `PooledBlockResumeTests` run over the default pool through the gateway, and
 the tests that lose the pool end its session from the test body:
 
 | Contract | Test |
@@ -2786,7 +2786,7 @@ The contracts of the triggers and alert subscribers of a pooled type that cross 
 real pool process, the real registrar, the real trigger registry, a trigger sync runner built over them and the real
 alert bus, in `PooledTriggerEndToEndTests` and `PooledAlertSubscriberEndToEndTests` (the unit test project, which needs
 no Docker). The runner starts a run through the dispatcher's own path, and the workflow engine it calls is a recording
-stand-in. These tests run over a default pool that connects through the gateway, and the tests that lose the pool end
+stand-in. These tests run over the default pool through the gateway, and the tests that lose the pool end
 its session from the test body:
 
 | Contract | Test |
@@ -3040,7 +3040,7 @@ triggers is cleared where the trigger arms, where its start fails for another re
 start bound. The arm failure and the alert `automation.trigger_unarmed` keep their 30 s and two-pass bound. One waiter
 per pool asks the lane for a sync when a replica of that pool is published, so the failed starts of one pool share its
 waiter and a start for another pool has its own; it outlives the arm that started it and ends when the host stops, so a
-pool that connects again re-arms the triggers without an alert. A start that is refused as not the pool's host, because
+pool that is back re-arms the triggers without an alert. A start that is refused as not the pool's host, because
 its replica holds no session of a pool that another replica hosts, starts no waiter: a refusal reaches the host lane
 only in a race, the lane logs it at Information with the refusal's text, and the replica that hosts the pool arms the
 trigger. The every-replica service also observes the pool publications for the lifetime of its loop, so a host-lane
@@ -3576,8 +3576,8 @@ Pool loss recovery starts before any instance binds: hosted services start in or
 a serving replica. A replica that was published and lost before the service started is not recovered. Tests start the
 recovery before they bind instances.
 
-The walk says who ended the session. When the backend ended it (a rotation or a deletion of a pool that connects from
-outside, or the backend's stop), it logs at Information "Pool {PoolId} was closed ({Reason}); restarting its {Count}
+The walk says who ended the session. When the backend ended it (a rotation or a deletion of a pool, or the
+backend's stop), it logs at Information "Pool {PoolId} was closed ({Reason}); restarting its {Count}
 plugin instances.", with the reason the backend kept when it closed the session, which `IExternalPoolSessions` hands out
 once for the replica's id. A session that was lost and an abandoned replica keep the Warning "Pool {PoolId} was lost;
 restarting its {Count} plugin instances."; an abandonment keeps its Error, its session-end Warning and its count as
@@ -3617,7 +3617,7 @@ The backend logs the exit code with the pool id when the process ends.
 
 Code 3 does not occur: a refused or failed handshake is retried until a session is accepted.
 
-## A pool that connects from outside
+## The connection of a pool
 
 Every pool is a pool process that an operator runs, in a container of its own, and that connects to the backend with a
 token ([the operator's guide](../operations/plugin-pools.md)). The backend neither launches, supervises nor kills it.
@@ -3801,7 +3801,7 @@ Started with no argument and with `REEVE_POOL_ID` set, `Reeve.PluginHost` dials 
 takes the working directory of its image and the environment of its container, and reads its settings once at start.
 The names of the variables live in one class, `PoolConnectSettings`. Started with an argument, or with no argument and
 without `REEVE_POOL_ID`, it says that no argument is taken and that `REEVE_POOL_ID`, `REEVE_POOL_URL`,
-`REEVE_POOL_FILES_DIR` and a token make it a pool that connects, and exits with 2, the code the image build's check
+`REEVE_POOL_FILES_DIR` and a token make it a pool, and exits with 2, the code the image build's check
 relies on. Every log line starts with a UTC time ([settings of the pool](../operations/plugin-pools.md#settings-of-the-pool)).
 
 | Variable | Meaning |
@@ -3992,9 +3992,9 @@ pool "Connected" and "Not connected".
 
 ### A pool no replica hosts, on a clustered host
 
-For a pool that connects to a clustered backend the reconciler asks `ClusterPoolAbsence`, one rule in the application
+For a pool on a clustered backend the reconciler asks `ClusterPoolAbsence`, one rule in the application
 layer that the alert job and the health view share. Its inputs are the roster's reports and `IPoolAlertFacts`
-(`PoolAlertFactsReader`): for each pool that connects, the pool's id, the creation of its row, its required process count and the number of enabled instances of the types assigned to it, and the pools this
+(`PoolAlertFactsReader`): for each pool, the pool's id, the creation of its row, its required process count and the number of enabled instances of the types assigned to it, and the pools this
 replica hosts itself, the start of this process and `PooledPlugin.FirstDialWindow`. A pool is away when no counted
 report lists it in `HostedPools`, this replica does not host it, and the first-dial window has passed, counted from the
 later of this process's start and the pool row's creation (a pool with no row of its own in the report: this process's start). The reports are
@@ -4150,8 +4150,8 @@ gateway.
 - **A mixed fleet.** A build that is not this one refuses the dial of every pool with a 409, refuses to boot when the
   database holds a pool row, and reports the waiting instances of a pool as faults.
   The version gate cannot tell the builds apart, so no pool is created or assigned on a cluster until every replica runs
-  this build, and the reconciler of this build ignores a `PoolsNotConnected` entry for a pool that connects.
-- **Outages.** The outage recorder records an outage for a failed start of an instance of a pool that connects, on a
+  this build, and the reconciler of this build ignores a `PoolsNotConnected` entry for a pool.
+- **Outages.** The outage recorder records an outage for a failed start of an instance of a pool, on a
   clustered host, and for each instance whose restart after the loss of its pool is answered `not_pool_host`; a start
   at the replica that admits the pool lifts it, unless the host's queued outage record lands after the lift ([devices](device-model.md#a-down-plugin-instance-holds-its-sources-offline)). Other instances of a clustered host record an outage on a disable only
   ([devices](device-model.md#a-down-plugin-instance-holds-its-sources-offline)).
@@ -4191,7 +4191,7 @@ read when the host starts: a change or a removal while the backend runs is repor
 applies at the next restart. The assignment row of a type that is uninstalled goes with the type and is written again at
 the next start.
 
-### Plugin files in a pool that connects from outside
+### Plugin files in a pool
 
 A pool in a container of its own cannot read the backend's file system, so the backend does not send it the path of a
 plugin's files and expects it to open them. It names a build to the pool, serves the build's files over the session on
