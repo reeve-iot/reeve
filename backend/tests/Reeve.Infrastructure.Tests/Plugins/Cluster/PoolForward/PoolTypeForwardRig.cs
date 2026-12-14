@@ -33,8 +33,8 @@ internal sealed class PoolTypeForwardRig
 
         Replicas.Find(ReplicaId).Returns(new PoolReplica(PoolId, ReplicaId, 1, Caller, CancellationToken.None));
         Operations = operations;
-        Host = new PoolTypeForwardHost(HostRelay, new PoolCalls(() => Replicas, TestPoolLaunches.Child()), Eligibility, operations, Time, NullLogger<PoolTypeForwardHost>.Instance);
-        Sender = new PoolTypeForwardSender(SenderRelay, new PoolCalls(() => Replicas, TestPoolLaunches.Child()));
+        Host = new PoolTypeForwardHost(HostRelay, new PoolCalls(() => Replicas), Eligibility, operations, Time, NullLogger<PoolTypeForwardHost>.Instance);
+        Sender = new PoolTypeForwardSender(SenderRelay, new PoolCalls(() => Replicas));
         Destination = new PoolTypeForwardDestination(HostRelay.Local, PoolId, ReplicaId.Value, PluginTypeId);
         SenderRelay.SendWithoutRosterAsync(
                 Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())

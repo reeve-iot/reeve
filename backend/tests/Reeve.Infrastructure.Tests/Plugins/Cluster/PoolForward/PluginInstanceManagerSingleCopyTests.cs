@@ -19,13 +19,13 @@ public sealed class PluginInstanceManagerSingleCopyTests : PluginInstanceManager
     private readonly ControllableReplicas replicas = new();
     private readonly Guid instanceId = Guid.NewGuid();
 
-    private PluginInstanceManager ManagerOf(bool clustered, DefaultPoolLaunch launch = DefaultPoolLaunch.Child, IPluginFactory? factory = null, IPoolAssignments? assignments = null)
+    private PluginInstanceManager ManagerOf(bool clustered, IPluginFactory? factory = null, IPoolAssignments? assignments = null)
     {
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(clustered);
         return NewManager(
             registryFactory: factory ?? rig.Factory, registryTypeId: RemotePluginRig.TypeId,
-            poolHostRule: new PoolHostRule(coordination, TestPoolLaunches.Of(launch), replicas, assignments ?? rig.Assignments), remotePlugins: () => remotes);
+            poolHostRule: new PoolHostRule(coordination, replicas, assignments ?? rig.Assignments), remotePlugins: () => remotes);
     }
 
     private void RunsHere(PluginInstanceManager manager)
@@ -58,16 +58,6 @@ public sealed class PluginInstanceManagerSingleCopyTests : PluginInstanceManager
     {
         var manager = ManagerOf(clustered: false);
         RunsHere(manager);
-
-        manager.IsSingleCopy(instanceId).Should().BeFalse();
-    }
-
-    [Fact]
-    public void An_instance_in_the_launched_default_pool_is_not_a_single_copy_on_a_cluster()
-    {
-        rig.Assignments.Assign(RemotePluginRig.TypeId, PoolIds.Default);
-        var manager = ManagerOf(clustered: true);
-        manager.RegisterTestPlugin(instanceId, Substitute.For<IReevePlugin>(), RemotePluginRig.TypeId);
 
         manager.IsSingleCopy(instanceId).Should().BeFalse();
     }

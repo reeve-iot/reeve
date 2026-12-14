@@ -156,7 +156,6 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         services.AddSingleton<IPoolReplicas>(directory!);
         services.AddSingleton<IPoolPublications>(directory!);
         services.AddSingleton(container!.Services.GetRequiredService<PoolMetrics>());
-        services.AddSingleton(container.Services.GetRequiredService<PoolLaunches>());
         services.AddSingleton(container.Services.GetRequiredService<PoolSessionHost>());
         services.AddSingleton(container.Services.GetRequiredService<ExternalPoolSessions>());
 

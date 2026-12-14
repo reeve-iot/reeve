@@ -25,7 +25,7 @@ internal static class InertTriggerServices
             new AutomationTriggerReloader(),
             new FakeHostLifetime(),
             NullLogger<PooledTriggerArms>.Instance);
-        return new PooledTriggerServices(Substitute.For<IPooledScopes>(), new PooledBindings(), replicas, new FixedPoolAssignments(), arms, NullLoggerFactory.Instance, new PoolFailures(TestPoolLaunches.Child()), FixedPoolHostRefusals.Never());
+        return new PooledTriggerServices(Substitute.For<IPooledScopes>(), new PooledBindings(), replicas, new FixedPoolAssignments(), arms, NullLoggerFactory.Instance, new PoolFailures(), FixedPoolHostRefusals.Never());
     }
 }
 

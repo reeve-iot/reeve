@@ -54,19 +54,16 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
     }
 
     [Fact]
-    public async Task The_pools_that_connect_are_the_rows_with_their_creation_and_required_count_and_a_row_named_default_only_when_it_connects()
+    public async Task The_pools_that_connect_are_the_rows_with_their_creation_and_required_count_the_row_named_default_included()
     {
         await SeedAsync(
             new PluginPool("quiet", "Quiet", "hash", Now.AddDays(-1), requiredProcesses: 0),
             new PluginPool("edge", "Edge", "hash", Now.AddDays(-2)),
             new PluginPool(PoolIds.Default, "Default", "hash", Now.AddDays(-3), requiredProcesses: 0));
 
-        var launched = await ReaderOf(DefaultPoolLaunch.Child).ReadAsync(CancellationToken.None);
-        var connecting = await ReaderOf(DefaultPoolLaunch.None).ReadAsync(CancellationToken.None);
+        var facts = await ReaderOf().ReadAsync(CancellationToken.None);
 
-        launched.ConnectingPools.Select(pool => (pool.PoolId, pool.CreatedAtUtc, pool.RequiredProcesses))
-            .Should().Equal(("edge", Now.AddDays(-2), 1), ("quiet", Now.AddDays(-1), 0));
-        connecting.ConnectingPools.Select(pool => (pool.PoolId, pool.CreatedAtUtc, pool.RequiredProcesses))
+        facts.ConnectingPools.Select(pool => (pool.PoolId, pool.CreatedAtUtc, pool.RequiredProcesses))
             .Should().Equal((PoolIds.Default, Now.AddDays(-3), 0), ("edge", Now.AddDays(-2), 1), ("quiet", Now.AddDays(-1), 0));
     }
 
@@ -81,7 +78,7 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
             new PluginInstance(Guid.NewGuid(), PooledTypeId, "Off", false, Now),
             new PluginInstance(Guid.NewGuid(), NativeTypeId, "Native", true, Now));
 
-        var facts = await ReaderOf(DefaultPoolLaunch.None).ReadAsync(CancellationToken.None);
+        var facts = await ReaderOf().ReadAsync(CancellationToken.None);
 
         facts.ConnectingPools.Single(pool => pool.PoolId == "edge").WaitingInstances.Should().Be(2);
     }
@@ -92,7 +89,7 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
         await SeedAsync(new PluginPool("edge", "Edge", "hash", Now));
         await SeedInstancesAsync(new PluginInstance(Guid.NewGuid(), PooledTypeId, "One", true, Now));
 
-        var facts = await ReaderOf(DefaultPoolLaunch.None).ReadAsync(CancellationToken.None);
+        var facts = await ReaderOf().ReadAsync(CancellationToken.None);
 
         facts.ConnectingPools.Single().WaitingInstances.Should().Be(0);
     }
@@ -104,17 +101,15 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
         Publish("edge");
         Publish(PoolIds.Default);
 
-        var launched = await ReaderOf(DefaultPoolLaunch.Child).ReadAsync(CancellationToken.None);
-        var connecting = await ReaderOf(DefaultPoolLaunch.None).ReadAsync(CancellationToken.None);
+        var facts = await ReaderOf().ReadAsync(CancellationToken.None);
 
-        launched.HostedHere.Should().BeEquivalentTo("edge");
-        connecting.HostedHere.Should().BeEquivalentTo("edge", PoolIds.Default);
+        facts.HostedHere.Should().BeEquivalentTo("edge", PoolIds.Default);
     }
 
     [Fact]
     public async Task The_facts_carry_the_start_of_the_reading_process_and_the_first_dial_window()
     {
-        var facts = await ReaderOf(DefaultPoolLaunch.Child).ReadAsync(CancellationToken.None);
+        var facts = await ReaderOf().ReadAsync(CancellationToken.None);
 
         facts.ReaderStartedAtUtc.Should().Be(Now);
         facts.FirstDialWindow.Should().Be(PooledPlugin.FirstDialWindow);
@@ -123,23 +118,22 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
     [Fact]
     public async Task A_process_that_has_not_finished_starting_has_no_start_moment()
     {
-        var facts = await ReaderOf(DefaultPoolLaunch.Child, startedHost: false).ReadAsync(CancellationToken.None);
+        var facts = await ReaderOf(startedHost: false).ReadAsync(CancellationToken.None);
 
         facts.ReaderStartedAtUtc.Should().BeNull();
     }
 
-    private PoolAlertFactsReader ReaderOf(DefaultPoolLaunch launch, bool startedHost = true)
+    private PoolAlertFactsReader ReaderOf(bool startedHost = true)
     {
-        var launches = TestPoolLaunches.Of(launch);
         var factories = new Dictionary<string, IPluginFactory>(StringComparer.Ordinal)
         {
             [PooledTypeId] = PooledType(),
             [NativeTypeId] = Substitute.For<IPluginFactory>(),
         };
         var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
-        var local = new LocalHostedPools(directory, launches, Substitute.For<IPoolPlacements>(), Substitute.For<IPluginInstanceManager>(), Substitute.For<IPluginAssemblyChangeStore>());
+        var local = new LocalHostedPools(directory, Substitute.For<IPoolPlacements>(), Substitute.For<IPluginInstanceManager>(), Substitute.For<IPluginAssemblyChangeStore>());
         return new PoolAlertFactsReader(
-            services.GetRequiredService<IServiceScopeFactory>(), () => registry, assignments, launches, () => local,
+            services.GetRequiredService<IServiceScopeFactory>(), () => registry, assignments, () => local,
             startedHost ? StartedHosts.StartedNow(time) : StartedHosts.NotStarted(time));
     }
 
@@ -150,7 +144,7 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),
             new PluginPartsDescriptor([], [], []));
         return PooledFactories.Of(
-            descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), directory, new PoolCalls(() => directory, TestPoolLaunches.Child()),
+            descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), directory, new PoolCalls(() => directory),
             new PooledBindings(), TimeProvider.System, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3),
             PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000, assignments: assignments);
     }

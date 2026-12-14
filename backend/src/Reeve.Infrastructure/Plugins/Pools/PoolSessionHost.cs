@@ -13,13 +13,8 @@ internal sealed record PoolSessionRequest(
     Stream ToPool,
     TimeSpan Heartbeat,
     Func<PoolSessionEnd?, Task> CopiesGone,
-    Func<PoolSessionStop, Task> Stop,
     Action<PoolReplica>? Published = null,
     CancellationToken Close = default);
-
-internal sealed record PoolSessionStop(IPoolCaller Caller, Func<Task> CancelSession, Task<PoolSessionEnd> Run);
-
-internal sealed record PoolSessionResult(bool AskedToStop, PoolSessionEnd? End, TimeSpan PublishedFor);
 
 internal sealed partial class PoolSessionHost(
     PoolReplicaDirectory directory,
@@ -29,7 +24,7 @@ internal sealed partial class PoolSessionHost(
 {
     private readonly ILogger logger = loggerFactory.CreateLogger<PoolSessionHost>();
 
-    internal async Task<PoolSessionResult> RunAsync(PoolSessionRequest request, CancellationToken stopping)
+    internal async Task RunAsync(PoolSessionRequest request)
     {
         var sessionOptions = new PoolSessionOptions
         {
@@ -47,12 +42,9 @@ internal sealed partial class PoolSessionHost(
 
         var run = session.RunAsync(sessionStop.Token);
         var replica = new PoolReplica(request.PoolId, request.ReplicaId, request.ProcessId, caller, lost.Token);
-        var publishedAt = timeProvider.GetTimestamp();
         var abandonment = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         PoolPublication? publication = null;
-        var asked = false;
         PoolSessionEnd? sessionEnd = null;
-        TimeSpan publishedFor;
         try
         {
             publication = directory.Publish(
@@ -64,53 +56,28 @@ internal sealed partial class PoolSessionHost(
                 },
                 session.Ended);
             request.Published?.Invoke(replica);
-            var stopRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await using var registration = stopping.Register(() => stopRequested.TrySetResult());
             var closeRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             await using var closeRegistration = request.Close.Register(() => closeRequested.TrySetResult());
-            var first = await Task.WhenAny(run, stopRequested.Task, abandonment.Task, closeRequested.Task).ConfigureAwait(false);
-            if (first == run)
-            {
-                sessionEnd = await AwaitEndAsync(run, request.PoolId).ConfigureAwait(false);
-            }
-            else if (first == stopRequested.Task)
-            {
-                asked = true;
-            }
-            else
+            var first = await Task.WhenAny(run, abandonment.Task, closeRequested.Task).ConfigureAwait(false);
+            if (first != run)
             {
                 await sessionStop.CancelAsync().ConfigureAwait(false);
-                sessionEnd = await AwaitEndAsync(run, request.PoolId).ConfigureAwait(false);
             }
+
+            sessionEnd = await AwaitEndAsync(run, request.PoolId).ConfigureAwait(false);
         }
         finally
         {
-            publishedFor = timeProvider.GetElapsedTime(publishedAt);
             publication?.Dispose();
-            if (asked)
+            try
+            {
+                await request.CopiesGone(sessionEnd).ConfigureAwait(false);
+            }
+            finally
             {
                 await CancelLostAsync(lost, request.PoolId).ConfigureAwait(false);
             }
-            else
-            {
-                try
-                {
-                    await request.CopiesGone(sessionEnd).ConfigureAwait(false);
-                }
-                finally
-                {
-                    await CancelLostAsync(lost, request.PoolId).ConfigureAwait(false);
-                }
-            }
         }
-
-        if (asked)
-        {
-            await request.Stop(new PoolSessionStop(caller, () => sessionStop.CancelAsync(), run)).ConfigureAwait(false);
-            return new PoolSessionResult(true, null, publishedFor);
-        }
-
-        return new PoolSessionResult(false, sessionEnd, publishedFor);
     }
 
     private async Task<PoolSessionEnd> AwaitEndAsync(Task<PoolSessionEnd> run, string poolId)

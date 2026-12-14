@@ -29,15 +29,14 @@ public sealed class ObservationSingleCopyTests : PluginInstanceManagerExitTestBa
     private readonly RemotePluginRig rig = new();
     private readonly ControllableReplicas replicas = new();
 
-    private async Task<ObservationOptIn> OptInAsync(bool clustered, IPluginFactory? factory = null, bool launchedDefaultPool = false)
+    private async Task<ObservationOptIn> OptInAsync(bool clustered, IPluginFactory? factory = null)
     {
-        if (launchedDefaultPool) rig.Assignments.Assign(RemotePluginRig.TypeId, PoolIds.Default);
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(clustered);
         var manager = NewManager(
             registryFactory: factory ?? rig.Factory, registryTypeId: RemotePluginRig.TypeId,
-            poolHostRule: new PoolHostRule(coordination, TestPoolLaunches.Child(), replicas, factory is null ? rig.Assignments : new FixedPoolAssignments()));
-        replicas.PublishIn(launchedDefaultPool ? PoolIds.Default : PoolForwardRig.PoolId);
+            poolHostRule: new PoolHostRule(coordination, replicas, factory is null ? rig.Assignments : new FixedPoolAssignments()));
+        replicas.PublishIn(PoolForwardRig.PoolId);
         var consumer = Substitute.For<IAdapterObservationConsumer>();
         consumer.ObservedDataKinds.Returns(new HashSet<string> { "reading" });
         consumer.ObservedTelemetry.Returns(ObservedTelemetry.None);
@@ -61,12 +60,6 @@ public sealed class ObservationSingleCopyTests : PluginInstanceManagerExitTestBa
     public async Task An_owner_on_one_backend_keeps_its_opt_in_although_replication_is_enabled_by_configuration()
     {
         (await OptInAsync(clustered: false)).IsOff.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task An_owner_in_the_launched_default_pool_keeps_its_opt_in_on_a_cluster()
-    {
-        (await OptInAsync(clustered: true, launchedDefaultPool: true)).IsOff.Should().BeFalse();
     }
 
     [Fact]

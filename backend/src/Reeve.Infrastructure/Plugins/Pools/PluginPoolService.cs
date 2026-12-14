@@ -34,7 +34,6 @@ public sealed class PluginPoolService(
     IOwnershipCoordinationMode coordinationMode,
     IPoolPlacements placements,
     IFeatureConfig<PoolsConfig> poolsConfig,
-    PoolLaunches launches,
     PoolFailures failures,
     IReplicaIdentity replicaIdentity,
     Func<IPoolHostTable> hostTable,
@@ -281,7 +280,7 @@ public sealed class PluginPoolService(
     }
 
     private bool ConnectingPoolsHostedElsewhere(IEnumerable<string> rowIds) =>
-        rowIds.Any(poolId => launches.Connects(poolId) && presence.Of(poolId).Replica is null);
+        rowIds.Any(poolId => presence.Of(poolId).Replica is null);
 
     private static List<PluginPoolTypeView> TypesOf(Dictionary<string, List<PluginPoolTypeView>> types, string poolId) =>
         types.TryGetValue(poolId, out var held) ? held : [];
@@ -421,20 +420,19 @@ public sealed class PluginPoolService(
 
     private PluginPoolView ViewOf(string poolId, string name, bool isDefault, IReadOnlyList<PluginPoolTypeView> types, int requiredProcesses, PoolHosts? hosts)
     {
-        var connects = launches.Connects(poolId);
         var state = presence.Of(poolId);
-        if (state.Replica is null && connects && hosts is { Known: true } && hosts.HostOf(poolId) is { } host && !IsThisReplica(host))
+        if (state.Replica is null && hosts is { Known: true } && hosts.HostOf(poolId) is { } host && !IsThisReplica(host))
         {
             return new PluginPoolView(
-                poolId, name, connects, true, host.SinceUtc, host.PoolReplicaId, host.Build, types, requiredProcesses, host.HostReplicaId, isDefault);
+                poolId, name, true, true, host.SinceUtc, host.PoolReplicaId, host.Build, types, requiredProcesses, host.HostReplicaId, isDefault);
         }
 
         var connected = state.Replica is not null;
         return new PluginPoolView(
-            poolId, name, connects, connected,
+            poolId, name, true, connected,
             state.EverPublished ? state.Since : null, state.Replica?.ReplicaId.Value,
             connected ? PoolBuild.Current : null, types, requiredProcesses,
-            coordinationMode.IsClustered && connects && connected ? replicaIdentity.ReplicaId : null, isDefault);
+            coordinationMode.IsClustered && connected ? replicaIdentity.ReplicaId : null, isDefault);
     }
 
     private Domain.Entities.AuditEntry AuditEntryOf(Guid actorUserId, string eventType, object metadata) =>
@@ -516,7 +514,7 @@ public sealed class PluginPoolService(
                 throw PoolAssignmentRefusals.NotPoolHost(notHost);
             }
 
-            throw PoolAssignmentRefusals.PoolNotConnected(typeId, poolId, failures.Absent(poolId), launches.Connects(poolId));
+            throw PoolAssignmentRefusals.PoolNotConnected(typeId, poolId, failures.Absent(poolId));
         }
 
         return replica;

@@ -17,7 +17,7 @@ public sealed class PooledUnplacedTypeTests
     public async Task Verifying_a_type_without_a_pool_refuses_with_the_unplaced_code_and_text()
     {
         var verify = () => PooledPlugin.VerifyTypeAsync(
-            Substitute.For<IPoolReplicas>(), TestPoolLaunches.Child(), TimeProvider.System, Substitute.For<IPooledTypeVerification>(),
+            Substitute.For<IPoolReplicas>(), Substitute.For<IPooledTypeVerification>(),
             null!, TypeId, null, "1.0.0", "acme.dll", null!, CancellationToken.None);
 
         var thrown = (await verify.Should().ThrowAsync<PooledPluginCallException>()).Which;
@@ -40,7 +40,7 @@ public sealed class PooledUnplacedTypeTests
     [Fact]
     public void The_failure_mapping_of_a_session_end_without_a_pool_is_the_unplaced_failure()
     {
-        var failures = TestPoolLaunches.ChildFailures();
+        var failures = new PoolFailures();
 
         var mapped = failures.Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), null, TypeId);
 

@@ -14,7 +14,7 @@ public sealed class PooledBlockFailuresTests
     [Fact]
     public void A_failure_that_met_no_pool_keeps_its_text_and_is_retryable()
     {
-        var met = TestPoolLaunches.ChildFailures().PoolNotRunningForOpen("second");
+        var met = new PoolFailures().PoolNotRunningForOpen("second");
 
         var mapped = PooledBlockFailures.Map(met, BlockTypeId);
 
@@ -40,7 +40,7 @@ public sealed class PooledBlockFailuresTests
     [Fact]
     public void A_failure_that_carries_a_session_end_without_a_pool_still_becomes_the_generic_lost_text()
     {
-        var ended = TestPoolLaunches.ChildFailures().PoolNotRunning("second");
+        var ended = new PoolFailures().PoolNotRunning("second");
 
         var mapped = PooledBlockFailures.Map(ended, BlockTypeId);
 

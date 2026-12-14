@@ -82,9 +82,9 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var types = PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments,
-            offers: new PoolFileOffers(lists, TestPoolLaunches.Child(), NullLogger<PoolFileOffers>.Instance));
+            offers: new PoolFileOffers(lists, NullLogger<PoolFileOffers>.Instance));
         manager = NewManager(pooledTypes: types);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -96,7 +96,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_start_after_the_pool_process_was_lost_fails_with_the_pool_not_running_text_and_does_not_say_the_type_cannot_run_in_the_pool()
+    public async Task A_start_after_the_pool_was_lost_fails_with_the_not_connected_text_and_does_not_say_the_type_cannot_run_in_the_pool()
     {
         InstallPoolFixture();
         SetConfig();
@@ -106,7 +106,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
-        failed.Reason.Should().Contain(PooledPlugin.PoolNotRunningMessage).And.NotContain("cannot run in the pool");
+        failed.Reason.Should().Contain(PooledCallFailures.NotConnected(PoolIds.Default)).And.NotContain("cannot run in the pool");
         failed.Version.Should().BeNull("a lost pool is not the version's own failure");
         failed.RepeatsOnBoot.Should().BeFalse();
     }
@@ -117,12 +117,10 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var types = PooledFactories.TypesOver(
-            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: types);
 
         var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
-        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
-        rig.Time.Advance(PooledPlugin.PoolComesUp);
 
         var failed = (await start.WaitAsync(HangGuard)).Should().BeOfType<CallResult.Failed>().Subject;
         failed.Reason.Should().Contain(PluginCallCodes.PoolNotRunning).And.NotContain("cannot run in the pool");
@@ -140,7 +138,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         for (var attempt = 1; attempt <= 3; attempt++)
         {
-            await StartMeetingNoPoolAsync(attempt);
+            await StartMeetingNoPoolAsync();
             manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], $"attempt {attempt} met no pool");
         }
 
@@ -152,7 +150,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(TestPoolLaunches.ChildFailures().PoolNotRunning(PoolIds.Default)));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(new PoolFailures().PoolNotRunning(PoolIds.Default)));
 
         await RecoverAsync();
         await RecoverAsync();
@@ -165,7 +163,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(TestPoolLaunches.ChildFailures().DescribeOverran(FixtureTypeId, PoolIds.Default, PooledTypeVerification.DescribeBudget)));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(new PoolFailures().DescribeOverran(FixtureTypeId, PoolIds.Default, PooledTypeVerification.DescribeBudget)));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -186,7 +184,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(TestPoolLaunches.ChildFailures().DescribeOverran(FixtureTypeId, "second", PooledTypeVerification.DescribeBudget)));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(new PoolFailures().DescribeOverran(FixtureTypeId, "second", PooledTypeVerification.DescribeBudget)));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -202,7 +200,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(TestPoolLaunches.ChildFailures().PoolEndedDuringVerification(FixtureTypeId, "second")));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(new PoolFailures().PoolEndedDuringVerification(FixtureTypeId, "second")));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -216,7 +214,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        var failure = TestPoolLaunches.ChildFailures().Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), "second");
+        var failure = new PoolFailures().Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), "second");
         manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -231,7 +229,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        var failure = TestPoolLaunches.ChildFailures().Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), PoolIds.Default);
+        var failure = new PoolFailures().Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), PoolIds.Default);
         manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -246,7 +244,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        var failure = TestPoolLaunches.ChildFailures().Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), PoolIds.Default);
+        var failure = new PoolFailures().Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), PoolIds.Default);
         manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
         var install = new RecordingLogger<PluginInstanceManager>();
         var registration = new ActivationCall(
@@ -266,7 +264,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        var failure = TestPoolLaunches.ChildFailures().Map(new PoolCallException(PoolCallCodes.DeadlineExceeded, "late"), "second");
+        var failure = new PoolFailures().Map(new PoolCallException(PoolCallCodes.DeadlineExceeded, "late"), "second");
         manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -281,7 +279,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(TestPoolLaunches.ChildFailures().PoolEndedDuringVerification(FixtureTypeId, PoolIds.Default)));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(new PoolFailures().PoolEndedDuringVerification(FixtureTypeId, PoolIds.Default)));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -330,9 +328,9 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager = ManagerWithNoPool(logger);
 
         for (var attempt = 1; attempt <= 3; attempt++)
-            await StartMeetingNoPoolAsync(attempt);
+            await StartMeetingNoPoolAsync();
 
-        Count(logger, LogLevel.Information, "waits for the pool default, which is not running.").Should().Be(1);
+        Count(logger, LogLevel.Information, "waits for the pool default, which is not connected.").Should().Be(1);
         Count(logger, LogLevel.Debug, "Failed to start plugin instance").Should().Be(2);
         logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
     }
@@ -351,7 +349,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         Count(logger, LogLevel.Warning, "re-attempting start").Should().Be(1);
         Count(logger, LogLevel.Debug, "re-attempting start").Should().Be(3);
         Count(logger, LogLevel.Warning, "failed again").Should().Be(0);
-        Count(logger, LogLevel.Information, "waits for the pool default, which is not running.").Should().Be(1);
+        Count(logger, LogLevel.Information, "waits for the pool default, which is not connected.").Should().Be(1);
         Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(0);
     }
 
@@ -363,7 +361,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         rig.Assignments.Assign(FixtureTypeId, "ghost");
         manager = NewManager(pooledTypes: ManagerTypesAssigned());
         _records.MarkBootFinished();
-        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
@@ -372,7 +369,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("the pool 'ghost' is not connected");
         var again = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
         again.Should().BeOfType<CallResult.Gone>("the lane is free and the instance is not running");
-        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "the start did not wait for the pool");
     }
 
     [Fact]
@@ -384,7 +380,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         manager = NewManager(pooledTypes: ManagerTypesAssigned());
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
-        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
         var restarting = Substitute.For<IPluginInstanceManager>();
         var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         restarting.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(async call =>
@@ -407,7 +402,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Contain("the pool 'second' is not connected");
             manager.IsInstanceRunning(_instanceId).Should().BeFalse("the instance was stopped");
             manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning);
-            rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "the restart did not wait for the pool");
         }
         finally
         {
@@ -422,20 +416,20 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var noPool = PooledFactories.TypesOver(
-            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root });
         var types = new SwitchableTypes(noPool);
         manager = NewManager(logger: logger, pooledTypes: types);
-        await StartMeetingNoPoolAsync(1);
-        await StartMeetingNoPoolAsync(2);
-        Count(logger, LogLevel.Information, "waits for the pool default, which is not running.").Should().Be(1);
+        await StartMeetingNoPoolAsync();
+        await StartMeetingNoPoolAsync();
+        Count(logger, LogLevel.Information, "waits for the pool default, which is not connected.").Should().Be(1);
 
         types.Current = TypesWhoseStartFails(new InvalidOperationException("the plugin refused"));
         await RecoverAsync();
         types.Current = noPool;
-        await StartMeetingNoPoolAsync(3);
+        await StartMeetingNoPoolAsync();
 
-        Count(logger, LogLevel.Information, "waits for the pool default, which is not running.").Should().Be(2);
+        Count(logger, LogLevel.Information, "waits for the pool default, which is not connected.").Should().Be(2);
         Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(1, "only the failure that is no missing pool is an error");
     }
 
@@ -447,21 +441,21 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         var noPoolTime = new ObservedTimeProvider();
         var noPool = PooledFactories.TypesOver(
-            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, noPoolTime,
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, noPoolTime,
             options: new PluginsOptions { PluginsDirectory = _root });
         var types = new SwitchableTypes(noPool);
         manager = NewManager(logger: logger, pooledTypes: types);
         for (var attempt = 1; attempt <= 2; attempt++)
-            await StartMeetingNoPoolAsync(noPoolTime, attempt);
+            await StartMeetingNoPoolAsync();
 
         types.Current = ManagerTypes();
         manager.TryRequestStart(_instanceId, out var started).Should().BeTrue();
         RequireOk((await started.WaitAsync(HangGuard)).Result);
         manager.UnregisterTestPlugin(_instanceId).Should().BeTrue();
         types.Current = noPool;
-        await StartMeetingNoPoolAsync(noPoolTime, 3);
+        await StartMeetingNoPoolAsync();
 
-        Count(logger, LogLevel.Information, "waits for the pool default, which is not running.").Should().Be(2);
+        Count(logger, LogLevel.Information, "waits for the pool default, which is not connected.").Should().Be(2);
         Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(0);
     }
 
@@ -471,13 +465,13 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var logger = new RecordingLogger<PluginInstanceManager>();
         var (_, types) = SwitchableNoPoolTypes();
         manager = NewManager(logger: logger, pooledTypes: types);
-        await StartMeetingNoPoolAsync(1);
-        await StartMeetingNoPoolAsync(2);
+        await StartMeetingNoPoolAsync();
+        await StartMeetingNoPoolAsync();
 
         await manager.StopInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
-        await StartMeetingNoPoolAsync(3);
+        await StartMeetingNoPoolAsync();
 
-        Count(logger, LogLevel.Information, "waits for the pool default, which is not running.").Should().Be(2);
+        Count(logger, LogLevel.Information, "waits for the pool default, which is not connected.").Should().Be(2);
         Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(0);
     }
 
@@ -487,14 +481,13 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var logger = new RecordingLogger<PluginInstanceManager>();
         var (_, types) = SwitchableNoPoolTypes();
         manager = NewManager(logger: logger, pooledTypes: types);
-        await StartMeetingNoPoolAsync(1);
-        await StartMeetingNoPoolAsync(2);
+        await StartMeetingNoPoolAsync();
+        await StartMeetingNoPoolAsync();
 
         var explicitStart = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
-        await FailWaitForPoolAsync(3);
         await explicitStart.WaitAsync(HangGuard);
 
-        Count(logger, LogLevel.Information, "waits for the pool default, which is not running.").Should().Be(2);
+        Count(logger, LogLevel.Information, "waits for the pool default, which is not connected.").Should().Be(2);
         Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(0);
     }
 
@@ -504,13 +497,13 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var logger = new RecordingLogger<PluginInstanceManager>();
         var (_, types) = SwitchableNoPoolTypes();
         manager = NewManager(logger: logger, pooledTypes: types);
-        await StartMeetingNoPoolAsync(1);
-        await StartMeetingNoPoolAsync(2);
+        await StartMeetingNoPoolAsync();
+        await StartMeetingNoPoolAsync();
 
         ((IRunningPluginGrants)manager).ResetRecoveryBackoffs();
-        await StartMeetingNoPoolAsync(3);
+        await StartMeetingNoPoolAsync();
 
-        Count(logger, LogLevel.Information, "waits for the pool default, which is not running.").Should().Be(1);
+        Count(logger, LogLevel.Information, "waits for the pool default, which is not connected.").Should().Be(1);
         Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(0);
     }
 
@@ -552,13 +545,13 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         manager = ManagerWithNoPool();
 
-        await StartMeetingNoPoolAsync(1);
-        await StartMeetingNoPoolAsync(2);
-        await StartMeetingNoPoolAsync(3);
+        await StartMeetingNoPoolAsync();
+        await StartMeetingNoPoolAsync();
+        await StartMeetingNoPoolAsync();
 
         var occurrences = Occurrences(FixtureTypeId);
         occurrences.Should().ContainSingle().Which.Count.Should().Be(1);
-        occurrences.Single().LatestReason.Should().Contain(PoolIds.Default).And.Contain("not running");
+        occurrences.Single().LatestReason.Should().Contain(PoolIds.Default).And.Contain("not connected");
     }
 
     [Fact]
@@ -571,13 +564,12 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         var hotLoad = PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, _instanceId, isEnabled: true, "1.0.0", registration, install, CancellationToken.None);
-        await FailWaitForPoolAsync(1);
         var outcome = await hotLoad.WaitAsync(HangGuard);
 
         outcome.Remedy.Should().Be(ActivationRemedy.None);
         manager.GetRequiresRestart(_instanceId).Should().BeNull();
         var line = install.Entries.Should().ContainSingle(entry => entry.Message.StartsWith("Plugin install:", StringComparison.Ordinal)).Subject.Message;
-        line.Should().Contain($"did not start in the pool 'default' (").And.Contain("not running");
+        line.Should().Contain($"did not start in the pool 'default' (").And.Contain("not connected");
         line.Should().NotContain("connects from outside").And.NotContain("own code");
     }
 
@@ -653,10 +645,10 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         replicas.TryGetLocal("second").Returns(new PoolReplica("second", PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), lost.Token));
         var audit = new ServiceCollection().AddSingleton(Substitute.For<Reeve.Application.Auditing.IAuditWriter>()).BuildServiceProvider();
         var verification = new PooledTypeVerification(
-            TimeProvider.System, new PoolCalls(() => replicas, TestPoolLaunches.Child()), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
+            TimeProvider.System, new PoolCalls(() => replicas), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
             audit.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
         var types = PooledFactories.TypesOver(
-            replicas, new PoolCalls(() => replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            replicas, new PoolCalls(() => replicas), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification);
         manager = NewManager(logger: logger, pooledTypes: types);
 
@@ -677,12 +669,12 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager = NewManager(
             metrics: new Reeve.Application.Telemetry.DomainMetrics(meters),
             pooledTypes: PooledFactories.TypesOver(
-                new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+                new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
                 options: new PluginsOptions { PluginsDirectory = _root }));
 
-        await StartMeetingNoPoolAsync(1);
-        await StartMeetingNoPoolAsync(2);
-        await StartMeetingNoPoolAsync(3);
+        await StartMeetingNoPoolAsync();
+        await StartMeetingNoPoolAsync();
+        await StartMeetingNoPoolAsync();
 
         errors.Count.Should().Be(0);
     }
@@ -717,33 +709,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         await RecoverAsync();
 
         errors.Count.Should().Be(2);
-    }
-
-    [Fact]
-    public async Task A_fault_keeps_its_pool_while_the_next_attempt_runs()
-    {
-        InstallPoolFixture();
-        SetConfig();
-        rig.Assignments.Assign(FixtureTypeId, "ghost");
-        var waiting = PooledFactories.TypesOver(
-            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time,
-            options: new PluginsOptions { PluginsDirectory = _root });
-        var types = new SwitchableTypes(ManagerTypesAssigned());
-        manager = NewManager(pooledTypes: types);
-        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
-        var snapshot = (IPluginFaultSnapshot)manager;
-        snapshot.StandingFaults().Should().ContainSingle().Which.AwayPoolId.Should().Be("ghost");
-        types.Current = waiting;
-
-        manager.TryRequestStart(_instanceId, out var attempt).Should().BeTrue();
-        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, 1);
-        var during = snapshot.StandingFaults();
-
-        during.Should().ContainSingle().Which.Should().Match<StandingPluginFault>(
-            fault => fault.InstanceId == _instanceId && fault.AwayPoolId == "ghost" && fault.Message.Contains("the pool 'ghost' is not connected", StringComparison.Ordinal));
-        rig.Time.Advance(PooledPlugin.PoolComesUp);
-        await attempt.WaitAsync(HangGuard);
-        snapshot.StandingFaults().Should().ContainSingle().Which.AwayPoolId.Should().Be(PoolIds.Default, "a failure for lack of the launched pool carries that pool");
     }
 
     private sealed class ScopedMeterFactory : IMeterFactory
@@ -794,7 +759,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var noPool = PooledFactories.TypesOver(
-            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root });
         return (noPool, new SwitchableTypes(noPool));
     }
@@ -816,31 +781,20 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         return NewManager(
             logger: logger,
             pooledTypes: PooledFactories.TypesOver(
-                new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+                new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
                 options: new PluginsOptions { PluginsDirectory = _root }));
     }
 
-    private async Task StartMeetingNoPoolAsync(int attempt) => await StartMeetingNoPoolAsync(rig.Time, attempt);
-
-    private async Task StartMeetingNoPoolAsync(ObservedTimeProvider time, int attempt)
+    private async Task StartMeetingNoPoolAsync()
     {
         manager!.TryRequestStart(_instanceId, out var completion).Should().BeTrue();
-        await time.WaitForTimerAsync(PooledPlugin.PoolComesUp, attempt);
-        time.Advance(PooledPlugin.PoolComesUp);
         await completion.WaitAsync(HangGuard);
     }
 
     private async Task SweepMeetingNoPoolAsync(int sweep)
     {
         (await manager!.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1, $"sweep {sweep} finds the instance due");
-        await FailWaitForPoolAsync(sweep);
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
-    }
-
-    private async Task FailWaitForPoolAsync(int occurrence)
-    {
-        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, occurrence);
-        rig.Time.Advance(PooledPlugin.PoolComesUp);
     }
 
     private async Task RecoverAsync()
@@ -1097,10 +1051,10 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         Install("2.0.0", "PluginForPool/PluginForPool", FixtureTypeId);
         var registry = PooledFactories.EmptyRegistry(rig.Time);
-        var newer = PooledFactories.FactoriesOver(rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time)
+        var newer = PooledFactories.FactoriesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time)
             .Create(FixtureTypeId, "2.0.0", Path.Combine(_root, "repo", "2.0.0", "PluginForPool.dll"), rig.Factory.Declared);
         registry.TryRegister(newer, PluginFactoryOrigin.HotNativeInstall, "2.0.0").Should().BeTrue();
-        var types = PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time, registry, new PluginsOptions { PluginsDirectory = _root });
+        var types = PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, registry, new PluginsOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: types);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -1483,7 +1437,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
     private PooledPluginTypes SigningTypes() =>
         PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root, RequireSignature = true },
             installRecords: InstallRecordScopes());
 
@@ -1503,11 +1457,11 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     private PooledPluginTypes ManagerTypes() =>
-        PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
+        PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
 
     private PooledPluginTypes ManagerTypesAssigned() =>
         PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications);
 
     private static async Task AdvanceUntilCompletedAsync(TimerCountingTimeProvider clock, Task<CallResult> start)

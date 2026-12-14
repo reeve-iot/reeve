@@ -52,7 +52,7 @@ public sealed class PluginFlowsRoutingTests
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Routed", "A routed type", PluginCategory.InputOutput, [], [], [], [], [], true),
             new PluginPartsDescriptor([], [], []));
-        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas, TestPoolLaunches.Child()), new PooledBindings(), TimeProvider.System)
+        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System)
             .Create(TypeId, version, InstalledPath, declared);
         registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, version).Should().BeTrue();
         return factory;
@@ -93,7 +93,7 @@ public sealed class PluginFlowsRoutingTests
     {
         var replica = new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, new ActionsCaller(), CancellationToken.None);
         var replicas = Substitute.For<IPoolReplicas>();
-        replicas.WaitForLocalAsync(PoolIds.Default, Arg.Any<CancellationToken>()).Returns(replica);
+        replicas.TryGetLocal(PoolIds.Default).Returns(replica);
         replicas.Find(replica.ReplicaId).Returns(replica);
         var instanceId = Guid.NewGuid();
         var plugin = PooledPluginOf(instanceId, replicas);
@@ -165,7 +165,7 @@ public sealed class PluginFlowsRoutingTests
             PoolHostFakes.Create().Host,
             replicas,
             FixedPoolAssignments.Placing(TypeId),
-            new PoolCalls(() => replicas, TestPoolLaunches.Child()),
+            new PoolCalls(() => replicas),
             new PooledBindings(),
             TimeProvider.System,
             PooledEgressParts.WithoutGates,

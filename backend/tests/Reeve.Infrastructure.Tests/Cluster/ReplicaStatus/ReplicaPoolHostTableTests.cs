@@ -50,7 +50,7 @@ public sealed class ReplicaPoolHostTableTests
         clock.UtcNow.Returns(Now);
         var reader = new ReplicaRosterReader(bootState, status, time, new RecoveryReplicaIdentity("reeve-0"), mode,
             Options.Create(new CoordinationOptions()), clock, NullLogger<ReplicaRosterReader>.Instance);
-        return new ReplicaPoolHostTable(reader, new LocalHostedPools(presence, TestPoolLaunches.Child(), placements, manager, Substitute.For<IPluginAssemblyChangeStore>(), holdsFeedSubscription),
+        return new ReplicaPoolHostTable(reader, new LocalHostedPools(presence, placements, manager, Substitute.For<IPluginAssemblyChangeStore>(), holdsFeedSubscription),
             processIdentity, logger ?? NullLogger<ReplicaPoolHostTable>.Instance);
     }
 

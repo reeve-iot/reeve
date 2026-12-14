@@ -218,7 +218,7 @@ public sealed class PooledWebRtcSourceTests
 
         var failure = (await open.Should().ThrowAsync<PooledPluginCallException>().GuardedAsync("the open to be refused")).Which;
         failure.Code.Should().Be(PoolCallCodes.SessionEnded);
-        failure.Message.Should().Be(PooledPlugin.PoolNotRunningMessage);
+        failure.Message.Should().Be(PooledCallFailures.NotConnected(PoolIds.Default));
         rig.Calls.CountOf(CameraTargets.Open).Should().Be(0);
     }
 

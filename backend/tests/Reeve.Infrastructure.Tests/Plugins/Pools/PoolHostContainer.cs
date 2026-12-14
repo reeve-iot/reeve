@@ -306,8 +306,8 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     {
         records.MarkBootFinished();
         var recovery = new PoolPublishRecovery(
-            PoolDirectory, manager, provider.GetRequiredService<IPoolAssignments>(), new SafeModeState(false, null), records,
-            provider.GetRequiredService<PoolLaunches>(), provider.GetRequiredService<ILogger<PoolPublishRecovery>>());
+            PoolDirectory, manager, provider.GetRequiredService<IPoolAssignments>(), new SafeModeState(false, null),
+            provider.GetRequiredService<ILogger<PoolPublishRecovery>>());
         publishRecoveries.Add(recovery);
         await recovery.StartAsync(CancellationToken.None).WaitAsync(Guard);
     }

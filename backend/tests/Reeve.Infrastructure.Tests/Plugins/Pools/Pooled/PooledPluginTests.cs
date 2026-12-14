@@ -107,40 +107,14 @@ public sealed class PooledPluginTests
         await using var rig = await PooledRig.StartAsync();
         rig.Assignments.Assign(PooledRig.FixtureTypeId, "ghost");
         var instance = rig.NewInstance();
-        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard));
 
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         failure.Message.Should().Contain("the pool 'ghost' is not connected").And.NotContain("default pool").And.NotContain("within");
         PooledCallFailures.MetNoPool(failure).Should().BeTrue();
-        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "no wait was started");
         rig.Calls.Targets.Should().BeEmpty();
         instance.Plugin.PoolId.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task A_start_in_the_default_pool_with_no_replica_still_waits_the_pool_comes_up_budget()
-    {
-        await using var rig = await PooledRig.StartAsync();
-        var never = new NeverPublishedReplicas();
-        var factory = PooledFactories.Of(
-            rig.Descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), never, new PoolCalls(() => never, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
-            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, rig.Handles, 10_000,
-            assignments: rig.Assignments);
-        var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);
-        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
-
-        var starting = plugin.StartAsync(CancellationToken.None);
-        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, waits + 1).WaitAsync(HangGuard);
-        starting.IsCompleted.Should().BeFalse("the start waits for the pool");
-        rig.Time.Advance(PooledPlugin.PoolComesUp);
-        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => starting.WaitAsync(HangGuard));
-
-        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
-        failure.Message.Should().Contain("the pool 'default' is not running").And.Contain("within 20 s");
-        failure.AwayPoolId.Should().Be(PoolIds.Default);
-        plugin.PoolId.Should().BeNull();
     }
 
     [Fact]
@@ -149,11 +123,10 @@ public sealed class PooledPluginTests
         await using var rig = await PooledRig.StartAsync();
         var never = new NeverPublishedReplicas();
         var factory = PooledFactories.Of(
-            rig.Descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), never, new PoolCalls(() => never, TestPoolLaunches.None()), rig.Bindings, rig.Time,
+            rig.Descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), never, new PoolCalls(() => never), rig.Bindings, rig.Time,
             PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, rig.Handles, 10_000,
             assignments: rig.Assignments);
         var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);
-        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard));
 
@@ -161,7 +134,6 @@ public sealed class PooledPluginTests
         failure.Message.Should().Contain($"the pool '{PoolIds.Default}' is not connected").And.NotContain("within");
         failure.AwayPoolId.Should().Be(PoolIds.Default);
         PooledCallFailures.MetNoPool(failure).Should().BeTrue();
-        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "no wait was started");
         plugin.PoolId.Should().BeNull();
     }
 
@@ -195,7 +167,7 @@ public sealed class PooledPluginTests
     private static PooledTypeVerification RealVerification(PooledRig rig)
     {
         var provider = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
-        return new PooledTypeVerification(TimeProvider.System, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(), provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+        return new PooledTypeVerification(TimeProvider.System, new PoolCalls(() => rig.Replicas), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(), provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
     }
 
     [Fact]
@@ -736,10 +708,10 @@ public sealed class PooledPluginTests
 
         var health = instance.Plugin.GetHealth();
         health.Status.Should().Be(PluginHealthStatus.Faulted);
-        health.Message.Should().Be(PooledPlugin.PoolNotRunningMessage);
+        health.Message.Should().Be(PooledCallFailures.NotConnected(PoolIds.Default));
         var command = () => input.SendDeviceCommandAsync(Source, "echo", "{}", CancellationToken.None);
         var failure = await command.Should().ThrowAsync<PooledPluginCallException>();
-        failure.Which.Message.Should().Be(PooledPlugin.PoolNotRunningMessage);
+        failure.Which.Message.Should().Be(PooledCallFailures.NotConnected(PoolIds.Default));
         await instance.Plugin.StopAsync(CancellationToken.None);
         await instance.Plugin.DisposeAsync();
         rig.Calls.Targets.Should().HaveCount(callsBefore);
@@ -760,7 +732,7 @@ public sealed class PooledPluginTests
         var health = instance.Plugin.GetHealth();
         await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
         health.Status.Should().Be(PluginHealthStatus.Faulted);
-        health.Message.Should().Be(PooledPlugin.PoolNotRunningMessage);
+        health.Message.Should().Be(PooledCallFailures.NotConnected(PoolIds.Default));
         var command = () => input.SendDeviceCommandAsync(Source, "echo", "{}", CancellationToken.None);
         var failure = await command.Should().ThrowAsync<PooledPluginCallException>();
         failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
@@ -784,7 +756,7 @@ public sealed class PooledPluginTests
         var command = () => input!.SendDeviceCommandAsync(Source, "echo", "{}", CancellationToken.None);
         var failure = await command.Should().ThrowAsync<PooledPluginCallException>();
         failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
-        failure.Which.Message.Should().Be(PooledPlugin.PoolNotRunningMessage);
+        failure.Which.Message.Should().Be(PooledCallFailures.NotConnected(PoolIds.Default));
         rig.Calls.Targets.Should().HaveCount(callsBefore);
         await instance.Plugin.DisposeAsync();
     }

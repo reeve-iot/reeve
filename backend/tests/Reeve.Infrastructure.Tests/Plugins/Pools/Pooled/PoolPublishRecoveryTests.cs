@@ -221,12 +221,12 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         await RecoveryAsync(observed);
         var second = await rig.AddPoolAsync(SecondPool);
         await PublicationsSeenAsync(2);
-        await BootWaitersAsync(1);
+        await BootWaitersAsync(2);
 
-        manager!.IsInstanceRunning(_instanceId).Should().BeFalse("the publication of the pool that connects from outside waits for the boot");
+        manager!.IsInstanceRunning(_instanceId).Should().BeFalse("the publication of a pool waits for the boot");
         observed.Answers.Should().BeEmpty();
         _records.MarkBootFinished();
-        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
+        await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
 
         observed.Answers.Sum().Should().Be(1);
@@ -244,7 +244,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         var recovery = await RecoveryAsync(observed);
         var second = await rig.AddPoolAsync(SecondPool);
         await PublicationsSeenAsync(2);
-        await BootWaitersAsync(1);
+        await BootWaitersAsync(2);
 
         await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
@@ -262,55 +262,29 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         await RecoveryAsync(observed);
         var second = await rig.AddPoolAsync(SecondPool);
         await PublicationsSeenAsync(2);
-        await BootWaitersAsync(1);
+        await BootWaitersAsync(2);
         await second.LoseAsync();
-        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         _records.MarkBootFinished();
-        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
+        await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
         await manager!.SettledAsync(_instanceId).WaitAsync(HangGuard);
 
-        observed.Answers.Should().Equal(0);
+        observed.Answers.Should().Equal(0, 0);
         log.Everything().Should().BeEmpty("a publication whose replica is lost when the boot finishes starts nothing and writes no line");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("is not connected");
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "the start that failed at once as not connected records no back-off");
-        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "the start fails at once as not connected");
         second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
     }
 
     [Fact]
-    public async Task A_publish_of_the_default_pool_before_the_boot_finished_starts_nothing_and_logs_nothing()
+    public async Task A_publish_of_the_default_pool_before_the_boot_finished_starts_its_waiting_instances_when_the_boot_finishes()
     {
         InstallPoolFixture();
         SetConfig();
         manager = NewManager(pooledTypes: Types());
         var observed = new ObservedStarts(manager);
-        var recovery = await RecoveryAsync(observed);
-        await rig.AddPoolAsync(OtherPool);
-        await PublicationsSeenAsync(2);
-        await BootWaitersAsync(1);
-
-        _records.MarkBootFinished();
-        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
-        await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
-
-        observed.Entered.Should().Be(1, "only the publication of the pool that connects from outside started a recovery");
-        observed.Answers.Should().Equal(0);
-        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the default pool's publication inside the boot starts nothing");
-        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
-        log.Everything().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_publish_of_the_default_pool_that_connects_before_the_boot_finished_starts_its_waiting_instances_when_the_boot_finishes()
-    {
-        InstallPoolFixture();
-        SetConfig();
-        var none = TestPoolLaunches.None();
-        manager = NewManager(pooledTypes: Types(none));
-        var observed = new ObservedStarts(manager);
-        await RecoveryAsync(observed, launches: none);
+        await RecoveryAsync(observed);
         await PublicationsSeenAsync(1);
         await BootWaitersAsync(1);
 
@@ -325,35 +299,6 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         PoolOfRunning().Should().Be(PoolIds.Default);
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
         log.At(LogLevel.Information).Should().Equal("Pool default is published; starting its 1 waiting plugin instances.");
-    }
-
-    [Fact]
-    public async Task A_default_pool_instance_whose_boot_pass_start_failed_is_started_by_the_first_sweep_not_at_the_boot_end()
-    {
-        InstallPoolFixture();
-        SetConfig();
-        manager = NewManager(pooledTypes: Types());
-        rig.Calls.FailCalls(LifecycleTargets.Create, new PoolCallException(PoolCallCodes.SessionEnded, "The pool session ended."));
-        (await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard)).Should().NotBeOfType<CallResult.Ok>();
-        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
-        var observed = new ObservedStarts(manager);
-        var recovery = await RecoveryAsync(observed);
-        await rig.AddPoolAsync(OtherPool);
-        await PublicationsSeenAsync(2);
-        await BootWaitersAsync(1);
-
-        _records.MarkBootFinished();
-        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
-        await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
-
-        observed.Entered.Should().Be(1, "only the publication of the pool that connects from outside started a recovery");
-        observed.Answers.Should().Equal(0);
-        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1, "the boot end did not retry the failed start");
-        log.Everything().Should().BeEmpty();
-        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
-        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
-
-        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(2, "the first sweep started it");
     }
 
     [Fact]
@@ -440,7 +385,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         InstallAndAssign();
         var look = new HoldingLook(rig.Replicas);
         manager = NewManager(pooledTypes: PooledFactories.TypesOver(
-            look, new PoolCalls(() => look, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            look, new PoolCalls(() => look), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications));
         _records.MarkBootFinished();
         var observed = new ObservedStarts(manager);
@@ -518,7 +463,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
                 secondCall.TrySetResult();
                 return Task.FromResult(0);
             });
-        var recovery = new PoolPublishRecovery(replicas, starts, Substitute.For<IPoolAssignments>(), new SafeModeState(false, null), _records, TestPoolLaunches.Child(), log);
+        var recovery = new PoolPublishRecovery(replicas, starts, Substitute.For<IPoolAssignments>(), new SafeModeState(false, null), log);
         services.Add(new Stopping(recovery));
         await recovery.StartAsync(CancellationToken.None);
 
@@ -543,10 +488,8 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     {
         InstallAndAssign();
         manager = NewManager(pooledTypes: Types());
-        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
         var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
         (await start.WaitAsync(HangGuard)).Should().NotBeOfType<CallResult.Ok>();
-        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "a start for a pool that connects from outside does not wait");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
     }
 
@@ -554,7 +497,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     {
         var coordination = Substitute.For<Reeve.Infrastructure.Cluster.IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(true);
-        return new PoolHostRule(coordination, TestPoolLaunches.Child(), replicas, assignments);
+        return new PoolHostRule(coordination, replicas, assignments);
     }
 
     private void InstallAndAssign()
@@ -564,10 +507,10 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         rig.Assignments.Assign(FixtureTypeId, SecondPool);
     }
 
-    private async Task<PoolPublishRecovery> RecoveryAsync(IWaitingInstanceStarts starts, bool safeMode = false, PoolLaunches? launches = null)
+    private async Task<PoolPublishRecovery> RecoveryAsync(IWaitingInstanceStarts starts, bool safeMode = false)
     {
         seen = new CountingPublications(rig.Publications);
-        var recovery = new PoolPublishRecovery(seen, starts, rig.Assignments, new SafeModeState(safeMode, safeMode ? "test" : null), _records, launches ?? TestPoolLaunches.Child(), log);
+        var recovery = new PoolPublishRecovery(seen, starts, rig.Assignments, new SafeModeState(safeMode, safeMode ? "test" : null), log);
         services.Add(new Stopping(recovery));
         await recovery.StartAsync(CancellationToken.None);
         return recovery;
@@ -575,9 +518,9 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
 
     private string? PoolOfRunning() => ((PooledPlugin)manager!.GetLoadedPlugin(_instanceId)!).PoolId;
 
-    private PooledPluginTypes Types(PoolLaunches? launches = null) =>
+    private PooledPluginTypes Types() =>
         PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas, launches ?? TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications);
 
     private sealed class Stopping(Microsoft.Extensions.Hosting.BackgroundService service) : IAsyncDisposable

@@ -741,7 +741,6 @@ public sealed partial class PooledWorkflowBlockPluginTests
         rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
         var factory = rig.Factory();
         await using var run = rig.NewRun();
-        var timersBefore = rig.Scopes.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         var failure = await FailureAsync(() => ExecuteAsync(rig, factory, run));
 
@@ -749,7 +748,6 @@ public sealed partial class PooledWorkflowBlockPluginTests
         ((IWorkflowCodedException)failure).Code.Should().Be(PooledBlockCodes.PoolLost);
         failure.Should().BeAssignableTo<HttpRequestException>("the executor retries it");
         failure.Message.Should().Contain("'second'").And.Contain("not connected");
-        rig.Scopes.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
         rig.Scopes.Opened.Should().BeEmpty();
     }
 

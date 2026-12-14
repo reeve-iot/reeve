@@ -25,10 +25,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal class PooledPlugin : PooledInstance
 {
-    public const string PoolNotRunningMessage = "The pool process that ran this plugin is not running.";
-
-    public static readonly TimeSpan PoolComesUp = TimeSpan.FromSeconds(20);
-
     public static readonly TimeSpan FirstDialWindow = ReconnectBackoff.DefaultMaxDelay + (2 * PoolHandshake.Timeout);
 
     private readonly string assemblyPath;
@@ -106,7 +102,7 @@ internal class PooledPlugin : PooledInstance
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         var (running, assemblySha256) = await VerifyTypeAsync(
-            replicas, calls.Launches, timeProvider, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+            replicas, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
         var offer = await offers.ForAsync(running, pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
         poolId = running.PoolId;
         var replicaId = running.ReplicaId;
@@ -187,8 +183,6 @@ internal class PooledPlugin : PooledInstance
 
     internal static async Task<(PoolReplica Replica, string AssemblySha256)> VerifyTypeAsync(
         IPoolReplicas replicas,
-        PoolLaunches launches,
-        TimeProvider timeProvider,
         IPooledTypeVerification verification,
         PluginAssemblyHashes hashes,
         string pluginTypeId,
@@ -203,28 +197,11 @@ internal class PooledPlugin : PooledInstance
             throw PooledCallFailures.TypeUnplaced(pluginTypeId);
         }
 
-        var running = launches.Connects(poolId)
-            ? replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotConnectedForStart(pluginTypeId, poolId)
-            : await WaitForDefaultPoolAsync(replicas, timeProvider, pluginTypeId, poolId, cancellationToken).ConfigureAwait(false);
+        var running = replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotConnectedForStart(pluginTypeId, poolId);
 
         var assemblySha256 = await VerifyTypeInAsync(
             running, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
         return (running, assemblySha256);
-    }
-
-    private static async Task<PoolReplica> WaitForDefaultPoolAsync(
-        IPoolReplicas replicas, TimeProvider timeProvider, string pluginTypeId, string poolId, CancellationToken cancellationToken)
-    {
-        using var budget = new CancellationTokenSource(PoolComesUp, timeProvider);
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
-        try
-        {
-            return await replicas.WaitForLocalAsync(poolId, waiting.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, poolId, PoolComesUp);
-        }
     }
 
     internal static async Task<string> VerifyTypeInAsync(

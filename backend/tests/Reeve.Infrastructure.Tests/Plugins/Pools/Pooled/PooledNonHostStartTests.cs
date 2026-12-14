@@ -69,7 +69,7 @@ public sealed class PooledNonHostStartTests : PooledManagerTestBase, IAsyncLifet
         await rig.LoseReplica();
         (await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard))
             .Should().BeOfType<CallResult.Failed>();
-        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PooledPlugin.PoolNotRunningMessage);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PooledCallFailures.NotConnected(PoolIds.Default));
         rule.HostedElsewhere(PoolIds.Default).PlacedBy(rig.Assignments);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -102,7 +102,7 @@ public sealed class PooledNonHostStartTests : PooledManagerTestBase, IAsyncLifet
         manager = PooledManager();
         await rig.LoseReplica();
         await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
-        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PooledPlugin.PoolNotRunningMessage);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PooledCallFailures.NotConnected(PoolIds.Default));
         rule.HostedElsewhere(PoolIds.Default).PlacedBy(rig.Assignments);
         manager.RecoveryBackoff.Reset(_instanceId);
 
@@ -170,6 +170,6 @@ public sealed class PooledNonHostStartTests : PooledManagerTestBase, IAsyncLifet
         NewManager(
             registryFactory: rig.Factory, registryTypeId: FixtureTypeId, poolHostRule: rule, logger: log,
             pooledTypes: PooledFactories.TypesOver(
-                rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+                rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
                 options: new PluginsOptions { PluginsDirectory = _root }));
 }

@@ -35,11 +35,8 @@ public static class PoolAssignmentRefusals
     public static PoolAssignmentRefusedException PoolUnknown(string pluginTypeId, string poolId) =>
         new(PoolUnknownCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': no such pool is registered.");
 
-    public static PoolAssignmentRefusedException PoolNotConnected(string pluginTypeId, string poolId, string absence, bool connects) =>
-        new(PoolNotConnectedCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': the pool is {absence}. {AdviceFor(connects)}");
-
-    private static string AdviceFor(bool connects) =>
-        connects ? "Start the pool and try again." : "Try again when it runs.";
+    public static PoolAssignmentRefusedException PoolNotConnected(string pluginTypeId, string poolId, string absence) =>
+        new(PoolNotConnectedCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': the pool is {absence}. Start the pool and try again.");
 
     public static PoolAssignmentRefusedException NotPoolHost(PoolHostRefusal refusal) => new(NotPoolHostCode, refusal.Message);
 

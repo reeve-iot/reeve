@@ -344,7 +344,7 @@ public sealed class PooledEgressStartTests
         private readonly CancellationTokenSource lost = new();
         private readonly Replica replica;
 
-        private Rig(PooledEgressParts parts, bool bindFailsWhenReplacing, string poolId, PoolLaunches launches)
+        private Rig(PooledEgressParts parts, bool bindFailsWhenReplacing, string poolId)
         {
             Parts = parts;
             Cleanup = new RecordingCleanup(throws: bindFailsWhenReplacing);
@@ -358,7 +358,7 @@ public sealed class PooledEgressStartTests
             Replicas = replica;
             var assignments = new FixedPoolAssignments();
             assignments.Assign("p.type", poolId);
-            Factory = PooledFactories.Of(Descriptor(), PoolFixtureAssemblies.PathOf("PluginForPool"), Replicas, new PoolCalls(() => Replicas, launches), Bindings, TimeProvider.System, parts.Access, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000, assignments: assignments);
+            Factory = PooledFactories.Of(Descriptor(), PoolFixtureAssemblies.PathOf("PluginForPool"), Replicas, new PoolCalls(() => Replicas), Bindings, TimeProvider.System, parts.Access, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000, assignments: assignments);
         }
 
         public PooledEgressParts Parts { get; }
@@ -381,7 +381,7 @@ public sealed class PooledEgressStartTests
             bool bindFailsWhenReplacing = false, string poolId = PoolIds.Default, PoolEgressProxyOptions? section = null, bool withSection = true)
         {
             var chosen = withSection ? section ?? PooledEgressParts.AdvertisedSection() : null;
-            return new(await PooledEgressParts.StartAsync(chosen), bindFailsWhenReplacing, poolId, TestPoolLaunches.None());
+            return new(await PooledEgressParts.StartAsync(chosen), bindFailsWhenReplacing, poolId);
         }
 
         public StartedInstance NewInstance(bool withGate, Guid? instanceId = null, bool namesFacades = false, bool loseReplicaAtGateLookup = false)

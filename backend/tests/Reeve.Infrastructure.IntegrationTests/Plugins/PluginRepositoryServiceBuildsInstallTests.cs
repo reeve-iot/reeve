@@ -238,7 +238,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             Reeve.Tests.Shared.InertFileOffers.Instance,
             replicas,
             new Reeve.Tests.Shared.FixedPoolAssignments(),
-            new Reeve.Infrastructure.Plugins.Pools.PoolCalls(() => replicas, TestPoolLaunches.Child()),
+            new Reeve.Infrastructure.Plugins.Pools.PoolCalls(() => replicas),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings(),
             TimeProvider.System,
             new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess(grants, proxy, ssrf, NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginGrantStore>(), NSubstitute.Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()),

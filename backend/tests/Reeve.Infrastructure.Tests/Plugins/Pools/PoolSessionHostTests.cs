@@ -32,12 +32,11 @@ public sealed class PoolSessionHostTests
         await rig.CopiesGoneCalled.WaitAsync(HangGuard);
         rig.Directory.TryGetLocal("garage").Should().BeNull();
         rig.ReleaseCopies.SetResult();
-        var result = await running.WaitAsync(HangGuard);
+        await running.WaitAsync(HangGuard);
 
         rig.Directory.TryGetLocal("garage").Should().BeNull();
         rig.Directory.TryGetLocal("default").Should().BeNull();
-        result.AskedToStop.Should().BeFalse();
-        result.End.Should().NotBeNull();
+        rig.CopiesGoneEnd.Should().NotBeNull();
     }
 
     [Fact]
@@ -79,47 +78,6 @@ public sealed class PoolSessionHostTests
     }
 
     [Fact]
-    public async Task Stopping_cancels_lost_at_once_and_hands_the_session_to_the_stop()
-    {
-        await using var rig = new Rig();
-        var running = rig.Start("garage");
-        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
-
-        rig.Replica = replica;
-        await rig.Stopping.CancelAsync();
-        await rig.StopCalled.WaitAsync(HangGuard);
-
-        rig.Events.Should().ContainInOrder("lost cancelled at stop: True", "stop");
-        rig.Events.Should().NotContain(e => e.StartsWith("copies gone", StringComparison.Ordinal));
-        replica.Lost.IsCancellationRequested.Should().BeTrue();
-        rig.Directory.TryGetLocal("garage").Should().BeNull();
-
-        rig.ReleaseStop.SetResult();
-        var result = await running.WaitAsync(HangGuard);
-
-        result.AskedToStop.Should().BeTrue();
-        result.End.Should().BeNull();
-        rig.Events.Should().NotContain(e => e.StartsWith("copies gone", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task Stopping_after_the_session_ended_does_not_reach_the_stop_and_still_waits_for_the_copies()
-    {
-        await using var rig = new Rig();
-        var running = rig.Start("garage");
-        await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
-
-        await rig.ClosePeerAsync();
-        await rig.CopiesGoneCalled.WaitAsync(HangGuard);
-        await rig.Stopping.CancelAsync();
-        rig.ReleaseCopies.SetResult();
-        var result = await running.WaitAsync(HangGuard);
-
-        result.AskedToStop.Should().BeFalse();
-        rig.Events.Should().NotContain("stop");
-    }
-
-    [Fact]
     public async Task An_abandoned_replica_ends_its_session_and_then_waits_for_the_copies()
     {
         await using var rig = new Rig();
@@ -133,10 +91,9 @@ public sealed class PoolSessionHostTests
         rig.CopiesGoneEnd.Should().NotBeNull("the session was ended before the copies were awaited");
         replica.Lost.IsCancellationRequested.Should().BeFalse();
         rig.ReleaseCopies.SetResult();
-        var result = await running.WaitAsync(HangGuard);
+        await running.WaitAsync(HangGuard);
 
         replica.Lost.IsCancellationRequested.Should().BeTrue();
-        result.AskedToStop.Should().BeFalse();
         rig.Logs.Entries.Should().Contain(e => e.Level == LogLevel.Error && e.Message.Contains("is abandoned: the lease check failed", StringComparison.Ordinal));
     }
 
@@ -217,9 +174,8 @@ public sealed class PoolSessionHostTests
         private readonly ILoggerFactory loggerFactory;
         private readonly PoolSessionHost host;
         private readonly TaskCompletionSource copiesGoneCalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource stopCalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly CancellationTokenSource peerStop = new();
-        private Task<PoolSessionResult>? running;
+        private Task? running;
         private PoolSession? peer;
         private Task<PoolSessionEnd>? peerRun;
 
@@ -234,25 +190,17 @@ public sealed class PoolSessionHostTests
 
         public RecordingLoggerProvider Logs { get; } = new();
 
-        public CancellationTokenSource Stopping { get; } = new();
-
         public ConcurrentQueue<string> EventLog { get; } = new();
 
         public IEnumerable<string> Events => EventLog.ToArray();
 
         public TaskCompletionSource ReleaseCopies { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public TaskCompletionSource ReleaseStop { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
         public Task CopiesGoneCalled => copiesGoneCalled.Task;
-
-        public Task StopCalled => stopCalled.Task;
 
         public PoolSessionEnd? CopiesGoneEnd { get; private set; }
 
-        public PoolReplica? Replica { get; set; }
-
-        public Task<PoolSessionResult> Start(string poolId, Action<PoolReplica>? published = null)
+        public Task Start(string poolId, Action<PoolReplica>? published = null)
         {
             var replicaId = PoolReplicaId.New();
             running = host.RunAsync(
@@ -270,17 +218,7 @@ public sealed class PoolSessionHostTests
                         copiesGoneCalled.TrySetResult();
                         await ReleaseCopies.Task;
                     },
-                    async stop =>
-                    {
-                        EventLog.Enqueue($"lost cancelled at stop: {Replica!.Lost.IsCancellationRequested}");
-                        EventLog.Enqueue("stop");
-                        stopCalled.TrySetResult();
-                        await ReleaseStop.Task;
-                        await stop.CancelSession();
-                        await stop.Run;
-                    },
-                    Published: published),
-                Stopping.Token);
+                    Published: published));
             return running;
         }
 
@@ -297,8 +235,6 @@ public sealed class PoolSessionHostTests
         public async ValueTask DisposeAsync()
         {
             ReleaseCopies.TrySetResult();
-            ReleaseStop.TrySetResult();
-            await Stopping.CancelAsync();
             await peerStop.CancelAsync();
             await streams.BOutput.DisposeAsync();
             if (running is not null)
@@ -330,7 +266,6 @@ public sealed class PoolSessionHostTests
 
             await streams.DisposeAsync();
             peerStop.Dispose();
-            Stopping.Dispose();
             loggerFactory.Dispose();
         }
     }

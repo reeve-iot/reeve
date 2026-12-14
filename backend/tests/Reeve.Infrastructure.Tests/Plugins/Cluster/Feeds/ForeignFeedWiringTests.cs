@@ -82,7 +82,7 @@ public sealed class ForeignFeedWiringTests : IAsyncDisposable
         return (IDeviceReadAccess)bag[typeof(IDeviceReadAccess)];
     }
 
-    private IDeviceReadAccess SingleCopyAccess(DefaultPoolLaunch launch = DefaultPoolLaunch.Child, bool clustered = true, string? pool = null)
+    private IDeviceReadAccess SingleCopyAccess(bool clustered = true, string? pool = null)
     {
         var rig = new RemotePluginRig();
         if (pool is not null)
@@ -92,7 +92,7 @@ public sealed class ForeignFeedWiringTests : IAsyncDisposable
 
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(clustered);
-        var rule = new PoolHostRule(coordination, TestPoolLaunches.Of(launch), Substitute.For<IPoolReplicas>(), rig.Assignments);
+        var rule = new PoolHostRule(coordination, Substitute.For<IPoolReplicas>(), rig.Assignments);
         return Access(rule, RemotePluginRig.TypeId);
     }
 
@@ -100,7 +100,7 @@ public sealed class ForeignFeedWiringTests : IAsyncDisposable
     {
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(true);
-        var rule = new PoolHostRule(coordination, TestPoolLaunches.Child(), Substitute.For<IPoolReplicas>(), new FixedPoolAssignments());
+        var rule = new PoolHostRule(coordination, Substitute.For<IPoolReplicas>(), new FixedPoolAssignments());
         return Access(rule, "in.process");
     }
 
@@ -259,15 +259,9 @@ public sealed class ForeignFeedWiringTests : IAsyncDisposable
     [Theory]
     [InlineData("in-process")]
     [InlineData("one-backend")]
-    [InlineData("launched-default")]
     public async Task A_foreign_state_reaches_no_scoped_feed_of_an_instance_without_one_copy(string kind)
     {
-        var access = kind switch
-        {
-            "in-process" => InProcessAccess(),
-            "one-backend" => SingleCopyAccess(clustered: false),
-            _ => SingleCopyAccess(pool: PoolIds.Default),
-        };
+        var access = kind == "in-process" ? InProcessAccess() : SingleCopyAccess(clustered: false);
         Owns(Source);
         access.StateFeed.Subscribe(OnState);
         access.TypedStateFeed.Subscribe(OnTyped);

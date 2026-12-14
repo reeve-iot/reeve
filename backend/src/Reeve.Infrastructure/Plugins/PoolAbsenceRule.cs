@@ -10,8 +10,7 @@ public sealed class PoolAbsenceRule(
     IPoolAssignments assignments,
     IPoolPresence poolPresence,
     TimeProvider time,
-    HostStartMoment hostStart,
-    PoolLaunches launches)
+    HostStartMoment hostStart)
 {
     public PoolAbsence? Of(string pluginTypeId, StandingPluginFault? standing)
     {
@@ -24,7 +23,7 @@ public sealed class PoolAbsenceRule(
         var present = poolPresence.Of(poolId);
         if (present.Replica is not null)
             return null;
-        if (!present.EverPublished && StillComingUp(poolId, present))
+        if (!present.EverPublished && StillComingUp())
             return null;
         return new PoolAbsence(poolId, present);
     }
@@ -40,11 +39,6 @@ public sealed class PoolAbsenceRule(
         && assignments.PoolOf(pluginTypeId) is { } poolId
         && string.Equals(standing.AwayPoolId, poolId, StringComparison.Ordinal);
 
-    private bool StillComingUp(string poolId, PoolPresence present)
-    {
-        var now = time.GetUtcNow();
-        if (launches.Connects(poolId))
-            return hostStart.At is not { } startedAt || now - startedAt < PooledPlugin.FirstDialWindow;
-        return now - present.Since < PooledPlugin.PoolComesUp;
-    }
+    private bool StillComingUp() =>
+        hostStart.At is not { } startedAt || time.GetUtcNow() - startedAt < PooledPlugin.FirstDialWindow;
 }

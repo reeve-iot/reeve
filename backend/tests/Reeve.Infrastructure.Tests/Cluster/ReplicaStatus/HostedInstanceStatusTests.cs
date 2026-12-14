@@ -30,7 +30,7 @@ public sealed class HostedInstanceStatusTests
         placements.RunningPools().Returns(new Dictionary<Guid, string> { [instanceId] = "garage" });
         manager.GetPluginIncarnation(instanceId).Returns(new PluginIncarnation(plugin, incarnation));
         manager.GetLoadedAssemblyPath(instanceId).Returns(assemblyPath);
-        return new LocalHostedPools(presence, TestPoolLaunches.Child(), placements, manager, changes).Current().Single().Instances.Single();
+        return new LocalHostedPools(presence, placements, manager, changes).Current().Single().Instances.Single();
     }
 
     [Fact]

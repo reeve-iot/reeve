@@ -52,14 +52,6 @@ internal static class PooledCallFailures
             AwayPoolId = poolId, Absence = PoolFailures.NotConnectedWords,
         };
 
-    public static PooledPluginCallException PoolNotRunningForStart(string pluginTypeId, string poolId, TimeSpan waited) =>
-        new(
-            PluginCallCodes.PoolNotRunning,
-            $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is {PoolFailures.NotRunningWords} ({PluginCallCodes.PoolNotRunning}): the pool did not come up within {waited.TotalSeconds:0} s.")
-        {
-            AwayPoolId = poolId, Absence = PoolFailures.NotRunningWords,
-        };
-
     public static PooledPluginCallException ProxyAddressMissing(string pluginTypeId, string poolId) =>
         new(
             EgressProxyNotConfigured,

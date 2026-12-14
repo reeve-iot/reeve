@@ -14,28 +14,10 @@ public sealed class PluginPoolsOptionsTests
         Validator().Validate(null, new PluginPoolsOptions()).Succeeded.Should().BeTrue();
     }
 
-    [Fact]
-    public void A_launch_of_child_refuses_the_start_and_names_the_pool_to_run_instead()
-    {
-        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.Child } };
-
-        var result = Validator().Validate(null, options);
-
-        result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Launch is Child").And.Contain("no longer launches a pool process")
-            .And.Contain("plugin-pool").And.Contain("REEVE_POOL_ID");
-    }
-
-    [Fact]
-    public void A_launch_of_child_read_from_the_configuration_refuses_the_start()
-    {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Plugins:Pools:Default:Launch"] = "Child" }).Build();
-        var options = configuration.GetSection(PluginPoolsOptions.SectionName).Get<PluginPoolsOptions>()!;
-
-        Validator().Validate(null, options).FailureMessage.Should().Contain("no longer launches a pool process");
-    }
-
     [Theory]
+    [InlineData("Launch", "Child")]
+    [InlineData("Launch", "None")]
+    [InlineData("Launch", "not-a-mode")]
     [InlineData("HostPath", "Reeve.PluginHost.dll")]
     [InlineData("StartTimeout", "00:00:00")]
     [InlineData("RestartDelay", "00:00:00.010")]
@@ -64,12 +46,10 @@ public sealed class PluginPoolsOptionsTests
             .And.Contain("Settings > Plugins > Pools").And.Contain("Plugins__Pools__Default__Token_FILE");
     }
 
-    [Theory]
-    [InlineData(DefaultPoolLaunch.Child)]
-    [InlineData(DefaultPoolLaunch.None)]
-    public void A_leftover_default_pool_setting_refuses_the_start_whatever_the_launch_is(DefaultPoolLaunch launch)
+    [Fact]
+    public void A_leftover_default_pool_token_refuses_the_start()
     {
-        var options = new PluginPoolsOptions { Default = { Launch = launch } };
+        var options = new PluginPoolsOptions();
 
         Validator(("Plugins:Pools:Default:Token", ConnectingToken)).Validate(null, options).Failed.Should().BeTrue();
     }
@@ -328,17 +308,6 @@ public sealed class PluginPoolsOptionsTests
     public void The_session_grace_is_three_heartbeats_and_the_bound_on_the_exit_of_the_pool(int seconds, int graceSeconds)
     {
         new PluginPoolsOptions { HeartbeatSeconds = seconds }.SessionGrace().Should().Be(TimeSpan.FromSeconds(graceSeconds));
-    }
-
-    [Fact]
-    public void A_launch_value_that_names_no_mode_is_refused_naming_its_key()
-    {
-        var options = new PluginPoolsOptions { Default = { Launch = (DefaultPoolLaunch)7 } };
-
-        var result = Validator().Validate(null, options);
-
-        result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Launch").And.Contain("Child").And.Contain("None");
     }
 
     private static PluginPoolsOptionsValidator Validator(params (string Key, string Value)[] settings) =>

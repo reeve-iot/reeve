@@ -25,7 +25,7 @@ public sealed class LocalHostedPoolsFeedSubscriptionTests
         var placements = Substitute.For<IPoolPlacements>();
         placements.RunningPools().Returns(new Dictionary<Guid, string>());
         var local = new LocalHostedPools(
-            presence, TestPoolLaunches.Child(), placements, Substitute.For<IPluginInstanceManager>(), Substitute.For<IPluginAssemblyChangeStore>(),
+            presence, placements, Substitute.For<IPluginInstanceManager>(), Substitute.For<IPluginAssemblyChangeStore>(),
             replica => rig.Handles.Holds<PooledFeedSubscription>(new PoolReplicaId(replica)));
         return local.Current().Single().FeedSubscribed;
     }

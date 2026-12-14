@@ -46,7 +46,7 @@ public sealed class PooledBlockForwardingPlacementTests
             assignments.Assign(BlocksOnlyType, placedIn);
         }
 
-        var rule = new PoolHostRule(coordination, TestPoolLaunches.Child(), new ControllableReplicas(), assignments);
+        var rule = new PoolHostRule(coordination, new ControllableReplicas(), assignments);
         return BlockForwardingDoubles.Over(rule, BlockForwardingDoubles.HostedBy(Pool), new RecordingPoolTypeForward());
     }
 }

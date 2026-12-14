@@ -193,13 +193,8 @@ internal sealed partial class PooledScopes(
     private async Task<PoolReplica> ReplicaFor(string pluginTypeId, CancellationToken cancellationToken)
     {
         var poolId = assignments.PoolOf(pluginTypeId) ?? throw PooledCallFailures.TypeUnplaced(pluginTypeId);
-        if (calls.Launches.Connects(poolId))
-        {
-            return replicas.TryGetLocal(poolId)
-                ?? throw await NotRunningAsync(pluginTypeId, poolId, cancellationToken).ConfigureAwait(false);
-        }
-
-        return await replicas.WaitForLocalAsync(poolId, cancellationToken).ConfigureAwait(false);
+        return replicas.TryGetLocal(poolId)
+            ?? throw await NotRunningAsync(pluginTypeId, poolId, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<PooledPluginCallException> NotRunningAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken) =>

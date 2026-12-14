@@ -13,8 +13,6 @@ public sealed class PluginPoolsOptions
 
     public int HeartbeatSeconds { get; set; } = PoolLiveness.DefaultHeartbeatSeconds;
 
-    public DefaultPoolOptions Default { get; set; } = new();
-
     public PoolEgressProxyOptions? EgressProxy { get; set; }
 
     public TimeSpan SessionGrace() =>
@@ -32,17 +30,6 @@ public sealed class PoolEgressProxyOptions
     public bool IsSet => ListenAddress is not null || Port is not null || AdvertisedHost is not null;
 }
 
-public enum DefaultPoolLaunch
-{
-    Child,
-    None,
-}
-
-public sealed class DefaultPoolOptions
-{
-    public DefaultPoolLaunch Launch { get; set; } = DefaultPoolLaunch.None;
-}
-
 internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) : IValidateOptions<PluginPoolsOptions>
 {
     internal const string LeftoverDefaultSettingsText =
@@ -51,19 +38,12 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
         + "Remove these settings (and Plugins__Pools__Default__Token_FILE) and start again. "
         + "Then create a pool, make it the default, run its process with the token the panel shows, and assign the native plugin types the start lists.";
 
-    internal const string LaunchRefusedText =
-        "Plugins:Pools:Default:Launch is Child, but the backend no longer launches a pool process. "
-        + "Remove the setting, or set it to None, and run the pool as a process that connects: the plugin-pool service of Compose, "
-        + "the pool Deployment of the chart, or `dotnet run --project backend/src/Reeve.PluginHost` with REEVE_POOL_ID, REEVE_POOL_URL, "
-        + "REEVE_POOL_FILES_DIR and a pool token set. The token is the one Settings > Plugins > Pools shows for the pool.";
-
     private const string KeyPrefix = PluginPoolsOptions.SectionName + ":Default:";
     private const string EgressKeyPrefix = PluginPoolsOptions.SectionName + ":EgressProxy:";
     private const int MaxHostLength = 253;
 
     public ValidateOptionsResult Validate(string? name, PluginPoolsOptions options)
     {
-        var pool = options.Default;
         var failures = new List<string>();
         if (HasLeftoverDefaultSettings())
         {
@@ -73,15 +53,6 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
         if (options.HeartbeatSeconds is < 1 or > 30)
         {
             failures.Add($"{PluginPoolsOptions.SectionName}:{nameof(PluginPoolsOptions.HeartbeatSeconds)} must be between 1 and 30 seconds.");
-        }
-
-        if (!Enum.IsDefined(pool.Launch))
-        {
-            failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.Launch)} must be Child or None.");
-        }
-        else if (pool.Launch == DefaultPoolLaunch.Child)
-        {
-            failures.Add(LaunchRefusedText);
         }
 
         ValidateEgressProxy(failures, options.EgressProxy);

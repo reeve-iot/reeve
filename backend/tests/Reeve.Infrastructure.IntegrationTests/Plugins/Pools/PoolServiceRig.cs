@@ -26,7 +26,7 @@ internal static class PoolServiceRig
             db, Substitute.For<IAuthorizationService>(), clock, registry ?? EmptyRegistry(),
             directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, directory,
             Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
-            Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(),
+            Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), new PoolFailures(),
             new ReplicaIdentity("replica-A"),
             () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(),
             () => Substitute.For<IPoolHostRefusals>(),

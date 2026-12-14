@@ -41,7 +41,7 @@ internal sealed class PoolForwardRig
         Plugins.GetPlugin(InstanceId).Returns(Plugin);
         Plugins.IsPermissionGranted(InstanceId, Arg.Any<string>()).Returns(true);
         Host = new PoolForwardHost(
-            HostRelay, new PoolCalls(() => Replicas, TestPoolLaunches.Child()), Eligibility, new Lazy<IPluginInstanceManager>(Plugins),
+            HostRelay, new PoolCalls(() => Replicas), Eligibility, new Lazy<IPluginInstanceManager>(Plugins),
             [HostTargets], Time, NullLogger<PoolForwardHost>.Instance);
         Sender = new PoolForwardSender(SenderRelay);
         Destination = new PoolForwardDestination(HostRelay.Local, PoolId, ReplicaId.Value, InstanceId, Incarnation);
@@ -54,7 +54,7 @@ internal sealed class PoolForwardRig
     public const long Incarnation = 7;
 
     public PoolForwardHost HostOver(params IForwardHostTargets[] sets) =>
-        new(HostRelay, new PoolCalls(() => Replicas, TestPoolLaunches.Child()), Eligibility, new Lazy<IPluginInstanceManager>(Plugins), sets, Time, NullLogger<PoolForwardHost>.Instance);
+        new(HostRelay, new PoolCalls(() => Replicas), Eligibility, new Lazy<IPluginInstanceManager>(Plugins), sets, Time, NullLogger<PoolForwardHost>.Instance);
 
     public ReplicaRelayEnvelope Envelope { get; }
 

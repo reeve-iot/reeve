@@ -25,7 +25,7 @@ internal sealed class RemotePluginRig
         var replicas = Substitute.For<IPoolReplicas>();
         Registry = PooledFactories.EmptyRegistry(Time);
         Factory = PooledFactories.FactoriesOver(
-                replicas, new PoolCalls(() => replicas, TestPoolLaunches.Child()), new PooledBindings(), Time, assignments: Assignments)
+                replicas, new PoolCalls(() => replicas), new PooledBindings(), Time, assignments: Assignments)
             .Create(TypeId, "1.0.0", "/plugins/pool-fixture/pool-fixture.dll", PooledFactories.MinimalDeclaration);
         Registry.TryRegister(Factory, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
         Entry = EntryOf(Forward, Contracts);

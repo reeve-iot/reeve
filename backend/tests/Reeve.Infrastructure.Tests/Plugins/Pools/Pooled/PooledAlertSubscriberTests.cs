@@ -246,13 +246,11 @@ public sealed class PooledAlertSubscriberTests
         var seen = rig.Scopes.Replicas.TryGetLocal("second")!;
         await second.LoseAsync();
         var subscriber = rig.NewSubscriber(replicas: new StaleReplicas(rig.Scopes.Replicas, "second", seen));
-        var timersBefore = rig.Scopes.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         await PublishAsync(subscriber, "between");
         await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(Guard);
 
         rig.Scopes.Opened.Should().BeEmpty();
-        rig.Scopes.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
         rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which
             .Should().Contain("between").And.Contain("open").And.Contain(PluginCallCodes.PoolNotRunning);
         CodesOf(rig).Should().BeEmpty();

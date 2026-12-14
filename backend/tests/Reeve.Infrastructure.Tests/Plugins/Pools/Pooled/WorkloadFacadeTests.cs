@@ -318,18 +318,15 @@ public sealed class WorkloadFacadeTests
     public async Task A_single_copy_owner_is_told_local_whenever_any_backend_holds_the_session(
         WorkloadSessionOwnership asked, WorkloadSessionOwnership told)
     {
-        await using var rig = await PooledRig.StartAsync(poolHostRule: RuleOf(clustered: true, DefaultPoolLaunch.None));
+        await using var rig = await PooledRig.StartAsync(poolHostRule: RuleOf(clustered: true));
 
         (await OwnershipSeenAsync(rig, asked)).Should().Be(told);
     }
 
-    [Theory]
-    [InlineData(false, DefaultPoolLaunch.None)]
-    [InlineData(true, DefaultPoolLaunch.Child)]
-    public async Task An_owner_on_one_backend_or_in_the_launched_default_pool_is_told_what_the_sender_answered(
-        bool clustered, DefaultPoolLaunch launch)
+    [Fact]
+    public async Task An_owner_on_one_backend_is_told_what_the_sender_answered()
     {
-        await using var rig = await PooledRig.StartAsync(poolHostRule: RuleOf(clustered, launch));
+        await using var rig = await PooledRig.StartAsync(poolHostRule: RuleOf(clustered: false));
 
         (await OwnershipSeenAsync(rig, WorkloadSessionOwnership.Remote)).Should().Be(WorkloadSessionOwnership.Remote);
     }
@@ -341,7 +338,7 @@ public sealed class WorkloadFacadeTests
         inProcess.PluginTypeId.Returns(PooledRig.FixtureTypeId);
         var registry = PooledFactories.EmptyRegistry(TimeProvider.System);
         registry.TryRegister(inProcess, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
-        await using var rig = await PooledRig.StartAsync(poolHostRule: RuleOf(clustered: true, DefaultPoolLaunch.None, new FixedPoolAssignments()), registry: registry);
+        await using var rig = await PooledRig.StartAsync(poolHostRule: RuleOf(clustered: true, new FixedPoolAssignments()), registry: registry);
 
         (await OwnershipSeenAsync(rig, WorkloadSessionOwnership.Remote)).Should().Be(WorkloadSessionOwnership.Remote);
     }
@@ -459,11 +456,11 @@ public sealed class WorkloadFacadeTests
 
     private static string ProbeText(Reeve.Tests.Shared.ProbeFile probe) => string.Join(" | ", probe.Lines());
 
-    private static IPoolHostRule RuleOf(bool clustered, DefaultPoolLaunch launch, FixedPoolAssignments? assignments = null)
+    private static IPoolHostRule RuleOf(bool clustered, FixedPoolAssignments? assignments = null)
     {
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(clustered);
-        return new PoolHostRule(coordination, TestPoolLaunches.Of(launch), Substitute.For<IPoolReplicas>(), assignments ?? FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds));
+        return new PoolHostRule(coordination, Substitute.For<IPoolReplicas>(), assignments ?? FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds));
     }
 
     private static async Task<WorkloadSessionOwnership> OwnershipSeenAsync(PooledRig rig, WorkloadSessionOwnership answered)

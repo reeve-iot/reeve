@@ -10,7 +10,6 @@ public sealed class PoolAlertFactsReader(
     IServiceScopeFactory scopes,
     Func<PluginRegistry> registry,
     IPoolAssignments assignments,
-    PoolLaunches launches,
     Func<LocalHostedPools> local,
     HostStartMoment hostStart) : IPoolAlertFacts
 {
@@ -41,7 +40,6 @@ public sealed class PoolAlertFactsReader(
 
         var pools = new List<ConnectingPoolFact>();
         pools.AddRange(rows
-            .Where(row => launches.Connects(row.Id))
             .OrderBy(row => row.Id, StringComparer.Ordinal)
             .Select(row => new ConnectingPoolFact(row.Id, row.CreatedAtUtc, row.RequiredProcesses, waiting.GetValueOrDefault(row.Id))));
         var hostedHere = local().Current().Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal);

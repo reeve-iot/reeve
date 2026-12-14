@@ -686,7 +686,7 @@ public sealed class FeedHostEndpointsTests
             Guid.NewGuid(),
             kind,
             bound.Binding.HostServices.TryGet<IDeviceReadAccess>()!,
-            new PoolCalls(() => Substitute.For<IPoolReplicas>(), TestPoolLaunches.Child()),
+            new PoolCalls(() => Substitute.For<IPoolReplicas>()),
             rig.Handles,
             rig.Clock,
             NullLogger.Instance);
@@ -708,7 +708,7 @@ public sealed class FeedHostEndpointsTests
             Guid.NewGuid(),
             FeedKind.State,
             bound.Binding.HostServices.TryGet<IDeviceReadAccess>()!,
-            new PoolCalls(() => Substitute.For<IPoolReplicas>(), TestPoolLaunches.Child()),
+            new PoolCalls(() => Substitute.For<IPoolReplicas>()),
             rig.Handles,
             rig.Clock,
             NullLogger.Instance);

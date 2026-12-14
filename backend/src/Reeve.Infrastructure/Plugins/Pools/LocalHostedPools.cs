@@ -7,7 +7,6 @@ namespace Reeve.Infrastructure.Plugins.Pools;
 
 public sealed class LocalHostedPools(
     IPoolPresence presence,
-    PoolLaunches launches,
     IPoolPlacements placements,
     IPluginInstanceManager manager,
     IPluginAssemblyChangeStore changes,
@@ -19,7 +18,7 @@ public sealed class LocalHostedPools(
         var pools = new List<HostedPoolStatus>();
         foreach (var live in presence.Live())
         {
-            if (live.Replica is not { } replica || !launches.Connects(replica.PoolId))
+            if (live.Replica is not { } replica)
             {
                 continue;
             }

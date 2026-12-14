@@ -20,7 +20,7 @@ public sealed class TriggerPoolAbsenceTests
     private static void FailAway(TriggerStartHarness h, bool first, string poolId = "ghost")
     {
         var plugin = first ? h.Plugin(0) : h.AddPlugin();
-        plugin.Fail(TestPoolLaunches.ChildFailures().PoolNotRunning(poolId));
+        plugin.Fail(new PoolFailures().PoolNotRunning(poolId));
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class TriggerPoolAbsenceTests
     }
 
     [Fact]
-    public async Task A_trigger_whose_launched_pool_is_away_logs_one_Information_line_with_the_words_not_running_then_Debug_and_no_Error()
+    public async Task A_trigger_whose_default_pool_is_away_logs_one_Information_line_with_the_words_not_connected_then_Debug_and_no_Error()
     {
         var logger = new RecordingLogger<TriggerSyncRunner>();
         await using var h = await TriggerStartHarness.CreateAsync(1, logger);
@@ -58,28 +58,28 @@ public sealed class TriggerPoolAbsenceTests
 
         h.FactoryCreateCalls.Should().Be(3);
         var information = logger.Entries.Where(entry => entry.Level == LogLevel.Information && entry.Message.Contains(PoolIds.Default, StringComparison.Ordinal)).ToList();
-        information.Should().ContainSingle().Which.Message.Should().Contain(PoolFailures.NotRunningWords).And.NotContain(PoolFailures.NotConnectedWords);
+        information.Should().ContainSingle().Which.Message.Should().Contain(PoolFailures.NotConnectedWords).And.NotContain("not running");
         logger.Entries.Count(entry => entry.Level == LogLevel.Debug && entry.Message.Contains(PoolIds.Default, StringComparison.Ordinal)).Should().Be(2);
         logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
     }
 
     [Theory]
-    [InlineData(PoolIds.Default, PoolFailures.NotRunningWords, PoolFailures.NotConnectedWords)]
-    [InlineData("garage", PoolFailures.NotConnectedWords, PoolFailures.NotRunningWords)]
-    public async Task A_trigger_whose_pool_ended_during_the_verification_logs_one_Information_line_with_the_words_of_its_launch_then_Debug_and_no_Error(string poolId, string expected, string other)
+    [InlineData(PoolIds.Default)]
+    [InlineData("garage")]
+    public async Task A_trigger_whose_pool_ended_during_the_verification_logs_one_Information_line_with_the_words_not_connected_then_Debug_and_no_Error(string poolId)
     {
         var logger = new RecordingLogger<TriggerSyncRunner>();
         await using var h = await TriggerStartHarness.CreateAsync(1, logger);
 
-        h.Plugin(0).Fail(TestPoolLaunches.ChildFailures().PoolEndedDuringVerification("fixture.type", poolId));
+        h.Plugin(0).Fail(new PoolFailures().PoolEndedDuringVerification("fixture.type", poolId));
         await CycleAsync(h);
-        h.AddPlugin().Fail(TestPoolLaunches.ChildFailures().PoolEndedDuringVerification("fixture.type", poolId));
+        h.AddPlugin().Fail(new PoolFailures().PoolEndedDuringVerification("fixture.type", poolId));
         await CycleAsync(h);
-        h.AddPlugin().Fail(TestPoolLaunches.ChildFailures().PoolEndedDuringVerification("fixture.type", poolId));
+        h.AddPlugin().Fail(new PoolFailures().PoolEndedDuringVerification("fixture.type", poolId));
         await CycleAsync(h);
 
         var information = logger.Entries.Where(entry => entry.Level == LogLevel.Information && entry.Message.Contains(poolId, StringComparison.Ordinal)).ToList();
-        information.Should().ContainSingle().Which.Message.Should().Contain(expected).And.NotContain(other);
+        information.Should().ContainSingle().Which.Message.Should().Contain(PoolFailures.NotConnectedWords).And.NotContain("not running");
         logger.Entries.Count(entry => entry.Level == LogLevel.Debug && entry.Message.Contains(poolId, StringComparison.Ordinal)).Should().Be(2);
         logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
     }
@@ -90,7 +90,7 @@ public sealed class TriggerPoolAbsenceTests
         var logger = new RecordingLogger<TriggerSyncRunner>();
         await using var h = await TriggerStartHarness.CreateAsync(1, logger);
 
-        h.Plugin(0).Fail(TestPoolLaunches.ChildFailures().DescribeOverran("fixture.type", PoolIds.Default, TimeSpan.FromSeconds(30)));
+        h.Plugin(0).Fail(new PoolFailures().DescribeOverran("fixture.type", PoolIds.Default, TimeSpan.FromSeconds(30)));
         await CycleAsync(h);
 
         logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Error);

@@ -582,7 +582,6 @@ internal sealed partial class ExternalPoolSessions(
                     socket,
                     TimeSpan.FromSeconds(heartbeatSeconds),
                     end => SessionEndedAsync(slot, end, ended),
-                    stop => stop.CancelSession(),
                     replica =>
                     {
                         lock (gate)
@@ -592,8 +591,7 @@ internal sealed partial class ExternalPoolSessions(
 
                         LogConnected(logger, slot.PoolId, slot.ReplicaId);
                     },
-                    slot.Close.Token),
-                CancellationToken.None).ConfigureAwait(false);
+                    slot.Close.Token)).ConfigureAwait(false);
         }
         catch (Exception exception)
         {

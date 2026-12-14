@@ -864,14 +864,12 @@ public sealed class PooledScopesTests
         await using var rig = await ScopeRig.StartAsync();
         rig.AddPool(SecondPool);
         rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
-        var timersBefore = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None).WaitAsync(HangGuard));
 
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         failure.Message.Should().Contain($"'{SecondPool}'").And.Contain("not connected");
         PooledCallFailures.MetNoPool(failure).Should().BeTrue();
-        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
         rig.ScopeWaits.Waits.Should().Be(0);
         rig.Opened.Count.Should().Be(0);
     }
@@ -881,14 +879,12 @@ public sealed class PooledScopesTests
     {
         await using var rig = await ScopeRig.StartAsync();
         await rig.LosePoolAsync();
-        var timersBefore = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None).WaitAsync(HangGuard));
 
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         failure.Message.Should().Contain($"'{PoolIds.Default}'").And.Contain("not connected");
         PooledCallFailures.MetNoPool(failure).Should().BeTrue();
-        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
         rig.ScopeWaits.Waits.Should().Be(0);
         rig.Opened.Count.Should().Be(0);
     }

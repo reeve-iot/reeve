@@ -67,8 +67,7 @@ internal sealed class ScopeRig : IAsyncDisposable
         ConnectingScopePool? poolSource = null;
         replicas = new ObservedReplicas(() => poolSource!.Directory, target => CallFault?.Invoke(target));
         ScopeWaits = new CountingReplicas(replicas);
-        var launches = TestPoolLaunches.None();
-        var calls = new PoolCalls(() => replicas, launches);
+        var calls = new PoolCalls(() => replicas);
         var leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, Lifetime);
         var hostEndpoints = new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance);
         ReplicaWaits = new CountingReplicas(replicas);
@@ -84,15 +83,12 @@ internal sealed class ScopeRig : IAsyncDisposable
         ];
         source = poolSource = new ConnectingScopePool(endpoints, Lifetime);
         Failures = calls.Failures;
-        Launches = launches;
-        Scopes = new PooledScopes(Verification, PooledFactories.Hashes, new PoolFileOffers(FileLists, launches, NullLogger<PoolFileOffers>.Instance), ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), Refusals, loggers.CreateLogger<PooledScopes>());
+        Scopes = new PooledScopes(Verification, PooledFactories.Hashes, new PoolFileOffers(FileLists, NullLogger<PoolFileOffers>.Instance), ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), Refusals, loggers.CreateLogger<PooledScopes>());
     }
 
     public FixedPoolHostRefusals Refusals { get; } = FixedPoolHostRefusals.Never();
 
     public PoolFailures Failures { get; }
-
-    public PoolLaunches Launches { get; }
 
     public PoolReplicaDirectory Directory => source.Directory;
 
@@ -172,7 +168,7 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public static PooledScopes IdleScopes(IPoolReplicas replicas) =>
         new(
-            InertTypeVerification.Instance, PooledFactories.Hashes, InertFileOffers.Instance, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System), new FixedPoolAssignments(), new PoolCalls(() => replicas, TestPoolLaunches.Child()), new PooledBindings(),
+            InertTypeVerification.Instance, PooledFactories.Hashes, InertFileOffers.Instance, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System), new FixedPoolAssignments(), new PoolCalls(() => replicas), new PooledBindings(),
             PooledEgressParts.WithoutGates, Options.Create(new PluginsOptions()), FixedPoolHostRefusals.Never(), NullLogger<PooledScopes>.Instance);
 
     public ExtraPool AddPool(string poolId)

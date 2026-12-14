@@ -390,7 +390,6 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     {
         await StartRunningAsync();
         rig.Assignments.Assign(FixtureTypeId, "ghost");
-        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
         var convergence = Convergence();
         using var superseded = new CancellationTokenSource();
 
@@ -401,7 +400,6 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         convergenceTime.Advance(RetryDelay * 2);
         await convergenceTime.TimerWithDue(RetryDelay * 4).WaitAsync(HangGuard);
 
-        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "neither the judgement nor the start waited for the pool");
         manager!.IsInstanceRunning(_instanceId).Should().BeTrue("the old copy was not stopped for a target that is not connected");
         PoolOfRunning().Should().Be(PoolIds.Default);
         rig.Calls.CountOf(LifecycleTargets.Stop).Should().Be(0);
@@ -686,13 +684,13 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
 
     private PooledPluginTypes Types(IPooledTypeVerification? verification = null, PoolEgressAccess? egress = null) =>
         PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification ?? rig.Verifications, offers: rig.Offers,
             egress: egress);
 
     private PooledTypeVerification RealVerification() =>
         new(
-            TimeProvider.System, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Offers, () => _records,
+            TimeProvider.System, new PoolCalls(() => rig.Replicas), rig.Offers, () => _records,
             new ServiceCollection().AddSingleton(_audit).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), verificationLog);
 
     private PluginPoolAssignmentConvergence Convergence()

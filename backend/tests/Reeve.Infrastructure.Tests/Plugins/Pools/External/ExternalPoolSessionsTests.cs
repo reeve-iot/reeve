@@ -888,7 +888,7 @@ public sealed partial class ExternalPoolSessionsTests
         var service = new PluginPoolService(
             db, Substitute.For<IAuthorizationService>(), clock, new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             rig.Directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, rig.Directory, rig.Sessions,
-            Substitute.For<IOwnershipCoordinationMode>(), Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(),
+            Substitute.For<IOwnershipCoordinationMode>(), Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), new PoolFailures(),
             new ReplicaIdentity("replica-A"), () => Substitute.For<IPoolHostTable>(), () => Substitute.For<IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement());
         var stamp = rig.Sessions.CloseStamp("garage");
         var currentHash = PoolTokens.Hash(current.Raw);
@@ -930,7 +930,7 @@ public sealed partial class ExternalPoolSessionsTests
         var service = new PluginPoolService(
             db, Substitute.For<IAuthorizationService>(), clock, new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             rig.Directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, rig.Directory, sessions,
-            Substitute.For<IOwnershipCoordinationMode>(), Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(),
+            Substitute.For<IOwnershipCoordinationMode>(), Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), new PoolFailures(),
             new ReplicaIdentity("replica-A"), () => Substitute.For<IPoolHostTable>(), () => Substitute.For<IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement());
 
         await service.RotateTokenAsync(Guid.NewGuid(), "garage").WaitAsync(HangGuard);

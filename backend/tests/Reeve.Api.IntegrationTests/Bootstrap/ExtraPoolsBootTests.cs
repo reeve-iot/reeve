@@ -83,14 +83,13 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
     }
 
     [Fact]
-    public void A_launch_of_child_fails_the_boot_and_names_the_pool_to_run_instead()
+    public void A_launch_setting_left_over_is_ignored_and_the_boot_serves()
     {
-        using var launching = factory.WithWebHostBuilder(builder => builder.UseSetting("Plugins:Pools:Default:Launch", "Child"));
+        using var leftover = factory.WithWebHostBuilder(builder => builder.UseSetting("Plugins:Pools:Default:Launch", "Child"));
 
-        var start = () => launching.CreateClient();
+        var start = () => leftover.CreateClient();
 
-        var failure = start.Should().Throw<Exception>().Which.ToString();
-        failure.Should().Contain("Plugins:Pools:Default:Launch is Child").And.Contain("no longer launches a pool process").And.Contain("plugin-pool");
+        start.Should().NotThrow();
     }
 
     [Fact]

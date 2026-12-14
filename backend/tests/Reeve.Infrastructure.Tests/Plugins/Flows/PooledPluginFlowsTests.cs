@@ -355,11 +355,9 @@ public sealed class PooledPluginFlowsTests
         await using var rig = await FlowRig.StartAsync();
         rig.Scope.AddPool(SecondPool);
         rig.Scope.Assignments.Assign(TypeId, SecondPool);
-        var timersBefore = rig.Scope.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         var answer = await rig.ConfigSubmitAsync(ConfigContext(), bound: TimeSpan.FromSeconds(60)).WaitAsync(HangGuard);
 
-        rig.Scope.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
         answer.Value.Should().BeOfType<ConfigFlowResult.Retry>();
         rig.Scope.Opened.Should().BeEmpty();
     }
@@ -370,14 +368,12 @@ public sealed class PooledPluginFlowsTests
         await using var rig = await FlowRig.StartAsync();
         rig.Scope.AddPool(SecondPool);
         rig.Scope.Assignments.Assign(TypeId, SecondPool);
-        var timersBefore = rig.Scope.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         var start = rig.Flows.ConfigStartAsync(rig.Type, Guid.NewGuid(), CancellationToken.None);
 
         var failure = await start.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PooledPluginCallException>();
         failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded, "the flow answers a loss as it answers its deadline");
         failure.Which.Message.Should().Contain($"'{SecondPool}'").And.Contain("not connected");
-        rig.Scope.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
         rig.Scope.Opened.Should().BeEmpty();
     }
 
@@ -1008,7 +1004,7 @@ public sealed class PooledPluginFlowsTests
             Instances = Substitute.For<IPluginInstanceManager>();
             Registry = PooledFactories.EmptyRegistry(scope.Time);
             var replicas = Substitute.For<IPoolReplicas>();
-            Type = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas, scope.Launches), new PooledBindings(), scope.Time, assignments: scope.Assignments)
+            Type = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), scope.Time, assignments: scope.Assignments)
                 .Create(TypeId, "1.0.0", Path, PooledFactories.MinimalDeclaration);
             Registry.TryRegister(Type, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
             Pooled = new PooledPluginFlows(scope.Scopes, Instances, Registry, scope.Time, NullLogger<PooledPluginFlows>.Instance);
@@ -1058,7 +1054,7 @@ public sealed class PooledPluginFlowsTests
                 PoolHostFakes.Create().Host,
                 replicas,
                 FixedPoolAssignments.Placing(TypeId),
-                new PoolCalls(() => replicas, Scope.Launches),
+                new PoolCalls(() => replicas),
                 new PooledBindings(),
                 TimeProvider.System,
                 PooledEgressParts.WithoutGates,
@@ -1140,7 +1136,7 @@ public sealed class PooledPluginFlowsTests
                 PoolHostFakes.Create().Host,
                 replicas,
                 FixedPoolAssignments.Placing(TypeId),
-                new PoolCalls(() => replicas, TestPoolLaunches.Child()),
+                new PoolCalls(() => replicas),
                 new PooledBindings(),
                 TimeProvider.System,
                 PooledEgressParts.WithoutGates,

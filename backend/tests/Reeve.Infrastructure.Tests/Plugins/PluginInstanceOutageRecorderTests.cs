@@ -121,20 +121,9 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_fault_of_an_instance_of_the_pool_the_backend_launches_is_left_to_the_peers_in_a_clustered_fleet()
-    {
-        await StartAsync(clustered: true, pooledIn: PoolIds.Default);
-
-        _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Faulted);
-        _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
-
-        (await _outage.WaitForAsync(1)).Should().Equal(("lift", _instanceId));
-    }
-
-    [Fact]
     public async Task A_fault_of_an_instance_of_a_default_pool_that_connects_is_recorded_in_a_clustered_fleet()
     {
-        await StartAsync(clustered: true, pooledIn: PoolIds.Default, launch: DefaultPoolLaunch.None);
+        await StartAsync(clustered: true, pooledIn: PoolIds.Default);
 
         _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Faulted);
 
@@ -301,13 +290,13 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     private void Reads(AdapterSessionReading reading) =>
         _presence.ReadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(reading));
 
-    private async Task StartAsync(bool clustered, string? pooledIn = null, DefaultPoolLaunch launch = DefaultPoolLaunch.Child)
+    private async Task StartAsync(bool clustered, string? pooledIn = null)
     {
-        Create(clustered, pooledIn, launch);
+        Create(clustered, pooledIn);
         await _recorder!.StartAsync(CancellationToken.None);
     }
 
-    private void Create(bool clustered, string? pooledIn = null, DefaultPoolLaunch launch = DefaultPoolLaunch.Child)
+    private void Create(bool clustered, string? pooledIn = null)
     {
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_hostStopping.Token);
@@ -323,7 +312,6 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         }
 
         var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
-        var launches = TestPoolLaunches.Of(launch);
         _records = new PluginRuntimeRecords(
             registry, new NativeBootLedger(), new SafeModeState(isActive: false, reason: null),
             identity, membership, Substitute.For<ISystemClock>(), lifetime);
@@ -335,7 +323,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         coordination.IsClustered.Returns(clustered);
         _recorder = new PluginInstanceOutageRecorder(
             _records, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), coordination,
-            new PoolHostRule(coordination, launches, Substitute.For<IPoolReplicas>(), assignments),
+            new PoolHostRule(coordination, Substitute.For<IPoolReplicas>(), assignments),
             NullLogger<PluginInstanceOutageRecorder>.Instance);
     }
 
@@ -347,7 +335,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),
             new PluginPartsDescriptor([], [], []));
         return PooledFactories.Of(
-            descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), replicas, new PoolCalls(() => replicas, TestPoolLaunches.Child()),
+            descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), replicas, new PoolCalls(() => replicas),
             new PooledBindings(), TimeProvider.System, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3),
             PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000, assignments: assignments);
     }

@@ -78,7 +78,7 @@ internal sealed class PooledPluginFactory(
 
     internal async Task VerifyAsync(CancellationToken cancellationToken) =>
         await PooledPlugin.VerifyTypeAsync(
-            replicas, calls.Launches, timeProvider, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+            replicas, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
 
     internal async Task VerifyInAsync(PoolReplica replica, CancellationToken cancellationToken) =>
         await PooledPlugin.VerifyTypeInAsync(

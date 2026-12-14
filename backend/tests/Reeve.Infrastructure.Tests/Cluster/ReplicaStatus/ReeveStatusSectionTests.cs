@@ -43,7 +43,6 @@ public sealed class ReeveStatusSectionTests
     private readonly FixedPoolAssignments assignments = new();
     private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider time = new(DateTimeOffset.Parse("2026-11-05T21:33:00Z"));
     private readonly HostStartMoment hostStart;
-    private DefaultPoolLaunch launch = DefaultPoolLaunch.Child;
     private readonly Dictionary<string, IPluginFactory> factories = new(StringComparer.Ordinal);
 
     public ReeveStatusSectionTests()
@@ -59,10 +58,9 @@ public sealed class ReeveStatusSectionTests
 
     private ReeveStatusSection Section()
     {
-        var launches = TestPoolLaunches.Of(launch);
         return new(process, safeMode, plugins, startup, registry, providers, diagnostics, held, configurationErrors, new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]),
-            new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, time, hostStart, launches),
-            new LocalHostedPools(poolPresence, launches, placements, manager, Substitute.For<IPluginAssemblyChangeStore>()));
+            new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, time, hostStart),
+            new LocalHostedPools(poolPresence, placements, manager, Substitute.For<IPluginAssemblyChangeStore>()));
     }
 
     [Fact]
@@ -332,7 +330,6 @@ public sealed class ReeveStatusSectionTests
     [Fact]
     public void Three_faulted_instances_of_the_default_pool_that_connects_and_is_away_are_one_pool_entry_and_no_faulted_plugin()
     {
-        launch = DefaultPoolLaunch.None;
         PooledType("default-type", PoolIds.Default);
         PoolAbsent(PoolIds.Default, Start.AddMinutes(-5), everPublished: true);
         plugins.StandingFaults().Returns([Away("default-type", PoolIds.Default), Away("default-type", PoolIds.Default), Away("default-type", PoolIds.Default)]);
@@ -443,14 +440,6 @@ public sealed class ReeveStatusSectionTests
     }
 
     [Fact]
-    public void The_default_pool_the_backend_launches_is_not_listed_as_hosted()
-    {
-        Live(PoolIds.Default, Start, Guid.NewGuid());
-
-        Section().Collect().HostedPools.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task The_hosted_pools_survive_the_wire_and_a_report_without_the_member_parses()
     {
         Live("garage", Start, Guid.NewGuid(), (Guid.NewGuid(), 5));
@@ -538,7 +527,7 @@ public sealed class ReeveStatusSectionTests
                 new PluginPartsDescriptor([], [], [])),
             PoolFixtureAssemblies.PathOf("PluginForPool"),
             replicas,
-            new PoolCalls(() => replicas, TestPoolLaunches.Child()),
+            new PoolCalls(() => replicas),
             new PooledBindings(),
             TimeProvider.System,
             PooledEgressParts.WithoutGates,
