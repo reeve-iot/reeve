@@ -92,6 +92,7 @@ An application's workload connects to the [workload gateway](workloads.md#the-ga
 issues for its workload row, like any other workload. Its frames are not device frames: the ingestion pipeline
 treats no application workload as a device source. The Matter bridge's session is recognized by its row being
 the live `matter-bridge` workload of the deployed `matter-bridge` application and goes to the bridge integration. A row
-of the type with no owner, or one being torn down, is not the bridge. Each replica remembers the bridge's row and
-looks it up again when a frame comes from another row of the type or a command finds no session for it; the integration keeps its own fixed id for
+of the type with no owner is not the bridge. Each replica remembers the bridge's row and looks it up again when a
+frame comes from another row of the type or a command finds no session for it, so the remembered row stays the bridge
+on that replica while it is torn down, until its session ends; the integration keeps its own fixed id for
 the devices and media it owns, independent of the row.
