@@ -43,7 +43,9 @@ public sealed class SsrfBlockedException : Exception
 
     public IPAddress? ResolvedIp { get; }
 
+    private string HostAndPort => Port is null or 80 or 443 ? Host : $"{Host}:{Port}";
+
     public string RefusalDetail => Reason == SsrfBlockReason.HostNotAllowlisted
-        ? $"The egress allowlist does not let '{Host}' through. Add it in the panel, or in Managed:Egress where egress is managed."
+        ? $"The egress allowlist does not let '{HostAndPort}' through. Add it in the panel, or in Managed:Egress where egress is managed."
         : Message;
 }
