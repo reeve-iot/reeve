@@ -11,6 +11,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Tests.Facade;
 using Reeve.PluginHost.Protocol.Tests;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Metrics;
@@ -241,13 +242,7 @@ public sealed class PluginMeterForwarderTests
             counter.Add(1, tag);
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var repeat = 0; repeat < 1000; repeat++)
-        {
-            counter.Add(1, tag);
-        }
-
-        GC.GetAllocatedBytesForCurrentThread().Should().Be(before);
+        ThreadAllocations.During(1000, () => counter.Add(1, tag)).Should().Be(0);
     }
 
     [Fact]
