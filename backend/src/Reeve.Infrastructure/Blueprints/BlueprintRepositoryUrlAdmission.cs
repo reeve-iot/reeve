@@ -59,7 +59,7 @@ internal sealed class BlueprintRepositoryUrlAdmission(
         catch (SsrfBlockedException ex)
         {
             RecordBoundaryEgressBlock(ex, url, userId);
-            throw new InvalidBlueprintRepositoryUrlException(refusedUrl);
+            throw new InvalidBlueprintRepositoryUrlException(refusedUrl, detail: ex.RefusalDetail);
         }
     }
 

@@ -42,4 +42,8 @@ public sealed class SsrfBlockedException : Exception
     public int? Port { get; }
 
     public IPAddress? ResolvedIp { get; }
+
+    public string RefusalDetail => Reason == SsrfBlockReason.HostNotAllowlisted
+        ? $"The egress allowlist does not let '{Host}' through. Add it in the panel, or in Managed:Egress where egress is managed."
+        : Message;
 }

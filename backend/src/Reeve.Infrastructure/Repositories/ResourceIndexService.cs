@@ -44,7 +44,7 @@ internal sealed class ResourceIndexService(
                 PluginInstanceId: null,
                 WorkflowExecutionId: null,
                 ActorUserId: null));
-            throw new InvalidResourceIndexUrlException(url);
+            throw new InvalidResourceIndexUrlException(url, detail: ex.RefusalDetail);
         }
 
         if (!hostPolicy.IsAllowed(url))

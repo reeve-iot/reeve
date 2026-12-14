@@ -112,7 +112,7 @@ internal sealed class WidgetRepositoryService(
                     PluginInstanceId: null,
                     WorkflowExecutionId: null,
                     ActorUserId: userId));
-                throw new InvalidWidgetRepositoryUrlException(request.Url);
+                throw new InvalidWidgetRepositoryUrlException(request.Url, detail: ex.RefusalDetail);
             }
             if (!hostPolicy.IsAllowed(request.Url))
                 throw new InvalidWidgetRepositoryUrlException(request.Url);
