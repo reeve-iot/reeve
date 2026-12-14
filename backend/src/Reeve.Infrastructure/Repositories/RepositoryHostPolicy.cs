@@ -53,6 +53,12 @@ public sealed class RepositoryHostPolicy(IOptions<RepositoryHostPolicyOptions> o
 
     public IReadOnlySet<string> PlainHttpRegistries => plainHttp;
 
+    public static string RefusalDetail(string? url) =>
+        HostRefusalDetail(Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url ?? string.Empty);
+
+    public static string HostRefusalDetail(string host) =>
+        $"'{host}' is not on Repositories:AllowedHosts, the hosts Reeve reads repositories from. Add it there to use it.";
+
     private static HashSet<string> BuildSet(string[]? hosts)
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
