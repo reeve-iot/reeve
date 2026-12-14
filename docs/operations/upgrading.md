@@ -199,8 +199,13 @@ An install upgraded with `--reuse-values` carries the previous chart's default `
 enabled the bridge, and the new chart refuses it: upgrade with `-f values.yaml`, or with
 `--reset-then-reuse-values`.
 
-1. To keep the ecosystems' pairings, copy the old bridge's `/data/matter-bridge` out before the upgrade (on the chart,
-   the PersistentVolumeClaim `<fullname>-matter-bridge-fabric`; on Compose, the `matter-bridge-fabric` volume).
+1. To keep the ecosystems' pairings, stop the old bridge first and keep it stopped: on the chart
+   `kubectl scale deployment <fullname>-matter-bridge --replicas=0`, on Compose `docker compose stop matter-bridge`.
+   Once it has exited, copy its `/data/matter-bridge` out before the upgrade (on the chart, the PersistentVolumeClaim
+   `<fullname>-matter-bridge-fabric`; on Compose, the `matter-bridge-fabric` volume). A pairing made while the bridge
+   still ran after the copy would be missing from it. A bridge that ran with a production attestation identity keeps
+   no pairings this way: the application announces the test identity, and controllers pin a fabric's vendor identity,
+   so commission it again in every ecosystem instead.
 2. Chart: remove the `adapters` block from your values. The chart refuses any `adapters` value and says so. The
    upgrade then deletes the bridge's Deployment, its token Secret and its PersistentVolumeClaim.
 3. Compose: remove `MATTER_BRIDGE_WORKLOAD_TOKEN`, `FEATURES_MATTER_BRIDGE` and the other `MATTER_BRIDGE_*` variables
@@ -213,9 +218,9 @@ enabled the bridge, and the new chart refuses it: upgrade with `-f values.yaml`,
    volume and start it; otherwise commission it again in every ecosystem. What Reeve stored, such as which devices are
    exposed and their names, stays either way.
 
-The backend no longer reads `MatterBridge:WorkloadToken` or `Features:MatterBridge`. A `MatterBridge__WorkloadToken_FILE`
-left in the environment is named in the start-up warning about unknown secret files. The panel and the app show the bridge
-as deployed while its application exists. The application runs the test attestation chain only, so an install whose
+The backend no longer reads `MatterBridge:WorkloadToken` or `Features:MatterBridge`. A
+`MatterBridge__WorkloadToken_FILE` left in the environment is named in the start-up warning about unknown secret files.
+The panel and the app show the bridge as deployed while its application exists. The application runs the test attestation chain only, so an install whose
 bridge ran with a production attestation identity cannot keep it.
 
 ### Migrations that refuse

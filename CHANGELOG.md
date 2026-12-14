@@ -14,8 +14,9 @@ Upgrading:
   `api/applications` ([applications](docs/architecture/applications.md), [Matter
   bridge](docs/operations/matter-bridge.md#deploying-it)), and recognizes its gateway session by the application's
   workload row. The chart no longer has `adapters.matterBridge` and refuses any `adapters` value, and Compose has no
-  `matter-bridge` profile and no bridge secret overlays: deploy the application and move the old fabric volume's
-  contents onto its `fabric` volume, or commission the ecosystems again
+  `matter-bridge` profile and no bridge secret overlays: stop the old bridge, deploy the application and move the old
+  fabric volume's contents onto its `fabric` volume, or commission the ecosystems again, which a bridge that ran with
+  a production attestation identity must do
   ([upgrading](docs/operations/upgrading.md#the-matter-bridge-is-a-reeve-application)).
   `MatterBridge:WorkloadToken` and `Features:MatterBridge` are no longer read: a seeded workload token no longer
   exists, and the clients show the bridge as deployed while its application exists. The application runs the test
