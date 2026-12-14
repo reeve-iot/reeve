@@ -8,10 +8,11 @@ repository root:
 ```bash
 cd deploy && cp .env.example .env
 ./scripts/bootstrap-secrets.sh       # signing keys, database and initial admin passwords under deploy/secrets/
-docker compose up -d                 # TimescaleDB, Redis, backend, default pool, frontend
+docker compose up -d                 # TimescaleDB, Redis, backend, frontend
 ```
 
-Reeve ships no MQTT broker. An MQTT plugin connects to one you run.
+The stack starts no plugin pool; `deploy/docker-compose.plugin-pool.yml` adds one for native plugins. Reeve ships no
+MQTT broker. An MQTT plugin connects to one you run.
 
 Build the code:
 
