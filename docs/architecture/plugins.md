@@ -804,7 +804,7 @@ The backend launches `dotnet Reeve.PluginHost.dll` with the pool id, a fresh rep
 handles. It writes to the pool on one pipe and reads from it on the other. The child's standard output and standard
 error are logged by the backend at Information with the pool id. The child receives only the environment variables on an
 allowlist and every variable whose name starts with `DOTNET_`, so a secret of the backend reaches it only when it is
-supplied under such a name; the list is in [configuration](../operations/configuration.md#the-default-pool-process). The
+supplied under such a name; the list is in [configuration](../operations/configuration.md#the-pool-processes). The
 pool process runs in the backend's container and shares its memory limit: the pool cannot be bounded separately, and a
 pooled plugin that leaks memory can end the container and with it the backend replica. The image build starts the
 published pool executable once without arguments and fails unless it exits with 2, the code for bad arguments. The
@@ -910,7 +910,7 @@ one whose session has ended and one whose supervisor is stopping: the supervisor
 further consecutive failed start or early end doubles the delay up to `RestartDelayMax`; a session that was published
 for at least `StableAfter` before it ended resets the delay. A launcher or process failure is logged and counts as a
 failed start; it never stops the backend. The settings are in
-[configuration](../operations/configuration.md#the-default-pool-process).
+[configuration](../operations/configuration.md#the-pool-processes).
 
 The session never runs plugin code on the thread that reads frames. A handler's cancellation token is cancelled
 through `CancellationTokenSource.CancelAsync`, so the callbacks a plugin registered on it run on the thread pool,
@@ -3362,7 +3362,7 @@ password, and so does every open of a scope.
 The proxy address a binding is sent depends on its pool, and `PoolEgressAccess.Open` chooses it. A binding in a pool the
 backend launches is sent the loopback listener: `127.0.0.1` and the port the system chose. A binding in a pool that
 connects is sent the advertised host and the listen port of the network listener, which the backend binds only when the
-section `Plugins:Pools:EgressProxy` is set ([configuration](../operations/configuration.md#the-default-pool-process)). A
+section `Plugins:Pools:EgressProxy` is set ([configuration](../operations/configuration.md#the-pool-processes)). A
 binding whose host services hold no egress gate is sent no proxy settings in either pool. A binding that holds a gate in
 a pool that connects from outside, on a host without the section, is refused before any credentials are made: the start
 or the open fails with a `PooledPluginCallException` of the code `egress_proxy_not_configured` and the text "The plugin

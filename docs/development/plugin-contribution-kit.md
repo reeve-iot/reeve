@@ -104,6 +104,10 @@ REEVE_POOL_FILES_DIR=<absolute-path-of-a-scratch-directory> \
     dotnet run --project backend/src/Reeve.PluginHost --launch-profile pool
 ```
 
+The profile declares the pools of the run: the panel refuses pool writes, the pools of that database that the profile
+does not declare are removed at start, and a start is refused when such a pool holds an installed type. When the backend
+restarts the pool process exits and has to be started again by hand with the second command.
+
 The backend listens on `http://localhost:5299`. Add an instance of the plugin in the web app and copy its id
 from the address of its Diagnostics page (`/app/admin/plugins/<instance-id>/diagnostics`). Then, from the
 `MyWeatherInput` folder, run the watch loop:

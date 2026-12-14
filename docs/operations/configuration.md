@@ -35,7 +35,7 @@ reference (`X_REF`):
 
 `Database:Password`, `Redis:Password`, `Authentication:Jwt:SigningKey`, `Authentication:Oidc:StateSigningKey`,
 `BootstrapAdmin:InitialPassword`, `Metrics:BearerToken`, `Plugins:GitHubToken`, `MatterBridge:WorkloadToken`,
-`Plugins:Pools:Default:Token` (refused at start while set, [see below](#the-default-pool-process)), `Cameras:MediaPlane:Password`, `Cameras:MediaPlane:IngestSecret`, `DataProtection:Kek`
+`Plugins:Pools:Default:Token` (refused at start while set, [see below](#the-pool-processes)), `Cameras:MediaPlane:Password`, `Cameras:MediaPlane:IngestSecret`, `DataProtection:Kek`
 and `DataProtection:KekPrevious`, the `Token` of every index in `Managed:Indexes:Indexes`, the `ClientSecret` of every
 provider in `Managed:Oidc:Providers` and the `SecretKey` of every provider in `Managed:ObjectStorage:Providers`.
 
@@ -314,8 +314,8 @@ because a host started with another content root has no `appsettings.json`.
 | `Cluster:LeaseTtl`, `SafetyMargin`, `StopBudget`, `RenewTimeout`, `RenewInterval` | the library's | Leave at the library's defaults. The termination grace period and `Hosting:ShutdownTimeoutSeconds` must cover `StopBudget` + `ProxyReadTimeout` + 2 x `RenewTimeout` plus the member-request drain, 5/16 of `Hosting:ShutdownTimeoutSeconds` |
 | `Cluster:StatusReportInterval` | `RenewInterval` | How often a replica writes its status sections. 3 s to 22.5 s, or the host refuses to start: the replica roster and the plugin roll census count a `reeve` section only while it is at most 45 s old, and the section reads the plugins' health for up to 2 s |
 | `Cluster:CheckSynchronousReplication` | `true` | When the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`, every replica warns in its log and its `replication` status section that an acknowledged write may be lost on a failover. Readiness is never affected; `false` silences the warning |
-| `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken. `TimeToLive` minus the cluster `SafetyMargin` must also be below [the pool grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace), or the host refuses to start: with the default heartbeat and safety margin a time to live of 33 s or more is refused ([why](#the-default-pool-process)) |
-| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, and `TimeToLive` minus `SafetyMargin` minus `RenewInterval` must be at least 12 s, or the host refuses to start ([why](#the-default-pool-process)) |
+| `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken. `TimeToLive` minus the cluster `SafetyMargin` must also be below [the pool grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace), or the host refuses to start: with the default heartbeat and safety margin a time to live of 33 s or more is refused ([why](#plugin-pools)) |
+| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, and `TimeToLive` minus `SafetyMargin` minus `RenewInterval` must be at least 12 s, or the host refuses to start ([why](#plugin-pools)) |
 
 ### Coordination and replica identity
 
@@ -688,7 +688,7 @@ embedded inside a free-text value is not caught.
 
 ### Plugin pools
 
-One setting holds for every pool, the one the backend launches and every pool that connects.
+One setting holds for every pool.
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -723,7 +723,7 @@ of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-poole
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Plugins:Pools:Default:Launch` | `None` | Left over from the release that launched a pool process. Unset or `None` starts the backend; `Child` stops it at start with a message that says the backend no longer launches a pool and names the pool service or command to run instead. The keys `HostPath`, `StartTimeout`, `RestartDelay`, `RestartDelayMax`, `StableAfter` and `ShutdownTimeout` under `Plugins:Pools:Default` are not read, and a leftover one is ignored like any unknown key |
+| `Plugins:Pools:Default:Launch` | `None` | Unset or `None` starts the backend; `Child` stops it at start with a message that says the backend no longer launches a pool and names the pool service or command to run instead. The keys `HostPath`, `StartTimeout`, `RestartDelay`, `RestartDelayMax`, `StableAfter` and `ShutdownTimeout` under `Plugins:Pools:Default` are not read, and a leftover one is ignored like any unknown key |
 | `Plugins:Pools:Default:Token` | not read | Refused at start while set, also as `_FILE` or `_REF`: the backend takes no pool token from configuration. Every pool is created in the panel, which shows its token once, and `Plugins:Pools:Default:RequiredProcesses` is refused in the same way ([upgrading](upgrading.md#pools-are-created-in-the-panel)) |
 | `Plugins:Pools:EgressProxy:ListenAddress` | unset | The address of the network listener: an IP address literal such as `0.0.0.0`, with no brackets and no port. An IPv4 address is four decimal numbers without leading zeros. Use an address of this host that only the pools' network can reach |
 | `Plugins:Pools:EgressProxy:Port` | unset | The port of the network listener, 1 to 65535, and the port the pools are told to dial. It must be free on `ListenAddress` and must not be the backend's own port, and a Compose port mapping or a Kubernetes Service has to map it to the same number |
@@ -768,19 +768,17 @@ renewal interval (the check interval, the check deadline and 2 s of margin). The
 `ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus `ClusterMutex:RenewInterval` is below that, whether or
 not a plugin is installed, with `ClusterMutex leaves {seconds} s of validity after a renewal interval; pooled plugins
 check their connection leases every 5 s and need at least 12 s.` The defaults leave 17 s. The host also refuses to
-start, with every pool configuration and also when its only pool is the launched default pool, when `ClusterMutex:TimeToLive`
+start, with every pool configuration, when `ClusterMutex:TimeToLive`
 minus `SafetyMargin` is not below [the pool grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace): the backend frees the
 leases of a pool that connects at the end of that grace without knowing whether its process has exited, and a pool
 treats a lease as valid for at most that validity. The refusal says `A pool's grace is {seconds} s (3 × Plugins:Pools:HeartbeatSeconds + 15 s)
 and ClusterMutex gives a holder {seconds} s (ClusterMutex:TimeToLive minus Cluster:SafetyMargin); the grace must be the
 longer one. Raise Plugins:Pools:HeartbeatSeconds or lower ClusterMutex:TimeToLive.` With the defaults the grace is 30 s
 and the validity 27 s. A pool that does not
-acknowledge a lost lease within 2 s is killed and restarted, and every instance in it restarts. The backend logs at
-Warning `The pool did not acknowledge that a connection lease of the plugin instance <id> is lost; its replica is
-abandoned.` and at Error `Pool default replica <id> is abandoned: it did not acknowledge a lost connection lease`. The
-backend logs at Error `Pool default process <pid> did not exit within 00:00:05 after it was killed.` when a killed pool
-process has not exited after 5 s. The instances are restarted and the pool's leases are released after that anyway, the
-one case in which a release can come before the pool's own deadline has passed.
+acknowledge a lost lease within 2 s is abandoned: its session ends and every instance in it restarts. The backend logs
+at Warning `The pool did not acknowledge that a connection lease of the plugin instance <id> is lost; its replica is
+abandoned.` and at Error `Pool <id> replica <id> is abandoned: it did not acknowledge a lost connection lease`. The
+pool's leases are released when no check from the pool has listed them for `ClusterMutex:TimeToLive`.
 
 ### Plugin configuration flows
 

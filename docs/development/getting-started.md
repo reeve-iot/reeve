@@ -69,10 +69,15 @@ REEVE_POOL_FILES_DIR=<absolute-path-of-a-scratch-directory> \
     dotnet run --project backend/src/Reeve.PluginHost --launch-profile pool
 ```
 
-Start the backend first; the pool dials again with a growing delay until the backend answers, so the order matters only
-for the first log lines. Nothing starts the pool for you, and `Reeve.PluginHost` refuses any argument. A native plugin
-type runs only in the pool it is assigned to: add the type id under
-`Managed__Pools__Pools__0__Types__0` of the first command, or assign it in Settings > Plugins > Pools. A plugin that
+Start the backend first; a pool started before it dials again with a growing delay until the backend answers. A pool
+whose session was accepted and then ended, because the backend restarted or stopped, exits (0 after the backend asked it
+to shut down, 4 after a lost session) and does not dial again: start it again by hand after every backend restart.
+Nothing starts the pool for you, and `Reeve.PluginHost` refuses any argument.
+
+The launch profile declares the pools of the run, so the panel refuses every pool write while it runs (creating,
+deleting, assigning a type, making a pool the default). On every start the backend removes the pools of that database
+that the profile does not declare, and refuses to start when such a pool holds an installed type: use a database of its own. A native plugin type runs only in the pool it is assigned to, so add the type
+id under `Managed__Pools__Pools__0__Types__0` of the first command. A plugin that
 holds `http.outbound` also needs the `Plugins:Pools:EgressProxy` section ([plugin
 pools](../operations/plugin-pools.md#network-egress-of-a-pool)). The pool runs plugin code with the privileges
 of your own user.

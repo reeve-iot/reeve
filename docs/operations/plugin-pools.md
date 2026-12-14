@@ -5,7 +5,7 @@ A pool is a row you create in the panel, or declare in [`Managed:Pools`](#declar
 a token that the panel shows once. You run the pool's process yourself, with that token, as a container of your own: the
 Helm chart runs it as a Deployment ([the chart's plugin pools](helm-values.md#plugin-pools)) and the Compose stack
 as the service `plugin-pool` of `docker-compose.plugin-pool.yml` ([below](#the-pool-of-the-compose-stack)). In the
-developer's own run the backend starts one process as a child ([configuration](configuration.md#the-default-pool-process)),
+developer's own run the backend starts one process as a child ([configuration](configuration.md#the-pool-processes)),
 which serves the id `default` and takes no token.
 
 A plugin type runs in the pool it is **placed** in, and only there. An install of a native type places it in the pool
@@ -377,7 +377,7 @@ that says to start it again, and where no host is known the step answers `Retry`
 A plugin that holds `http.outbound` reaches the network through the backend's SOCKS5 proxy, where its grant applies. A
 pool that connects from outside is told the proxy's address by the backend, so the backend needs the section
 `Plugins:Pools:EgressProxy` (`ListenAddress`, `Port`, `AdvertisedHost`, all three or none;
-[configuration](configuration.md#the-default-pool-process)). It is ordinary configuration, not a managed feature.
+[configuration](configuration.md#the-pool-processes)). It is ordinary configuration, not a managed feature.
 
 - Without the section, a start of such a type in such a pool, the assignment of the type to the pool and a reload of
   its instance are refused with `egress_proxy_not_configured`. A type that `Managed:Pools` declares is written without

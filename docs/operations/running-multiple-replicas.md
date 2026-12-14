@@ -178,7 +178,7 @@ A plugin that runs in a pool takes the same lease, held by the backend replica t
 
 The backend refuses to start when the mutex timing leaves under 12 s of validity after a renewal interval, or when
 `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` is not below the pool grace, whether or not a plugin is
-installed ([configuration](configuration.md#the-default-pool-process)).
+installed ([configuration](configuration.md#the-pool-processes)).
 
 The mutex is per broker and topic. Two instances on different brokers that share a topic name each have a leader. Reeve's Home Assistant discovery plugin uses `homeassistant/status`, a topic Reeve stands in for. A real Home Assistant on the same broker writes its own `offline` Will there with the same payload, so the leader answers it with `online` and every device that listens to the topic republishes its discovery each time. Do not share that topic between Reeve and a real Home Assistant.
 
