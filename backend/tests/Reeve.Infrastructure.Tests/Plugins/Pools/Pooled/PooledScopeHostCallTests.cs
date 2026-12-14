@@ -71,7 +71,7 @@ public sealed class PooledScopeHostCallTests
     [Fact]
     public async Task A_type_scope_reaches_a_granted_facade_and_is_refused_an_ungranted_one()
     {
-        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);
+        await using var rig = await ScopeRig.StartAsync();
         var subjectId = Guid.NewGuid();
         var fakes = PoolHostFakes.Create();
         var store = GrantSettings(fakes.Host);
@@ -90,7 +90,7 @@ public sealed class PooledScopeHostCallTests
     [Fact]
     public async Task A_type_scope_that_names_an_instance_s_id_cannot_use_that_instance_s_handle()
     {
-        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);
+        await using var rig = await ScopeRig.StartAsync();
         var storage = new InMemoryObjectStorage();
         var instanceId = Guid.NewGuid();
         var instanceHost = PoolHostFakes.Create();
@@ -113,7 +113,7 @@ public sealed class PooledScopeHostCallTests
     [Fact]
     public async Task A_closed_scope_s_late_host_call_cannot_touch_a_new_scope_of_the_same_subject()
     {
-        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);
+        await using var rig = await ScopeRig.StartAsync();
         var subjectId = Guid.NewGuid();
         var firstHost = PoolHostFakes.Create();
         var store = GrantSettings(firstHost.Host);
@@ -135,7 +135,7 @@ public sealed class PooledScopeHostCallTests
     [Fact]
     public async Task Losing_the_replica_releases_a_scope_s_storage_handle_once()
     {
-        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);
+        await using var rig = await ScopeRig.StartAsync();
         var subjectId = Guid.NewGuid();
         var host = PoolHostFakes.Create();
         GrantStorage(host.Host, new InMemoryObjectStorage());

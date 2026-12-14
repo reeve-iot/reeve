@@ -28,13 +28,6 @@ public sealed class PooledTriggerPluginTests
         await rig.Scopes.ConnectNewPoolAsync(launchNumber);
     }
 
-    private static async Task RelaunchLaunchedReplicaAsync(PooledTriggerRig rig, int launchNumber)
-    {
-        await rig.Scopes.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
-        rig.Scopes.Time.Advance(TimeSpan.FromSeconds(1));
-        await rig.Scopes.PublishAsync(launchNumber);
-    }
-
     private static async Task LoseAndUnbindAsync(PooledTriggerRig rig)
     {
         await rig.Scopes.LosePoolAsync();
@@ -343,7 +336,7 @@ public sealed class PooledTriggerPluginTests
     }
 
     [Fact]
-    public async Task A_lost_replica_marks_its_arms_lost_and_one_sync_is_requested_after_the_relaunch()
+    public async Task A_lost_replica_marks_its_arms_lost_and_one_sync_is_requested_after_the_pool_connects_again()
     {
         await using var rig = await PooledTriggerRig.StartAsync();
         using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
@@ -449,23 +442,6 @@ public sealed class PooledTriggerPluginTests
     }
 
     [Fact]
-    public async Task The_replica_waiter_ends_at_host_stop_and_requests_no_sync()
-    {
-        await using var rig = await PooledTriggerRig.StartAsync(ScopeSource.Launched);
-        using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
-        await rig.Scopes.LoseReplicaAsync();
-        var plugin = rig.NewPlugin(Guid.NewGuid());
-        await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(plugin, rig));
-        await rig.Scopes.ReplicaWaits.WaitedAsync(1);
-
-        rig.Scopes.Lifetime.Stop();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rig.Scopes.ReplicaWaits.Returned.Single().WaitAsync(Guard));
-        await RelaunchLaunchedReplicaAsync(rig, 2);
-
-        requests.TryTake().Should().BeFalse();
-    }
-
-    [Fact]
     public async Task The_replica_waiter_ends_at_host_stop_and_a_pool_that_connects_after_it_is_refused_and_requests_no_sync()
     {
         await using var rig = await PooledTriggerRig.StartAsync();
@@ -548,19 +524,6 @@ public sealed class PooledTriggerPluginTests
     }
 
     [Fact]
-    public async Task A_start_in_the_default_pool_that_is_away_carries_the_pool_and_the_words_not_running()
-    {
-        await using var rig = await PooledTriggerRig.StartAsync(ScopeSource.Launched);
-        await rig.Scopes.LoseReplicaAsync();
-
-        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(rig.NewPlugin(Guid.NewGuid()), rig));
-
-        failure.Code.Should().Be(PoolCallCodes.SessionEnded);
-        failure.UnsettledPoolId.Should().Be(PoolIds.Default);
-        failure.Absence.Should().Be(PoolFailures.NotRunningWords);
-    }
-
-    [Fact]
     public async Task A_start_in_the_default_pool_that_is_away_carries_the_pool_and_the_words_not_connected()
     {
         await using var rig = await PooledTriggerRig.StartAsync();
@@ -571,18 +534,6 @@ public sealed class PooledTriggerPluginTests
         failure.Code.Should().Be(PoolCallCodes.SessionEnded);
         failure.UnsettledPoolId.Should().Be(PoolIds.Default);
         failure.Absence.Should().Be(PoolFailures.NotConnectedWords);
-    }
-
-    [Fact]
-    public async Task A_start_whose_verification_ended_with_the_default_pool_carries_the_pool_and_the_words_not_running()
-    {
-        await using var rig = await PooledTriggerRig.StartAsync(ScopeSource.Launched);
-        rig.Scopes.Verification.FailWith(TestPoolLaunches.ChildFailures().PoolEndedDuringVerification(ScopeRig.TypeId, PoolIds.Default));
-
-        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(rig.NewPlugin(Guid.NewGuid()), rig));
-
-        failure.UnsettledPoolId.Should().Be(PoolIds.Default);
-        failure.Absence.Should().Be(PoolFailures.NotRunningWords);
     }
 
     [Fact]

@@ -19,7 +19,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledAdapterEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledAdapterEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string WorkloadId = "wl-1";
@@ -46,7 +46,6 @@ public abstract class PooledAdapterEndToEndTests(PoolTransport transport) : Pool
             .Returns(_ => Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.Create(WorkloadInstance, _instanceId, FixtureTypeId, WorkloadId, DateTimeOffset.UtcNow));
         container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
-            Transport = transport,
             PluginsDirectory = _root,
             Replace = services =>
             {
@@ -197,7 +196,7 @@ public abstract class PooledAdapterEndToEndTests(PoolTransport transport) : Pool
     }
 
     [Fact]
-    public async Task After_the_pool_is_killed_frames_are_dropped_through_the_sink_s_log_and_flow_again_after_the_relaunch()
+    public async Task After_the_pool_is_lost_frames_are_dropped_through_the_sink_s_log_and_flow_again_after_the_pool_connects_again()
     {
         var probe = await StartAsync();
         var restartMayRun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -233,11 +232,7 @@ public abstract class PooledAdapterEndToEndTests(PoolTransport transport) : Pool
     }
 }
 
-public sealed class PooledAdapterEndToEndTestsOverPipes() : PooledAdapterEndToEndTests(PoolTransport.Pipes)
-{
-}
-
-public sealed class PooledAdapterEndToEndTestsOverWebSocket() : PooledAdapterEndToEndTests(PoolTransport.WebSocket)
+public sealed class PooledAdapterEndToEndTestsOverWebSocket : PooledAdapterEndToEndTests
 {
     [Fact]
     public async Task The_adapter_plugin_started_through_the_manager_runs_in_the_connecting_process()

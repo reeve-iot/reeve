@@ -23,7 +23,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledScopeEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string LazyDependencyTypeId = "lazy-dependency";
@@ -42,7 +42,7 @@ public abstract class PooledScopeEndToEndTests(PoolTransport transport) : Pooled
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = transport, PluginsDirectory = _root });
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();
@@ -207,7 +207,7 @@ public abstract class PooledScopeEndToEndTests(PoolTransport transport) : Pooled
     }
 
     [Fact]
-    public async Task A_scope_opened_after_the_relaunch_works()
+    public async Task A_scope_opened_after_the_pool_connects_again_works()
     {
         var first = await container.ReplicaAsync();
         var before = await OpenAsync();
@@ -237,7 +237,7 @@ public abstract class PooledScopeEndToEndTests(PoolTransport transport) : Pooled
     }
 
     [Fact]
-    public async Task Killing_the_pool_ends_every_type_binding_and_releases_its_egress_grant()
+    public async Task Losing_the_pool_ends_every_type_binding_and_releases_its_egress_grant()
     {
         var first = await container.ReplicaAsync();
         var probe = NewProbe();
@@ -286,31 +286,7 @@ public abstract class PooledScopeEndToEndTests(PoolTransport transport) : Pooled
     }
 }
 
-public sealed class PooledScopeEndToEndTestsOverPipes() : PooledScopeEndToEndTests(PoolTransport.Pipes)
-{
-    [Fact]
-    public async Task A_scope_for_an_assembly_that_cannot_be_loaded_fails_as_the_instance_path_does_and_leaves_nothing_bound()
-    {
-        await container.ReplicaAsync();
-        var notAssembly = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
-        await File.WriteAllTextAsync(notAssembly, "not an assembly", TestContext.Current.CancellationToken);
-        files.Add(notAssembly);
-        var missing = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
-
-        var unloadable = () => OpenAsync(assemblyPath: notAssembly, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
-        var unreadable = () => OpenAsync(assemblyPath: missing, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
-
-        (await unloadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
-        (await unreadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
-        container.Grants.Count.Should().Be(0, "a refused open leaves no egress grant, so no binding stays");
-        var good = await OpenAsync(withEgressGate: true);
-        container.Grants.Count.Should().Be(1);
-        await good.DisposeAsync().AsTask().WaitAsync(HangGuard);
-        container.Grants.Count.Should().Be(0);
-    }
-}
-
-public sealed class PooledScopeEndToEndTestsOverWebSocket() : PooledScopeEndToEndTests(PoolTransport.WebSocket)
+public sealed class PooledScopeEndToEndTestsOverWebSocket : PooledScopeEndToEndTests
 {
     [Fact]
     public async Task A_scope_opened_and_an_instance_started_through_the_manager_run_in_the_connecting_process()

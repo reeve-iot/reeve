@@ -24,7 +24,7 @@ public sealed class PoolHostRunnerTests
 
     private const int HeartbeatSeconds = 5;
     private static readonly Guid ReplicaId = Guid.Parse("6f0c1d3e-2b4a-4c5d-8e7f-0a1b2c3d4e5f");
-    private static readonly PoolHostArguments Arguments = new("default", ReplicaId, "7", "8");
+    private const string PoolId = "default";
 
     [Fact]
     public async Task The_hello_carries_the_build_the_pool_and_the_replica()
@@ -471,7 +471,7 @@ public sealed class PoolHostRunnerTests
         await using var streams = new DuplexStreams();
         var input = new FailingReadStream(streams.AInput);
         var runner = new PoolHostRunner(new FakeTimeProvider(), NullLoggerFactory.Instance, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), connectsFromOutside: false);
-        var run = runner.RunAsync(input, streams.AOutput, Arguments, CancellationToken.None);
+        var run = runner.RunOnceAsync(input, streams.AOutput, PoolId, ReplicaId, CancellationToken.None);
         await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None);
 
         await using var host = new PoolSession(streams.BInput, streams.BOutput, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
@@ -480,37 +480,7 @@ public sealed class PoolHostRunnerTests
 
         input.Fail();
 
-        (await run.WaitAsync(TimeSpan.FromSeconds(60))).Should().Be(PoolHostExitCodes.SessionLost);
-    }
-
-    [Fact]
-    public async Task The_pipe_entry_logs_a_refused_handshake_at_error()
-    {
-        await using var streams = new DuplexStreams();
-        var logs = new RecordingLoggerFactory();
-        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), connectsFromOutside: false);
-        var run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, CancellationToken.None);
-
-        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, "another-build", HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
-
-        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.HandshakeRefused);
-        logs.Entries.Should().ContainSingle(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error)
-            .Which.Message.Should().Contain(PoolRefusals.BuildMismatch);
-    }
-
-    [Fact]
-    public async Task The_pipe_entry_logs_a_failed_handshake_at_error()
-    {
-        await using var streams = new DuplexStreams();
-        var logs = new RecordingLoggerFactory();
-        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), connectsFromOutside: false);
-        var run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, CancellationToken.None);
-
-        await streams.BOutput.DisposeAsync();
-
-        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
-        logs.Entries.Should().ContainSingle(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error)
-            .Which.Message.Should().Contain(PoolRefusals.HandshakeClosed);
+        (await run.WaitAsync(TimeSpan.FromSeconds(60))).ExitCode.Should().Be(PoolHostExitCodes.SessionLost);
     }
 
     [Fact]
@@ -561,23 +531,6 @@ public sealed class PoolHostRunnerTests
         (await run.WaitAsync(HangGuard)).Should().Be(new PoolHostRun(PoolHostExitCodes.SessionLost, true, null));
     }
 
-    [Fact]
-    public async Task The_pipe_mode_logs_nothing_when_its_handshake_is_accepted()
-    {
-        await using var streams = new DuplexStreams();
-        var logs = new RecordingLoggerFactory();
-        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), connectsFromOutside: false);
-        var run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, CancellationToken.None);
-        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
-        await using var host = new PoolSession(streams.BInput, streams.BOutput, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
-        _ = host.RunAsync(CancellationToken.None);
-        await host.CallAsync(PoolTargets.Shutdown, new PoolShutdown(null), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
-        await streams.BOutput.DisposeAsync();
-
-        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
-        logs.Entries.Where(entry => entry.Category == typeof(PoolHostRunner).FullName).Should().BeEmpty();
-    }
-
     private sealed class Rig : IAsyncDisposable
     {
         private readonly DuplexStreams streams = new();
@@ -607,9 +560,11 @@ public sealed class PoolHostRunnerTests
         public Task<int> Start(CancellationToken cancellationToken, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
         {
             var runner = new PoolHostRunner(PoolTime, NullLoggerFactory.Instance, Bound, connectsFromOutside: false, endpointSets, typeEndpointSets);
-            run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, cancellationToken);
+            run = ExitCodeOf(runner.RunOnceAsync(streams.AInput, streams.AOutput, PoolId, ReplicaId, cancellationToken));
             return run;
         }
+
+        private static async Task<int> ExitCodeOf(Task<PoolHostRun> run) => (await run.ConfigureAwait(false)).ExitCode;
 
         public Task<PoolHandshakeResult> AcceptAsync(string hostBuild, Func<PoolHello, string?> admit) =>
             PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, hostBuild, HeartbeatSeconds, admit, HostTime, CancellationToken.None);

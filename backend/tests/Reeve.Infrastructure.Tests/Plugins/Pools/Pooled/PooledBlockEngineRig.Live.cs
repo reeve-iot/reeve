@@ -74,7 +74,7 @@ internal sealed partial class PooledBlockEngineRig
         await scopes.Released.WaitAsync(Guard);
     }
 
-    public async Task<PoolReplica> KillAndAwaitRelaunchAsync()
+    public async Task<PoolReplica> LoseAndAwaitReturnAsync()
     {
         await Container.LosePoolAsync();
         return await Container.PoolReturnsAsync();

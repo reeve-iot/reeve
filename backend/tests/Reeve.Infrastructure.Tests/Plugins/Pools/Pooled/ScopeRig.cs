@@ -53,10 +53,10 @@ internal sealed class ScopeRig : IAsyncDisposable
     private readonly Action<PoolSession>? extraTargets;
     private readonly IPoolHostEndpoints[] endpoints;
     private readonly List<ExtraPool> extras = [];
-    private readonly ScopePoolSource source;
+    private readonly ConnectingScopePool source;
     private PoolConnection connection = null!;
 
-    private ScopeRig(PooledEgressParts parts, Action<PoolSession>? extraTargets, int cacheMaxEntries, ScopeSource scopeSource, DefaultPoolLaunch launch)
+    private ScopeRig(PooledEgressParts parts, Action<PoolSession>? extraTargets, int cacheMaxEntries)
     {
         this.extraTargets = extraTargets;
         Parts = parts;
@@ -64,10 +64,10 @@ internal sealed class ScopeRig : IAsyncDisposable
         Handles = new PooledHandles(new FakeTimeProvider(), NullLogger<PooledHandles>.Instance);
         Bindings = new PooledBindings([parts.Grants, Cleanup, Handles], NullLogger<PooledBindings>.Instance);
         loggers = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
-        ScopePoolSource? poolSource = null;
+        ConnectingScopePool? poolSource = null;
         replicas = new ObservedReplicas(() => poolSource!.Directory, target => CallFault?.Invoke(target));
         ScopeWaits = new CountingReplicas(replicas);
-        var launches = TestPoolLaunches.Of(launch);
+        var launches = TestPoolLaunches.None();
         var calls = new PoolCalls(() => replicas, launches);
         var leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, Lifetime);
         var hostEndpoints = new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance);
@@ -82,7 +82,7 @@ internal sealed class ScopeRig : IAsyncDisposable
             new BlockHostEndpoints(hostEndpoints, Handles),
             new TriggerHostEndpoints(hostEndpoints, Arms),
         ];
-        source = poolSource = scopeSource == ScopeSource.Connecting ? new ConnectingScopePool(endpoints, Lifetime) : new LaunchedScopePool(endpoints);
+        source = poolSource = new ConnectingScopePool(endpoints, Lifetime);
         Failures = calls.Failures;
         Launches = launches;
         Scopes = new PooledScopes(Verification, PooledFactories.Hashes, new PoolFileOffers(FileLists, launches, NullLogger<PoolFileOffers>.Instance), ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), Refusals, loggers.CreateLogger<PooledScopes>());
@@ -96,7 +96,7 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public PoolReplicaDirectory Directory => source.Directory;
 
-    public IExternalPoolSessions Sessions => Connecting.Sessions;
+    public IExternalPoolSessions Sessions => source.Sessions;
 
     public FaultingTypeVerification Verification { get; } = new();
 
@@ -133,8 +133,6 @@ internal sealed class ScopeRig : IAsyncDisposable
     public ObservedTimeProvider Time => source.Time;
 
     public FakePool Pool { get; private set; } = null!;
-
-    public FakePoolProcess Process { get; private set; } = null!;
 
     public PoolReplica Replica { get; private set; } = null!;
 
@@ -184,63 +182,26 @@ internal sealed class ScopeRig : IAsyncDisposable
         return extra;
     }
 
-    public static async Task<ScopeRig> StartAsync(ScopeSource scopeSource = ScopeSource.Connecting, Action<PoolSession>? extraTargets = null, int? cacheMaxEntries = null, PoolEgressProxyOptions? egressSection = null) =>
-        await StartAsync(extraTargets, cacheMaxEntries ?? new PluginsOptions().CacheMaxEntries, scopeSource, scopeSource == ScopeSource.Connecting ? DefaultPoolLaunch.None : DefaultPoolLaunch.Child, egressSection);
-
-    private static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, int cacheMaxEntries, ScopeSource scopeSource, DefaultPoolLaunch launch, PoolEgressProxyOptions? egressSection = null)
+    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets = null, int? cacheMaxEntries = null, PoolEgressProxyOptions? egressSection = null)
     {
-        var rig = new ScopeRig(await PooledEgressParts.StartAsync(egressSection, launches: TestPoolLaunches.Of(launch)), extraTargets, cacheMaxEntries, scopeSource, launch);
+        var rig = new ScopeRig(await PooledEgressParts.StartAsync(egressSection, launches: TestPoolLaunches.None()), extraTargets, cacheMaxEntries ?? new PluginsOptions().CacheMaxEntries);
         await rig.source.StartAsync();
         await rig.PublishAsync(1);
         return rig;
     }
 
-    private ConnectingScopePool Connecting =>
-        source as ConnectingScopePool ?? throw new InvalidOperationException("The rig's pool is launched; a pool that connects is lost, passes its grace and is replaced only on a rig started with ScopeSource.Connecting.");
-
-    public async Task PublishAsync(int launchNumber)
+    public async Task PublishAsync(int poolNumber)
     {
-        connection = await source.PublishAsync(launchNumber, session => RegisterHandlers(session, launchNumber, PoolIds.Default));
-        Process = connection.Process;
+        connection = await source.PublishAsync(session => RegisterHandlers(session, poolNumber, PoolIds.Default));
         Pool = connection.Pool;
         Replica = replicas.Find(connection.Replica.ReplicaId)!;
     }
 
-    private void RefuseOnConnecting()
-    {
-        if (source is ConnectingScopePool)
-        {
-            throw new InvalidOperationException("A pool that connects is lost with LosePoolAsync, replaced after PassGraceAsync with ConnectNewPoolAsync; nobody relaunches it.");
-        }
-    }
+    public Task LosePoolAsync() => source.LoseAsync(connection);
 
-    public Task LosePoolAsync() => Connecting.LoseAsync(connection);
+    public Task PassGraceAsync() => source.PassGraceAsync(connection);
 
-    public Task PassGraceAsync() => Connecting.PassGraceAsync(connection);
-
-    public async Task ConnectNewPoolAsync(int launchNumber)
-    {
-        _ = Connecting;
-        await PublishAsync(launchNumber);
-    }
-
-    public async Task LoseReplicaAsync()
-    {
-        RefuseOnConnecting();
-        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Replica.Lost.Register(() => lost.TrySetResult());
-        Process.ClosePoolSide();
-        await lost.Task.WaitAsync(HangGuard);
-    }
-
-    public async Task RelaunchAsync(int launchNumber)
-    {
-        RefuseOnConnecting();
-        await LoseReplicaAsync();
-        await Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
-        Time.Advance(TimeSpan.FromSeconds(1));
-        await PublishAsync(launchNumber);
-    }
+    public async Task ConnectNewPoolAsync(int poolNumber) => await PublishAsync(poolNumber);
 
     public PooledScopeRequest RequestFor(IPluginHostServices? host = null, string typeId = TypeId, string? assemblyPath = null, Guid? subjectId = null) =>
         PooledFactories.ScopeRequest(typeId, assemblyPath ?? NewAssembly([1, 2, 3]), subjectId ?? Guid.NewGuid(), host ?? PoolHostFakes.Create().Host);
@@ -357,15 +318,6 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     internal sealed class ExtraPool(string poolId, ScopeRig rig) : IAsyncDisposable
     {
-        private readonly PoolReplicaId replicaId = PoolReplicaId.New();
-        private FakePoolProcess? process;
-        private FakePool? pool;
-        private PoolSession? session;
-        private GatedPoolCaller? caller;
-        private PoolPublication? publication;
-        private CancellationTokenSource? stop;
-        private CancellationTokenSource? lost;
-        private Task<PoolSessionEnd>? run;
         private PoolConnection? connection;
 
         public string PoolId => poolId;
@@ -376,72 +328,18 @@ internal sealed class ScopeRig : IAsyncDisposable
 
         public async Task PublishAsync()
         {
-            if (rig.source is ConnectingScopePool connecting)
-            {
-                connection = await connecting.ConnectAsync(poolId, poolSession => rig.RegisterHandlers(poolSession, ExtraPoolNumber, poolId));
-                Replica = rig.replicas.Find(connection.Replica.ReplicaId)!;
-                return;
-            }
-
-            process = new FakePoolProcess(new PoolLaunchRequest(poolId, replicaId, "Reeve.PluginHost.dll"), _ => { }, Environment.ProcessId);
-            var accepting = PoolHandshake.AcceptAsync(process.FromPool, process.ToPool, PoolBuild.Current, SessionHeartbeatSeconds, _ => null, TimeProvider.System, CancellationToken.None);
-            pool = await FakePool.ConnectAsync(process, replicaId.Value, poolId, register: poolSession => rig.RegisterHandlers(poolSession, ExtraPoolNumber, poolId)).WaitAsync(HangGuard);
-            (await accepting.WaitAsync(HangGuard)).Accepted.Should().BeTrue();
-            var heartbeat = TimeSpan.FromSeconds(SessionHeartbeatSeconds);
-            session = new PoolSession(process.FromPool, process.ToPool, new PoolSessionOptions { HeartbeatInterval = heartbeat, LivenessTimeout = heartbeat * 3 }, rig.Time, NullLogger.Instance);
-            foreach (var endpoint in rig.endpoints)
-            {
-                endpoint.Register(session, replicaId);
-            }
-
-            stop = new CancellationTokenSource();
-            lost = new CancellationTokenSource();
-            _ = session.Ended.Register(() => lost.Cancel());
-            run = session.RunAsync(stop.Token);
-            caller = new GatedPoolCaller(session, rig.Time);
-            publication = rig.source.Directory.Publish(new PoolReplica(poolId, replicaId, process.ProcessId, caller, lost.Token), _ => { }, session.Ended);
-            Replica = rig.replicas.Find(replicaId)!;
+            connection = await rig.source.ConnectAsync(poolId, poolSession => rig.RegisterHandlers(poolSession, ExtraPoolNumber, poolId));
+            Replica = rig.replicas.Find(connection.Replica.ReplicaId)!;
         }
 
-        public async Task LoseAsync()
+        public Task LoseAsync() => rig.source.LoseAsync(connection ?? throw new InvalidOperationException($"Pool '{poolId}' is not published."));
+
+        public Task PassGraceAsync() => rig.source.PassGraceAsync(connection ?? throw new InvalidOperationException($"Pool '{poolId}' is not published."));
+
+        public ValueTask DisposeAsync()
         {
-            if (connection is not null)
-            {
-                await rig.Connecting.LoseAsync(connection);
-                return;
-            }
-
-            var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Replica.Lost.Register(() => ended.TrySetResult());
-            process!.ClosePoolSide();
-            await ended.Task.WaitAsync(HangGuard);
-        }
-
-        public Task PassGraceAsync() => rig.Connecting.PassGraceAsync(connection ?? throw new InvalidOperationException($"Pool '{poolId}' is not published."));
-
-        public async ValueTask DisposeAsync()
-        {
-            if (connection is not null)
-            {
-                connection.Pool.ReleaseParked(64);
-                return;
-            }
-
-            if (process is null)
-            {
-                return;
-            }
-
-            pool!.ReleaseParked(64);
-            publication!.Dispose();
-            await stop!.CancelAsync();
-            await run!.WaitAsync(HangGuard);
-            await pool.StopAsync();
-            caller!.Dispose();
-            await session!.DisposeAsync();
-            await process.DisposeAsync();
-            stop.Dispose();
-            lost!.Dispose();
+            connection?.Pool.ReleaseParked(64);
+            return ValueTask.CompletedTask;
         }
     }
 

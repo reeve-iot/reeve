@@ -27,7 +27,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledEgressEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private protected const string GrantedHost = "granted.test";
@@ -56,7 +56,6 @@ public abstract class PooledEgressEndToEndTests(PoolTransport transport) : Poole
         };
         container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
-            Transport = transport,
             PluginsDirectory = _root,
             Replace = services =>
             {
@@ -199,7 +198,7 @@ public abstract class PooledEgressEndToEndTests(PoolTransport transport) : Poole
         return await waited;
     }
 
-    private PoolEgressListener Listener => transport == PoolTransport.WebSocket ? PoolEgressListener.Network : PoolEgressListener.Loopback;
+    private static PoolEgressListener Listener => PoolEgressListener.Network;
 
     private protected void GrantHttpOutbound(params string[] hosts)
     {
@@ -232,7 +231,7 @@ public abstract class PooledEgressEndToEndTests(PoolTransport transport) : Poole
     }
 
     [Fact]
-    public async Task Egress_works_again_after_the_pool_is_killed_and_relaunched()
+    public async Task Egress_works_again_after_the_pool_is_lost_and_connects_again()
     {
         GrantHttpOutbound(GrantedHost, ClosedHost);
         var probe = NewProbe();
@@ -266,11 +265,7 @@ public abstract class PooledEgressEndToEndTests(PoolTransport transport) : Poole
     }
 }
 
-public sealed class PooledEgressEndToEndTestsOverPipes() : PooledEgressEndToEndTests(PoolTransport.Pipes)
-{
-}
-
-public sealed class PooledEgressEndToEndTestsOverWebSocket() : PooledEgressEndToEndTests(PoolTransport.WebSocket)
+public sealed class PooledEgressEndToEndTestsOverWebSocket : PooledEgressEndToEndTests
 {
     [Fact]
     public async Task An_egress_plugin_runs_in_the_connecting_process_and_holds_network_listener_credentials()

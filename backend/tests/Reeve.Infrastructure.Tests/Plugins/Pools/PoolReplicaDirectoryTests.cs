@@ -260,28 +260,6 @@ public sealed class PoolReplicaDirectoryTests
     }
 
     [Fact]
-    public async Task A_wait_after_retire_is_cancelled_and_a_waiting_one_is_cancelled_by_it()
-    {
-        var waiting = directory.WaitForLocalAsync("alpha", CancellationToken.None);
-
-        directory.Retire("alpha");
-
-        await waiting.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
-        await directory.WaitForLocalAsync("alpha", CancellationToken.None).Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
-    }
-
-    [Fact]
-    public async Task A_retired_pool_still_answers_a_replica_that_is_published()
-    {
-        var replica = NewReplica("alpha");
-        using var publication = directory.Publish(replica, _ => { }, CancellationToken.None);
-
-        directory.Retire("alpha");
-
-        (await directory.WaitForLocalAsync("alpha", CancellationToken.None).WaitAsync(HangGuard)).Should().BeSameAs(replica);
-    }
-
-    [Fact]
     public async Task Publish_against_a_concurrent_wait_for_the_same_pool_gives_the_waiter_that_replica()
     {
         var replica = NewReplica("alpha");

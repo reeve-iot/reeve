@@ -79,8 +79,8 @@ internal sealed class PooledBlockRig : IAsyncDisposable
         }
     }
 
-    public static async Task<PooledBlockRig> StartAsync(ScopeSource scopeSource = ScopeSource.Connecting, PooledBlockForwarding? forwarding = null) =>
-        new(await ScopeRig.StartAsync(scopeSource), forwarding);
+    public static async Task<PooledBlockRig> StartAsync(PooledBlockForwarding? forwarding = null) =>
+        new(await ScopeRig.StartAsync(), forwarding);
 
     public IServiceScopeFactory ScopeFactory => provider.GetRequiredService<IServiceScopeFactory>();
 
@@ -179,20 +179,13 @@ internal sealed class PooledBlockRig : IAsyncDisposable
         return result.Program!.Canvases.Single().Nodes.Single(node => node.NodeId == "n").Types;
     }
 
-    public async Task LoseReplicaAsync()
-    {
-        var lost = Scopes.Replica.ReplicaId;
-        await Scopes.LoseReplicaAsync();
-        Scopes.Bindings.UnbindReplica(lost);
-    }
-
-    public async Task RelaunchAsync(int launchNumber)
+    public async Task ReplacePoolAsync(int poolNumber)
     {
         var lost = Scopes.Replica.ReplicaId;
         await Scopes.LosePoolAsync();
         await Scopes.PassGraceAsync();
         Scopes.Bindings.UnbindReplica(lost);
-        await Scopes.ConnectNewPoolAsync(launchNumber);
+        await Scopes.ConnectNewPoolAsync(poolNumber);
     }
 
     public async ValueTask DisposeAsync()

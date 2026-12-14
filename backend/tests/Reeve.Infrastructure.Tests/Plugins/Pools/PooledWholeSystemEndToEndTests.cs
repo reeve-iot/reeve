@@ -29,7 +29,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledWholeSystemRig(PoolTransport transport) : IAsyncLifetime
+public abstract class PooledWholeSystemRig : IAsyncLifetime
 {
     private const string FixtureAssembly = "PluginForPool";
     private const string FixtureTypeId = "pool-fixture";
@@ -77,9 +77,8 @@ public abstract class PooledWholeSystemRig(PoolTransport transport) : IAsyncLife
                 services.RemoveAll<SsrfGuard>();
                 services.AddSingleton(guard);
             },
-            captureCreates: true,
-            transport: transport);
-        peer = await cluster.AddReplicaAsync("backend-b", transport: transport);
+            captureCreates: true);
+        peer = await cluster.AddReplicaAsync("backend-b");
         factory = backend.FactoryOf(FixtureAssembly, FixtureTypeId);
     }
 
@@ -218,7 +217,7 @@ public abstract class PooledWholeSystemRig(PoolTransport transport) : IAsyncLife
     }
 
     private bool Authenticates(HeldInstance held) =>
-        backend.Container.Grants.Authenticate(transport == PoolTransport.WebSocket ? PoolEgressListener.Network : PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(held.Egress.Username), Encoding.UTF8.GetBytes(held.Egress.Password)) is not null;
+        backend.Container.Grants.Authenticate(PoolEgressListener.Network, Encoding.UTF8.GetBytes(held.Egress.Username), Encoding.UTF8.GetBytes(held.Egress.Password)) is not null;
 
     private protected sealed record HeldInstance(
         PooledPlugin Plugin,
@@ -231,7 +230,7 @@ public abstract class PooledWholeSystemRig(PoolTransport transport) : IAsyncLife
         InMemoryObjectStorage.ThrottledStream Read);
 }
 
-public sealed class PooledWholeSystemEndToEndTests() : PooledWholeSystemRig(PoolTransport.WebSocket)
+public sealed class PooledWholeSystemEndToEndTests : PooledWholeSystemRig
 {
     [Fact]
     public async Task Disposing_the_instance_releases_everything_it_held()
@@ -245,7 +244,7 @@ public sealed class PooledWholeSystemEndToEndTests() : PooledWholeSystemRig(Pool
     }
 
     [Fact]
-    public async Task Killing_the_pool_releases_the_lease_at_the_time_to_live_and_everything_else_when_the_grace_has_passed()
+    public async Task Losing_the_pool_releases_the_lease_at_the_time_to_live_and_everything_else_when_the_grace_has_passed()
     {
         var restarted = RestartsObserved();
         var held = await StartHoldingAsync();
@@ -299,32 +298,6 @@ public sealed class PooledWholeSystemEndToEndTests() : PooledWholeSystemRig(Pool
         restarted.IsCompleted.Should().BeFalse();
 
         await backend.Container.PassGraceOfLostPoolAsync();
-
-        await restarted.GuardedAsync("the loss recovery to restart the bound instances");
-        await AssertReleasedAsync(held);
-    }
-}
-
-public sealed class PooledWholeSystemLaunchedEndToEndTests() : PooledWholeSystemRig(PoolTransport.Pipes)
-{
-    [Fact]
-    public async Task Abandoning_the_replica_releases_everything_after_the_process_is_gone()
-    {
-        var restarted = RestartsObserved();
-        var held = await StartHoldingAsync();
-        await AssertHeldAsync(held);
-        backend.Launcher.HoldKills();
-
-        backend.Container.Replicas.Abandon(held.Replica.ReplicaId, "the test abandons the pool");
-
-        await backend.Launcher.KillRequested.GuardedAsync("the supervisor to kill the abandoned pool");
-        backend.Launcher.Launched.Single(process => process.ProcessId == held.Replica.ProcessId).Exited.IsCompleted
-            .Should().BeFalse("the process runs until the kill is carried out");
-        held.Replica.Lost.IsCancellationRequested.Should().BeFalse("Lost is raised only after the process is gone");
-        await AssertHeldAsync(held);
-        restarted.IsCompleted.Should().BeFalse("the instances stay bound while the process runs");
-
-        backend.Launcher.ReleaseKills();
 
         await restarted.GuardedAsync("the loss recovery to restart the bound instances");
         await AssertReleasedAsync(held);

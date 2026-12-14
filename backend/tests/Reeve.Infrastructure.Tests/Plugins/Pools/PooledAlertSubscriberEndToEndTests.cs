@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledAlertSubscriberEndToEndTests(PoolTransport transport)
+public abstract class PooledAlertSubscriberEndToEndTests
 {
     private const string FixtureTypeId = PooledBlockEngineRig.FixtureTypeId;
 
@@ -18,7 +18,7 @@ public abstract class PooledAlertSubscriberEndToEndTests(PoolTransport transport
     [Fact]
     public async Task A_raised_issue_reaches_the_fixture_subscriber_and_its_later_work_reaches_a_granted_facade()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport);
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
         var bus = rig.Live!.Bus;
         var gate = rig.NewGate();
         var alert = PooledAlertRig.Alert("echo", "The door is open.", "Close it.");
@@ -45,7 +45,7 @@ public abstract class PooledAlertSubscriberEndToEndTests(PoolTransport transport
     [Fact]
     public async Task An_issue_raised_by_a_pooled_instance_answers_while_a_subscriber_delivery_is_parked()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport);
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
         var bus = rig.Live!.Bus;
         var parked = rig.NewProbe();
         await bus.PublishAsync(PooledAlertRig.Alert("wait-for-cancel", parked.Path));
@@ -72,7 +72,7 @@ public abstract class PooledAlertSubscriberEndToEndTests(PoolTransport transport
     [Fact]
     public async Task A_pooled_subscriber_delivers_an_alert_through_the_located_instance_of_its_own_type()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport);
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
         var fakes = PoolHostFakes.Create();
         var factory = rig.FixtureFactory();
         var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), fakes.Host);
@@ -96,7 +96,7 @@ public abstract class PooledAlertSubscriberEndToEndTests(PoolTransport transport
     [Fact]
     public async Task A_static_a_subscriber_and_a_trigger_of_one_assembly_share_is_one_object()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport);
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
         var probe = rig.NewProbe();
         await rig.AddTriggerAsync(PooledLiveParts.FiringTriggerTypeId, ("probe", probe.Path), ("shared", "true"));
         await rig.SyncAsync();
@@ -113,7 +113,7 @@ public abstract class PooledAlertSubscriberEndToEndTests(PoolTransport transport
     public async Task An_alert_queued_for_a_subscriber_the_update_replaces_reaches_no_class_after_the_swap()
     {
         using var builds = new FixtureBuilds();
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport, (FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync((FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
         var bus = rig.Live!.Bus;
         var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0");
         var parked = rig.NewProbe();
@@ -130,15 +130,15 @@ public abstract class PooledAlertSubscriberEndToEndTests(PoolTransport transport
     }
 
     [Fact]
-    public async Task After_the_pool_is_killed_the_next_alert_is_delivered_on_the_relaunched_pool()
+    public async Task After_the_pool_is_lost_the_next_alert_is_delivered_on_the_returned_pool()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport);
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
         var bus = rig.Live!.Bus;
         await bus.PublishAsync(PooledAlertRig.Alert("audit", "before"));
         await rig.Audit.WaitForAsync("subscriber.before");
         var first = await rig.Container.ReplicaAsync();
 
-        var relaunched = await rig.KillAndAwaitRelaunchAsync();
+        var relaunched = await rig.LoseAndAwaitReturnAsync();
         await bus.PublishAsync(PooledAlertRig.Alert("audit", "after"));
         await rig.Audit.WaitForAsync("subscriber.after");
 
@@ -146,10 +146,10 @@ public abstract class PooledAlertSubscriberEndToEndTests(PoolTransport transport
     }
 
     [Fact]
-    public async Task An_alert_raised_between_the_kill_and_the_relaunch_is_delivered_after_the_relaunch()
+    public async Task An_alert_raised_between_the_loss_and_the_return_is_delivered_after_the_pool_connects_again()
     {
         var clock = new ObservedTimeProvider();
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport, clock);
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(clock);
         var bus = rig.Live!.Bus;
         await bus.PublishAsync(PooledAlertRig.Alert("audit", "before")).WaitAsync(Guard);
         await rig.Audit.WaitForAsync("subscriber.before");
@@ -172,16 +172,12 @@ public abstract class PooledAlertSubscriberEndToEndTests(PoolTransport transport
     }
 }
 
-public sealed class PooledAlertSubscriberEndToEndTestsOverPipes() : PooledAlertSubscriberEndToEndTests(PoolTransport.Pipes)
-{
-}
-
-public sealed class PooledAlertSubscriberEndToEndTestsOverWebSocket() : PooledAlertSubscriberEndToEndTests(PoolTransport.WebSocket)
+public sealed class PooledAlertSubscriberEndToEndTestsOverWebSocket : PooledAlertSubscriberEndToEndTests
 {
     [Fact]
     public async Task A_subscriber_delivers_an_alert_in_the_connecting_process()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.WebSocket);
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
 
         await rig.Live!.Bus.PublishAsync(PooledAlertRig.Alert("process"));
 

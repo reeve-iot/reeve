@@ -45,9 +45,9 @@ internal sealed class LeaseCluster : IAsyncDisposable
     }
 
     public async Task<LeaseReplica> AddReplicaAsync(
-        string name, Action<IServiceCollection>? replace = null, bool captureCreates = false, PoolTransport transport = PoolTransport.WebSocket)
+        string name, Action<IServiceCollection>? replace = null, bool captureCreates = false)
     {
-        var replica = new LeaseReplica(this, name, replace, captureCreates, transport);
+        var replica = new LeaseReplica(this, name, replace, captureCreates);
         lock (gate)
         {
             replicas.Add(replica);
@@ -85,7 +85,6 @@ internal sealed class LeaseCluster : IAsyncDisposable
 
     private IReadOnlyCollection<int> ExitedProcessIds() =>
         [
-            .. Replicas.SelectMany(replica => replica.Launcher.Launched).Where(process => process.Exited.IsCompleted).Select(process => process.ProcessId),
             .. Replicas.SelectMany(replica => replica.Container.ConnectedProcesses).Where(process => process.ExitObserved).Select(process => process.ProcessId),
         ];
 }

@@ -25,7 +25,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledInstanceContractsEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledInstanceContractsEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string Passcode = "20202021-passcode-marker";
@@ -41,7 +41,7 @@ public abstract class PooledInstanceContractsEndToEndTests(PoolTransport transpo
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = transport, PluginsDirectory = _root });
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();
@@ -252,14 +252,14 @@ public abstract class PooledInstanceContractsEndToEndTests(PoolTransport transpo
     private static int ReadCount(string label) => int.Parse(label["Status ".Length..], System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]
-    public async Task After_the_pool_is_killed_every_proxy_fails_session_ended_without_waiting_and_works_again_after_the_relaunch()
+    public async Task After_the_pool_is_lost_every_proxy_fails_session_ended_without_waiting_and_works_again_after_the_pool_connects_again()
     {
         var config = new (string Key, string Value)[] { ("discovery", "candidates"), ("onboarding", "thread"), ("commission", "echo"), ("http", "echo") };
         var plugin = await StartAsync(config);
         var views = plugin.TryGetCapability<IPluginViewProvider>()!;
         var first = await container.ReplicaAsync();
 
-        await KillAndAwaitRelaunchAsync(first);
+        await LoseAndAwaitReturnAsync(first);
 
         Func<Task>[] calls =
         [
@@ -320,7 +320,7 @@ public abstract class PooledInstanceContractsEndToEndTests(PoolTransport transpo
         }
     }
 
-    private async Task KillAndAwaitRelaunchAsync(PoolReplica replica)
+    private async Task LoseAndAwaitReturnAsync(PoolReplica replica)
     {
         await container.LosePoolAsync();
         var relaunched = await container.PoolReturnsAsync();
@@ -345,11 +345,7 @@ public abstract class PooledInstanceContractsEndToEndTests(PoolTransport transpo
     }
 }
 
-public sealed class PooledInstanceContractsEndToEndTestsOverPipes() : PooledInstanceContractsEndToEndTests(PoolTransport.Pipes)
-{
-}
-
-public sealed class PooledInstanceContractsEndToEndTestsOverWebSocket() : PooledInstanceContractsEndToEndTests(PoolTransport.WebSocket)
+public sealed class PooledInstanceContractsEndToEndTestsOverWebSocket : PooledInstanceContractsEndToEndTests
 {
     [Fact]
     public async Task The_instance_started_through_the_manager_runs_in_the_connecting_process_and_builds_a_view()

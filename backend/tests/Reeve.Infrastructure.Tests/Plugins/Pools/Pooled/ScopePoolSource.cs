@@ -12,17 +12,11 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
-internal enum ScopeSource
-{
-    Launched,
-    Connecting,
-}
-
-internal sealed class PoolConnection(string poolId, FakePoolProcess process, FakePool pool, PoolReplica replica, Task accept)
+internal sealed class PoolConnection(string poolId, FakePoolLink link, FakePool pool, PoolReplica replica, Task accept)
 {
     public string PoolId => poolId;
 
-    public FakePoolProcess Process => process;
+    public FakePoolLink Link => link;
 
     public FakePool Pool => pool;
 
@@ -33,39 +27,7 @@ internal sealed class PoolConnection(string poolId, FakePoolProcess process, Fak
     public Task<DateTimeOffset>? Loss { get; set; }
 }
 
-internal abstract class ScopePoolSource : IAsyncDisposable
-{
-    public abstract ObservedTimeProvider Time { get; }
-
-    public abstract PoolReplicaDirectory Directory { get; }
-
-    public abstract Task StartAsync();
-
-    public abstract Task<PoolConnection> PublishAsync(int launchNumber, Action<PoolSession> register);
-
-    public abstract ValueTask DisposeAsync();
-}
-
-internal sealed class LaunchedScopePool(IPoolHostEndpoints[] endpoints) : ScopePoolSource
-{
-    private readonly SupervisorRig supervisor = new(ScopeRig.SessionHeartbeatSeconds, null, endpoints);
-
-    public override ObservedTimeProvider Time => supervisor.Time;
-
-    public override PoolReplicaDirectory Directory => supervisor.Replicas;
-
-    public override Task StartAsync() => supervisor.StartAsync();
-
-    public override async Task<PoolConnection> PublishAsync(int launchNumber, Action<PoolSession> register)
-    {
-        var (process, pool, replica) = await supervisor.PublishAsync(launchNumber, register);
-        return new PoolConnection(PoolIds.Default, process, pool, replica, Task.CompletedTask);
-    }
-
-    public override ValueTask DisposeAsync() => supervisor.DisposeAsync();
-}
-
-internal sealed class ConnectingScopePool : ScopePoolSource
+internal sealed class ConnectingScopePool : IAsyncDisposable
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
@@ -84,7 +46,6 @@ internal sealed class ConnectingScopePool : ScopePoolSource
         var pools = new PluginPoolsOptions
         {
             HeartbeatSeconds = ScopeRig.SessionHeartbeatSeconds,
-            Default = new DefaultPoolOptions { Launch = DefaultPoolLaunch.None },
         };
         Directory = new PoolReplicaDirectory(loggers.CreateLogger<PoolReplicaDirectory>(), Time);
         Sessions = new ExternalPoolSessions(
@@ -102,24 +63,24 @@ internal sealed class ConnectingScopePool : ScopePoolSource
 
     public FakeSlots Slots { get; }
 
-    public override ObservedTimeProvider Time { get; }
+    public ObservedTimeProvider Time { get; }
 
-    public override PoolReplicaDirectory Directory { get; }
+    public PoolReplicaDirectory Directory { get; }
 
     public ExternalPoolSessions Sessions { get; }
 
-    public override Task StartAsync() => Sessions.StartAsync(CancellationToken.None);
+    public Task StartAsync() => Sessions.StartAsync(CancellationToken.None);
 
-    public override Task<PoolConnection> PublishAsync(int launchNumber, Action<PoolSession> register) =>
+    public Task<PoolConnection> PublishAsync(Action<PoolSession> register) =>
         ConnectAsync(PoolIds.Default, register);
 
     public async Task<PoolConnection> ConnectAsync(string poolId, Action<PoolSession> register)
     {
         var replicaId = PoolReplicaId.New();
-        var process = new FakePoolProcess(new PoolLaunchRequest(poolId, replicaId, "Reeve.PluginHost.dll"), _ => { }, Environment.ProcessId);
-        var accept = Sessions.AcceptAsync(poolId, TestPoolTokenHashes.Hash, Sessions.CloseStamp(poolId), new DuplexStream(process.FromPool, process.ToPool), CancellationToken.None, TestPoolTokenHashes.Current);
-        _ = CloseServerSideWhenDoneAsync(accept, process);
-        var connecting = FakePool.ConnectAsync(process, replicaId.Value, poolId, register: register);
+        var link = new FakePoolLink();
+        var accept = Sessions.AcceptAsync(poolId, TestPoolTokenHashes.Hash, Sessions.CloseStamp(poolId), new DuplexStream(link.FromPool, link.ToPool), CancellationToken.None, TestPoolTokenHashes.Current);
+        _ = CloseServerSideWhenDoneAsync(accept, link);
+        var connecting = FakePool.ConnectAsync(link, replicaId.Value, poolId, register: register);
         try
         {
             if (await Task.WhenAny(accept, connecting).WaitAsync(HangGuard) == accept && accept.IsFaulted)
@@ -135,12 +96,12 @@ internal sealed class ConnectingScopePool : ScopePoolSource
         var pool = await GracePass.Within(connecting, $"pool '{poolId}' to receive the answer to its hello");
         if (!pool.Ack.Accepted)
         {
-            await process.DisposeAsync();
+            await link.DisposeAsync();
             throw new InvalidOperationException($"The sessions refused pool '{poolId}' with '{pool.Ack.Refusal}'; a pool that connects inside the grace of the previous one is refused, so the grace of the lost pool has to pass first.");
         }
 
         var replica = await GracePass.Within(Directory.WaitForLocalAsync(poolId, CancellationToken.None), $"pool '{poolId}' to be published");
-        var connection = new PoolConnection(poolId, process, pool, replica, accept);
+        var connection = new PoolConnection(poolId, link, pool, replica, accept);
         lock (gate)
         {
             connections.Add(connection);
@@ -149,7 +110,7 @@ internal sealed class ConnectingScopePool : ScopePoolSource
         return connection;
     }
 
-    private static async Task CloseServerSideWhenDoneAsync(Task accept, FakePoolProcess process)
+    private static async Task CloseServerSideWhenDoneAsync(Task accept, FakePoolLink link)
     {
         try
         {
@@ -159,7 +120,7 @@ internal sealed class ConnectingScopePool : ScopePoolSource
         {
         }
 
-        await process.ToPool.DisposeAsync();
+        await link.ToPool.DisposeAsync();
     }
 
     public Task LoseAsync(PoolConnection connection)
@@ -171,7 +132,7 @@ internal sealed class ConnectingScopePool : ScopePoolSource
 
         var loss = SessionEndAsync(connection);
         connection.Loss = loss;
-        connection.Process.ClosePoolSide();
+        connection.Link.ClosePoolSide();
         return loss;
     }
 
@@ -198,7 +159,7 @@ internal sealed class ConnectingScopePool : ScopePoolSource
             $"the host slot of pool '{connection.PoolId}' to be released after its grace");
     }
 
-    public override async ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await Sessions.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
         PoolConnection[] all;
@@ -215,7 +176,7 @@ internal sealed class ConnectingScopePool : ScopePoolSource
             }
 
             await connection.Pool.StopAsync().WaitAsync(HangGuard);
-            await connection.Process.DisposeAsync().AsTask().WaitAsync(HangGuard);
+            await connection.Link.DisposeAsync().AsTask().WaitAsync(HangGuard);
         }
 
         Sessions.Dispose();

@@ -22,7 +22,7 @@ using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledPluginEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     protected static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
@@ -37,7 +37,7 @@ public abstract class PooledPluginEndToEndTests(PoolTransport transport) : Poole
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = transport, PluginsDirectory = _root });
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture([PluginPermissions.DevicesRead, PluginPermissions.Cache, PluginPermissions.Settings]);
@@ -334,7 +334,7 @@ public abstract class PooledPluginEndToEndTests(PoolTransport transport) : Poole
     }
 
     [Fact]
-    public async Task Instances_restart_on_the_next_replica_after_the_pool_is_killed()
+    public async Task Instances_restart_on_the_next_replica_after_the_pool_is_lost()
     {
         var probe = NewProbe();
         SetConfig(("probe", probe.Path));
@@ -369,7 +369,7 @@ public abstract class PooledPluginEndToEndTests(PoolTransport transport) : Poole
     }
 
     [Fact]
-    public async Task Facade_calls_work_again_after_the_pool_is_killed_and_relaunched()
+    public async Task Facade_calls_work_again_after_the_pool_is_lost_and_connects_again()
     {
         RealHostServicesGranting(PluginPermissions.Cache);
         var probe = NewProbe();
@@ -414,11 +414,7 @@ public abstract class PooledPluginEndToEndTests(PoolTransport transport) : Poole
     }
 }
 
-public sealed class PooledPluginEndToEndTestsOverPipes() : PooledPluginEndToEndTests(PoolTransport.Pipes)
-{
-}
-
-public sealed class PooledPluginEndToEndTestsOverWebSocket() : PooledPluginEndToEndTests(PoolTransport.WebSocket)
+public sealed class PooledPluginEndToEndTestsOverWebSocket : PooledPluginEndToEndTests
 {
     [Fact]
     public async Task A_listed_plugin_runs_in_the_connecting_process()

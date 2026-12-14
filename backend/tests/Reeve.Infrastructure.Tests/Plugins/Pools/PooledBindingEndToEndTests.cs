@@ -17,7 +17,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledBindingEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledBindingEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
 
@@ -31,7 +31,7 @@ public abstract class PooledBindingEndToEndTests(PoolTransport transport) : Pool
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = transport, PluginsDirectory = _root });
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();
@@ -128,9 +128,7 @@ public abstract class PooledBindingEndToEndTests(PoolTransport transport) : Pool
     }
 }
 
-public sealed class PooledBindingEndToEndTestsOverPipes() : PooledBindingEndToEndTests(PoolTransport.Pipes);
-
-public sealed class PooledBindingEndToEndTestsOverWebSocket() : PooledBindingEndToEndTests(PoolTransport.WebSocket)
+public sealed class PooledBindingEndToEndTestsOverWebSocket : PooledBindingEndToEndTests
 {
     [Fact]
     public async Task A_bound_instance_runs_in_the_connecting_process()

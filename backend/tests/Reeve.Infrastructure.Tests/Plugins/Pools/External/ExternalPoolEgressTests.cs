@@ -79,7 +79,7 @@ public sealed class ExternalPoolEgressTests : PooledManagerTestBase, IAsyncLifet
     [Fact]
     public async Task A_type_in_a_pool_that_connects_from_outside_reaches_an_allowed_host_through_the_network_listener()
     {
-        await StartAsync(withProxySection: true);
+        await StartAsync();
         GrantHttpOutbound(GrantedHost, ClosedHost);
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("http", $"http://{GrantedHost}:{target.Port}/"));
@@ -104,7 +104,7 @@ public sealed class ExternalPoolEgressTests : PooledManagerTestBase, IAsyncLifet
     [Fact]
     public async Task A_host_that_is_not_allowed_is_refused_at_the_admission_with_a_blocked_egress_signal_that_names_the_type_and_instance()
     {
-        await StartAsync(withProxySection: true);
+        await StartAsync();
         GrantHttpOutbound(GrantedHost, ClosedHost);
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("http", $"http://{OutsideHost}:{target.Port}/"));
@@ -124,7 +124,7 @@ public sealed class ExternalPoolEgressTests : PooledManagerTestBase, IAsyncLifet
     [Fact]
     public async Task A_granted_name_that_resolves_to_a_refused_address_is_refused_by_the_network_listener()
     {
-        await StartAsync(withProxySection: true);
+        await StartAsync();
         GrantHttpOutbound(GrantedHost, ClosedHost);
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("http", $"http://{ClosedHost}:{target.Port}/"));
@@ -140,27 +140,7 @@ public sealed class ExternalPoolEgressTests : PooledManagerTestBase, IAsyncLifet
         target.Accepted.Should().Be(0);
     }
 
-    [Fact]
-    public async Task Without_the_section_the_type_does_not_start_there_and_the_fault_names_the_section()
-    {
-        await StartAsync(withProxySection: false);
-        GrantHttpOutbound(GrantedHost, ClosedHost);
-        var probe = NewProbe();
-        SetConfig(("probe", probe.Path), ("http", $"http://{GrantedHost}:{target.Port}/"));
-        await container.StartExternalPoolAsync(External);
-        await container.ExternalReplicaAsync(External);
-
-        var result = await Guarded(manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None), "the start to be refused");
-
-        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
-        failed.Reason.Should().Contain("Plugins:Pools:EgressProxy").And.Contain($"'{External}'").And.Contain(FixtureTypeId);
-        manager.GetLoadedPlugin(_instanceId).Should().BeNull();
-        container.Creates.Created.Count.Should().Be(0, "the start is refused before the credentials are made");
-        container.Grants.Count.Should().Be(0, "no grant is made for a start the proxy section refuses");
-        target.Accepted.Should().Be(0);
-    }
-
-    private async Task StartAsync(bool withProxySection)
+    private async Task StartAsync()
     {
         assignments.Assign(FixtureTypeId, External);
         var allowlist = new TestAllowlist();
@@ -173,12 +153,9 @@ public sealed class ExternalPoolEgressTests : PooledManagerTestBase, IAsyncLifet
         };
         container = PoolHostContainer.Build(new PoolHostContainerOptions
         {
-            Transport = withProxySection ? PoolTransport.WebSocket : PoolTransport.Pipes,
             PluginsDirectory = _root,
             CaptureCreates = true,
-            EgressProxy = withProxySection
-                ? new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "127.0.0.1" }
-                : null,
+            EgressProxy = new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "127.0.0.1" },
             Replace = services =>
             {
                 services.RemoveAll<SsrfGuard>();

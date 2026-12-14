@@ -20,7 +20,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledStreamsEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string ObjectKey = "streams/object.bin";
@@ -37,7 +37,7 @@ public abstract class PooledStreamsEndToEndTests(PoolTransport transport) : Pool
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = transport, PluginsDirectory = _root });
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();
@@ -228,7 +228,7 @@ public abstract class PooledStreamsEndToEndTests(PoolTransport transport) : Pool
     }
 
     [Fact]
-    public async Task The_feed_works_again_after_the_pool_is_killed_and_relaunched()
+    public async Task The_feed_works_again_after_the_pool_is_lost_and_connects_again()
     {
         var feeds = DeviceReadIsGranted();
         var probe = NewProbe();
@@ -261,11 +261,7 @@ public abstract class PooledStreamsEndToEndTests(PoolTransport transport) : Pool
     }
 }
 
-public sealed class PooledStreamsEndToEndTestsOverPipes() : PooledStreamsEndToEndTests(PoolTransport.Pipes)
-{
-}
-
-public sealed class PooledStreamsEndToEndTestsOverWebSocket() : PooledStreamsEndToEndTests(PoolTransport.WebSocket)
+public sealed class PooledStreamsEndToEndTestsOverWebSocket : PooledStreamsEndToEndTests
 {
     [Fact]
     public async Task The_stream_plugin_started_through_the_manager_runs_in_the_connecting_process()

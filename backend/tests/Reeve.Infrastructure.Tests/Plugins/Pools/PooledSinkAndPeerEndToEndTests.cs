@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledSinkAndPeerEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledSinkAndPeerEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private protected const string FixtureTypeId = "pool-fixture";
 
@@ -28,7 +28,7 @@ public abstract class PooledSinkAndPeerEndToEndTests(PoolTransport transport) : 
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = transport, PluginsDirectory = _root });
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: container.Types);
         _hostServices.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
             .Returns(call => HostOf(call.Arg<PluginHostServicesContext>().InstanceId).Host);
@@ -172,9 +172,7 @@ public abstract class PooledSinkAndPeerEndToEndTests(PoolTransport transport) : 
     }
 }
 
-public sealed class PooledSinkAndPeerEndToEndTestsOverPipes() : PooledSinkAndPeerEndToEndTests(PoolTransport.Pipes);
-
-public sealed class PooledSinkAndPeerEndToEndTestsOverWebSocket() : PooledSinkAndPeerEndToEndTests(PoolTransport.WebSocket)
+public sealed class PooledSinkAndPeerEndToEndTestsOverWebSocket : PooledSinkAndPeerEndToEndTests
 {
     [Fact]
     public async Task A_peer_call_between_two_instances_runs_in_the_connecting_process()

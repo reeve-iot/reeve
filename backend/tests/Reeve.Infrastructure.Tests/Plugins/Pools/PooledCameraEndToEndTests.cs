@@ -19,7 +19,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledCameraEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string Source = "fixture-1";
@@ -41,7 +41,6 @@ public abstract class PooledCameraEndToEndTests(PoolTransport transport) : Poole
         instances.GetLoadedPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
         container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
-            Transport = transport,
             PluginsDirectory = _root,
             Replace = services =>
             {
@@ -230,7 +229,7 @@ public abstract class PooledCameraEndToEndTests(PoolTransport transport) : Poole
     }
 
     [Fact]
-    public async Task Killing_the_pool_ends_every_open_session_with_an_end_signal_and_a_new_session_opens_after_the_relaunch()
+    public async Task Losing_the_pool_ends_every_open_session_with_an_end_signal_and_a_new_session_opens_after_the_pool_connects_again()
     {
         var probe = await StartAsync(("webrtc", "open"));
         var first = await container.ReplicaAsync();
@@ -274,11 +273,7 @@ public abstract class PooledCameraEndToEndTests(PoolTransport transport) : Poole
     }
 }
 
-public sealed class PooledCameraEndToEndTestsOverPipes() : PooledCameraEndToEndTests(PoolTransport.Pipes)
-{
-}
-
-public sealed class PooledCameraEndToEndTestsOverWebSocket() : PooledCameraEndToEndTests(PoolTransport.WebSocket)
+public sealed class PooledCameraEndToEndTestsOverWebSocket : PooledCameraEndToEndTests
 {
     [Fact]
     public async Task The_camera_plugin_started_through_the_manager_runs_in_the_connecting_process()

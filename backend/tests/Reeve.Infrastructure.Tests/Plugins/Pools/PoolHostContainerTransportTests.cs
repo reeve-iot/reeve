@@ -52,13 +52,12 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
     [Fact]
     public async Task A_container_over_the_websocket_runs_an_instance_in_the_connecting_process()
     {
-        await StartContainerAsync(PoolTransport.WebSocket);
+        await StartContainerAsync(new PoolHostContainerOptions { PluginsDirectory = _root });
         var process = container!.ConnectedProcess!;
 
         var (replica, probe) = await StartInstanceAsync();
         await probe.WaitForLineAsync($"started {process.ProcessId}");
 
-        container.Launcher.Launched.Should().BeEmpty("a backend that launches no default pool starts no child process");
         replica.PoolId.Should().Be(PoolIds.Default);
         replica.ProcessId.Should().Be(process.ProcessId);
         PoolOfRunning().Should().Be(PoolIds.Default);
@@ -66,16 +65,15 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
     }
 
     [Fact]
-    public async Task A_container_without_a_transport_connects_a_process_over_the_websocket()
+    public async Task A_container_with_default_options_connects_a_process_over_the_websocket()
     {
         await StartContainerAsync(new PoolHostContainerOptions { PluginsDirectory = _root });
         var process = container!.ConnectedProcess;
 
         var (replica, probe) = await StartInstanceAsync();
 
-        process.Should().NotBeNull("the default transport is a process that connects over the WebSocket");
+        process.Should().NotBeNull("the default default pool is a process that connects over the WebSocket");
         await probe.WaitForLineAsync($"started {process!.ProcessId}");
-        container.Launcher.Launched.Should().BeEmpty("a backend that launches no default pool starts no child process");
         replica.ProcessId.Should().Be(process.ProcessId);
     }
 
@@ -85,7 +83,6 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         var clock = new ObservedTimeProvider();
         await StartContainerAsync(new PoolHostContainerOptions
         {
-            Transport = PoolTransport.WebSocket,
             Clock = clock,
             HeartbeatSeconds = 30,
             PluginsDirectory = _root,
@@ -101,25 +98,10 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
     }
 
     [Fact]
-    public async Task A_container_over_pipes_runs_an_instance_in_the_child_process()
-    {
-        await StartContainerAsync(PoolTransport.Pipes);
-
-        var (replica, probe) = await StartInstanceAsync();
-        await probe.WaitForLineAsync($"started {replica.ProcessId}");
-
-        container!.ConnectedProcess.Should().BeNull();
-        container.Launcher.Launched.Should().NotBeEmpty();
-        replica.ProcessId.Should().Be(container.Launcher.Launched[0].ProcessId);
-        PoolOfRunning().Should().Be(PoolIds.Default);
-    }
-
-    [Fact]
     public void A_container_over_the_websocket_with_a_clock_refuses_a_heartbeat_other_than_30()
     {
         var build = () => PoolHostContainer.Build(new PoolHostContainerOptions
         {
-            Transport = PoolTransport.WebSocket,
             Clock = new ObservedTimeProvider(),
             HeartbeatSeconds = 5,
         });
@@ -130,7 +112,7 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
     [Fact]
     public async Task A_block_rig_over_the_websocket_runs_a_block_in_the_connecting_process()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.WebSocket);
+        await using var rig = await PooledBlockEngineRig.StartAsync();
         var flow = PooledBlockEngineRig.Flow()
             .Block("echo", "pool-fixture.echo", new Dictionary<string, object?> { ["Text"] = "hello" }, new { Mode = "Plain" })
             .Capture("echoed", "echo", new Take("Echoed", "Echoed"))
@@ -149,11 +131,11 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
     [Fact]
     public async Task A_block_rig_over_the_websocket_loses_its_pool_and_gets_one_back()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.WebSocket);
+        await using var rig = await PooledBlockEngineRig.StartAsync();
         var lostProcessId = rig.Container.ConnectedProcess!.ProcessId;
         var lost = await rig.Container.ReplicaAsync();
 
-        var returned = await rig.KillAndAwaitRelaunchAsync();
+        var returned = await rig.LoseAndAwaitReturnAsync();
         var newProcess = rig.Container.ConnectedProcess!;
         await rig.RunAsync(PooledBlockEngineRig.Flow()
             .Block("count", "pool-fixture.counting")
@@ -173,7 +155,6 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         var clock = new ObservedTimeProvider();
         await StartContainerAsync(new PoolHostContainerOptions
         {
-            Transport = PoolTransport.WebSocket,
             Clock = clock,
             HeartbeatSeconds = 30,
             PluginsDirectory = _root,
@@ -206,7 +187,6 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         var clock = new ObservedTimeProvider();
         await StartContainerAsync(new PoolHostContainerOptions
         {
-            Transport = PoolTransport.WebSocket,
             Clustered = true,
             Clock = clock,
             HeartbeatSeconds = 30,
@@ -229,35 +209,15 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
     }
 
     [Fact]
-    public async Task A_container_over_pipes_loses_its_pool_and_gets_one_back()
-    {
-        await StartContainerAsync(PoolTransport.Pipes);
-        var lost = await container!.ReplicaAsync();
-
-        await container.LosePoolAsync();
-        var returned = await container.PoolReturnsAsync();
-        var (replica, probe) = await StartInstanceAsync();
-
-        await probe.WaitForLineAsync($"started {returned.ProcessId}");
-        replica.ReplicaId.Should().Be(returned.ReplicaId);
-        returned.ReplicaId.Should().NotBe(lost.ReplicaId);
-        returned.ProcessId.Should().NotBe(lost.ProcessId);
-        container.Launcher.Launched.Should().HaveCount(2);
-    }
-
-    [Fact]
     public async Task A_container_whose_grace_equals_the_due_time_of_another_timer_fails_with_a_text()
     {
-        await StartContainerAsync(new PoolHostContainerOptions { Transport = PoolTransport.WebSocket, HeartbeatSeconds = 5, PluginsDirectory = _root });
+        await StartContainerAsync(new PoolHostContainerOptions { HeartbeatSeconds = 5, PluginsDirectory = _root });
         await StartInstanceAsync();
 
         var lose = () => container!.LosePoolAsync();
 
         await lose.Should().ThrowAsync<InvalidOperationException>().WithMessage("*grace*equals the due time of no other timer*");
     }
-
-    private Task StartContainerAsync(PoolTransport transport) =>
-        StartContainerAsync(new PoolHostContainerOptions { Transport = transport, PluginsDirectory = _root });
 
     private async Task StartContainerAsync(PoolHostContainerOptions options)
     {

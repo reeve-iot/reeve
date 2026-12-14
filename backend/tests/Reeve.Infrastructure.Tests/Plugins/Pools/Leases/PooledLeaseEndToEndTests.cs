@@ -59,7 +59,7 @@ public sealed class PooledLeaseEndToEndTests
     }
 
     [Fact]
-    public async Task Killing_the_pool_process_frees_the_slot_only_after_the_time_to_live_has_passed_and_the_process_has_exited()
+    public async Task Losing_the_pool_process_frees_the_slot_only_after_the_time_to_live_has_passed_and_the_process_has_exited()
     {
         await using var cluster = new LeaseCluster();
         var backend = await cluster.AddReplicaAsync("backend-a");
@@ -81,55 +81,6 @@ public sealed class PooledLeaseEndToEndTests
         var release = cluster.Observed.Events.Single(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
         release.ExitedProcessIds.Should().Contain(replica.ProcessId, "the pool process had exited when the slot was released");
         cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_pool_that_stops_reading_is_abandoned_when_its_lease_is_lost()
-    {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "the pool process is stopped with SIGSTOP");
-        await using var cluster = new LeaseCluster();
-        var backend = await cluster.AddReplicaAsync("backend-a", transport: PoolTransport.Pipes);
-        var instance = await backend.StartInstanceAsync(Guid.NewGuid(), backend.NewProbe());
-        await instance.Probe.WaitForAsync("acquired", "the plugin to acquire its connection lease");
-        var stopped = await backend.ReplicaAsync();
-        var lossDeadlines = cluster.Time.CreatedCount(TimeSpan.FromSeconds(2));
-        var restartDelays = cluster.Time.CreatedCount(LeaseReplica.RestartDelay);
-        var process = backend.Launcher.Launched.Single(launched => launched.ProcessId == stopped.ProcessId);
-        Stop(stopped.ProcessId);
-        try
-        {
-            var windows = cluster.Time.CreatedCount(PooledLeaseLimits.LossBatchWindow);
-            backend.Phase.Set(ReplicaPhase.Fencing);
-            await cluster.Time.WaitForTimerAsync(PooledLeaseLimits.LossBatchWindow, windows + 1);
-            await cluster.AdvanceAsync(PooledLeaseLimits.LossBatchWindow);
-            await cluster.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2), lossDeadlines + 1);
-            cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(1, "the lease is not released while the pool may still act on it");
-            backend.Directory.Find(stopped.ReplicaId).Should().NotBeNull("the pool is still published until its deadline passes");
-            cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
-
-            await cluster.AdvanceAsync(TimeSpan.FromMilliseconds(1999));
-            backend.Directory.Find(stopped.ReplicaId).Should().NotBeNull("the pool is given its whole 2 s");
-            cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
-
-            await cluster.AdvanceAsync(TimeSpan.FromMilliseconds(1));
-            await backend.WhenLoggedAsync(LogLevel.Error, "is abandoned: it did not acknowledge a lost connection lease", "the backend to abandon the pool after its 2 s deadline passed without an acknowledgement");
-            await cluster.Observed.WhenReleasedAsync(instance.LeaseKey, backend, "the slot to be released after the backend abandoned the pool and the pool process had to exit");
-
-            var release = cluster.Observed.Events.Single(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
-            release.ExitedProcessIds.Should().Contain(stopped.ProcessId);
-            backend.Directory.Find(stopped.ReplicaId).Should().BeNull();
-            backend.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Error && entry.Message.Contains("is abandoned: it did not acknowledge a lost connection lease"));
-
-            await cluster.Time.WaitForTimerAsync(LeaseReplica.RestartDelay, restartDelays + 1);
-            await cluster.AdvanceAsync(LeaseReplica.RestartDelay);
-            var next = await backend.ReplicaAsync();
-            next.ReplicaId.Should().NotBe(stopped.ReplicaId);
-            next.ProcessId.Should().NotBe(stopped.ProcessId);
-        }
-        finally
-        {
-            KillIfRunning(process);
-        }
     }
 
     [Fact]
@@ -260,20 +211,6 @@ public sealed class PooledLeaseEndToEndTests
         if (stop.ExitCode != 0)
         {
             throw new InvalidOperationException($"kill -STOP {processId} exited with {stop.ExitCode}.");
-        }
-    }
-
-    private static void KillIfRunning(IPoolProcess process)
-    {
-        try
-        {
-            if (!process.Exited.IsCompleted)
-            {
-                process.Kill();
-            }
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
         }
     }
 }

@@ -26,7 +26,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledFlowsEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string ActionId = "pair";
@@ -53,7 +53,6 @@ public abstract class PooledFlowsEndToEndTests(PoolTransport transport) : Pooled
         instances.GetLoadedPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
         container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
-            Transport = transport,
             PluginsDirectory = _root,
             Replace = services =>
             {
@@ -439,13 +438,13 @@ public abstract class PooledFlowsEndToEndTests(PoolTransport transport) : Pooled
     }
 
     [Fact]
-    public async Task A_flow_continues_after_the_pool_is_killed_between_two_steps()
+    public async Task A_flow_continues_after_the_pool_is_lost_between_two_steps()
     {
         var scope = ScopeHost();
         await ConfigSubmitAsync("next", scope.Host);
         var first = await container.ReplicaAsync();
 
-        await KillAndAwaitRelaunchAsync(first);
+        await LoseAndAwaitReturnAsync(first);
         var answer = await ConfigSubmitAsync(
             "prior", scope.Host, PriorOf(("start", ("host", "example"))));
 
@@ -453,7 +452,7 @@ public abstract class PooledFlowsEndToEndTests(PoolTransport transport) : Pooled
     }
 
     [Fact]
-    public async Task A_step_in_flight_when_the_pool_is_killed_answers_retry_and_the_resubmit_works()
+    public async Task A_step_in_flight_when_the_pool_is_lost_answers_retry_and_the_resubmit_works()
     {
         var scope = ScopeHost();
         var probe = NewProbe();
@@ -461,7 +460,7 @@ public abstract class PooledFlowsEndToEndTests(PoolTransport transport) : Pooled
         var inFlight = ConfigSubmitAsync("park", scope.Host, ("probe", probe.Path), ("gate", GateOf(probe)));
         await probe.WaitForLineAsync("parked");
 
-        await KillAndAwaitRelaunchAsync(first);
+        await LoseAndAwaitReturnAsync(first);
         var answer = await inFlight;
         var resubmitted = await ConfigSubmitAsync("next", scope.Host);
 
@@ -469,7 +468,7 @@ public abstract class PooledFlowsEndToEndTests(PoolTransport transport) : Pooled
         resubmitted.Should().BeOfType<ConfigFlowResult.NextStep>().Which.Step.Id.Should().Be("second");
     }
 
-    private async Task KillAndAwaitRelaunchAsync(PoolReplica replica)
+    private async Task LoseAndAwaitReturnAsync(PoolReplica replica)
     {
         await container.LosePoolAsync();
         var relaunched = await container.PoolReturnsAsync();
@@ -489,11 +488,7 @@ public abstract class PooledFlowsEndToEndTests(PoolTransport transport) : Pooled
     }
 }
 
-public sealed class PooledFlowsEndToEndTestsOverPipes() : PooledFlowsEndToEndTests(PoolTransport.Pipes)
-{
-}
-
-public sealed class PooledFlowsEndToEndTestsOverWebSocket() : PooledFlowsEndToEndTests(PoolTransport.WebSocket)
+public sealed class PooledFlowsEndToEndTestsOverWebSocket : PooledFlowsEndToEndTests
 {
     [Fact]
     public async Task A_config_step_runs_in_the_connecting_process()
