@@ -114,7 +114,7 @@ public sealed partial class PluginHealthView(
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "The pools that connect could not be read; no instance reads a pool as its cause.");
+            logger.LogWarning(exception, "The pools could not be read; no instance reads a pool as its cause.");
             return null;
         }
     }
