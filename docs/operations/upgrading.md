@@ -279,7 +279,7 @@ done
 docker compose -f … up -d            # the frontend, the balancer and anything else whose image changed
 ```
 
-`--no-deps` leaves the database, Redis and the other services running and replaces only that container. A clean stop takes up to 214 s, so the requests it was serving finish first. No roll with pools has been run: 1.4.0 is a full-stop release and no earlier release has a pool, so the first roll with pools is the one between 1.4.0 and the release after it. Replace the next replica only once the new one is `active`, which means it has joined, passed the start-up window check and serves.
+`--no-deps` leaves the database, Redis and the other services running and replaces only that container. A clean stop takes up to 214 s, so the requests it was serving finish first. No roll with pools has been run: 1.4.0 is a full-stop release and no earlier release has a pool that dials the backend, so the first roll with pools is the one between 1.4.0 and the release after it. Replace the next replica only once the new one is `active`, which means it has joined, passed the start-up window check and serves.
 
 The final `up -d` also replaces the database container when a release moves the pinned TimescaleDB image. The database keeps the extension version it was created with, because the image still carries the libraries of older versions. After a backup, bring it to the image's version with `ALTER EXTENSION timescaledb UPDATE;` as the first command of a fresh session:
 

@@ -454,7 +454,7 @@ never mis-attributed.
 - A discovery candidate is never a device. It goes to the candidate pipeline and never back-pressures.
 - Plugin-specific DATA frames go to the plugin's ingestor uninterpreted. An unclaimed kind is dropped,
   but observably.
-- For a pooled plugin on a cluster, in a pool, the snapshot entries, states, discoveries and data frames of a
+- For a pooled plugin on a cluster, the snapshot entries, states, discoveries and data frames of a
   session at any replica reach the one copy at the host of the pool, each as one forwarded call that is awaited before the
   next frame is read. The order within a session holds. Across two sessions of one workload (a handover between replicas
   while frames are in flight) it does not, and the new session's snapshot re-asserts. A snapshot of k entries is k calls

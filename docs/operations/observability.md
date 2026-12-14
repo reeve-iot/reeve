@@ -83,14 +83,15 @@ pool can keep a file that says its handshake was accepted
 not connected stays ready; its signals are the `Faulted` instances (on a host with `Coordination:Clustered` unset, or a
 clustered host whose roster read fails, the system status line of each pooled instance that found the pool away when it
 started, with the cause `Pool`, linking to the Pools tab; on a clustered host the cause `Pool` is read from the roster's
-reports instead, for an instance of a pool when no replica hosts the pool; an instance whose own call was
-running when the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which instances the pool's
-alert counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the alert
+reports instead, for an instance of a pool when no replica hosts the pool; an instance whose own call was running when
+the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which instances the pool's alert
+counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the alert
 `plugin.pool_not_connected` while an instance waits for the pool ([what "not connected"
-means](plugin-pools.md#what-not-connected-means)) and `PluginPoolRestarting`. For a [pool](../architecture/plugins.md#the-connection-of-a-pool) that is not connected, the signals are the same
-instances, the same alert (after a backend start, once [the first-dial window](plugin-pools.md#what-not-connected-means)
-has passed; on a clustered backend raised while no replica hosts the pool, whether or not an instance waits for it) and
-the Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus rules do not see a
+means](plugin-pools.md#what-not-connected-means)) and `PluginPoolRestarting`. For a
+[pool](../architecture/plugins.md#the-connection-of-a-pool) that is not connected, the signals are the same instances,
+the same alert (after a backend start, once [the first-dial window](plugin-pools.md#what-not-connected-means) has
+passed; on a clustered backend raised while no replica hosts the pool, whether or not an instance waits for it) and the
+Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus rules do not see a
 pool that never connected, since it has no lost session and no error count; the alert `plugin.pool_not_connected` and
 the health cause `Pool` do. The pools the chart runs, one Deployment each, and the `plugin-pool` service of
 `docker-compose.plugin-pool.yml` are pools of their own containers: these are their signals, and the backend writes the

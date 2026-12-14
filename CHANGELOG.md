@@ -10,10 +10,10 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 Upgrading:
 
-- The heartbeat of a pool session moved from `Plugins:Pools:Default:HeartbeatSeconds` to `Plugins:Pools:HeartbeatSeconds`
-  and now holds for every pool: a pool created in the panel ran at a fixed 5 seconds before, whatever the old key said, and
-  the grace after a lost session (30 seconds with the default heartbeat) follows the setting. The old key is ignored,
-  so a value set under it has no effect; see [plugin pools](docs/operations/configuration.md#plugin-pools).
+- The heartbeat of a pool session moved from `Plugins:Pools:Default:HeartbeatSeconds` to
+  `Plugins:Pools:HeartbeatSeconds` and now holds for every pool. The grace after a lost session (30 seconds with the
+  default heartbeat) follows the setting. The old key is ignored, so a value set under it has no effect; see [plugin
+  pools](docs/operations/configuration.md#plugin-pools).
 - The host refuses to start when `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` is not below
   [the pool grace](docs/architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace); with the default
   heartbeat and safety margin that is a time to live of 33 seconds or more. Raise `Plugins:Pools:HeartbeatSeconds` or
@@ -46,9 +46,9 @@ Upgrading:
 - **The chart runs the pools you list in `pools`, and plugins run only in a pool.** Each entry of `pools` is the id of
   a pool created in the panel and its token, and renders a Deployment `<fullname>-pool-<id>` of one replica with the
   `Recreate` strategy that connects to the backend Service as every pool does; the backend launches no pool, on
-  one replica or on several. `pools` is empty by default and the chart then runs no pool. An install or update of a plugin is refused only while no
-  pool exists in the panel, and a pool's plugins run only while a process runs that pool; the chart has no setting for
-  the default pool, which the panel chooses.
+  one replica or on several. `pools` is empty by default and the chart then runs no pool. An install or update of a
+  plugin is refused only while no pool exists in the panel, and a pool's plugins run only while a process runs that
+  pool; the chart has no setting for the default pool, which the panel chooses.
   [The chart's plugin pools](docs/operations/helm-values.md#plugin-pools) have the rules; what changes for an install
   that runs plugins today:
   - Create the pool in Settings > Plugins > Pools, put its id and token in `pools` and run `helm upgrade`, then make it
@@ -177,20 +177,19 @@ Upgrading:
 - **Rain and freeze readings.** A `Sensor` can report `sensor.rainDetected` and `sensor.freezeDetected`. They show on
   tiles like a leak does ("Raining" and "Freezing"), a freeze raises the room's safety alarm and rain does not, and the
   Matter bridge exposes them as a Rain Sensor and a Water Freeze Detector.
-- **Plugin pools.** A pool is a process that runs plugin types. An operator can run pools in containers of their own that connect to the backend with a token. On a
-  clustered backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a
-  person, an automation or another plugin does with a running instance reaches it from every replica (see the next
-  entry). The start of
-  a configuration, options, repair or action flow, a workflow block, an alert for a subscriber and the assignment of a
-  type are relayed to the host. No pool is created or assigned on a cluster until every replica runs this
-  build. The new Pools tab of the Plugins pages (`/app/admin/plugin-pools`) creates a
-  pool and shows its token once, rotates and deletes it, lists the plugin types and instances of every pool and moves a
-  type to another pool; a type's card shows a chip with its pool when it is not `default`, and the system status links
-  an instance with the cause `Pool` to the tab for every pool. A pool runs exactly the backend's image and tag, and a
-  pool of another build is refused. A pool's id is a DNS label: 1 to 63 lowercase letters, digits and hyphens, beginning
-  and ending with a letter or digit. Creating a pool and moving a type need the capability `PluginInstall`; rotating a
-  token and deleting a pool do not, so a deployment that switched it off can still revoke a leaked token.
-  [Plugin pools](docs/operations/plugin-pools.md) describes it.
+- **Plugin pools.** A pool is a process that runs plugin types. An operator can run pools in containers of their own
+  that connect to the backend with a token. On a clustered backend the replica that admits a pool's session hosts it,
+  the pool's plugin instances run there, and what a person, an automation or another plugin does with a running instance
+  reaches it from every replica (see the next entry). The start of a configuration, options, repair or action flow, a
+  workflow block, an alert for a subscriber and the assignment of a type are relayed to the host. No pool is created or
+  assigned on a cluster until every replica runs this build. The new Pools tab of the Plugins pages
+  (`/app/admin/plugin-pools`) creates a pool and shows its token once, rotates and deletes it, lists the plugin types
+  and instances of every pool and moves a type to another pool; a type's card shows a chip with its pool when it is not
+  `default`, and the system status links an instance with the cause `Pool` to the tab for every pool. A pool runs
+  exactly the backend's image and tag, and a pool of another build is refused. A pool's id is a DNS label: 1 to 63
+  lowercase letters, digits and hyphens, beginning and ending with a letter or digit. Creating a pool and moving a type
+  need the capability `PluginInstall`; rotating a token and deleting a pool do not, so a deployment that switched it off
+  can still revoke a leaked token. [Plugin pools](docs/operations/plugin-pools.md) describes it.
 - **Calls for a plugin instance in a pool another replica hosts.** A replica that does not host a pool forwards to the host
   what is done with a running instance of it: device commands and resync, redescribe, the plugin's HTTP endpoint, views,
   navigation, the action list and the start and end of an action, diagnostics, onboarding, notification sinks and test
@@ -441,11 +440,6 @@ Upgrading:
   until it runs this build; see [the state feed of a plugin with one
   copy](docs/operations/running-multiple-replicas.md#the-state-feed-of-a-plugin-with-one-copy). For such a plugin
   `IPluginHostServices.ReplicaId` is the id of the backend that hosts its pool and changes when the pool moves.
-
-### Removed
-
-- The `connectsFromOutside` field of the pool responses of `GET /api/plugins/pools` and of the pool routes that answer a
-  pool. Every pool connects to the backend, so the field says nothing. A client that read it reads `connected` instead.
 
 ### Fixed
 

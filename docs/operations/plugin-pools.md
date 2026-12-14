@@ -15,7 +15,7 @@ or none), and it is only the pool that new installs choose when they name none. 
 not run until you assign it in the panel ([a type that is in no pool](#a-type-that-is-in-no-pool)). [Plugin
 trust](../architecture/security/plugin-trust.md) states what a plugin of a pool shares with the backend. A pool gives a
 plugin type a process and a container limit of its own, and on another machine hardware of its own. How the session
-works inside is in [a pool](../architecture/plugins.md#the-connection-of-a-pool).
+works inside is in [the connection of a pool](../architecture/plugins.md#the-connection-of-a-pool).
 
 A pool is meant to run on the network of the site the backend manages, which is at most one complex of
 buildings: on the backend's own Compose stack, in its cluster, or on another machine of the same site.

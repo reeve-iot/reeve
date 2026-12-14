@@ -1853,8 +1853,8 @@ gateway admits every session by the hash of its token in that table, so a rotati
 #### Creating, rotating and deleting a pool
 
 The requests that create, rotate the token of, delete and list a pool, the controller that reaches them and the
-refusals each answers are described with the pool
-([what a pool request answers](#what-a-pool-request-answers)).
+refusals each answers are in
+[what a pool request answers](#what-a-pool-request-answers).
 
 #### Moving a type
 
@@ -2312,7 +2312,7 @@ with a deadline. `DisposeAsync` runs once: it sends `plugin.camera.webrtc.close`
 ended and then closes the handle, which disposes the sink. It never throws, and a close that failed is logged at debug
 level.
 
-When the pool is lost, which for a pool is the end of the grace of its session, and on a clustered host is
+When the pool is lost, which is the end of the grace of its session, and on a clustered host is
 observed by the replica that hosted the pool (no other replica holds a binding of its instances), the instance's binding
 ends before its handles close: every sink queues one `End` signal with the
 end reason `Unknown`, also on a full queue, and accepts nothing after it, and the handle's disposal still hands over
@@ -3801,8 +3801,9 @@ Started with no argument and with `REEVE_POOL_ID` set, `Reeve.PluginHost` dials 
 takes the working directory of its image and the environment of its container, and reads its settings once at start.
 The names of the variables live in one class, `PoolConnectSettings`. Started with an argument, or with no argument and
 without `REEVE_POOL_ID`, it says that no argument is taken and that `REEVE_POOL_ID`, `REEVE_POOL_URL`,
-`REEVE_POOL_FILES_DIR` and a token make it a pool, and exits with 2, the code the image build's check
-relies on. Every log line starts with a UTC time ([settings of the pool](../operations/plugin-pools.md#settings-of-the-pool)).
+`REEVE_POOL_FILES_DIR` and a token make it dial the backend as that pool, and exits with 2, the code the image
+build's check relies on. Every log line starts with a UTC time
+([settings of the pool](../operations/plugin-pools.md#settings-of-the-pool)).
 
 | Variable | Meaning |
 |---|---|
@@ -4150,7 +4151,7 @@ gateway.
 - **A mixed fleet.** A build that is not this one refuses the dial of every pool with a 409, refuses to boot when the
   database holds a pool row, and reports the waiting instances of a pool as faults.
   The version gate cannot tell the builds apart, so no pool is created or assigned on a cluster until every replica runs
-  this build, and the reconciler of this build ignores a `PoolsNotConnected` entry for a pool.
+  this build, and the reconciler of this build ignores every `PoolsNotConnected` entry and reads the roster instead.
 - **Outages.** The outage recorder records an outage for a failed start of an instance of a pool, on a
   clustered host, and for each instance whose restart after the loss of its pool is answered `not_pool_host`; a start
   at the replica that admits the pool lifts it, unless the host's queued outage record lands after the lift ([devices](device-model.md#a-down-plugin-instance-holds-its-sources-offline)). Other instances of a clustered host record an outage on a disable only
