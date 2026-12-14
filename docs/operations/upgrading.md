@@ -220,8 +220,8 @@ enabled the bridge, and the new chart refuses it: upgrade with `-f values.yaml`,
 
 The backend no longer reads `MatterBridge:WorkloadToken` or `Features:MatterBridge`. A
 `MatterBridge__WorkloadToken_FILE` left in the environment is named in the start-up warning about unknown secret files.
-The panel and the app show the bridge as deployed while its application exists. The application runs the test attestation chain only, so an install whose
-bridge ran with a production attestation identity cannot keep it.
+The panel and the app show the bridge as deployed while its application exists. The application runs the test
+attestation chain only, so an install whose bridge ran with a production attestation identity cannot keep it.
 
 ### Migrations that refuse
 
