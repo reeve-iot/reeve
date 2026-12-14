@@ -101,8 +101,7 @@ public sealed class OAuthRefreshContextForwarderTests
             new ScopeGrant("stub", "stub.dll", "sha", "replica", [], true, [], 0, [], null, 10_000, null),
             Substitute.For<IPoolCaller>(),
             TimeProvider.System,
-            NullLoggerFactory.Instance,
-            connectsFromOutside: false);
+            NullLoggerFactory.Instance);
 
     private sealed class RegisteringPlugin(Guid instanceId) : IReevePlugin
     {

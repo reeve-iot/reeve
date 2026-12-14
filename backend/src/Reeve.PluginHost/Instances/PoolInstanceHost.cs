@@ -27,16 +27,14 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
     private readonly PoolPluginFiles files;
     private readonly TimeProvider timeProvider;
     private readonly ILoggerFactory loggerFactory;
-    private readonly bool connectsFromOutside;
     private readonly PluginTypeDescriber describer;
     private readonly ILogger logger;
 
     private bool stopping;
     private TeardownClock? shutdownClock;
 
-    internal PoolInstanceHost(IPoolCaller host, PoolPluginFiles files, TimeProvider timeProvider, ILoggerFactory loggerFactory, bool connectsFromOutside)
+    internal PoolInstanceHost(IPoolCaller host, PoolPluginFiles files, TimeProvider timeProvider, ILoggerFactory loggerFactory)
     {
-        this.connectsFromOutside = connectsFromOutside;
         this.host = host;
         this.files = files;
         this.timeProvider = timeProvider;
@@ -346,7 +344,6 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
                 host,
                 timeProvider,
                 loggerFactory,
-                connectsFromOutside: connectsFromOutside,
                 outputPlugins: new PoolOutputPluginLocator(this, request.Grant.PluginTypeId));
             PoolInstance instance;
             try

@@ -49,7 +49,7 @@ static async Task<int> RunConnectedAsync(PoolExitBound exitBound)
 
     return await RunUntilStoppedAsync(utcTimestamp: true, (loggerFactory, stop) =>
     {
-        var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, connectsFromOutside: true, filesDirectory: settings.FilesDirectory, readyMarker: settings.ReadyMarker);
+        var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, filesDirectory: settings.FilesDirectory, readyMarker: settings.ReadyMarker);
         return new ConnectedPoolHost(settings, TimeProvider.System, loggerFactory, runner, new ReconnectBackoff()).RunAsync(stop);
     });
 }

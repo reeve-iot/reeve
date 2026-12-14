@@ -3,7 +3,7 @@ using Reeve.Egress;
 
 namespace Reeve.PluginHost.Egress;
 
-internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvider timeProvider, string proxyHost, int proxyPort, bool connectsFromOutside) : DelegatingHandler
+internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvider timeProvider, string proxyHost, int proxyPort) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -23,7 +23,7 @@ internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvide
 
             return response;
         }
-        catch (OperationCanceledException exception) when (connectsFromOutside && exception.InnerException is TimeoutException && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (exception.InnerException is TimeoutException && !cancellationToken.IsCancellationRequested)
         {
             if (logger.IsEnabled(LogLevel.Warning))
             {
