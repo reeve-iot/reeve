@@ -16,7 +16,7 @@ export function PluginSelectField({ field, value, onChange, disabled = false }: 
     <TextField
       id={`plugin-field-${field.name}`}
       select
-      label={field.label + (field.required ? ' *' : '')}
+      label={field.label}
       size="small"
       value={value}
       disabled={disabled}

@@ -141,7 +141,7 @@ export function DevicePathField({
   helperText,
 }: DevicePathFieldProps) {
   const testId = `param-field-${param.name}`
-  const label = param.displayName + (param.required ? ' *' : '')
+  const label = param.displayName
 
   const isKubernetes = provider === 'kubernetes'
   const isDocker = provider === 'docker'
