@@ -161,7 +161,8 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
         var manifest = wl.Manifest;
         var profile = wl.Profile;
 
-        var registryHost = RegistryHostOf(manifest.Image.Ref);
+        var (imageRef, imageDigest) = ProjectedImage(wl);
+        var registryHost = RegistryHostOf(imageRef);
         var crossRegistry = IsCrossRegistry(registryHost, pluginArtifactRegistryHost);
 
         var privileges = BuildPrivilegeItems(manifest, profile, wl.ResolvedParameters);
@@ -177,8 +178,8 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
         return new WorkloadConsentProjection
         {
             WorkloadId = manifest.Id,
-            ImageRef = manifest.Image.Ref,
-            ImageDigest = string.IsNullOrWhiteSpace(manifest.Image.Digest) ? null : manifest.Image.Digest,
+            ImageRef = imageRef,
+            ImageDigest = imageDigest,
             RegistryHost = registryHost,
             CrossRegistry = crossRegistry,
             Privileges = privileges,
@@ -192,6 +193,18 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
             ReservedParameters = Reeve.Workloads.Core.Network.ReservedParameterDescriptorProjector.Project(
                 manifest, provider is { } requested ? _providerRegistry.Describe(requested) : null),
         };
+    }
+
+    private static (string Ref, string? Digest) ProjectedImage(ResolvedWorkload wl)
+    {
+        var image = wl.Manifest.Image;
+        if (string.IsNullOrEmpty(image.Component) || wl.Spec is null)
+        {
+            return (image.Ref, string.IsNullOrWhiteSpace(image.Digest) ? null : image.Digest);
+        }
+
+        var at = wl.Spec.Image.IndexOf('@', StringComparison.Ordinal);
+        return at < 0 ? (wl.Spec.Image, null) : (wl.Spec.Image[..at], wl.Spec.Image[(at + 1)..]);
     }
 
     private static IReadOnlyList<ConsentPrivilegeItem> BuildPrivilegeItems(

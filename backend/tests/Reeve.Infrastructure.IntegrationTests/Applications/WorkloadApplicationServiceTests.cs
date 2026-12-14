@@ -51,7 +51,7 @@ public sealed class WorkloadApplicationServiceTests
         clock.UtcNow.Returns(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero));
         capabilities.IsOn(Arg.Any<CapabilitySwitch>()).Returns(true);
         mutexes.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Substitute.For<IClusterMutex>());
+            .Returns(_ => HeldAdmission());
         workloadInstances.ListByPluginInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Array.Empty<WorkloadInstance>());
         lifecycle.MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>())
@@ -136,12 +136,69 @@ public sealed class WorkloadApplicationServiceTests
     public async Task A_singleton_deploy_releases_its_admission_once_it_is_done()
     {
         await using var db = TestDbContextFactory.Create(nameof(A_singleton_deploy_releases_its_admission_once_it_is_done));
-        var admission = Substitute.For<IClusterMutex>();
+        var admission = HeldAdmission();
         mutexes.TryAcquireAsync($"application-deploy:{TypeId}", Arg.Any<CancellationToken>()).Returns(admission);
 
         await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
 
         await admission.Received(1).DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_singleton_deploy_that_lost_its_admission_records_no_application()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_singleton_deploy_that_lost_its_admission_records_no_application));
+        var lost = Substitute.For<IClusterMutex>();
+        lost.IsValidAsync(Arg.Any<CancellationToken>()).Returns(false);
+        mutexes.TryAcquireAsync($"application-deploy:{TypeId}", Arg.Any<CancellationToken>()).Returns(lost);
+
+        var deploy = () => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+
+        (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+        await lost.Received(1).DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Removing_an_application_whose_terminating_workload_keeps_another_data_choice_keeps_it()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Removing_an_application_whose_terminating_workload_keeps_another_data_choice_keeps_it));
+        var deployed = await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+        var purging = Row(Guid.NewGuid(), deployed.Id);
+        purging.SetRetention(WorkloadRetention.PurgeAll, clock.UtcNow);
+        purging.TransitionTo(WorkloadInstanceState.Terminating, WorkloadStateReason.Uninstalling, null, clock.UtcNow);
+        WorkloadInstance[] rows = [purging];
+        workloadInstances.ListByPluginInstanceAsync(deployed.Id, Arg.Any<CancellationToken>()).Returns(rows);
+
+        var remove = () => Service(db).RemoveAsync(ActorId, deployed.Id, purgeData: false, CancellationToken.None);
+
+        (await remove.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        (await db.WorkloadApplications.AnyAsync()).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Removing_an_application_whose_workloads_are_marked_as_asked_removes_it()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Removing_an_application_whose_workloads_are_marked_as_asked_removes_it));
+        var deployed = await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+        var purging = Row(Guid.NewGuid(), deployed.Id);
+        purging.SetRetention(WorkloadRetention.PurgeAll, clock.UtcNow);
+        purging.TransitionTo(WorkloadInstanceState.Terminating, WorkloadStateReason.Uninstalling, null, clock.UtcNow);
+        WorkloadInstance[] rows = [purging];
+        workloadInstances.ListByPluginInstanceAsync(deployed.Id, Arg.Any<CancellationToken>()).Returns(rows);
+
+        await Service(db).RemoveAsync(ActorId, deployed.Id, purgeData: true, CancellationToken.None);
+
+        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+    }
+
+    private static IClusterMutex HeldAdmission()
+    {
+        var admission = Substitute.For<IClusterMutex>();
+        admission.IsValidAsync(Arg.Any<CancellationToken>()).Returns(true);
+        return admission;
     }
 
     [Fact]
