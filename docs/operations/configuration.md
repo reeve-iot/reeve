@@ -715,22 +715,21 @@ No health check reads the pool process: a replica whose pool is not connected st
 ([the signals to watch instead](observability.md#health-checks)). A pool can keep a file that says its handshake was
 accepted ([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it.
 
-Each replica runs the egress proxy of its pools. Every pool connects from outside and dials the network listener, so a
-plugin of it that holds `http.outbound` needs `Plugins:Pools:EgressProxy`; the loopback listener on `127.0.0.1` on a free
-port still starts, cannot be turned off and serves no pool. The network listener exists only when
-`Plugins:Pools:EgressProxy` is set (below). A failure to bind either listener fails the start of the host. See [egress
+Each replica runs the egress proxy of its pools. Every pool dials the proxy's one listener, so a plugin of a pool that
+holds `http.outbound` needs `Plugins:Pools:EgressProxy`. The listener exists only when `Plugins:Pools:EgressProxy` is set
+(below). A failure to bind it fails the start of the host. See [egress
 of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin).
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Plugins:Pools:Default:Launch` | `None` | Unset or `None` starts the backend; `Child` stops it at start with a message that says the backend no longer launches a pool and names the pool service or command to run instead. The keys `HostPath`, `StartTimeout`, `RestartDelay`, `RestartDelayMax`, `StableAfter` and `ShutdownTimeout` under `Plugins:Pools:Default` are not read, and a leftover one is ignored like any unknown key |
 | `Plugins:Pools:Default:Token` | not read | Refused at start while set, also as `_FILE` or `_REF`: the backend takes no pool token from configuration. Every pool is created in the panel, which shows its token once, and `Plugins:Pools:Default:RequiredProcesses` is refused in the same way ([upgrading](upgrading.md#pools-are-created-in-the-panel)) |
-| `Plugins:Pools:EgressProxy:ListenAddress` | unset | The address of the network listener: an IP address literal such as `0.0.0.0`, with no brackets and no port. An IPv4 address is four decimal numbers without leading zeros. Use an address of this host that only the pools' network can reach |
-| `Plugins:Pools:EgressProxy:Port` | unset | The port of the network listener, 1 to 65535, and the port the pools are told to dial. It must be free on `ListenAddress` and must not be the backend's own port, and a Compose port mapping or a Kubernetes Service has to map it to the same number |
+| `Plugins:Pools:EgressProxy:ListenAddress` | unset | The address of the listener: an IP address literal such as `0.0.0.0`, with no brackets and no port. An IPv4 address is four decimal numbers without leading zeros. Use an address of this host that only the pools' network can reach |
+| `Plugins:Pools:EgressProxy:Port` | unset | The port of the listener, 1 to 65535, and the port the pools are told to dial. It must be free on `ListenAddress` and must not be the backend's own port, and a Compose port mapping or a Kubernetes Service has to map it to the same number. The value 0 lets the system choose the port and is accepted only with a loopback `ListenAddress` such as `127.0.0.1`, for a pool that runs on the backend's own host, as in a developer's run; the pools are told the port that was bound |
 | `Plugins:Pools:EgressProxy:AdvertisedHost` | unset | The host the pools are told to dial: a host name or an IP address literal of at most 253 characters, a bracketed IPv6 literal such as `[::1]` included. Each pool resolves a host name itself, so it has to resolve in the pool's network |
 
 The three `EgressProxy` keys are set together or not at all, because a listener on a wildcard address cannot name itself
-and a port the system chooses cannot be published. A partial section, an address that is not a literal, a port outside
+and a port the system chooses cannot be published; the port 0 is accepted for that reason only with a loopback
+`ListenAddress`. A partial section, an address that is not a literal, a port outside
 its range or a host that is neither a name nor a literal stops the backend at start with a message that names the key.
 When the listener cannot be bound (the address is not one of this host, or the port is in use) the start of the host
 fails with one message that names `Plugins:Pools:EgressProxy:ListenAddress`, `Plugins:Pools:EgressProxy:Port`, the
@@ -741,8 +740,7 @@ text, which names the section, and not the code ([what to do](troubleshooting.md
 request that assigns such a type to the pool is refused with the same code before anything changes (a type declared
 under `Managed:Pools` is written without that request, and its starts fail with the code until the section is set and
 the backend restarts), and this holds for a pool placed in the backend's own network namespace too, which needs the
-section with a loopback `ListenAddress` and `AdvertisedHost`. In safe mode the network listener is not started and the
-loopback listener is. A clustered host takes the section on every replica, each advertising its own address. A password is valid on the listener of its own pool only. The network listener has no
+section with a loopback `ListenAddress` and `AdvertisedHost`. In safe mode the listener is not started. A clustered host takes the section on every replica, each advertising its own address. The listener has no
 authentication of its own beyond the per-binding password, so the port must be reachable from the pools' network only.
 The hop is not encrypted: the binding's credentials, every destination host name and port and the whole request and
 answer of a plain-HTTP target cross it in clear, and TLS on `REEVE_POOL_URL` does not cover this port. See the
@@ -1229,7 +1227,7 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | `docker-compose.matter-dac-key-secrets.yml` | Supplies the bridge's production attestation key as `MATTER_DAC_KEY_FILE` |
 | `docker-compose.media-plane-secrets.yml` | Reads the plane password and ingest secret from files (`Cameras__MediaPlane__Password_FILE`, `IngestSecret_FILE`). MediaMTX itself takes no `_FILE` form, so the plane's own copy stays an environment value |
 | `docker-compose.plugin-pool.yml` | Opt-in. The plugin pool of the stack (the service `plugin-pool`), beside the backend, on the stack's default network, which the backend waits for when it stops. Reads `REEVE_POOL_ID` from `.env` and the pool's token from `secrets/plugin-pool-token`. Combines with the multi-replica overlay; set `REEVE_POOL_GATEWAY_URL` then |
-| `docker-compose.multi.yml` | Three backend replicas behind a balancer. Each has `Launch` at `None` and its own egress proxy address and holds no pool token; see [running multiple replicas](running-multiple-replicas.md) |
+| `docker-compose.multi.yml` | Three backend replicas behind a balancer. Each has its own egress proxy address and holds no pool token; see [running multiple replicas](running-multiple-replicas.md) |
 | `docker-compose.multi.profile-secrets.yml` | The bridge token and media-plane secret files for `backend2` and `backend3` of the multi-replica overlay |
 | `docker-compose.secret-providers.yml` | Declares one Vault or OpenBao provider and moves the start-up secrets to references. AppRole by default; the token method is `Auth__Method=token` with `Auth__Token__File` |
 | `docker-compose.secret-providers-agent.yml` | An OpenBao Agent (`openbao/openbao:2.7.3`) that renders the database password into a tmpfs file the backend reads with `_FILE`, with AppRole credentials and CA setup (`secrets-providers/agent.hcl`, `postgres-password.ctmpl`) |

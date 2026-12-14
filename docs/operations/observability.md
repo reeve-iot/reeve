@@ -94,8 +94,8 @@ instances, the same alert (after a backend start, once [the first-dial window](p
 has passed; on a clustered backend raised while no replica hosts the pool, whether or not an instance waits for it) and the Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus
 rules do not see a pool that never connected, since it has no lost session and no error count; the alert
 `plugin.pool_not_connected` and the health cause `Pool` do. The pools the chart runs, one Deployment each, and
-the `plugin-pool` service of `docker-compose.plugin-pool.yml` are pools that connect: these are their signals, and the backend
-writes no `Pool default replica … ended` and no `Pool default: <line>` for them. A pool that is away does not change the
+the `plugin-pool` service of `docker-compose.plugin-pool.yml` are pools of their own containers: these are their signals,
+and the backend writes the output of none of them. A pool that is away does not change the
 backend pod's readiness on Kubernetes.
 
 The permission-filtered `GET /api/system/status` adds what a probe should not expose: the security box reports
@@ -256,7 +256,7 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.MediaPlane` | Viewer negotiations through the media plane, when viewer STUN is configured |
 | `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
-| `Reeve.Infrastructure.Plugins` | Lost sessions of pools that connect (`reeve_pool_restarts_total`) |
+| `Reeve.Infrastructure.Plugins` | Lost sessions of pools (`reeve_pool_restarts_total`) |
 | `Reeve.Wasm` | The embedded WASM runtime: compiled modules held in its cache |
 | `Reeve.Cluster` | The cluster library (membership, ownership, fencing, change log, request admission), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
 | `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin is collected from its pool process |

@@ -797,7 +797,7 @@ in the panel means the new token goes into the values or the Secret. The chart c
 because the pool reads its token once at start. Under `argocd.enabled` an entry renders like any other: the chart keeps
 no generated token.
 
-On every backend pod the chart sets `Plugins__Pools__Default__Launch` to `None` and the backend's
+On every backend pod the chart sets the backend's
 egress proxy settings (`Plugins__Pools__EgressProxy__*`): the proxy listens on every address on
 `backend.poolEgressProxy.port` (default 1080), and each backend advertises its own pod address, which the chart gives
 the backend container as `REEVE_POD_IP` (the downward API's `status.podIP`; a `$(VAR)` reference expands only from a

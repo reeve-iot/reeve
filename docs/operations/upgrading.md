@@ -170,19 +170,16 @@ native plugin reads as not connected ([Network policy](deployment.md#network-pol
 For Compose, take `docker-compose.default-pool.yml` out of `-f` and `COMPOSE_FILE` if you still name it: the file does not
 exist.
 
-`Plugins:Pools:Default:Launch` has to be equal on every replica, and a change of it is a full stop.
-
 ### A clustered install accepts plugin pools
 
-A clustered install (`Coordination:Clustered`) accepts [plugin pools](plugin-pools.md) that connect from outside from this
+A clustered install (`Coordination:Clustered`) accepts [plugin pools](plugin-pools.md) from this
 release on: the replica that admits a pool's session hosts it ([a pool on a clustered
 backend](plugin-pools.md#a-pool-on-a-clustered-backend)). Three things follow:
 
-- Create or assign no pool, and do not set `Plugins:Pools:Default:Launch` to `None`, until every replica runs this
-  build. A replica of an earlier build of this release refuses the dial of every pool and does not start while the
-  database holds a pool row or `Launch` is `None`. The roll has no mechanism that tells the builds apart.
-- `Plugins:Pools:Default:Launch` has to be equal on every replica, and is changed only after a roll has finished.
-- The alert `plugin.pool_not_connected` for a pool that connects is raised while no replica hosts the pool, whether or
+- Create or assign no pool until every replica runs this build. A replica of an earlier build of this release refuses
+  the dial of every pool and does not start while the database holds a pool row. The roll has no mechanism that tells
+  the builds apart.
+- The alert `plugin.pool_not_connected` is raised while no replica hosts the pool, whether or
   not an instance waits. A change of host whose gap spans a run of the alert job (30 seconds) raises the alert until the
   new host reports, one or two status intervals after the pool connected, and it clears itself.
 
