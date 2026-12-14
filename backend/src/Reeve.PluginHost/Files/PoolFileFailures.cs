@@ -7,6 +7,9 @@ internal static class PoolFileFailures
 {
     private const string RestartAdvice = "Restart the pool to fetch its files again.";
 
+    public static PoolCallException NoDigest(string pluginTypeId) =>
+        Unavailable($"The backend named no files digest for the plugin '{pluginTypeId}'. This pool runs a plugin only from the files it fetched from the backend.");
+
     public static PoolCallException FetchFailed(string pluginTypeId, Exception cause) =>
         Unavailable($"The files of the plugin '{pluginTypeId}' could not be fetched from the backend: {Reason(cause)}", cause);
 
@@ -29,7 +32,7 @@ internal static class PoolFileFailures
         Unavailable($"This pool's copy of the plugin '{pluginTypeId}' cannot be read in full. {RestartAdvice}");
 
     public static PoolCallException CopyHoldsUnlistedFile(string pluginTypeId, string pathInBuild) =>
-        Unavailable($"The file '{pathInBuild}' in this pool's copy of the plugin '{pluginTypeId}' is not one of the plugin's files; it was written there after the files were fetched. A pool that connects from outside runs a plugin only from the files of its build. If the plugin writes beside its assembly, use a release that does not. A restart of the pool fetches a clean copy.");
+        Unavailable($"The file '{pathInBuild}' in this pool's copy of the plugin '{pluginTypeId}' is not one of the plugin's files; it was written there after the files were fetched. A pool runs a plugin only from the files of its build. If the plugin writes beside its assembly, use a release that does not. A restart of the pool fetches a clean copy.");
 
     public static PoolCallException EntryNotListed(string pluginTypeId) =>
         Unavailable($"The entry assembly of the plugin '{pluginTypeId}' is not among the files fetched for it.");

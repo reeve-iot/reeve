@@ -7,15 +7,20 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Files;
 
-internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller caller, TimeProvider timeProvider, ILogger logger) : IAsyncDisposable
+internal sealed class PoolPluginFiles(PoolFileDirectory directory, IPoolCaller caller, TimeProvider timeProvider, ILogger logger) : IAsyncDisposable
 {
     private readonly object gate = new();
     private readonly Dictionary<string, Task<FetchedBuild>> builds = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource sessionEnd = new();
     private bool disposed;
 
-    public async ValueTask<FetchedBuild> EnsureAsync(string pluginTypeId, string digest, CancellationToken cancellationToken)
+    public async ValueTask<FetchedBuild> EnsureAsync(string pluginTypeId, string? digest, CancellationToken cancellationToken)
     {
+        if (digest is null)
+        {
+            throw PoolFileFailures.NoDigest(pluginTypeId);
+        }
+
         var key = $"{digest}/{pluginTypeId}";
         Task<FetchedBuild> fetch;
         lock (gate)
@@ -103,7 +108,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
         var started = timeProvider.GetTimestamp();
         var token = sessionEnd.Token;
         var list = await CallAsync(pluginTypeId, PluginFilesTargets.List, new PluginFilesListRequest(pluginTypeId, digest), PoolPluginJson.Default.PluginFilesListRequest, PoolPluginJson.Default.PluginFilesListResponse, token).ConfigureAwait(false);
-        var files = ValidList(pluginTypeId, directory!.Path, list.Files);
+        var files = ValidList(pluginTypeId, directory.Path, list.Files);
         var name = Guid.NewGuid().ToString("N");
         var partial = Path.Combine(directory.Path, name + ".partial");
         try

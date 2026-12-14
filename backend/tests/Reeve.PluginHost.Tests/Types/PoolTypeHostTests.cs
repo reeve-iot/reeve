@@ -17,7 +17,7 @@ namespace Reeve.PluginHost.Tests.Types;
 
 public sealed class PoolTypeHostTests
 {
-    private const string NoAssembly = "/nonexistent/plugin.dll";
+    private const string NoAssembly = "not-an-assembly.dll";
 
     [Fact]
     public async Task Two_scopes_of_one_type_share_one_load_context_and_an_instance_has_its_own()
@@ -306,8 +306,9 @@ public sealed class PoolTypeHostTests
     public async Task An_assembly_that_cannot_be_loaded_is_refused_and_leaves_no_context_behind()
     {
         await using var rig = await PoolRig.StartAsync();
+        rig.Files.Offer("pool-fixture", BuildDigest, (NoAssembly, [1, 2, 3, 4]));
 
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.OpenScopeAsync(Guid.NewGuid(), "sha-1", assemblyPath: NoAssembly));
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => OpenBuildAsync(rig, Guid.NewGuid(), "sha-1", assemblyPath: NoAssembly));
 
         failure.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
         rig.Types.ContextCount.Should().Be(0);
@@ -317,8 +318,8 @@ public sealed class PoolTypeHostTests
     private const string BuildDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private const string OtherDigest = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 
-    private static Task OpenBuildAsync(PoolRig rig, Guid binding, string sha, string typeId = "pool-fixture", string digest = BuildDigest, CancellationToken cancellationToken = default) =>
-        rig.OpenScopeAsync(binding, sha, typeId, PoolRig.BuildEntry, filesDigest: digest, cancellationToken: cancellationToken);
+    private static Task OpenBuildAsync(PoolRig rig, Guid binding, string sha, string typeId = "pool-fixture", string digest = BuildDigest, string assemblyPath = "PluginForPool.dll", CancellationToken cancellationToken = default) =>
+        rig.OpenScopeAsync(binding, sha, typeId, assemblyPath, filesDigest: digest, cancellationToken: cancellationToken);
 
     private static string CopyOf(PoolRig rig) => Directory.EnumerateDirectories(rig.PoolFilesPath).Single();
 
@@ -436,62 +437,6 @@ public sealed class PoolTypeHostTests
     }
 
     [Fact]
-    public async Task In_a_pool_that_reads_the_backends_path_two_paths_with_the_same_entry_bytes_get_two_contexts()
-    {
-        var contexts = new List<PluginLoadContext>();
-        await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
-        var source = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf("PluginForPool"))!;
-        var copy = Path.Combine(Path.GetTempPath(), "reeve-pool-path-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            CopyDirectory(source, copy);
-            var first = Guid.NewGuid();
-            var second = Guid.NewGuid();
-            await rig.OpenScopeAsync(first, "sha-1");
-
-            await rig.OpenScopeAsync(second, "sha-1", assemblyPath: Path.Combine(copy, PoolRig.BuildEntry));
-
-            contexts.Should().HaveCount(2);
-            LoadedFrom(contexts[1], copy).Should().BeTrue();
-            rig.Types.ContextCount.Should().Be(2);
-            var one = await rig.ProbeAsync(first);
-            var two = await rig.ProbeAsync(second);
-            two.ObjectId.Should().NotBe(one.ObjectId);
-            two.Count.Should().Be(1);
-        }
-        finally
-        {
-            Directory.Delete(copy, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task Two_spellings_of_one_path_in_the_default_pool_reuse_one_context()
-    {
-        var contexts = new List<PluginLoadContext>();
-        await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
-        var plain = PoolFixtureAssemblies.PathOf("PluginForPool");
-        var directory = Path.GetDirectoryName(plain)!;
-        var spelled = Path.Combine(directory, ".", Path.GetFileName(plain));
-        var detour = Path.Combine(directory, "..", Path.GetFileName(directory), Path.GetFileName(plain));
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
-        var third = Guid.NewGuid();
-        await rig.OpenScopeAsync(first, "sha-1", assemblyPath: plain);
-
-        await rig.OpenScopeAsync(second, "sha-1", assemblyPath: spelled);
-        await rig.OpenScopeAsync(third, "sha-1", assemblyPath: detour);
-
-        contexts.Should().ContainSingle();
-        rig.Types.ContextCount.Should().Be(1);
-        var one = await rig.ProbeAsync(first);
-        var two = await rig.ProbeAsync(second);
-        var three = await rig.ProbeAsync(third);
-        two.ObjectId.Should().Be(one.ObjectId);
-        three.ObjectId.Should().Be(one.ObjectId);
-    }
-
-    [Fact]
     public async Task The_same_path_and_entry_opened_again_reuses_its_context()
     {
         var contexts = new List<PluginLoadContext>();
@@ -508,16 +453,6 @@ public sealed class PoolTypeHostTests
         var two = await rig.ProbeAsync(second);
         two.ObjectId.Should().Be(one.ObjectId);
         two.Count.Should().Be(one.Count + 1);
-    }
-
-    private static void CopyDirectory(string source, string target)
-    {
-        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            var destination = Path.Combine(target, Path.GetRelativePath(source, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(file, destination);
-        }
     }
 
     [Fact]

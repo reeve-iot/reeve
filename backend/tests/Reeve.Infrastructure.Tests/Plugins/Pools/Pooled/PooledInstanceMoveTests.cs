@@ -158,24 +158,6 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     }
 
     [Fact]
-    public async Task A_type_moved_back_to_the_default_pool_starts_from_the_backends_path()
-    {
-        var second = await rig.AddPoolAsync(SecondPool);
-        rig.Assignments.Assign(FixtureTypeId, SecondPool);
-        await StartAsync();
-        PoolOfRunning().Should().Be(SecondPool);
-        rig.Assignments.Assign(FixtureTypeId, PoolIds.Default);
-
-        await Convergence().RunAsync(CancellationToken.None).WaitAsync(HangGuard);
-
-        PoolOfRunning().Should().Be(PoolIds.Default);
-        var create = rig.Calls.RequestsTo<CreateInstanceRequest>(LifecycleTargets.Create).Should().ContainSingle().Which;
-        create.Grant.FilesDigest.Should().BeNull();
-        create.Grant.AssemblyPath.Should().StartWith(_root).And.EndWith("PluginForPool.dll");
-        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
-    }
-
-    [Fact]
     public async Task An_instance_whose_type_the_second_pool_refuses_keeps_running_in_default_and_the_walk_stays_unsettled_with_the_refusal_reported_once_and_the_parts_of_the_type_withdrawn()
     {
         var second = await rig.AddPoolAsync(SecondPool);

@@ -247,7 +247,7 @@ public sealed class BlockTypeEndpointsTests
     {
         await using var rig = await PoolRig.StartAsync();
         var binding = Guid.NewGuid();
-        var grant = PoolRig.ScopeGrantOf("sha-1") with { GrantedPermissions = ["network", "devices.read"], Facades = [HostFacades.Cache] };
+        var grant = rig.Files.Prepared(PoolRig.ScopeGrantOf("sha-1") with { GrantedPermissions = ["network", "devices.read"], Facades = [HostFacades.Cache] });
         await rig.CallAsync(
             ScopeTargets.Open,
             new OpenScopeRequest(binding, Guid.NewGuid(), grant),

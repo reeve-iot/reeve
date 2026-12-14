@@ -108,21 +108,14 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
 
     private async Task<PluginTypeDescriptor> DescribeAsync(DescribeTypeRequest request, CancellationToken cancellationToken)
     {
-        var build = request.FilesDigest is { } digest
-            ? await files.EnsureAsync(request.PluginTypeId, digest, cancellationToken).ConfigureAwait(false)
-            : null;
+        var build = await files.EnsureAsync(request.PluginTypeId, request.FilesDigest, cancellationToken).ConfigureAwait(false);
         return await PluginCalls.RunAsync(
             _ => Task.FromResult(PoolLoadFailures.Translate(() => describer.Describe(PathToLoad(build, request.AssemblyPath), request.PluginTypeId))),
             cancellationToken).ConfigureAwait(false);
     }
 
-    private static string PathToLoad(FetchedBuild? build, string assemblyPath)
+    private static string PathToLoad(FetchedBuild build, string assemblyPath)
     {
-        if (build is null)
-        {
-            return assemblyPath;
-        }
-
         build.Check();
         return build.PathOf(assemblyPath);
     }
@@ -334,9 +327,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
                 throw new PoolCallException(PluginCallCodes.PluginFailed, "The pool is shutting down and creates no instances.");
             }
 
-            var build = request.Grant.FilesDigest is { } digest
-                ? await files.EnsureAsync(request.Grant.PluginTypeId, digest, cancellationToken).ConfigureAwait(false)
-                : null;
+            var build = await files.EnsureAsync(request.Grant.PluginTypeId, request.Grant.FilesDigest, cancellationToken).ConfigureAwait(false);
 
             var services = new PoolHostServices(
                 new HostCallIdentity(request.InstanceId, request.BindingId, PoolOwners.Instance(request.InstanceId), true),
@@ -367,7 +358,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private PoolInstance Load(CreateInstanceRequest request, PoolHostServices services, PoolInstanceSlot slot, FetchedBuild? build)
+    private PoolInstance Load(CreateInstanceRequest request, PoolHostServices services, PoolInstanceSlot slot, FetchedBuild build)
     {
         PluginLoadContext? context = null;
         try

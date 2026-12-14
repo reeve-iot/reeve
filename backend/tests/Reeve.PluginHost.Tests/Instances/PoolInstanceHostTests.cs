@@ -403,13 +403,7 @@ public sealed class PoolInstanceHostTests
     {
         await using var rig = await PoolRig.StartAsync();
 
-        var descriptor = await rig.CallAsync(
-            LifecycleTargets.Describe,
-            new DescribeTypeRequest(rig.CreateRequest(Guid.NewGuid()).Grant.AssemblyPath, "pool-fixture", null),
-            PoolPluginJson.Default.DescribeTypeRequest,
-            PoolPluginJson.Default.PluginTypeDescriptor,
-            null,
-            CancellationToken.None);
+        var descriptor = await rig.DescribeAsync(new DescribeTypeRequest(rig.CreateRequest(Guid.NewGuid()).Grant.AssemblyPath, "pool-fixture", null));
 
         descriptor.PluginTypeId.Should().Be("pool-fixture");
         descriptor.Factory!.DisplayName.Should().Be("Pool fixture");

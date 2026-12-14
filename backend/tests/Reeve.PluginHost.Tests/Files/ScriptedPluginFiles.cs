@@ -47,6 +47,30 @@ internal sealed class ScriptedPluginFiles
         Offer(pluginTypeId, digest, files);
     }
 
+    public (string Entry, string Digest) OfferBuildOf(string pluginTypeId, string assemblyPath)
+    {
+        var root = Path.GetDirectoryName(assemblyPath)!;
+        var files = Directory.EnumerateFiles(root, "*", SearchOption.TopDirectoryOnly)
+            .Select(file => (Path: Path.GetFileName(file), Content: File.ReadAllBytes(file)))
+            .OrderBy(file => file.Path, StringComparer.Ordinal)
+            .ToArray();
+        var listing = string.Join('\n', files.Select(file => $"{file.Path}:{Convert.ToHexStringLower(SHA256.HashData(file.Content))}"));
+        var digest = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(listing)));
+        Offer(pluginTypeId, digest, files);
+        return (Path.GetFileName(assemblyPath), digest);
+    }
+
+    public ScopeGrant Prepared(ScopeGrant grant)
+    {
+        if (grant.FilesDigest is not null || !Path.IsPathRooted(grant.AssemblyPath) || !File.Exists(grant.AssemblyPath))
+        {
+            return grant;
+        }
+
+        var (entry, digest) = OfferBuildOf(grant.PluginTypeId, grant.AssemblyPath);
+        return grant with { AssemblyPath = entry, FilesDigest = digest };
+    }
+
     public void Register(PoolSession session)
     {
         var json = PoolPluginJson.Default;

@@ -36,6 +36,7 @@ internal sealed class PooledRig : IAsyncDisposable
     private readonly List<ProbeFile> probes = [];
     private readonly List<string> gates = [];
     private readonly List<ExtraPool> extras = [];
+    private readonly string mainFilesRoot = Path.Combine(Path.GetTempPath(), "pooled-rig-files-" + Guid.NewGuid().ToString("N"));
     private readonly HashSet<Guid> hungInstances = [];
     private bool copiesEndedBeforeTeardown;
     private bool plugsHang;
@@ -48,8 +49,13 @@ internal sealed class PooledRig : IAsyncDisposable
         Bindings = new PooledBindings(cleanup is null ? [Handles] : [Handles, cleanup], NullLogger<PooledBindings>.Instance);
         Pair = new SessionPair(sessionOptions, Time);
         HostRule = poolHostRule ?? FixedPoolHostRule.Never();
-        main = new WiredPool(Pair, HostTime, ReplicaId, Time, Bindings, BackendLog, FeedSubscribes.Enqueue, HostRule, () => Registry);
-        fixedReplicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, main.Calls, lost.Token));
+        var mainFiles = PoolFileDirectory.Resolve(PoolIds.Default, mainFilesRoot);
+        mainFiles.Prepare();
+        main = new WiredPool(Pair, HostTime, ReplicaId, Time, Bindings, BackendLog, FeedSubscribes.Enqueue, HostRule, () => Registry, mainFiles);
+        new PluginFilesHostEndpoints(Offers, NullLogger<PluginFilesHostEndpoints>.Instance).Register(Pair.A, ReplicaId);
+        var mainReplica = new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, main.Calls, lost.Token);
+        main.Calls.Prepare = (request, token) => OfferedAsync(mainReplica, request, token);
+        fixedReplicas = new FixedReplicas(mainReplica);
         Descriptor = new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId);
         Factory = FactoryOf(Descriptor);
         Registry = registry ?? RegistryOf(Factory);
@@ -57,6 +63,30 @@ internal sealed class PooledRig : IAsyncDisposable
         {
             endpoints.Register(Pair.A, ReplicaId);
         }
+    }
+
+    internal async ValueTask<object> OfferedAsync(PoolReplica replica, object request, CancellationToken cancellationToken)
+    {
+        switch (request)
+        {
+            case CreateInstanceRequest create when NeedsOffer(create.Grant.FilesDigest, create.Grant.AssemblyPath):
+                return create with { Grant = await GrantOfferedAsync(replica, create.Grant, cancellationToken) };
+            case OpenScopeRequest open when NeedsOffer(open.Grant.FilesDigest, open.Grant.AssemblyPath):
+                return open with { Grant = await GrantOfferedAsync(replica, open.Grant, cancellationToken) };
+            case DescribeTypeRequest describe when NeedsOffer(describe.FilesDigest, describe.AssemblyPath):
+                var offer = await Offers.ForAsync(replica, describe.PluginTypeId, describe.AssemblyPath, cancellationToken);
+                return describe with { AssemblyPath = offer.AssemblyPath, FilesDigest = offer.FilesDigest };
+            default:
+                return request;
+        }
+    }
+
+    private static bool NeedsOffer(string? digest, string assemblyPath) => digest is null && Path.IsPathRooted(assemblyPath);
+
+    private async ValueTask<ScopeGrant> GrantOfferedAsync(PoolReplica replica, ScopeGrant grant, CancellationToken cancellationToken)
+    {
+        var offer = await Offers.ForAsync(replica, grant.PluginTypeId, grant.AssemblyPath, cancellationToken);
+        return grant with { AssemblyPath = offer.AssemblyPath, FilesDigest = offer.FilesDigest };
     }
 
     public bool CopiesEndedBeforeTeardown => Volatile.Read(ref copiesEndedBeforeTeardown);
@@ -78,7 +108,7 @@ internal sealed class PooledRig : IAsyncDisposable
     public PoolReplicaId ReplicaId { get; } = PoolReplicaId.New();
 
     public PoolFileOffers Offers { get; } = new(
-        new PluginFileLists(NullLogger<PluginFileLists>.Instance, new PluginFileHashCache()), TestPoolLaunches.Child(), NullLogger<PoolFileOffers>.Instance);
+        new PluginFileLists(NullLogger<PluginFileLists>.Instance, new PluginFileHashCache()), TestPoolLaunches.None(), NullLogger<PoolFileOffers>.Instance);
 
     public SessionPair Pair { get; }
 
@@ -226,6 +256,11 @@ internal sealed class PooledRig : IAsyncDisposable
         }
 
         lost.Dispose();
+        if (Directory.Exists(mainFilesRoot))
+        {
+            Directory.Delete(mainFilesRoot, recursive: true);
+        }
+
         foreach (var probe in probes)
         {
             probe.Dispose();
@@ -269,6 +304,7 @@ internal sealed class PooledRig : IAsyncDisposable
             Wired = new WiredPool(Pair, new ObservedTimeProvider(), ReplicaId, rig.Time, rig.Bindings, rig.BackendLog, _ => { }, rig.HostRule, () => rig.Registry, filesDirectory);
             new PluginFilesHostEndpoints(rig.Offers, NullLogger<PluginFilesHostEndpoints>.Instance).Register(Pair.A, ReplicaId);
             Replica = new PoolReplica(poolId, ReplicaId, Environment.ProcessId, Wired.Calls, lost.Token);
+            Wired.Calls.Prepare = (request, token) => rig.OfferedAsync(Replica, request, token);
         }
 
         public PoolReplicaId ReplicaId { get; } = PoolReplicaId.New();
@@ -312,7 +348,7 @@ internal sealed class PooledRig : IAsyncDisposable
             Action<FeedSubscribeRequest> onFeedSubscribe,
             IPoolHostRule poolHostRule,
             Func<PluginRegistry> registry,
-            PoolFileDirectory? filesDirectory = null)
+            PoolFileDirectory filesDirectory)
         {
             Pair = pair;
             this.hostTime = hostTime;

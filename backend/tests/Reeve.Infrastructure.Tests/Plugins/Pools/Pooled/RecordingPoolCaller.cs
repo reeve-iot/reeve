@@ -19,6 +19,8 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
     private readonly Dictionary<string, Action> answered = [];
     private readonly Dictionary<string, Exception> failures = [];
 
+    public Func<object, CancellationToken, ValueTask<object>>? Prepare { get; set; }
+
     public IReadOnlyList<string> Targets
     {
         get
@@ -163,7 +165,8 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
             throw failure;
         }
 
-        var response = await inner.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
+        var sent = Prepare is { } prepare ? (TRequest)await prepare(request!, cancellationToken) : request;
+        var response = await inner.CallAsync(target, sent, requestInfo, responseInfo, options, cancellationToken);
         Action? afterwards;
         lock (gate)
         {

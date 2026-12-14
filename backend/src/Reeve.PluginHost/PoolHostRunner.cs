@@ -22,11 +22,11 @@ public sealed partial class PoolHostRunner
     private readonly ILoggerFactory loggerFactory;
     private readonly IReadOnlyList<IPoolInstanceEndpoints> endpointSets;
     private readonly IReadOnlyList<IPoolTypeEndpoints> typeEndpointSets;
-    private readonly PoolFileDirectory? filesDirectory;
+    private readonly PoolFileDirectory filesDirectory;
     private readonly PoolReadyMarker? readyMarker;
     private readonly ILogger logger;
 
-    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null, PoolFileDirectory? filesDirectory = null, PoolReadyMarker? readyMarker = null)
+    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, PoolFileDirectory filesDirectory, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null, PoolReadyMarker? readyMarker = null)
     {
         this.timeProvider = timeProvider;
         this.exitBound = exitBound;

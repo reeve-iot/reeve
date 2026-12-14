@@ -100,7 +100,18 @@ internal sealed class PoolRig : IAsyncDisposable
         request with { Grant = request.Grant with { AssemblyPath = BuildEntry, FilesDigest = digest } };
 
     public Task<PluginTypeDescriptor> DescribeAsync(DescribeTypeRequest request, CancellationToken cancellationToken = default) =>
-        CallAsync(LifecycleTargets.Describe, request, PoolPluginJson.Default.DescribeTypeRequest, PoolPluginJson.Default.PluginTypeDescriptor, null, cancellationToken);
+        CallAsync(LifecycleTargets.Describe, PreparedDescribe(request), PoolPluginJson.Default.DescribeTypeRequest, PoolPluginJson.Default.PluginTypeDescriptor, null, cancellationToken);
+
+    private DescribeTypeRequest PreparedDescribe(DescribeTypeRequest request)
+    {
+        if (request.FilesDigest is not null || !Path.IsPathRooted(request.AssemblyPath) || !File.Exists(request.AssemblyPath))
+        {
+            return request;
+        }
+
+        var (entry, digest) = Files.OfferBuildOf(request.PluginTypeId, request.AssemblyPath);
+        return request with { AssemblyPath = entry, FilesDigest = digest };
+    }
 
     public ProbeFile NewProbe()
     {
@@ -129,7 +140,7 @@ internal sealed class PoolRig : IAsyncDisposable
     }
 
     public Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken = default) =>
-        CallAsync(LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, null, cancellationToken);
+        CallAsync(LifecycleTargets.Create, request with { Grant = Files.Prepared(request.Grant) }, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, null, cancellationToken);
 
     public async Task<PluginHealthReport> StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
         (await StartWithMenuAsync(instanceId, cancellationToken)).Health;
@@ -236,7 +247,7 @@ internal sealed class PoolRig : IAsyncDisposable
     public Task<PoolEmpty> OpenScopeAsync(Guid bindingId, string assemblySha256 = "sha-1", string pluginTypeId = "pool-fixture", string? assemblyPath = null, Guid? subjectId = null, IReadOnlyList<string>? facades = null, string? filesDigest = null, CancellationToken cancellationToken = default) =>
         CallAsync(
             ScopeTargets.Open,
-            new OpenScopeRequest(bindingId, subjectId ?? Guid.NewGuid(), ScopeGrantOf(assemblySha256, pluginTypeId, assemblyPath) with { Facades = facades ?? [], FilesDigest = filesDigest }),
+            new OpenScopeRequest(bindingId, subjectId ?? Guid.NewGuid(), Files.Prepared(ScopeGrantOf(assemblySha256, pluginTypeId, assemblyPath) with { Facades = facades ?? [], FilesDigest = filesDigest })),
             PoolPluginJson.Default.OpenScopeRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
