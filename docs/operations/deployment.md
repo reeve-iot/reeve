@@ -221,7 +221,7 @@ in [Secrets](secrets.md).
 
 | Profile | Service | What else it needs |
 |---|---|---|
-| `matter-bridge` | The Matter bridge sidecar | `docker-compose.matter-bridge-secrets.yml` for its workload token, and the client feature flag; see [Matter bridge](matter-bridge.md#running-it-on-compose) |
+| `matter-bridge` | The Matter bridge sidecar | `docker-compose.matter-bridge-secrets.yml` for its workload token, and the client feature flag; see [Matter bridge](matter-bridge.md#deploying-it) |
 | `media-plane` | MediaMTX and the go2rtc remux | `docker-compose.media-plane-secrets.yml`, `CAMERAS_MEDIA_PLANE_PASSWORD`, and the backend flag; see [the camera media plane](media-plane.md) |
 
 `--profile '*'` enables both.

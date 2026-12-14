@@ -51,23 +51,40 @@ The published image is available for linux/amd64 and linux/arm64, runs `node dis
 
 ## Deploying it
 
-The bridge commissions over IP and multicast name resolution only. There is no Bluetooth in it, so it
-needs no device mounts and no privileged capabilities, but it needs an identity on the controllers' own
-LAN segment: multicast plus a usable IPv6 address on the advertised interface. Host networking is the
-default way to get one.
+The bridge is a Reeve [application](../architecture/applications.md): the backend deploys it through its workload
+provider (Docker, Kubernetes or Manual), the same way it runs a plugin's workloads. One installation runs at most one
+bridge. Deploy it with `POST api/applications/types/matter-bridge/preview` and then
+`POST api/applications/types/matter-bridge/deploy` with the requirements fingerprint the preview returned; the deploy
+needs `workloads.approve`. The bridge uses the host network, so the deploy also needs the `privileged-install`
+switch on.
 
-Two settings decide whether it works at all: the gateway address and the per-instance workload token.
+The bridge commissions over IP and multicast name resolution only. There is no Bluetooth in it, so it needs no device
+mounts, but it needs an identity on the controllers' own LAN segment: multicast plus a usable IPv6 address on the
+advertised interface. That is why it runs on the host network, or on an operator network named in `lanNetwork`.
 
-| Variable | Required | What it is |
+The backend fills in the gateway URL, the workload token and the spec hash; nothing has to be provisioned by hand. The
+parameters are:
+
+| Parameter | Default | What it is |
 |---|---|---|
-| `REEVE_GATEWAY_URL` | yes | The workload gateway URL, `ws(s)://<backend>/ws/workloads/<instanceId>`. The `{instanceId}` segment is the identity the bridge claims in its HELLO, and the token is bound to it |
-| `REEVE_WORKLOAD_TOKEN` | yes | The per-instance `rwt_` token. The backend stores only its hash (`MatterBridge:WorkloadToken` on the backend side) |
-| `REEVE_SPEC_HASH` | yes | Any stable non-empty value per release; the HELLO refuses a blank one. The chart fills it from the chart's `appVersion` |
-| `REEVE_BACKEND_URL` | no | The backend's HTTP origin, no trailing slash. Needed only for camera media: without it the camera media path refuses and everything else works. Validated at start and again before the credential is sent |
-| `MATTER_BRIDGE_NETWORK_INTERFACE` | on a multi-homed host | The LAN interface to advertise on: an interface name, or an address the host holds (mapped to its interface). Unset, the bridge picks one, which is wrong on a multi-homed host. A value naming neither fails the boot with exit code 78 (`EX_CONFIG`) |
+| `security.runAsUser`, `security.fsGroup` | `2000` | The user the bridge runs as and the group that owns its fabric volume. Required, and yours to choose |
+| `security.readOnlyRootFilesystem` | `true` | Keeps the root filesystem read-only; `/tmp` is a 64 MiB in-memory scratch directory |
+| `lanNetwork` | unset | An operator network to attach the bridge to instead of the host network |
+| `networkInterface` | unset | The LAN interface to advertise on, on a multi-homed host. Unset, the bridge picks one, which is wrong on a multi-homed host |
+| `deviceName` | `Reeve Bridge` | The name controllers show |
+| `vendorId`, `productId` | `0xFFF1`, `0x8001` | The attestation identity; see [production attestation](#production-attestation) |
+| `mediaPort` | `5541` | The UDP port of camera media |
+| `backendUrl` | unset | The backend's HTTP origin, no trailing slash. Needed only for camera media: without it the camera media path refuses and everything else works |
+| `dacKey` | unset | The DAC private key of production attestation |
+| `logLevel` | `notice` | `debug`, `info`, `notice`, `warn`, `error` or `fatal` |
+| `logFormat` | `plain` | `plain`, `ansi` or `html` |
 
-A label variable that disagrees with the gateway URL's instance id is warned about and ignored. Every
-other variable of the container, with its default, is in
+The fabric and credential state lives on the workload's `fabric` volume at `/data/matter-bridge`, which is also
+`HOME`. Removing the application keeps the volume unless `purgeData=true` is given. The image is the
+`matter-bridge` product image of the running Reeve version; pin it by digest as described in
+[workloads configuration](workloads-configuration.md#settings).
+
+Every other variable of the container, with its default, is in
 [the Matter bridge container](#the-matter-bridge-container).
 
 ### Ports
@@ -82,75 +99,6 @@ other variable of the container, with its default, is in
 
 Never forward 5540 to the internet.
 
-### Running it on Kubernetes
-
-Set `adapters.matterBridge.enabled`. The chart renders one Deployment with exactly one replica and the
-`Recreate` strategy (two instances at once would contend for the read-write-once fabric volume and, with
-host networking, for the same host UDP ports), a read-write-once PersistentVolumeClaim for the fabric
-store, and the workload token Secret. Supply the token as a named Secret: the backend seeds only its hash
-at boot, so a token regenerated on every render, as with `helm template` or a GitOps sync, breaks the
-bridge. The token Secret is created in an early sync wave, before the backend and the bridge start.
-A token an administrator revoked or rotated, or one a later Secret value superseded, stays retired: the boot
-logs an error naming its prefix and carries on, and the bridge cannot authenticate. Put a new token in the
-Secret, restart the backend, which then seeds that token and retires the previous one, and restart the bridge
-pod, which reads the token only when it starts. With the Secret the chart generates (no
-`adapters.matterBridge.workloadTokenSecret`), `lookup` keeps the old value on every upgrade, so rotating means
-deleting that Secret and running `helm upgrade`, which generates a new token; then restart both.
-
-- **Host networking** (`adapters.matterBridge.hostNetwork`, the default) binds 5540/udp, 5540/tcp and
-  5353/udp on the node's addresses. Kubernetes NetworkPolicy does not apply to a host-network pod: open
-  those ports from the LAN in the node's own firewall.
-- **Its own LAN interface.** Turn host networking off and name an attachment network the cluster already
-  has, typically a Multus NetworkAttachmentDefinition with macvlan on the nodes' LAN VLAN:
-
-  ```yaml
-  adapters:
-    matterBridge:
-      hostNetwork: false
-      networkAttachment: lan-iot
-  ```
-
-  The attachment is requested on the bridge pod alone (Multus names it `net1`) and the bridge advertises
-  on it, so nothing else has to be set; `networkInterface` stays for a pod that holds several interfaces.
-  The bridge needs IPv6 on the LAN on that interface, which in practice means router advertisements
-  accepted on it. macvlan never talks to its own host, so the backend stays reachable over the cluster
-  network. Give the attachment a parent interface that exists under the same name on every node.
-- **Storage.** Persistence is on by default. Without it the fabric state lives in an `emptyDir` and every
-  ecosystem must re-commission after a pod restart. The pod's `fsGroup` makes the volume writable for the
-  non-root user. `HOME` points at the volume because the root filesystem is read-only.
-- **Readiness.** Zero fabrics is Ready (waiting to be paired). A down gateway session, a node that failed
-  to start, or no usable IPv6 on the LAN interface is NotReady.
-- **Memory.** `adapters.matterBridge.nodeOptions` defaults to `--max-old-space-size-percentage=35`, so V8's
-  old space scales with the pod's memory limit; the young generation comes on top. The
-  `matter_bridge_native_bytes` gauge (resident memory minus everything the JavaScript heap accounts for)
-  shows a native leak long before the kubelet reacts.
-- **Logging.** `adapters.matterBridge.logLevel` takes `debug`, `info`, `notice` (the default), `warn`,
-  `error` or `fatal`, and `adapters.matterBridge.logFormat` takes `plain` (the default), `ansi` or `html`.
-  Any other value crash-loops the bridge at boot. They map to `MATTER_LOG_LEVEL` and `MATTER_LOG_FORMAT`.
-- **Heap snapshots** are an opt-in diagnostic. Temporarily set `adapters.matterBridge.nodeOptions` to
-  `--max-old-space-size=160 --heapsnapshot-near-heap-limit=1 --diagnostic-dir=/tmp` and raise
-  `adapters.matterBridge.resources.limits.memory` to about `1Gi`: a snapshot of a 160 MiB heap needs
-  several hundred MiB more. The chart's `/tmp` is a size-limited writable `emptyDir`; never point
-  diagnostics at the fabric volume.
-
-Every bridge value is in [Helm chart values](#helm-chart-values-adaptersmatterbridge).
-
-### Running it on Compose
-
-Enable the `matter-bridge` profile and layer `docker-compose.matter-bridge-secrets.yml`, which mounts the
-workload token from `deploy/secrets/` into both the backend and the bridge; set `FEATURES_MATTER_BRIDGE`
-too. The bridge runs with host networking by default (`MATTER_BRIDGE_NETWORK_MODE`), because Matter
-discovery is link-local mDNS and a bridge on a container network is invisible to commissioners; override
-it only for macvlan or ipvlan, or for a conflict on 5540/udp. Under host networking service names do not
-resolve, so the gateway and backend URLs default to `127.0.0.1:<BACKEND_PORT>` (`8080` unless `.env` moves it).
-
-Do not add `sysctls:` to the bridge service: `net.*` sysctls are namespaced, and under host networking the
-runtime refuses to create the container (exit 125). Enable IPv6 on the host instead.
-
-The image ships the fabric mountpoint owned by the runtime user. Docker seeds a fresh named volume from
-the path it covers, so keep that ownership when you supply your own volume; a root-owned mountpoint makes
-the first start crash-loop with `EACCES`.
-
 ### Production attestation
 
 The bridge ships the matter.js test attestation chain (vendor id `0xFFF1`). Production material is all or
@@ -159,10 +107,8 @@ the DAC private key, changed together and correctly. A partial set falls back to
 logged warning. Controllers pin a fabric's vendor identity, so changing it makes every ecosystem
 re-commission.
 
-Supply the DAC key with Helm's `adapters.matterBridge.dacKeySource` (`value`, `existingSecret`,
-`externalSecret` or `file`), or on Compose with `docker-compose.matter-dac-key-secrets.yml`, which reads
-`deploy/secrets/matter-dac-key`. A standalone sidecar uses `MATTER_DAC_KEY_FILE` or `MATTER_DAC_KEY`, never
-both. The bridge waits up to 30 seconds for a missing key file and then refuses to start; an empty file is
+Supply the DAC key in the `dacKey` parameter, which is stored encrypted like every password parameter. A
+standalone sidecar uses `MATTER_DAC_KEY_FILE` or `MATTER_DAC_KEY`, never both. The bridge waits up to 30 seconds for a missing key file and then refuses to start; an empty file is
 refused at once.
 
 ## Setting it up
@@ -424,8 +370,8 @@ What you control:
 
 ### Stricter separation
 
-One Reeve installation runs one Matter bridge: the bridge integration has a fixed id, the gateway URL and
-workload token are bound to it, and the chart deploys one bridge sidecar. Inside one installation, separate
+One Reeve installation runs one Matter bridge: the bridge integration has a fixed id and the bridge application
+can be deployed once. Inside one installation, separate
 groups of devices through what the bridge identity may see and which devices are exposed. For real
 separation between groups of devices or controllers, run a separate Reeve installation, each with its own
 bridge, bridge identity and exposed set.
@@ -467,7 +413,6 @@ ask to `matter-bridge-link`.
 | Commissioning window | 900 seconds | Each window mints a fresh single-use code; windows are closed at rest |
 | Media ticket lifetime | about 2 minutes | Minted per view for the Matter bridge, revocable only by expiry |
 | Media UDP port | `5541` | All media sessions multiplex onto this one pinned port, so the ports a firewall must name do not grow with viewers |
-| `MatterBridge:WorkloadToken` | unset | The bridge's workload token, set on the backend. Only its SHA-256 hash is stored. Any [secret source](configuration.md#secret-settings-and-their-sources) |
 
 The bridge's own environment is in [the Matter bridge container](#the-matter-bridge-container).
 
@@ -498,7 +443,7 @@ bad value stops the start.
 
 | Key | Default | Effect |
 |---|---|---|
-| `adapters.matterBridge.enabled` | `false` | Renders the bridge Deployment, its token Secret and PVC, and sets `Features__MatterBridge` so the menu item follows the sidecar. The backend reads the same workload token (`MatterBridge__WorkloadToken_FILE`) and seeds its hash at boot. |
+| `adapters.matterBridge.enabled` | `false` | Renders the bridge Deployment, its token Secret and PVC, and sets `Features__MatterBridge` so the menu item follows the sidecar. |
 | `adapters.matterBridge.image.{repository,tag,digest,pullPolicy}` | `ghcr.io/reeve-iot/reeve-matter-bridge`, `""`, `""`, `IfNotPresent` | Bridge image; an empty tag runs the release the chart belongs to (`appVersion`), like the backend and frontend images; `digest` works as for the backend image. |
 | `adapters.matterBridge.nodeSelector` | `{}` | Optional pin. Set it only when some nodes cannot reach the commissioners' LAN. |
 | `adapters.matterBridge.networkAttachment` | `""` | A Multus NetworkAttachmentDefinition giving the pod its own LAN NIC instead of `hostNetwork`, requested by an annotation on this pod alone. Requires `hostNetwork: false`. |
