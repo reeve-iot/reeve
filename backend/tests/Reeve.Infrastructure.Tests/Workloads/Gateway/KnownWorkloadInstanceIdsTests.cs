@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
-using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Workloads.Abstractions;
 using Xunit;
@@ -42,15 +41,6 @@ public sealed class KnownWorkloadInstanceIdsTests
 
         (await known.IsKnownAsync(workload, CancellationToken.None)).Should().BeTrue();
         (await known.IsKnownAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task The_bridge_is_known_without_any_query()
-    {
-        var known = Create();
-
-        (await known.IsKnownAsync(MatterBridgeWellKnownIds.MatterBridge, CancellationToken.None)).Should().BeTrue();
-        reads.Should().Be(0);
     }
 
     [Fact]

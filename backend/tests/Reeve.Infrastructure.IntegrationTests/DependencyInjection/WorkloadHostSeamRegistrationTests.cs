@@ -258,7 +258,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         await using var scope = provider.CreateAsyncScope();
 
         scope.ServiceProvider.GetRequiredService<Reeve.Workloads.Abstractions.IWorkloadGroupManifestSource>()
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource>();
+            .Should().BeOfType<Reeve.Infrastructure.Applications.RoutedWorkloadGroupManifestSource>();
         scope.ServiceProvider.GetRequiredService<Reeve.Workloads.Abstractions.IWorkloadHostBootstrapSource>()
             .Should().BeOfType<Reeve.Infrastructure.Workloads.HostBootstrap.ReeveWorkloadHostBootstrapSource>();
 

@@ -66,9 +66,6 @@ internal class RecordingWorkloadTokenService : IWorkloadTokenService
         return Task.FromResult(WorkloadTokenRevocationResult.Empty(instanceId));
     }
 
-    public Task<WorkloadTokenInfo> EnsureSeededTokenAsync(
-        Guid instanceId, string rawToken, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("the credential port must not seed");
 
     public Task<WorkloadTokenMintResult> RotateAsync(
         Guid instanceId, Guid? actorUserId = null, DateTimeOffset? expiresAtUtc = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)

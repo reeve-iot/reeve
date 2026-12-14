@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214053221_AddPluginPoolDefaultAndRequiredProcesses";
+    public override string LastMigrationId => "20261214131637_AddWorkloadApplications";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -50,6 +50,77 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("data_protection_keys", "integration");
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Applications.WorkloadApplication", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<string>("ConsentedProfile")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("consented_profile_json");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<Guid?>("DeployedByUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("deployed_by_user_id");
+
+                b.Property<string>("DisplayName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("display_name");
+
+                b.Property<bool>("IsEnabled")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_enabled");
+
+                b.Property<string>("TypeId")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("type_id");
+
+                b.Property<DateTimeOffset>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at_utc");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TypeId");
+
+                b.ToTable("workload_applications", "core");
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Applications.WorkloadApplicationRelease", b =>
+            {
+                b.Property<string>("TypeId")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("type_id");
+
+                b.Property<string>("Version")
+                    .HasColumnType("text")
+                    .HasColumnName("version");
+
+                b.Property<string>("DeploymentJson")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("deployment_json");
+
+                b.Property<DateTimeOffset>("RecordedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("recorded_at_utc");
+
+                b.HasKey("TypeId", "Version");
+
+                b.ToTable("workload_application_releases", "core");
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.AuditEntry", b =>

@@ -430,6 +430,21 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
+    public async Task A_plugin_with_the_id_of_an_application_type_gets_no_instance()
+    {
+        var factory = CreateFactory("matter-bridge");
+        var factories = new Dictionary<string, IPluginFactory> { ["matter-bridge"] = factory };
+        var (service, dbContext) = CreateService(nameof(A_plugin_with_the_id_of_an_application_type_gets_no_instance), factories);
+        var request = new CreatePluginInstanceRequest("matter-bridge", "Bridge", true, new Dictionary<string, string>());
+
+        var action = async () => await service.CreateInstanceAsync(actorUserId, request, CancellationToken.None);
+
+        (await action.Should().ThrowAsync<Reeve.Infrastructure.Applications.ApplicationRefusedException>())
+            .Which.Code.Should().Be(Reeve.Infrastructure.Applications.ApplicationRefusedException.Invalid);
+        (await dbContext.PluginInstances.AnyAsync(instance => instance.PluginTypeId == "matter-bridge")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task CreateInstanceAsync_creates_instance_in_db()
     {
         var factory = CreateFactory("plugin.test");

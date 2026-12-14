@@ -194,6 +194,11 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             problem.Extensions[ErrorCodeKey] = renewalRefused.Code;
         }
 
+        if (exception is Reeve.Infrastructure.Applications.ApplicationRefusedException applicationRefused)
+        {
+            problem.Extensions[ErrorCodeKey] = applicationRefused.Code;
+        }
+
         if (exception is WorkloadProviderSwitchPendingException switchPending)
         {
             problem.Extensions[ErrorCodeKey] = WorkloadProviderSwitchPendingException.ErrorCode;
@@ -347,6 +352,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             WebAuthnCredentialNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             PluginTypeNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             PluginInstanceNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            Reeve.Infrastructure.Applications.ApplicationNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             ConfigFlowNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             BlueprintNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             BlueprintRepositoryNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
@@ -374,6 +380,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
             WorkloadConcurrencyConflictException => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkloadConsentRenewalRefusedException => (StatusCodes.Status409Conflict, ConflictTitle),
+            Reeve.Infrastructure.Applications.ApplicationRefusedException => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkloadParameterReferenceResolutionException => (StatusCodes.Status422UnprocessableEntity, "Unprocessable Entity"),
 
             DbUpdateConcurrencyException when DatabaseContention.IsLostOptimisticRace(exception)

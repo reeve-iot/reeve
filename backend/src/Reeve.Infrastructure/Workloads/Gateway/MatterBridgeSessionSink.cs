@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
+using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
@@ -8,23 +9,25 @@ namespace Reeve.Infrastructure.Workloads.Gateway;
 public sealed class MatterBridgeSessionSink(
     IWorkloadSessionSink inner,
     IMatterBridgeSessionInbound bridgeInbound,
+    IApplicationWorkloadLocator workloads,
     ILogger<MatterBridgeSessionSink> logger) : IWorkloadSessionSink
 {
     private readonly IWorkloadSessionSink inner = inner;
     private readonly IMatterBridgeSessionInbound bridgeInbound = bridgeInbound;
     private readonly ILogger<MatterBridgeSessionSink> logger = logger;
 
-    private bool IsBridge(Guid instanceId) => instanceId == bridgeInbound.BridgeInstanceId;
+    private ValueTask<bool> IsBridgeAsync(Guid instanceId, CancellationToken cancellationToken)
+        => workloads.IsWorkloadOfAsync(instanceId, MatterBridgeWellKnownIds.ApplicationTypeId, cancellationToken);
 
-    public ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default)
+    public async ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default)
     {
-        if (!IsBridge(instanceId))
+        if (!await IsBridgeAsync(instanceId, cancellationToken).ConfigureAwait(false))
         {
-            return inner.OnSnapshotAsync(instanceId, snapshot, cancellationToken);
+            await inner.OnSnapshotAsync(instanceId, snapshot, cancellationToken).ConfigureAwait(false);
+            return;
         }
 
         bridgeInbound.OnBridgeSessionOpened();
-        return ValueTask.CompletedTask;
     }
 
     public ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken cancellationToken = default)
@@ -41,7 +44,7 @@ public sealed class MatterBridgeSessionSink(
 
     public async ValueTask OnDataAsync(Guid instanceId, SessionEnvelope envelope, CancellationToken cancellationToken = default)
     {
-        if (IsBridge(instanceId))
+        if (await IsBridgeAsync(instanceId, cancellationToken).ConfigureAwait(false))
         {
             try
             {

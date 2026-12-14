@@ -189,8 +189,6 @@ public sealed class DockerProviderRegistrationTests
         public Task<WorkloadTokenMintResult> MintAsync(Guid instanceId, DateTimeOffset? expiresAtUtc = null, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
-        public Task<WorkloadTokenInfo> EnsureSeededTokenAsync(Guid instanceId, string rawToken, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
 
         public Task<WorkloadTokenInfo?> ResolveAsync(string? rawToken, CancellationToken cancellationToken = default)
             => Task.FromResult<WorkloadTokenInfo?>(null);

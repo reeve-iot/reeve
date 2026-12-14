@@ -112,6 +112,30 @@ public sealed class WorkloadOrphanSweepTests
     }
 
     [Fact]
+    public async Task A_row_owned_by_an_application_is_never_observed()
+    {
+        var (sweep, dbContext, workloadInstanceId) = await ArrangeAsync(
+            nameof(A_row_owned_by_an_application_is_never_observed));
+        var ownerId = await OwnerOfAsync(dbContext, workloadInstanceId);
+        dbContext.WorkloadApplications.Add(new Reeve.Domain.Applications.WorkloadApplication(
+            ownerId,
+            "matter-bridge",
+            "Matter bridge",
+            new Reeve.Domain.Workloads.ConsentedDeploymentProfile(
+                new Dictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements>()),
+            null,
+            systemClock.UtcNow));
+        await dbContext.SaveAllAsync();
+
+        await sweep.SweepAsync(CancellationToken.None);
+        var second = await sweep.SweepAsync(CancellationToken.None);
+
+        second.Observed.Should().BeEmpty();
+        second.TornDown.Should().BeEmpty();
+        lifecycle.UninstalledInstances.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task An_empty_plugin_instance_table_refuses_the_whole_pass()
     {
         var (sweep, dbContext, _) = await ArrangeAsync(

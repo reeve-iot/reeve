@@ -47,6 +47,7 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
     private readonly IWorkloadGatewaySettingsReader _gatewaySettings;
     private readonly GatewayBaseUrlBuilder _gatewayBaseUrls;
     private readonly ILogger<WorkloadInstallPreviewService> _logger;
+    private readonly ProductImageOptions _productImages;
 
     public WorkloadInstallPreviewService(
         IWorkloadReleaseManifestSource releaseSource,
@@ -58,8 +59,10 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
         IOptions<Reeve.Infrastructure.Configuration.TlsOptions> trustedCaOptions,
         IWorkloadGatewaySettingsReader gatewaySettings,
         GatewayBaseUrlBuilder gatewayBaseUrls,
-        ILogger<WorkloadInstallPreviewService> logger)
+        ILogger<WorkloadInstallPreviewService> logger,
+        IOptions<ProductImageOptions>? productImages = null)
     {
+        _productImages = productImages?.Value ?? new ProductImageOptions();
         _releaseSource = releaseSource ?? throw new ArgumentNullException(nameof(releaseSource));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _providerRegistry = providerRegistry ?? throw new ArgumentNullException(nameof(providerRegistry));
@@ -93,6 +96,40 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
                 $"The deployment could not be previewed: {ex.Message}", repositoryId, version);
         }
 
+        return ToConsentResponse(resolved, repositoryId, version, provider);
+    }
+
+    public async Task<WorkloadConsentPreviewResponse> GetDeploymentConsentPreviewAsync(
+        DeploymentManifest deployment,
+        string moduleId,
+        string version,
+        IReadOnlyDictionary<string, string?>? parameters,
+        WorkloadProviderId? provider = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(deployment);
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(version);
+        ResolvedPreview resolved;
+        try
+        {
+            resolved = await ResolveDeploymentAsync(
+                    deployment, moduleId, version, artifactRegistryHost: null, provider, parameters, _productImages, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Consent preview for {ModuleId}@{Version} failed to resolve — blocking.", LogValue.Safe(moduleId), LogValue.Safe(version));
+            return WorkloadConsentPreviewResponse.Blocked(
+                $"The deployment could not be previewed: {ex.Message}", Guid.Empty, version);
+        }
+
+        return ToConsentResponse(resolved, Guid.Empty, version, provider);
+    }
+
+    private WorkloadConsentPreviewResponse ToConsentResponse(
+        ResolvedPreview resolved, Guid repositoryId, string version, WorkloadProviderId? provider)
+    {
         if (!resolved.Ok)
         {
             return WorkloadConsentPreviewResponse.Blocked(resolved.Error!, repositoryId, version);
@@ -426,6 +463,22 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
                 Reeve.Infrastructure.Plugins.PluginRepositoryService.ComponentImageRefusal);
         }
 
+        return await ResolveDeploymentAsync(
+                deployment, pluginTypeId, version, release.PluginArtifactRegistryHost, provider, parameters,
+                new ProductImageOptions(), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<ResolvedPreview> ResolveDeploymentAsync(
+        DeploymentManifest deployment,
+        string? pluginTypeId,
+        string version,
+        string? artifactRegistryHost,
+        WorkloadProviderId? provider,
+        IReadOnlyDictionary<string, string?>? parameters,
+        ProductImageOptions productImages,
+        CancellationToken cancellationToken)
+    {
         var settingsResponse = await _settingsService.GetAsync(cancellationToken).ConfigureAwait(false);
         var settings = settingsResponse.Settings;
         var installationId = PreviewInstallationLabel;
@@ -481,13 +534,13 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
                     pluginTypeId: pluginTypeId ?? "preview",
                     instanceId: syntheticInstanceId,
                     installationId: installationId,
-                    productImages: new ProductImageOptions())
+                    productImages: productImages)
                 : null;
 
             resolvedWorkloads.Add(new ResolvedWorkload(workload, profile, resolvedParameters, spec));
         }
 
-        return ResolvedPreview.OkResult(pluginTypeId, release.PluginArtifactRegistryHost, resolvedWorkloads);
+        return ResolvedPreview.OkResult(pluginTypeId, artifactRegistryHost, resolvedWorkloads);
     }
 
     private static string CriticalityToken(VolumeCriticality criticality) => criticality switch

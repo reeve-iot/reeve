@@ -806,8 +806,6 @@ public sealed class DatabaseInitializerTests
                 Email = "admin@localhost"
             }),
             Options.Create(new DemoModeOptions { Enabled = false }),
-            Options.Create(new MatterBridgeWorkloadTokenOptions()),
-            Substitute.For<Reeve.Application.Workloads.IWorkloadTokenService>(),
             demoSeed,
             Substitute.For<ILogger<ReeveDatabaseInitializer>>(),
             workloads ?? Reeve.Workloads.Testing.WorkloadsTestContext.For(dbContext),

@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
-using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
@@ -168,11 +167,6 @@ public sealed class WorkloadDeviceIngestionResolver : IWorkloadDeviceIngestionRe
     private async ValueTask<(Guid ModuleInstanceId, string ModuleId, string WorkloadId)?> ResolveOwnerFromRepositoryAsync(
         Guid workloadInstanceId, CancellationToken cancellationToken)
     {
-        if (workloadInstanceId == MatterBridgeWellKnownIds.MatterBridge)
-        {
-            return null;
-        }
-
         await using var scope = scopeFactory.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IWorkloadInstanceRepository>();
         var instance = await repository.GetByIdAsync(workloadInstanceId, cancellationToken).ConfigureAwait(false);
@@ -193,7 +187,8 @@ public sealed class WorkloadDeviceIngestionResolver : IWorkloadDeviceIngestionRe
             return null;
         }
 
-        if (instance.State == WorkloadInstanceState.Terminating)
+        if (instance.State == WorkloadInstanceState.Terminating
+            || Reeve.Infrastructure.Applications.ApplicationTypeCatalog.IsApplicationTypeId(instance.GroupId))
             return null;
 
         return (instance.GroupInstanceId, instance.GroupId, instance.WorkloadId);

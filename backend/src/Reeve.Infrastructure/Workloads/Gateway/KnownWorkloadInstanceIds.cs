@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
@@ -26,7 +25,6 @@ public sealed class KnownWorkloadInstanceIds(IServiceScopeFactory scopeFactory, 
         using var scope = scopeFactory.CreateScope();
         var instances = scope.ServiceProvider.GetRequiredService<IWorkloadInstanceRepository>();
         var ids = (await instances.ListRefsAsync(cancellationToken).ConfigureAwait(false)).Select(instance => instance.Id).ToHashSet();
-        ids.Add(MatterBridgeWellKnownIds.MatterBridge);
         lock (gate)
         {
             if (startedAt >= snapshot.At)
@@ -40,11 +38,6 @@ public sealed class KnownWorkloadInstanceIds(IServiceScopeFactory scopeFactory, 
 
     public async Task<bool> IsKnownAsync(Guid instanceId, CancellationToken cancellationToken)
     {
-        if (instanceId == MatterBridgeWellKnownIds.MatterBridge)
-        {
-            return true;
-        }
-
         var current = snapshot;
         if (time.GetUtcNow() - current.At < MaxAge && current.Ids.Contains(instanceId))
         {

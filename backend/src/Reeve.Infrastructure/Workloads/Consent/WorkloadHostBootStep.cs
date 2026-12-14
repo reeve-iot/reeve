@@ -62,6 +62,8 @@ public sealed partial class WorkloadHostBootStep(
         }
 
         await services.GetRequiredService<IWorkloadConsentEnforcer>().EnforceAllAsync(cancellationToken).ConfigureAwait(false);
+        await services.GetRequiredService<Reeve.Infrastructure.Applications.IApplicationConsentEnforcer>()
+            .EnforceAllAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task RunOnceServingAsync(string[] heldFor, CancellationToken stop)
@@ -98,10 +100,13 @@ public sealed partial class WorkloadHostBootStep(
     {
         var db = services.GetRequiredService<ReeveDbContext>();
         var lifecycle = services.GetRequiredService<IWorkloadLifecycleService>();
+        var applicationTypes = services.GetRequiredService<Reeve.Infrastructure.Applications.IApplicationTypeCatalog>();
         var rows = await services.GetRequiredService<IWorkloadInstanceRepository>().ListAllAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        foreach (var moduleId in rows.Select(row => row.GroupId).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var moduleId in rows.Select(row => row.GroupId)
+                     .Where(groupId => applicationTypes.Find(groupId) is null)
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var (sourceKey, version) = await WorkloadInstallSource.ResolveAsync(db, moduleId, cancellationToken)
                 .ConfigureAwait(false);

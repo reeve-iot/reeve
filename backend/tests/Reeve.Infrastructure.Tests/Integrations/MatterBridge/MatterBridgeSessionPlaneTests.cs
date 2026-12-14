@@ -7,6 +7,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
@@ -20,7 +21,7 @@ namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
 
 public sealed class MatterBridgeSessionPlaneTests
 {
-    private static readonly Guid BridgeInstanceId = MatterBridgeWellKnownIds.MatterBridge;
+    private static readonly Guid BridgeInstanceId = Guid.Parse("5b0e4f3a-1c2d-4e6f-8a9b-0c1d2e3f4a5b");
 
     [Fact]
     public async Task A_second_bridge_session_for_the_same_instance_is_REFUSED_by_the_gateway_single_session_rule()
@@ -48,7 +49,7 @@ public sealed class MatterBridgeSessionPlaneTests
         var handle = new FakeBridgeHandle(BridgeInstanceId, Guid.NewGuid());
         await registry.RegisterAsync(handle);
 
-        var channel = new WorkloadRegistryMatterBridgeSessionChannel(registry);
+        var channel = new WorkloadRegistryMatterBridgeSessionChannel(registry, BridgeLocator());
         (await channel.GetBridgeSessionIdAsync()).Should().Be(handle.SessionId);
 
         var snapshot = new MatterBridgeExposeSnapshot([], Revision: 7);
@@ -64,11 +65,34 @@ public sealed class MatterBridgeSessionPlaneTests
     public async Task The_session_channel_reports_offline_and_drops_when_no_bridge_session_is_registered()
     {
         var registry = NewRegistry();
-        var channel = new WorkloadRegistryMatterBridgeSessionChannel(registry);
+        var channel = new WorkloadRegistryMatterBridgeSessionChannel(registry, BridgeLocator());
 
         (await channel.GetBridgeSessionIdAsync()).Should().BeNull();
         var sent = await channel.SendCommandAsync(SessionProtocol.CreateCommand(new AdapterCommand("k", Guid.NewGuid())));
         sent.Should().BeFalse("with no live bridge session the send is a no-op — the reconnect snapshot re-syncs");
+    }
+
+    [Fact]
+    public async Task The_session_channel_drops_a_command_while_no_bridge_application_is_deployed()
+    {
+        var registry = NewRegistry();
+        var handle = new FakeBridgeHandle(BridgeInstanceId, Guid.NewGuid());
+        await registry.RegisterAsync(handle);
+        var channel = new WorkloadRegistryMatterBridgeSessionChannel(registry, Substitute.For<IApplicationWorkloadLocator>());
+
+        (await channel.GetBridgeSessionIdAsync()).Should().BeNull();
+        (await channel.SendCommandAsync(SessionProtocol.CreateCommand(new AdapterCommand("k", Guid.NewGuid())))).Should().BeFalse();
+        handle.LastFrame.Should().BeNull();
+    }
+
+    private static IApplicationWorkloadLocator BridgeLocator()
+    {
+        var locator = Substitute.For<IApplicationWorkloadLocator>();
+        locator.FindAsync(MatterBridgeWellKnownIds.ApplicationTypeId, MatterBridgeWellKnownIds.WorkloadId, Arg.Any<CancellationToken>())
+            .Returns((Guid?)BridgeInstanceId);
+        locator.IsWorkloadOfAsync(BridgeInstanceId, MatterBridgeWellKnownIds.ApplicationTypeId, Arg.Any<CancellationToken>())
+            .Returns(true);
+        return locator;
     }
 
     private static RedisWorkloadSessionRegistry NewRegistry()
@@ -92,8 +116,7 @@ public sealed class MatterBridgeSessionPlaneTests
     {
         var inner = Substitute.For<IWorkloadSessionSink>();
         var inbound = Substitute.For<IMatterBridgeSessionInbound>();
-        inbound.BridgeInstanceId.Returns(BridgeInstanceId);
-        var sink = new MatterBridgeSessionSink(inner, inbound, NullLogger<MatterBridgeSessionSink>.Instance);
+        var sink = new MatterBridgeSessionSink(inner, inbound, BridgeLocator(), NullLogger<MatterBridgeSessionSink>.Instance);
 
         var canonicalCommand = new MatterBridgeCanonicalCommand("c1", Guid.NewGuid().ToString(), 1,
             new CanonicalDeviceCommandRequest(DeviceType.Light, []));
@@ -111,8 +134,7 @@ public sealed class MatterBridgeSessionPlaneTests
     {
         var inner = Substitute.For<IWorkloadSessionSink>();
         var inbound = Substitute.For<IMatterBridgeSessionInbound>();
-        inbound.BridgeInstanceId.Returns(BridgeInstanceId);
-        var sink = new MatterBridgeSessionSink(inner, inbound, NullLogger<MatterBridgeSessionSink>.Instance);
+        var sink = new MatterBridgeSessionSink(inner, inbound, BridgeLocator(), NullLogger<MatterBridgeSessionSink>.Instance);
 
         var request = new MatterBridgeMediaTicketRequest("c9", Guid.NewGuid().ToString(), 2);
         var frame = SessionProtocol.CreateData(request, MatterBridgeDataKinds.MediaTicketRequest);
@@ -129,8 +151,7 @@ public sealed class MatterBridgeSessionPlaneTests
     {
         var inner = Substitute.For<IWorkloadSessionSink>();
         var inbound = Substitute.For<IMatterBridgeSessionInbound>();
-        inbound.BridgeInstanceId.Returns(BridgeInstanceId);
-        var sink = new MatterBridgeSessionSink(inner, inbound, NullLogger<MatterBridgeSessionSink>.Instance);
+        var sink = new MatterBridgeSessionSink(inner, inbound, BridgeLocator(), NullLogger<MatterBridgeSessionSink>.Instance);
 
         var otherInstance = Guid.NewGuid();
         var frame = SessionProtocol.CreateData(new { externalId = "x" }, "someOtherDownstreamKind");
@@ -146,8 +167,7 @@ public sealed class MatterBridgeSessionPlaneTests
     {
         var inner = Substitute.For<IWorkloadSessionSink>();
         var inbound = Substitute.For<IMatterBridgeSessionInbound>();
-        inbound.BridgeInstanceId.Returns(BridgeInstanceId);
-        var sink = new MatterBridgeSessionSink(inner, inbound, NullLogger<MatterBridgeSessionSink>.Instance);
+        var sink = new MatterBridgeSessionSink(inner, inbound, BridgeLocator(), NullLogger<MatterBridgeSessionSink>.Instance);
 
         await sink.OnSnapshotAsync(BridgeInstanceId, new SnapshotPayloadEnvelope([], []));
 
@@ -159,8 +179,7 @@ public sealed class MatterBridgeSessionPlaneTests
     {
         var inner = Substitute.For<IWorkloadSessionSink>();
         var inbound = Substitute.For<IMatterBridgeSessionInbound>();
-        inbound.BridgeInstanceId.Returns(BridgeInstanceId);
-        var sink = new MatterBridgeSessionSink(inner, inbound, NullLogger<MatterBridgeSessionSink>.Instance);
+        var sink = new MatterBridgeSessionSink(inner, inbound, BridgeLocator(), NullLogger<MatterBridgeSessionSink>.Instance);
 
         await sink.OnSnapshotAsync(Guid.NewGuid(), new SnapshotPayloadEnvelope([], []));
         inbound.DidNotReceive().OnBridgeSessionOpened();

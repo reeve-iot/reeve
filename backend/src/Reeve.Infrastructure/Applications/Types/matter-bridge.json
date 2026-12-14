@@ -1,0 +1,169 @@
+{
+  "schemaVersion": 1,
+  "workloads": [
+    {
+      "id": "matter-bridge",
+      "displayName": "Matter bridge",
+      "description": "Exposes Reeve's devices to Matter controllers such as Apple Home, Google Home and Home Assistant.",
+      "image": {
+        "component": "matter-bridge"
+      },
+      "kind": "service",
+      "resources": {
+        "requests": {
+          "cpu": "100m",
+          "memory": "192Mi"
+        },
+        "limits": {
+          "cpu": "1000m",
+          "memory": "512Mi"
+        }
+      },
+      "network": {
+        "hostNetwork": true,
+        "mdns": true,
+        "ipv6Required": true,
+        "attachments": [
+          {
+            "parameter": "lanNetwork",
+            "description": "The network on which Matter controllers reach the bridge, when it does not run on the host network."
+          }
+        ]
+      },
+      "volumes": [
+        {
+          "id": "fabric",
+          "mountPath": "/data/matter-bridge",
+          "size": "256Mi",
+          "criticality": "critical",
+          "description": "The bridge's Matter fabrics and commissioning state. Losing it means pairing every controller again."
+        }
+      ],
+      "scratch": [
+        {
+          "mountPath": "/tmp",
+          "size": "64Mi"
+        }
+      ],
+      "health": {
+        "mode": "adapter-session",
+        "heartbeatSeconds": 30
+      },
+      "parameters": [
+        {
+          "name": "security.runAsUser",
+          "type": "integer",
+          "required": true,
+          "default": 2000,
+          "displayName": "User ID",
+          "description": "The numeric user the bridge runs as on this host."
+        },
+        {
+          "name": "security.fsGroup",
+          "type": "integer",
+          "required": true,
+          "default": 2000,
+          "displayName": "Volume group ID",
+          "description": "The numeric group that owns the bridge's fabric volume."
+        },
+        {
+          "name": "security.readOnlyRootFilesystem",
+          "type": "boolean",
+          "default": "true",
+          "displayName": "Read-only root filesystem"
+        },
+        {
+          "name": "lanNetwork",
+          "type": "networkAttachment",
+          "displayName": "LAN network"
+        },
+        {
+          "name": "deviceName",
+          "type": "text",
+          "default": "Reeve Bridge",
+          "displayName": "Device name",
+          "description": "The name Matter controllers show for the bridge."
+        },
+        {
+          "name": "vendorId",
+          "type": "text",
+          "default": "0xFFF1",
+          "displayName": "Vendor ID",
+          "description": "The Matter vendor ID the bridge announces. 0xFFF1 is a test vendor."
+        },
+        {
+          "name": "productId",
+          "type": "text",
+          "default": "0x8001",
+          "displayName": "Product ID",
+          "description": "The Matter product ID the bridge announces."
+        },
+        {
+          "name": "networkInterface",
+          "type": "networkInterface",
+          "displayName": "Network interface",
+          "description": "The interface the bridge advertises on. Leave it empty to let the bridge choose."
+        },
+        {
+          "name": "mediaPort",
+          "type": "integer",
+          "default": 5541,
+          "displayName": "Media port",
+          "description": "The UDP port of the bridge's camera streams."
+        },
+        {
+          "name": "backendUrl",
+          "type": "text",
+          "displayName": "Backend URL",
+          "description": "The backend's HTTP origin, from where the bridge fetches camera media. Leave it empty when no camera is exposed."
+        },
+        {
+          "name": "dacKey",
+          "type": "password",
+          "displayName": "DAC private key",
+          "description": "The device attestation key of a certified bridge. Leave it empty to use the test attestation."
+        },
+        {
+          "name": "logLevel",
+          "type": "enum",
+          "default": "notice",
+          "enumValues": ["debug", "info", "notice", "warn", "error"],
+          "displayName": "Log level"
+        },
+        {
+          "name": "logFormat",
+          "type": "enum",
+          "default": "plain",
+          "enumValues": ["plain", "ansi"],
+          "displayName": "Log format"
+        }
+      ],
+      "env": [
+        { "name": "REEVE_GATEWAY_URL", "from": "bootstrap:gatewayUrl" },
+        { "name": "REEVE_WORKLOAD_TOKEN", "from": "bootstrap:workloadToken" },
+        { "name": "REEVE_SPEC_HASH", "from": "bootstrap:specHash" },
+        { "name": "REEVE_BACKEND_URL", "from": "parameter:backendUrl" },
+        { "name": "MATTER_BRIDGE_DEVICE_NAME", "from": "parameter:deviceName" },
+        { "name": "MATTER_BRIDGE_VENDOR_ID", "from": "parameter:vendorId" },
+        { "name": "MATTER_BRIDGE_PRODUCT_ID", "from": "parameter:productId" },
+        { "name": "MATTER_BRIDGE_NETWORK_INTERFACE", "from": "parameter:networkInterface" },
+        { "name": "MATTER_BRIDGE_MEDIA_PORT", "from": "parameter:mediaPort" },
+        { "name": "MATTER_DAC_KEY", "from": "parameter:dacKey" },
+        { "name": "MATTER_LOG_LEVEL", "from": "parameter:logLevel" },
+        { "name": "MATTER_LOG_FORMAT", "from": "parameter:logFormat" },
+        { "name": "MATTER_BRIDGE_PORT", "from": "literal:5540" },
+        { "name": "MATTER_BRIDGE_STORAGE_PATH", "from": "literal:/data/matter-bridge" },
+        { "name": "HOME", "from": "literal:/data/matter-bridge" },
+        { "name": "NODE_OPTIONS", "from": "literal:--max-old-space-size-percentage=35" }
+      ],
+      "extensions": {
+        "reeve": {
+          "protocol": {
+            "version": "1",
+            "minSupported": "1"
+          }
+        }
+      }
+    }
+  ]
+}

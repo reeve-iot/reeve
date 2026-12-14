@@ -445,6 +445,14 @@ public sealed partial class PluginManagementService(
             throw new PluginTypeNotFoundException(request.PluginTypeId ?? string.Empty);
         }
 
+        if (Reeve.Infrastructure.Applications.ApplicationTypeCatalog.IsApplicationTypeId(request.PluginTypeId))
+        {
+            throw new Reeve.Infrastructure.Applications.ApplicationRefusedException(
+                Reeve.Infrastructure.Applications.ApplicationRefusedException.Invalid,
+                $"Plugin type '{request.PluginTypeId}' has the id of a Reeve application type, so it cannot have an instance. "
+                + "Deploy the application from the Applications page, or install the plugin under another id.");
+        }
+
         var factory = typeResolver is not null
             ? await typeResolver.ResolveAsync(request.PluginTypeId, ct)
             : pluginRegistry.Find(request.PluginTypeId) ?? throw new PluginTypeNotFoundException(request.PluginTypeId);

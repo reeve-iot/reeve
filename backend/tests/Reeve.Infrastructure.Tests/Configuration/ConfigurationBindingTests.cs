@@ -50,7 +50,6 @@ public sealed class ConfigurationBindingTests
         Setting<BootstrapAdminOptions>("BootstrapAdmin:InitialPassword", Password, o => o.InitialPassword, Password),
         Setting<BootstrapAdminOptions>("BootstrapAdmin:UserName", "root-test", o => o.UserName, "root-test"),
         Setting<DemoModeOptions>("Bootstrap:DemoMode:Enabled", "true", o => o.Enabled, true),
-        Setting<MatterBridgeWorkloadTokenOptions>("MatterBridge:WorkloadToken", "token-test", o => o.WorkloadToken, "token-test"),
         Setting<AuditOptions>("Audit:RetentionDays", "30", o => o.RetentionDays, 30),
         Setting<EgressLogOptions>("EgressLog:RetentionDays", "30", o => o.RetentionDays, 30),
         Setting<AnalyticsOptions>("Analytics:RawRetentionDays", "30", o => o.RawRetentionDays, 30),

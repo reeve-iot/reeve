@@ -5,7 +5,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Workloads;
-using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Workloads.Abstractions;
@@ -214,18 +213,17 @@ public sealed class WorkloadSessionDiagnosticsStoreTests
         var seed = NewStore(db, deleted, existing);
         await seed.RecordAttemptAsync(deleted, WorkloadSessionAttemptState.Unauthorized401BadToken, "invalid/expired/revoked token", CancellationToken.None);
         await seed.RecordAttemptAsync(existing, WorkloadSessionAttemptState.SessionLive, null, CancellationToken.None);
-        await seed.RecordAttemptAsync(MatterBridgeWellKnownIds.MatterBridge, WorkloadSessionAttemptState.SessionLive, null, CancellationToken.None);
         var store = NewStore(db, existing);
 
         var aggregate = await store.GetGatewayStatusAsync(CancellationToken.None);
 
         aggregate.RecentHandshakeFailures.Should().BeEmpty("the failing instance was deleted");
-        aggregate.TotalInstancesWithDiagnostics.Should().Be(2);
+        aggregate.TotalInstancesWithDiagnostics.Should().Be(1);
         (await store.GetAsync(deleted, CancellationToken.None)).Should().NotBeNull("a read never deletes");
     }
 
     [Fact]
-    public async Task An_attempt_for_an_id_that_is_neither_a_workload_nor_the_bridge_leaves_no_row()
+    public async Task An_attempt_for_an_id_that_is_no_workload_leaves_no_row()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var madeUp = new Guid("deadbeef-0000-4000-8000-000000000001");
@@ -238,16 +236,14 @@ public sealed class WorkloadSessionDiagnosticsStoreTests
     }
 
     [Fact]
-    public async Task An_attempt_for_a_workload_instance_and_for_the_bridge_is_recorded()
+    public async Task An_attempt_for_a_workload_instance_is_recorded()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var store = NewStore(db, Instance);
 
         await store.RecordAttemptAsync(Instance, WorkloadSessionAttemptState.Unauthorized401BadToken, "bad", CancellationToken.None);
-        await store.RecordAttemptAsync(MatterBridgeWellKnownIds.MatterBridge, WorkloadSessionAttemptState.SessionLive, null, CancellationToken.None);
 
         (await store.GetAsync(Instance, CancellationToken.None)).Should().NotBeNull();
-        (await store.GetAsync(MatterBridgeWellKnownIds.MatterBridge, CancellationToken.None)).Should().NotBeNull();
     }
 
     [Fact]
@@ -258,7 +254,7 @@ public sealed class WorkloadSessionDiagnosticsStoreTests
         var existing = new Guid("0c73170d-1119-4d05-9bc4-6045b3e5f3e8");
         var justNow = new Guid("12121212-1212-4121-8121-121212121212");
         var old = DateTimeOffset.UtcNow.AddDays(-3);
-        foreach (var id in new[] { deleted, existing, MatterBridgeWellKnownIds.MatterBridge })
+        foreach (var id in new[] { deleted, existing })
         {
             var row = WorkloadSessionDiagnostics.Create(id, old);
             row.RecordAttempt(WorkloadSessionAttemptState.SessionLive, null, old);
@@ -278,8 +274,8 @@ public sealed class WorkloadSessionDiagnosticsStoreTests
 
         removed.Should().Be(1);
         (await db.WorkloadSessionDiagnostics.AsNoTracking().Select(row => row.InstanceId).ToListAsync())
-            .Should().BeEquivalentTo(new[] { existing, MatterBridgeWellKnownIds.MatterBridge, justNow },
-                "the deleted workload's row goes; the bridge, an existing workload and a row too young to judge stay");
+            .Should().BeEquivalentTo(new[] { existing, justNow },
+                "the deleted workload's row goes; an existing workload and a row too young to judge stay");
     }
 
     [Fact]
