@@ -1039,7 +1039,7 @@ The directory `Plugins:CustomPluginsDirectory` names belongs to one replica, and
 
 A release is installed by a rolling update when every build in the fleet is inside its window. A full-stop release, and a jump from a build below the release's `ReeveRollFrom`, stop every replica of the previous release before any replica of the new one starts. A replica refuses to start while a member outside its window holds a lease.
 
-The window is the exact build unless the build stamps `ReeveRollFrom` in `backend/Directory.Build.props`. That widens it to every build at or above that version by SemVer precedence, build metadata ignored. `ReeveRollFrom` is a plain `X.Y.Z` without leading zeros and not above `<Version>`, or `Reeve.Api.csproj` fails the build. Rolling is supported only while the cluster library's mixed-version harness and the host roll harness are green for the window, and the rules in this section are followed.
+The window is the exact build unless the build stamps `ReeveRollFrom` in `backend/Directory.Build.props`. That widens it to every build at or above that version by SemVer precedence, build metadata ignored. `ReeveRollFrom` is a plain `X.Y.Z` without leading zeros and not above `<Version>`, or `Reeve.Api.csproj` fails the build. A prerelease whose core equals `ReeveRollFrom` is built without it, with the exact window and no version floor. Rolling is supported only while the cluster library's mixed-version harness and the host roll harness are green for the window, and the rules in this section are followed.
 
 The check runs before the first migration, in the migration job too. A refusal exits with code 76 and records its reason in the replica's boot-state row behind the prefix `[window] ` without counting a failure.
 

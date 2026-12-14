@@ -501,8 +501,8 @@ production: what it introduces can still change before 1.4.0.
 - **Breaking:** the backend launches no pool process. A native plugin runs only in a plugin pool, a `Reeve.PluginHost`
   process that dials the backend with a token; start one in every deployment, or no native plugin runs.
 - **Breaking:** this release is a full stop. A prerelease sorts below its own core, so this build carries no
-  `ReeveRollFrom` and runs only beside its own build: stop the fleet and start it on this build. Moving from it to
-  1.4.0 is a full stop too.
+  `ReeveRollFrom` and starts only beside its own build: stop the fleet and start it on this build. It raises no version
+  floor, so keep the replicas of the previous release scaled to zero. Moving from it to 1.4.0 is a full stop too.
 - **Breaking:** plugin signatures are ML-DSA-65 only, and a plugin names the SDK it needs with `minSdkVersion`. A plugin
   with no `minSdkVersion` or an Ed25519 signature is refused until its publisher releases a build on the SDK.
 - A plugin's `minSdkVersion` is compared with the SDK this build provides, 1.6.0, not with the application version, so

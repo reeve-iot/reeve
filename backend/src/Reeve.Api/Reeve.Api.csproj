@@ -68,7 +68,7 @@
     <_ReeveOwnCore>$([System.Text.RegularExpressions.Regex]::Match('$(Version)', '^[0-9]+\.[0-9]+\.[0-9]+').Value)</_ReeveOwnCore>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(ReeveRollFrom)' != '' and $(Version.Contains('-')) and '$(ReeveRollFrom)' == '$(_ReeveOwnCore)'">
+  <PropertyGroup Condition="'$(ReeveRollFrom)' != '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(Version)', '^[0-9]+\.[0-9]+\.[0-9]+-')) and '$(ReeveRollFrom)' == '$(_ReeveOwnCore)'">
     <ReeveRollFrom />
   </PropertyGroup>
 
