@@ -142,7 +142,7 @@ Upgrading:
   frontend image of this release or later; an older image behind it is unreachable.
 - **The plugin SDK is its own repository, and this release is a full stop.** Reeve takes the SDK
   (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts`, the adapter protocol, packaging, deployment
-  and observation libraries) as the 1.5.1 packages from [reeve-iot/reeve-sdk](https://github.com/reeve-iot/reeve-sdk),
+  and observation libraries) as the 1.6.0 packages from [reeve-iot/reeve-sdk](https://github.com/reeve-iot/reeve-sdk),
   and provides that SDK version to plugins. `ReeveRollFrom` equals this release's own core, so no older build serves
   beside it: stop the fleet and start it on this release. Plugin manifests this release stores carry `minSdkVersion`,
   which an older build reads as an unknown field.
@@ -505,7 +505,7 @@ production: what it introduces can still change before 1.4.0.
   1.4.0 is a full stop too.
 - **Breaking:** plugin signatures are ML-DSA-65 only, and a plugin names the SDK it needs with `minSdkVersion`. A plugin
   with no `minSdkVersion` or an Ed25519 signature is refused until its publisher releases a build on the SDK.
-- A plugin's `minSdkVersion` is compared with the SDK this build provides, 1.5.1, not with the application version, so
+- A plugin's `minSdkVersion` is compared with the SDK this build provides, 1.6.0, not with the application version, so
   the prerelease label does not change it. A widget's `minBackendVersion` is compared with the application version: a
   prerelease sorts below its release, so this build does not meet a `minBackendVersion` of `1.4.0`. A widget to be
   tested on this build declares `1.4.0-rc.1` or lower.
