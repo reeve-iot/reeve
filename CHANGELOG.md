@@ -179,17 +179,17 @@ Upgrading:
   Matter bridge exposes them as a Rain Sensor and a Water Freeze Detector.
 - **Plugin pools.** A pool is a process that runs plugin types and connects to the backend with a token. On a clustered
   backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a person,
-  an automation or another plugin does with a running instance
-  reaches it from every replica (see the next entry). The start of a configuration, options, repair or action flow, a
-  workflow block, an alert for a subscriber and the assignment of a type are relayed to the host. No pool is created or
-  assigned on a cluster until every replica runs this build. The new Pools tab of the Plugins pages
-  (`/app/admin/plugin-pools`) creates a pool and shows its token once, rotates and deletes it, lists the plugin types
-  and instances of every pool and moves a type to another pool; a type's card shows a chip with its pool when it is not
-  `default`, and the system status links an instance with the cause `Pool` to the tab for every pool. A pool runs
-  exactly the backend's image and tag, and a pool of another build is refused. A pool's id is a DNS label: 1 to 63
-  lowercase letters, digits and hyphens, beginning and ending with a letter or digit. Creating a pool and moving a type
-  need the capability `PluginInstall`; rotating a token and deleting a pool do not, so a deployment that switched it off
-  can still revoke a leaked token. [Plugin pools](docs/operations/plugin-pools.md) describes it.
+  an automation or another plugin does with a running instance reaches it from every replica (see the next entry). The
+  start of a configuration, options, repair or action flow, a workflow block, an alert for a subscriber and the
+  assignment of a type are relayed to the host. No pool is created or assigned on a cluster until every replica runs
+  this build. The new Pools tab of the Plugins pages (`/app/admin/plugin-pools`) creates a pool and shows its token
+  once, rotates and deletes it, lists the plugin types and instances of every pool and moves a type to another pool; a
+  type's card shows a chip with its pool when it is not `default`, and the system status links an instance with the
+  cause `Pool` to the tab for every pool. A pool runs exactly the backend's image and tag, and a pool of another build
+  is refused. A pool's id is a DNS label: 1 to 63 lowercase letters, digits and hyphens, beginning and ending with a
+  letter or digit. Creating a pool and moving a type need the capability `PluginInstall`; rotating a token and deleting
+  a pool do not, so a deployment that switched it off can still revoke a leaked token. [Plugin
+  pools](docs/operations/plugin-pools.md) describes it.
 - **Calls for a plugin instance in a pool another replica hosts.** A replica that does not host a pool forwards to the host
   what is done with a running instance of it: device commands and resync, redescribe, the plugin's HTTP endpoint, views,
   navigation, the action list and the start and end of an action, diagnostics, onboarding, notification sinks and test
