@@ -127,16 +127,50 @@ internal static partial class WorkloadDeploymentParameters
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
-    internal static IReadOnlyDictionary<string, string?> ReseedOmittedAppArmorProfileParameter(
+    internal static readonly IReadOnlyList<string> CarriedForwardValueParameters =
+    [
+        Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.AppArmorProfileParameterName,
+        Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.RunAsUserParameterName,
+        Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.RunAsGroupParameterName,
+        Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.FsGroupParameterName,
+    ];
+
+    internal static readonly IReadOnlyList<string> CarriedForwardFlagParameters =
+    [
+        Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.UserNamespaceParameterName,
+        Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.ReadOnlyRootFilesystemParameterName,
+    ];
+
+    internal static IReadOnlyDictionary<string, string?> ReseedOmittedOperatorParameters(
         IReadOnlyList<(string WorkloadId, IReadOnlyDictionary<string, string?> Stored)> storedByWorkloadId,
         IReadOnlyDictionary<string, string?> submitted,
         ILogger logger)
     {
+        var reseeded = submitted;
+        foreach (var key in CarriedForwardValueParameters)
+        {
+            reseeded = ReseedOmittedValueParameter(key, storedByWorkloadId, reseeded, logger);
+        }
+
+        foreach (var key in CarriedForwardFlagParameters)
+        {
+            reseeded = ReseedOmittedFlagParameter(key, storedByWorkloadId, reseeded, logger);
+        }
+
+        return reseeded;
+    }
+
+    internal static IReadOnlyDictionary<string, string?> ReseedOmittedValueParameter(
+        string key,
+        IReadOnlyList<(string WorkloadId, IReadOnlyDictionary<string, string?> Stored)> storedByWorkloadId,
+        IReadOnlyDictionary<string, string?> submitted,
+        ILogger logger)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(storedByWorkloadId);
         ArgumentNullException.ThrowIfNull(submitted);
         ArgumentNullException.ThrowIfNull(logger);
 
-        const string key = Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.AppArmorProfileParameterName;
         if (submitted.ContainsKey(key))
         {
             return submitted;
@@ -162,16 +196,17 @@ internal static partial class WorkloadDeploymentParameters
         return new Dictionary<string, string?>(submitted, StringComparer.Ordinal) { [key] = values[0] };
     }
 
-    internal static IReadOnlyDictionary<string, string?> ReseedOmittedUserNamespaceParameter(
+    internal static IReadOnlyDictionary<string, string?> ReseedOmittedFlagParameter(
+        string key,
         IReadOnlyList<(string WorkloadId, IReadOnlyDictionary<string, string?> Stored)> storedByWorkloadId,
         IReadOnlyDictionary<string, string?> submitted,
         ILogger logger)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(storedByWorkloadId);
         ArgumentNullException.ThrowIfNull(submitted);
         ArgumentNullException.ThrowIfNull(logger);
 
-        const string key = Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.UserNamespaceParameterName;
         if (submitted.ContainsKey(key))
         {
             return submitted;

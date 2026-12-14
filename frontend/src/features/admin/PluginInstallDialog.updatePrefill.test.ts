@@ -179,6 +179,10 @@ describe('computeUpdatePrefillParameters', () => {
       'network.attachments',
       'network.mode',
       'security.appArmorProfile',
+      'security.fsGroup',
+      'security.readOnlyRootFilesystem',
+      'security.runAsGroup',
+      'security.runAsUser',
       'security.userNamespace',
     ])
 
@@ -205,6 +209,28 @@ describe('computeUpdatePrefillParameters', () => {
     ])
 
     expect(prefill).toEqual({ 'security.userNamespace': 'true' })
+  })
+
+  it('prefills the user, groups and read-only root the operator chose', () => {
+    const m = manifest([{ id: 'w', parameters: [] }])
+    const chosen = {
+      'security.runAsUser': '2000',
+      'security.runAsGroup': '2000',
+      'security.fsGroup': '2001',
+      'security.readOnlyRootFilesystem': 'true',
+    }
+    expect(computeUpdatePrefillParameters(m, [
+      { provider: 'Docker', resolvedParameters: chosen },
+      { provider: 'Docker', resolvedParameters: chosen },
+    ])).toEqual(chosen)
+  })
+
+  it('omits a user the workloads disagree on', () => {
+    const m = manifest([{ id: 'w', parameters: [] }])
+    expect(computeUpdatePrefillParameters(m, [
+      { provider: 'Kubernetes', resolvedParameters: { 'security.runAsUser': '2000' } },
+      { provider: 'Kubernetes', resolvedParameters: { 'security.runAsUser': '0' } },
+    ])).toEqual({})
   })
 
   it('prefills a pinned AppArmor profile on Docker and Kubernetes', () => {

@@ -24,6 +24,10 @@ export const RESERVED_UPDATE_PREFILL_PARAMETER_NAMES: readonly string[] = [
   'network.attachments',
   'security.userNamespace',
   'security.appArmorProfile',
+  'security.runAsUser',
+  'security.runAsGroup',
+  'security.fsGroup',
+  'security.readOnlyRootFilesystem',
 ]
 
 const USER_NAMESPACE_PARAMETER = 'security.userNamespace'

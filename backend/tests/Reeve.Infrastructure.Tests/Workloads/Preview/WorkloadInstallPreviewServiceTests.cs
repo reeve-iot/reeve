@@ -689,6 +689,10 @@ public sealed class WorkloadInstallPreviewServiceTests
                 "nodeSelector",
                 "security.userNamespace",
                 "security.appArmorProfile",
+                "security.runAsUser",
+                "security.runAsGroup",
+                "security.fsGroup",
+                "security.readOnlyRootFilesystem",
                 "port.api.hostPort",
                 "existingClaim.data",
                 "volumeSize.data",
@@ -725,9 +729,12 @@ public sealed class WorkloadInstallPreviewServiceTests
         var descriptors = result.Workloads.Should().ContainSingle().Subject.ReservedParameters;
 
         descriptors.Where(d => d.Renderable).Select(d => d.Name).Should().BeEquivalentTo(
-            ["network.mode", "network.attachments", "nodeSelector", "security.appArmorProfile"],
-            "placement and the AppArmor profile joined the two network names: a field the operator cannot see is a "
-            + "choice the author makes");
+            [
+                "network.mode", "network.attachments", "nodeSelector", "security.appArmorProfile",
+                "security.runAsUser", "security.runAsGroup", "security.fsGroup", "security.readOnlyRootFilesystem",
+            ],
+            "placement, the AppArmor profile and the container's user, groups and read-only root joined the two "
+            + "network names: a field the operator cannot see is a choice the author makes");
 
         foreach (var name in new[] { "resources.limits.memory", "port.api.hostPort", "existingClaim.data", "volumeSize.data" })
         {
@@ -748,8 +755,12 @@ public sealed class WorkloadInstallPreviewServiceTests
         descriptors.Should().NotContain(d => d.Name == "network.mode");
         descriptors.Should().NotContain(d => d.Name == "network.attachments");
         descriptors.Where(d => d.Renderable).Select(d => d.Name).Should().BeEquivalentTo(
-            ["nodeSelector", "security.userNamespace", "security.appArmorProfile"],
-            "placement, user namespace and the AppArmor profile join any applicable network controls for a plain workload");
+            [
+                "nodeSelector", "security.userNamespace", "security.appArmorProfile",
+                "security.runAsUser", "security.runAsGroup", "security.fsGroup", "security.readOnlyRootFilesystem",
+            ],
+            "placement, user namespace, the AppArmor profile and the container's user, groups and read-only root "
+            + "join any applicable network controls for a plain workload");
     }
 
     [Fact]
@@ -813,6 +824,7 @@ public sealed class WorkloadInstallPreviewServiceTests
                 "resources.requests.cpu", "resources.requests.memory",
                 "resources.limits.cpu", "resources.limits.memory",
                 "nodeSelector",
+                "security.runAsUser", "security.runAsGroup", "security.fsGroup", "security.readOnlyRootFilesystem",
                 "existingClaim.data", "volumeSize.data", "existingClaim.cache", "volumeSize.cache",
             ]);
     }

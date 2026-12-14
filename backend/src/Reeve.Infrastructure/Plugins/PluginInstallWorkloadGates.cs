@@ -324,15 +324,14 @@ internal sealed class PluginInstallWorkloadGates(
         IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance>? knownRows,
         CancellationToken cancellationToken)
     {
-        const string userNamespaceKey =
-            Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.UserNamespaceParameterName;
         var networkNeedsStored =
             !(submitted.ContainsKey(Reeve.Workloads.Domain.Network.WorkloadNetworkAttachmentGrammar.NetworkModeParameter)
                 && submitted.ContainsKey(Reeve.Workloads.Domain.Network.WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter))
             && deployment.Workloads.Any(WorkloadDeploymentParameters.ReservesTheReservedNetworkParameters);
         if (!networkNeedsStored
-            && submitted.ContainsKey(userNamespaceKey)
-            && submitted.ContainsKey(Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.AppArmorProfileParameterName))
+            && WorkloadDeploymentParameters.CarriedForwardValueParameters
+                .Concat(WorkloadDeploymentParameters.CarriedForwardFlagParameters)
+                .All(submitted.ContainsKey))
             return submitted;
         if (targetInstance is null)
             return submitted;
@@ -346,8 +345,7 @@ internal sealed class PluginInstallWorkloadGates(
             : submitted;
         var declaredWorkloadIds = deployment.Workloads.Select(workload => workload.Id).ToHashSet(StringComparer.Ordinal);
         var currentStored = stored.Where(row => declaredWorkloadIds.Contains(row.WorkloadId)).ToList();
-        return WorkloadDeploymentParameters.ReseedOmittedAppArmorProfileParameter(
-            currentStored, WorkloadDeploymentParameters.ReseedOmittedUserNamespaceParameter(currentStored, reseeded, logger), logger);
+        return WorkloadDeploymentParameters.ReseedOmittedOperatorParameters(currentStored, reseeded, logger);
     }
 
     internal async Task<bool> IsConsentCoveredByPriorInstallAsync(
