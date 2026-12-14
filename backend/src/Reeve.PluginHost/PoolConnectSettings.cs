@@ -16,7 +16,7 @@ internal sealed partial class PoolConnectSettings
     internal const string PoolIdShape = @"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z";
 
     internal static readonly string RefusedStartText =
-        $"This process takes no arguments. Set {PoolIdVariable}, {UrlVariable}, {FilesDirectoryVariable} and a token ({TokenVariable} or {TokenFileVariable}) to run it as a pool that connects to a backend.";
+        $"Reeve.PluginHost takes no arguments and runs only as a pool that connects to a backend: set {PoolIdVariable}, {UrlVariable}, {FilesDirectoryVariable} and a token ({TokenVariable} or {TokenFileVariable}) to start it.";
 
     private const char FirstVisibleAscii = '!';
     private const char LastVisibleAscii = '~';
