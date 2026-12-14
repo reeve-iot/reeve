@@ -107,13 +107,26 @@ update is active. An update keeps every override except for workloads named in
 `security.userNamespace` (default false) runs a workload in its own user namespace. Only Kubernetes offers
 it.
 
+`security.runAsUser`, `security.runAsGroup` and `security.fsGroup` set the user, the primary group and the volume
+group a workload's container runs with, on every provider. They are the operator's choice: a manifest may suggest
+values (`privileges.runAsRoot` suggests user 0, `privileges.fsGroup` a group) or declare the parameter with a default
+and `required: true`, which makes the install form ask for it. With no user set the container runs as the user its
+image names, which may be root; Reeve does not read the image to decide. On Docker and Compose a group needs a user.
+
+`security.readOnlyRootFilesystem` (default false) makes the container's root filesystem read-only. A manifest that
+suggests it lists the directories its program writes outside its volumes under `scratch`, each with a size: a
+memory-backed `tmpfs` on Docker and an `emptyDir` with `medium: Memory` on Kubernetes, counted against the workload's
+memory.
+
 `security.appArmorProfile` (default empty) names an AppArmor profile the operator loaded on the host or
 node, and the workload runs confined by it instead of the runtime's default. Docker and Kubernetes offer
 it; a manifest cannot give it a default, and pinning or changing it needs consent, which the
 `PrivilegedInstall` switch covers. Reeve never writes or loads the profile.
 
-A plugin update that omits a network key, `security.userNamespace` or `security.appArmorProfile` keeps the
-value the instance's workloads stored, as long as they agree; the update wizard prefills the same values.
+A plugin update that omits a network key, `security.userNamespace`, `security.appArmorProfile`,
+`security.runAsUser`, `security.runAsGroup`, `security.fsGroup` or `security.readOnlyRootFilesystem` keeps the value
+the instance's workloads stored, as long as they agree; the update wizard prefills the same values. The two switches
+are carried only when they were on.
 
 #### The resolved parameter map is the accept-list
 

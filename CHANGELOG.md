@@ -10,6 +10,14 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 Upgrading:
 
+- The workloads library is 1.7.0. Every workload is applied once more after the upgrade: Docker containers are
+  recreated, Kubernetes pods roll, and Manual workloads show an update to redeploy.
+  - The user a workload container runs as is the operator's choice. A container with no `security.runAsUser` runs as
+    the user its image names, which may be root. Docker no longer falls back to `65532:65532` or refuses an image with
+    a named `USER`, and Kubernetes sets `runAsNonRoot` only together with a non-zero `security.runAsUser`. Set
+    `security.runAsUser` (and `security.runAsGroup`, `security.fsGroup`) on a plugin's workload to keep it off root.
+  - `security.readOnlyRootFilesystem` makes a workload's root filesystem read-only, and a manifest may declare
+    bounded in-memory `scratch` directories for the places it writes.
 - The heartbeat of a pool session moved from `Plugins:Pools:Default:HeartbeatSeconds` to
   `Plugins:Pools:HeartbeatSeconds` and now holds for every pool. The grace after a lost session (30 seconds with the
   default heartbeat) follows the setting. The old key is ignored, so a value set under it has no effect; see [plugin
