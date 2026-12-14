@@ -8,8 +8,13 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 ## [Unreleased]
 
-Upgrading:
+## [1.4.0] - 2026-12-15
 
+Upgrading from 1.3.0:
+
+- The upgrade is a full stop: stop the fleet and start it on this release. `ReeveRollFrom` is 1.4.0, so no 1.3.0
+  replica serves beside it. Coming from a 1.4.0 prerelease is a full stop as well.
+- The images carry the tags `1.4.0`, `1.4` and `1`, and `latest` moves to 1.4.0.
 - The heartbeat of a pool session moved from `Plugins:Pools:Default:HeartbeatSeconds` to
   `Plugins:Pools:HeartbeatSeconds` and now holds for every pool. The grace after a lost session (30 seconds with the
   default heartbeat) follows the setting. The old key is ignored, so a value set under it has no effect; see [plugin
