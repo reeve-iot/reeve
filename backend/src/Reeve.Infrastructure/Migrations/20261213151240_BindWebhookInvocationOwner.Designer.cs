@@ -15,8 +15,8 @@ using Reeve.Infrastructure.Persistence;
 namespace Reeve.Infrastructure.Migrations;
 
 [DbContext(typeof(ReeveDbContext))]
-[Migration("20261212124902_AddPluginPoolRequiredProcesses")]
-partial class _20261212124902_AddPluginPoolRequiredProcesses
+[Migration("20261213151240_BindWebhookInvocationOwner")]
+partial class _20261213151240_BindWebhookInvocationOwner
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2784,12 +2784,6 @@ partial class _20261212124902_AddPluginPoolRequiredProcesses
                     .HasColumnType("text")
                     .HasColumnName("name");
 
-                b.Property<int>("RequiredProcesses")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer")
-                    .HasDefaultValue(1)
-                    .HasColumnName("required_processes");
-
                 b.Property<string>("TokenHash")
                     .IsRequired()
                     .HasColumnType("text")
@@ -2811,7 +2805,6 @@ partial class _20261212124902_AddPluginPoolRequiredProcesses
                     .HasColumnName("assigned_at_utc");
 
                 b.Property<string>("PoolId")
-                    .IsConcurrencyToken()
                     .IsRequired()
                     .HasColumnType("text")
                     .HasColumnName("pool_id");
@@ -4620,6 +4613,9 @@ partial class _20261212124902_AddPluginPoolRequiredProcesses
 
                 b.Property<string>("HeadersJson")
                     .HasColumnType("jsonb");
+
+                b.Property<Guid?>("OwnerUserId")
+                    .HasColumnType("uuid");
 
                 b.Property<string>("SourceIp")
                     .HasMaxLength(45)

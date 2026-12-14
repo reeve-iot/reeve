@@ -308,7 +308,8 @@ untrusted path into blocks, scripting included.
 - An unknown id, an inactive trigger and a wrong secret answer identically, so ids cannot be enumerated. An
   unconfigured secret leaves the id open to anyone who can reach it.
 - Every replica serves the endpoint. A non-leader resolves the webhook from PostgreSQL, answers 202 and queues the fire
-  on its own run queue. Users see and replay only their own webhooks.
+  on its own run queue. Users see and replay only their own webhooks: an invocation record carries the owner of the
+  trigger at the time of the call, and a record without an owner is never served.
 
 ### Location fixes, presence and geofence crossings
 

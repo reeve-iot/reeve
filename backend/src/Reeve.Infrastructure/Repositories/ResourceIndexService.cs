@@ -78,6 +78,17 @@ internal sealed class ResourceIndexService(
             .ToArray();
     }
 
+    private static bool SameUrl(string left, string right)
+    {
+        if (!Uri.TryCreate(left, UriKind.Absolute, out var a) || !Uri.TryCreate(right, UriKind.Absolute, out var b))
+            return string.Equals(left, right, StringComparison.Ordinal);
+        return a.Scheme == b.Scheme
+            && string.Equals(a.IdnHost, b.IdnHost, StringComparison.OrdinalIgnoreCase)
+            && a.Port == b.Port
+            && string.Equals(a.AbsolutePath.TrimEnd('/'), b.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal)
+            && a.Query == b.Query;
+    }
+
     private static void RefuseUnscopedCredential(string url, Guid? credentialId)
     {
         if (credentialId is not null && !RepositoryAuthorization.IsHttps(url))
@@ -90,6 +101,7 @@ internal sealed class ResourceIndexService(
         indexesConfig.EnsureWritable();
         RefuseUnscopedCredential(request.Url, request.CredentialId);
         ValidateIndexUrl(request.Url);
+        await RepositoryAuthorization.EnsureCredentialHostCoversAsync(db, request.CredentialId, request.Url, cancellationToken);
 
         var index = new ResourceIndex(
             Guid.NewGuid(), request.Name, request.Url,
@@ -114,6 +126,9 @@ internal sealed class ResourceIndexService(
 
         if (!string.IsNullOrWhiteSpace(request.Url))
             ValidateIndexUrl(request.Url);
+        var resultingUrl = string.IsNullOrWhiteSpace(request.Url) ? index.Url : request.Url;
+        if (credentialId is not null && (credentialId != index.CredentialId || !SameUrl(resultingUrl, index.Url)))
+            await RepositoryAuthorization.EnsureCredentialHostCoversAsync(db, credentialId, resultingUrl, cancellationToken);
 
         index.UpdateSettings(
             string.IsNullOrWhiteSpace(request.Name) ? index.Name : request.Name,

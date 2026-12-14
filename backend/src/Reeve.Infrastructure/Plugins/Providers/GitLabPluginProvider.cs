@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.Providers;
+using Reeve.Application.Repositories;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Repositories;
 
@@ -44,7 +45,7 @@ public sealed class GitLabPluginProvider(
         return host.Contains('.') && projectPath.Contains('/');
     }
 
-    public async Task<IReadOnlyList<ProviderRelease>> ListReleasesAsync(string slug, string? token, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ProviderRelease>> ListReleasesAsync(string slug, RepositoryToken? token, CancellationToken cancellationToken)
     {
         if (!TrySplitSlug(slug, out var host, out var projectPath))
             throw new PluginInstallFailedException("invalid_slug", $"GitLab slug '{slug}' must be host/group/project.");
@@ -57,6 +58,7 @@ public sealed class GitLabPluginProvider(
         using var request = new HttpRequestMessage(HttpMethod.Get, apiUrl);
         ApplyToken(request, token);
         using var response = await client.SendAsync(request, cancellationToken);
+        RepositoryAuthorization.RefuseWithheldFailure(response, request, token, RepositoryProviderKind.GitLab);
 
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -107,7 +109,7 @@ public sealed class GitLabPluginProvider(
         return link?.BestUrl;
     }
 
-    public async Task<Stream> DownloadAssetAsync(string assetUrl, string? token, CancellationToken cancellationToken)
+    public async Task<Stream> DownloadAssetAsync(string assetUrl, RepositoryToken? token, CancellationToken cancellationToken)
     {
         if (!IsAllowedHost(assetUrl))
             throw new PluginInstallFailedException("untrusted_host", "Asset URL host is not on the GitLab allowlist.");
@@ -116,11 +118,12 @@ public sealed class GitLabPluginProvider(
         var request = new HttpRequestMessage(HttpMethod.Get, assetUrl);
         ApplyToken(request, token);
         var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        RepositoryAuthorization.RefuseWithheldFailure(response, request, token, RepositoryProviderKind.GitLab);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStreamAsync(cancellationToken);
     }
 
-    public async Task<string> DownloadManifestAsync(string manifestUrl, string? token, CancellationToken cancellationToken)
+    public async Task<string> DownloadManifestAsync(string manifestUrl, RepositoryToken? token, CancellationToken cancellationToken)
     {
         if (!IsAllowedHost(manifestUrl))
             throw new PluginInstallFailedException("untrusted_host", "Manifest URL host is not on the GitLab allowlist.");
@@ -129,16 +132,16 @@ public sealed class GitLabPluginProvider(
         using var request = new HttpRequestMessage(HttpMethod.Get, manifestUrl);
         ApplyToken(request, token);
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        RepositoryAuthorization.RefuseWithheldFailure(response, request, token, RepositoryProviderKind.GitLab);
         response.EnsureSuccessStatusCode();
 
         return await GitHubPluginProvider.ReadCappedManifestAsync(response.Content, cancellationToken);
     }
 
-    private static void ApplyToken(HttpRequestMessage request, string? token)
+    private static void ApplyToken(HttpRequestMessage request, RepositoryToken? token)
     {
-        if (string.IsNullOrWhiteSpace(token)) return;
-        RepositoryAuthorization.Apply(request, RepositoryProviderKind.GitLab, token);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        if (RepositoryAuthorization.ApplyIfScoped(request, token, RepositoryProviderKind.GitLab))
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
 
     private sealed class GitLabRelease

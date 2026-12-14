@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261213090000_AddPluginPoolDefault";
+    public override string LastMigrationId => "20261214053221_AddPluginPoolDefaultAndRequiredProcesses";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4633,6 +4633,9 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("HeadersJson")
                     .HasColumnType("jsonb");
+
+                b.Property<Guid?>("OwnerUserId")
+                    .HasColumnType("uuid");
 
                 b.Property<string>("SourceIp")
                     .HasMaxLength(45)

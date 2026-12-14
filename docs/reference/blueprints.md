@@ -30,9 +30,31 @@ blueprint's own `id`, `author`, `tags`, `version`, `inputs` and `changelog` besi
 name with a `400`, as `schemas/blueprints.schema.json` lists.
 
 Raw URLs resolve for the common hosted-Git layouts, or from a configured template such as
-`https://<host>/raw/{branch}/{path}`. Private repositories, SSH and clone-based clients are not supported. A
-repository may instead reference a stored credential, which is attached only to requests whose host belongs to that
-repository.
+`https://<host>/raw/{branch}/{path}`. SSH and clone-based clients are not supported.
+
+Every sync request, and every redirect hop it follows, must go to a host on `Repositories:AllowedHosts`; the GitHub
+commit lookup on `api.github.com` is the one fixed exception. A github.com or GitLab repository URL must be on that list
+even when the repository has a raw-URL template. A request or a redirect to another host is not sent, is written to the
+egress block log, and fails the sync with an error that names the host it was refused for and, for a redirect, the host
+that redirected.
+
+### Private repositories
+
+A private repository references a stored repository credential. The credential's host is a host
+(`gitlab.example.org`), a host and port (`gitlab.example.org:8443`) or an http(s) URL with no path
+(`https://gitlab.example.org`); it is stored as a lower-case host and port with the default port left out, and any other
+value is refused when the credential is created. A credential is attached to a repository only when its host is the
+repository URL's host and port; github.com, `api.github.com`, `raw.githubusercontent.com` and `codeload.github.com`
+count as one host. A credential for those hosts can also be attached to a repository on `ghcr.io`. An attach that does not match is refused with `credential_host_mismatch`, and a credential whose
+stored host cannot be read is refused with `credential_host_unreadable` until its token is stored again under a valid
+host.
+
+At sync time each request is decided on its own, by the one rule every repository type uses: the token travels only
+over https, to the GitHub hosts for a repository on a GitHub host, to the repository's own host, port and project path
+for a GitLab one, and to the repository's own host and port for a repository on any other host. A raw-URL template on a
+different host is fetched without the token, so a repository on another host never sends its token to the GitHub
+hosts. A repository on plain http never receives a token, and a credential cannot be attached to it. A redirect hop outside that scope drops the token, and a request that fails with 401, 403 or 404 without it
+reports that the token was withheld from that host; any other status surfaces as its own error.
 
 ## Install-time placeholders versus runtime expressions
 

@@ -53,7 +53,6 @@
     <Compile Include="..\Shared\Pools\FixedPoolAssignments.cs" Link="Shared\Pools\FixedPoolAssignments.cs" />
     <Compile Include="..\Shared\PerformanceFactAttribute.cs" Link="Shared\PerformanceFactAttribute.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
-    <Compile Include="..\Shared\RecordingLogger.cs" Link="Shared\RecordingLogger.cs" />
     <Compile Include="..\Shared\TestOwnedContext.cs" Link="Shared\TestOwnedContext.cs" />
     <Compile Include="..\Shared\Pools\DeclaredManifests.cs" Link="Shared\Pools\DeclaredManifests.cs" />
     <Compile Include="..\Shared\Pools\LoopbackPoolGateway.cs" Link="Shared\Pools\LoopbackPoolGateway.cs" />

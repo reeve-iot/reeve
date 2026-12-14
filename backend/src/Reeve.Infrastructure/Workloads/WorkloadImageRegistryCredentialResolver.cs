@@ -48,7 +48,7 @@ internal sealed partial class WorkloadImageRegistryCredentialResolver : IWorkloa
                 continue;
             }
 
-            if (!string.Equals(oci.Host.Trim(), wanted, StringComparison.OrdinalIgnoreCase))
+            if (!Reeve.Infrastructure.Repositories.RepositoryAuthorization.RegistryCredentialCovers(oci, wanted))
             {
                 continue;
             }

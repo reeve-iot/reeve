@@ -159,6 +159,9 @@ End to end: Playwright against a real containerised stack, described in [end-to-
   counters, a static registry) joins a named non-parallel collection that states why, such as
   `ProcessGcStateCollection`. A failure only a parallel run shows is a test defect, never a reason to serialise the
   assembly.
+- An allocation test goes through `backend/tests/Shared/ThreadAllocations.cs`: one unmeasured pass of the delegate,
+  then the minimum of three measurement windows of the thread-local allocation counter. A path that allocates once
+  per call still fails, and the assertion stays exactly zero.
 - Every test project under `backend/` and `tools/` gets a private temporary directory, set up by
   `backend/tests/Shared/TestTempRoot.cs` and removed when the test process exits. `Path.GetTempPath()` and child
   processes write inside it, so a test needs no `Dispose` for hygiene and does not hard-code `/tmp`.

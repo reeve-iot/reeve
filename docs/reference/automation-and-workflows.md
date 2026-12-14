@@ -908,13 +908,16 @@ a fire through uncounted.
 
 | Config field | Type | Required | Notes |
 |---|---|---|---|
-| `webhookId` | Text | yes | Becomes the path segment. Re-registering an id in use overwrites the previous callback. |
+| `webhookId` | Text | yes | Becomes the path segment. Re-registering an id in use overwrites the previous callback. An id with leading or trailing whitespace is refused when the trigger is saved. |
 | `secret` | Password | no | Compared in constant time against the `X-Webhook-Secret` header. |
 
 **A webhook is a fire signal, not a data channel.** The body is **not** mapped into workflow input ports, and the
 workflow runs with its own defaults. For an accepted call, the body, headers (minus the secret) and source address are
-stored as an invocation record for inspection and replay only. The records are kept under the id and shown only to
-the user whose trigger holds it. When an id that no trigger holds is claimed again (its owner deleted the trigger, the
+stored as an invocation record for inspection and replay only. Each record carries the user whose trigger held the id
+when the call arrived, and the history, the counters and the replay cover only that user's records for the exact id. A
+record without an owner (stored before owners were recorded, or by a replica that has not been upgraded yet) is never
+shown or replayed; the upgrade deletes the ones that exist when it runs. A replay is refused when the trigger that now
+holds the id belongs to another user. When an id that no trigger holds is claimed again (its owner deleted the trigger, the
 automation or the account), the history recorded under it is deleted first, so the next owner never sees the previous
 owner's calls.
 

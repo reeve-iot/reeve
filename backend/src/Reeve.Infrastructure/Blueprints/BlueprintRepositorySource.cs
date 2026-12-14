@@ -1,4 +1,5 @@
 using Reeve.Domain.Entities;
+using Reeve.Egress;
 using Reeve.Infrastructure.Repositories;
 
 namespace Reeve.Infrastructure.Blueprints;
@@ -6,6 +7,8 @@ namespace Reeve.Infrastructure.Blueprints;
 internal static class BlueprintRepositorySource
 {
     public const string GitHubHost = "github.com";
+    public const string GitHubApiHost = "api.github.com";
+    public const string AllowedHostsPolicy = "Repositories:AllowedHosts";
     public const string PathPlaceholder = "{path}";
     public const string BranchPlaceholder = "{branch}";
 
@@ -39,13 +42,32 @@ internal static class BlueprintRepositorySource
         return HostedFileUrl(repo, file.TrimStart('/'));
     }
 
-    public static Task<HttpResponseMessage> SendAuthorizedGetAsync(
-        HttpClient client, string url, string repoUrl, string? token, CancellationToken cancellationToken)
+    public static async Task<HttpResponseMessage> SendAuthorizedGetAsync(
+        HttpClient client, RepositoryHostPolicy hostPolicy, string url, string repoUrl, string? token,
+        CancellationToken cancellationToken)
     {
-        var request = new HttpRequestMessage(HttpMethod.Get, url);
-        RepositoryAuthorization.ApplyIfScoped(request, repoUrl, token);
-        return client.SendAsync(request, cancellationToken);
+        using var request = CreateGetRequest(hostPolicy, url, repoUrl, token);
+        var response = await client.SendAsync(request, cancellationToken);
+        RepositoryAuthorization.RefuseWithheldFailure(response, request, repoUrl, token);
+        return response;
     }
+
+    public static HttpRequestMessage CreateGetRequest(
+        RepositoryHostPolicy hostPolicy, string url, string repoUrl, string? token, bool githubRevisionProbe = false)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, new Uri(url, UriKind.Absolute));
+        request.Options.Set(
+            SafeRedirectHandler.DestinationAllowedKey,
+            new EgressDestinationPolicy(
+                uri => hostPolicy.IsHostAllowed(uri.Host) || (githubRevisionProbe && IsDefaultHttpsEndpoint(uri, GitHubApiHost)),
+                AllowedHostsPolicy));
+        RepositoryAuthorization.ApplyIfScoped(request, repoUrl, token);
+        return request;
+    }
+
+    private static bool IsDefaultHttpsEndpoint(Uri uri, string host) =>
+        uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort
+        && uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase);
 
     private static string HostedFileUrl(BlueprintRepository repo, string filePath)
     {

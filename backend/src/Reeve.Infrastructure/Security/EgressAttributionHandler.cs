@@ -38,6 +38,21 @@ public sealed class EgressAttributionHandler : DelegatingHandler
                 ActorUserId: null));
             throw;
         }
+        catch (Reeve.Egress.EgressDestinationRefusedException refused)
+        {
+            _recorder.Record(new BlockedEgressSignal(
+                Host: refused.Target.IdnHost,
+                Port: refused.Target.Port,
+                Scheme: refused.Target.Scheme,
+                ResolvedIp: null,
+                Reason: refused.Reason,
+                Subsystem: _subsystemTag,
+                PluginTypeId: null,
+                PluginInstanceId: null,
+                WorkflowExecutionId: null,
+                ActorUserId: null));
+            throw;
+        }
     }
 
     private static SsrfBlockedException? FindSsrfBlock(Exception? exception)

@@ -33,6 +33,7 @@ internal sealed class BlueprintRepositoryAdministration(
                 request.Url,
                 RepositoryAuthorization.UnassignableCredentialReason,
                 RepositoryAuthorization.UnassignableCredentialDetail);
+        await RepositoryAuthorization.EnsureCredentialHostCoversAsync(db, request.CredentialId, request.Url, cancellationToken);
 
         var repo = new BlueprintRepository(
             Guid.NewGuid(), request.Name, request.Url,

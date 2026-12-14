@@ -3,7 +3,9 @@ import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
+import { http, HttpResponse } from 'msw'
 import { renderApp, warmUpRoute } from '../../test/render'
+import { server } from '../../test/server'
 import type { ResourceIndex } from '../../contracts/generated/dashboards'
 
 const indexesFixture: ResourceIndex[] = [
@@ -80,6 +82,55 @@ describe('ResourceIndexesPage', () => {
         expect.objectContaining({ host: 'gitlab.com', label: 'GL token', token: 'glpat-secret' }),
       )
     })
+  })
+
+  it.each([
+    ['gitlab.example.org', true],
+    ['gitlab.example.org:8443', true],
+    ['https://gitlab.example.org/', true],
+    ['https://gitlab.example.org/acme/repo', false],
+    ['gitlab_example.org', false],
+    ['gitlab.example.org:70000', false],
+  ])('validates the credential host %s like the server (valid: %s)', async (host, valid) => {
+    const created: unknown[] = []
+    server.use(
+      http.get('/api/resource-indexes', () => HttpResponse.json([])),
+      http.get('/api/repository-credentials', () => HttpResponse.json([])),
+      http.post('/api/repository-credentials', async ({ request }) => {
+        created.push(await request.json())
+        return HttpResponse.json(
+          {
+            id: '33333333-3333-4333-8333-333333333333',
+            host: 'gitlab.example.org',
+            label: 'GL token',
+            createdByUserId: '22222222-2222-4222-8222-222222222222',
+            createdAtUtc: '2026-05-01T00:00:00Z',
+          },
+          { status: 201 },
+        )
+      }),
+    )
+
+    const user = setupUser()
+    await renderApp({ path: '/app/admin/resource-indexes' })
+    await user.click(await screen.findByRole('button', { name: /add credential/i }))
+    expect(await screen.findByText(/It can be attached only to a repository or index on this host/i)).toBeInTheDocument()
+
+    await user.type(screen.getByRole('textbox', { name: /host/i }), host)
+    await user.type(screen.getByRole('textbox', { name: /label/i }), 'GL token')
+    await user.type(screen.getByLabelText(/token/i), 'glpat-secret')
+
+    const add = screen.getByRole('button', { name: /^add$/i })
+    if (valid) {
+      expect(screen.queryByText(/Enter a host, a host and port/i)).not.toBeInTheDocument()
+      expect(add).toBeEnabled()
+      await user.click(add)
+      await waitFor(() => expect(created).toEqual([expect.objectContaining({ host })]))
+    } else {
+      expect(screen.getByText(/Enter a host, a host and port/i)).toBeInTheDocument()
+      expect(add).toBeDisabled()
+      expect(created).toEqual([])
+    }
   })
 
   it('opens the Add dialog and submits', async () => {

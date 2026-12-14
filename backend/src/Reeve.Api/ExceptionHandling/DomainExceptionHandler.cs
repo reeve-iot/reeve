@@ -157,6 +157,8 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             problem.Extensions[ErrorCodeKey] = BlueprintCSharpScriptApprovalRequiredException.ErrorCode;
             problem.Extensions["scriptNodeIds"] = approvalRequired.ScriptNodeIds;
         }
+        if (exception is Reeve.Application.Repositories.RepositoryCredentialAttachRefusedException attachRefused)
+            problem.Extensions[ErrorCodeKey] = attachRefused.Reason;
         if (exception is WidgetUpdateRefusedException updateRefused)
             problem.Extensions[ErrorCodeKey] = updateRefused.Code;
         if (exception is LocationReporterLimitException)
@@ -291,6 +293,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             BlueprintTamperedOrUnavailableException => (StatusCodes.Status400BadRequest, BadRequestTitle),
             InvalidWidgetManifestException => (StatusCodes.Status400BadRequest, BadRequestTitle),
             InvalidWidgetRepositoryUrlException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            Reeve.Application.Repositories.RepositoryCredentialAttachRefusedException => (StatusCodes.Status400BadRequest, BadRequestTitle),
 
             InvalidCredentialsException => (StatusCodes.Status401Unauthorized, UnauthorizedTitle),
             InvalidRefreshTokenException => (StatusCodes.Status401Unauthorized, UnauthorizedTitle),

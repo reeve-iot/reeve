@@ -64,6 +64,8 @@ internal sealed class WidgetRepositoryService(
             && !await RepositoryAuthorization.CredentialIsAssignableAsync(db, credentialId, cancellationToken))
             throw new InvalidWidgetRepositoryUrlException(
                 request.Url, RepositoryAuthorization.UnassignableCredentialReason, RepositoryAuthorization.UnassignableCredentialDetail);
+        await RepositoryAuthorization.EnsureCredentialHostCoversAsync(
+            db, request.CredentialId, CredentialAddress(request.Url, provider), cancellationToken);
 
         var repo = new WidgetRepository(
             Guid.NewGuid(), request.Name, request.Url,
@@ -79,6 +81,12 @@ internal sealed class WidgetRepositoryService(
 
         return MapToDto(repo);
     }
+
+    private static string CredentialAddress(string url, WidgetRepositoryProvider provider) =>
+        provider == WidgetRepositoryProvider.Oci
+        && Reeve.Application.Repositories.OciReference.TryParse($"{url}:latest", out var oci)
+            ? oci.Registry
+            : url;
 
     private void ValidateProviderUrl(Guid userId, AddWidgetRepositoryRequest request, WidgetRepositoryProvider provider)
     {
@@ -944,15 +952,17 @@ internal sealed class WidgetRepositoryService(
             throw new InvalidWidgetManifestException($"widget '{manifestEntry.Id}' checksum is required");
     }
 
-    private static Task<HttpResponseMessage> SendAuthorizedGetAsync(
+    private static async Task<HttpResponseMessage> SendAuthorizedGetAsync(
         HttpClient client, string url, string repoUrl, string? token, CancellationToken cancellationToken, string? accept = null)
     {
-        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.TryAddWithoutValidation("User-Agent", Reeve.Infrastructure.Versioning.HostUserAgent.Value);
         if (accept is not null)
             request.Headers.Accept.ParseAdd(accept);
         RepositoryAuthorization.ApplyIfScoped(request, repoUrl, token);
-        return client.SendAsync(request, cancellationToken);
+        var response = await client.SendAsync(request, cancellationToken);
+        RepositoryAuthorization.RefuseWithheldFailure(response, request, repoUrl, token);
+        return response;
     }
 
     private static async Task<byte[]> ReadBytesWithLimitAsync(HttpContent content, int maxBytes, CancellationToken cancellationToken)

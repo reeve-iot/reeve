@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 import "@matter/nodejs";
 import { Endpoint, Environment, SynchronousTransactionConflictError } from "@matter/main";
-import { Status, StatusResponseError } from "@matter/main/types";
+import { FabricIndex, Status, StatusResponseError } from "@matter/main/types";
+import { FabricManager, type Fabric } from "@matter/protocol";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "../src/config.js";
@@ -21,7 +22,10 @@ import {
   webRtcSignallingIdle,
 } from "../src/matter/clusters/cameraWebRtc.js";
 import type { CapabilityAvailability, MatterBridgeExposeDevice } from "../src/protocol/index.js";
+import { BackendCameraStream } from "../src/bridge/BackendCameraStream.js";
 import { WebRtcOfferUnsupportedError } from "../src/bridge/WebRtcMediaPort.js";
+import { NodeDataChannelMediaPort } from "../src/media/NodeDataChannelMediaPort.js";
+import type { RtcBackend } from "../src/media/rtcBackend.js";
 import {
   FakeCommandSink,
   FakeRequestorSignaller,
@@ -970,6 +974,240 @@ maybe("Camera — the full `camera` device type and its WebRTC signalling", () =
       );
     const mediaFor = (device: MatterBridgeExposeDevice, id: number): FakeWebRtcMediaSession =>
       media.sessionFor(device.logicalDeviceId, id)!;
+
+    const removedFabric = () => ({ fabricIndex: FabricIndex(1) }) as Fabric;
+
+    it("revokes both offer paths on fabric leave and preserves the other fabric's viewer", async () => {
+      const { device, endpoint } = await exposeCamera();
+      try {
+        const a = await solicitOffer(endpoint);
+        const b = await provideOffer(endpoint);
+        const runtime = getEndpointRuntime(endpoint.id)!;
+        setEndpointRuntime(endpoint.id, { ...runtime, fabricIndex: 7 });
+        const kept = await provideOffer(endpoint, 8);
+        setEndpointRuntime(endpoint.id, runtime);
+        await webRtcSignallingIdle();
+        expect(streamRefs(endpoint)).toEqual([3]);
+
+        const fabrics = server.server.env.get(FabricManager);
+        const fabric = removedFabric();
+        fabrics.events.leaving.emit(fabric);
+        expect(mediaFor(device, a.webRtcSessionId).closeCalls).toBe(1);
+        await fabrics.events.deleting.emit(fabric);
+
+        expect(mediaFor(device, a.webRtcSessionId).closeCalls).toBe(1);
+        expect(mediaFor(device, b.webRtcSessionId).closeCalls).toBe(1);
+        expect(mediaFor(device, kept.webRtcSessionId).closeCalls).toBe(0);
+        expect(sessionIds(endpoint)).toEqual([kept.webRtcSessionId]);
+        expect(streamRefs(endpoint)).toEqual([1]);
+        await expectMatterStatus(endSession(endpoint, a.webRtcSessionId), Status.NotFound);
+      } finally {
+        await factory.unexposeDevice(device.logicalDeviceId);
+      }
+    });
+
+    async function useRealMediaPort(endpoint: Endpoint) {
+      const openTracks: Array<() => void> = [];
+      const rtc: RtcBackend = {
+        createPeer: () => ({
+          addVideoTrack: () => {
+            let opened: (() => void) | undefined;
+            openTracks.push(() => opened?.());
+            return {
+              onOpen: (callback) => void (opened = callback),
+              onClosed: () => undefined,
+              isOpen: () => true,
+              sendFrame: () => true,
+              close: () => undefined,
+            };
+          },
+          addIdleMedia: () => undefined,
+          setRemoteDescription: () => undefined,
+          createLocalDescription: async () => "v=0\r\n",
+          addRemoteCandidate: () => undefined,
+          onLocalCandidate: () => undefined,
+          onStateChange: () => undefined,
+          close: () => undefined,
+        }),
+      };
+      const streams = new BackendCameraStream({
+        tickets: { request: async () => ({ ticket: "t", streamPath: "/stream", expiresAtUtc: undefined }) },
+        backendUrl: "http://192.0.2.10:8080",
+        gatewayToken: "rwt_test",
+        fetchImpl: (async (_url: string, init: RequestInit) =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                init.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+              },
+            }),
+            { status: 200 },
+          )) as unknown as typeof fetch,
+      });
+      const real = new NodeDataChannelMediaPort({ streams, backend: rtc });
+      const closeReasons: number[] = [];
+      const recording = {
+        open: async (...args: Parameters<NodeDataChannelMediaPort["open"]>) => {
+          const opened = await real.open(...args);
+          const close = opened.close.bind(opened);
+          opened.close = async (reason: number) => {
+            closeReasons.push(reason);
+            await close(reason);
+          };
+          return opened;
+        },
+      };
+      const runtime = getEndpointRuntime(endpoint.id)!;
+      setEndpointRuntime(endpoint.id, { ...runtime, webRtcMediaPort: recording });
+      return {
+        closeReasons,
+        startPumps: () => openTracks.forEach((open) => open()),
+      };
+    }
+
+    async function expectCleanClose(
+      endpoint: Endpoint,
+      end: () => unknown,
+    ): Promise<void> {
+      const real = await useRealMediaPort(endpoint);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        await solicitOffer(endpoint);
+        await solicitOffer(endpoint);
+        await solicitOffer(endpoint);
+        await webRtcSignallingIdle();
+        real.startPumps();
+
+        await end();
+        await webRtcSignallingIdle();
+        await new Promise((resolve) => setImmediate(resolve));
+
+        expect(real.closeReasons).toEqual([USER_HANGUP, USER_HANGUP, USER_HANGUP]);
+        expect(signaller.ends.filter((entry) => entry.reason === MEDIA_TIMEOUT)).toEqual([]);
+        expect(warn.mock.calls.filter(([message]) => message === "[matter-bridge] media.stream_failed")).toEqual([]);
+      } finally {
+        warn.mockRestore();
+      }
+    }
+
+    it("closes every viewer of a removed fabric with the given reason and reports no stream failure", async () => {
+      const { device, endpoint } = await exposeCamera();
+      try {
+        await expectCleanClose(endpoint, () => server.server.env.get(FabricManager).events.deleting.emit(removedFabric()));
+        expect(sessionIds(endpoint)).toEqual([]);
+      } finally {
+        await factory.unexposeDevice(device.logicalDeviceId);
+      }
+    });
+
+    it("closes every viewer of an unexposed camera with the given reason and reports no stream failure", async () => {
+      const { device, endpoint } = await exposeCamera();
+      await expectCleanClose(endpoint, () => factory.unexposeDevice(device.logicalDeviceId));
+    });
+
+    describe("remote invocations", () => {
+      const REMOTE_FABRIC = 4;
+      const remoteProvideOffer = (endpoint: Endpoint) =>
+        endpoint.act(async (local) => {
+          const remote = Object.create(local.context, {
+            session: { value: { peerAddress: { fabricIndex: FabricIndex(REMOTE_FABRIC), nodeId: 5n } } },
+          });
+          const agent = endpoint.agentFor(remote) as unknown as Record<
+            string,
+            Record<string, (request: unknown) => Promise<{ webRtcSessionId: number }>>
+          >;
+          return agent.webRtcTransportProvider!.provideOffer!({
+            webRtcSessionId: null,
+            sdp: "v=0\r\n",
+            streamUsage: LIVE_VIEW,
+            originatingEndpointId: 7,
+          });
+        }) as Promise<{ webRtcSessionId: number }>;
+
+      const knowFabric = (fabric: Fabric | undefined) => {
+        const fabrics = server.server.env.get(FabricManager);
+        vi.spyOn(fabrics, "maybeFor").mockImplementation((index) =>
+          index === REMOTE_FABRIC ? fabric : undefined,
+        );
+        vi.spyOn(fabrics, "has").mockImplementation((index) => index === REMOTE_FABRIC && fabric !== undefined);
+        return fabrics;
+      };
+
+      afterEach(() => vi.restoreAllMocks());
+
+      it("accepts a session from a fabric the node still holds", async () => {
+        const { device, endpoint } = await exposeCamera();
+        try {
+          knowFabric({ fabricIndex: FabricIndex(REMOTE_FABRIC) } as Fabric);
+
+          const session = await remoteProvideOffer(endpoint);
+
+          expect(sessionIds(endpoint)).toEqual([session.webRtcSessionId]);
+        } finally {
+          await factory.unexposeDevice(device.logicalDeviceId);
+        }
+      });
+
+      it("refuses a session from a fabric the node no longer holds", async () => {
+        const { device, endpoint } = await exposeCamera();
+        try {
+          knowFabric(undefined);
+
+          await expectMatterStatus(remoteProvideOffer(endpoint), Status.UnsupportedAccess);
+
+          expect(sessionIds(endpoint)).toEqual([]);
+          expect(media.sessions.filter((s) => s.ref.logicalDeviceId === device.logicalDeviceId)).toEqual([]);
+        } finally {
+          await factory.unexposeDevice(device.logicalDeviceId);
+        }
+      });
+
+      it("refuses a session from a fabric that is leaving", async () => {
+        const { device, endpoint } = await exposeCamera();
+        try {
+          const fabric = { fabricIndex: FabricIndex(REMOTE_FABRIC) } as Fabric;
+          const fabrics = knowFabric(fabric);
+          fabrics.events.leaving.emit(fabric);
+
+          await expectMatterStatus(remoteProvideOffer(endpoint), Status.UnsupportedAccess);
+
+          expect(sessionIds(endpoint)).toEqual([]);
+        } finally {
+          await factory.unexposeDevice(device.logicalDeviceId);
+        }
+      });
+    });
+
+    it("closes a handle returned after fabric deletion without activating it", async () => {
+      const { device, endpoint } = await exposeCamera();
+      let entered!: () => void;
+      let resume!: () => void;
+      const started = new Promise<void>((resolve) => (entered = resolve));
+      const held = new Promise<void>((resolve) => (resume = resolve));
+      media.openHook = () => {
+        entered();
+        return held;
+      };
+      const outcome = expectMatterStatus(provideOffer(endpoint), Status.UnsupportedAccess);
+      try {
+        await started;
+        await server.server.env.get(FabricManager).events.deleting.emit(removedFabric());
+        expect(signaller.endedSignals.at(-1)?.aborted).toBe(true);
+        resume();
+        await outcome;
+
+        const late = media.sessions.find((session) => session.ref.logicalDeviceId === device.logicalDeviceId);
+        expect(late?.closeCalls).toBe(1);
+        expect(late?.remoteOffers).toEqual([]);
+        expect(webRtcSessionCount(endpoint.id)).toBe(0);
+        expect(sessionIds(endpoint)).toEqual([]);
+        expect(streamRefs(endpoint)).toEqual([]);
+      } finally {
+        resume();
+        media.openHook = undefined;
+        await factory.unexposeDevice(device.logicalDeviceId);
+      }
+    });
 
     function probeState(endpoint: Endpoint) {
       const events: string[] = [];

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Reeve.Infrastructure.Migrations;
 
 /// <inheritdoc />
-public partial class _20261213090000_AddPluginPoolDefault : Migration
+public partial class _20261214053221_AddPluginPoolDefaultAndRequiredProcesses : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -17,6 +17,14 @@ public partial class _20261213090000_AddPluginPoolDefault : Migration
             type: "boolean",
             nullable: false,
             defaultValue: false);
+
+        migrationBuilder.AddColumn<int>(
+            name: "required_processes",
+            schema: "integration",
+            table: "plugin_pools",
+            type: "integer",
+            nullable: false,
+            defaultValue: 1);
 
         migrationBuilder.CreateIndex(
             name: "ux_plugin_pools_single_default",
@@ -37,6 +45,11 @@ public partial class _20261213090000_AddPluginPoolDefault : Migration
 
         migrationBuilder.DropColumn(
             name: "is_default",
+            schema: "integration",
+            table: "plugin_pools");
+
+        migrationBuilder.DropColumn(
+            name: "required_processes",
             schema: "integration",
             table: "plugin_pools");
     }

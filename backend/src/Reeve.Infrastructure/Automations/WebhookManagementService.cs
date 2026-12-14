@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Automations;
-using Reeve.Application.Common;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
@@ -31,7 +30,7 @@ public sealed class WebhookManagementService(
             .ToList();
 
         var stats = await dbContext.WebhookInvocations
-            .Where(w => webhookIds.Contains(w.WebhookId))
+            .Where(w => w.OwnerUserId == userId && webhookIds.Contains(w.WebhookId))
             .GroupBy(w => w.WebhookId)
             .Select(g => new
             {
@@ -73,7 +72,7 @@ public sealed class WebhookManagementService(
             return Array.Empty<WebhookInvocationResponse>();
         }
 
-        return await webhookTriggerService.GetInvocationsAsync(webhookId, limit, cancellationToken);
+        return await webhookTriggerService.GetInvocationsAsync(userId, webhookId, limit, cancellationToken);
     }
 
     public async Task<bool> ReplayInvocationAsync(Guid userId, string webhookId, Guid invocationId, CancellationToken cancellationToken = default)
@@ -83,16 +82,7 @@ public sealed class WebhookManagementService(
             return false;
         }
 
-        var belongsToWebhook = await dbContext.WebhookInvocations
-            .AnyAsync(x => x.Id == invocationId && x.WebhookId == webhookId, cancellationToken).ConfigureAwait(false);
-
-        if (!belongsToWebhook)
-        {
-            logger.LogWarning("Webhook invocation {InvocationId} not found for webhook {WebhookId}.", invocationId, LogValue.Safe(webhookId));
-            return false;
-        }
-
-        return await webhookTriggerService.ReplayInvocationAsync(invocationId, cancellationToken).ConfigureAwait(false);
+        return await webhookTriggerService.ReplayInvocationAsync(userId, webhookId, invocationId, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<bool> UserOwnsWebhookAsync(Guid userId, string webhookId, CancellationToken cancellationToken)

@@ -15,8 +15,8 @@ using Reeve.Infrastructure.Persistence;
 namespace Reeve.Infrastructure.Migrations;
 
 [DbContext(typeof(ReeveDbContext))]
-[Migration("20261213090000_AddPluginPoolDefault")]
-partial class _20261213090000_AddPluginPoolDefault
+[Migration("20261214053221_AddPluginPoolDefaultAndRequiredProcesses")]
+partial class _20261214053221_AddPluginPoolDefaultAndRequiredProcesses
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -4631,6 +4631,9 @@ partial class _20261213090000_AddPluginPoolDefault
 
                 b.Property<string>("HeadersJson")
                     .HasColumnType("jsonb");
+
+                b.Property<Guid?>("OwnerUserId")
+                    .HasColumnType("uuid");
 
                 b.Property<string>("SourceIp")
                     .HasMaxLength(45)

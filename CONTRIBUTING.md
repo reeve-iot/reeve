@@ -91,6 +91,11 @@ TimescaleDB and Redis through `WebApplicationFactory`, so Docker must be running
 in-memory or SQLite substitute, because the schema, the time-series behaviour and the concurrency semantics are what
 is under test.
 
+A test that asserts a path allocates nothing measures it with `backend/tests/Shared/ThreadAllocations.cs`. The helper
+runs one unmeasured pass of the delegate, then three measurement windows, and returns the smallest, so one-time runtime
+work on the thread does not count while an allocation on every call still does. The assertion stays `Be(0)`: no
+threshold above zero, and no hand-written `GC.GetAllocatedBytesForCurrentThread` window in a test.
+
 A test whose result depends on how fast the machine is, such as a latency, percentile or throughput bound measured
 with a real clock, carries `[PerformanceFact]`. These are skipped unless
 `REEVE_RUN_PERFORMANCE_TESTS=1` is set, and CI does not run them.
@@ -142,6 +147,11 @@ change carries `BREAKING CHANGE:` in the footer.
 5. Open a pull request against `main`. Say what changed, why, and how you verified it. If you could not run
    something, say so.
 6. Address review by pushing follow-up commits rather than force-pushing over a live discussion.
+
+CodeRabbit reviews a pull request once, when it is opened against `main` or a `release/` branch. Later pushes are
+not reviewed automatically: comment `@coderabbitai review` to review the commits since the last review, or
+`@coderabbitai full review` to review the whole change again. Renovate's pull requests are skipped. Its settings live
+in `.coderabbit.yaml`.
 
 CI runs on every pull request, every push to `main` and every night on the newest `main` through GitHub Actions
 (`ci.yml`): the backend build, unit and integration tests, the end-to-end suite, the mobile unit tests, the protocol

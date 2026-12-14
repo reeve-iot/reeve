@@ -1,6 +1,8 @@
 import type { ServerNode } from "@matter/main";
 import { FabricManager, PeerSet } from "@matter/protocol";
 
+import { installCameraFabricCleanup } from "./clusters/cameraWebRtc.js";
+
 export interface PeerNodeLike {
   readonly id: string;
   readonly peerAddress?: { readonly fabricIndex: number };
@@ -48,6 +50,7 @@ export async function dropProtocolPeersOfFabric(peers: Iterable<ProtocolPeerLike
 
 export function installFabricPeerCleanup(server: ServerNode): () => void {
   const fabrics = server.env.get(FabricManager);
+  const stopCameraCleanup = installCameraFabricCleanup(fabrics);
   const onDeleted = async (fabric: { readonly fabricIndex: number }) => {
     try {
       await deletePeersOfFabric(server.peers as unknown as Iterable<PeerNodeLike>, fabric.fabricIndex);
@@ -67,5 +70,8 @@ export function installFabricPeerCleanup(server: ServerNode): () => void {
     }
   };
   fabrics.events.deleted.on(onDeleted);
-  return () => fabrics.events.deleted.off(onDeleted);
+  return () => {
+    stopCameraCleanup();
+    fabrics.events.deleted.off(onDeleted);
+  };
 }

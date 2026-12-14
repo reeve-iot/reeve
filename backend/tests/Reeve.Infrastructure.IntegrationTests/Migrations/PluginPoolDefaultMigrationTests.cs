@@ -10,7 +10,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Migrations;
 [Collection("InfrastructureIntegration")]
 public sealed class PluginPoolDefaultMigrationTests
 {
-    private const string BeforeMigration = "20261212124902_AddPluginPoolRequiredProcesses";
+    private const string BeforeMigration = "20261213151240_BindWebhookInvocationOwner";
     private static readonly DateTimeOffset Moment = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]

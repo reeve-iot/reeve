@@ -20,7 +20,7 @@ public sealed class WebhookTriggerPlugin(
             throw new ArgumentException("Webhook ID is required and cannot be empty.");
         }
 
-        webhookService.RegisterWebhook(_webhookId, secret, cancellationToken => context.FireAsync(null, null, cancellationToken));
+        webhookService.RegisterWebhook(_webhookId, context.OwnerId, secret, cancellationToken => context.FireAsync(null, null, cancellationToken));
         return Task.CompletedTask;
     }
 

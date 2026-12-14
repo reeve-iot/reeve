@@ -48,7 +48,7 @@ public sealed class GitLabPluginProviderTests
         var handler = new RouteHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(ReleasesJson) });
         var provider = Build(handler, out _);
 
-        var releases = await provider.ListReleasesAsync("gitlab.example.com/g/p", "glpat-xyz", CancellationToken.None);
+        var releases = await provider.ListReleasesAsync("gitlab.example.com/g/p", new Reeve.Application.Repositories.RepositoryToken("https://gitlab.example.com/g/p", "glpat-xyz"), CancellationToken.None);
 
         releases.Should().ContainSingle();
         releases[0].Version.Should().Be("1.2.0");
@@ -101,7 +101,7 @@ public sealed class GitLabPluginProviderTests
         });
         var provider = Build(handler, out _);
 
-        var act = () => provider.DownloadManifestAsync("https://gitlab.example.com/g/p/manifest", "glpat", CancellationToken.None);
+        var act = () => provider.DownloadManifestAsync("https://gitlab.example.com/g/p/manifest", new Reeve.Application.Repositories.RepositoryToken("https://gitlab.example.com/g/p", "glpat"), CancellationToken.None);
 
         await act.Should().ThrowAsync<PluginInstallFailedException>().Where(e => e.Reason == "manifest_too_large");
     }
