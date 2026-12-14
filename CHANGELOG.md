@@ -390,8 +390,7 @@ Upgrading:
   an instance waits, with "any replica" for the replicas; a pool's required process count of 0 (the column
   `plugin_pools.required_processes`, 1 by default, set on create, with `PATCH api/plugins/pools/{id}` and by
   `Managed:Pools`) raises none. A change of host whose gap spans a run of the alert job raises the alert until the new
-  host reports. A replica of an older 1.4.0 build refuses the dial of every pool and does not start while the database
-  holds a pool row; run no such build beside this one.
+  host reports.
 - The refusal of an assignment to a pool that has no live session (`pool_not_connected`) and the Pools tab say "not
   connected" of every pool, and the tab says "Connected" while it is up. The System status page no longer marks an
   unhealthy line with the cause `Pool` with the `plugin.load_fault` alert of its instance: the alert is a row of its
