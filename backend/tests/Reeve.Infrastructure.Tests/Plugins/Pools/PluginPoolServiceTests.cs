@@ -287,7 +287,7 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
         refused.Code.Should().Be(PoolAssignmentRefusals.EgressProxyNotConfiguredCode);
-        refused.Message.Should().Contain($"'{EgressTypeId}'").And.Contain("'edge'").And.Contain("Plugins:Pools:EgressProxy").And.Contain("Nothing was changed");
+        refused.Message.Should().Contain($"'{EgressTypeId}'").And.Contain("'edge'").And.Contain("Plugins:Pools:EgressProxy").And.Contain("Nothing was changed").And.Contain("restart the backend");
         await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
         await AssertNothingWrittenAsync();
     }
