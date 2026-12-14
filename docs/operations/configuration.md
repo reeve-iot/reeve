@@ -694,54 +694,37 @@ One setting holds for every pool, the one the backend launches and every pool th
 |---|---|---|
 | `Plugins:Pools:HeartbeatSeconds` | `5` | The heartbeat interval of every pool session: both sides send a heartbeat this often, and the session ends when no whole frame arrives for three intervals. The backend gives the value to the pool in the handshake. A value outside 1 to 30 stops the backend at start with a message that names the key. A pool that has lost its session stays in its grace, 30 s with the default heartbeat; see [one session per pool, the slot and the grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace). The grace must be longer than `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin`, or the host refuses to start; with the default mutex (30 s, margin 3 s) the usable range is 5 to 30 |
 
-### The default pool process
+### The pool processes
 
-With `Plugins:Pools:Default:Launch` at its default, `Child`, which is the developer's `dotnet run` and no shipped deployment (neither the Compose files nor the Helm chart),
-each replica starts one `Reeve.PluginHost` child process and restarts it when it dies; see [the default pool process](../architecture/plugins.md#the-default-pool-process). A
-value outside its range, or a missing host file, stops the backend at start with a message that names the key. The
-chart's pools are set up as described in [the chart's plugin pools](helm-values.md#plugin-pools). A pool you run yourself is a
-container of its own, described in [plugin pools](plugin-pools.md); of these settings only `Plugins:Pools:EgressProxy`
-concerns it.
+The backend launches no pool process. Every pool is a process that dials the backend with the token the panel showed
+it: the chart runs it as a Deployment, `docker-compose.plugin-pool.yml` runs it as the service `plugin-pool` ([plugin
+pools](plugin-pools.md#the-pool-of-the-compose-stack)), and a developer runs it as a second command
+([getting started](../development/getting-started.md#running-the-backend-from-source)). The chart's pools are set up as
+described in [the chart's plugin pools](helm-values.md#plugin-pools); a pool you run yourself is described in [plugin
+pools](plugin-pools.md), and of these settings only `Plugins:Pools:EgressProxy` concerns it. What a plugin of a pool
+shares with the backend is in
+[plugin trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
 
-With `Launch` at `None` every pool is a pool that connects, with a token the panel showed: the chart runs it as a Deployment, and `docker-compose.plugin-pool.yml` runs it as the service `plugin-pool` ([plugin
-pools](plugin-pools.md#the-pool-of-the-compose-stack)). What a plugin of such a pool shares with the backend is in
-[plugin trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend). The
-rest of this section, the environment and the memory limit of the pool process, describes the child the backend
-launches.
+The pool process runs in a container of its own, so its memory is bounded by that container, and a pooled plugin that
+leaks memory ends the pool and not the replica ([sizing](requirements.md#sizing)). Every native plugin type placed in a
+pool shares its process, and the process is the unit of isolation: the backend authenticates the pool, not the instance
+or the scope, so one pooled plugin can reach another's tokens, configuration, egress grant and leases, and set its OAuth
+refresh context ([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
 
-The pool process receives only these environment variables of the backend: `PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
-`TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME` and `SystemRoot`, plus every variable
-whose name starts with `DOTNET_`. A setting supplied to the backend under a `DOTNET_`-prefixed name therefore reaches
-the pool process. A relative `HostPath` is resolved against the backend's working directory. The pool process shares the
-memory limit of the backend's container and cannot be bounded separately: every `DOTNET_GC*` setting reaches both
-processes, and a pooled plugin that leaks memory can end the container and with it the replica
-([sizing](requirements.md#sizing)). Every native plugin type shares that one process, and the process is the unit of
-isolation: the backend authenticates the pool, not the instance or the scope, so one pooled plugin can reach
-another's tokens, configuration, egress grant and leases, and set its OAuth refresh context
-([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
+No health check reads the pool process: a replica whose pool is not connected stays ready
+([the signals to watch instead](observability.md#health-checks)). A pool can keep a file that says its handshake was
+accepted ([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it.
 
-No health check reads the pool process: a replica whose pool does not start stays ready
-([the signals to watch instead](observability.md#health-checks)). A pool that connects can keep a file that says its
-handshake was accepted ([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it.
-
-Each replica runs the egress proxy of its pools. A listener on `127.0.0.1` on a free port serves the default pool while
-the backend launches it, because its process shares the backend's network namespace, and cannot be turned off. With
-`Plugins:Pools:Default:Launch` at `None` every pool connects from outside: it dials the network
-listener, so a plugin of it that holds `http.outbound` needs `Plugins:Pools:EgressProxy`, and the loopback listener
-still starts and serves no pool. A second listener serves the pools that connect from outside and exists only when
+Each replica runs the egress proxy of its pools. Every pool connects from outside and dials the network listener, so a
+plugin of it that holds `http.outbound` needs `Plugins:Pools:EgressProxy`; the loopback listener on `127.0.0.1` on a free
+port still starts, cannot be turned off and serves no pool. The network listener exists only when
 `Plugins:Pools:EgressProxy` is set (below). A failure to bind either listener fails the start of the host. See [egress
 of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin).
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Plugins:Pools:Default:Launch` | `Child` | `Child` launches one pool process, which serves the id `default`, as a child process of the backend. `None` launches nothing: every pool connects with a token the panel showed. Any other value stops the backend at start |
+| `Plugins:Pools:Default:Launch` | `None` | Left over from the release that launched a pool process. Unset or `None` starts the backend; `Child` stops it at start with a message that says the backend no longer launches a pool and names the pool service or command to run instead. The keys `HostPath`, `StartTimeout`, `RestartDelay`, `RestartDelayMax`, `StableAfter` and `ShutdownTimeout` under `Plugins:Pools:Default` are not read, and a leftover one is ignored like any unknown key |
 | `Plugins:Pools:Default:Token` | not read | Refused at start while set, also as `_FILE` or `_REF`: the backend takes no pool token from configuration. Every pool is created in the panel, which shows its token once, and `Plugins:Pools:Default:RequiredProcesses` is refused in the same way ([upgrading](upgrading.md#pools-are-created-in-the-panel)) |
-| `Plugins:Pools:Default:HostPath` | unset; `Reeve.PluginHost.dll` beside the backend | The pool executable. The file must exist. The image ships it, so leave it unset unless the backend runs from a custom layout |
-| `Plugins:Pools:Default:StartTimeout` | `00:00:30` | How long a launched process may take to say hello before it is killed and counted as a failed start. 1 s to 5 min |
-| `Plugins:Pools:Default:RestartDelay` | `00:00:01` | The wait before the first restart. 100 ms up to `RestartDelayMax` |
-| `Plugins:Pools:Default:RestartDelayMax` | `00:00:30` | The ceiling the restart wait doubles up to after each consecutive failed start or early end. At most 5 min |
-| `Plugins:Pools:Default:StableAfter` | `00:01:00` | How long a pool must have been running before its end resets the restart wait to `RestartDelay`. At least `RestartDelayMax` |
-| `Plugins:Pools:Default:ShutdownTimeout` | `00:00:15` | At shutdown, both the deadline of the shutdown request and how long the backend then waits for the process to exit before it kills it. The pool ends its own work within 5 s of its session ending, and the session then drains for up to 5 s: a value of 10 s or less leaves no margin and can kill the pool in the middle of that teardown. 1 s to 60 s |
 | `Plugins:Pools:EgressProxy:ListenAddress` | unset | The address of the network listener: an IP address literal such as `0.0.0.0`, with no brackets and no port. An IPv4 address is four decimal numbers without leading zeros. Use an address of this host that only the pools' network can reach |
 | `Plugins:Pools:EgressProxy:Port` | unset | The port of the network listener, 1 to 65535, and the port the pools are told to dial. It must be free on `ListenAddress` and must not be the backend's own port, and a Compose port mapping or a Kubernetes Service has to map it to the same number |
 | `Plugins:Pools:EgressProxy:AdvertisedHost` | unset | The host the pools are told to dial: a host name or an IP address literal of at most 253 characters, a bracketed IPv6 literal such as `[::1]` included. Each pool resolves a host name itself, so it has to resolve in the pool's network |

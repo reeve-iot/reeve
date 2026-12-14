@@ -3708,9 +3708,10 @@ The backend logs the exit code with the pool id when the process ends.
 |---|---|
 | 0 | The session was closed or the pool was asked to shut down |
 | 1 | The pool failed with an unexpected error |
-| 2 | The command line was invalid, or in the connect mode a setting was |
-| 3 | The backend refused the handshake (pipe mode; the connect mode retries a refusal until a session is accepted) |
-| 4 | The session was lost (a pipe or the socket broke, no whole frame arrived for three intervals or the protocol was violated), the handshake failed or timed out, or the backend asked for a heartbeat interval out of range |
+| 2 | An argument was given, or a connect setting was wrong or missing |
+| 4 | The session was lost (the socket broke, no whole frame arrived for three intervals or the protocol was violated), or the backend asked for a heartbeat interval out of range |
+
+Code 3 does not occur: a refused or failed handshake is retried until a session is accepted.
 
 ### Stopping the backend stops the pool
 
@@ -3897,15 +3898,14 @@ shipped rule `PluginPoolRestarting` fires for a pool that keeps losing its sessi
 
 ### The order at a backend stop
 
-A pool that connects follows this order, the default pool when `Plugins:Pools:Default:Launch` is `None` included: its
-session is closed from `ApplicationStopping`. On `ApplicationStopping` `ExternalPoolSessions` admits no hello, sends
+Every pool follows this order, the default pool included: its session is closed from `ApplicationStopping`. On `ApplicationStopping` `ExternalPoolSessions` admits no hello, sends
 `pool.shutdown` to every pool whose session is live (one call each, bounded by `ExternalPoolSessions.ShutdownBound`, 5
 s) and ends every session whether or not the pool answered, which unpublishes the replica; it counts no restart and logs
 at Information. The pool stops its own copies when its session ends. The instances are stopped after, by
 `PluginHostedService`, and a stop of an instance whose session has ended is an ordinary stop.
 `ExternalPoolSessions.StopAsync` runs after the stop of the instances: hosted services stop in the reverse of their
-registration, and `ExternalPoolSessions` is registered directly after `DefaultPoolSupervisor`, so it stops after
-`PoolPublishRecovery`, `PoolLossRecovery` and `PluginHostedService` and before the supervisor. It cancels every grace
+registration, and `ExternalPoolSessions` is registered before `PluginHostedService`, so it stops after
+`PoolPublishRecovery`, `PoolLossRecovery` and `PluginHostedService`. It cancels every grace
 and so every `Lost` before it returns, and it returns after the release of every host slot, each bounded by 3 s. The
 library's hosted services have stopped by then; a release that fails is a Warning and the slot ends at its time to
 live, which another backend meets as `pool_hosted_elsewhere` until then.
@@ -3920,18 +3920,16 @@ writes after the session's end are lost, as at any lost session.
 
 ### What the pool host does in the connect mode
 
-Started with no argument and with `REEVE_POOL_ID` set, `Reeve.PluginHost` runs in its connect mode instead of reading
-two inherited pipes. It inherits no handle, takes the working directory of its image and the environment of its
-container, and reads its settings once at start. The names of the variables live in one class, `PoolConnectSettings`.
-Started with no argument and without `REEVE_POOL_ID`, it says that `REEVE_POOL_ID`, `REEVE_POOL_URL`,
-`REEVE_POOL_FILES_DIR` and a token select this mode and exits with 2, the code the image build's check relies on
-([the pipe mode](#the-backend-talks-to-the-pool-over-two-anonymous-pipes)). Every log line of this mode starts with a
-UTC time ([settings of the pool](../operations/plugin-pools.md#settings-of-the-pool)). The lines of the pipe mode carry
-none: the backend reads them as plain lines and logs each with its own time.
+Started with no argument and with `REEVE_POOL_ID` set, `Reeve.PluginHost` dials its backend. It inherits no handle,
+takes the working directory of its image and the environment of its container, and reads its settings once at start.
+The names of the variables live in one class, `PoolConnectSettings`. Started with an argument, or with no argument and
+without `REEVE_POOL_ID`, it says that no argument is taken and that `REEVE_POOL_ID`, `REEVE_POOL_URL`,
+`REEVE_POOL_FILES_DIR` and a token make it a pool that connects, and exits with 2, the code the image build's check
+relies on. Every log line starts with a UTC time ([settings of the pool](../operations/plugin-pools.md#settings-of-the-pool)).
 
 | Variable | Meaning |
 |---|---|
-| `REEVE_POOL_ID` | The id of the pool: a DNS label, 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit; `default` is an id like any other and connects only when the backend runs with `Plugins:Pools:Default:Launch` set to `None` |
+| `REEVE_POOL_ID` | The id of the pool: a DNS label, 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit; `default` is an id like any other |
 | `REEVE_POOL_URL` | The absolute URL of the backend, with the scheme `ws`, `wss`, `http` or `https`; the last two are dialled as `ws` and `wss`, below the URL's own path |
 | `REEVE_POOL_TOKEN` | The pool's token |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token; it is read once and one trailing newline is stripped |
@@ -3943,7 +3941,7 @@ Exactly one of the two token variables is set, and a token has only visible ASCI
 or missing ends the process with exit code 2 and a text on standard error that names the variable and never a value
 of the token; the settings object does not print the token. A missing or empty token file is the same error: the pool
 host does not wait for a secret that is not mounted yet, and the container's restart policy starts it again. The two
-homes of the shape of a pool id, `PluginPool.HasShape` for the backend and `PoolHostArguments` for the pool host,
+homes of the shape of a pool id, `PluginPool.HasShape` for the backend and `PoolConnectSettings` for the pool host,
 which may not reference the domain, are kept equal by a test.
 
 The pool host mints one replica id when it starts and keeps it. It opens a WebSocket to the URL followed by

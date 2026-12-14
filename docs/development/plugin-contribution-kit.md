@@ -90,7 +90,18 @@ the plugin only through that manifest: a `Reeve.Plugins.*.dll` with no manifest 
 ```bash
 cd <reeve-checkout>
 Plugins__PluginsDirectory=<absolute-path>/MyWeatherInput/bin/Debug/net11.0 \
+Managed__Pools__Pools__0__Types__0=<your-plugin-type-id> \
     dotnet run --project backend/src/Reeve.Api
+```
+
+The backend launches no pool process, so a second terminal runs the pool that hosts your plugin. The `http` launch
+profile of the backend declares the pool `default` with a development token and the `pool` launch profile of
+`Reeve.PluginHost` dials it with the same token; the files directory has to be an absolute path the pool may empty:
+
+```bash
+cd <reeve-checkout>
+REEVE_POOL_FILES_DIR=<absolute-path-of-a-scratch-directory> \
+    dotnet run --project backend/src/Reeve.PluginHost --launch-profile pool
 ```
 
 The backend listens on `http://localhost:5299`. Add an instance of the plugin in the web app and copy its id

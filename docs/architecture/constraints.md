@@ -325,11 +325,11 @@ the rows and the pause, and appends the `workload_settings` change entry in the 
 ### The pool protocol is private and both sides are one build
 
 The protocol between the backend and `Reeve.PluginHost` is one that nothing else speaks and that is not a
-contract: it has no version negotiation and may change in any release. It travels over two carriers: the pipes of a
-child the backend launches, and the WebSocket of a pool process an operator starts from the backend's image and that
-connects with a token. The hello carries each side's build, compared ordinally, and a different build is refused. The
-pool executable therefore ships in the same artefact as the backend, and nothing but that image and the backend's own
-launcher may start it or talk to it. A change to a frame or message needs no
+contract: it has no version negotiation and may change in any release. It travels over one carrier, the WebSocket of a
+pool process an operator starts from the backend's image and that connects with a token. The backend launches no pool
+process and speaks no pipes. The hello carries each side's build, compared ordinally, and a different build is refused.
+The pool executable therefore ships in the same artefact as the backend, and nothing but that image and the pool
+process that dials the backend may start it or talk to it. A change to a frame or message needs no
 compatibility shim, because the two sides are never different builds.
 
 One part of what the protocol carries is a contract. The records `PluginDeclaration` holds, the factory descriptor, the
@@ -354,9 +354,9 @@ caches ([the release](plugins.md#the-pool-releases-the-json-serializers-type-cac
 
 ### A pool process ends with its session
 
-A pool process that loses its session exits; it never runs detached from a backend. The backend, for its part, kills
-a process whose session it lost or whose handshake it refused, and relaunches it with a growing delay. Neither side
-keeps a pool process alive to wait for the other.
+A pool process that loses its session exits; it never runs detached from a backend. The backend, for its part, starts
+no process: it ends the session and waits for the pool, which its container's restart policy starts again, to dial
+again. Neither side keeps a pool process alive to wait for the other.
 
 ### The backend never blocks on a pool call
 
@@ -393,10 +393,9 @@ contract is synchronous there.
 
 ### The backend reaches a pool through one caller
 
-Two owners receive the replica from `PoolSessionHost`, which keeps none, and call through it for the shutdown request
-only: `DefaultPoolSupervisor` for the default pool, with the caller `PoolSessionHost` hands it at a stop, and
-`ExternalPoolSessions` for a pool that connects from outside, with the replica `PoolSessionHost` hands it at
-publication; the latter also reads its `Lost` token when it admits a hello, which is no call. No other caller keeps
+One owner receives the replica from `PoolSessionHost`, which keeps none, and calls through it for the shutdown request
+only: `ExternalPoolSessions`, with the replica `PoolSessionHost` hands it at publication; it also reads its `Lost`
+token when it admits a hello, which is no call. No other caller keeps
 one: every other caller holds the `PoolReplicaId` and calls through `PoolCalls`, which looks the replica up with
 `IPoolReplicas.Find`, which the pool replica directory answers, at each call and fails the call with `session_ended`
 when the replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
@@ -499,14 +498,13 @@ memory, and refused once the binding is unbound: its instance is disposed, its s
 closed or its open fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
 session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the
 connections opened with them end at that moment. Another binding of the same pool can read a binding's credentials in
-either kind of pool. In the default pool the backend launches they isolate a binding only from other local processes; in
-a pool that connects they cross the pools' network in clear and protect one binding and its allowlist, and so do every
+either kind of pool. They cross the pools' network in clear and protect one binding and its allowlist, and so do every
 destination host name and port and the whole request and answer of a plain-HTTP target, which TLS on `REEVE_POOL_URL`
 does not cover. A connection is judged against the grant of the binding its credentials name, never against anything the
 client sends. The proxy has two listeners. The loopback one is always there, on `127.0.0.1` and a port the system
-chooses, and serves the default pool the backend launches. A network one exists only when `Plugins:Pools:EgressProxy` is
-set and serves the pools that connect, the default pool of the chart's Deployment and of the Compose service included; it
-is not started in safe mode. A credential is valid on the listener of its binding's pool only, and the other listener
+chooses; no pool is told its address, because every pool connects. A network one exists only when
+`Plugins:Pools:EgressProxy` is set and serves the pools that connect, the default pool of the chart's Deployment and of
+the Compose service included; it is not started in safe mode. A credential is valid on the listener of its binding's pool only, and the other listener
 answers it as wrong credentials. The pool a binding runs in decides which address it is told, and a binding with an
 egress gate in a pool that connects from outside is refused while no address is configured. The lines of both listeners
 name the end point they belong to, and the pool host's warning for a request that failed because it could not reach the
@@ -871,18 +869,15 @@ How each kind of holder learns of the loss:
 
 Code that releases a connection lease held for a pooled instance does so only on one of these facts: the pool released
 it, the pool acknowledged that it is lost, no check from the pool listed it for `ClusterMutex:TimeToLive` (the pool's
-own deadline has passed), or the pool cannot act on it any more. For a launched pool that is the process having exited:
-a killed pool process is waited for at most 5 s and the replica's `Lost` token is signalled after that wait; when the
-process has not exited by then it is logged at Error and the leases are released anyway, the one case in which a
-release can come before the pool's own deadline has passed. For a pool that connects the backend cannot see the
-process: the lease is released once no check from the pool has listed it for `ClusterMutex:TimeToLive`, which is at or
+own deadline has passed), or the pool cannot act on it any more. The backend cannot see the pool's process: the lease is
+released once no check from the pool has listed it for `ClusterMutex:TimeToLive`, which is at or
 before the end of the grace because the pool's last check is not later than the end of its session, and at the latest
 when the grace ends and signals the replica's `Lost` token.
 [The grace](plugins.md#one-session-per-pool-the-slot-and-the-grace) must be longer than the validity `ClusterMutex`
 gives a holder, `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin`, and the host refuses to start otherwise: a pool
 treats a lease as valid for at most that long after the check that listed it, and its last check is not later than the
 end of its session, so at the end of the grace the pool's own deadline has passed even when the process stalled and did
-not exit. The refusal holds for every host, also one whose only pool is the launched default pool. Never release on the
+not exit. The refusal holds for every host. Never release on the
 replica being unpublished alone. While the host is stopping, `Lost` is signalled before the process is gone, so leave
 the lease to lapse at its time to live, and never abandon a pool over a loss notice it did not acknowledge: its
 instances are being stopped together and the notice can expire in their queue. Count a pool-side deadline from the

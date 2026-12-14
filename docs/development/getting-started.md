@@ -49,9 +49,33 @@ docker compose up -d     # TimescaleDB, Redis, backend, frontend
 The stack runs no plugin pool, so no native plugin runs yet. Once per database, create a pool in Settings > Plugins >
 Pools, run its process with `docker-compose.plugin-pool.yml` ([plugin
 pools](../operations/plugin-pools.md#run-it-beside-the-backends-compose-stack)), make it the default and assign the native
-types the backend's start lists. In `dotnet run` the backend launches its own pool process, which serves the id
-`default`: create a pool named `default`, make it the default and assign the types; the token is unused while the process
-is launched.
+types the backend's start lists. The backend launches no pool process in any form, so `dotnet run` needs the second command
+below.
+
+## Running the backend from source
+
+From the repository root, the backend and its pool are two commands in two terminals. The `http` and `https` launch
+profiles of `Reeve.Api` declare the pool `default` in `Managed:Pools`, make it the default and give it the token
+`rpt_DEVELOPMENT_ONLY_POOL_TOKEN_NOT_A_SECRET_01`, which is no secret and is for the developer's own database only. The
+`pool` launch profile of `Reeve.PluginHost` dials the backend at `http://localhost:5299` as `default` with the same
+token. The pool's files directory has to be an absolute path that the pool may empty, so set it in the shell:
+
+```bash
+dotnet run --project backend/src/Reeve.Api
+```
+
+```bash
+REEVE_POOL_FILES_DIR=<absolute-path-of-a-scratch-directory> \
+    dotnet run --project backend/src/Reeve.PluginHost --launch-profile pool
+```
+
+Start the backend first; the pool dials again with a growing delay until the backend answers, so the order matters only
+for the first log lines. Nothing starts the pool for you, and `Reeve.PluginHost` refuses any argument. A native plugin
+type runs only in the pool it is assigned to: add the type id under
+`Managed__Pools__Pools__0__Types__0` of the first command, or assign it in Settings > Plugins > Pools. A plugin that
+holds `http.outbound` also needs the `Plugins:Pools:EgressProxy` section ([plugin
+pools](../operations/plugin-pools.md#network-egress-of-a-pool)). The pool runs plugin code with the privileges
+of your own user.
 
 That stack runs plugin workloads on the Manual provider. To have the backend run them on your Docker daemon, add
 `docker-compose.docker-workloads.yml` as [the Docker socket](../operations/deployment.md#the-docker-socket)

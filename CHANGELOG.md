@@ -17,8 +17,24 @@ Upgrading:
 - The host refuses to start when `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` is not below
   [the pool grace](docs/architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace); with the default
   heartbeat and safety margin that is a time to live of 33 seconds or more. Raise `Plugins:Pools:HeartbeatSeconds` or
-  lower `ClusterMutex:TimeToLive`. The refusal holds for every host, also one whose only pool is the launched default
-  pool.
+  lower `ClusterMutex:TimeToLive`. The refusal holds for every host.
+- **The backend launches no pool process and speaks no pipes.** A pool is a process that dials the backend with a token,
+  in every deployment: the chart's Deployment, the Compose service `plugin-pool`, and the developer's second command
+  (`dotnet run --project backend/src/Reeve.PluginHost --launch-profile pool`, [getting
+  started](docs/development/getting-started.md#running-the-backend-from-source)).
+  - `Plugins:Pools:Default:Launch` defaults to `None`. `Child` stops the backend at start with a message that says it no
+    longer launches a pool and names the pool service or command to run instead; remove the key or set it to `None`.
+  - `Plugins:Pools:Default:HostPath`, `StartTimeout`, `RestartDelay`, `RestartDelayMax`, `StableAfter` and
+    `ShutdownTimeout` are removed. A leftover one is ignored like any unknown key.
+  - `Reeve.PluginHost` refuses every argument with exit code 2 and takes the connect settings only. The pipe entry and
+    `PoolHostArguments` are gone: a tool that started the host with `--pool`, `--replica`, `--in` and `--out` has to
+    start it with `REEVE_POOL_ID`, `REEVE_POOL_URL`, `REEVE_POOL_FILES_DIR` and a token instead. Exit code 3 does not
+    occur.
+  - `reeve_pool_restarts_total` and the alert `PluginPoolRestarting` count only the lost sessions of pools that
+    connect; there is no relaunch to count. The Error entries `Pool default replica … ended` and `Pool default could not
+    be run.` and the Information entries `Pool default: <line>` are no longer written.
+  - A dial of the pool id `default` is answered like a dial of any other id: 401 without a pool row that holds the
+    token, never 404.
 - An install of the chart with its own `ingress.hosts[].paths` should add `/ws/pools` (path type `Prefix`) to them, so
   that the Ingress sends a plugin pool's connection straight to the backend. The chart's default paths and
   `values.example.yaml` list it, a copy of the paths in your values does not; without it the connection reaches the

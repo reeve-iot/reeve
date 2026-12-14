@@ -18,7 +18,7 @@ Severities are Info, Warning, Error and Critical.
 | `plugin.issue` | plugins | set by the plugin | condition | `integrations.manage` | A plugin instance reported a problem. Follow the fix hint on the alert. See [repairs](repairs.md#which-alert-an-issue-becomes). |
 | `plugin.secret_unreadable` | plugins | Error | condition | `integrations.manage` / `secrets.bind` | The instance cannot start because a secret reference does not resolve. Fix the secret on the Secrets page. |
 | `plugin.load_fault` | plugins | Error | condition | `integrations.manage` | The instance failed to start on one or more replicas. Open its diagnostics page. |
-| `plugin.pool_not_connected` | plugins | Error | condition | `integrations.manage` | A plugin pool, whether the backend launches it or it [connects from outside](../architecture/plugins.md#a-pool-that-connects-from-outside), is not available and at least one plugin instance waits for it; after a backend start, only once the grace of the pool's launch has passed. On a clustered backend a pool that connects raises it while no replica hosts the pool, whether or not an instance waits, and the text says "any replica"; a pool whose required process count is 0 raises none. Start a pool that connects and read its own log (for a pool the chart runs, the pod of the Deployment `<fullname>-pool-<id>`, for Compose the service `plugin-pool` of `docker-compose.plugin-pool.yml`), or read the backend's log for a pool it launches (`Pool default replica … ended`, or `Pool default could not be run.`). See [plugin pools](../operations/plugin-pools.md#what-not-connected-means). |
+| `plugin.pool_not_connected` | plugins | Error | condition | `integrations.manage` | A plugin pool [connects from outside](../architecture/plugins.md#a-pool-that-connects-from-outside), is not available and at least one plugin instance waits for it; after a backend start, only once the first-dial window has passed. On a clustered backend it is raised while no replica hosts the pool, whether or not an instance waits, and the text says "any replica"; a pool whose required process count is 0 raises none. Start the pool and read its own log (for a pool the chart runs, the pod of the Deployment `<fullname>-pool-<id>`, for Compose the service `plugin-pool` of `docker-compose.plugin-pool.yml`) and the backend's Warning `Pool … is not connected: its session ended`. See [plugin pools](../operations/plugin-pools.md#what-not-connected-means). |
 | `plugin.roll_incomplete` | roll | Warning while the roll waits, Error when halted | condition | `integrations.manage` / `workloads.approve` | A plugin update did not finish for one workload. Retry or give up on the Plugins page. See [a plugin update that halts](../operations/upgrading.md#a-plugin-update-that-halts). |
 | `workload.diagnostic` | workloads | set by the raise | condition | `integrations.manage` / `workloads.approve` | A workload container reported a problem. Open the instance's deployment page. |
 | `workload.rollback_failed` | roll | set by the raise | condition | `integrations.manage` / `workloads.approve` | Rolling a workload back failed. Open the instance's deployment page. |
@@ -272,10 +272,10 @@ For each condition a report can show, a replica is in one of three states: known
 An alert is raised on known-present evidence from any live report. It is cleared only on positive evidence of absence, never on missing data.
 
 - A fault, provider or pool alert clears when no live report lists it and every live report knows that condition. A
-  pool alert clears at the first pass of the check after the pool is back (it connects, or a pool the backend launches
-  runs again), which runs every 30 seconds. While a pool the backend launches crash-loops, the alert can clear and
-  return ([why](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), and `PluginPoolRestarting`
-  is the steady signal.
+  pool alert clears at the first pass of the check after the pool is back (it connects), which runs every 30 seconds.
+  While a pool crash-loops, the alert can clear and return
+  ([why](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), and `PluginPoolRestarting` is the
+  steady signal.
 - The reference alert follows the most recent completed scan among the reports that know a count. It clears only when every live report knows its count and one shows zero from a scan newer than the moment the alert was raised.
 - A safe-mode alert clears when its replica's report no longer shows safe mode.
 - Every clear also needs every expected replica to have reported. Expected replicas are the reading replica, the running cluster members and any replica last seen live within `Coordination:MissingReplicaWindow` (default 24 hours).
