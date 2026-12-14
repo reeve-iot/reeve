@@ -9,14 +9,20 @@ namespace Reeve.Infrastructure.Applications;
 
 public interface IApplicationWorkloadLocator
 {
+    Guid? Known(string typeId, string workloadId);
+
     ValueTask<Guid?> FindAsync(string typeId, string workloadId, CancellationToken cancellationToken);
 
-    ValueTask<bool> IsWorkloadOfAsync(Guid workloadInstanceId, string typeId, CancellationToken cancellationToken);
+    ValueTask<bool> IsCurrentAsync(Guid workloadInstanceId, string typeId, string workloadId, CancellationToken cancellationToken);
 }
 
 public sealed class ApplicationWorkloadLocator(IServiceScopeFactory scopeFactory) : IApplicationWorkloadLocator
 {
     private readonly ConcurrentDictionary<Guid, string> groupOfRow = new();
+    private readonly ConcurrentDictionary<(string TypeId, string WorkloadId), Guid> current = new();
+
+    public Guid? Known(string typeId, string workloadId)
+        => current.TryGetValue((typeId, workloadId), out var id) ? id : null;
 
     public async ValueTask<Guid?> FindAsync(string typeId, string workloadId, CancellationToken cancellationToken)
     {
@@ -27,31 +33,42 @@ public sealed class ApplicationWorkloadLocator(IServiceScopeFactory scopeFactory
             .OrderBy(application => application.CreatedAtUtc)
             .Select(application => (Guid?)application.Id)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (applicationId is not { } id)
+        var row = applicationId is { } id
+            ? await scope.ServiceProvider.GetRequiredService<IWorkloadInstanceRepository>()
+                .GetByWorkloadAsync(id, workloadId, cancellationToken).ConfigureAwait(false)
+            : null;
+        if (row is null || row.State == WorkloadInstanceState.Terminating)
         {
+            current.TryRemove((typeId, workloadId), out _);
             return null;
         }
 
-        var row = await scope.ServiceProvider.GetRequiredService<IWorkloadInstanceRepository>()
-            .GetByWorkloadAsync(id, workloadId, cancellationToken).ConfigureAwait(false);
-        return row is null || row.State == WorkloadInstanceState.Terminating ? null : row.Id;
+        current[(typeId, workloadId)] = row.Id;
+        return row.Id;
     }
 
-    public async ValueTask<bool> IsWorkloadOfAsync(Guid workloadInstanceId, string typeId, CancellationToken cancellationToken)
+    public async ValueTask<bool> IsCurrentAsync(
+        Guid workloadInstanceId, string typeId, string workloadId, CancellationToken cancellationToken)
     {
-        if (!groupOfRow.TryGetValue(workloadInstanceId, out var groupId))
+        if (!string.Equals(await GroupOfAsync(workloadInstanceId, cancellationToken).ConfigureAwait(false), typeId, StringComparison.Ordinal))
         {
-            await using var scope = scopeFactory.CreateAsyncScope();
-            var row = await scope.ServiceProvider.GetRequiredService<IWorkloadInstanceRepository>()
-                .GetByIdAsync(workloadInstanceId, cancellationToken).ConfigureAwait(false);
-            if (row is null)
-            {
-                return false;
-            }
-
-            groupId = groupOfRow.GetOrAdd(workloadInstanceId, row.GroupId);
+            return false;
         }
 
-        return string.Equals(groupId, typeId, StringComparison.Ordinal);
+        return Known(typeId, workloadId) == workloadInstanceId
+            || await FindAsync(typeId, workloadId, cancellationToken).ConfigureAwait(false) == workloadInstanceId;
+    }
+
+    private async ValueTask<string?> GroupOfAsync(Guid workloadInstanceId, CancellationToken cancellationToken)
+    {
+        if (groupOfRow.TryGetValue(workloadInstanceId, out var groupId))
+        {
+            return groupId;
+        }
+
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var row = await scope.ServiceProvider.GetRequiredService<IWorkloadInstanceRepository>()
+            .GetByIdAsync(workloadInstanceId, cancellationToken).ConfigureAwait(false);
+        return row is null ? null : groupOfRow.GetOrAdd(workloadInstanceId, row.GroupId);
     }
 }

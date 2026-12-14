@@ -47,10 +47,13 @@ A deploy is refused, and writes nothing, when:
 
 The consent is derived from the manifest, the parameters and the effective provider, as for a plugin
 ([the consented profile](workloads.md#the-consented-profile)), and recorded on the application. A deploy also
-records the manifest it deployed in `core.workload_application_releases`, keyed by type and version. A single type's
+records the manifest it deployed in `core.workload_application_releases`, keyed by type and version; a version
+recorded already keeps its record. A single type's
 owner is recorded in a transaction that holds a per-type advisory lock and checks again that none is recorded, so
-two deploys never both record one, even when the cluster lock held across the deploy expires. A deploy then stores
-each workload's share of the parameters before the reconciler first applies it.
+two deploys never both record one, even when the cluster lock held across the deploy expires. A deploy validates the
+application before it materializes anything, and stores each workload's share of the parameters before the reconciler
+first applies it and before it records the owner. A deploy whose parameters could not be stored records no
+application; its workloads have no owner and the orphaned-workload sweep removes them.
 
 ## Enforcement
 
@@ -61,7 +64,8 @@ after the plugins:
 - an application whose type this build does not have is suspended; remove it, or run a build that has the type;
 - an application whose workloads now need more than its recorded consent covers is suspended; remove it and deploy
   it again to consent to what it needs;
-- otherwise it is resumed.
+- otherwise it is resumed. When the requirements of none of its workloads could be read, nothing is resumed and a warning
+  names the application; see the workloads' diagnostics and start it again.
 
 An application in the middle of an update is left alone. The boot pass never adopts an application's group as a
 plugin module, and the orphan sweep counts an application as the owner of its workload rows.
@@ -86,6 +90,8 @@ configuration leaves it out: `Ref` defaults to `ghcr.io/reeve-iot/reeve-matter-b
 
 An application's workload connects to the [workload gateway](workloads.md#the-gateway-session) with the token Reeve
 issues for its workload row, like any other workload. Its frames are not device frames: the ingestion pipeline
-treats no application workload as a device source. The Matter bridge's session is recognized by its row belonging
-to the `matter-bridge` application and goes to the bridge integration; the integration keeps its own fixed id for
+treats no application workload as a device source. The Matter bridge's session is recognized by its row being
+the live `matter-bridge` workload of the deployed `matter-bridge` application and goes to the bridge integration. A row
+of the type with no owner, or one being torn down, is not the bridge. Each replica remembers the bridge's row and
+looks it up again when a frame comes from another row of the type or a command finds no session for it; the integration keeps its own fixed id for
 the devices and media it owns, independent of the row.

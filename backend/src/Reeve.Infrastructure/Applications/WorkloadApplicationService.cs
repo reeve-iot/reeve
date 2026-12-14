@@ -176,10 +176,16 @@ public sealed partial class WorkloadApplicationService(
                 $"The consent derived for application type '{type.TypeId}' does not cover what it requires: {string.Join("; ", uncovered)}.");
         }
 
+        var id = Guid.NewGuid();
+        var application = new WorkloadApplication(
+            id,
+            type.TypeId,
+            string.IsNullOrWhiteSpace(request.DisplayName) ? type.DisplayName : request.DisplayName,
+            profile,
+            actorUserId,
+            clock.UtcNow);
         await RecordReleaseAsync(type, cancellationToken).ConfigureAwait(false);
 
-        var id = Guid.NewGuid();
-        var now = clock.UtcNow;
         var pins = await attachmentPins.PinsAsync(
                 WorkloadConsentEnforcer.ConsentedOperatorNetworkNames(read.After, profile), cancellationToken)
             .ConfigureAwait(false);
@@ -203,15 +209,8 @@ public sealed partial class WorkloadApplicationService(
                 materialized.Message ?? $"The application could not be deployed ({materialized.Outcome}).");
         }
 
-        var application = new WorkloadApplication(
-            id,
-            type.TypeId,
-            string.IsNullOrWhiteSpace(request.DisplayName) ? type.DisplayName : request.DisplayName,
-            profile,
-            actorUserId,
-            now);
-        await RecordOwnerAsync(type, application, cancellationToken).ConfigureAwait(false);
         await StoreParametersAsync(type, id, parameters, cancellationToken).ConfigureAwait(false);
+        await RecordOwnerAsync(type, application, cancellationToken).ConfigureAwait(false);
         await auditWriter.WriteAsync(
             new AuditEntry(actorUserId, "application.deployed", "WorkloadApplication", id, new
             {
@@ -349,18 +348,14 @@ public sealed partial class WorkloadApplicationService(
     }
 
     private async Task RecordReleaseAsync(ApplicationType type, CancellationToken cancellationToken)
-    {
-        var recorded = await db.WorkloadApplicationReleases.AsNoTracking()
-            .AnyAsync(release => release.TypeId == type.TypeId && release.Version == type.Version, cancellationToken)
+        => await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                 INSERT INTO core.workload_application_releases (type_id, version, deployment_json, recorded_at_utc)
+                 VALUES ({type.TypeId}, {type.Version}, {type.DeploymentJson}, {clock.UtcNow})
+                 ON CONFLICT (type_id, version) DO NOTHING
+                 """,
+                cancellationToken)
             .ConfigureAwait(false);
-        if (recorded)
-        {
-            return;
-        }
-
-        db.WorkloadApplicationReleases.Add(new WorkloadApplicationRelease(type.TypeId, type.Version, type.DeploymentJson, clock.UtcNow));
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-    }
 
     private async Task<ApplicationDto> ToDtoAsync(WorkloadApplication application, CancellationToken cancellationToken)
     {

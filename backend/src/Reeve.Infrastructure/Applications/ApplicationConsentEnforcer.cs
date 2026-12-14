@@ -100,6 +100,10 @@ public sealed partial class ApplicationConsentEnforcer(
         {
             await lifecycle.ResumeAsync(application.Id, cancellationToken).ConfigureAwait(false);
         }
+        else if (rows.Any(row => row.State != WorkloadInstanceState.Terminating))
+        {
+            LogNothingJudged(logger, application.Id, application.TypeId);
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Holding the workloads of stopped application {ApplicationId}.")]
@@ -110,4 +114,7 @@ public sealed partial class ApplicationConsentEnforcer(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Holding the workloads of application {ApplicationId} ('{TypeId}'): the consent recorded at its deployment does not cover them ({Violations}). Remove the application and deploy it again to consent to what it requires now.")]
     private static partial void LogHoldingUncovered(ILogger logger, Guid applicationId, string typeId, string violations);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The workloads of application {ApplicationId} ('{TypeId}') were left as they are: what they require could not be read, so they could not be checked against the consent recorded at its deployment. See the workloads' diagnostics, then start the application again.")]
+    private static partial void LogNothingJudged(ILogger logger, Guid applicationId, string typeId);
 }
