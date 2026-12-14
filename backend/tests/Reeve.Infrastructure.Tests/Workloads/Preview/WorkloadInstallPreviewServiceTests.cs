@@ -656,6 +656,41 @@ public sealed class WorkloadInstallPreviewServiceTests
         codes.Should().NotContain(ConsentPrivilegeCodes.NetworkUnfiltered);
     }
 
+    [Fact]
+    public async Task A_component_image_is_projected_as_the_configured_product_image_resolves_it()
+    {
+        const string Digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+        var productImages = new ProductImageOptions();
+        productImages.Components["matter-bridge"] = new ProductImageEntry
+        {
+            Ref = "mirror.example.org/reeve/matter-bridge",
+            Digest = Digest,
+        };
+        var svc = Build(manifestJson: null, pluginArtifactRegistryHost: null, productImages: productImages);
+        var deployment = new Reeve.Infrastructure.Applications.ApplicationTypeCatalog(Version).Find("matter-bridge")!.Deployment;
+
+        var result = await svc.GetDeploymentConsentPreviewAsync(
+            deployment, "matter-bridge", Version, parameters: null, provider: DockerProvider.Id);
+
+        var workload = result.Workloads.Should().ContainSingle().Subject;
+        workload.ImageRef.Should().Be("mirror.example.org/reeve/matter-bridge");
+        workload.ImageDigest.Should().Be(Digest);
+        workload.RegistryHost.Should().Be("mirror.example.org");
+    }
+
+    [Fact]
+    public async Task A_component_image_with_no_configured_product_image_blocks_the_preview()
+    {
+        var svc = Build(manifestJson: null, pluginArtifactRegistryHost: null);
+        var deployment = new Reeve.Infrastructure.Applications.ApplicationTypeCatalog(Version).Find("matter-bridge")!.Deployment;
+
+        var result = await svc.GetDeploymentConsentPreviewAsync(
+            deployment, "matter-bridge", Version, parameters: null, provider: DockerProvider.Id);
+
+        result.Ok.Should().BeFalse();
+        result.Error.Should().Contain("matter-bridge");
+    }
+
     private static async Task<WorkloadConsentPreviewResponse> ConsentFor(INetworkAttachmentEnumerationService enumeration)
     {
         var svc = Build(ManifestJson(AttachableWorkloadJson()), pluginArtifactRegistryHost: "ghcr.io", enumeration: enumeration);
@@ -1208,7 +1243,8 @@ public sealed class WorkloadInstallPreviewServiceTests
         INetworkAttachmentEnumerationService? enumeration = null,
         INetworkAttachmentEvaluator? evaluator = null,
         WorkloadProviderId? effectiveProvider = null,
-        IWorkloadGatewaySettingsReader? gatewaySettings = null)
+        IWorkloadGatewaySettingsReader? gatewaySettings = null,
+        ProductImageOptions? productImages = null)
     {
         var source = Substitute.For<IWorkloadReleaseManifestSource>();
         source.TryGetAsync(RepoId, Version, Arg.Any<CancellationToken>())
@@ -1259,7 +1295,7 @@ public sealed class WorkloadInstallPreviewServiceTests
                 .Returns(NetworkAttachmentEvaluation.NotEvaluated);
         }
 
-        return new WorkloadInstallPreviewService(source, settings, registry, new WorkloadResourceNamerRegistry([DockerResourceNamer.Instance]), enumerationService, evaluatorService, Options.Create(new Reeve.Infrastructure.Configuration.TlsOptions()), gatewaySettings ?? GatewayRow(), new GatewayBaseUrlBuilder(Options.Create(new GatewayEndpointOptions()), () => null), NullLogger<WorkloadInstallPreviewService>.Instance);
+        return new WorkloadInstallPreviewService(source, settings, registry, new WorkloadResourceNamerRegistry([DockerResourceNamer.Instance]), enumerationService, evaluatorService, Options.Create(new Reeve.Infrastructure.Configuration.TlsOptions()), gatewaySettings ?? GatewayRow(), new GatewayBaseUrlBuilder(Options.Create(new GatewayEndpointOptions()), () => null), NullLogger<WorkloadInstallPreviewService>.Instance, Options.Create(productImages ?? new ProductImageOptions()));
     }
 
 

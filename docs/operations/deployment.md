@@ -422,8 +422,8 @@ either end.
 | Ingress controller | Frontend pods | TCP 8080 | Ingress in use |
 | Frontend pods | Backend pods | TCP 8080 (the frontend proxies to the backend Service, whose `service.backend.port` targets it) | Always |
 | Frontend pods | Cluster DNS | UDP and TCP 53 | Always |
-| Matter bridge | Backend pods | TCP 8080 (the bridge dials the backend Service; with `adapters.matterBridge.hostNetwork` the traffic leaves from the node, so pod-selector rules do not match it) | `adapters.matterBridge.enabled` |
-| Matter bridge | Cluster DNS | UDP and TCP 53 | `adapters.matterBridge.enabled` |
+| Matter bridge | Backend pods | TCP 8080 (the bridge dials the backend; it runs on the host network, so the traffic leaves from the node and pod-selector rules do not match it) | The bridge application is deployed |
+| Matter bridge | Cluster DNS | UDP and TCP 53 | The bridge application is deployed |
 | Prometheus | Backend pods | TCP 8080, path `/metrics` | `prometheus.enabled` and `prometheus.serviceMonitor.enabled` |
 | Backend pods | PostgreSQL | The port in the CNPG Secret with `useCnpgSecret`, else `postgresql.external.port` (default TCP 5432) | Always |
 | Migration Job | PostgreSQL | The same port | Always |
@@ -684,7 +684,7 @@ the migration Job runs as a PreSync hook ahead of the secrets, then the backend 
 ingress. Without it the migration Job still runs as a Helm hook, which Argo CD translates itself, but the
 ordering of the other objects is left to Argo CD's defaults.
 
-Four details matter for a Reeve Application:
+Three details matter for a Reeve Application:
 
 - **Server-side apply and diff.** The Application syncs with `ServerSideApply=true` and compares with
   `argocd.argoproj.io/compare-options: ServerSideDiff=true`. Where the API server's `MaxUnavailableStatefulSet`
@@ -694,9 +694,6 @@ Four details matter for a Reeve Application:
   changed by hand. Pause automated sync while you scale for a [full stop](upgrading.md#the-full-stop).
 - **Workload objects.** Every object the workload orchestrator creates carries prune-suppressing metadata, so
   a sync never deletes workload objects it does not know.
-- **The Matter bridge token.** Supply the bridge's workload token as a named Secret
-  (`adapters.matterBridge.workloadTokenSecret`). A chart lookup is a no-op without a cluster, so a
-  chart-generated token would be minted fresh on every sync, and the backend only knows the hash of the first one.
 
 To upgrade, change `targetRevision` to the next release and let the sync roll the backend; see
 [Upgrading](upgrading.md#gitops-argo-cd).
@@ -854,7 +851,7 @@ reaching it from outside the home and every setting are in [Media plane](media-p
 ## The Matter bridge
 
 The Matter bridge exposes Reeve's devices to Apple Home, Google Home, Amazon Alexa and Home Assistant.
-It ships with the application, its templates and fabric volume stay chart-managed, and it never goes
-through workload consent. Deploying it on Kubernetes or Compose, its network needs and its settings are
-in [Matter bridge](matter-bridge.md); how it works is in
+It is a Reeve application: the operator deploys it from its tab, and it runs as a workload under the consent
+recorded for it, on the workload provider the installation uses. Deploying it, its network needs and its settings
+are in [Matter bridge](matter-bridge.md); how it works is in
 [the Matter bridge reference](../reference/matter-bridge.md).

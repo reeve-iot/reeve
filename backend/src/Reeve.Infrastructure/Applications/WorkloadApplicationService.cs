@@ -218,6 +218,13 @@ public sealed partial class WorkloadApplicationService(
             profile,
             actorUserId,
             now);
+        if (admission is not null && !await admission.IsValidAsync(cancellationToken).ConfigureAwait(false))
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Busy,
+                $"The deployment of '{type.DisplayName}' lost its admission before it was recorded, so it was not. Deploy it again; the orphan sweep removes the workloads it created.");
+        }
+
         db.WorkloadApplications.Add(application);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await StoreParametersAsync(type, id, parameters, cancellationToken).ConfigureAwait(false);
@@ -256,15 +263,14 @@ public sealed partial class WorkloadApplicationService(
     public async Task RemoveAsync(Guid actorUserId, Guid id, bool purgeData, CancellationToken cancellationToken)
     {
         var application = await FindAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
-        await lifecycle.BeginUninstallAsync(
-                id, purgeData ? WorkloadRetention.PurgeAll : WorkloadRetention.RetainAll, cancellationToken)
-            .ConfigureAwait(false);
+        var retention = purgeData ? WorkloadRetention.PurgeAll : WorkloadRetention.RetainAll;
+        await lifecycle.BeginUninstallAsync(id, retention, cancellationToken).ConfigureAwait(false);
         var rows = await workloadInstances.ListByPluginInstanceAsync(id, cancellationToken).ConfigureAwait(false);
-        if (rows.Any(row => row.State != WorkloadInstanceState.Terminating))
+        if (rows.Any(row => row.State != WorkloadInstanceState.Terminating || row.Retention != retention))
         {
             throw new ApplicationRefusedException(
                 ApplicationRefusedException.Busy,
-                "Not every workload of the application could be torn down, so it was not removed. Remove it again.");
+                "Not every workload of the application was marked for teardown with the data choice asked for, so it was not removed. Remove it again.");
         }
 
         db.WorkloadApplications.Remove(application);
