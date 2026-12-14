@@ -36,7 +36,7 @@ public sealed class RepositoryHostRefusalTests
         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All);
 
     private static ResourceIndexService Indexes(params string[] egressHosts) => new(
-        db: null!, hostPolicy: HostPolicy(), syncService: null!, materialization: null!, auditWriter: null!,
+        db: null!, hostPolicy: HostPolicy(), detachedSync: null!, materialization: null!, auditWriter: null!,
         ssrfGuard: Egress(egressHosts), blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(), clock: null!,
         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), managedRows: null!);
 

@@ -812,6 +812,7 @@ public static class ServiceCollectionExtensions
             .AddEgressAttribution("core:oci");
         services.AddScoped<Reeve.Infrastructure.Repositories.ResourceIndexMaterializationService>();
         services.AddScoped<Reeve.Infrastructure.Repositories.ResourceIndexSyncService>();
+        services.AddSingleton<Reeve.Infrastructure.Repositories.DetachedIndexSync>();
         services.AddScoped<Reeve.Infrastructure.Repositories.ManagedIndexRows>();
         services.AddSingleton<Reeve.Infrastructure.Repositories.ManagedIndexesSignal>();
         services.AddScoped<Reeve.Application.Repositories.IResourceIndexService,

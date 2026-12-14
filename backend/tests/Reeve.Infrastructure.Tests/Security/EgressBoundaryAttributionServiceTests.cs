@@ -109,7 +109,7 @@ public sealed class EgressBoundaryAttributionServiceTests
     {
         var recorder = new FakeRecorder();
         var service = new ResourceIndexService(
-            db: null!, hostPolicy: null!, syncService: null!, materialization: null!, auditWriter: null!,
+            db: null!, hostPolicy: null!, detachedSync: null!, materialization: null!, auditWriter: null!,
             ssrfGuard: GuardRejectingHost(), blockedEgressRecorder: recorder, clock: null!, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             managedRows: null!);
 

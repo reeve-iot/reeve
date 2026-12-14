@@ -266,7 +266,9 @@ its reload, and for as long as the assigned pool refuses the type
 **Resource indexes.** The `indexes` type captures only the configuration columns of `integration.resource_indexes`. The sync
 job writes the state columns (ETag, sync times, error, publisher key) on the same row. An update that touches only
 uncaptured columns appends no entry, so a sync pass never wakes the applier. A write to `api/resource-indexes` calls
-`EnsureWritable()` first. A manual sync does not. The boot seed reads the rows through EF, because it runs before the first
+`EnsureWritable()` first. A manual sync does not. A manual sync runs on the replica that serves it, in its own scope and
+bound to the application's stopping token instead of the request's, so a client that goes away neither aborts it nor
+loses its `resource_index.synced` audit entry. The boot seed reads the rows through EF, because it runs before the first
 generation exists.
 
 **OIDC settings.** The `oidc` type holds the enabled flags and the providers with their decrypted client secrets, the

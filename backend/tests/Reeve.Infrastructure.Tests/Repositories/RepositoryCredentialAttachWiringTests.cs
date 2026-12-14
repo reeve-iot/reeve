@@ -111,7 +111,7 @@ public sealed class RepositoryCredentialAttachWiringTests
             Substitute.For<IActivePluginUpdates>(), NullLogger<ResourceIndexMaterializationService>.Instance,
             Reeve.Infrastructure.Tests.ObjectStorage.TestObjectStorageHelpers.CreateProvider(new Reeve.Infrastructure.Tests.ObjectStorage.InMemoryObjectStorageBackend()));
         var config = new IndexesConfigFromRows(db);
-        return new ResourceIndexService(db, HostPolicy(), syncService: null!, materialization, Substitute.For<IAuditWriter>(),
+        return new ResourceIndexService(db, HostPolicy(), detachedSync: null!, materialization, Substitute.For<IAuditWriter>(),
             Guard(), new NullRecorder(), new FixedClock(), config, new ManagedIndexRows(db, config, materialization, new FixedClock()));
     }
 

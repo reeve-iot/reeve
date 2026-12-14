@@ -14,7 +14,7 @@ namespace Reeve.Infrastructure.Repositories;
 internal sealed class ResourceIndexService(
     ReeveDbContext db,
     RepositoryHostPolicy hostPolicy,
-    ResourceIndexSyncService syncService,
+    DetachedIndexSync detachedSync,
     ResourceIndexMaterializationService materialization,
     IAuditWriter auditWriter,
     SsrfGuard ssrfGuard,
@@ -177,8 +177,7 @@ internal sealed class ResourceIndexService(
         var exists = await db.ResourceIndexes.AsNoTracking().AnyAsync(i => i.Id == indexId, cancellationToken);
         if (!exists) throw new ResourceIndexNotFoundException(indexId);
 
-        await syncService.SyncAsync(indexId, cancellationToken);
-        await auditWriter.WriteAsync(new AuditEntry(userId, "resource_index.synced", ResourceIndexAuditEntity, indexId, null), cancellationToken);
+        await detachedSync.RunAsync(userId, indexId, cancellationToken);
     }
 
     private static ResourceIndexDto MapToDto(ResourceIndex i, int entryCount) =>
