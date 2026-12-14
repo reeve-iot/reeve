@@ -3282,8 +3282,8 @@ backend binds only when the section `Plugins:Pools:EgressProxy` is set
 binding whose host services hold no egress gate is sent no proxy settings. A binding that holds a gate, on a host without
 the section, is refused before any credentials are made: the start
 or the open fails with a `PooledPluginCallException` of the code `egress_proxy_not_configured` and the text "The plugin
-type '{type}' uses network egress and runs in the pool '{pool}', which connects from outside, but no egress proxy
-address is configured for such pools (Plugins:Pools:EgressProxy).". The code is not a lost pool: a start is a failed
+type '{type}' uses network egress and runs in the pool '{pool}', but no egress proxy
+address is configured (Plugins:Pools:EgressProxy).". The code is not a lost pool: a start is a failed
 start with the recovery's back-off, a block fails without a retry, and the section is read once at start, so nothing
 heals until the backend restarts with it. An assignment of a type whose effective grant holds `http.outbound` is refused with the same code before anything is written, and the reload of such a type refuses before its old copy
 stops ([a move reports](#a-move-reports)); `PoolEgressAccess` answers both, so that the question has one home. A

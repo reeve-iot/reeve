@@ -185,7 +185,7 @@ request, together with the proxy's address, the connect timeout and the client's
 listener: it dials that address, which the pool does not check and resolves itself when it is a name. A binding with an
 egress gate, on a host without the section, is refused before any credentials are made, with the code
 `egress_proxy_not_configured` and the text "The plugin type '{type}' uses network egress and runs in the pool '{pool}',
-which connects from outside, but no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy)."; a
+but no egress proxy address is configured (Plugins:Pools:EgressProxy)."; a
 binding with no egress gate is sent no proxy settings. The assignment of such a type to the pool and the reload of an instance of it are refused with the same code
 before anything stops ([a move reports](../plugins.md#a-move-reports)). The credentials stop authenticating when the
 binding is unbound: the instance is disposed or its start fails or is cancelled, the scope is closed or its open fails
@@ -284,7 +284,7 @@ instance's id for an instance. The binding is identified by that category, not b
 | Information | `Plugin connection {Host}:{Port} closed after {DurationMs}ms, {BytesSent} bytes sent, {BytesReceived} bytes received` | A relayed connection ends. Under the binding's category. |
 | Warning | `Plugin '{PluginTypeId}' egress to host {Host} denied: not on the granted network allowlist.` | A host outside the grant is refused, at the admission question and at the proxy. Under the binding's category. |
 | Warning | `[SSRF guard] Blocked egress to {Host} ({Address}).` | The guard closes an address. Under the guard's category. |
-| Information | `The egress proxy listens on {EndPoint} for pools that connect from outside; they are told to dial {Host}:{Port}.` | The listener is bound, once at start. Nothing is logged when the section is absent. |
+| Information | `The egress proxy listens on {EndPoint}; pools are told to dial {Host}:{Port}.` | The listener is bound, once at start. Nothing is logged when the section is absent. |
 | Warning | `A SOCKS5 client presented credentials that match no running binding on {EndPoint}; {Count} since the previous line.` | The credentials are wrong. At most one line per 60 s, and the first attempt writes at once; `{Count}` is the number of such attempts since the previous line. It names the listener's end point, no binding and no secret. |
 | Warning | `The egress proxy on {EndPoint} is refusing connections: {Limit} handshakes are pending` | The pending-handshake limit refuses connections. At most one line per 60 s, whichever of the three refusing lines it would be, and the first refusal writes at once. |
 | Warning | `The egress proxy on {EndPoint} is refusing connections from {Source}: {Limit} handshakes are pending from it` | The listener refuses a connection because its source address holds all of its own places ([the limits](#limits)); the same line budget. |

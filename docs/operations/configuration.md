@@ -734,7 +734,7 @@ its range or a host that is neither a name nor a literal stops the backend at st
 When the listener cannot be bound (the address is not one of this host, or the port is in use) the start of the host
 fails with one message that names `Plugins:Pools:EgressProxy:ListenAddress`, `Plugins:Pools:EgressProxy:Port`, the
 address and the socket error, and counts as a failed boot toward safe mode. The options are read once, so a change needs
-a restart. Without the section, a pool that connects from outside gets no proxy: a plugin of such a pool that holds
+a restart. Without the section, a pool gets no proxy: a plugin of a pool that holds
 `http.outbound` fails its start with `egress_proxy_not_configured`; the backend's log and the instance's health show the
 text, which names the section, and not the code ([what to do](troubleshooting.md#a-pool-or-assignment-refusal)); the
 request that assigns such a type to the pool is refused with the same code before anything changes (a type declared

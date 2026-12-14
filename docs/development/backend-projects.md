@@ -150,6 +150,10 @@ minutes; when one does, move a prefix from its filter to another job's and keep 
 The `integration` job in `.github/workflows/ci.yml` holds the filters, and each job uploads its JUnit report as
 `test-results-api-<shard>-amd64`.
 
+The egress proxy facts that count pending handshakes per source address connect from `127.0.0.1`, `127.0.0.2` and
+`127.0.0.3`, because the limit keys on the source address. Linux routes all of `127.0.0.0/8` to the loopback interface;
+on macOS add the aliases first (`sudo ifconfig lo0 alias 127.0.0.2 up` and the same for `127.0.0.3`).
+
 A model-shape change compiles and passes the unit tier while breaking the real database; only the integration
 tiers verify it. See the [testing rules](e2e-testing.md#testing-rules).
 

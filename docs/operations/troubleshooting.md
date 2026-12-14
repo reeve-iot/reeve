@@ -401,10 +401,10 @@ dialog that sent the request, which stays open.
 | none | 404 | The type is not found | Reload the tab |
 
 **`egress_proxy_not_configured`.** The text the backend's log and the instance's health show, and not the code, is "The
-plugin type '…' uses network egress and runs in the pool '…', which connects from outside, but no egress proxy address
-is configured for such pools (Plugins:Pools:EgressProxy)." (the request's text begins "The plugin type '…' cannot be
-assigned to the pool '…': it uses network egress, the pool connects from outside, and no egress proxy address is
-configured for such pools (Plugins:Pools:EgressProxy). Nothing was changed; set the section, restart the backend and try
+plugin type '…' uses network egress and runs in the pool '…', but no egress proxy address
+is configured (Plugins:Pools:EgressProxy)." (the request's text begins "The plugin type '…' cannot be
+assigned to the pool '…': it uses network egress and no egress proxy address is
+configured (Plugins:Pools:EgressProxy). Nothing was changed; set the section, restart the backend and try
 again."). Set the three keys of `Plugins:Pools:EgressProxy` and restart the backend ([network egress of a
 pool](plugin-pools.md#network-egress-of-a-pool)). Until then:
 
