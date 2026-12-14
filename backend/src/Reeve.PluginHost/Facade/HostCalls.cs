@@ -138,7 +138,11 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
     {
         if (Volatile.Read(ref closed) != 0)
         {
-            throw new ObjectDisposedException(nameof(HostCalls), $"The host services of {identity.Owner} are disposed.");
+            throw new ObjectDisposedException(
+                nameof(HostCalls),
+                identity.ForInstance
+                    ? $"The host services of {identity.Owner} are disposed."
+                    : $"The host services of {identity.Owner} ended with the scope they were opened for.");
         }
     }
 

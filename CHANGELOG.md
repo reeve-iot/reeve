@@ -196,6 +196,10 @@ Upgrading:
   plugin that used the REST DTOs from the package has to define its own.
 - **Breaking:** the plugin host no longer provides `Reeve.Workloads.Abstractions` or `Reeve.Pipeline` to plugins. A
   plugin that uses either must reference it itself and ship it.
+- **Breaking:** in a plugin pool, every host service of a configuration-flow step ends when its `SubmitAsync` returns,
+  the audit sink and logger included: a pooled config step has no instance behind it. Write the audit rows and logs of
+  a config flow before the step returns; a later audit write throws `ObjectDisposedException` and a later log line is
+  dropped.
 
 ### Added
 
@@ -490,6 +494,21 @@ Upgrading:
 - A plugin's peer-call handler receives the caller's real plugin type in `PeerCallContext.CallerPluginTypeId` where it
   received `unknown`: for calls made during a start, from a configuration or repair flow, a workflow block, an alert
   subscriber and a WebAssembly trigger.
+- An action flow of a plugin in a pool keeps its audit sink, logger, issue registry, data protector and own-device event
+  sink after the step returns, as the SDK promises, so a background run started by a step works there too. Pairing a
+  device with the Matter plugin in a pool failed at once with `The host services of type:matter are disposed`. These
+  are now the instance's, so the device events and issues of an action step in a pool reach the instance, where they
+  were dropped.
+
+## [1.4.0-rc.2] - 2026-12-14
+
+The second prerelease of 1.4.0, for testing. It is not meant for production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.4.0-rc.2/CHANGELOG.md#unreleased)
+  lists. Against 1.4.0-rc.1 it fixes the action flows of a plugin in a pool, which broke pairing with the Matter plugin.
+- Everything the 1.4.0-rc.1 section below says holds for this build. Moving from 1.4.0-rc.1 to it is a full stop: stop
+  the fleet and start it on this build.
+- The images carry only the tag `1.4.0-rc.2`, and `latest` stays on 1.3.0.
 
 ## [1.4.0-rc.1] - 2026-12-14
 

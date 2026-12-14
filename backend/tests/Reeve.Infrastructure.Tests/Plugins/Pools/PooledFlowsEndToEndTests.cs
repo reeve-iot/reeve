@@ -254,9 +254,25 @@ public abstract class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLi
         var answer = await ActionSubmitAsync("audit", action.Host);
 
         RetryOf(answer).Should().Be("audited");
-        await action.Fakes.Audit.Received(1).WriteAsync("fixture.audit", "fixture", null, null, null, Arg.Any<CancellationToken>());
-        action.Fakes.Audit.ReceivedCalls().Should().HaveCount(1);
-        host.Audit.ReceivedCalls().Should().BeEmpty("the audit entry is written through the host services the orchestrator gave this action");
+        await host.Audit.Received(1).WriteAsync("fixture.audit", "fixture", null, null, null, Arg.Any<CancellationToken>());
+        host.Audit.ReceivedCalls().Should().HaveCount(1);
+        action.Fakes.Audit.ReceivedCalls().Should().BeEmpty("the audit sink of an action step is the running instance's, which outlives the step");
+    }
+
+    [Fact]
+    public async Task A_background_run_of_an_action_step_writes_audit_after_the_step_s_scope_closed()
+    {
+        await StartInstanceAsync();
+        var action = ScopeHost();
+        var probe = NewProbe();
+
+        var answer = await ActionSubmitAsync("audit-later", action.Host, ("probe", probe.Path), ("gate", GateOf(probe)));
+        await unbound.WhenUnboundAsync(_instanceId);
+        await File.WriteAllTextAsync(GateOf(probe), "open", TestContext.Current.CancellationToken);
+
+        RetryOf(answer).Should().Be("detached");
+        await ExpectLineAsync(probe, "late-audit:worked");
+        await host.Audit.Received(1).WriteAsync("fixture.late-audit", "fixture", null, null, null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -413,7 +429,7 @@ public abstract class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLi
         return answer.Value!;
     }
 
-    private async Task<ConfigFlowResult> ActionSubmitAsync(string stepId, IPluginHostServices services)
+    private async Task<ConfigFlowResult> ActionSubmitAsync(string stepId, IPluginHostServices services, params (string Key, object? Value)[] answers)
     {
         var context = new InstanceActionContext
         {
@@ -424,7 +440,7 @@ public abstract class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLi
             PriorStepAnswers = NoPrior,
             HostServices = services,
         };
-        var answer = await Flows.ActionSubmitAsync(FixtureTypeId, stepId, AnswersOf([]), context, Bound, CancellationToken.None).WaitAsync(Guard);
+        var answer = await Flows.ActionSubmitAsync(FixtureTypeId, stepId, AnswersOf(answers), context, Bound, CancellationToken.None).WaitAsync(Guard);
         answer.Lookup.Should().Be(FlowLookup.Found);
         return answer.Value!;
     }

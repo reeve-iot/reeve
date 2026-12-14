@@ -57,6 +57,9 @@ internal static class FixtureFlowExtras
             case "audit":
                 await host.AuditSink.WriteAsync("fixture.audit", "fixture", null, null, null, cancellationToken);
                 return new ConfigFlowResult.Retry("audited");
+            case "audit-later":
+                AuditLater(host, (string)answers[ProbeAnswer]!, (string)answers["gate"]!);
+                return new ConfigFlowResult.Retry("detached");
             case "lease-and-feed":
                 return new ConfigFlowResult.Retry($"ownership:{(host.TryGet<IPluginConnectionOwnership>() is null ? "none" : "present")};feed:{SubscribeFeed(host)}");
             case "park":
@@ -82,6 +85,23 @@ internal static class FixtureFlowExtras
                 return null;
         }
     }
+
+    private static void AuditLater(IPluginHostServices host, string probe, string gate) =>
+        _ = Task.Run(
+            async () =>
+            {
+                FixtureGates.WaitForFile(gate, FixtureGates.Bound, CancellationToken.None);
+                try
+                {
+                    await host.AuditSink.WriteAsync("fixture.late-audit", "fixture", null, null, null, CancellationToken.None);
+                    FixtureProbe.Write(probe, "late-audit:worked");
+                }
+                catch (Exception exception)
+                {
+                    FixtureProbe.Write(probe, $"late-audit:{exception.GetType().Name}");
+                }
+            },
+            CancellationToken.None);
 
     private static Task WriteAsync(ISettingsStoreAccess settings, string key, string value, CancellationToken cancellationToken) =>
         settings.WithSettingsStoreAsync((store, token) => store.SaveValueAsync("integration", key, value, Stamp, token), cancellationToken);

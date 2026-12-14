@@ -1097,10 +1097,18 @@ binding name the binding subject, not an instance.
 
 What a step's context holds in a pool: the flow id, the user, and the plugin type id of the scope (for a config flow),
 the instance id and the issue id (for a repair flow) or the instance id and the action id (for an action flow), the
-answers of the prior steps by step id, and for a config flow the OAuth result and the pending instance id. Its host
-services are the scope's and never the running instance's own: the grant the backend built the scope with decides which
-facades a step has. An action step's flow object still belongs to the running instance, so what the plugin keeps in that
-object, it can reach with its own references. An answer value reaches the plugin as a `string` for a JSON string, as
+answers of the prior steps by step id, and for a config flow the OAuth result and the pending instance id. Its facades,
+cache and grant are the scope's and never the running instance's own: the grant the backend built the scope with decides
+which facades a step has. The host services of a scope end when the backend closes it after the step, and a call through
+them then throws `ObjectDisposedException` naming the owner. An action step's audit sink, logger, issue registry, data
+protector and own-device event sink are therefore the running instance's (`ActionStepHostServices`): their calls carry
+the instance's owner and binding, which outlive the step, so a background run the step started keeps them as the SDK
+promises, and the step's device events and issues reach the instance's sink and registry. A submit for an instance whose
+host services are gone answers `instance_unknown`. Config and repair steps keep the scope's, so they end with it: a
+config step has no instance behind it, and the SDK promises a repair step nothing past its submit. An action step's flow
+object still belongs to the running instance, so what the plugin keeps in that object, it can reach with its own
+references.
+An answer value reaches the plugin as a `string` for a JSON string, as
 null for JSON null and as a `JsonElement` of its own, which does not depend on the request buffer, for anything else. A
 plugin accepts either shape for a text answer, as the [plugin authoring guide](../development/plugin-authoring.md)
 allows. The keys of the answers, those of a prior step included, are compared without regard to case (the step ids are
