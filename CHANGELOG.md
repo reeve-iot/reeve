@@ -491,6 +491,25 @@ Upgrading:
   received `unknown`: for calls made during a start, from a configuration or repair flow, a workflow block, an alert
   subscriber and a WebAssembly trigger.
 
+## [1.4.0-rc.1] - 2026-12-14
+
+A prerelease for testing and for plugin authors who rebuild a plugin on the new SDK before 1.4.0. It is not meant for
+production: what it introduces can still change before 1.4.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.4.0-rc.1/CHANGELOG.md#unreleased)
+  lists.
+- **Breaking:** the backend launches no pool process. A native plugin runs only in a plugin pool, a `Reeve.PluginHost`
+  process that dials the backend with a token; start one in every deployment, or no native plugin runs.
+- **Breaking:** this release is a full stop. `ReeveRollFrom` is 1.4.0, so no older build runs beside it: stop the fleet
+  and start it on this build.
+- **Breaking:** plugin signatures are ML-DSA-65 only, and a plugin names the SDK it needs with `minSdkVersion`. A plugin
+  with no `minSdkVersion` or an Ed25519 signature is refused until its publisher releases a build on the SDK.
+- A plugin's `minSdkVersion` is compared with the SDK this build provides, 1.5.1, not with the application version, so
+  the prerelease label does not change it. A widget's `minBackendVersion` is compared with the application version: a
+  prerelease sorts below its release, so this build does not meet a `minBackendVersion` of `1.4.0`. A widget to be
+  tested on this build declares `1.4.0-rc.1` or lower.
+- The images carry only the tag `1.4.0-rc.1`, and `latest` stays on 1.3.0. Use this prerelease on a test installation.
+
 ## [1.3.0] - 2026-12-06
 
 Upgrading from 1.2.0:
