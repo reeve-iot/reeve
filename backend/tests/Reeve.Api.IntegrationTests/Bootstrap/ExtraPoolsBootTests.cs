@@ -83,13 +83,14 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
     }
 
     [Fact]
-    public void A_launch_setting_left_over_is_ignored_and_the_boot_serves()
+    public async Task A_launch_setting_left_over_is_ignored_and_the_boot_serves()
     {
         using var leftover = factory.WithWebHostBuilder(builder => builder.UseSetting("Plugins:Pools:Default:Launch", "Child"));
 
-        var start = () => leftover.CreateClient();
+        using var client = leftover.CreateClient();
+        await leftover.Services.WaitUntilServingAsync();
 
-        start.Should().NotThrow();
+        (await client.GetAsync("/health/ready")).StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
     }
 
     [Fact]

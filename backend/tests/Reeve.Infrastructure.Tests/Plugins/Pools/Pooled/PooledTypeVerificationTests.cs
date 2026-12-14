@@ -78,7 +78,7 @@ public sealed class PooledTypeVerificationTests
         await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the first verification");
         await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the second verification");
 
-        pool.Requests.Should().ContainSingle().Which.Should().BeOfType<DescribeTypeRequest>().Which.PluginTypeId.Should().Be(TypeId);
+        pool.Requests.Should().ContainSingle().Which.Should().Be(new DescribeTypeRequest(FakeFileLists.EntryInBuild, TypeId, FakeFileLists.Digest));
         raised.Should().BeEmpty();
     }
 
