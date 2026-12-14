@@ -64,21 +64,28 @@
     <RuntimeHostConfigurationOption Include="System.Net.Security.DisableTlsResume" Value="true" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <_ReeveOwnCore>$([System.Text.RegularExpressions.Regex]::Match('$(Version)', '^[0-9]+\.[0-9]+\.[0-9]+').Value)</_ReeveOwnCore>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(ReeveRollFrom)' != '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(Version)', '^[0-9]+\.[0-9]+\.[0-9]+-')) and '$(ReeveRollFrom)' == '$(_ReeveOwnCore)'">
+    <ReeveRollFrom />
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(ReeveRollFrom)' != ''">
     <AssemblyMetadata Include="ReeveRollFrom" Value="$(ReeveRollFrom)" />
   </ItemGroup>
 
   <Target Name="ReeveCheckRollFrom" BeforeTargets="CoreCompile" Condition="'$(ReeveRollFrom)' != ''">
     <PropertyGroup>
-      <_ReeveVersionCore>$([System.Text.RegularExpressions.Regex]::Match('$(Version)', '^[0-9]+\.[0-9]+\.[0-9]+').Value)</_ReeveVersionCore>
       <_ReeveVersionIsPrerelease>$(Version.Contains('-'))</_ReeveVersionIsPrerelease>
       <_ReeveRollFromIsCore>$([System.Text.RegularExpressions.Regex]::IsMatch('$(ReeveRollFrom)', '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'))</_ReeveRollFromIsCore>
     </PropertyGroup>
     <Error Condition="'$(_ReeveRollFromIsCore)' != 'True'"
            Text="ReeveRollFrom '$(ReeveRollFrom)' is not a plain X.Y.Z version without leading zeros. See docs/operations/upgrading.md, 'The window: ReeveRollFrom'." />
-    <Error Condition="'$(_ReeveRollFromIsCore)' == 'True' and $([MSBuild]::VersionGreaterThan('$(ReeveRollFrom)', '$(_ReeveVersionCore)'))"
-           Text="ReeveRollFrom '$(ReeveRollFrom)' is above the core of Version '$(_ReeveVersionCore)': a build cannot accept builds newer than itself." />
-    <Error Condition="'$(_ReeveRollFromIsCore)' == 'True' and '$(_ReeveVersionIsPrerelease)' == 'True' and $([MSBuild]::VersionEquals('$(ReeveRollFrom)', '$(_ReeveVersionCore)'))"
+    <Error Condition="'$(_ReeveRollFromIsCore)' == 'True' and $([MSBuild]::VersionGreaterThan('$(ReeveRollFrom)', '$(_ReeveOwnCore)'))"
+           Text="ReeveRollFrom '$(ReeveRollFrom)' is above the core of Version '$(_ReeveOwnCore)': a build cannot accept builds newer than itself." />
+    <Error Condition="'$(_ReeveRollFromIsCore)' == 'True' and '$(_ReeveVersionIsPrerelease)' == 'True' and $([MSBuild]::VersionEquals('$(ReeveRollFrom)', '$(_ReeveOwnCore)'))"
            Text="ReeveRollFrom '$(ReeveRollFrom)' is above the prerelease Version '$(Version)', which sorts below its own core: a build cannot accept builds newer than itself." />
   </Target>
 

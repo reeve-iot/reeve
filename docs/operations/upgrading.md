@@ -19,6 +19,8 @@ A build also carries `ReeveRollFrom`, the oldest host build it may serve beside.
 
 A release sets it with a `<ReeveRollFrom>` property in `backend/Directory.Build.props`, or with the `REEVE_ROLL_FROM` build argument of the backend Dockerfile, and states it in its [changelog](../../CHANGELOG.md) entry. Release 1.0.0 has no predecessor, leaves it unset, and runs only beside builds of its own version. Release 1.0.1 sets it to 1.0.0, so an upgrade from 1.0.0 rolls. Because 1.0.0 serves only beside its own build, going back from 1.0.1 to 1.0.0 is a full stop, and a 1.0.0 replica that restarts during that roll refuses until it is replaced. Release 1.1.0 sets it to 1.0.1, so an upgrade from 1.0.1 rolls, and so does going back to 1.0.1 while the floor stays at 1.0.1. Release 1.2.0 sets it to 1.1.0, so an upgrade from 1.1.0 rolls, and so does going back to 1.1.0. Release 1.3.0 sets it to 1.2.0, so an upgrade from 1.2.0 rolls, and so does going back to 1.2.0. The release that takes the plugin SDK as packages from its own repository sets it to its own core, so upgrading to it is a full stop ([the plugin SDK](#the-plugin-sdk-comes-from-its-own-repository)).
 
+A prerelease sorts below its own core, so a window at its own core would exclude the build itself. A prerelease of a full-stop release (1.4.0-rc.1 with `ReeveRollFrom` 1.4.0 in `Directory.Build.props`) is therefore built with an empty window: it starts only beside its own build, and upgrading to it, from it to the next prerelease or to the release is a full stop. It raises no version floor, so an older build started after it is not refused by the floor and would serve beside it: keep every replica of the previous release stopped, scaled to zero, while the prerelease runs. A `ReeveRollFrom` passed explicitly to the build at a prerelease's own core is still refused.
+
 Whether a release rolls follows from that window:
 
 - Inside the window, every replica is replaced one at a time while the others serve ([rolling](#upgrading-a-release-rolls-replica-by-replica)).
@@ -90,7 +92,7 @@ This release verifies plugin signatures with ML-DSA-65 only. It is a full stop: 
 
 The plugin SDK (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts` and the adapter protocol,
 packaging, deployment and observation libraries) is released from [its own
-repository](https://github.com/reeve-iot/reeve-sdk), and this release takes it as the 1.5.1 packages. Reeve provides one
+repository](https://github.com/reeve-iot/reeve-sdk), and this release takes it as the 1.6.0 packages. Reeve provides one
 SDK version, which the system status shows beside the application version. Adopting it changes what an installation
 accepts and what it stores:
 

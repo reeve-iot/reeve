@@ -237,7 +237,8 @@ Maintainers cut a release like this:
    does not read them.
 2. Set `ReeveRollFrom` in `backend/Directory.Build.props` (a `<ReeveRollFrom>` property next to `<Version>`) to the oldest
    host build the release may run beside, or leave it unset when only the exact build may run (a release that sets it
-   states the value in its CHANGELOG section). See [upgrading](docs/operations/upgrading.md#the-window-reeverollfrom).
+   states the value in its CHANGELOG section). A prerelease of a full-stop release (`ReeveRollFrom` at its own core) is
+   built with an empty window. See [upgrading](docs/operations/upgrading.md#the-window-reeverollfrom).
 3. Add a `## [X.Y.Z] - <date>` section to [CHANGELOG.md](CHANGELOG.md). A prerelease tag such as `v1.1.0-rc.1` needs
    its own `## [1.1.0-rc.1]` section, or the release notes build fails and nothing is published.
 4. Merge to `main` and push the tag `vX.Y.Z`.
