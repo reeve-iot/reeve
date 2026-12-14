@@ -133,13 +133,14 @@ Upgrading:
   letter is refused (`non_canonical_plugin_type_id`), the managed pool list refuses such a type, and the migration step
   refuses a database that holds one from an earlier install and names it; [upgrading](docs/operations/upgrading.md)
   says what to do. Every plugin Reeve publishes already declares a lower-case id.
-- The frontend container runs as the unprivileged `nginx` user (uid 101) and listens on port 8080 instead of 80. The
-  chart and `deploy/docker-compose.yml` follow; the chart's frontend Service port is unchanged. Move anything that
-  reaches the container's port 80 directly to 8080: a Compose override that publishes or probes it, a proxy that
-  targets the container rather than the published port, a NetworkPolicy of your own that admits port 80 into the
-  frontend pods, and a mounted `default.conf` or `default.conf.template` that listens on 80. A file you mount into the
-  container (a template, `assetlinks.json`) must be readable by uid 101, not only by its owner. The chart needs a
-  frontend image of this release or later; an older image behind it is unreachable.
+- The frontend container runs without root, as the image's `nginx` user (uid 101) or, in the chart, as the
+  `securityContext.runAsUser` of its values (65532 by default), and listens on port 8080 instead of 80. The chart and
+  `deploy/docker-compose.yml` follow; the chart's frontend Service port is unchanged. Move anything that reaches the
+  container's port 80 directly to 8080: a Compose override that publishes or probes it, a proxy that targets the
+  container rather than the published port, a NetworkPolicy of your own that admits port 80 into the frontend pods,
+  and a mounted `default.conf` or `default.conf.template` that listens on 80. A file you mount into the container (a
+  template, `assetlinks.json`) must be readable by that user, not only by its owner. The chart needs a frontend image
+  of this release or later; an older image behind it is unreachable.
 - **The plugin SDK is its own repository, and this release is a full stop.** Reeve takes the SDK
   (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts`, the adapter protocol, packaging, deployment
   and observation libraries) as the 1.6.0 packages from [reeve-iot/reeve-sdk](https://github.com/reeve-iot/reeve-sdk),
@@ -478,6 +479,10 @@ Upgrading:
 
 ### Fixed
 
+- Adding a blueprint, widget or resource index repository whose host is refused names the host and the list that
+  refuses it: the egress allowlist (the panel, or `Managed:Egress`) or `Repositories:AllowedHosts`. A blueprint or
+  widget repository said to use github.com or gitlab.com instead, and a resource index gave no reason.
+- A repository credential whose host is refused says which forms a host takes instead of printing the pattern.
 - A second reload of a plugin instance whose pool another replica hosts is refused with `reload_refused` while the first
   reload holds the instance stopped, where it answered `gone`.
 - A user whose device access is revoked stops receiving realtime pushes for workload-fed devices without the adapter

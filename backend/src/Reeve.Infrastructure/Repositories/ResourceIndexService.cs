@@ -44,12 +44,12 @@ internal sealed class ResourceIndexService(
                 PluginInstanceId: null,
                 WorkflowExecutionId: null,
                 ActorUserId: null));
-            throw new InvalidResourceIndexUrlException(url);
+            throw new InvalidResourceIndexUrlException(url, detail: ex.RefusalDetail);
         }
 
         if (!hostPolicy.IsAllowed(url))
         {
-            throw new InvalidResourceIndexUrlException(url);
+            throw new InvalidResourceIndexUrlException(url, detail: RepositoryHostPolicy.RefusalDetail(url));
         }
     }
     public async Task<IReadOnlyCollection<ResourceIndexDto>> GetIndexesAsync(CancellationToken cancellationToken = default)
