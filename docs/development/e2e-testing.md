@@ -338,8 +338,8 @@ The driver exits 1 when a check fails and 2 on an infrastructure fault or an inc
 is a failure.
 
 The harness has not run a roll with pools: 1.4.0 is a full-stop release, so the driver finds mode `none` and starts no
-stack, and no earlier release has a pool that dials the backend. The first roll with pools is the one between 1.4.0 and the
-release after it. The self-test (`roll.py --self-test`, run by CI) covers what needs no stack: the pool's token
+stack, and no earlier release has a pool that dials the backend. The first roll with pools is the one between 1.4.0 and
+the release after it. The self-test (`roll.py --self-test`, run by CI) covers what needs no stack: the pool's token
 file, the environment that carries the pool's image and token to Compose, and the command that recreates the pool alone.
 
 The WASM fixtures are offline. A `registry:2` service serves WASM plugins: a switch endpoint (`switch-endpoint.wasm`) and
