@@ -9,6 +9,7 @@ using Reeve.Contracts.Applications;
 using Reeve.Domain.Applications;
 using Reeve.Domain.Permissions;
 using Reeve.Domain.Workloads;
+using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -144,14 +145,7 @@ public sealed partial class WorkloadApplicationService(
         await using var admission = type.Singleton
             ? await AdmitSingletonAsync(type, cancellationToken).ConfigureAwait(false)
             : null;
-        if (type.Singleton
-            && await db.WorkloadApplications.AnyAsync(application => application.TypeId == type.TypeId, cancellationToken)
-                .ConfigureAwait(false))
-        {
-            throw new ApplicationRefusedException(
-                ApplicationRefusedException.Invalid,
-                $"An installation runs one '{type.DisplayName}' application, and it is deployed already. Change or remove the deployed one.");
-        }
+        await RefuseASecondSingletonAsync(type, cancellationToken).ConfigureAwait(false);
 
         if (await switchGate.ReadAsync(cancellationToken).ConfigureAwait(false) is { } pending)
         {
@@ -218,15 +212,7 @@ public sealed partial class WorkloadApplicationService(
             profile,
             actorUserId,
             now);
-        if (admission is not null && !await admission.IsValidAsync(cancellationToken).ConfigureAwait(false))
-        {
-            throw new ApplicationRefusedException(
-                ApplicationRefusedException.Busy,
-                $"The deployment of '{type.DisplayName}' lost its admission before it was recorded, so it was not. Deploy it again; the orphan sweep removes the workloads it created.");
-        }
-
-        db.WorkloadApplications.Add(application);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await RecordOwnerAsync(type, application, cancellationToken).ConfigureAwait(false);
         await StoreParametersAsync(type, id, parameters, cancellationToken).ConfigureAwait(false);
         await auditWriter.WriteAsync(
             new AuditEntry(actorUserId, "application.deployed", "WorkloadApplication", id, new
@@ -282,6 +268,34 @@ public sealed partial class WorkloadApplicationService(
                 purgeData,
             }),
             cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RecordOwnerAsync(ApplicationType type, WorkloadApplication application, CancellationToken cancellationToken)
+    {
+        await using var write = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        if (type.Singleton)
+        {
+            await db.Database.AdvisoryXactLockAsync(
+                    AdvisoryLockKey.FromHashedText($"application-owner:{type.TypeId}"), cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            await RefuseASecondSingletonAsync(type, cancellationToken).ConfigureAwait(false);
+        }
+
+        db.WorkloadApplications.Add(application);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await write.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RefuseASecondSingletonAsync(ApplicationType type, CancellationToken cancellationToken)
+    {
+        if (type.Singleton
+            && await db.WorkloadApplications.AnyAsync(application => application.TypeId == type.TypeId, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Invalid,
+                $"An installation runs one '{type.DisplayName}' application, and it is deployed already. Change or remove the deployed one.");
+        }
     }
 
     private async Task<IClusterMutex> AdmitSingletonAsync(ApplicationType type, CancellationToken cancellationToken)
