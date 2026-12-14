@@ -478,8 +478,8 @@ the backend needs it too where it reads the same value (`backend.extraVolumes`, 
 - The media plane's ingest secret is read only by the backend. MediaMTX receives a per-camera credential derived from
   it.
 
-`ref` is refused for `redis.external.password`, `metrics.bearerToken`, the Matter bridge workload token and DAC key,
-and the media plane's password and ingest secret. The Matter bridge and MediaMTX do not resolve provider references,
+`ref` is refused for `redis.external.password`, `metrics.bearerToken` and the media plane's password and ingest
+secret. MediaMTX does not resolve provider references,
 and the other values have no consumer that does. With the ServiceMonitor enabled, Prometheus reads the metrics bearer
 token from a Kubernetes Secret, so the chart rejects a `file` source there.
 

@@ -26,8 +26,8 @@ advertises: the node comes up, mints a pairing code that nothing can reach, and 
 lines. The aggregator endpoint exists before the node starts, because at least one ecosystem refuses a node that has
 nothing beside the root endpoint. The root endpoint stays a Root Node.
 
-Exactly one bridge process runs per instance. The chart pins one replica with the `Recreate` strategy and one volume,
-the backend runs the link as a single-owner unit, and the gateway accepts one session per bridge.
+Exactly one bridge process runs per instance. The application is a singleton with one workload and one volume, the
+backend runs the link as a single-owner unit, and the gateway accepts one session per bridge.
 
 ## One identity, one authority
 

@@ -195,6 +195,10 @@ The chart and the Compose files no longer run the Matter bridge: Reeve deploys i
 [application](matter-bridge.md#deploying-it) through its workload provider. An install that ran the chart's bridge
 (`adapters.matterBridge`) or the Compose `matter-bridge` profile:
 
+An install upgraded with `--reuse-values` carries the previous chart's default `adapters` block even if it never
+enabled the bridge, and the new chart refuses it: upgrade with `-f values.yaml`, or with
+`--reset-then-reuse-values`.
+
 1. To keep the ecosystems' pairings, copy the old bridge's `/data/matter-bridge` out before the upgrade (on the chart,
    the PersistentVolumeClaim `<fullname>-matter-bridge-fabric`; on Compose, the `matter-bridge-fabric` volume).
 2. Chart: remove the `adapters` block from your values. The chart refuses any `adapters` value and says so. The

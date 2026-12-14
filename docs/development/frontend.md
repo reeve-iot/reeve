@@ -32,7 +32,7 @@ One application serves two audiences through a `basic | advanced` mode. Basic is
 A navigation item is visible when the user holds at least one of its `requiredPermissions` and, if it has `requiredFeature`, the backend reports that feature enabled in `CurrentUser.features`.
 
 - List both the view and the manage permission when either should reach the item.
-- The Matter Bridge page and the workload-plane documentation page are not feature-gated, because the flag is set by the same Helm value that deploys the sidecar.
+- The Matter Bridge page and the workload-plane documentation page are not feature-gated. The Matter Bridge page is where the bridge is deployed, and `features.matterBridge` is true only once its application exists.
 - Groups are keyed by label. Reuse the label to join an existing group. A group left with no items is dropped.
 - Route-to-tab matching takes the longest matching prefix. Start matches by equality.
 
