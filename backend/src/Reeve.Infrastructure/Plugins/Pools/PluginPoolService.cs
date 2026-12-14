@@ -424,12 +424,12 @@ public sealed class PluginPoolService(
         if (state.Replica is null && hosts is { Known: true } && hosts.HostOf(poolId) is { } host && !IsThisReplica(host))
         {
             return new PluginPoolView(
-                poolId, name, true, true, host.SinceUtc, host.PoolReplicaId, host.Build, types, requiredProcesses, host.HostReplicaId, isDefault);
+                poolId, name, true, host.SinceUtc, host.PoolReplicaId, host.Build, types, requiredProcesses, host.HostReplicaId, isDefault);
         }
 
         var connected = state.Replica is not null;
         return new PluginPoolView(
-            poolId, name, true, connected,
+            poolId, name, connected,
             state.EverPublished ? state.Since : null, state.Replica?.ReplicaId.Value,
             connected ? PoolBuild.Current : null, types, requiredProcesses,
             coordinationMode.IsClustered && connected ? replicaIdentity.ReplicaId : null, isDefault);

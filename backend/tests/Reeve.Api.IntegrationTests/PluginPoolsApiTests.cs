@@ -54,7 +54,6 @@ public sealed class PluginPoolsApiTests : IDisposable
         create.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = await create.Content.ReadFromJsonAsync<PluginPoolCreatedResponse>();
         created!.Pool.Id.Should().Be(poolId);
-        created.Pool.ConnectsFromOutside.Should().BeTrue();
         created.Pool.Connected.Should().BeFalse();
         created.Token.Should().NotBeNullOrEmpty();
 

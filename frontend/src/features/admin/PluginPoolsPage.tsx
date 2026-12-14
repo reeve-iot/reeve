@@ -60,39 +60,24 @@ function sortedPools(pools: PluginPoolResponse[]): PluginPoolResponse[] {
   ]
 }
 
-function presentLabel(pool: PluginPoolResponse): string {
-  return pool.connectsFromOutside ? 'Connected' : 'Running'
-}
-
-function absentLabel(pool: PluginPoolResponse): string {
-  return pool.connectsFromOutside ? 'Not connected' : 'Not running'
-}
-
 function PoolState({ pool }: { pool: PluginPoolResponse }) {
   return (
     <>
-      {!pool.connectsFromOutside && (
-        <Typography variant="body2" color="textSecondary">The backend runs this pool.</Typography>
-      )}
       {pool.hostReplicaId && (
         <Typography variant="body2" color="textSecondary">Hosted by replica {pool.hostReplicaId}</Typography>
       )}
       {pool.connected ? (
         <Typography variant="body2" color="textSecondary">
-          {presentLabel(pool)} since <Timestamp value={pool.since} />
+          Connected since <Timestamp value={pool.since} />
           {pool.build ? <>. Build {pool.build}.</> : null}
         </Typography>
       ) : pool.since ? (
         <Typography variant="body2" color="textSecondary">
-          {absentLabel(pool)} since <Timestamp value={pool.since} />
-        </Typography>
-      ) : pool.connectsFromOutside ? (
-        <Typography variant="body2" color="textSecondary">
-          Has not connected since the backend started
+          Not connected since <Timestamp value={pool.since} />
         </Typography>
       ) : (
         <Typography variant="body2" color="textSecondary">
-          Not running since the backend started
+          Has not connected since the backend started
         </Typography>
       )}
     </>
@@ -467,7 +452,7 @@ export function PluginPoolsPage() {
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{pool.name}</Typography>
                   {pool.isDefault && <Chip size="small" color="primary" label="Default" />}
-                  <Chip size="small" variant="outlined" label={pool.connected ? presentLabel(pool) : absentLabel(pool)} color={pool.connected ? 'success' : 'warning'} />
+                  <Chip size="small" variant="outlined" label={pool.connected ? 'Connected' : 'Not connected'} color={pool.connected ? 'success' : 'warning'} />
                 </Stack>
                 <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>{pool.id}</Typography>
                 <PoolState pool={pool} />

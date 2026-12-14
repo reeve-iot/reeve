@@ -1164,7 +1164,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         PoolTokens.TryParse(created.Token).Should().BeTrue("the answer is a pool token");
         row.Name.Should().Be("Garage");
         created.Pool.Should().Match<PluginPoolView>(view =>
-            view.Id == "garage" && view.Name == "Garage" && view.ConnectsFromOutside && !view.Connected && view.Since == null && view.Build == null);
+            view.Id == "garage" && view.Name == "Garage" && !view.Connected && view.Since == null && view.Build == null);
         var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
         entry.EventType.Should().Be(PluginPoolService.CreatedAuditEvent);
         entry.UserId.Should().Be(actor);
@@ -1417,12 +1417,12 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         list.Select(view => view.Id).Should().Equal("alpha", "edge", "zeta");
         list[0].Should().Match<PluginPoolView>(view =>
-            view.Name == "Alpha" && view.ConnectsFromOutside && !view.Connected && view.Since == null && view.ReplicaId == null && view.Build == null);
+            view.Name == "Alpha" && !view.Connected && view.Since == null && view.ReplicaId == null && view.Build == null);
         list[1].Should().Match<PluginPoolView>(view =>
-            view.Name == "Edge" && view.ConnectsFromOutside && view.Connected && view.Since != null
+            view.Name == "Edge" && view.Connected && view.Since != null
             && view.ReplicaId == edge.ReplicaId.Value && view.Build == PoolBuild.Current);
         list[2].Should().Match<PluginPoolView>(view =>
-            view.Name == "Zeta" && view.ConnectsFromOutside && !view.Connected && view.Since == lostAt && view.ReplicaId == null && view.Build == null);
+            view.Name == "Zeta" && !view.Connected && view.Since == lostAt && view.ReplicaId == null && view.Build == null);
     }
 
     private static PoolHost Host(string poolId, string replicaId, Guid poolReplica, DateTimeOffset since, params Guid[] instances) =>
@@ -1517,8 +1517,7 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         list.Select(view => view.Id).Should().Equal(PoolIds.Default, "edge");
         list[0].Should().Match<PluginPoolView>(view =>
-            view.Name == "Default" && view.ConnectsFromOutside && view.Connected && view.ReplicaId == home.ReplicaId.Value);
-        list[1].ConnectsFromOutside.Should().BeTrue();
+            view.Name == "Default" && view.Connected && view.ReplicaId == home.ReplicaId.Value);
     }
 
     [Fact]

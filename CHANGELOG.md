@@ -213,7 +213,7 @@ Upgrading:
   report. The pool list answers 503 (`pool_hosts_unreadable`) while the replicas that host the pools cannot be read. Both
   ends have to run the same build, so a deployment that spans builds is a full stop for these calls.
 - **Plugin pools as Deployments.** On Kubernetes the chart runs each pool of `pools` as a Deployment of its own,
-  connected as every pool that connects, so that a plugin no longer shares the backend's container, files, `/proc`,
+  connecting to the backend, so that a plugin no longer shares the backend's container, files, `/proc`,
   memory limit, environment or ServiceAccount token. The pod mounts no ServiceAccount token. The container's own loop
   starts the pool process again after each exit. An entry sets `token` or `existingSecret`, and may set `extraEnv`,
   `resources` and the placement values; what a plugin shares with the backend is in
@@ -223,8 +223,8 @@ Upgrading:
   pool after the backend. `docker-compose.multi.yml` gives every backend its own egress address.
   [Plugin pools](docs/operations/plugin-pools.md#the-pool-of-the-compose-stack) describes it.
 - **Egress for pools on a clustered backend.** A clustered backend takes `Plugins:Pools:EgressProxy`, and each replica
-  advertises its own address, so a type with `http.outbound` runs in a pool that connects on a cluster.
-- **`REEVE_POOL_READY_FILE`.** A pool that connects keeps this file, when the variable is set, while the backend holds
+  advertises its own address, so a type with `http.outbound` runs in a pool on a cluster.
+- **`REEVE_POOL_READY_FILE`.** A pool keeps this file, when the variable is set, while the backend holds
   its session: the pool deletes it at start, writes it when the handshake was accepted and removes it when the session
   ends. The backend never reads the file; [the variable](docs/operations/plugin-pools.md#settings-of-the-pool) says what
   it does not prove. The chart sets no ready file and gives no pool a probe.
@@ -441,6 +441,11 @@ Upgrading:
   until it runs this build; see [the state feed of a plugin with one
   copy](docs/operations/running-multiple-replicas.md#the-state-feed-of-a-plugin-with-one-copy). For such a plugin
   `IPluginHostServices.ReplicaId` is the id of the backend that hosts its pool and changes when the pool moves.
+
+### Removed
+
+- The `connectsFromOutside` field of the pool responses of `GET /api/plugins/pools` and of the pool routes that answer a
+  pool. Every pool connects to the backend, so the field says nothing. A client that read it reads `connected` instead.
 
 ### Fixed
 

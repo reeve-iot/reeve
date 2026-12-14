@@ -1011,7 +1011,6 @@ export function createDefaultHandlers() {
         {
           id: 'default',
           name: 'Default pool',
-          connectsFromOutside: false,
           connected: true,
           since: '2026-05-20T10:00:00Z',
           replicaId: null,

@@ -140,7 +140,6 @@ function poolFixture(id: string, isDefault: boolean): PluginPoolResponse {
   return {
     id,
     name: `${id} pool`,
-    connectsFromOutside: true,
     connected: true,
     since: '2026-05-20T10:00:00Z',
     replicaId: null,

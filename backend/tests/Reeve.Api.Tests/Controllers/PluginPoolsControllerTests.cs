@@ -31,8 +31,8 @@ public sealed class PluginPoolsControllerTests
         var replica = Guid.NewGuid();
         service.ListAsync(ActorId, Arg.Any<CancellationToken>()).Returns(new[]
         {
-            new PluginPoolView("default", "Default", false, true, null, null, null, []),
-            new PluginPoolView("garage", "Garage", true, true, since, replica, "1.2.3", []),
+            new PluginPoolView("default", "Default", true, null, null, null, []),
+            new PluginPoolView("garage", "Garage", true, since, replica, "1.2.3", []),
         });
 
         var result = await CreateController(service).List(CancellationToken.None);
@@ -40,7 +40,7 @@ public sealed class PluginPoolsControllerTests
         var pools = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
             .Should().BeAssignableTo<IReadOnlyList<PluginPoolResponse>>().Subject;
         pools.Select(p => p.Id).Should().Equal("default", "garage");
-        pools[1].Should().BeEquivalentTo(new PluginPoolResponse("garage", "Garage", true, true, since, replica, "1.2.3", []));
+        pools[1].Should().BeEquivalentTo(new PluginPoolResponse("garage", "Garage", true, since, replica, "1.2.3", []));
     }
 
     [Fact]
@@ -50,8 +50,8 @@ public sealed class PluginPoolsControllerTests
         var instanceId = Guid.NewGuid();
         service.ListAsync(ActorId, Arg.Any<CancellationToken>()).Returns(new[]
         {
-            new PluginPoolView("default", "Default", false, true, null, null, null, []),
-            new PluginPoolView("garage", "Garage", true, true, null, null, null,
+            new PluginPoolView("default", "Default", true, null, null, null, []),
+            new PluginPoolView("garage", "Garage", true, null, null, null,
             [
                 new PluginPoolTypeView("acme-pooled", "Acme", [new PluginPoolInstanceView(instanceId, "Hall", true, "default", "refused")]),
                 new PluginPoolTypeView("acme-gone", null, []),
@@ -76,7 +76,7 @@ public sealed class PluginPoolsControllerTests
         var token = NewToken();
         var service = Substitute.For<IPluginPoolService>();
         service.CreateAsync(ActorId, "garage", "Garage", null, CapabilityCaller.Actor, Arg.Any<CancellationToken>())
-            .Returns(new PluginPoolCreated(new PluginPoolView("garage", "Garage", true, false, null, null, null, []), token));
+            .Returns(new PluginPoolCreated(new PluginPoolView("garage", "Garage", false, null, null, null, []), token));
 
         var result = await CreateController(service)
             .Create(new PluginPoolCreateRequest("garage", "Garage"), CancellationToken.None);
@@ -94,7 +94,7 @@ public sealed class PluginPoolsControllerTests
     {
         var service = Substitute.For<IPluginPoolService>();
         service.CreateAsync(ActorId, "garage", "Garage", 0, CapabilityCaller.Actor, Arg.Any<CancellationToken>())
-            .Returns(new PluginPoolCreated(new PluginPoolView("garage", "Garage", true, false, null, null, null, [], 0), NewToken()));
+            .Returns(new PluginPoolCreated(new PluginPoolView("garage", "Garage", false, null, null, null, [], 0), NewToken()));
 
         var result = await CreateController(service)
             .Create(new PluginPoolCreateRequest("garage", "Garage", 0), CancellationToken.None);
@@ -120,8 +120,8 @@ public sealed class PluginPoolsControllerTests
         var service = Substitute.For<IPluginPoolService>();
         service.ListAsync(default, default).ReturnsForAnyArgs(new[]
         {
-            new PluginPoolView("default", "Default", false, true, null, null, null, [], 1),
-            new PluginPoolView("garage", "Garage", true, true, null, null, null, [], 0),
+            new PluginPoolView("default", "Default", true, null, null, null, [], 1),
+            new PluginPoolView("garage", "Garage", true, null, null, null, [], 0),
         });
 
         var result = await CreateController(service).List(CancellationToken.None);
@@ -160,7 +160,7 @@ public sealed class PluginPoolsControllerTests
     {
         var token = NewToken();
         var service = Substitute.For<IPluginPoolService>();
-        var view = new PluginPoolView("garage", "Garage", true, false, null, null, null, []);
+        var view = new PluginPoolView("garage", "Garage", false, null, null, null, []);
         service.CreateAsync(default, default!, default!, default, default, default).ReturnsForAnyArgs(new PluginPoolCreated(view, token));
         service.RotateTokenAsync(default, default!, default).ReturnsForAnyArgs(token);
         service.ListAsync(default, default).ReturnsForAnyArgs(new[] { view });
@@ -179,7 +179,7 @@ public sealed class PluginPoolsControllerTests
     public void A_contract_record_that_carries_a_token_does_not_print_it()
     {
         var token = NewToken();
-        var pool = new PluginPoolResponse("garage", "Garage", true, false, null, null, null);
+        var pool = new PluginPoolResponse("garage", "Garage", false, null, null, null);
 
         (new PluginPoolCreatedResponse(pool, token).ToString()!.Contains(token, StringComparison.Ordinal))
             .Should().BeFalse("a created answer prints without its token");

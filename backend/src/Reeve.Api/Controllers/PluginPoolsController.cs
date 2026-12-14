@@ -190,7 +190,7 @@ public sealed partial class PluginPoolsController(
 
     private static PluginPoolResponse ToResponse(PluginPoolView view) =>
         new(
-            view.Id, view.Name, view.ConnectsFromOutside, view.Connected, view.Since, view.ReplicaId, view.Build,
+            view.Id, view.Name, view.Connected, view.Since, view.ReplicaId, view.Build,
             [.. view.Types.Select(ToResponse)],
             view.RequiredProcesses, view.HostReplicaId, view.IsDefault);
 

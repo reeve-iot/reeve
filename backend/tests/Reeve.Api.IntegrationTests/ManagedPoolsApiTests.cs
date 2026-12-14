@@ -81,7 +81,6 @@ public sealed class ManagedPoolsApiTests : IDisposable
         var list = await admin.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
         var declared = list!.Should().ContainSingle(pool => pool.Id == poolId).Subject;
         declared.Name.Should().Be("Declared pool");
-        declared.ConnectsFromOutside.Should().BeTrue();
         declared.RequiredProcesses.Should().Be(0);
         declared.Types!.Select(type => type.PluginTypeId).Should().Equal(DeclaredType);
     }

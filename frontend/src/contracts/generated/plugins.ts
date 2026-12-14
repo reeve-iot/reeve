@@ -705,7 +705,6 @@ export type PluginPoolTypeResponse = z.infer<typeof pluginPoolTypeResponseSchema
 export const pluginPoolResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
-  connectsFromOutside: z.boolean(),
   connected: z.boolean(),
   since: z.iso.datetime({ offset: true }).nullable(),
   replicaId: guidSchema.nullable(),

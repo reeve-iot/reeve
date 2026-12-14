@@ -2,23 +2,21 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Reeve.Contracts;
 
-/// <summary>A plugin pool as the operator sees it. <c>Connected</c> is whether a replica of the pool is attached now;
-/// for a pool the backend launches, whether its process is published, that is, running. <c>ReplicaId</c> is the id of
-/// the pool process attached and <c>Build</c> is the backend's build, which a connected pool shares by the exact match
-/// of the handshake; both are absent while no replica is attached. <c>Since</c> is the time the pool connected (for a
-/// launched pool, started running), or the time its last session ended, and is absent only for a pool that has not
-/// connected since the backend started. <c>Types</c> lists the plugin types placed in the pool, each with its
-/// instances. <c>IsDefault</c> marks the pool that new installs of a native plugin type go to when the install names
-/// none; at most one pool is the default, and a type already placed keeps its pool whatever the default becomes.
-/// <c>RequiredProcesses</c> is 1 when the pool
-/// counts as away while no process of it is connected, and 0 when its absence raises no alert on a clustered backend. On a clustered backend
-/// a pool that connects is hosted by one replica: <c>HostReplicaId</c> is that replica's id and is absent when no
-/// replica hosts the pool, and for a pool the backend launches; <c>Connected</c>, <c>Since</c>, <c>ReplicaId</c> and
-/// <c>Build</c> describe the host's session, and each instance's <c>RunningPoolId</c> is what the host reports.</summary>
+/// <summary>A plugin pool as the operator sees it. <c>Connected</c> is whether a replica of the pool is attached now.
+/// <c>ReplicaId</c> is the id of the pool process attached and <c>Build</c> is the backend's build, which a connected
+/// pool shares by the exact match of the handshake; both are absent while no replica is attached. <c>Since</c> is the
+/// time the pool connected, or the time its last session ended, and is absent only for a pool that has not connected
+/// since the backend started. <c>Types</c> lists the plugin types placed in the pool, each with its instances.
+/// <c>IsDefault</c> marks the pool that new installs of a native plugin type go to when the install names none; at most
+/// one pool is the default, and a type already placed keeps its pool whatever the default becomes.
+/// <c>RequiredProcesses</c> is 1 when the pool counts as away while no process of it is connected, and 0 when its
+/// absence raises no alert on a clustered backend. On a clustered backend a pool is hosted by one replica:
+/// <c>HostReplicaId</c> is that replica's id and is absent when no replica hosts the pool; <c>Connected</c>,
+/// <c>Since</c>, <c>ReplicaId</c> and <c>Build</c> describe the host's session, and each instance's
+/// <c>RunningPoolId</c> is what the host reports.</summary>
 public sealed record PluginPoolResponse(
     string Id,
     string Name,
-    bool ConnectsFromOutside,
     bool Connected,
     DateTimeOffset? Since,
     Guid? ReplicaId,
@@ -46,7 +44,7 @@ public sealed record PluginPoolInstanceResponse(
     string? RunningPoolId,
     string? MoveRefusal);
 
-/// <summary>Request body for creating a pool that connects from outside. An absent <c>RequiredProcesses</c> is 1.</summary>
+/// <summary>Request body for creating a pool. An absent <c>RequiredProcesses</c> is 1.</summary>
 public sealed record PluginPoolCreateRequest([StringLength(256)] string? Id, [StringLength(200)] string? Name, int? RequiredProcesses = null);
 
 /// <summary>Request body for changing the required process count of a pool, 0 or 1.</summary>
