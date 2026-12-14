@@ -500,14 +500,16 @@ Upgrading:
   are now the instance's, so the device events and issues of an action step in a pool reach the instance, where they
   were dropped.
 
-## [1.4.0-rc.3]
+## [1.4.0-rc.3] - 2026-12-14
 
-### Fixed
+The third prerelease of 1.4.0, for testing. It is not meant for production.
 
-- A host stopped a second time after it was disposed, as a test host is when its application stopped itself first, no
-  longer fails with `ObjectDisposedException` in the publisher that forwards device state changes to plugin pools on
-  other replicas. The failed stop kept the cluster acceptance tests from replacing a retired replica and failed the
-  tests after it.
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.4.0-rc.3/CHANGELOG.md#unreleased)
+  lists. Against 1.4.0-rc.2 it fixes a host that is stopped again after it was disposed: the publisher that forwards
+  device state changes to plugin pools on other replicas failed that stop with `ObjectDisposedException`.
+- Everything the 1.4.0-rc.1 section below says holds for this build. Moving from 1.4.0-rc.2 to it is a full stop: stop
+  the fleet and start it on this build.
+- The images carry only the tag `1.4.0-rc.3`, and `latest` stays on 1.3.0.
 
 ## [1.4.0-rc.2] - 2026-12-14
 
