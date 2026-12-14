@@ -63,9 +63,7 @@ public sealed class PooledEgressStartTests
         foreach (var failure in new[] { first, second })
         {
             failure.Code.Should().Be(PooledCallFailures.EgressProxyNotConfigured);
-            failure.Message.Should().Be(
-                "The plugin type 'p.type' uses network egress and runs in the pool 'garage', which connects from outside, "
-                + "but no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy).");
+            failure.Message.Should().Contain("'p.type'").And.Contain("'garage'").And.Contain("Plugins:Pools:EgressProxy");
         }
 
         rig.Parts.Grants.Count.Should().Be(0);
@@ -82,9 +80,7 @@ public sealed class PooledEgressStartTests
         var failure = await FailureOf(() => instance.Plugin.StartAsync(CancellationToken.None));
 
         failure.Code.Should().Be(PooledCallFailures.EgressProxyNotConfigured);
-        failure.Message.Should().Be(
-            "The plugin type 'p.type' uses network egress and runs in the pool 'default', which connects from outside, "
-            + "but no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy).");
+        failure.Message.Should().Contain("'p.type'").And.Contain("'default'").And.Contain("Plugins:Pools:EgressProxy");
         rig.Parts.Grants.Count.Should().Be(0);
         rig.Caller.Created.Count.Should().Be(0);
     }

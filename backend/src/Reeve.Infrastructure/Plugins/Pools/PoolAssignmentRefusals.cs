@@ -53,5 +53,5 @@ public static class PoolAssignmentRefusals
         new(PoolInGraceCode, $"The pool '{poolId}' lost its session; its instances are freed {grace.TotalSeconds:0} seconds after that. Try again then.");
 
     public static PoolAssignmentRefusedException EgressProxyNotConfigured(string pluginTypeId, string poolId) =>
-        new(EgressProxyNotConfiguredCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': it uses network egress, the pool connects from outside, and no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy). Nothing was changed; set the section, restart the backend and try again.");
+        new(EgressProxyNotConfiguredCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': it uses network egress and no egress proxy address is configured (Plugins:Pools:EgressProxy). Nothing was changed; set the section, restart the backend and try again.");
 }

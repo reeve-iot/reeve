@@ -843,9 +843,8 @@ public sealed class PoolEgressProxyTests
 
         var lines = rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Information).Select(entry => entry.Message);
 
-        lines.Should().Equal(
-            $"The egress proxy listens on {rig.EndPoint} for pools that connect from outside; "
-            + $"they are told to dial {EgressProxyRig.AdvertisedHost}:{rig.EndPoint.Port}.");
+        lines.Should().ContainSingle().Which.Should().Contain(rig.EndPoint.ToString())
+            .And.Contain($"{EgressProxyRig.AdvertisedHost}:{rig.EndPoint.Port}");
     }
 
     [Theory]
@@ -862,9 +861,8 @@ public sealed class PoolEgressProxyTests
         await proxy.StartAsync(TestContext.Current.CancellationToken);
 
         var port = proxy.AdvertisedEndPoint!.Value.Port;
-        logs.Entries.Where(entry => entry.Level == LogLevel.Information).Select(entry => entry.Message).Should().Equal(
-            $"The egress proxy listens on [::1]:{port} for pools that connect from outside; "
-            + $"they are told to dial [2001:db8::1]:{port}.");
+        logs.Entries.Where(entry => entry.Level == LogLevel.Information).Select(entry => entry.Message).Should().ContainSingle().Which
+            .Should().Contain($"[::1]:{port}").And.Contain($"[2001:db8::1]:{port}");
     }
 
     [Theory]

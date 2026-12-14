@@ -68,7 +68,7 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
         catch (SocketException exception)
         {
             throw new InvalidOperationException(
-                $"The egress proxy could not listen on {networkListen} for pools that connect from outside "
+                $"The egress proxy could not listen on {networkListen} "
                 + $"({ListenKeys}): {exception.SocketErrorCode}. "
                 + "Set the two keys to an address of this host and a port that is free.",
                 exception);
@@ -87,6 +87,6 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
 
     private static string DialHost(string host) => host.Contains(':') ? $"[{host}]" : host;
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The egress proxy listens on {EndPoint} for pools that connect from outside; they are told to dial {Host}:{Port}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "The egress proxy listens on {EndPoint}; pools are told to dial {Host}:{Port}.")]
     private static partial void LogListening(ILogger logger, IPEndPoint endPoint, string host, int port);
 }

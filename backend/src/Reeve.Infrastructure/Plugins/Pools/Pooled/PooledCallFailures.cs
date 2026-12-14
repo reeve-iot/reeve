@@ -55,7 +55,7 @@ internal static class PooledCallFailures
     public static PooledPluginCallException ProxyAddressMissing(string pluginTypeId, string poolId) =>
         new(
             EgressProxyNotConfigured,
-            $"The plugin type '{pluginTypeId}' uses network egress and runs in the pool '{poolId}', which connects from outside, but no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy).");
+            $"The plugin type '{pluginTypeId}' uses network egress and runs in the pool '{poolId}', but no egress proxy address is configured (Plugins:Pools:EgressProxy).");
 
     public static string RefusedInPool(string problem, string poolId) =>
         $"{problem} Refused by the pool '{poolId}'.";

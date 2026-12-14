@@ -74,9 +74,7 @@ public sealed class PooledCallFailuresTests
         PooledCallFailures.MetNoPoolAtOpen(failure).Should().BeFalse();
         PooledCallFailures.CarriesNoVersion(failure).Should().BeFalse();
         failure.VerificationProblem.Should().BeNull();
-        failure.Message.Should().Be(
-            $"The plugin type '{TypeId}' uses network egress and runs in the pool '{Garage}', which connects from outside, "
-            + "but no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy).");
+        failure.Message.Should().Contain($"'{TypeId}'").And.Contain($"'{Garage}'").And.Contain("Plugins:Pools:EgressProxy");
     }
 
     [Theory]

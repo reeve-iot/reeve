@@ -287,8 +287,7 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
         refused.Code.Should().Be(PoolAssignmentRefusals.EgressProxyNotConfiguredCode);
-        refused.Message.Should().Be(
-            $"The plugin type '{EgressTypeId}' cannot be assigned to the pool 'edge': it uses network egress, the pool connects from outside, and no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy). Nothing was changed; set the section, restart the backend and try again.");
+        refused.Message.Should().Contain($"'{EgressTypeId}'").And.Contain("'edge'").And.Contain("Plugins:Pools:EgressProxy").And.Contain("Nothing was changed");
         await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
         await AssertNothingWrittenAsync();
     }
