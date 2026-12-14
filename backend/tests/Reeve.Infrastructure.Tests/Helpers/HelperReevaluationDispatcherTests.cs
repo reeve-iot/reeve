@@ -166,14 +166,14 @@ public sealed class HelperReevaluationDispatcherTests
         for (var i = 0; i < iterations; i++)
             await handler(snapshot, CancellationToken.None);
 
-        var completedSynchronously = 0;
+        var completedAsynchronously = 0;
         var allocated = ThreadAllocations.During(iterations, () =>
         {
-            if (handler(snapshot, CancellationToken.None).IsCompletedSuccessfully)
-                completedSynchronously++;
+            if (!handler(snapshot, CancellationToken.None).IsCompletedSuccessfully)
+                completedAsynchronously++;
         });
 
-        completedSynchronously.Should().Be(iterations);
+        completedAsynchronously.Should().Be(0);
         allocated.Should().Be(0, "the warm dispatch path is allocation-free");
         queue.EnqueuedRequests.Should().BeEmpty();
 

@@ -91,6 +91,11 @@ TimescaleDB and Redis through `WebApplicationFactory`, so Docker must be running
 in-memory or SQLite substitute, because the schema, the time-series behaviour and the concurrency semantics are what
 is under test.
 
+A test that asserts a path allocates nothing measures it with `backend/tests/Shared/ThreadAllocations.cs`. The helper
+runs one unmeasured pass of the delegate, then three measurement windows, and returns the smallest, so one-time runtime
+work on the thread does not count while an allocation on every call still does. The assertion stays `Be(0)`: no
+threshold above zero, and no hand-written `GC.GetAllocatedBytesForCurrentThread` window in a test.
+
 A test whose result depends on how fast the machine is, such as a latency, percentile or throughput bound measured
 with a real clock, carries `[PerformanceFact]`. These are skipped unless
 `REEVE_RUN_PERFORMANCE_TESTS=1` is set, and CI does not run them.
