@@ -421,6 +421,8 @@ An update targets an existing instance:
 
 - Re-send the instance's display name and enabled state. Omitting the name renames the live instance.
 - Omit `config` until the operator edits a field. Prefill only declared parameter names.
+- The update consent lists only what the new version requests and the installed version did not (permissions, device types, hosts). The installed version's requests come from `GET api/plugins/types/{id}/permissions`.
+- A new optional ask starts unticked. A required ask that is not granted is ticked and locked. The grant sent is the grants the operator holds, plus the ticked asks, limited to what the new version requests. An optional permission the operator declined stays declined and is named as "not granted".
 
 Other rules:
 
@@ -550,6 +552,7 @@ Scene actions are canonical (kind-tagged envelopes with a `key`). A device's `st
 - A stored value no longer advertised keeps its chip and is named stale.
 - "Scene activated" appears only when every action ran. Skips are counted per action for operators and per device for residents.
 - Disabled scenes are listed in Basic and cannot be activated.
+- The action editor's device picker keys options by device id and shows device type and room under the name, because the endpoints of one Matter node share the node's name. Any picker over devices keys by id, never by label.
 
 ## Basic Start screen
 

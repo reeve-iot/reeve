@@ -14,6 +14,7 @@ import {
   Chip,
   Stack,
 } from '@mui/material'
+import { formatDeviceType } from '../admin/matter-bridge/format'
 import DeleteIcon from '@mui/icons-material/Delete'
 import Slider from '@mui/material/Slider'
 import type { TypedDeviceDetail, TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
@@ -477,6 +478,8 @@ export function SceneDeviceActionEditor({ action, devices, deviceDetailsById, de
             size="small"
             options={devices}
             getOptionLabel={(option) => option.friendlyName}
+            getOptionKey={(option) => option.id}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
             value={selectedDevice || null}
             onChange={(_, newValue) => newValue && handleDeviceChange(newValue.id)}
             renderInput={(params) => <TextField {...params} label="Device" />}
@@ -484,7 +487,9 @@ export function SceneDeviceActionEditor({ action, devices, deviceDetailsById, de
               <li {...props}>
                 <Box>
                   <Typography variant="body2">{option.friendlyName}</Typography>
-                  <Typography variant="caption" color="textSecondary">{option.roomName || 'No room'}</Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    {[formatDeviceType(option.deviceType), option.roomName || 'No room'].join(' · ')}
+                  </Typography>
                 </Box>
               </li>
             )}

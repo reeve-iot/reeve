@@ -23,6 +23,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginAbstractions;
 using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
@@ -260,6 +261,7 @@ public sealed class DeviceService(
         }
         catch (Exception exception) when (!IsInfrastructureFault(exception))
         {
+            LogCommandFailure(exception, device.Id, commandName, pluginTypeId);
             logEntry.Complete(CommandExecutionStatus.Failed, systemClock.UtcNow, exception.Message);
             await dbContext.SaveChangesAsync(cancellationToken);
             domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
@@ -585,6 +587,7 @@ public sealed class DeviceService(
         }
         catch (Exception exception) when (!IsInfrastructureFault(exception))
         {
+            LogCommandFailure(exception, device.Id, commandName, pluginTypeId);
             logEntry.Complete(CommandExecutionStatus.Failed, systemClock.UtcNow, exception.Message);
             await dbContext.SaveChangesAsync(cancellationToken);
             domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
@@ -1678,6 +1681,12 @@ public sealed class DeviceService(
         exception is TimeoutException
         || exception is PooledPluginCallException { Code: PoolForwardCodes.Failed }
         || (exception is TaskCanceledException { InnerException: TimeoutException } && !cancellationToken.IsCancellationRequested);
+
+    private void LogCommandFailure(Exception exception, Guid deviceId, string commandName, string? pluginTypeId) =>
+        logger.LogWarning(
+            exception,
+            "The command {CommandName} for device {DeviceId} of plugin type {PluginTypeId} failed in the plugin with {ExceptionType}.",
+            commandName, deviceId, pluginTypeId ?? UnknownPluginType, exception is PooledPluginCallException { Data: var data } && data.TryGetValue(PluginCallData.ExceptionType, out var pooledType) ? pooledType : exception.GetType().Name);
 
     private static bool IsInfrastructureFault(Exception exception) =>
         exception is OperationCanceledException or TimeoutException or OutOfMemoryException

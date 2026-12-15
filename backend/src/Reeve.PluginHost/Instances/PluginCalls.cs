@@ -24,6 +24,20 @@ internal static class PluginCalls
         }
     }
 
+    public static async Task RunCommandAsync(Func<CancellationToken, Task> call, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Start(call, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            throw exception is OperationCanceledException && cancellationToken.IsCancellationRequested
+                ? exception
+                : PluginFailures.ToCommandException(exception);
+        }
+    }
+
     public static async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken cancellationToken, LifecycleCall? tracked = null)
     {
         var task = Start(call, cancellationToken);

@@ -137,6 +137,19 @@ function escalatingPreview(): Record<string, unknown> {
   })
 }
 
+function stubPermissions(body: Record<string, unknown>): void {
+  server.use(http.get('*/api/plugins/types/:pluginTypeId/permissions', () => HttpResponse.json(body)))
+}
+
+function captureInstalls(): Record<string, unknown>[] {
+  const bodies: Record<string, unknown>[] = []
+  server.use(http.post('*/api/plugins/repositories/:repositoryId/install', async ({ request }) => {
+    bodies.push((await request.json()) as Record<string, unknown>)
+    return HttpResponse.json(installResponse())
+  }))
+  return bodies
+}
+
 function currentPermissions(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     instanceId: WIZARD_PLUGIN_INSTANCE_ID,
@@ -193,7 +206,7 @@ beforeEach(() => {
   stubWizardEndpoints()
   vi.spyOn(apiClient.workloads, 'list').mockResolvedValue(workloadListResponse() as never)
   vi.spyOn(apiClient.workloads.updates, 'preview').mockResolvedValue(cleanPreview() as never)
-  vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(currentPermissions() as never)
+  stubPermissions(currentPermissions())
 })
 
 describe('update wizard — steps driven by the backend privilege diff', () => {
@@ -303,17 +316,91 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
     expect(screen.queryByTestId('update-clean-summary')).not.toBeInTheDocument()
   })
 
-  it('treats a REVOKED permission as a new ask — the baseline is the grant, not the manifest', async () => {
-    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(
-      currentPermissions({
+  it('does not treat an optional permission the operator declined earlier as new, and does not grant it', async () => {
+    stubPermissions(currentPermissions({
         permissions: [{ code: 'devices.read', requested: true, required: false, granted: false }],
-      }) as never,
-    )
+      }))
+    const installs = captureInstalls()
     renderWizardUpdate()
 
-    expect(await screen.findByTestId('update-consent-asks')).toBeInTheDocument()
-    expect(screen.getByLabelText('permission devices.read')).toBeInTheDocument()
-    expect(stepLabels()).toEqual(['Consent', 'Deploy'])
+    await screen.findByTestId('update-clean-summary')
+    expect(screen.queryByTestId('update-consent-asks')).not.toBeInTheDocument()
+    expect(stepLabels()).toEqual(['Deploy'])
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(installs).toHaveLength(1))
+    expect(installs[0]).toMatchObject({ grantedPermissions: [] })
+  })
+
+  it('lists a new optional permission unticked and grants it only when the operator ticks it', async () => {
+    stubPermissions(currentPermissions({ permissions: [] }))
+    const installs = captureInstalls()
+    renderWizardUpdate()
+
+    const row = await screen.findByTestId('perm-row-devices.read')
+    expect(within(row).getByRole('checkbox')).not.toBeChecked()
+    await userEvent.click(within(row).getByRole('checkbox'))
+    await userEvent.click(await screen.findByTestId('consent-ack'))
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('wizard-next'))
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(installs).toHaveLength(1))
+    expect(installs[0]).toMatchObject({ grantedPermissions: ['devices.read'] })
+  })
+
+  it('leaves a new optional permission ungranted when the operator clicks through', async () => {
+    stubPermissions(currentPermissions({ permissions: [] }))
+    const installs = captureInstalls()
+    renderWizardUpdate()
+
+    await screen.findByTestId('perm-row-devices.read')
+    await userEvent.click(await screen.findByTestId('consent-ack'))
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('wizard-next'))
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(installs).toHaveLength(1))
+    expect(installs[0]).toMatchObject({ grantedPermissions: [] })
+  })
+
+  it('keeps a required permission that is not granted as a locked ask the update grants', async () => {
+    const requiredManifest = JSON.stringify({
+      ...(JSON.parse(deploymentManifestJson) as Record<string, unknown>),
+      permissions: [{ code: 'devices.read', required: true }],
+    })
+    stubPermissions(currentPermissions({
+        permissions: [{ code: 'devices.read', requested: true, required: true, granted: false }],
+      }))
+    const installs = captureInstalls()
+    renderWizardUpdate(requiredManifest)
+
+    const row = await screen.findByTestId('perm-row-devices.read')
+    expect(within(row).getByRole('checkbox')).toBeChecked()
+    expect(within(row).getByRole('checkbox')).toBeDisabled()
+    await userEvent.click(await screen.findByTestId('consent-ack'))
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('wizard-next'))
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(installs).toHaveLength(1))
+    expect(installs[0]).toMatchObject({ grantedPermissions: ['devices.read'] })
+  })
+
+  it('keeps the grants the operator holds when the update asks for nothing new', async () => {
+    const installs = captureInstalls()
+    renderWizardUpdate()
+
+    await screen.findByTestId('update-clean-summary')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(installs).toHaveLength(1))
+    expect(installs[0]).toMatchObject({ grantedPermissions: ['devices.read'] })
   })
 
   it('honours the allHostsGranted sentinel instead of re-prompting for "*"', async () => {

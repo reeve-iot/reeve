@@ -215,6 +215,7 @@ export function AuditLogPage() {
               options={actorOptions}
               value={selectedActor}
               getOptionLabel={actorLabel}
+              getOptionKey={(option) => option.id}
               isOptionEqualToValue={(option, value) => option.id === value.id}
               onChange={(_event, value) => setFilter({ ...filter, actorUserId: value?.id ?? '' })}
               size="small"

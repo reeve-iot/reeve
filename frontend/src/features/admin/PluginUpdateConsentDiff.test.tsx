@@ -258,6 +258,21 @@ describe('PluginUpdateConsentDiff — new asks', () => {
     expect(within(block).getByTestId('host-row-api.example.com')).toBeInTheDocument()
   })
 
+  it('names an optional permission declined earlier as not granted, without offering a checkbox for it', () => {
+    renderDiff({
+      asks: { permissions: [{ code: 'cache', required: false }], deviceTypes: [], hosts: [] },
+      declinedOptional: ['http.outbound'],
+    })
+    const declined = screen.getByTestId('update-consent-declined')
+    expect(declined).toHaveTextContent(permissionLabel('http.outbound'))
+    expect(screen.queryByRole('checkbox', { name: 'permission http.outbound' })).not.toBeInTheDocument()
+  })
+
+  it('shows no declined note when nothing was declined', () => {
+    renderDiff({ asks: { permissions: [{ code: 'cache', required: false }], deviceTypes: [], hosts: [] } })
+    expect(screen.queryByTestId('update-consent-declined')).not.toBeInTheDocument()
+  })
+
   it('reports the operator checking a new permission back through onAsksChange', async () => {
     const user = setupUser()
     const onAsksChange = vi.fn()

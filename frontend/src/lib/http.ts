@@ -200,6 +200,18 @@ function resendAfterAdmissionRefusal(config: InternalAxiosRequestConfig, refusal
   )
 }
 
+async function decodeBlobProblem(error: AxiosError): Promise<void> {
+  const response = error.response
+  if (!response || !(response.data instanceof Blob)) return
+  const contentType = readHeader(response.headers, 'content-type') ?? response.data.type
+  if (!/json/i.test(contentType ?? '')) return
+  try {
+    response.data = JSON.parse(await response.data.text())
+  } catch {
+    return
+  }
+}
+
 api.interceptors.response.use(
   (response) => {
     const code = (response.data as { errorCode?: unknown } | null | undefined)?.errorCode
@@ -218,7 +230,8 @@ api.interceptors.response.use(
     }
     return response
   },
-  (error: AxiosError) => {
+  async (error: AxiosError) => {
+    await decodeBlobProblem(error)
     if (isSessionEndingUnauthorized(error)) {
       endSession()
     }

@@ -280,16 +280,18 @@ export function WorkflowsPage() {
     }
   })
 
-  async function handleExport(workflowId: string, workflowName: string) {
-    const dto = await apiClient.workflows.export(workflowId)
-    const blob = new Blob([JSON.stringify(dto, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${workflowName.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.json`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
+  const exportMutation = useMutation({
+    mutationFn: async ({ workflowId, workflowName }: { workflowId: string; workflowName: string }) => {
+      const dto = await apiClient.workflows.export(workflowId)
+      const blob = new Blob([JSON.stringify(dto, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${workflowName.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+    },
+  })
 
   function handleBulkExport() {
     if (selectedWorkflowIds.size > 0) {
@@ -377,6 +379,21 @@ export function WorkflowsPage() {
           The workflow could not be switched: {enabledMutation.error.message}
         </Alert>
       )}
+      {deleteMutation.error && (
+        <Alert severity="error" onClose={() => deleteMutation.reset()} data-testid="workflow-delete-error">
+          The workflow could not be deleted: {deleteMutation.error.message}
+        </Alert>
+      )}
+      {exportMutation.error && (
+        <Alert severity="error" onClose={() => exportMutation.reset()} data-testid="workflow-export-error">
+          The export failed: {exportMutation.error.message}
+        </Alert>
+      )}
+      {bulkExportMutation.error && (
+        <Alert severity="error" onClose={() => bulkExportMutation.reset()} data-testid="workflow-bundle-export-error">
+          The bundle export failed: {bulkExportMutation.error.message}
+        </Alert>
+      )}
       {!scriptingSwitchedOn && scriptHoldersQuery.isError && (
         <Alert severity="warning" data-testid="workflow-script-holders-error">
           The deployment turned C# scripting off, and the check for workflows that hold a C# script block failed, so
@@ -452,7 +469,7 @@ export function WorkflowsPage() {
                     onEdit={() => setViewMode({ kind: 'edit', workflowId: workflow.id })}
                     onHistory={() => setViewMode({ kind: 'history', workflow })}
                     onDelete={() => setDeleteConfirmWorkflow(workflow)}
-                    onExport={() => handleExport(workflow.id, workflow.name)}
+                    onExport={() => exportMutation.mutate({ workflowId: workflow.id, workflowName: workflow.name })}
                     onEnabledChange={(isEnabled) => enabledMutation.mutate({ id: workflow.id, isEnabled })}
                     scriptingNotice={scriptHolderNoticeOf(workflow)}
                   />
@@ -476,7 +493,7 @@ export function WorkflowsPage() {
                     onEdit={() => setViewMode({ kind: 'edit', workflowId: workflow.id })}
                     onHistory={() => setViewMode({ kind: 'history', workflow })}
                     onDelete={() => setDeleteConfirmWorkflow(workflow)}
-                    onExport={() => handleExport(workflow.id, workflow.name)}
+                    onExport={() => exportMutation.mutate({ workflowId: workflow.id, workflowName: workflow.name })}
                     onEnabledChange={(isEnabled) => enabledMutation.mutate({ id: workflow.id, isEnabled })}
                     scriptingNotice={scriptHolderNoticeOf(workflow)}
                   />

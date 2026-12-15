@@ -784,10 +784,13 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
     queryKey: queryKeys.pluginPermissions(pluginTypeId),
     queryFn: ({ signal }) => apiClient.pluginPermissions.get(pluginTypeId, signal),
     enabled: canManage && updateAvailable,
+    retry: false,
   })
   const currentGrantedCodes = (permissionsQuery.data?.permissions ?? []).filter((p) => p.granted).map((p) => p.code)
   const currentGrantedTypes = permissionsQuery.data?.deviceTypesGranted ?? []
   const currentGrantedHosts = permissionsQuery.data?.allHostsGranted ? ['*'] : (permissionsQuery.data?.hostsGranted ?? [])
+  const allDeviceTypesGranted = permissionsQuery.data?.allDeviceTypesGranted === true
+  const grantUnreadable = permissionsQuery.isError
   const additionalAsks = additionalUpdateAsks(
     manifestRequestedPermissions(latestManifest),
     manifestRequestedDeviceTypes(latestManifest),
@@ -795,6 +798,12 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
     currentGrantedCodes,
     currentGrantedTypes,
     currentGrantedHosts,
+    {
+      codes: (permissionsQuery.data?.permissions ?? []).filter((p) => p.requested).map((p) => p.code),
+      deviceTypes: permissionsQuery.data?.deviceTypesRequested ?? [],
+      hosts: permissionsQuery.data?.hostsRequested ?? [],
+    },
+    allDeviceTypesGranted,
   )
   const latestReqCodes = manifestRequestedPermissions(latestManifest).map((p) => p.code)
   const latestReqTypes = manifestRequestedDeviceTypes(latestManifest)
@@ -808,6 +817,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
       latestReqCodes,
       latestReqTypes,
       latestReqHosts,
+      allDeviceTypesGranted,
     )
     lastGrantRef.current = merged
     updateMutation.mutate({ granted: merged })
@@ -898,7 +908,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
             ref={updateButtonRef}
             size="small"
             variant={deepLinkHighlight ? 'contained' : 'outlined'}
-            disabled={!canManage || updateMutation.isPending || updateBlockedTitle !== undefined || placement.typesPending}
+            disabled={!canManage || updateMutation.isPending || updateBlockedTitle !== undefined || placement.typesPending || permissionsQuery.isPending || grantUnreadable}
             title={updateBlockedTitle}
             data-testid="user-update-btn"
             onBlur={() => setDeepLinkHighlight(false)}
@@ -917,6 +927,16 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
           >
             {updateMutation.isPending ? 'Updating...' : `Update to v${latestVersion}`}
           </Button>
+          {grantUnreadable && (
+            <Alert
+              severity="error"
+              sx={{ mt: 1 }}
+              data-testid="update-grant-unreadable"
+              action={<Button color="inherit" size="small" onClick={() => void permissionsQuery.refetch()}>Retry</Button>}
+            >
+              The plugin's current permissions could not be read, so this update cannot be confirmed without losing them. Retry.
+            </Alert>
+          )}
           {updateMutation.error && updateAnomalies === null && (
             <Alert severity="error" sx={{ mt: 1 }}>{(updateMutation.error as Error).message}</Alert>
           )}

@@ -79,7 +79,7 @@ public sealed class PluginDeleteDuringUpdateConflictTests
         var service = Substitute.For<IResourceIndexService>();
         service.DeleteIndexAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .ThrowsAsyncForAnyArgs(PluginUpdateInProgressException.ForRepository(TargetId, IntentId));
-        var controller = WithUser(new ResourceIndexesController(service));
+        var controller = WithUser(new ResourceIndexesController(service, Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>()));
 
         await AssertConflictNamingTheUpdateAsync(() => controller.DeleteIndex(TargetId, CancellationToken.None));
     }
