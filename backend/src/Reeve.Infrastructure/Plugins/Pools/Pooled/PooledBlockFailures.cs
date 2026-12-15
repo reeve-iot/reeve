@@ -57,7 +57,7 @@ internal static class PooledBlockFailures
     public static PooledBlockCodedException NestedPlacesTaken(string blockTypeId, string pluginTypeId) =>
         new(
             PooledBlockCodes.NestedPlacesTaken,
-            $"The block '{blockTypeId}' runs in a workflow that a script started, and every one of the {PoolCallLimits.MaxOutstandingPerOwner} block places of the plugin type '{pluginTypeId}' on this replica is taken, so it was refused instead of waiting for a place that a waiting script may hold. Let fewer runs of the type's blocks wait on a workflow they trigger at the same time.");
+            $"The block '{blockTypeId}' runs in a workflow that a script started, and every one of the {PoolCallLimits.MaxOutstandingPerOwner} block places of the plugin type '{pluginTypeId}', or of the {PoolCallLimits.MaxOutstandingPerWork} block places all types share, on this replica is taken, so it was refused instead of waiting for a place that a waiting script may hold. Let fewer runs of the type's blocks wait on a workflow they trigger at the same time.");
 
     public static PooledBlockCodedException RevealUnavailable() =>
         new(

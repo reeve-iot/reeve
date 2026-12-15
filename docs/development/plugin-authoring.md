@@ -736,13 +736,14 @@ which plugins share a pool:
   C# scripting is switched on, and only when the built-in script block does not hold it.
 - The script host is there only when the operator granted `workflows.script-host`, to any plugin type. Every call acts as the workflow
   owner and in the run's execution; you cannot name another user.
-- `Time` reads the backend's clock as it was when the backend issued the call, before any wait for a place. `Logger`
+- `Time` is the backend's clock as it was when the backend issued the call, before any wait for a place, plus the time
+  that has passed in the pool since the execution began. `Logger`
   is your scope's logger, and `CreateHttpClient` builds a client of your outbound egress, so it needs `http.outbound`. `GuardEgress` changes nothing in a pool, where the egress proxy guards
   every request.
 - `TriggerWorkflowAsync` waits for the workflow without a deadline and throws the same `WorkflowStartRefusedException`,
   `WorkflowVersionRefusedException` and `WorkflowParkedException` as the built-in block, and refuses a cycle and a chain
   deeper than ten. A block of your type in the started workflow fails with `plugin-block-nested-places-taken` when all
-  16 places of your type are taken; the 32-per-work and 48-per-session limits queue.
+  16 places of your type or all 32 block places the types share are taken.
 - A call fails with an `InvalidOperationException` when the execution was forwarded to the backend that hosts your
   pool: the script host is served only on that backend's own executions.
 

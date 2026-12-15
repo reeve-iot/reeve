@@ -75,7 +75,7 @@ Upgrading:
   when the plugin holds `workflows.script-host`: every call acts as the workflow owner in the run's execution, `Time`
   reads the backend's clock, `TriggerWorkflowAsync` waits without a deadline and throws the same refusals as the
   built-in block, and a block of the type in a workflow a script started fails with `plugin-block-nested-places-taken`
-  when all 16 places of the type are taken. A script host call is refused on an execution forwarded from another
+  when all 16 places of the type, or all 32 block places the types share, are taken. A script host call is refused on an execution forwarded from another
   backend ([plugins](docs/architecture/plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)).
 - **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
   and stop, removal that keeps the data by default, and boot-time enforcement. A type may be single per installation,

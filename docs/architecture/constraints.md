@@ -477,7 +477,8 @@ workflow a script starts to end. That call runs under its own owner, the type's 
 so a waiting trigger never holds a place of the type's other host calls. Each owner, an instance or the code of one
 plugin type (`PoolOwners`), has at most 16 outstanding calls in each direction, lease and holder calls included, so a
 long call cannot take the places of other owners. A block of a run that a script started is refused with
-`plugin-block-nested-places-taken` when every one of the 16 block places of its type on that replica is taken, instead
+`plugin-block-nested-places-taken` when every one of the 16 block places of its type, or of the 32 block places all types
+share, on that replica is taken, instead
 of queueing behind the blocks that wait for it. A call has one of three classes: ordinary, urgent (8 places) or reserved (4 places), and only
 `plugin.lease.lost`, `pool.shutdown` and `host.lease.check` are reserved, so the lease check and the loss notice never
 wait behind other traffic.

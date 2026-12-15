@@ -2805,10 +2805,11 @@ value. `ScriptHostEndpoints` serves them on the backend:
   `value_not_carried`.
 
 A workflow a script starts may run a block of the same type, and that block needs a place of `type:<id>/blocks` while
-the block that started it holds one. The backend counts the places it has taken under each work owner on each replica,
-and a block executing in a run that a script started is refused with `plugin-block-nested-places-taken` when all
-sixteen are taken, instead of queueing behind blocks that wait for it. Only the sixteen places of the block's type are
-counted: the limits of 32 calls per work and 48 per session still queue. Any other block queues as before.
+the block that started it holds one. The backend counts the places it has taken under each work owner and each work on
+each replica, and a block executing in a run that a script started is refused with `plugin-block-nested-places-taken`
+when the sixteen places of its type or the 32 places of the `blocks` work that all types share are taken, instead of
+queueing behind blocks that wait for it. The limit of 48 calls per session is not counted and still queues. Any other
+block queues as before.
 
 ### What proves the workflow blocks of a pooled type
 

@@ -702,8 +702,9 @@ input (webhook bodies, device payloads) into a script without strict validation.
 A native plugin of type `csharp-script` can provide the same block and run scripts in its pool, when the built-in block
 is not registered. A script there has the same `Host`, acting as the workflow owner, with three differences: it needs the
 plugin's grant of `workflows.script-host`, its `CreateHttpClient` goes through the plugin's outbound egress (which needs
-`http.outbound`, and `GuardEgress` has no effect there), and its `Host` refuses every call with an
-`InvalidOperationException` when the execution was forwarded from another backend.
+`http.outbound`, and `GuardEgress` has no effect there), and when the execution was forwarded from another backend its
+`Host` refuses every call that reaches the backend with an `InvalidOperationException`, while `Time`, `Logger` and
+`CreateHttpClient` keep working.
 
 A compiled script is cached by the hash of its source (at most 128 scripts, least recently used evicted) only to skip
 recompiling, so a full cache never fails a run. Each compilation's code lives in a collectible load context that is

@@ -7,43 +7,54 @@ internal sealed class PooledWorkPlaces
 {
     private readonly Lock gate = new();
 
-    [SingleNodeState("The calls this process has sent or queued to one of its own pool replicas under each work owner, so a nested block can tell that the owner's places are all taken. A peer replica counts its own calls to its own pools, and a restarted process starts with none because its pools ended with it.")]
-    private readonly Dictionary<(PoolReplicaId Replica, string Owner), int> taken = [];
+    [SingleNodeState("The calls this process has sent or queued to one of its own pool replicas under each work owner and each work, so a nested block can tell that the places it would wait for are all taken. A peer replica counts its own calls to its own pools, and a restarted process starts with none because its pools ended with it.")]
+    private readonly Dictionary<(PoolReplicaId Replica, string Key), int> taken = [];
 
-    public Place? TryTake(PoolReplicaId replica, string owner, bool refuseWhenFull)
+    public Place? TryTake(PoolReplicaId replica, string owner, string work, bool refuseWhenFull)
     {
-        var key = (replica, owner);
+        var ownerKey = (replica, owner);
+        var workKey = (replica, WorkKey(work));
         lock (gate)
         {
-            var count = taken.GetValueOrDefault(key);
-            if (refuseWhenFull && count >= PoolCallLimits.MaxOutstandingPerOwner)
+            var ownerCount = taken.GetValueOrDefault(ownerKey);
+            var workCount = taken.GetValueOrDefault(workKey);
+            if (refuseWhenFull && (ownerCount >= PoolCallLimits.MaxOutstandingPerOwner || workCount >= PoolCallLimits.MaxOutstandingPerWork))
             {
                 return null;
             }
 
-            taken[key] = count + 1;
+            taken[ownerKey] = ownerCount + 1;
+            taken[workKey] = workCount + 1;
         }
 
-        return new Place(this, key);
+        return new Place(this, ownerKey, workKey);
     }
 
-    private void Release((PoolReplicaId Replica, string Owner) key)
+    private static string WorkKey(string work) => "work:" + work;
+
+    private void Release((PoolReplicaId Replica, string Key) key)
+    {
+        var count = taken[key] - 1;
+        if (count == 0)
+        {
+            taken.Remove(key);
+        }
+        else
+        {
+            taken[key] = count;
+        }
+    }
+
+    private void Release((PoolReplicaId Replica, string Key) ownerKey, (PoolReplicaId Replica, string Key) workKey)
     {
         lock (gate)
         {
-            var count = taken[key] - 1;
-            if (count == 0)
-            {
-                taken.Remove(key);
-            }
-            else
-            {
-                taken[key] = count;
-            }
+            Release(ownerKey);
+            Release(workKey);
         }
     }
 
-    internal sealed class Place(PooledWorkPlaces places, (PoolReplicaId Replica, string Owner) key) : IDisposable
+    internal sealed class Place(PooledWorkPlaces places, (PoolReplicaId Replica, string Key) ownerKey, (PoolReplicaId Replica, string Key) workKey) : IDisposable
     {
         private int released;
 
@@ -51,14 +62,14 @@ internal sealed class PooledWorkPlaces
         {
             if (Interlocked.Exchange(ref released, 1) == 0)
             {
-                places.Release(key);
+                places.Release(ownerKey, workKey);
             }
         }
     }
 }
 
 internal sealed class PooledWorkPlacesTakenException(string owner)
-    : Exception($"Every one of the {PoolCallLimits.MaxOutstandingPerOwner} places of '{owner}' on this replica is taken.")
+    : Exception($"Every one of the {PoolCallLimits.MaxOutstandingPerOwner} places of '{owner}', or of the {PoolCallLimits.MaxOutstandingPerWork} places its work shares with other types, on this replica is taken.")
 {
     public string Owner { get; } = owner;
 }

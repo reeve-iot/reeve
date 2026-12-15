@@ -62,7 +62,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
         var owner = work is null ? PoolOwners.Type(PluginTypeId) : PoolOwners.TypeWork(PluginTypeId, work);
         using var place = work is null
             ? null
-            : places.TryTake(ReplicaId, owner, refuseWhenWorkPlacesTaken) ?? throw new PooledWorkPlacesTakenException(owner);
+            : places.TryTake(ReplicaId, owner, work, refuseWhenWorkPlacesTaken) ?? throw new PooledWorkPlacesTakenException(owner);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Ended);
         try
         {
