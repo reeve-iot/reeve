@@ -427,7 +427,8 @@ could be read then, or a signature forged:
   which have no TLS 1.3.
 
 Mitigation: offer the hybrid at the edge and in `ssl_groups`
-([requirements](../../operations/requirements.md)).
+([requirements](../../operations/requirements.md)), and update the Bluetooth plugin to a release built against SDK
+1.9 or later.
 
 ## Cameras
 
