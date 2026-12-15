@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214131637_AddWorkloadApplications";
+    public override string LastMigrationId => "20261215105021_AddPluginPoolApplications";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2848,6 +2848,11 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("id");
 
+                b.Property<Guid?>("ApplicationId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("uuid")
+                    .HasColumnName("application_id");
+
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at_utc");
@@ -2863,6 +2868,10 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("name");
 
+                b.Property<string>("ProtectedToken")
+                    .HasColumnType("text")
+                    .HasColumnName("protected_token");
+
                 b.Property<int>("RequiredProcesses")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("integer")
@@ -2876,12 +2885,19 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("ApplicationId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_plugin_pools_application_id");
+
                 b.HasIndex("IsDefault")
                     .IsUnique()
                     .HasDatabaseName("ux_plugin_pools_single_default")
                     .HasFilter("is_default");
 
-                b.ToTable("plugin_pools", "integration");
+                b.ToTable("plugin_pools", "integration", t =>
+                    {
+                        t.HasCheckConstraint("ck_plugin_pools_application_token", "(application_id IS NULL) = (protected_token IS NULL)");
+                    });
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.PluginPoolAssignment", b =>

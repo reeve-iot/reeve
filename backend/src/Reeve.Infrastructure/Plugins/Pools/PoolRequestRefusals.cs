@@ -9,6 +9,8 @@ public static class PoolRequestRefusals
     public const string PoolNameInvalidCode = "pool_name_invalid";
     public const string RequiredProcessesInvalidCode = "pool_required_processes_invalid";
     public const string PoolExistsCode = "pool_exists";
+
+    public const string PoolNotDeployedCode = "pool_not_deployed";
     public const string PoolUnknownCode = "pool_unknown";
     public const string PoolHasTypesCode = "pool_has_types";
     public const string PoolHostsUnreadableCode = "pool_hosts_unreadable";
@@ -30,6 +32,11 @@ public static class PoolRequestRefusals
 
     public static PluginPoolRefusedException PoolExists(string poolId) =>
         new(PoolExistsCode, $"The pool '{poolId}' already exists.");
+
+    public static PluginPoolRefusedException PoolNotDeployed(string poolId) =>
+        new(PoolNotDeployedCode,
+            $"The pool '{poolId}' is not deployed by Reeve, so it has no workload and cannot connect. Deploy a pool, move its "
+            + "types there and delete this one.");
 
     public static PluginPoolRefusedException PoolUnknown(string poolId) =>
         new(PoolUnknownCode, $"The pool '{poolId}' does not exist.");

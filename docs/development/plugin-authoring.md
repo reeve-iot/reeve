@@ -520,9 +520,8 @@ Motion on a camera is an event, not a state, and the host decides when a stretch
 
 ## Write as if the plugin ran in its own process
 
-A native plugin runs in a pool process that a container runtime or the developer starts apart from the backend: the Helm
-chart's Deployment and the Compose service `plugin-pool` run one, and the `pool` launch profile of `Reeve.PluginHost` is
-the developer's own. The code does not share a process with the host, and it has one copy: the instance runs in the pool
+A native plugin runs in a pool process apart from the backend, the workload of a `plugin-pool` application that Reeve
+deploys through its workload provider ([plugin pools](../operations/plugin-pools.md)). The code does not share a process with the host, and it has one copy: the instance runs in the pool
 at the pool's host, the backend replica that holds the pool's session, and nowhere else.
 The unit is one package. Every instance of the package and its type-level parts (trigger and workflow-block
 registrations, alert subscribers, config, repair and action flows) share it, and nothing else is guaranteed to share

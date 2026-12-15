@@ -127,9 +127,10 @@ public sealed class TestController : ControllerBase
                       -- What a plugin was installed from and at which version: auto-update follows it, and the
                       -- module row is how a workload resolves its manifest (without it: HOLD, and 404 on edits).
                       'integration.plugin_installations',
-                      -- The pool the stack runs, with the types placed in it: the pool process holds the token of the row.
                       'integration.plugin_pools',
                       'integration.plugin_pool_assignments',
+                      'core.workload_applications',
+                      'core.workload_application_releases',
                       {{workloadModules}},
                       {{workloadInstances}},
                       'integration.workload_tokens',
@@ -338,16 +339,22 @@ public sealed class TestController : ControllerBase
             return BadRequest("E2E:PoolToken is not set.");
 
         var hash = Reeve.Infrastructure.Plugins.Pools.External.PoolTokens.Hash(token);
+        var protectedToken = services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.External.PoolTokenProtector>()
+            .Protect(new Reeve.Infrastructure.Plugins.Pools.External.GeneratedPoolToken(token, hash));
         const string poolId = "default";
         var row = await _dbContext.PluginPools.SingleOrDefaultAsync(pool => pool.Id == poolId, cancellationToken);
         if (row is null)
         {
-            row = new Reeve.Domain.Entities.PluginPool(poolId, "Default", hash, _clock.UtcNow);
+            row = Reeve.Domain.Entities.PluginPool.ForApplication(poolId, "Default", hash, protectedToken, Guid.NewGuid(), _clock.UtcNow);
             _dbContext.PluginPools.Add(row);
+        }
+        else if (row.ApplicationId is null)
+        {
+            return Conflict("The default pool row was made before pools became applications. Start the E2E stack on a new database.");
         }
         else if (!string.Equals(row.TokenHash, hash, StringComparison.Ordinal))
         {
-            row.ReplaceTokenHash(hash);
+            row.ReplaceToken(hash, protectedToken);
         }
 
         if (!row.IsDefault)

@@ -696,13 +696,12 @@ One setting holds for every pool.
 
 ### The pool processes
 
-Every pool is a process that dials the backend with the token the panel showed
-it: the chart runs it as a Deployment, `docker-compose.plugin-pool.yml` runs it as the service `plugin-pool` ([plugin
-pools](plugin-pools.md#the-pool-of-the-compose-stack)), and a developer runs it as a second command
-([getting started](../development/getting-started.md#running-the-backend-from-source)). The chart's pools are set up as
-described in [the chart's plugin pools](helm-values.md#plugin-pools); a pool you run yourself is described in [plugin
-pools](plugin-pools.md), and of these settings only `Plugins:Pools:EgressProxy` concerns it. What a plugin of a pool
-shares with the backend is in
+Every pool is a Reeve application that the workload provider runs and that dials the backend with the token Reeve
+generated for it ([where Reeve runs a pool](plugin-pools.md#where-reeve-runs-a-pool)). Its image is the product image
+`plugin-pool` (`Workloads:ProductImages:Components:plugin-pool`, [workloads
+configuration](workloads-configuration.md)), and of the settings below only `Plugins:Pools:EgressProxy` concerns where
+it runs. `Managed:Pools` is refused at start: a pool is deployed only in the Pools tab. What a plugin of a pool shares
+with the backend is in
 [plugin trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
 
 The pool process runs in a container of its own, so its memory is bounded by that container, and a pooled plugin that
@@ -712,8 +711,7 @@ or the scope, so one pooled plugin can reach another's tokens, configuration, eg
 refresh context ([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
 
 No health check reads the pool process: a replica whose pool is not connected stays ready
-([the signals to watch instead](observability.md#health-checks)). A pool can keep a file that says its handshake was
-accepted ([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it.
+([the signals to watch instead](observability.md#health-checks)).
 
 Each replica runs the egress proxy of its pools. Every pool dials the proxy's one listener, so a plugin of a pool that
 holds `http.outbound` needs `Plugins:Pools:EgressProxy`. The listener exists only when `Plugins:Pools:EgressProxy` is
@@ -722,9 +720,9 @@ plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin).
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Plugins:Pools:Default:Token` | not read | Refused at start while set, also as `_FILE` or `_REF`: the backend takes no pool token from configuration. Every pool is created in the panel, which shows its token once, and `Plugins:Pools:Default:RequiredProcesses` is refused in the same way ([upgrading](upgrading.md#pools-are-created-in-the-panel)) |
+| `Plugins:Pools:Default:Token` | not read | Refused at start while set, also as `_FILE` or `_REF`: the backend takes no pool token from configuration. Every pool is deployed in the panel, and Reeve generates and keeps its token. `Plugins:Pools:Default:RequiredProcesses` is refused in the same way ([upgrading](upgrading.md#plugin-pools-are-reeve-applications)) |
 | `Plugins:Pools:EgressProxy:ListenAddress` | unset | The address of the listener: an IP address literal such as `0.0.0.0`, with no brackets and no port. An IPv4 address is four decimal numbers without leading zeros. Use an address of this host that only the pools' network can reach |
-| `Plugins:Pools:EgressProxy:Port` | unset | The port of the listener, 1 to 65535, and the port the pools are told to dial. It must be free on `ListenAddress` and must not be the backend's own port, and a Compose port mapping or a Kubernetes Service has to map it to the same number. The value 0 lets the system choose the port and is accepted only with a loopback `ListenAddress` such as `127.0.0.1`, for a pool that runs on the backend's own host, as in a developer's run; the pools are told the port that was bound |
+| `Plugins:Pools:EgressProxy:Port` | unset | The port of the listener, 1 to 65535, and the port the pools are told to dial. It must be free on `ListenAddress` and must not be the backend's own port, and a Compose port mapping or a Kubernetes Service has to map it to the same number. The value 0 lets the system choose the port and is accepted only with a loopback `ListenAddress` such as `127.0.0.1`, which no pool container reaches; the pools are told the port that was bound |
 | `Plugins:Pools:EgressProxy:AdvertisedHost` | unset | The host the pools are told to dial: a host name or an IP address literal of at most 253 characters, a bracketed IPv6 literal such as `[::1]` included. Each pool resolves a host name itself, so it has to resolve in the pool's network |
 
 The three `EgressProxy` keys are set together or not at all, because a listener on a wildcard address cannot name itself
@@ -737,14 +735,12 @@ counts as a failed boot toward safe mode. The options are read once, so a change
 pool gets no proxy: a plugin of a pool that holds `http.outbound` fails its start with `egress_proxy_not_configured`;
 the backend's log and the instance's health show the text, which names the section, and not the code ([what to
 do](troubleshooting.md#a-pool-or-assignment-refusal)); the request that assigns such a type to the pool is refused with
-the same code before anything changes (a type declared under `Managed:Pools` is written without that request, and its
-starts fail with the code until the section is set and the backend restarts), and this holds for a pool placed in the
-backend's own network namespace too, which needs the section with a loopback `ListenAddress` and `AdvertisedHost`. In
+the same code before anything changes. In
 safe mode the listener is not started. A clustered host takes the section on every replica, each advertising its own
 address. The listener has no authentication of its own beyond the per-binding password, so the port must be reachable
 from the pools' network only. The hop is not encrypted: the binding's credentials, every destination host name and port
-and the whole request and answer of a plain-HTTP target cross it in clear, and TLS on `REEVE_POOL_URL` does not cover
-this port. See the limitation on reaching the network through the proxy in [known
+and the whole request and answer of a plain-HTTP target cross it in clear, and TLS on the pool's gateway URL does not
+cover this port. See the limitation on reaching the network through the proxy in [known
 limitations](../architecture/security/known-limitations.md), and [plugin
 pools](plugin-pools.md#network-egress-of-a-pool).
 
@@ -1191,9 +1187,7 @@ default may be left out.
 | `ERROR_REPORTING_FRONTEND_ENABLED`, `ERROR_REPORTING_FRONTEND_DSN`, `ERROR_REPORTING_FRONTEND_TUNNEL` | `false`, empty, empty | `ErrorReporting__Frontend__*` | |
 | `ANALYTICS__RAWRETENTIONDAYS`, `ANALYTICS__HOURLYRETENTIONDAYS`, `ANALYTICS__ROUTINGTHRESHOLDDAYS` | `90`, `1825`, `7` | `Analytics__*` | See [history and retention](#history-and-retention) |
 | `CAMERAMOTION__PTZQUIETSECONDS` | `10` | `CameraMotion__PtzQuietSeconds` | |
-| `REEVE_POOL_ID` | none; required by `docker-compose.plugin-pool.yml` | the pool container's `REEVE_POOL_ID` | The id of the plugin pool the overlay runs, as created in the panel. The token is never set here: it is the file `secrets/plugin-pool-token` ([plugin pools](plugin-pools.md#run-it-beside-the-backends-compose-stack)) |
-| `REEVE_POOL_GATEWAY_URL` | `http://backend:8080` | the pools' `REEVE_POOL_URL` | The address the pool of the Compose files dials. With `docker-compose.multi.yml` set it to `http://balancer:8080` so a pool reaches any backend ([running multiple replicas](running-multiple-replicas.md#plugin-pools)) |
-| `REEVE_POOL_EGRESS_PORT` | `1080` | `Plugins__Pools__EgressProxy__Port` | The port of each backend's egress proxy for the pools, in `docker-compose.yml`, `docker-compose.multi.yml` and so for the pool of `docker-compose.plugin-pool.yml`. The port is published on no host interface. The pool host's own variables (`REEVE_POOL_URL`, `REEVE_POOL_TOKEN_FILE`, `REEVE_POOL_FILES_DIR`) are in [plugin pools](plugin-pools.md#settings-of-the-pool) |
+| `REEVE_POOL_EGRESS_PORT` | `1080` | `Plugins__Pools__EgressProxy__Port` | The port of each backend's egress proxy for the pools, in `docker-compose.yml` and `docker-compose.multi.yml`. The port is published on no host interface. What Reeve gives a pool's workload is in [plugin pools](plugin-pools.md#settings-of-the-pool) |
 | `DATABASE__POOL__MAXSIZE` | `20` | `Database__Pool__MaxSize` | Raise with Postgres `max_connections` |
 | `DOCKER_GID` | none; required by `docker-compose.docker-workloads.yml` | the backend's supplementary group | The group owning `/var/run/docker.sock` on the host (`stat -c '%g' /var/run/docker.sock`). Read only by the Docker workloads overlay |
 | `COMPOSE_FILE` | unset | Compose itself | `docker-compose.yml:docker-compose.docker-workloads.yml` keeps the Docker workloads overlay in every later `docker compose` command run in `deploy/` |
@@ -1213,10 +1207,9 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | File | Use |
 |---|---|
 | `docker-compose.yml` | The base stack: TimescaleDB, Redis, the backend and the frontend, plus the `media-plane` profile. The Matter bridge is not part of it: Reeve deploys it as an [application](matter-bridge.md#deploying-it), through the Docker workloads overlay or, without it, the Manual provider |
-| `docker-compose.docker-workloads.yml` | Opt-in. Gives the backend the Docker socket, the socket's group (`DOCKER_GID`) and the `reeve-workloads` network, so the Docker workload provider can run sidecars. Root on the host; single backend only. See [the Docker socket](deployment.md#the-docker-socket) |
+| `docker-compose.docker-workloads.yml` | Opt-in. Gives the backend the Docker socket, the socket's group (`DOCKER_GID`) and the `reeve-workloads` network, so the Docker workload provider can run sidecars and plugin pools, and advertises the egress proxy there as `reeve-backend`. Root on the host; single backend only. See [the Docker socket](deployment.md#the-docker-socket) |
 | `docker-compose.media-plane-secrets.yml` | Reads the plane password and ingest secret from files (`Cameras__MediaPlane__Password_FILE`, `IngestSecret_FILE`). MediaMTX itself takes no `_FILE` form, so the plane's own copy stays an environment value |
-| `docker-compose.plugin-pool.yml` | Opt-in. The plugin pool of the stack (the service `plugin-pool`), beside the backend, on the stack's default network, which the backend waits for when it stops. Reads `REEVE_POOL_ID` from `.env` and the pool's token from `secrets/plugin-pool-token`. Combines with the multi-replica overlay; set `REEVE_POOL_GATEWAY_URL` then |
-| `docker-compose.multi.yml` | Three backend replicas behind a balancer. Each has its own egress proxy address and holds no pool token; see [running multiple replicas](running-multiple-replicas.md) |
+| `docker-compose.multi.yml` | Three backend replicas behind a balancer. Each has its own egress proxy address; see [running multiple replicas](running-multiple-replicas.md) |
 | `docker-compose.multi.profile-secrets.yml` | The bridge token and media-plane secret files for `backend2` and `backend3` of the multi-replica overlay |
 | `docker-compose.secret-providers.yml` | Declares one Vault or OpenBao provider and moves the start-up secrets to references. AppRole by default; the token method is `Auth__Method=token` with `Auth__Token__File` |
 | `docker-compose.secret-providers-agent.yml` | An OpenBao Agent (`openbao/openbao:2.7.3`) that renders the database password into a tmpfs file the backend reads with `_FILE`, with AppRole credentials and CA setup (`secrets-providers/agent.hcl`, `postgres-password.ctmpl`) |
@@ -1565,7 +1558,7 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 | `backend.shutdown.gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15-3600, the chart's bound), after which the kubelet kills what is left. Some stops (a trigger plugin's dispose) do not observe the shutdown token, which is what the room between the two is for. |
 | `backend.shutdown.preStopSleepSeconds` | `5` | A native `preStop` sleep (0-60, the chart's bound; 0 renders none) before the backend gets SIGTERM. The native sleep action needs Kubernetes 1.30, the chart's minimum. The endpoint removal and the signal start together and the gateway learns of the removal later, so without it new requests reach a pod that has stopped accepting. The kubelet counts it inside the grace period. |
 | `backend.poolEgressProxy.port` | `1080` | The port of the proxy a pool reaches the network through (`Plugins__Pools__EgressProxy__Port`). Every backend pod listens on it on every address and advertises its own pod address; the backend Service does not carry it. It must not be 8080. |
-| `pools` | `[]` | The plugin pools the chart runs: one Deployment of one replica per entry and, for `token`, a Secret. An entry is `id` (the id of a pool created in the panel or in managed configuration) and exactly one of `token` (the token the panel showed; the backend reads no pool token from its configuration) and `existingSecret` (`name` and `key`), and may set `extraEnv` (the pool container's environment, rendered last so it wins; the pool gets none of `backend.extraEnv`, so a `DOTNET_*` setting goes here), `resources` (a request of `100m` and `256Mi` and no limit when absent; never taken from `resources.backend`), `hostNetwork` (which also sets `dnsPolicy: ClusterFirstWithHostNet`), `nodeSelector`, `tolerations` and `affinity`. The panel chooses the default pool; the chart has no setting for it, and `defaultPool` fails the render. Pools render with any number of backend replicas. See [Plugin pools](helm-values.md#plugin-pools). |
+| `pools` | unset | Refused: the chart runs no plugin pool. Reeve deploys each pool through the Kubernetes workload provider from the Pools tab; any `pools` value, an empty list included, and `defaultPool` fail the render. See [Plugin pools](helm-values.md#plugin-pools). |
 
 Both shutdown values are set instead of the platform's 30 s on each side, where a save beginning at the host's
 deadline would land on the kill. The render requires the grace period less the preStop sleep to exceed the timeout
@@ -1791,6 +1784,7 @@ when:
   `hostPath` and no extended resource in `remux.resources.limits`), `hostPath` without `privileged: true` or
   `renderGroupId`, or an encoder other than `vaapi` with no `gpu.ffmpeg` entry;
 - any `adapters` value is set: the chart no longer deploys the Matter bridge;
+- any `pools` value is set, an empty list included, or `defaultPool`: the chart runs no plugin pool;
 - `assetlinks.releaseFingerprint` is not 32 uppercase colon-separated hex pairs (lowercase `apksigner` output is
   refused too), `extraFingerprints` is set without `acknowledgeExtraSigningKeys`, without `ingress.tls`, or with a
   host that is not publicly resolvable, or an ingress annotation rewrites or redirects the request URI;

@@ -881,15 +881,17 @@ public sealed partial class ExternalPoolSessionsTests
         var options = new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase($"pool-rotation-{Guid.NewGuid():N}").Options;
         await using var db = new ReeveDbContext(options);
         var current = PoolTokens.Generate();
-        db.PluginPools.Add(new PluginPool("garage", "Garage", current.Hash, DateTimeOffset.UnixEpoch));
+        db.PluginPools.Add(PluginPool.ForApplication("garage", "Garage", current.Hash, "protected-garage", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
         await db.SaveChangesAsync();
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
         var service = new PluginPoolService(
             db, Substitute.For<IAuthorizationService>(), clock, new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             rig.Directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, rig.Directory, rig.Sessions,
-            Substitute.For<IOwnershipCoordinationMode>(), Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), new PoolFailures(),
-            new ReplicaIdentity("replica-A"), () => Substitute.For<IPoolHostTable>(), () => Substitute.For<IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement());
+            Substitute.For<IOwnershipCoordinationMode>(), Substitute.For<IPoolPlacements>(), new PoolFailures(),
+            new ReplicaIdentity("replica-A"), () => Substitute.For<IPoolHostTable>(), () => Substitute.For<IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement(),
+            Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), FixedPluginPoolWorkloads.Tokens(),
+            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>());
         var stamp = rig.Sessions.CloseStamp("garage");
         var currentHash = PoolTokens.Hash(current.Raw);
         var resolvedBeforeRotation = await db.PluginPools.AsNoTracking()
@@ -914,7 +916,7 @@ public sealed partial class ExternalPoolSessionsTests
         await using var db = new ReeveDbContext(options);
         await using var reader = new ReeveDbContext(options);
         var current = PoolTokens.Generate();
-        db.PluginPools.Add(new PluginPool("garage", "Garage", current.Hash, DateTimeOffset.UnixEpoch));
+        db.PluginPools.Add(PluginPool.ForApplication("garage", "Garage", current.Hash, "protected-garage", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
         await db.SaveChangesAsync();
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
@@ -930,8 +932,10 @@ public sealed partial class ExternalPoolSessionsTests
         var service = new PluginPoolService(
             db, Substitute.For<IAuthorizationService>(), clock, new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             rig.Directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, rig.Directory, sessions,
-            Substitute.For<IOwnershipCoordinationMode>(), Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), new PoolFailures(),
-            new ReplicaIdentity("replica-A"), () => Substitute.For<IPoolHostTable>(), () => Substitute.For<IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement());
+            Substitute.For<IOwnershipCoordinationMode>(), Substitute.For<IPoolPlacements>(), new PoolFailures(),
+            new ReplicaIdentity("replica-A"), () => Substitute.For<IPoolHostTable>(), () => Substitute.For<IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement(),
+            Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), FixedPluginPoolWorkloads.Tokens(),
+            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>());
 
         await service.RotateTokenAsync(Guid.NewGuid(), "garage").WaitAsync(HangGuard);
 

@@ -497,10 +497,9 @@ closed or its open fails or is cancelled, its binding is replaced or the replica
 session or an abandoned replica is after the grace of the pool's session has ended, and the connections opened with them
 end at that moment. Another binding of the same pool can read a binding's credentials in the pool. They cross the pools'
 network in clear and protect one binding and its allowlist, and so do every destination host name and port and the whole
-request and answer of a plain-HTTP target, which TLS on `REEVE_POOL_URL` does not cover. A connection is judged against
+request and answer of a plain-HTTP target, which TLS on the pool's gateway URL does not cover. A connection is judged against
 the grant of the binding its credentials name, never against anything the client sends. The proxy has one listener,
-started only when `Plugins:Pools:EgressProxy` is set and not in safe mode; it serves every pool, the default pool of the
-chart's Deployment and of the Compose service included. Port 0 is accepted only on a loopback listen address, where the
+started only when `Plugins:Pools:EgressProxy` is set and not in safe mode; it serves every pool. Port 0 is accepted only on a loopback listen address, where the
 system chooses the port. A credential is valid at the replica that holds its binding's pool session. The pool a binding
 runs in is told the advertised address, and a binding with an egress gate is refused while no address is configured. The
 lines of the listener name the end point it belongs to, and the pool host's warning for a request that failed because it

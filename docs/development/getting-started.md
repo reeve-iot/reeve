@@ -46,47 +46,64 @@ cd deploy && cp .env.example .env
 docker compose up -d     # TimescaleDB, Redis, backend, frontend
 ```
 
-The stack runs no plugin pool, so no native plugin runs yet. Once per database, create a pool in Settings > Plugins >
-Pools, run its process with `docker-compose.plugin-pool.yml` ([plugin
-pools](../operations/plugin-pools.md#run-it-beside-the-backends-compose-stack)), make it the default and assign the native
-types the backend's start lists. A pool is a process of its own, so `dotnet run` needs the second command
-below.
+The stack runs no plugin pool, so no native plugin runs yet. A pool is a Reeve application that the workload provider
+runs ([plugin pools](../operations/plugin-pools.md)), and it must be the backend's own build, so a development stack
+deploys a pool built from the same checkout:
+
+1. Add `docker-compose.docker-workloads.yml` as [the Docker socket](../operations/deployment.md#the-docker-socket)
+   describes. In the orchestrator settings select the Docker provider with the network `reeve-workloads` and the gateway
+   URL `ws://reeve-backend:8080`; the overlay advertises the egress proxy as `reeve-backend` there.
+2. Build the pool image from the checkout the backend was built from and push it to a registry your Docker daemon
+   pulls from, such as a `registry:2` container on the host. Run this from the repository root, which is the build
+   context:
+
+   ```bash
+   docker run -d --name reeve-dev-registry -p 127.0.0.1:5050:5000 registry:2
+   docker build --target plugin-pool -f backend/Dockerfile -t localhost:5050/reeve-plugin-pool:dev .
+   docker push localhost:5050/reeve-plugin-pool:dev
+   ```
+
+3. Point the backend at it with `Workloads__ProductImages__Components__plugin-pool__Ref=localhost:5050/reeve-plugin-pool`
+   and `Workloads__ProductImages__Components__plugin-pool__Digest=<the digest the push printed>` in a Compose override
+   of the backend's environment, or with `Workloads__ProductImages__Components__plugin-pool__Tag=dev` and `AllowUnpinnedImages` on in the orchestrator settings
+   ([workloads configuration](../operations/workloads-configuration.md)).
+4. In Settings > Plugins > Pools deploy a pool, make it the default and assign the native types the backend's start
+   lists.
+
+Rebuild and push the pool image whenever you rebuild the backend: a pool of another build is refused with
+`build_mismatch`.
 
 ## Running the backend from source
-
-From the repository root, the backend and its pool are two commands in two terminals. The `http` and `https` launch
-profiles of `Reeve.Api` declare the pool `default` in `Managed:Pools`, make it the default and give it the token
-`rpt_DEVELOPMENT_ONLY_POOL_TOKEN_NOT_A_SECRET_01`, which is no secret and is for the developer's own database only. The
-`pool` launch profile of `Reeve.PluginHost` dials the backend at `http://localhost:5299` as `default` with the same
-token. The pool's files directory has to be an absolute path that the pool may empty, so set it in the shell:
 
 ```bash
 dotnet run --project backend/src/Reeve.Api
 ```
 
-```bash
-REEVE_POOL_FILES_DIR=<absolute-path-of-a-scratch-directory> \
-    dotnet run --project backend/src/Reeve.PluginHost --launch-profile pool
-```
+The `http` and `https` launch profiles of `Reeve.Api` listen on loopback and set the `Plugins:Pools:EgressProxy`
+section on loopback with a port the system chooses. That serves the plugins that need no pool, WASM plugins among them;
+no pool container reaches a loopback address. To run native plugins with `dotnet run`, a pool that the Docker provider
+deploys has to reach the backend:
 
-Start the backend first; a pool started before it dials again with a growing delay until the backend answers. A pool
-whose session was accepted and then ended, because the backend restarted or stopped, exits (0 after the backend asked it
-to shut down, 4 after a lost session) and does not dial again: start it again by hand after every backend restart.
-Nothing starts the pool for you, and `Reeve.PluginHost` refuses any argument.
+- Run the backend without its launch profile, whose values would override the environment, and bind it to loopback
+  and to an address the containers reach, such as the Docker bridge address of the host (the gateway of the provider's
+  network, `<bridge address>`), with the egress proxy on that address:
 
-The launch profile declares the pools of the run, so the panel refuses every pool write while it runs (creating,
-deleting, assigning a type, making a pool the default). On every start the backend removes the pools of that database
-that the profile does not declare, and refuses to start when such a pool holds an installed type: use a database of its
-own. A native plugin type runs only in the pool it is assigned to, so add the type id under
-`Managed__Pools__Pools__0__Types__0` of the first command. The profiles set the `Plugins:Pools:EgressProxy` section on
-loopback with a port the system chooses, so a plugin that holds `http.outbound` reaches its proxy ([plugin
-pools](../operations/plugin-pools.md#network-egress-of-a-pool)). The pool runs plugin code with the privileges of your
-own user.
+  ```bash
+  ASPNETCORE_ENVIRONMENT=Development REPLICA_ID=reeve-dev \
+  ASPNETCORE_URLS="http://localhost:5299;http://<bridge address>:5299" \
+  Plugins__Pools__EgressProxy__ListenAddress=<bridge address> \
+  Plugins__Pools__EgressProxy__Port=1080 \
+  Plugins__Pools__EgressProxy__AdvertisedHost=<bridge address> \
+      dotnet run --project backend/src/Reeve.Api --no-launch-profile
+  ```
 
-That stack runs plugin workloads on the Manual provider. To have the backend run them on your Docker daemon, add
-`docker-compose.docker-workloads.yml` as [the Docker socket](../operations/deployment.md#the-docker-socket)
-describes. [Deployment](../operations/deployment.md) and [configuration](../operations/configuration.md) describe
-every setting.
+- Set the Docker provider's gateway URL to `ws://<bridge address>:5299`, then deploy the pool as above, from an image
+  built from the same checkout. The web app and `reeve-plugindev watch` keep using `http://localhost:5299`.
+
+The simplest road to native plugins remains the Compose stack above with the backend in its container.
+
+That stack runs plugin workloads on the Manual provider until you add the Docker workloads overlay.
+[Deployment](../operations/deployment.md) and [configuration](../operations/configuration.md) describe every setting.
 
 Reeve runs no MQTT broker, so an MQTT plugin needs one you start yourself; it connects with its own client to the
 address you enter, `localhost` included. A plugin's HTTP target or the core's own clients are different: an identity provider, registry mirror or webhook target on `localhost` needs its address listed.

@@ -154,7 +154,7 @@ internal sealed class PluginInstallAdmission(
         {
             await RefusePlacementAsync(
                 attempt, PluginInstallFailedException.NoPluginPoolReason,
-                "Plugins cannot be installed or updated while no plugin pool exists. Create a pool in Settings > Plugins > Pools, run its process and make it the default.",
+                "Plugins cannot be installed or updated while no plugin pool exists. Deploy a pool in Settings > Plugins > Pools and make it the default.",
                 cancellationToken);
         }
 

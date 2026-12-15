@@ -46,6 +46,24 @@ public sealed class PluginPoolsOptionsTests
             .And.Contain("Settings > Plugins > Pools").And.Contain("Plugins__Pools__Default__Token_FILE");
     }
 
+    [Theory]
+    [InlineData("Managed:Pools:Pools:0:Id", "garage")]
+    [InlineData("Managed:Pools:Pools:0:Token_FILE", "/run/secrets/garage")]
+    [InlineData("Managed:Pools:Enabled", "true")]
+    public void A_leftover_managed_pools_section_refuses_the_start_and_says_what_to_do(string key, string value)
+    {
+        var result = Validator((key, value)).Validate(null, new PluginPoolsOptions());
+
+        result.Failed.Should().BeTrue();
+        result.Failures.Should().ContainSingle().Which.Should().Be(PluginPoolsOptionsValidator.LeftoverManagedPoolsText);
+    }
+
+    [Fact]
+    public void A_managed_section_of_another_feature_does_not_refuse_the_start()
+    {
+        Validator(("Managed:Indexes:Indexes:0:Key", "acme")).Validate(null, new PluginPoolsOptions()).Succeeded.Should().BeTrue();
+    }
+
     [Fact]
     public void A_leftover_default_pool_token_refuses_the_start()
     {

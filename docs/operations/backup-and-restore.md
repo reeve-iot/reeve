@@ -174,8 +174,8 @@ entries left for a fabric that no longer exists and logs each one.
 Every value encrypted with ASP.NET Data Protection is bound to the key ring in PostgreSQL's
 `integration.data_protection_keys` table and to the application's Data Protection discriminator, which
 defaults to the content root. That covers plugin configuration secrets, automation trigger secrets,
-repository credentials, plugin OAuth tokens, encrypted integration and runtime settings, and workload
-password parameters (stored as `enc:v1:` values). Back up the database and restore the key table with those
+repository credentials, plugin OAuth tokens, encrypted integration and runtime settings, workload
+password parameters (stored as `enc:v1:` values) and the token of every plugin pool. Back up the database and restore the key table with those
 rows. A table-level restore that omits the key table, or rows moved to an installation with another
 discriminator, makes the encrypted values unreadable: restore the matching key rows and the application
 identity together, or enter the affected credentials again. With a KEK configured, the key ring is wrapped
@@ -187,6 +187,9 @@ and the KEK is needed too; see [Secrets](secrets.md#data-protection-kek).
   `plugin.secret_unreadable` alert, which names the field. Enter the secret again and save: in the instance
   settings for a schema field, or through the instance's options flow for a field only a flow recorded (the
   settings form shows schema fields only). Or restore the matching key ring.
+- A plugin pool whose token cannot be read is refused when Reeve applies its workload, with a text that says to give
+  the pool a new token in the Pools tab. The new token restarts the pool's workload with it; with the Manual provider
+  apply the pool's artifact again ([plugin pools](plugin-pools.md#the-token-and-its-rotation)).
 
 ## Sharing workflows and automations
 

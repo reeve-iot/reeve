@@ -15,7 +15,7 @@ is in [workloads](../architecture/workloads.md). The rest of the configuration i
 | `Workloads:OrphanSweep:Interval` | `00:05:00` | How often it runs |
 | `Workloads:OrphanSweep:MaxOrphansPerPass` | `5` | Most resources it removes in one pass |
 | `Workloads:PluginRoll:*` | | See [the plugin roll](#the-plugin-roll) |
-| `Workloads:ProductImages:Components:<component>:Ref`, `Tag`, `Digest` | `matter-bridge`: `Ref` `ghcr.io/reeve-iot/reeve-matter-bridge`, `Tag` the running Reeve version | The image an application's `image.component` runs. `Ref` carries no tag, so a registry mirror applies to it. With `Digest` the render pins by digest; a tag alone renders only with `allowUnpinnedImages`. A component with no entry fails closed at render |
+| `Workloads:ProductImages:Components:<component>:Ref`, `Tag`, `Digest` | `matter-bridge`: `Ref` `ghcr.io/reeve-iot/reeve-matter-bridge`; `plugin-pool`: `Ref` `ghcr.io/reeve-iot/reeve-plugin-pool`; for both `Tag` the running Reeve version | The image an application's `image.component` runs. A `plugin-pool` override must name the backend's own build, or the pool is refused with `build_mismatch`. `Ref` carries no tag, so a registry mirror applies to it. With `Digest` the render pins by digest; a tag alone renders only with `allowUnpinnedImages`. A component with no entry fails closed at render |
 | `Workloads:Reconciler:*`, `Workloads:Repairs:*` | | See [reconciler and repair thresholds](#reconciler-and-repair-thresholds) |
 | `Workloads:ObservationReplication:*` | | See [observation replication](#observation-replication) |
 

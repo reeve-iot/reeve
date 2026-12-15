@@ -10,6 +10,7 @@ using Reeve.Application.Workloads;
 using Reeve.Contracts.Applications;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Applications;
+using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Cluster.Mutex;
@@ -50,8 +51,9 @@ public sealed class WorkloadApplicationServiceTests
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
     private readonly IWorkloadInstallPreviewService preview = Substitute.For<IWorkloadInstallPreviewService>();
     private readonly IClusterMutexProvider mutexes = Substitute.For<IClusterMutexProvider>();
-    private readonly IWorkloadUpdateInitiator updates = Substitute.For<IWorkloadUpdateInitiator>();
+    private readonly IWorkloadUpdateInitiator updates = Substitute.For<IWorkloadUpdateInitiator, IWorkloadUpdateCohortInitiator>();
     private readonly IActiveWorkloadIntentProvider activeIntents = Substitute.For<IActiveWorkloadIntentProvider>();
+    private readonly IWorkloadUpdateIntentRepository intents = Substitute.For<IWorkloadUpdateIntentRepository>();
     private readonly IHostBuildConsensus hostBuilds = Substitute.For<IHostBuildConsensus>();
     private readonly IAttachmentPinBuilder pins = Substitute.For<IAttachmentPinBuilder>();
 
@@ -360,6 +362,202 @@ public sealed class WorkloadApplicationServiceTests
 
         await lifecycle.Received(1).BeginUninstallAsync(deployed.Id, retention, Arg.Any<CancellationToken>());
         (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_plugin_pool_is_refused_by_the_generic_deploy_and_writes_nothing()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_is_refused_by_the_generic_deploy_and_writes_nothing));
+
+        var deploy = () => Service(db).DeployAsync(ActorId, PluginPoolApplication.TypeId, Request(Fingerprint), CancellationToken.None);
+
+        var refused = (await deploy.Should().ThrowAsync<ApplicationRefusedException>()).Which;
+        refused.Code.Should().Be(ApplicationRefusedException.Invalid);
+        refused.Message.Should().Be(WorkloadApplicationService.PoolDeployedByPoolsText);
+        await lifecycle.DidNotReceiveWithAnyArgs().MaterializeAsync(default!, default);
+        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_plugin_pool_is_deployed_under_the_application_id_its_pool_row_holds()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_is_deployed_under_the_application_id_its_pool_row_holds));
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+        var applicationId = await PoolRowAsync(db);
+
+        var deployed = await Service(db).DeployPluginPoolAsync(
+            ActorId, applicationId, new ApplicationDeployRequest { DisplayName = "Garage", RequirementsFingerprint = Fingerprint }, CancellationToken.None);
+
+        deployed.Id.Should().Be(applicationId);
+        await lifecycle.Received(1).MaterializeAsync(
+            Arg.Is<WorkloadGroupInstall>(install => install.GroupInstanceId == applicationId && install.GroupId == PluginPoolApplication.TypeId),
+            Arg.Any<CancellationToken>());
+        var stored = await db.WorkloadApplications.AsNoTracking().SingleAsync();
+        stored.Id.Should().Be(applicationId);
+        stored.TypeId.Should().Be(PluginPoolApplication.TypeId);
+        stored.DisplayName.Should().Be("Garage");
+    }
+
+    [Fact]
+    public async Task A_plugin_pool_deploy_is_refused_while_the_workloads_of_the_last_removed_pool_are_torn_down()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_deploy_is_refused_while_the_workloads_of_the_last_removed_pool_are_torn_down));
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+        TearingDownAPool();
+
+        var poolApplicationId = await PoolRowAsync(db);
+        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, poolApplicationId, Request(Fingerprint), CancellationToken.None);
+
+        (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        await lifecycle.DidNotReceive().MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_plugin_pool_deploys_beside_a_running_pool_while_a_removed_pool_is_torn_down()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_deploys_beside_a_running_pool_while_a_removed_pool_is_torn_down));
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+        await SeedPoolAsync(db, "garage", Version);
+        TearingDownAPool();
+
+        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), CancellationToken.None);
+
+        await lifecycle.Received(1).MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
+    }
+
+    private void TearingDownAPool()
+    {
+        var leftover = WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), PluginPoolApplication.TypeId, PluginPoolApplication.TypeId, clock.UtcNow);
+        leftover.TransitionTo(WorkloadInstanceState.Terminating, WorkloadStateReason.Uninstalling, "removed", clock.UtcNow);
+        IReadOnlyList<WorkloadInstance> terminating = [leftover];
+        workloadInstances.ListByStateAsync(WorkloadInstanceState.Terminating, Arg.Any<CancellationToken>()).Returns(terminating);
+    }
+
+    [Fact]
+    public async Task Two_plugin_pools_are_deployed_side_by_side()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Two_plugin_pools_are_deployed_side_by_side));
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+
+        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), CancellationToken.None);
+
+        (await db.WorkloadApplications.CountAsync(application => application.TypeId == PluginPoolApplication.TypeId)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_plugin_pool_is_refused_by_the_generic_remove_and_kept()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_is_refused_by_the_generic_remove_and_kept));
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+        var applicationId = Guid.NewGuid();
+        await PoolRowAsync(db, applicationId);
+        await Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), CancellationToken.None);
+
+        var remove = () => Service(db).RemoveAsync(ActorId, applicationId, purgeData: true, CancellationToken.None);
+
+        var refused = (await remove.Should().ThrowAsync<ApplicationRefusedException>()).Which;
+        refused.Code.Should().Be(ApplicationRefusedException.Invalid);
+        refused.Message.Should().Be(WorkloadApplicationService.PoolDeployedByPoolsText);
+        await lifecycle.DidNotReceiveWithAnyArgs().BeginUninstallAsync(default, default, default);
+        (await db.WorkloadApplications.AnyAsync()).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Removing_a_plugin_pool_tears_its_workloads_down_with_their_data_and_removes_it()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Removing_a_plugin_pool_tears_its_workloads_down_with_their_data_and_removes_it));
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+        var applicationId = Guid.NewGuid();
+        await PoolRowAsync(db, applicationId);
+        await Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), CancellationToken.None);
+
+        var removed = await Service(db).RemovePluginPoolAsync(ActorId, applicationId, _ => Task.CompletedTask, CancellationToken.None);
+
+        removed.Should().BeTrue();
+        await lifecycle.Received(1).BeginUninstallAsync(applicationId, WorkloadRetention.PurgeAll, Arg.Any<CancellationToken>());
+        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Removing_a_plugin_pool_whose_application_is_gone_answers_false_tears_nothing_down_and_still_removes_the_pool()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Removing_a_plugin_pool_whose_application_is_gone_answers_false_tears_nothing_down_and_still_removes_the_pool));
+        var poolRemoved = false;
+
+        var removed = await Service(db).RemovePluginPoolAsync(
+            ActorId, Guid.NewGuid(), _ => { poolRemoved = true; return Task.CompletedTask; }, CancellationToken.None);
+
+        removed.Should().BeFalse();
+        poolRemoved.Should().BeTrue();
+        await lifecycle.DidNotReceiveWithAnyArgs().BeginUninstallAsync(default, default, default);
+    }
+
+    [Fact]
+    public async Task A_plugin_pool_whose_row_was_deleted_meanwhile_is_not_deployed()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_whose_row_was_deleted_meanwhile_is_not_deployed));
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+
+        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, Guid.NewGuid(), Request(Fingerprint), CancellationToken.None);
+
+        (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Message.Should().Contain("deleted while Reeve was deploying it");
+        await lifecycle.DidNotReceive().MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
+        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_plugin_pool_deploy_whose_admission_lapses_before_it_materializes_deploys_nothing()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_deploy_whose_admission_lapses_before_it_materializes_deploys_nothing));
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+        var applicationId = await PoolRowAsync(db);
+        using var lease = new CancellationTokenSource();
+        var admission = Substitute.For<IClusterMutex>();
+        admission.Lost.Returns(lease.Token);
+        mutexes.TryAcquireAsync($"application-change:{applicationId}", Arg.Any<CancellationToken>()).Returns(admission);
+        pins.PinsAsync(Arg.Any<IReadOnlyDictionary<string, IReadOnlyList<string>>>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await lease.CancelAsync();
+                return (IReadOnlyDictionary<string, WorkloadAttachmentPin>)new Dictionary<string, WorkloadAttachmentPin>();
+            });
+
+        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), CancellationToken.None);
+
+        var refusal = (await deploy.Should().ThrowAsync<ApplicationRefusedException>()).Which;
+        refusal.Code.Should().Be(ApplicationRefusedException.Busy);
+        refusal.Message.Should().Contain("nothing was deployed");
+        await lifecycle.DidNotReceive().MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
+        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_plugin_pool_removal_whose_admission_lapsed_keeps_the_pool()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_removal_whose_admission_lapsed_keeps_the_pool));
+        var applicationId = Guid.NewGuid();
+        var lapsed = Substitute.For<IClusterMutex>();
+        lapsed.Lost.Returns(new CancellationToken(canceled: true));
+        mutexes.TryAcquireAsync($"application-change:{applicationId}", Arg.Any<CancellationToken>()).Returns(lapsed);
+        var poolRemoved = false;
+
+        var remove = () => Service(db).RemovePluginPoolAsync(
+            ActorId, applicationId, _ => { poolRemoved = true; return Task.CompletedTask; }, CancellationToken.None);
+
+        (await remove.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        poolRemoved.Should().BeFalse();
+    }
+
+    private static async Task<Guid> PoolRowAsync(ReeveDbContext db, Guid? applicationId = null)
+    {
+        var id = applicationId ?? Guid.NewGuid();
+        db.PluginPools.Add(PluginPool.ForApplication($"pool-{id:N}"[..13], "Pool", $"hash-{id:N}", $"protected-{id:N}", id, DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        return id;
     }
 
     [Fact]
@@ -872,6 +1070,298 @@ public sealed class WorkloadApplicationServiceTests
         (await db.WorkloadApplications.AsNoTracking().CountAsync()).Should().Be(1);
     }
 
+    private const string PoolWorkloadId = "plugin-pool";
+
+    [Fact]
+    public async Task The_pools_update_preview_lists_every_pool_and_starts_on_its_own_when_nothing_widens()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(The_pools_update_preview_lists_every_pool_and_starts_on_its_own_when_nothing_widens));
+        var garage = await SeedPoolAsync(db, "garage", RunningVersion);
+        var attic = await SeedPoolAsync(db, "attic", RunningVersion);
+        ConsentPreviews(ok: true);
+
+        var previewed = await Service(db).PreviewPluginPoolsUpdateAsync(CancellationToken.None);
+
+        previewed.Should().NotBeNull();
+        previewed!.FromVersion.Should().Be(RunningVersion);
+        previewed.ToVersion.Should().Be(Version);
+        previewed.Automatic.Should().BeTrue();
+        previewed.Pools.Select(pool => (pool.ApplicationId, pool.PoolId, pool.RequirementsFingerprint))
+            .Should().BeEquivalentTo([(garage.Id, "garage", Fingerprint), (attic.Id, "attic", Fingerprint)]);
+        previewed.Pools.Should().OnlyContain(pool => !pool.WidensConsent && !pool.RequiresPrivilegedInstall && pool.Enabled);
+    }
+
+    [Fact]
+    public async Task Pools_that_run_the_manifest_this_build_ships_have_nothing_to_update()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Pools_that_run_the_manifest_this_build_ships_have_nothing_to_update));
+        await SeedPoolAsync(db, "garage", RunningVersion, manifest: catalog.Find(PluginPoolApplication.TypeId)!.DeploymentJson);
+
+        (await Service(db).PreviewPluginPoolsUpdateAsync(CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_pools_update_that_needs_more_than_a_pool_was_allowed_waits_for_a_review()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pools_update_that_needs_more_than_a_pool_was_allowed_waits_for_a_review));
+        await SeedPoolAsync(db, "garage", RunningVersion);
+        await SeedPoolAsync(db, "attic", RunningVersion, consent: new ConsentedDeploymentProfile(
+            new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)));
+        ConsentPreviews(ok: true);
+
+        var previewed = await Service(db).PreviewPluginPoolsUpdateAsync(CancellationToken.None);
+
+        previewed!.Automatic.Should().BeFalse();
+        previewed.Pools.Single(pool => pool.PoolId == "attic").WidensConsent.Should().BeTrue();
+        previewed.Pools.Single(pool => pool.PoolId == "garage").WidensConsent.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_pools_update_to_this_version_that_did_not_complete_is_not_started_again_on_its_own()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pools_update_to_this_version_that_did_not_complete_is_not_started_again_on_its_own));
+        var garage = await SeedPoolAsync(db, "garage", RunningVersion);
+        await SeedPoolAsync(db, "attic", RunningVersion);
+        ConsentPreviews(ok: true);
+        FailedUpdateOf(garage.Id, Version);
+
+        var previewed = await Service(db).PreviewPluginPoolsUpdateAsync(CancellationToken.None);
+
+        previewed!.Automatic.Should().BeFalse();
+        previewed.Pools.Single(pool => pool.PoolId == "garage").LastUpdateFailed.Should().BeTrue();
+        previewed.Pools.Single(pool => pool.PoolId == "attic").LastUpdateFailed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_failed_update_to_another_version_leaves_the_pools_update_automatic()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_failed_update_to_another_version_leaves_the_pools_update_automatic));
+        var garage = await SeedPoolAsync(db, "garage", RunningVersion);
+        ConsentPreviews(ok: true);
+        FailedUpdateOf(garage.Id, "0.0.1");
+
+        (await Service(db).PreviewPluginPoolsUpdateAsync(CancellationToken.None))!.Automatic.Should().BeTrue();
+    }
+
+    private void FailedUpdateOf(Guid applicationId, string toVersion)
+    {
+        var intent = WorkloadUpdateIntent.Create(Guid.NewGuid(), applicationId, RunningVersion, toVersion, clock.UtcNow);
+        intent.Fail("health gate", clock.UtcNow);
+        intent.MarkRollbackFailed("health gate", clock.UtcNow);
+        intents.GetLatestForInstanceAsync(applicationId, Arg.Any<CancellationToken>()).Returns(intent);
+    }
+
+    [Fact]
+    public async Task A_stopped_pool_keeps_the_pools_update_from_starting_on_its_own()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_stopped_pool_keeps_the_pools_update_from_starting_on_its_own));
+        await SeedPoolAsync(db, "garage", RunningVersion, enabled: false);
+        ConsentPreviews(ok: true);
+
+        (await Service(db).PreviewPluginPoolsUpdateAsync(CancellationToken.None))!.Automatic.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_pools_update_preview_is_held_while_replicas_run_different_builds()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(The_pools_update_preview_is_held_while_replicas_run_different_builds));
+        await SeedPoolAsync(db, "garage", RunningVersion);
+        hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).Returns(new HostBuildSplit("Replicas run 9.9.8 and 9.9.9."));
+
+        var previewing = () => Service(db).PreviewPluginPoolsUpdateAsync(CancellationToken.None);
+
+        (await previewing.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Held);
+    }
+
+    [Fact]
+    public async Task Updating_the_pools_starts_one_cohort_over_every_pool_and_records_the_builds_manifest()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Updating_the_pools_starts_one_cohort_over_every_pool_and_records_the_builds_manifest));
+        var garage = await SeedPoolAsync(db, "garage", RunningVersion);
+        var attic = await SeedPoolAsync(db, "attic", RunningVersion);
+        var cohortId = Guid.NewGuid();
+        Cohorts.InitiateCohortAsync(Arg.Any<WorkloadUpdateCohortInitiationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadUpdateCohortInitiationResult
+            {
+                Outcome = WorkloadUpdateInitiationOutcome.Started,
+                CohortId = cohortId,
+                Members = [new(garage.Id, Guid.NewGuid(), 0), new(attic.Id, Guid.NewGuid(), 1)],
+            });
+
+        var started = await Service(db).UpdatePluginPoolsAsync(ActorId, Reviewed(garage, attic), CancellationToken.None);
+
+        started.Should().Be(cohortId);
+        await Cohorts.Received(1).InitiateCohortAsync(
+            Arg.Is<WorkloadUpdateCohortInitiationRequest>(request => request.CandidateVersion == Version
+                && request.ActorUserId == ActorId
+                && request.Members.Select(member => member.GroupInstanceId).ToHashSet().SetEquals(new[] { garage.Id, attic.Id })
+                && request.Members.All(member => member.Precondition.RequirementsFingerprint == Fingerprint)),
+            Arg.Any<CancellationToken>());
+        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
+        (await db.WorkloadApplicationReleases.AsNoTracking()
+                .Where(release => release.TypeId == PluginPoolApplication.TypeId)
+                .Select(release => release.Version).ToListAsync())
+            .Should().Contain(Version);
+    }
+
+    [Fact]
+    public async Task Updating_the_pools_is_refused_when_a_pool_was_deployed_since_the_review()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Updating_the_pools_is_refused_when_a_pool_was_deployed_since_the_review));
+        var garage = await SeedPoolAsync(db, "garage", RunningVersion);
+        await SeedPoolAsync(db, "attic", RunningVersion);
+
+        var update = () => Service(db).UpdatePluginPoolsAsync(ActorId, Reviewed(garage), CancellationToken.None);
+
+        (await update.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.RequirementsChanged);
+        await Cohorts.DidNotReceiveWithAnyArgs().InitiateCohortAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Updating_the_pools_is_refused_while_a_pool_is_stopped_and_names_it()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Updating_the_pools_is_refused_while_a_pool_is_stopped_and_names_it));
+        var garage = await SeedPoolAsync(db, "garage", RunningVersion);
+        var attic = await SeedPoolAsync(db, "attic", RunningVersion, enabled: false);
+
+        var update = () => Service(db).UpdatePluginPoolsAsync(ActorId, Reviewed(garage, attic), CancellationToken.None);
+
+        var refused = (await update.Should().ThrowAsync<ApplicationRefusedException>()).Which;
+        refused.Code.Should().Be(ApplicationRefusedException.Invalid);
+        refused.Message.Should().Contain("'attic'");
+        await Cohorts.DidNotReceiveWithAnyArgs().InitiateCohortAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Updating_the_pools_reviewed_under_other_requirements_is_refused_and_records_no_consent()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Updating_the_pools_reviewed_under_other_requirements_is_refused_and_records_no_consent));
+        var narrow = new ConsentedDeploymentProfile(new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal));
+        var garage = await SeedPoolAsync(db, "garage", RunningVersion, consent: narrow);
+
+        var update = () => Service(db).UpdatePluginPoolsAsync(
+            ActorId, new Dictionary<Guid, string> { [garage.Id] = "another-fingerprint" }, CancellationToken.None);
+
+        (await update.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.RequirementsChanged);
+        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).ConsentedProfile.Workloads.Should().BeEmpty();
+        await Cohorts.DidNotReceiveWithAnyArgs().InitiateCohortAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task A_pools_cohort_the_library_refuses_puts_each_pools_consent_back()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pools_cohort_the_library_refuses_puts_each_pools_consent_back));
+        var narrow = new ConsentedDeploymentProfile(new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal));
+        var garage = await SeedPoolAsync(db, "garage", RunningVersion, consent: narrow);
+        var attic = await SeedPoolAsync(db, "attic", RunningVersion, consent: narrow);
+        Cohorts.InitiateCohortAsync(Arg.Any<WorkloadUpdateCohortInitiationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadUpdateCohortInitiationResult
+            {
+                Outcome = WorkloadUpdateInitiationOutcome.Refused,
+                RefusalMessage = "Cohort coverage for group 'plugin-pool' is incomplete.",
+            });
+
+        var update = () => Service(db).UpdatePluginPoolsAsync(ActorId, Reviewed(garage, attic), CancellationToken.None);
+
+        var refused = (await update.Should().ThrowAsync<ApplicationRefusedException>()).Which;
+        refused.Message.Should().Contain("incomplete");
+        (await db.WorkloadApplications.AsNoTracking().ToListAsync())
+            .Should().OnlyContain(application => application.ConsentedProfile.Workloads.Count == 0);
+    }
+
+    [Fact]
+    public async Task A_pool_is_not_updated_or_previewed_alone()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pool_is_not_updated_or_previewed_alone));
+        var garage = await SeedPoolAsync(db, "garage", RunningVersion);
+
+        var update = () => Service(db).UpdateAsync(ActorId, garage.Id, UpdateRequest(Fingerprint), CancellationToken.None);
+        var previewing = () => Service(db).PreviewUpdateAsync(garage.Id, new ApplicationUpdatePreviewRequest(), CancellationToken.None);
+
+        (await update.Should().ThrowAsync<ApplicationRefusedException>()).Which.Message.Should().Be(WorkloadApplicationService.PoolsUpdatedTogetherText);
+        (await previewing.Should().ThrowAsync<ApplicationRefusedException>()).Which.Message.Should().Be(WorkloadApplicationService.PoolsUpdatedTogetherText);
+        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_pool_is_not_deployed_while_the_deployed_pools_run_an_older_manifest()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pool_is_not_deployed_while_the_deployed_pools_run_an_older_manifest));
+        await SeedPoolAsync(db, "garage", RunningVersion);
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+
+        var poolApplicationId = await PoolRowAsync(db);
+        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, poolApplicationId, Request(Fingerprint), CancellationToken.None);
+
+        (await deploy.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Held);
+        await lifecycle.DidNotReceiveWithAnyArgs().MaterializeAsync(default!, default);
+        (await db.WorkloadApplications.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_pool_joins_the_deployed_pools_at_their_version_when_this_build_ships_their_manifest_unchanged()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pool_joins_the_deployed_pools_at_their_version_when_this_build_ships_their_manifest_unchanged));
+        await SeedPoolAsync(db, "garage", RunningVersion, manifest: catalog.Find(PluginPoolApplication.TypeId)!.DeploymentJson);
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+
+        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), CancellationToken.None);
+
+        await lifecycle.Received(1).MaterializeAsync(
+            Arg.Is<WorkloadGroupInstall>(install => install.GroupId == PluginPoolApplication.TypeId && install.Version == RunningVersion),
+            Arg.Any<CancellationToken>());
+    }
+
+    private IWorkloadUpdateCohortInitiator Cohorts => (IWorkloadUpdateCohortInitiator)updates;
+
+    private static Dictionary<Guid, string> Reviewed(params WorkloadApplication[] pools)
+        => pools.ToDictionary(pool => pool.Id, _ => Fingerprint);
+
+    private void ConsentPreviews(bool ok)
+        => preview.GetDeploymentConsentPreviewAsync(
+                Arg.Any<DeploymentManifest>(), Arg.Any<string>(), Arg.Any<string>(),
+                Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<WorkloadProviderId?>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadConsentPreviewResponse { Ok = ok });
+
+    private IReadOnlyDictionary<string, WorkloadPrivilegeRequirements> RequiredByThePool()
+        => WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
+            catalog.Find(PluginPoolApplication.TypeId)!.Deployment, null, DockerProvider.Descriptor).Workloads;
+
+    private async Task<WorkloadApplication> SeedPoolAsync(
+        ReeveDbContext db,
+        string poolId,
+        string version,
+        ConsentedDeploymentProfile? consent = null,
+        bool enabled = true,
+        string? manifest = null)
+    {
+        var application = new WorkloadApplication(
+            Guid.NewGuid(), PluginPoolApplication.TypeId, poolId,
+            consent ?? new ConsentedDeploymentProfile(new Dictionary<string, WorkloadPrivilegeRequirements>(RequiredByThePool(), StringComparer.Ordinal)),
+            ActorId, clock.UtcNow);
+        application.SetEnabled(enabled, clock.UtcNow);
+        db.WorkloadApplications.Add(application);
+        db.PluginPools.Add(PluginPool.ForApplication(poolId, poolId, $"hash-{poolId}", $"protected-{poolId}", application.Id, clock.UtcNow));
+        if (!await db.WorkloadApplicationReleases.AnyAsync(release => release.TypeId == PluginPoolApplication.TypeId && release.Version == version))
+        {
+            db.WorkloadApplicationReleases.Add(new WorkloadApplicationRelease(PluginPoolApplication.TypeId, version, manifest ?? "{}", clock.UtcNow));
+        }
+
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var row = WorkloadInstance.Create(Guid.NewGuid(), application.Id, PluginPoolApplication.TypeId, PoolWorkloadId, clock.UtcNow);
+        row.SetProvider(DockerProvider.Id, clock.UtcNow);
+        workloadInstances.ListByPluginInstanceAsync(application.Id, Arg.Any<CancellationToken>()).Returns([row]);
+        var group = WorkloadGroup.Record(PluginPoolApplication.TypeId, ApplicationManifestSource.SourceKey, version, clock.UtcNow);
+        groups.GetAsync(PluginPoolApplication.TypeId, Arg.Any<CancellationToken>()).Returns(group);
+        requirements.ForUpdateAsync(
+                application.Id, Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, string?>?>(),
+                Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<CancellationToken>())
+            .Returns(Read(RequiredByThePool()));
+        return application;
+    }
+
     private async Task<(WorkloadApplication Application, WorkloadPrivilegeRequirements Running, WorkloadPrivilegeRequirements Next)>
         RunningWithANewDeviceAsync(ReeveDbContext db)
     {
@@ -951,6 +1441,21 @@ public sealed class WorkloadApplicationServiceTests
     private WorkloadInstance Row(Guid id, Guid applicationId)
         => WorkloadInstance.Create(id, applicationId, TypeId, "matter-bridge", clock.UtcNow);
 
+    private void RequireTheTypeOf(string typeId)
+    {
+        var required = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
+            catalog.Find(typeId)!.Deployment, null, DockerProvider.Descriptor).Workloads;
+        requirements.ForInstallAsync(Arg.Any<WorkloadInstallRequirementsQuery>(), Arg.Any<CancellationToken>())
+            .Returns(WorkloadRequirementsResult.Found(new WorkloadRequirementsRead
+            {
+                After = required,
+                Changes = new Dictionary<string, WorkloadPrivilegeRequirementsDiff>(),
+                AddedWorkloadIds = [],
+                RemovedWorkloadIds = [],
+                Fingerprint = Fingerprint,
+            }));
+    }
+
     private static ApplicationDeployRequest Request(string fingerprint) => new() { RequirementsFingerprint = fingerprint };
 
     private WorkloadApplicationService Service(ReeveDbContext db)
@@ -974,6 +1479,7 @@ public sealed class WorkloadApplicationServiceTests
             lifecycle,
             updates,
             activeIntents,
+            intents,
             workloadInstances,
             groups,
             Substitute.For<IWorkloadProviderSwitchGate>(),

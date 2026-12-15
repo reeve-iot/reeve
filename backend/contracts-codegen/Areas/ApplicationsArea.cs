@@ -18,6 +18,11 @@ internal sealed class ApplicationsArea : ContractArea
             .Response<ApplicationUpdatePreviewResponse>()
             .Request<ApplicationUpdatePreviewRequest>()
             .Request<ApplicationUpdateRequest>()
-            .Request<ApplicationEnabledRequest>();
+            .Request<ApplicationEnabledRequest>()
+            .Response<PluginPoolsUpdatePreviewResponse>()
+            .Response<PluginPoolUpdatePreview>()
+            .Request<PluginPoolsUpdateRequest>()
+            .Request<PluginPoolUpdateConsent>()
+            .Response<PluginPoolsUpdateStartedResponse>();
     }
 }

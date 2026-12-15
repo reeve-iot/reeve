@@ -183,22 +183,6 @@ internal sealed class ManagedHarness : IDisposable
         });
     }
 
-    public void BootPools()
-    {
-        Configuration["Managed:Directory"] = directory;
-        State = Configuration.AddManagedDirectory(Time);
-        Build(services =>
-        {
-            services.AddSingleton<Reeve.Infrastructure.Observability.KnownSecretRegistry>();
-            services.AddSingleton<Reeve.Application.Abstractions.IKnownSecretRegistry>(
-                sp => sp.GetRequiredService<Reeve.Infrastructure.Observability.KnownSecretRegistry>());
-            services.AddManagedPools(Configuration);
-        });
-    }
-
-    public IFeatureConfig<Reeve.Infrastructure.Plugins.Pools.PoolsConfig> Pools =>
-        Provider!.GetRequiredService<IFeatureConfig<Reeve.Infrastructure.Plugins.Pools.PoolsConfig>>();
-
     public IFeatureConfig<IndexesConfig> Indexes => Provider!.GetRequiredService<IFeatureConfig<IndexesConfig>>();
 
     public Reeve.Infrastructure.Observability.KnownSecretRegistry Secrets =>

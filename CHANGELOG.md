@@ -22,6 +22,24 @@ Upgrading:
   exists, and the clients show the bridge as deployed while its application exists. The application runs the test
   attestation chain only, and its `healthPort` parameter (8090) keeps the health endpoint off the backend's ports on
   the host network.
+- **Plugin pools are Reeve applications.** Reeve deploys each pool as an application of the built-in type
+  `plugin-pool` through its workload provider, from Settings > Plugins > Pools (`POST api/plugins/pools` after
+  `POST api/applications/types/plugin-pool/preview`), and generates its `rpt_` token, which it keeps as a hash and a
+  copy protected with Data Protection and hands to the pool's workload; the panel never shows it, so back up the key
+  ring with the database. A new token restarts the pool with it, and deleting a pool tears its workload down. A pool's
+  image is tagged with the backend's version at every reconcile, so the pools follow an upgrade without an update. When
+  the built-in `plugin-pool` manifest changes, Reeve updates every pool together as one cohort, on its own (the cluster
+  unit `plugin-pool-follower`) when the update widens no consent or privilege and after a review in the Pools tab
+  otherwise (`GET` and `POST api/plugins/pools/update`); until then a new pool's deploy is refused
+  ([plugin pools](docs/operations/plugin-pools.md#updating-the-pools)). An update to a version whose last update did not
+  complete is not started on its own again. A pool has only the parameters of the manifest: the chart's per-pool
+  host network, node placement, tolerations, extra environment and resources are gone, and a native plugin that needs
+  the node's network or hardware runs that part as a workload. The Compose overlay
+  `docker-compose.plugin-pool.yml`, the chart's `pools` value and `Managed:Pools` are gone: the chart refuses `pools`,
+  and the backend refuses to start while `Managed:Pools` is set. A pool created before this release has no workload and
+  cannot connect, and its new token answers `pool_not_deployed`: deploy a pool, move the types to it and delete the old
+  one ([upgrading](docs/operations/upgrading.md#plugin-pools-are-reeve-applications)). The pool image is
+  `ghcr.io/reeve-iot/reeve-plugin-pool` at the Reeve version.
 - The workloads library is 1.8.0 ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-180)). A
   workload that asks for a feature its provider lacks deploys with a reported fallback instead of being refused: the
   workload panel lists each degradation, the preflight carries a non-blocking `feature-degraded:<feature>` check per
@@ -47,9 +65,8 @@ Upgrading:
   heartbeat and safety margin that is a time to live of 33 seconds or more. Raise `Plugins:Pools:HeartbeatSeconds` or
   lower `ClusterMutex:TimeToLive`. The refusal holds for every host.
 - **The backend launches no pool process and speaks no pipes.** A pool is a process that dials the backend with a token,
-  in every deployment: the chart's Deployment, the Compose service `plugin-pool`, and the developer's second command
-  (`dotnet run --project backend/src/Reeve.PluginHost --launch-profile pool`, [getting
-  started](docs/development/getting-started.md#running-the-backend-from-source)).
+  in every deployment, and Reeve deploys it as an application through its workload provider ([plugin
+  pools](docs/operations/plugin-pools.md)).
   - `Plugins:Pools:Default:Launch`, `HostPath`, `StartTimeout`, `RestartDelay`, `RestartDelayMax`, `StableAfter` and
     `ShutdownTimeout` are removed. A leftover one is ignored like any unknown key, `Launch=Child` included: the backend
     starts and launches nothing.
@@ -143,7 +160,7 @@ Upgrading:
   take it out of `-f` and `COMPOSE_FILE`. With `docker-compose.multi.yml` set
   `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env`. The first roll with pools is the one between this
   release and the next, as this release is a full stop.
-  [Upgrading](docs/operations/upgrading.md#pools-are-created-in-the-panel) has the steps:
+  [Upgrading](docs/operations/upgrading.md#plugin-pools-are-reeve-applications) has the steps:
   1. Remove `Plugins:Pools:Default:Token` (and `Plugins__Pools__Default__Token_FILE`) and
      `Plugins:Pools:Default:RequiredProcesses`; the start is refused while they are set.
   2. Start. The log lists the native plugin types that are not in a pool, in one Warning. They do not run.

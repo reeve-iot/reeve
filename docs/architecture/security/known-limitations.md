@@ -11,13 +11,11 @@ and [secrets and audit](secrets-and-audit.md).
 ### A native plugin is not contained
 
 A native plugin is a .NET assembly that runs in the process of a
-[pool](../plugins.md#the-connection-of-a-pool), a process in a container of its own. The operator runs it, so
-the backend decides none of its user, files or network: they are those its operator gives its container, and the image's
-default user is `app`. An operator who places a pool in the backend's pod or network namespace gives it the backend's
-network, loopback included, though its vended client then reaches the proxy only through the proxy's listener, which
-needs the `Plugins:Pools:EgressProxy` section too; one who mounts the backend's data or the plugin volume gives it those
-files. A pool the chart runs is in a pod of its own: it has that pod's network, or the node's with `hostNetwork` on its
-entry of `pools`, and none of the backend's files, secrets, environment, loopback or ServiceAccount token (what a pool
+[pool](../plugins.md#the-connection-of-a-pool), a process in a container of its own. Reeve deploys the pool as an
+application through the workload provider, which runs it as the user and group 1654 with a read-only root file system,
+its own `files` volume and a scratch `/tmp`, on the provider's network ([the pool's
+settings](../../operations/plugin-pools.md#settings-of-the-pool)). It has the network of its own container or pod and
+none of the backend's files, secrets, environment, loopback or ServiceAccount token (what a pool
 shares is [stated in plugin trust](plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend)). The
 plugin can reach whatever its process can read or connect to, whatever its declared permissions say. The permission
 prompt is consent and an audit trail, not containment. Mitigation: install native plugins only from publishers you would
@@ -25,7 +23,7 @@ let run any program on the server, prefer the sandboxed WASM lane for community 
 [plugin trust](plugin-trust.md#the-two-lanes).
 
 A pool runs a plugin from its own copy of the build, which it fetches into
-`reeve-pool-files/{pool id}` below the directory `REEVE_POOL_FILES_DIR` names. Four limits follow
+`reeve-pool-files/{pool id}` on its `files` volume, mounted at `/var/lib/reeve`. Four limits follow
 ([the pool's directory](../plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)):
 
 - The pool holds a copy of every build it has run until its process starts again, and it empties the directory only
@@ -35,11 +33,10 @@ A pool runs a plugin from its own copy of the build, which it fetches into
   be gone.
 - One pool process uses one directory, and nothing locks it. A second process started on the same directory empties
   it, and the first refuses its next load with a text that says to restart the pool. Containers share a files
-  directory only through a volume; the case is two pool processes started by hand on one machine with one pool id, or
-  one volume mounted into two containers of one pool.
+  directory only through a volume; the case is one volume mounted by hand into two containers of one pool.
 - The operating system maps a native library as executable, so a library of such a plugin fails to load from a file
-  system mounted `noexec`, which a temporary directory often is; the plugin's call that needs it fails. Point
-  `REEVE_POOL_FILES_DIR` at a directory that allows it.
+  system mounted `noexec`, which a temporary directory often is; the plugin's call that needs it fails. The pool's
+  `files` volume is a volume and not a `tmpfs` for that reason.
 - A plugin writes nothing in the directory of its build, in any pool. A pool refuses the next
   load of a build whose copy holds a file that is not listed. The check runs when the pool loads the build: a start and
   a scope open that has to load it fail with a text that names the file and says to use a release that does not write
@@ -96,9 +93,9 @@ OAuth refresh context; it can also read the proxy credentials of every binding i
 binding can borrow another's egress and file certificate reports for it. The password
 crosses the pools' network in clear, because SOCKS5 username and password authentication is not encrypted, and it
 protects one binding and its allowlist, not the backend. Every destination host name and port and the whole request and
-answer of a plain-HTTP target cross that hop in clear too, and TLS on `REEVE_POOL_URL` does not cover the proxy's port.
-When the URL is `http`, the session itself is unencrypted as well ([what crosses the
-network](../../operations/plugin-pools.md#run-it-on-another-machine-of-the-site)). Every native type assigned to a pool
+answer of a plain-HTTP target cross that hop in clear too, and TLS on the pool's gateway URL does not cover the
+proxy's port. When that URL is `http` or `ws`, the session itself is unencrypted as well ([with the Manual
+provider](../../operations/plugin-pools.md#with-the-manual-provider)). Every native type assigned to a pool
 shares that pool's process; no configuration separates two pooled types of one pool from each other. See [the pool
 process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
@@ -166,10 +163,10 @@ build order. Mitigation: run a pool from the image of the release, never from a 
 
 After its session ends, a pool process ends within 15 s whatever its plugins do, through `Environment.Exit`. A
 `ProcessExit` handler of a plugin runs inside `Environment.Exit` and is not covered: a handler that never returns keeps
-the process alive: nothing asks it to stop and it does not exit, so no restart policy fires either. It is accepted
+the process alive: nothing asks it to stop and it does not exit, so the workload provider does not restart it either. It is accepted
 because a handler that never returns is a defect of the plugin, and the case is rare. Mitigation: none that acts by
-itself; an operator who finds a pool container still running after its session ended restarts it by hand, and the
-container's stop timeout then ends the process.
+itself; an operator who finds a pool still running after its session ended stops and starts it on its card in the Pools
+tab, and the container's stop timeout then ends the process.
 
 ### Workflow scripts run with full trust
 

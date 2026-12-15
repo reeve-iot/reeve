@@ -90,25 +90,17 @@ the plugin only through that manifest: a `Reeve.Plugins.*.dll` with no manifest 
 ```bash
 cd <reeve-checkout>
 Plugins__PluginsDirectory=<absolute-path>/MyWeatherInput/bin/Debug/net11.0 \
-Managed__Pools__Pools__0__Types__0=<your-plugin-type-id> \
     dotnet run --project backend/src/Reeve.Api
 ```
 
-A pool is a process of its own, so a second terminal runs the pool that hosts your plugin. The `http` launch
-profile of the backend declares the pool `default` with a development token and the `pool` launch profile of
-`Reeve.PluginHost` dials it with the same token; the files directory has to be an absolute path the pool may empty:
+A native plugin runs in a plugin pool, a process of its own that Reeve deploys through a workload provider and that
+fetches the plugin's files from the backend. The backend run from source needs an address the pool's container reaches
+and a pool image built from the same checkout; [getting started](getting-started.md#running-the-backend-from-source)
+gives the settings. Deploy a pool in Settings > Plugins > Pools, make it the default, and assign your plugin's type to
+it on the same tab. The pool restarts with the backend on its own.
 
-```bash
-cd <reeve-checkout>
-REEVE_POOL_FILES_DIR=<absolute-path-of-a-scratch-directory> \
-    dotnet run --project backend/src/Reeve.PluginHost --launch-profile pool
-```
-
-The profile declares the pools of the run: the panel refuses pool writes, the pools of that database that the profile
-does not declare are removed at start, and a start is refused when such a pool holds an installed type. When the backend
-restarts the pool process exits and has to be started again by hand with the second command.
-
-The backend listens on `http://localhost:5299`. Add an instance of the plugin in the web app and copy its id
+The backend listens on `http://localhost:5299`, also when it runs with the settings for a pool, which add the bridge
+address beside loopback. Add an instance of the plugin in the web app and copy its id
 from the address of its Diagnostics page (`/app/admin/plugins/<instance-id>/diagnostics`). Then, from the
 `MyWeatherInput` folder, run the watch loop:
 

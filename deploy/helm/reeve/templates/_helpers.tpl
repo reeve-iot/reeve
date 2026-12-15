@@ -2177,35 +2177,6 @@ The port of the proxy the backend offers the pools, a whole number of 1-65535.
 {{- end }}
 
 {{/*
-The name of the Deployment of one plugin pool. Input: dict "root" $ "id" <pool id>.
-*/}}
-{{- define "reeve.pools.name" -}}
-{{ include "reeve.fullname" .root }}-pool-{{ .id }}
-{{- end }}
-
-{{/*
-The Secret that holds the token of one plugin pool. Input: dict "root" $ "pool" <pool entry>.
-The pool's Deployment hashes this manifest, so a new token restarts that pool alone.
-*/}}
-{{- define "reeve.pools.tokenSecret" -}}
-apiVersion: v1
-kind: Secret
-metadata:
-  name: {{ include "reeve.pools.name" (dict "root" .root "id" .pool.id) }}-token
-  labels:
-    {{- include "reeve.labels" .root | nindent 4 }}
-    app.kubernetes.io/component: plugin-pool
-    reeve-iot.dev/pool-id: {{ .pool.id | quote }}
-  {{- if .root.Values.argocd.enabled }}
-  annotations:
-    "argocd.argoproj.io/sync-wave": "-5"
-  {{- end }}
-type: Opaque
-stringData:
-  token: {{ .pool.token | quote }}
-{{- end }}
-
-{{/*
 Refuses the proxy port of the backend's own HTTP port.
 */}}
 {{- define "reeve.pools.validateEgressPort" -}}
@@ -2215,13 +2186,15 @@ Refuses the proxy port of the backend's own HTTP port.
 {{- end }}
 
 {{/*
-Refuses what the chart cannot render safely for pools: a defaultPool setting, a proxy port that is the backend's own,
-a backend.extraEnv entry that sets what the chart sets for the pools, and a bad pools entry. No message holds a token,
-and a message names an id only when the id has the shape of a pool id.
+Refuses what the chart cannot render safely for pools: a pools or defaultPool value, a proxy port that is the
+backend's own, and a backend.extraEnv entry that sets what the chart sets for the pools.
 */}}
 {{- define "reeve.pools.validate" -}}
+{{- if hasKey .Values "pools" -}}
+{{- fail "pools values are not accepted: the chart no longer runs plugin pools. Remove the pools block from your values and deploy each pool in Settings > Plugins > Pools, where Reeve runs it as an application through the Kubernetes workload provider; docs/operations/upgrading.md says what to expect." -}}
+{{- end -}}
 {{- if hasKey .Values "defaultPool" -}}
-{{- fail "defaultPool is not a setting of this chart: every pool, the default one included, is created in the panel, which also chooses the default. List the pool under pools with the token the panel showed." -}}
+{{- fail "defaultPool is not a setting of this chart: deploy each pool in Settings > Plugins > Pools, which also chooses the default." -}}
 {{- end -}}
 {{- $_ := include "reeve.pools.validateEgressPort" . -}}
 {{- range $i, $entry := .Values.backend.extraEnv -}}
@@ -2230,158 +2203,4 @@ and a message names an id only when the id has the shape of a pool id.
 {{- fail (printf "backend.extraEnv[%d] sets %s, a setting the chart owns or the backend refuses: the pools and the backend must agree on them. Remove it; backend.poolEgressProxy sets the proxy port." $i $name) -}}
 {{- end -}}
 {{- end -}}
-{{- if .Values.pools -}}
-{{- if not (kindIs "slice" .Values.pools) -}}
-{{- fail "pools must be a list of entries, each with an id and either token or existingSecret." -}}
-{{- end -}}
-{{- $ids := dict -}}
-{{- range $i, $pool := .Values.pools -}}
-{{- if not (kindIs "map" $pool) -}}
-{{- fail (printf "pools[%d] must be a map with an id and either token or existingSecret." $i) -}}
-{{- end -}}
-{{- if not (and (kindIs "string" $pool.id) (regexMatch "^[a-z0-9-]{1,63}$" $pool.id)) -}}
-{{- fail (printf "pools[%d].id must be a quoted string of 1 to 63 characters of lowercase letters, digits and hyphens: the id of a pool created in the panel." $i) -}}
-{{- end -}}
-{{- if not (regexMatch "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" $pool.id) -}}
-{{- fail (printf "pools[%d].id must begin and end with a letter or digit: the chart makes the Kubernetes name of the pool from it. Use an id of the pool that begins and ends with a letter or digit, or run that pool without the chart." $i) -}}
-{{- end -}}
-{{- if gt (len (include "reeve.pools.name" (dict "root" $ "id" $pool.id))) 63 -}}
-{{- fail (printf "pools[%d].id makes a Kubernetes name of more than 63 characters with the release's name. Use a shorter id of the pool or a shorter fullnameOverride." $i) -}}
-{{- end -}}
-{{- if hasKey $ids $pool.id -}}
-{{- fail (printf "pools[%d].id %q is listed twice. Every pool has one entry." $i $pool.id) -}}
-{{- end -}}
-{{- $_ := set $ids $pool.id true -}}
-{{- $hasToken := not (empty $pool.token) -}}
-{{- $hasExisting := not (empty $pool.existingSecret) -}}
-{{- if eq $hasToken $hasExisting -}}
-{{- fail (printf "pools entry %q must set exactly one of token and existingSecret, not both and not neither." $pool.id) -}}
-{{- end -}}
-{{- if and (hasKey $pool "extraEnv") (not (kindIs "invalid" $pool.extraEnv)) (not (kindIs "slice" $pool.extraEnv)) -}}
-{{- fail (printf "pools[%d].extraEnv must be a list of environment entries." $i) -}}
-{{- end -}}
-{{- if $hasToken -}}
-{{- if not (kindIs "string" $pool.token) -}}
-{{- fail (printf "pools entry %q: token must be a string." $pool.id) -}}
-{{- end -}}
-{{- end -}}
-{{- if $hasExisting -}}
-{{- if not (and (kindIs "map" $pool.existingSecret) (kindIs "string" $pool.existingSecret.name) $pool.existingSecret.name (kindIs "string" $pool.existingSecret.key) $pool.existingSecret.key) -}}
-{{- fail (printf "pools entry %q: existingSecret must be a map with the name of the Secret and the key that holds the token." $pool.id) -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- end }}
-
-{{/*
-The loop a pool container runs: the pool program, started again after a pause that doubles from 1 to 30 seconds and
-starts over after a run of more than 60 seconds. A pool process that exits ends its session and nothing else, so the
-container stays up. The exit code 2 of the pool program, which means bad arguments, ends the loop with 2. SIGTERM and
-SIGINT are passed to the running process and, once it has ended, end the loop with 0.
-*/}}
-{{- define "reeve.pool.script" -}}
-child=
-stopping=
-delay=1
-trap 'stopping=1; [ -z "$child" ] || kill -TERM "$child" 2>/dev/null' TERM INT
-run() {
-  "$@" &
-  child=$!
-  [ -z "$stopping" ] || kill -TERM "$child" 2>/dev/null
-  code=0
-  wait "$child" || code=$?
-  if [ -n "$stopping" ]; then
-    wait "$child" 2>/dev/null
-    exit 0
-  fi
-  return "$code"
-}
-while :; do
-  started=$(date +%s)
-  code=0
-  run dotnet /app/Reeve.PluginHost.dll || code=$?
-  [ "$code" -ne 2 ] || exit 2
-  [ $(( $(date +%s) - started )) -le 60 ] || delay=1
-  run sleep "$delay"
-  delay=$(( delay * 2 ))
-  [ "$delay" -le 30 ] || delay=30
-done
-{{- end -}}
-
-{{/*
-The container of a pool: the pool program of the backend's own image, run by the loop above, connected to the backend
-like every pool. It has no probe: a pool the backend does not admit is the backend's alert, not a state of
-the pod.
-Input: dict "root" $ "name" <container name> "id" <pool id> "url" <backend URL> "resources" <resources map>
-"tokenVolume" "filesVolume" "tmpVolume" <volume names>. Optional: "extraEnv" (a list of environment entries rendered
-after the pool's own).
-*/}}
-{{- define "reeve.pool.container" -}}
-- name: {{ .name }}
-  {{- /* Exactly the backend's image and tag: the handshake refuses any other build. */}}
-  image: {{ include "reeve.image" (merge (dict "defaultTag" .root.Chart.AppVersion) .root.Values.image.backend) | quote }}
-  imagePullPolicy: {{ .root.Values.image.backend.pullPolicy }}
-  {{- /* The image starts the backend by default; the pool is the plugin host program. */}}
-  command:
-    - /bin/sh
-    - -c
-    - |
-      {{- include "reeve.pool.script" . | nindent 6 }}
-  {{- with .root.Values.securityContext }}
-  securityContext:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-  env:
-    - name: REEVE_POOL_ID
-      value: {{ .id | quote }}
-    - name: REEVE_POOL_URL
-      value: {{ .url | quote }}
-    - name: REEVE_POOL_TOKEN_FILE
-      value: /run/reeve-secrets/pool/token
-    - name: REEVE_POOL_FILES_DIR
-      value: /var/lib/reeve
-    - name: XDG_CACHE_HOME
-      value: /tmp/.cache
-    {{- with .extraEnv }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
-  volumeMounts:
-    - name: {{ .tokenVolume }}
-      mountPath: /run/reeve-secrets/pool
-      readOnly: true
-    - name: {{ .filesVolume }}
-      mountPath: /var/lib/reeve
-    - name: {{ .tmpVolume }}
-      mountPath: /tmp
-  resources:
-    {{- toYaml .resources | nindent 4 }}
-{{- end }}
-
-{{/*
-The volume that holds the token of a pool: a Secret with one key, mounted as the file `token`.
-Input: dict "tokenVolume" <volume name> "secretName" <Secret> "secretKey" <key in it>.
-*/}}
-{{- define "reeve.pool.tokenVolume" -}}
-- name: {{ .tokenVolume }}
-  secret:
-    secretName: {{ .secretName }}
-    items:
-      - key: {{ .secretKey }}
-        path: token
-{{- end }}
-
-{{/*
-The volumes of a pool container: its token from a Secret, the plugin files it fetches and its temporary files.
-Input: dict "tokenVolume" "filesVolume" "tmpVolume" <volume names> "secretName" <Secret> "secretKey" <key in it>.
-*/}}
-{{- define "reeve.pool.volumes" -}}
-{{ include "reeve.pool.tokenVolume" . }}
-{{- /* Where the pool keeps the plugin files it fetches from the backend. */}}
-- name: {{ .filesVolume }}
-  emptyDir: {}
-{{- /* Temporary files. */}}
-- name: {{ .tmpVolume }}
-  emptyDir:
-    sizeLimit: 1Gi
 {{- end }}

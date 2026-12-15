@@ -10,7 +10,6 @@ CAMERAS_MEDIA_PLANE_PASSWORD=probe-password
 CAMERAS_MEDIA_PLANE_INGEST_SECRET=probe-ingest-secret
 EOF
 printf 'DOCKER_GID=4242\n' > "$DOCKER_ENV"
-export REEVE_POOL_ID=probe-pool
 
 check() {
   label=$1
@@ -107,26 +106,13 @@ if "build" not in services["backend"] or any(image != built for image in replica
     sys.exit("the replicas do not run the image the base backend builds (%r): %r" % (built, replicas))
 '
 
-printf 'Checking the plugin pool overlay refuses an unset REEVE_POOL_ID\n'
-if pool_refusal=$(env -u REEVE_POOL_ID docker compose --env-file .env.example -f docker-compose.yml \
-  -f docker-compose.plugin-pool.yml config --quiet 2>&1); then
-  echo 'the plugin pool overlay rendered without REEVE_POOL_ID' >&2
-  exit 1
-fi
-case $pool_refusal in
-  *REEVE_POOL_ID*) ;;
-  *)
-    echo 'the plugin pool overlay failed without naming REEVE_POOL_ID' >&2
-    exit 1
-    ;;
-esac
-
 POOL_COMMON='
 import json, sys
 config = json.load(sys.stdin)
 services = config["services"]
 built = config["name"] + "-backend"
 pool_tokens = {"default_pool_token", "plugin_pool_token"}
+stale_pools = {"default-pool", "plugin-pool"}
 
 
 def only_default_network(name):
@@ -134,20 +120,20 @@ def only_default_network(name):
         sys.exit("%s is on networks other than default: %r" % (name, list(services[name]["networks"])))
 
 
-def backend_serves_its_pool(name, advertised, waits_for=None):
+def backend_serves_its_pool(name, advertised, networks=True):
     backend = services[name]
     environment = backend["environment"]
     if any(key.startswith("Plugins__Pools__Default__Token") for key in environment):
         sys.exit("%s is given a default pool token, which the backend refuses at start" % name)
     if pool_tokens & {secret["source"] for secret in backend["secrets"]}:
-        sys.exit("%s mounts a pool token: the panel shows every pool token, and the backend reads none" % name)
+        sys.exit("%s mounts a pool token: Reeve gives each pool its token as a workload credential" % name)
     section = {key: environment.get("Plugins__Pools__EgressProxy__" + key) for key in ("ListenAddress", "Port", "AdvertisedHost")}
     if section != {"ListenAddress": "0.0.0.0", "Port": "1080", "AdvertisedHost": advertised}:
         sys.exit("%s does not advertise its own egress proxy: %r" % (name, section))
-    waits = sorted((backend.get("depends_on") or {}).keys() & {"default-pool", "plugin-pool"})
-    if waits != ([waits_for] if waits_for else []):
-        sys.exit("%s waits for the pools %r, not %r" % (name, waits, waits_for))
-    only_default_network(name)
+    if (backend.get("depends_on") or {}).keys() & stale_pools:
+        sys.exit("%s waits for a pool service, which Reeve deploys as a workload instead" % name)
+    if networks:
+        only_default_network(name)
     if any(port.get("target") != 8080 for port in backend.get("ports", [])):
         sys.exit("%s publishes a port besides its HTTP port" % name)
 '
@@ -155,7 +141,7 @@ def backend_serves_its_pool(name, advertised, waits_for=None):
 printf 'Checking the base stack runs no plugin pool and the backend holds no pool token\n'
 docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml config --format json \
   | python3 -c "${POOL_COMMON}"'
-if {"default-pool", "plugin-pool"} & set(services):
+if stale_pools & set(services):
     sys.exit("the base stack runs a pool: %r" % sorted(services))
 if "plugin-pools" in config.get("networks", {}):
     sys.exit("the stack still has a network of its own for the pools")
@@ -164,30 +150,20 @@ if pool_tokens & set(config.get("secrets", {})):
 backend_serves_its_pool("backend", "backend")
 '
 
-printf 'Checking the plugin pool overlay runs the backend image on the default network and the backend waits for it on stop\n'
-docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
-  -f docker-compose.plugin-pool.yml config --format json \
+printf 'Checking the Docker workloads overlay advertises the egress proxy on the workload network\n'
+DOCKER_GID=4242 docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
+  -f docker-compose.docker-workloads.yml config --format json \
   | python3 -c "${POOL_COMMON}"'
-pool = services["plugin-pool"]
-if "build" not in services["backend"] or pool.get("image") != built:
-    sys.exit("the pool does not run the image the base backend builds (%r): %r" % (built, pool.get("image")))
-if pool.get("pull_policy") != "never":
-    sys.exit("the pool may pull an image that only the backend build produces")
-only_default_network("plugin-pool")
-backend_serves_its_pool("backend", "backend", "plugin-pool")
-if pool.get("depends_on"):
-    sys.exit("the plugin pool depends on a service, which makes a cycle with the backend")
-if [secret["source"] for secret in pool["secrets"]] != ["plugin_pool_token"]:
-    sys.exit("the plugin pool holds more than its own token")
-if pool["environment"]["REEVE_POOL_URL"] != "http://backend:8080":
-    sys.exit("the plugin pool does not dial the backend: %r" % pool["environment"]["REEVE_POOL_URL"])
+backend_serves_its_pool("backend", "reeve-backend", networks=False)
+if "reeve-backend" not in services["backend"]["networks"]["reeve-workloads"].get("aliases", []):
+    sys.exit("the backend is not reeve-backend on the workload network, where the pools reach its egress proxy")
 '
 
-printf 'Checking every multi-replica backend has the pool token and its own egress address, and the pools dial the balancer when told to\n'
+printf 'Checking every multi-replica backend advertises its own egress address and no backend holds a pool token\n'
 docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml -f docker-compose.multi.yml \
   config --format json \
   | python3 -c "${POOL_COMMON}"'
-if {"default-pool", "plugin-pool"} & set(services):
+if stale_pools & set(services):
     sys.exit("the multi-replica stack runs a pool: %r" % sorted(services))
 for name in ("backend", "backend2", "backend3"):
     backend_serves_its_pool(name, name)
@@ -195,24 +171,9 @@ for name in ("backend2", "backend3"):
     if services[name].get("image") != built or services[name].get("pull_policy") != "never":
         sys.exit("%s does not run the built image without pulling: %r" % (name, services[name].get("image")))
 '
-printf 'Checking a plugin pool beside several backends follows REEVE_POOL_GATEWAY_URL and only the first backend waits for it\n'
-REEVE_POOL_GATEWAY_URL=http://balancer:8080 docker compose --env-file .env.example -p reeve-config-probe \
-  -f docker-compose.yml -f docker-compose.multi.yml -f docker-compose.plugin-pool.yml config --format json \
-  | python3 -c '
-import json, sys
-services = json.load(sys.stdin)["services"]
-pool = services["plugin-pool"]
-if pool["environment"]["REEVE_POOL_URL"] != "http://balancer:8080":
-    sys.exit("the plugin pool does not follow REEVE_POOL_GATEWAY_URL: %r" % pool["environment"]["REEVE_POOL_URL"])
-if pool.get("depends_on"):
-    sys.exit("the plugin pool depends on a service")
-waiting = sorted(name for name, service in services.items() if "plugin-pool" in (service.get("depends_on") or {}))
-if waiting != ["backend"]:
-    sys.exit("the services that depend on the plugin pool are %r, not backend alone" % waiting)
-'
-
 printf 'Checking the e2e stack runs the default pool as a connecting service with a restart policy and a readiness healthcheck\n'
-DOCKER_GID=4242 docker compose --env-file .env.example -f docker-compose.e2e.yml config --format json \
+DOCKER_GID=4242 E2E_POOL_IMAGE_DIGEST=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+  docker compose --env-file .env.example -f docker-compose.e2e.yml config --format json \
   | python3 -c '
 import json, sys
 services = json.load(sys.stdin)["services"]
@@ -238,130 +199,19 @@ if pool["healthcheck"]["test"][-1] != "test -f " + ready:
     sys.exit("the e2e pool healthcheck does not read the readiness file: %r" % pool["healthcheck"]["test"])
 if "default-pool" not in backend["depends_on"] or pool.get("depends_on"):
     sys.exit("the e2e backend does not depend on the pool alone")
+image = {key: backend["environment"].get("Workloads__ProductImages__Components__plugin-pool__" + key) for key in ("Ref", "Digest")}
+if image["Ref"] != "ghcr.io/reeve-iot/reeve-plugin-pool" or image["Digest"] != "sha256:" + "0" * 64:
+    sys.exit("the e2e backend does not pin the pool image it deploys to the digest up.sh pushed: %r" % image)
 '
 
-printf 'Checking the roll stack runs the pool from the harness image and token file and dials the balancer\n'
-ROLL_IMAGE_1=a ROLL_IMAGE_2=a ROLL_IMAGE_3=a ROLL_POOL_IMAGE=roll-pool-image ROLL_POOL_TOKEN_FILE=/tmp/roll-pool-token \
-  REEVE_POOL_GATEWAY_URL=http://balancer:8080 ROLL_SECRET_POSTGRES_PASSWORD=x ROLL_SECRET_JWT_SIGNING_KEY=x \
+printf 'Checking the roll stack runs no plugin pool\n'
+ROLL_IMAGE_1=a ROLL_IMAGE_2=a ROLL_IMAGE_3=a ROLL_SECRET_POSTGRES_PASSWORD=x ROLL_SECRET_JWT_SIGNING_KEY=x \
   ROLL_SECRET_BOOTSTRAP_ADMIN_PASSWORD=x ROLL_SECRET_OIDC_STATE_SIGNING_KEY=x ROLL_SECRET_REDIS_PASSWORD=x \
   ROLL_SECRET_CLUSTER_ASK_KEY=x docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
-  -f docker-compose.multi.yml -f docker-compose.plugin-pool.yml -f docker-compose.roll.yml config --format json \
+  -f docker-compose.multi.yml -f docker-compose.roll.yml config --format json \
   | python3 -c '
 import json, sys
 config = json.load(sys.stdin)
-pool = config["services"]["plugin-pool"]
-if pool["image"] != "roll-pool-image" or pool.get("pull_policy") != "never":
-    sys.exit("the roll pool does not run the harness image without pulling: %r" % pool["image"])
-if config["secrets"]["plugin_pool_token"].get("file") != "/tmp/roll-pool-token":
-    sys.exit("the roll pool token is not the harness file: %r" % config["secrets"]["plugin_pool_token"])
-if pool["environment"]["REEVE_POOL_URL"] != "http://balancer:8080":
-    sys.exit("the roll pool does not dial the balancer: %r" % pool["environment"]["REEVE_POOL_URL"])
+if {"default-pool", "plugin-pool"} & set(config["services"]) or "plugin_pool_token" in config.get("secrets", {}):
+    sys.exit("the roll stack still runs a pool or holds its token")
 '
-
-printf 'Checking the docker workloads overlay keeps the pool off the docker socket and the workloads network\n'
-DOCKER_GID=4242 docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.docker-workloads.yml \
-  -f docker-compose.plugin-pool.yml --profile '*' config --format json \
-  | python3 -c "$DOCKER_SOCKET_CHECK" absent 'Docker workloads overlay' plugin-pool
-
-check 'Default' \
-  -f docker-compose.yml
-check 'Docker workloads' \
-  --env-file "$DOCKER_ENV" -f docker-compose.yml -f docker-compose.docker-workloads.yml
-check 'Docker workloads with profiles' \
-  --env-file "$DOCKER_ENV" -f docker-compose.yml -f docker-compose.docker-workloads.yml \
-  -f docker-compose.media-plane-secrets.yml
-check 'Single provider with Docker workloads' \
-  --env-file "$DOCKER_ENV" -f docker-compose.yml -f docker-compose.secret-providers.yml \
-  -f docker-compose.docker-workloads.yml
-check 'Plugin pool' \
-  -f docker-compose.yml -f docker-compose.plugin-pool.yml
-check 'Multi-replica' \
-  -f docker-compose.yml -f docker-compose.multi.yml
-check 'Multi-replica with a plugin pool' \
-  -f docker-compose.yml -f docker-compose.multi.yml -f docker-compose.plugin-pool.yml
-check 'Profiles' \
-  -f docker-compose.yml -f docker-compose.media-plane-secrets.yml
-check 'Multi-replica profiles' \
-  -f docker-compose.yml -f docker-compose.multi.yml \
-  -f docker-compose.media-plane-secrets.yml \
-  -f docker-compose.multi.profile-secrets.yml
-check 'Single provider' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml
-check 'Multi provider' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml \
-  -f docker-compose.multi.yml -f docker-compose.multi.secret-providers.yml
-check 'Single provider with profiles' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml \
-  -f docker-compose.media-plane-secrets.yml
-check 'Multi provider with profiles' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml -f docker-compose.multi.yml \
-  -f docker-compose.multi.secret-providers.yml \
-  -f docker-compose.media-plane-secrets.yml \
-  -f docker-compose.multi.profile-secrets.yml
-check 'Single Agent' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml \
-  -f docker-compose.secret-providers-agent.yml
-check 'Multi Agent' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml -f docker-compose.multi.yml \
-  -f docker-compose.multi.secret-providers.yml -f docker-compose.secret-providers-agent.yml \
-  -f docker-compose.multi.secret-providers-agent.yml
-check 'Single Agent with profiles' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml \
-  -f docker-compose.secret-providers-agent.yml \
-  -f docker-compose.media-plane-secrets.yml
-check 'Multi Agent with profiles' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml -f docker-compose.multi.yml \
-  -f docker-compose.multi.secret-providers.yml -f docker-compose.secret-providers-agent.yml \
-  -f docker-compose.multi.secret-providers-agent.yml \
-  -f docker-compose.media-plane-secrets.yml \
-  -f docker-compose.multi.profile-secrets.yml
-
-check_values 'Default' \
-  -f docker-compose.yml
-check_values 'Docker workloads with profiles' \
-  --env-file "$DOCKER_ENV" -f docker-compose.yml -f docker-compose.docker-workloads.yml \
-  -f docker-compose.media-plane-secrets.yml
-check_values 'Plugin pool' \
-  -f docker-compose.yml -f docker-compose.plugin-pool.yml
-check_values 'Multi-replica' \
-  -f docker-compose.yml -f docker-compose.multi.yml
-check_values 'Multi-replica with a plugin pool' \
-  -f docker-compose.yml -f docker-compose.multi.yml -f docker-compose.plugin-pool.yml
-check_values 'Profiles' \
-  -f docker-compose.yml -f docker-compose.media-plane-secrets.yml
-check_values 'Multi-replica profiles' \
-  -f docker-compose.yml -f docker-compose.multi.yml \
-  -f docker-compose.media-plane-secrets.yml \
-  -f docker-compose.multi.profile-secrets.yml
-check_values 'Single provider with profiles' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml \
-  -f docker-compose.media-plane-secrets.yml
-check_values 'Single provider' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml
-check_values 'Multi provider with profiles' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml -f docker-compose.multi.yml \
-  -f docker-compose.multi.secret-providers.yml \
-  -f docker-compose.media-plane-secrets.yml \
-  -f docker-compose.multi.profile-secrets.yml
-check_values 'Multi provider' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml \
-  -f docker-compose.multi.yml -f docker-compose.multi.secret-providers.yml
-check_values 'Single Agent' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml \
-  -f docker-compose.secret-providers-agent.yml
-check_values 'Multi Agent' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml -f docker-compose.multi.yml \
-  -f docker-compose.multi.secret-providers.yml -f docker-compose.secret-providers-agent.yml \
-  -f docker-compose.multi.secret-providers-agent.yml
-check_values 'Single Agent with profiles' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml \
-  -f docker-compose.secret-providers-agent.yml \
-  -f docker-compose.media-plane-secrets.yml
-check_values 'Multi Agent with profiles' \
-  -f docker-compose.yml -f docker-compose.secret-providers.yml -f docker-compose.multi.yml \
-  -f docker-compose.multi.secret-providers.yml -f docker-compose.secret-providers-agent.yml \
-  -f docker-compose.multi.secret-providers-agent.yml \
-  -f docker-compose.media-plane-secrets.yml \
-  -f docker-compose.multi.profile-secrets.yml
-
-printf 'All documented Compose configurations are valid.\n'

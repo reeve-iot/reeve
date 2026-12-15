@@ -1,4 +1,5 @@
 using Reeve.Application.Configuration;
+using Reeve.Contracts;
 
 namespace Reeve.Application.Plugins;
 
@@ -8,13 +9,12 @@ public interface IPluginPoolService
         Guid actorUserId, string pluginTypeId, string poolId,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
-    Task<PluginPoolCreated> CreateAsync(
-        Guid actorUserId, string? poolId, string? name, int? requiredProcesses = null,
-        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
+    Task<PluginPoolView> DeployAsync(
+        Guid actorUserId, PluginPoolDeployRequest request, CancellationToken cancellationToken = default);
 
     Task UpdateAsync(Guid actorUserId, string poolId, int? requiredProcesses, CancellationToken cancellationToken = default);
 
-    Task<string> RotateTokenAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default);
+    Task RotateTokenAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default);
 
     Task DeleteAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default);
 
@@ -29,16 +29,12 @@ public interface IPluginPoolService
 
 public sealed record PluginPoolView(
     string Id, string Name, bool Connected, DateTimeOffset? Since, Guid? ReplicaId,
-    string? Build, IReadOnlyList<PluginPoolTypeView> Types, int RequiredProcesses = 1, string? HostReplicaId = null, bool IsDefault = false);
+    string? Build, IReadOnlyList<PluginPoolTypeView> Types, int RequiredProcesses = 1, string? HostReplicaId = null, bool IsDefault = false,
+    Guid? ApplicationId = null);
 
 public sealed record PluginPoolTypeView(string PluginTypeId, string? DisplayName, IReadOnlyList<PluginPoolInstanceView> Instances);
 
 public sealed record PluginPoolInstanceView(Guid InstanceId, string Name, bool Enabled, string? RunningPoolId, string? MoveRefusal);
-
-public sealed record PluginPoolCreated(PluginPoolView Pool, string Token)
-{
-    public override string ToString() => $"PluginPoolCreated {{ Pool = {Pool} }}";
-}
 
 public sealed class PluginPoolRefusedException(string code, string message) : Exception(message)
 {

@@ -178,3 +178,90 @@ public sealed record ApplicationEnabledRequest
     [JsonPropertyName("enabled")]
     public required bool Enabled { get; init; }
 }
+
+/// <summary>What bringing every plugin pool to the manifest this build has would require. Reeve keeps the pools of an
+/// installation on one manifest version, so they are updated together. Reeve starts the update on its own when every
+/// pool is running, its consent can be previewed, no pool's last update to this version ended without completing, and
+/// the update neither widens what a pool was allowed nor needs the <c>PrivilegedInstall</c> switch; otherwise the operator
+/// reviews it and sends <see cref="PluginPoolsUpdateRequest"/>.</summary>
+public sealed record PluginPoolsUpdatePreviewResponse
+{
+    [JsonPropertyName("fromVersion")]
+    public required string FromVersion { get; init; }
+
+    [JsonPropertyName("toVersion")]
+    public required string ToVersion { get; init; }
+
+    /// <summary>The <c>plugin-pool</c> deployment manifest at <see cref="ToVersion"/>, as JSON.</summary>
+    [JsonPropertyName("deploymentJson")]
+    public required string DeploymentJson { get; init; }
+
+    /// <summary>Whether Reeve starts this update on its own, as the summary of this type describes.</summary>
+    [JsonPropertyName("automatic")]
+    public required bool Automatic { get; init; }
+
+    [JsonPropertyName("pools")]
+    public required IReadOnlyList<PluginPoolUpdatePreview> Pools { get; init; }
+}
+
+/// <summary>One pool's part of <see cref="PluginPoolsUpdatePreviewResponse"/>. <c>PoolId</c> and <c>PoolName</c> are
+/// absent for an application no pool row names. <c>RequirementsFingerprint</c> is null when the pool's consent cannot be
+/// previewed, and <c>Consent.Ok</c> then says why. <c>WidensConsent</c> is whether the update requires more than the
+/// pool was allowed so far, and <c>RequiresPrivilegedInstall</c> whether that more is a privilege beyond the baseline.
+/// <c>LastUpdateFailed</c> is whether the pool's last update to this version ended without completing, so Reeve does not
+/// start it again on its own.</summary>
+public sealed record PluginPoolUpdatePreview
+{
+    [JsonPropertyName("applicationId")]
+    public required Guid ApplicationId { get; init; }
+
+    [JsonPropertyName("poolId")]
+    public string? PoolId { get; init; }
+
+    [JsonPropertyName("poolName")]
+    public string? PoolName { get; init; }
+
+    [JsonPropertyName("enabled")]
+    public required bool Enabled { get; init; }
+
+    [JsonPropertyName("lastUpdateFailed")]
+    public bool LastUpdateFailed { get; init; }
+
+    [JsonPropertyName("consent")]
+    public required WorkloadConsentPreviewResponse Consent { get; init; }
+
+    [JsonPropertyName("requirementsFingerprint")]
+    public string? RequirementsFingerprint { get; init; }
+
+    [JsonPropertyName("widensConsent")]
+    public bool WidensConsent { get; init; }
+
+    [JsonPropertyName("requiresPrivilegedInstall")]
+    public bool RequiresPrivilegedInstall { get; init; }
+}
+
+/// <summary>Starts updating every plugin pool together: one entry per pool's application with the requirements
+/// fingerprint the operator reviewed for it. It is refused when the pools changed since the review.</summary>
+public sealed record PluginPoolsUpdateRequest
+{
+    [JsonPropertyName("pools")]
+    public required IReadOnlyList<PluginPoolUpdateConsent> Pools { get; init; }
+}
+
+/// <summary>A pool's application and the <see cref="PluginPoolUpdatePreview.RequirementsFingerprint"/> reviewed for it.</summary>
+public sealed record PluginPoolUpdateConsent
+{
+    [JsonPropertyName("applicationId")]
+    public required Guid ApplicationId { get; init; }
+
+    [JsonPropertyName("requirementsFingerprint")]
+    [StringLength(256)]
+    public required string RequirementsFingerprint { get; init; }
+}
+
+/// <summary>The update cohort that brings the pools to the new manifest, read through <c>api/workloads/updates</c>.</summary>
+public sealed record PluginPoolsUpdateStartedResponse
+{
+    [JsonPropertyName("cohortId")]
+    public Guid? CohortId { get; init; }
+}

@@ -1,5 +1,7 @@
 using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
+using Reeve.Infrastructure.Applications;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Workloads.Abstractions;
 using Reeve.PluginDeployment;
@@ -9,17 +11,29 @@ namespace Reeve.Infrastructure.Workloads;
 public sealed class WorkloadCredentialPort : IWorkloadCredentialPort
 {
     private readonly IWorkloadTokenService tokenService;
+    private readonly IPluginPoolWorkloads pools;
+    private readonly PoolTokenProtector poolTokens;
 
-    public WorkloadCredentialPort(IWorkloadTokenService tokenService)
-        => this.tokenService = tokenService ?? throw new ArgumentNullException(nameof(tokenService));
+    public WorkloadCredentialPort(IWorkloadTokenService tokenService, IPluginPoolWorkloads pools, PoolTokenProtector poolTokens)
+    {
+        this.tokenService = tokenService ?? throw new ArgumentNullException(nameof(tokenService));
+        this.pools = pools ?? throw new ArgumentNullException(nameof(pools));
+        this.poolTokens = poolTokens ?? throw new ArgumentNullException(nameof(poolTokens));
+    }
 
     public async Task<string?> ResolveOrMintAsync(
         Guid instanceId, string credentialId, string? existingMaterial, CancellationToken cancellationToken = default)
     {
+        if (string.Equals(credentialId, PluginPoolApplication.PoolTokenCredential, StringComparison.Ordinal))
+        {
+            return await PoolTokenAsync(instanceId, cancellationToken).ConfigureAwait(false);
+        }
+
         if (!string.Equals(credentialId, ReeveCredentials.GatewayToken, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                $"Reeve issues no workload credential with id '{credentialId}'; the only one is '{ReeveCredentials.GatewayToken}'.");
+                $"Reeve issues no workload credential with id '{credentialId}'; it issues '{ReeveCredentials.GatewayToken}' "
+                + $"and, to a plugin pool's workload, '{PluginPoolApplication.PoolTokenCredential}'.");
         }
 
         if (!string.IsNullOrEmpty(existingMaterial))
@@ -33,6 +47,19 @@ public sealed class WorkloadCredentialPort : IWorkloadCredentialPort
 
         var mint = await tokenService.MintAsync(instanceId, cancellationToken: cancellationToken).ConfigureAwait(false);
         return mint.RawToken;
+    }
+
+    private async Task<string> PoolTokenAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        var found = await pools.FindAsync(instanceId, cancellationToken).ConfigureAwait(false);
+        if (found.Pool is not { } pool)
+        {
+            throw new InvalidOperationException(found.IsPool
+                ? PluginPoolWorkload.PoolGoneText
+                : $"The workload {instanceId} is not a plugin pool's workload, so it is given no pool token.");
+        }
+
+        return poolTokens.Unprotect(pool.PoolId, pool.ProtectedToken);
     }
 
     public Task RevokeAllAsync(Guid instanceId, Guid? actorUserId = null, CancellationToken cancellationToken = default)

@@ -117,17 +117,15 @@ Rotation and recovery are in [Configuration](configuration.md#data-protection-ke
 
 ## Optional profile credentials
 
-The media plane and a plugin pool are opt-in Compose additions with their own credential overlays:
+The media plane is an opt-in Compose addition with its own credential overlays:
 
 | Overlay | Supplies | Files under `deploy/secrets/` |
 |---|---|---|
 | `docker-compose.media-plane-secrets.yml` | The media plane's `Password` and `IngestSecret` to the backend | `cameras-media-plane-password`, `cameras-media-plane-ingest-secret` |
 | `docker-compose.multi.profile-secrets.yml` | The same profile credentials to replicas two and three | as above |
-| `docker-compose.plugin-pool.yml` | A plugin pool's token, as the panel showed it (`REEVE_POOL_TOKEN_FILE`); the backend holds no pool token | `plugin-pool-token` |
 
-Create the files with restrictive host permissions. The pool's token file follows the pattern of the other files:
-the directory at mode `0700` and the file at mode `0644`, owned by the operator; on another machine, a directory only
-the operator can read and the file at mode `0644`.
+Create the files with restrictive host permissions. A plugin pool needs no file: Reeve generates its token and keeps
+it, protected with the Data Protection key ring ([plugin pools](plugin-pools.md#the-token-and-its-rotation)).
 
 MediaMTX has no file-backed setting for its internal user's password. With the `media-plane` profile, set
 `CAMERAS_MEDIA_PLANE_PASSWORD` in the Compose environment; Compose passes it only to the MediaMTX process.
@@ -146,7 +144,6 @@ supplies credentials to replicas two and three.
 | Default | `docker-compose.yml` |
 | Multi-replica | `docker-compose.yml`, `docker-compose.multi.yml` |
 | Profiles | `docker-compose.yml`, `docker-compose.media-plane-secrets.yml` |
-| Plugin pool | `docker-compose.yml`, `docker-compose.plugin-pool.yml` |
 | Multi-replica profiles | `docker-compose.yml`, `docker-compose.multi.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
 | Single provider | `docker-compose.yml`, `docker-compose.secret-providers.yml` |
 | Multi provider | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.multi.yml`, `docker-compose.multi.secret-providers.yml` |

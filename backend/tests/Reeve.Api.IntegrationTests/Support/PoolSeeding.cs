@@ -17,7 +17,7 @@ internal static class PoolSeeding
         var db = services.GetRequiredService<ReeveDbContext>();
         if (!await db.PluginPools.AnyAsync(pool => pool.Id == DefaultPoolId, cancellationToken))
         {
-            var pool = new PluginPool(DefaultPoolId, "Default", PoolTokens.Generate().Hash, DateTimeOffset.UtcNow);
+            var (pool, _) = DeployedPoolRows.New(services, DefaultPoolId, "Default");
             pool.MakeDefault();
             db.PluginPools.Add(pool);
         }

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using AwesomeAssertions;
 using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Applications;
 using NSubstitute;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Workloads;
@@ -162,6 +163,45 @@ public sealed class ReeveWorkloadHostBootstrapSourceTests
             .Which.Should().Be(new ProvisionedCredential(storedCredentialId, tokenEnvName));
     }
 
+    [Theory]
+    [InlineData(WorkloadBootstrapAudience.Runtime)]
+    [InlineData(WorkloadBootstrapAudience.HandApplied)]
+    public async Task A_pool_workload_is_given_its_pool_id_and_its_pool_token_in_place_of_a_gateway_token(WorkloadBootstrapAudience audience)
+    {
+        var pools = new FixedPluginPoolWorkloads()
+            .With(InstanceId, new PluginPoolWorkload(true, new PluginPoolOfWorkload("garage", "protected")));
+
+        var answer = await Source(ManualRow(ValidManualUrl), pools: pools).GetAsync(Request(ManualProvider.Id, audience, ApiSchema("3")));
+
+        answer.Refusal.Should().BeNull();
+        answer.HostEnv.Should().ContainSingle(e => e.Name == PluginPoolApplication.PoolIdEnv)
+            .Which.Should().Match<ResolvedEnvVar>(e => e.Kind == ResolvedEnvKind.Literal && e.Value == "garage");
+        answer.HostEnv.Should().Contain(e => e.Name == ReeveHostEnv.ApiSchemaEnv);
+        answer.ProvisionedCredentials.Should().ContainSingle()
+            .Which.Should().Be(new ProvisionedCredential(PluginPoolApplication.PoolTokenCredential, PluginPoolApplication.PoolTokenEnv));
+    }
+
+    [Theory]
+    [InlineData(WorkloadBootstrapAudience.Runtime)]
+    [InlineData(WorkloadBootstrapAudience.HandApplied)]
+    public async Task A_pool_workload_whose_pool_is_gone_is_refused_with_the_text_that_names_the_remedy(WorkloadBootstrapAudience audience)
+    {
+        var pools = new FixedPluginPoolWorkloads().With(InstanceId, PluginPoolWorkload.PoolGone);
+
+        var answer = await Source(ManualRow(ValidManualUrl), pools: pools).GetAsync(Request(ManualProvider.Id, audience));
+
+        answer.Refusal.Should().Be(PluginPoolWorkload.PoolGoneText);
+    }
+
+    [Fact]
+    public async Task A_workload_of_no_pool_carries_no_pool_id()
+    {
+        var answer = await Source(ManualRow(ValidManualUrl)).GetAsync(Request(ManualProvider.Id, WorkloadBootstrapAudience.Runtime, ApiSchema("3")));
+
+        answer.HostEnv.Should().NotContain(e => e.Name == PluginPoolApplication.PoolIdEnv);
+        answer.ProvisionedCredentials.Should().NotContain(c => c.CredentialId == PluginPoolApplication.PoolTokenCredential);
+    }
+
     public static TheoryData<WorkloadBootstrapAudience, string> AudiencesByProvider() => new()
     {
         { WorkloadBootstrapAudience.Runtime, DockerProvider.Id.Value },
@@ -277,12 +317,14 @@ public sealed class ReeveWorkloadHostBootstrapSourceTests
 
     private static ReeveWorkloadHostBootstrapSource Source(
         string row = GatewaySettingsRowData.DockerRow,
-        IOptions<TlsOptions>? trustedCaCertificates = null)
+        IOptions<TlsOptions>? trustedCaCertificates = null,
+        IPluginPoolWorkloads? pools = null)
     {
         var gateway = new GatewayBaseUrlBuilder(Options.Create(new GatewayEndpointOptions { BackendNamespace = "reeve-backend" }));
         return new ReeveWorkloadHostBootstrapSource(
             GatewaySettingsDoubles.Json(row), gateway,
-            trustedCaCertificates ?? Options.Create(new TlsOptions()));
+            trustedCaCertificates ?? Options.Create(new TlsOptions()),
+            pools ?? new FixedPluginPoolWorkloads());
     }
 
     private static string CreateCaPem()

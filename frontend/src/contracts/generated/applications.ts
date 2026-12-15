@@ -81,3 +81,41 @@ export const applicationUpdateRequestSchema = z.object({
   requirementsFingerprint: z.string().max(256),
 })
 export type ApplicationUpdateRequest = z.infer<typeof applicationUpdateRequestSchema>
+
+export const pluginPoolUpdateConsentSchema = z.object({
+  applicationId: guidSchema,
+  requirementsFingerprint: z.string().max(256),
+})
+export type PluginPoolUpdateConsent = z.infer<typeof pluginPoolUpdateConsentSchema>
+
+export const pluginPoolUpdatePreviewSchema = z.object({
+  applicationId: guidSchema,
+  poolId: z.string().nullable(),
+  poolName: z.string().nullable(),
+  enabled: z.boolean(),
+  lastUpdateFailed: z.boolean(),
+  consent: workloadConsentPreviewResponseSchema,
+  requirementsFingerprint: z.string().nullable(),
+  widensConsent: z.boolean(),
+  requiresPrivilegedInstall: z.boolean(),
+})
+export type PluginPoolUpdatePreview = z.infer<typeof pluginPoolUpdatePreviewSchema>
+
+export const pluginPoolsUpdatePreviewResponseSchema = z.object({
+  fromVersion: z.string(),
+  toVersion: z.string(),
+  deploymentJson: z.string(),
+  automatic: z.boolean(),
+  pools: z.array(pluginPoolUpdatePreviewSchema),
+})
+export type PluginPoolsUpdatePreviewResponse = z.infer<typeof pluginPoolsUpdatePreviewResponseSchema>
+
+export const pluginPoolsUpdateRequestSchema = z.object({
+  pools: z.array(pluginPoolUpdateConsentSchema),
+})
+export type PluginPoolsUpdateRequest = z.infer<typeof pluginPoolsUpdateRequestSchema>
+
+export const pluginPoolsUpdateStartedResponseSchema = z.object({
+  cohortId: guidSchema.nullable(),
+})
+export type PluginPoolsUpdateStartedResponse = z.infer<typeof pluginPoolsUpdateStartedResponseSchema>

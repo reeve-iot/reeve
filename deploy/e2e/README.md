@@ -30,7 +30,12 @@ runtime and the backend deploys the simulator itself. `docker-compose.e2e.yml` i
    copied with `oras cp`. The mirror's port is published on every interface, because the backend container reaches it
    through `host.docker.internal`, the host's bridge address. It accepts pushes without authentication, so keep the
    machine off untrusted networks while the stack runs.
-3. `docker compose up -d --build` (`--no-build` skips the build), then waits for the backend to answer on
+3. The plugin pool image: `docker build --target plugin-pool` from the checkout (with `--no-build`, the image
+   `E2E_POOL_IMAGE` names, default `reeve-e2e-plugin-pool:local`, must exist), pushed to the mirror as
+   `reeve-iot/reeve-plugin-pool:e2e`. Its digest is exported as `E2E_POOL_IMAGE_DIGEST` (and written to `GITHUB_ENV`
+   in CI), and the backend takes it as the digest of the product image `plugin-pool`, so a pool the specs deploy through
+   the Docker provider runs the backend's own build from the mirror.
+4. `docker compose up -d --build` (`--no-build` skips the build), then waits for the backend to answer on
    `127.0.0.1:${BACKEND_PORT:-5000}`, then seeds the row of the pool `default` through the test-only endpoint `POST /api/test/plugins/pools/default`
    (the row holds the hash of the stack's pool token, is the default pool and holds every native type the backend
    loaded), then waits for the `default-pool` service to be healthy. `E2E_UP_TIMEOUT_S` (default 600)
@@ -129,10 +134,11 @@ The full suite runs every night, on a pull request or a push to `main` or a `rel
 ## The three-replica observation run
 
 `deploy/e2e/observation-multi.sh` proves workload observation replication end to end on `deploy/docker-compose.yml`,
-`deploy/docker-compose.multi.yml`, `deploy/docker-compose.plugin-pool.yml` and `deploy/docker-compose.observation.yml`:
-three backends over one PostgreSQL and one Redis, a plugin pool and a registry for the fixture. The script creates the
-pool through the API, writes its token to `deploy/secrets/plugin-pool-token`, starts the pool, waits until it is
-connected and makes it the default before it installs the fixture. Observation replication follows `Coordination__Clustered=true`, and the poll
+`deploy/docker-compose.multi.yml` and `deploy/docker-compose.observation.yml`: three backends over one PostgreSQL and
+one Redis, a plugin pool and a registry for the fixture. The script builds the plugin pool image from the same sources
+as the backend, selects the Manual workload provider with unpinned images allowed, deploys the pool through
+`POST /api/plugins/pools`, reads the pool's token from its revealed `env` artifact and runs the pool container on the
+stack's network, waits until it is connected and makes it the default before it installs the fixture. Observation replication follows `Coordination__Clustered=true`, and the poll
 and checkpoint intervals are shortened. No CI job runs it. Run it by hand.
 
 **It is destructive.** See [What it destroys](#what-it-destroys) before the first run.

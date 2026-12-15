@@ -4,6 +4,9 @@ using Reeve.Api.Http;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
+using Reeve.Contracts.Applications;
+using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Plugins.Pools;
 
 namespace Reeve.Api.Controllers;
@@ -35,18 +38,17 @@ public sealed partial class PluginPoolsController(
     }
 
     [HttpPost]
-    [NoResponseCompression]
-    [ProducesResponseType<PluginPoolCreatedResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<PluginPoolResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<PluginPoolCreatedResponse>> Create(
-        [FromBody] PluginPoolCreateRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<PluginPoolResponse>> Deploy(
+        [FromBody] PluginPoolDeployRequest request, CancellationToken cancellationToken)
     {
         try
         {
-            var created = await poolService.CreateAsync(CurrentUserId, request.Id, request.Name, request.RequiredProcesses, cancellationToken: cancellationToken);
-            return StatusCode(StatusCodes.Status201Created, new PluginPoolCreatedResponse(ToResponse(created.Pool), created.Token));
+            var deployed = await poolService.DeployAsync(CurrentUserId, request, cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, ToResponse(deployed));
         }
         catch (PluginPoolRefusedException exception)
         {
@@ -75,17 +77,16 @@ public sealed partial class PluginPoolsController(
     }
 
     [HttpPost("{id}/token")]
-    [NoResponseCompression]
-    [ProducesResponseType<PluginPoolTokenResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<PluginPoolTokenResponse>> RotateToken(string id, CancellationToken cancellationToken)
+    public async Task<IActionResult> RotateToken(string id, CancellationToken cancellationToken)
     {
         try
         {
-            var token = await poolService.RotateTokenAsync(CurrentUserId, id, cancellationToken);
-            return Ok(new PluginPoolTokenResponse(token));
+            await poolService.RotateTokenAsync(CurrentUserId, id, cancellationToken);
+            return NoContent();
         }
         catch (PluginPoolRefusedException exception)
         {
@@ -118,6 +119,44 @@ public sealed partial class PluginPoolsController(
     {
         var types = await poolService.ListUnplacedAsync(CurrentUserId, cancellationToken);
         return Ok(types.Select(ToResponse).ToList());
+    }
+
+    /// <summary>What bringing every plugin pool to the manifest this build has would require, or 204 when the pools
+    /// run it already. Reeve starts the update on its own when <c>automatic</c> is true.</summary>
+    [HttpGet("update")]
+    [ProducesResponseType<PluginPoolsUpdatePreviewResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<PluginPoolsUpdatePreviewResponse>> PreviewPoolsUpdate(
+        [FromServices] IWorkloadApplicationService applications, CancellationToken cancellationToken)
+        => await applications.PreviewPluginPoolsUpdateAsync(cancellationToken) is { } preview
+            ? Ok(preview)
+            : NoContent();
+
+    /// <summary>Starts updating every plugin pool together. The request is the operator's consent to what the preview
+    /// listed for each pool, so it answers 409 when the pools or their requirements changed since.</summary>
+    [HttpPost("update")]
+    [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
+    [ProducesResponseType<PluginPoolsUpdateStartedResponse>(StatusCodes.Status202Accepted)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<PluginPoolsUpdateStartedResponse>> UpdatePools(
+        [FromBody] PluginPoolsUpdateRequest request,
+        [FromServices] IWorkloadApplicationService applications,
+        CancellationToken cancellationToken)
+    {
+        if (request.Pools.Select(pool => pool.ApplicationId).Distinct().Count() != request.Pools.Count)
+        {
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Each pool's application is named once."));
+        }
+
+        var cohortId = await applications.UpdatePluginPoolsAsync(
+            CurrentUserId,
+            request.Pools.ToDictionary(pool => pool.ApplicationId, pool => pool.RequirementsFingerprint),
+            cancellationToken);
+        return StatusCode(StatusCodes.Status202Accepted, new PluginPoolsUpdateStartedResponse { CohortId = cohortId });
     }
 
     [HttpPost("{id}/default")]
@@ -192,7 +231,7 @@ public sealed partial class PluginPoolsController(
         new(
             view.Id, view.Name, view.Connected, view.Since, view.ReplicaId, view.Build,
             [.. view.Types.Select(ToResponse)],
-            view.RequiredProcesses, view.HostReplicaId, view.IsDefault);
+            view.RequiredProcesses, view.HostReplicaId, view.IsDefault, view.ApplicationId);
 
     private static PluginPoolTypeResponse ToResponse(PluginPoolTypeView type) =>
         new(
@@ -208,7 +247,7 @@ public sealed partial class PluginPoolsController(
             PoolRequestRefusals.PoolIdInvalidCode or PoolRequestRefusals.PoolNameInvalidCode
                 or PoolRequestRefusals.RequiredProcessesInvalidCode => StatusCodes.Status400BadRequest,
             PoolRequestRefusals.PoolExistsCode or PoolRequestRefusals.PoolHasTypesCode
-                or PoolRequestRefusals.PoolDefaultChangedCode => StatusCodes.Status409Conflict,
+                or PoolRequestRefusals.PoolDefaultChangedCode or PoolRequestRefusals.PoolNotDeployedCode => StatusCodes.Status409Conflict,
             PoolRequestRefusals.PoolHostsUnreadableCode => StatusCodes.Status503ServiceUnavailable,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };

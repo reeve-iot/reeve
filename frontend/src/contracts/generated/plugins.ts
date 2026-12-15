@@ -679,12 +679,14 @@ export const pluginPermissionsResponseSchema = z.object({
 })
 export type PluginPermissionsResponse = z.infer<typeof pluginPermissionsResponseSchema>
 
-export const pluginPoolCreateRequestSchema = z.object({
+export const pluginPoolDeployRequestSchema = z.object({
   id: z.string().max(256).nullable().optional(),
   name: z.string().max(200).nullable().optional(),
   requiredProcesses: z.number().int().nullable().optional(),
+  parameters: z.record(z.string(), z.string().nullable()).nullable().optional(),
+  requirementsFingerprint: z.string().max(256).nullable().optional(),
 })
-export type PluginPoolCreateRequest = z.infer<typeof pluginPoolCreateRequestSchema>
+export type PluginPoolDeployRequest = z.infer<typeof pluginPoolDeployRequestSchema>
 
 export const pluginPoolInstanceResponseSchema = z.object({
   instanceId: guidSchema,
@@ -713,19 +715,9 @@ export const pluginPoolResponseSchema = z.object({
   requiredProcesses: z.number().int().default(1),
   hostReplicaId: z.string().nullable().default(null),
   isDefault: z.boolean().default(false),
+  applicationId: guidSchema.nullable().default(null),
 })
 export type PluginPoolResponse = z.infer<typeof pluginPoolResponseSchema>
-
-export const pluginPoolCreatedResponseSchema = z.object({
-  pool: pluginPoolResponseSchema,
-  token: z.string(),
-})
-export type PluginPoolCreatedResponse = z.infer<typeof pluginPoolCreatedResponseSchema>
-
-export const pluginPoolTokenResponseSchema = z.object({
-  token: z.string(),
-})
-export type PluginPoolTokenResponse = z.infer<typeof pluginPoolTokenResponseSchema>
 
 export const pluginPoolUpdateRequestSchema = z.object({
   requiredProcesses: z.number().int().nullable().optional(),
