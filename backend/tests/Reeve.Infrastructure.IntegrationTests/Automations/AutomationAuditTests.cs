@@ -19,7 +19,7 @@ public sealed class AutomationAuditTests
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
     private readonly List<AuditEntry> _entries = [];
 
-    private AutomationService CreateService(ReeveDbContext db)
+    private AutomationService CreateService(ReeveDbContext db, IDeviceModelRevalidator? revalidator = null)
     {
         var factory = Substitute.For<ITriggerPluginFactory>();
         factory.TriggerTypeId.Returns("Webhook");
@@ -33,7 +33,7 @@ public sealed class AutomationAuditTests
         auditWriter.WriteAsync(Arg.Do<AuditEntry>(_entries.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         return new AutomationService(
             db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry),
-            new TriggerStateConditionRegistry([]), Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(),
+            new TriggerStateConditionRegistry([]), revalidator ?? Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(),
             auditWriter);
     }
 
@@ -127,5 +127,25 @@ public sealed class AutomationAuditTests
         _entries.Select(e => e.Action).Should().BeEquivalentTo(
             "automation.updated", "automation.trigger.removed", "automation.trigger.removed");
         AssertNoSecretAudited();
+    }
+
+    [Fact]
+    public async Task A_change_that_fails_after_its_commit_is_still_audited()
+    {
+        var db = TestDbContextFactory.Create(nameof(A_change_that_fails_after_its_commit_is_still_audited));
+        var (userId, workflowId) = await SeedOwnerAsync(db);
+        var revalidator = Substitute.For<IDeviceModelRevalidator>();
+        var service = CreateService(db, revalidator);
+        var automation = await service.CreateAutomationAsync(userId, new CreateAutomationRequest("Auto", null, workflowId, null, null));
+        _entries.Clear();
+        revalidator.RevalidateObjectAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("revalidation failed")));
+
+        var update = () => service.UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest("Renamed", null, workflowId, null));
+        await update.Should().ThrowAsync<InvalidOperationException>();
+        var delete = () => service.DeleteAutomationAsync(userId, automation.Id);
+        await delete.Should().ThrowAsync<InvalidOperationException>();
+
+        _entries.Select(e => e.Action).Should().Equal("automation.updated", "automation.deleted");
     }
 }
