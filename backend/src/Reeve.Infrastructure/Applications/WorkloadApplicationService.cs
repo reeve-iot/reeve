@@ -331,7 +331,9 @@ public sealed partial class WorkloadApplicationService(
         WorkloadUpdateInitiationResult initiation;
         try
         {
-            RefuseIfLost(admission);
+            RefuseIfLost(
+                admission,
+                "This replica lost its hold on the application before it started the update, so no update was started. The consent the update needs stays recorded. Try again.");
             initiation = await updates.InitiateAsync(
             new WorkloadUpdateInitiationRequest
             {
@@ -349,17 +351,13 @@ public sealed partial class WorkloadApplicationService(
         }
         catch (Exception)
         {
-            if (await NoUpdateStartedAsync(id).ConfigureAwait(false))
-            {
-                await PutConsentBackAsync(id, profile, recorded).ConfigureAwait(false);
-            }
-
+            await SettleConsentAsync(admission, id, profile, recorded, onlyWithoutUpdate: true).ConfigureAwait(false);
             throw;
         }
 
         if (initiation.Outcome != WorkloadUpdateInitiationOutcome.Started)
         {
-            await PutConsentBackAsync(id, profile, recorded).ConfigureAwait(false);
+            await SettleConsentAsync(admission, id, profile, recorded, onlyWithoutUpdate: false).ConfigureAwait(false);
         }
 
         switch (initiation.Outcome)
@@ -525,18 +523,43 @@ public sealed partial class WorkloadApplicationService(
                 ApplicationRefusedException.Busy,
                 "Another change to the application is in progress. Try again once it finishes.");
 
-    private static void RefuseIfLost(IClusterMutex admission)
+    private static void RefuseIfLost(
+        IClusterMutex admission,
+        string message = "This replica lost its hold on the application before the change was written, so nothing was changed. Try again.")
     {
         if (admission.Lost.IsCancellationRequested)
         {
-            throw new ApplicationRefusedException(
-                ApplicationRefusedException.Busy,
-                "This replica lost its hold on the application before the change was written, so nothing was changed. Try again.");
+            throw new ApplicationRefusedException(ApplicationRefusedException.Busy, message);
         }
     }
 
-    private async Task<bool> NoUpdateStartedAsync(Guid id)
-        => await activeIntents.GetActiveIntentIdAsync(id, CancellationToken.None).ConfigureAwait(false) is null;
+    private async Task SettleConsentAsync(
+        IClusterMutex admission,
+        Guid id,
+        ConsentedDeploymentProfile written,
+        ConsentedDeploymentProfile prior,
+        bool onlyWithoutUpdate)
+    {
+        if (admission.Lost.IsCancellationRequested)
+        {
+            return;
+        }
+
+        try
+        {
+            if (onlyWithoutUpdate
+                && await activeIntents.GetActiveIntentIdAsync(id, CancellationToken.None).ConfigureAwait(false) is not null)
+            {
+                return;
+            }
+
+            await PutConsentBackAsync(id, written, prior).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogConsentNotPutBack(logger, exception, id);
+        }
+    }
 
     private async Task PutConsentBackAsync(Guid id, ConsentedDeploymentProfile written, ConsentedDeploymentProfile prior)
     {
@@ -784,6 +807,9 @@ public sealed partial class WorkloadApplicationService(
                 })],
         };
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The update of application {ApplicationId} did not start, and the consent it recorded could not be put back; it stays recorded.")]
+    private static partial void LogConsentNotPutBack(ILogger logger, Exception exception, Guid applicationId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Started the update of application {ApplicationId} of type '{TypeId}' from version {FromVersion} to {ToVersion}.")]
     private static partial void LogUpdateStarted(ILogger logger, Guid applicationId, string typeId, string fromVersion, string toVersion);

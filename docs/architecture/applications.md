@@ -79,17 +79,19 @@ Nothing updates an application unattended.
 The update preview renders the consent of the new manifest for the values the application runs with, overridden by
 the ones given, on the provider its workloads are bound to. The update request is the operator's consent to it: for
 each workload whose recorded consent does not cover what the new version requires, the recorded consent is joined
-with the new requirement, so it covers the running version and the new one and a rolled-back update stays covered.
-The operator networks recorded for each workload the new version declares are the ones its new values attach it to.
-The joined consent is recorded before the update starts. When no update has started, whether the library refused it
-or its start failed, the consent the application had is put back, unless another change recorded a consent since, which
-is then kept. A version
-recorded already keeps its record in `core.workload_application_releases`, and the build's version is recorded before
-the update starts.
+with the new requirement, so its devices, privileges and other requirements cover the running version and the new
+one, and a rolled-back update stays covered by them. Operator networks are not joined: the networks recorded for each
+workload the new version declares are the ones its new values attach it to, and they stay recorded after a rollback.
+The joined consent is recorded before the update starts. When
+no update has started, whether the library refused it or its start failed, the consent the application had is put
+back, unless another change recorded a consent since, which is then kept. A version recorded already keeps its record
+in `core.workload_application_releases`, and the build's version is recorded before the update starts.
 
 An update, a start or stop and a removal of one application are admitted one at a time across the cluster, and an
 application is neither started, stopped nor removed while an update of it runs: the request ends in `409 busy`. A
-replica that loses its hold on the application before it writes the change writes nothing and answers `409 busy` too.
+replica that loses its hold on the application answers `409 busy` too. Before its first write it writes nothing.
+After an update recorded its consent it starts no update and keeps that consent, which covers the running version as
+well. After a removal began the teardown it leaves the application in place, and removing it again finishes it.
 
 The update is a workload update: `api/workloads/updates` reads its progress by the application's id and abandons it,
 which needs `workloads.approve` and, unlike a plugin update, not the `PluginInstall` switch. The plugin roll stage of

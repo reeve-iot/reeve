@@ -53,6 +53,7 @@ public sealed class WorkloadApplicationServiceTests
     private readonly IWorkloadUpdateInitiator updates = Substitute.For<IWorkloadUpdateInitiator>();
     private readonly IActiveWorkloadIntentProvider activeIntents = Substitute.For<IActiveWorkloadIntentProvider>();
     private readonly IHostBuildConsensus hostBuilds = Substitute.For<IHostBuildConsensus>();
+    private readonly IAttachmentPinBuilder pins = Substitute.For<IAttachmentPinBuilder>();
 
     public WorkloadApplicationServiceTests()
     {
@@ -67,6 +68,8 @@ public sealed class WorkloadApplicationServiceTests
         lifecycle.MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>())
             .Returns(WorkloadMaterializeResult.Materialized);
         hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).Returns((HostBuildSplit?)null);
+        pins.PinsAsync(Arg.Any<IReadOnlyDictionary<string, IReadOnlyList<string>>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<string, WorkloadAttachmentPin>() as IReadOnlyDictionary<string, WorkloadAttachmentPin>);
         var type = catalog.Find(TypeId)!;
         var required = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
             type.Deployment, null, DockerProvider.Descriptor).Workloads;
@@ -803,7 +806,49 @@ public sealed class WorkloadApplicationServiceTests
         (await stop.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
         (await update.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
         (await db.WorkloadApplications.AsNoTracking().SingleAsync()).IsEnabled.Should().BeTrue();
+        (await db.WorkloadApplicationReleases.AsNoTracking().CountAsync()).Should().Be(0);
         await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_update_whose_admission_lapses_after_its_consent_is_recorded_starts_nothing_and_keeps_that_consent()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_whose_admission_lapses_after_its_consent_is_recorded_starts_nothing_and_keeps_that_consent));
+        var (application, _, next) = await RunningWithANewDeviceAsync(db);
+        using var lease = new CancellationTokenSource();
+        var admission = Substitute.For<IClusterMutex>();
+        admission.Lost.Returns(lease.Token);
+        mutexes.TryAcquireAsync($"application-change:{application.Id}", Arg.Any<CancellationToken>()).Returns(admission);
+        pins.PinsAsync(Arg.Any<IReadOnlyDictionary<string, IReadOnlyList<string>>>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await lease.CancelAsync();
+                return (IReadOnlyDictionary<string, WorkloadAttachmentPin>)new Dictionary<string, WorkloadAttachmentPin>();
+            });
+
+        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
+
+        var refusal = (await update.Should().ThrowAsync<ApplicationRefusedException>()).Which;
+        refusal.Code.Should().Be(ApplicationRefusedException.Busy);
+        refusal.Message.Should().Contain("no update was started");
+        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
+        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).ConsentedProfile.Workloads["matter-bridge"]
+            .Covers(next, out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_update_whose_start_fails_reports_that_failure_even_when_settling_its_consent_fails_too()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_whose_start_fails_reports_that_failure_even_when_settling_its_consent_fails_too));
+        var (application, _, _) = await RunningWithANewDeviceAsync(db);
+        updates.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<WorkloadUpdateInitiationResult>(new TimeoutException("the library timed out")));
+        activeIntents.GetActiveIntentIdAsync(application.Id, Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<Guid?>(new InvalidOperationException("the intents could not be read")));
+
+        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
+
+        (await update.Should().ThrowAsync<TimeoutException>()).Which.Message.Should().Be("the library timed out");
     }
 
     [Fact]
@@ -920,9 +965,6 @@ public sealed class WorkloadApplicationServiceTests
         });
         var providers = Substitute.For<IWorkloadProviderRegistry>();
         providers.Describe(DockerProvider.Id).Returns(DockerProvider.Descriptor);
-        var pins = Substitute.For<IAttachmentPinBuilder>();
-        pins.PinsAsync(Arg.Any<IReadOnlyDictionary<string, IReadOnlyList<string>>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<string, WorkloadAttachmentPin>() as IReadOnlyDictionary<string, WorkloadAttachmentPin>);
 
         return new WorkloadApplicationService(
             db,
