@@ -505,6 +505,8 @@ Upgrading:
 
 ### Fixed
 
+- The mobile app's Devices tab has "+ Add device", which opens pairing. No screen of the app led to pairing,
+  so a Matter device could be paired from the phone only through the launcher shortcut.
 - A workload parameter form shows a manifest's integer and boolean defaults. It showed only text defaults, so an
   integer parameter started empty.
 - Adding a blueprint, widget or resource index repository whose host is refused names the host and the list that

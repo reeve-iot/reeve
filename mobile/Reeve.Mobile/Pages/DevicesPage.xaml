@@ -83,13 +83,22 @@
                              Spacing="12"
                              BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
 
-            <Label Text="Devices"
-                   FontSize="26"
-                   FontAttributes="Bold"
-                   MinimumHeightRequest="48"
-                   VerticalOptions="Center"
-                   VerticalTextAlignment="Center"
-                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <Label Text="Devices"
+                       FontSize="26"
+                       FontAttributes="Bold"
+                       MinimumHeightRequest="48"
+                       VerticalOptions="Center"
+                       VerticalTextAlignment="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                <Button Grid.Column="1"
+                        AutomationId="DevicesAddDevice"
+                        Text="+ Add device"
+                        Command="{Binding AddDeviceCommand}"
+                        Style="{StaticResource ActionButton}"
+                        MinimumHeightRequest="48"
+                        VerticalOptions="Center" />
+            </Grid>
 
             <controls:ChipRow x:Name="RoomChipRow"
                               ItemsSource="{Binding RoomChips, Source={x:Reference Page}}"
