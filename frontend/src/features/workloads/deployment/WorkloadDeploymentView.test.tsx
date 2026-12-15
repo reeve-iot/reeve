@@ -42,6 +42,7 @@ function instance(overrides: Partial<WorkloadInstanceSummary>): WorkloadInstance
     provisioningPercent: null,
     desiredSpecHash: null,
     appliedSpecHash: null,
+    degradations: [],
     observeOnly: false,
     restartCount: 0,
     lastHealthyAtUtc: null,

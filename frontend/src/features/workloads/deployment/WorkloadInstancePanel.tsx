@@ -10,6 +10,7 @@ import Typography from '@mui/material/Typography'
 import { StatusPill } from '../../ui/StatusPill'
 import { stateTone } from './workloadState'
 import { WorkloadStatusPanel } from './WorkloadStatusPanel'
+import { WorkloadDegradations } from './WorkloadDegradations'
 import { WorkloadVolumesPanel } from './WorkloadVolumesPanel'
 import { WorkloadResourceLimitsPanel } from './WorkloadResourceLimitsPanel'
 import { WorkloadLogsPanel } from './WorkloadLogsPanel'
@@ -78,6 +79,8 @@ export function WorkloadInstancePanel({
               </Typography>
             ) : null}
           </Box>
+
+          <WorkloadDegradations workloadId={instance.workloadId} degradations={instance.degradations} />
 
           {canManage && !operationsOn ? <CapabilitySwitchedOffNotice /> : null}
 

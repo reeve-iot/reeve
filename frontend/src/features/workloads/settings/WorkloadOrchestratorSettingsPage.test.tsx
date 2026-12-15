@@ -49,14 +49,15 @@ function settingsResponse(options?: {
     effectiveProvider: options?.effectiveProvider ?? 'kubernetes',
     autoDetected: true,
     providers: [
-      { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null },
+      { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null, features: {} },
       {
         provider: 'docker',
         displayName: null,
         compiledIn: false,
         unavailableReason: 'Docker provider not compiled into this build.',
+        features: {},
       },
-      { provider: 'manual', displayName: null, compiledIn: true, unavailableReason: null },
+      { provider: 'manual', displayName: null, compiledIn: true, unavailableReason: null, features: {} },
     ],
     workloadProviders: { providers },
     workloadOrchestrator: orchestrator,

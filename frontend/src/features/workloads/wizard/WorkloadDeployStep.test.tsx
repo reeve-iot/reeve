@@ -65,6 +65,7 @@ function wlInstance(over: Partial<WorkloadInstanceSummary>): WorkloadInstanceSum
     provisioningPercent: null,
     desiredSpecHash: null,
     appliedSpecHash: null,
+    degradations: [],
     observeOnly: false,
     restartCount: 0,
     lastHealthyAtUtc: null,

@@ -17,6 +17,7 @@ const providerInfo = (provider: 'kubernetes' | 'docker' | 'manual') => ({
   displayName: null,
   compiledIn: true,
   unavailableReason: null,
+  features: {},
 })
 
 const probeBody = (over: Record<string, unknown>) => ({

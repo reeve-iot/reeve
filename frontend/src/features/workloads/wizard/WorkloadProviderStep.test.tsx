@@ -110,13 +110,14 @@ function settingsResponse() {
     effectiveProvider: 'kubernetes',
     autoDetected: true,
     providers: [
-      { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null },
-      { provider: 'docker', displayName: null, compiledIn: false, unavailableReason: 'Docker is not compiled into this build' },
+      { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null, features: {} },
+      { provider: 'docker', displayName: null, compiledIn: false, unavailableReason: 'Docker is not compiled into this build', features: {} },
       {
         provider: 'manual',
         displayName: null,
         compiledIn: true,
         unavailableReason: null,
+        features: {},
       },
     ],
   }
@@ -170,8 +171,8 @@ describe('WorkloadProviderStep', () => {
           effectiveProvider: 'kubernetes',
           autoDetected: true,
           providers: [
-            { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null },
-            { provider: 'manual', displayName: null, compiledIn: true, unavailableReason: null },
+            { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null, features: {} },
+            { provider: 'manual', displayName: null, compiledIn: true, unavailableReason: null, features: {} },
           ],
         }),
       ),
@@ -195,8 +196,8 @@ describe('WorkloadProviderStep', () => {
           effectiveProvider: 'docker',
           autoDetected: false,
           providers: [
-            { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null },
-            { provider: 'docker', displayName: null, compiledIn: false, unavailableReason: 'Docker is not compiled into this build' },
+            { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null, features: {} },
+            { provider: 'docker', displayName: null, compiledIn: false, unavailableReason: 'Docker is not compiled into this build', features: {} },
           ],
         }),
       ),
@@ -249,9 +250,9 @@ describe('WorkloadProviderStep', () => {
           effectiveProvider: 'manual',
           autoDetected: true,
           providers: [
-            { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null },
-            { provider: 'docker', displayName: null, compiledIn: false, unavailableReason: 'Docker is not compiled into this build' },
-            { provider: 'manual', displayName: null, compiledIn: true, unavailableReason: null },
+            { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null, features: {} },
+            { provider: 'docker', displayName: null, compiledIn: false, unavailableReason: 'Docker is not compiled into this build', features: {} },
+            { provider: 'manual', displayName: null, compiledIn: true, unavailableReason: null, features: {} },
           ],
         }),
       ),
@@ -305,8 +306,8 @@ describe('WorkloadProviderStep', () => {
           effectiveProvider: 'manual',
           autoDetected: true,
           providers: [
-            { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null },
-            { provider: 'manual', displayName: null, compiledIn: true, unavailableReason: null },
+            { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null, features: {} },
+            { provider: 'manual', displayName: null, compiledIn: true, unavailableReason: null, features: {} },
           ],
         }),
       ),
@@ -342,8 +343,8 @@ describe('WorkloadProviderStep', () => {
           effectiveProvider: 'manual',
           autoDetected: true,
           providers: [
-            { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null },
-            { provider: 'manual', displayName: null, compiledIn: true, unavailableReason: null },
+            { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null, features: {} },
+            { provider: 'manual', displayName: null, compiledIn: true, unavailableReason: null, features: {} },
           ],
         }),
       ),

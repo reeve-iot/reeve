@@ -190,7 +190,7 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
             UnsupportedPodPatch = manifest.UnsupportedPodPatch?.RawJson,
             DangerousPointers = WorkloadPatchDangerousPointers.Annotate(manifest.UnsupportedPodPatch?.RawJson),
             RequiresApprove = requiresApprove,
-            ReservedParameters = Reeve.Workloads.Core.Network.ReservedParameterDescriptorProjector.Project(
+            ReservedParameters = NotOfferedWorkloadSurface.ProjectReservedParameters(
                 manifest, provider is { } requested ? _providerRegistry.Describe(requested) : null),
         };
     }

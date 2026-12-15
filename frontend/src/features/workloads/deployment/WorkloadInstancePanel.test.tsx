@@ -68,6 +68,7 @@ function instance(provider: WorkloadProvider | null): WorkloadInstanceSummary {
     provisioningPercent: null,
     desiredSpecHash: null,
     appliedSpecHash: null,
+    degradations: [],
     observeOnly: false,
     restartCount: 0,
     lastHealthyAtUtc: null,
@@ -141,5 +142,43 @@ describe('WorkloadInstancePanel with workload operations switched off', () => {
     } finally {
       useAuthStore.setState({ status: 'unknown', user: null })
     }
+  })
+})
+
+describe('WorkloadInstancePanel — feature degradations', () => {
+  it('shows each fallback the library reported, a lost isolation as a warning and a lost limit as a note', async () => {
+    const degraded: WorkloadInstanceSummary = {
+      ...instance('docker'),
+      degradations: [
+        {
+          feature: 'security.userNamespace',
+          reason: 'hostNetwork',
+          weight: 'security',
+          message: 'The workload asks for a user namespace, but it runs on the host network; it runs without one.',
+        },
+        {
+          feature: 'storage.sizedVolumes',
+          reason: 'providerUnsupported',
+          weight: 'none',
+          message: 'The workload sizes its volumes (data 1Gi), but docker does not; the volumes have no size limit.',
+        },
+      ],
+    }
+    wrap(<WorkloadInstancePanel instance={degraded} canManage canApprove />)
+
+    const userNamespace = await screen.findByTestId('workload-degradation-security.userNamespace')
+    expect(userNamespace).toHaveTextContent('Runs less isolated than declared')
+    expect(userNamespace).toHaveTextContent('runs on the host network')
+    expect(userNamespace.className).toMatch(/Warning/)
+
+    const sized = screen.getByTestId('workload-degradation-storage.sizedVolumes')
+    expect(sized).toHaveTextContent('the volumes have no size limit')
+    expect(sized.className).toMatch(/Info/)
+  })
+
+  it('shows no fallback block for an instance that runs as declared', async () => {
+    wrap(<WorkloadInstancePanel instance={instance('kubernetes')} canManage canApprove />)
+    await waitFor(() => expect(screen.getByTestId('workload-observe-only-toggle')).toBeInTheDocument())
+    expect(screen.queryByTestId('workload-degradations-zwave')).not.toBeInTheDocument()
   })
 })

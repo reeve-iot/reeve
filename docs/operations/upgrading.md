@@ -223,6 +223,28 @@ The backend no longer reads `MatterBridge:WorkloadToken` or `Features:MatterBrid
 The panel and the app show the bridge as deployed while its application exists. The application runs the test
 attestation chain only, so an install whose bridge ran with a production attestation identity cannot keep it.
 
+### The workloads library is 1.8.0
+
+A workload asks its provider for features, and a feature the provider lacks no longer blocks it: it runs with a
+fallback that the workload panel and the preflight report ([workloads](../architecture/workloads.md#three-providers-one-manifest)).
+Some workloads are applied once after the upgrade:
+
+- A workload under `health.mode: http` gets its HTTP probes on Kubernetes and on the Manual provider's Kubernetes
+  manifest and Helm values; a Manual install gets them when you render the artifact again and redeploy it. A
+  workload whose declared paths do not answer is restarted by its liveness probe and never becomes ready: fix the
+  paths in the manifest.
+- On Docker, a per-node workload runs as one instance, operator config-map mounts and an `unsupportedPodPatch` are
+  skipped, and `http` health follows the container's state. A `scan-per-node` workload creates nothing and is
+  `Healthy` with a message that the scan is skipped.
+
+A manifest that declares `health.mode: http` without a path, a health path that does not start with `/`, or `http`
+health on a `scan-per-node` workload is refused at install and update. An `unsupportedPodPatch` that sets a DaemonSet
+`updateStrategy.type` other than `RollingUpdate` is refused at its next apply, a rollback included: remove the
+strategy from the patch. Kubernetes reports a workload ready only once the applied revision has rolled out, so an
+update's health gate waits for the new pods.
+
+The migration adds a nullable column to the workload instances, which a build one release back ignores.
+
 ### Migrations that refuse
 
 A migration that meets data it cannot resolve stops rather than guess, and applies nothing. The changelog names a release whose migration can do that, with the query that finds the offending rows beforehand.

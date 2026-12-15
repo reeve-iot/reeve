@@ -948,6 +948,7 @@ public sealed class WorkloadsController(
         ProvisioningPercent = instance.ProvisioningPercent,
         DesiredSpecHash = instance.DesiredSpecHash,
         AppliedSpecHash = instance.AppliedSpecHash,
+        Degradations = instance.GetDegradations(),
         ObserveOnly = instance.ObserveOnly,
         RestartCount = instance.RestartCount,
         LastHealthyAtUtc = instance.LastHealthyAtUtc,
@@ -991,7 +992,7 @@ public sealed class WorkloadsController(
 
         return workload is null
             ? []
-            : Reeve.Workloads.Core.Network.ReservedParameterDescriptorProjector.Project(
+            : NotOfferedWorkloadSurface.ProjectReservedParameters(
                 workload, instance.Provider is { } provider ? providerRegistry.Describe(provider) : null);
     }
 
