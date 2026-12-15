@@ -313,6 +313,39 @@ describe('WorkflowsPage', () => {
   })
 })
 
+describe('WorkflowsPage — exporting', () => {
+  it('shows the reason the server gives when a workflow cannot be exported', async () => {
+    const user = setupUser()
+    mockListsWith([mockWorkflow])
+    vi.spyOn(apiClient.workflows, 'export').mockRejectedValue(new ApiError('The workflow is being deleted.', 409))
+
+    await renderApp({ path: '/app/workflows' })
+
+    await screen.findByText('Morning Routine')
+    await user.click(screen.getByRole('button', { name: 'Export' }))
+
+    expect(await screen.findByTestId('workflow-export-error')).toHaveTextContent('The workflow is being deleted.')
+  })
+
+  it('shows the reason the server gives when a bundle cannot be exported, and closes the notice', async () => {
+    const user = setupUser()
+    mockListsWith([mockWorkflow])
+    vi.spyOn(apiClient.workflows, 'exportBundle').mockRejectedValue(new ApiError('The bundle is too large.', 413))
+
+    await renderApp({ path: '/app/workflows' })
+
+    await screen.findByText('Morning Routine')
+    await user.click(screen.getAllByRole('checkbox').find((box) => !box.closest('.MuiSwitch-root'))!)
+    await user.click(await screen.findByRole('button', { name: /export as bundle/i }))
+
+    const notice = await screen.findByTestId('workflow-export-error')
+    expect(notice).toHaveTextContent('The bundle is too large.')
+
+    await user.click(within(notice).getByRole('button', { name: /close/i }))
+    await waitFor(() => expect(screen.queryByTestId('workflow-export-error')).not.toBeInTheDocument())
+  })
+})
+
 describe('WorkflowsPage — a workflow holding a C# script block', () => {
   const scripted: WorkflowSummaryResponse = { ...mockWorkflow, id: '44444444-4444-4444-4444-444444444444', name: 'Emergency response (script)', currentVersionNumber: 1 }
   const drafted: WorkflowSummaryResponse = { ...mockWorkflow, id: '55555555-5555-5555-5555-555555555555', name: 'Draft with a script', currentVersionNumber: 2, hasUnpublishedChanges: true }

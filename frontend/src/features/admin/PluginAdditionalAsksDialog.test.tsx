@@ -47,3 +47,27 @@ describe('PluginAdditionalAsksDialog — host axis', () => {
     expect(onConfirm).toHaveBeenCalledWith({ grantedCodes: [], grantedDeviceTypes: [], grantedHosts: ['api.spotify.com'] })
   })
 })
+
+describe('PluginAdditionalAsksDialog — reopening', () => {
+  it('starts every optional, device type and host ask unticked again when reopened', async () => {
+    const user = setupUser()
+    const props = {
+      newPermissions: [{ code: 'cache', required: false }, { code: 'devices.read', required: true }],
+      newDeviceTypes: ['MediaPlayer'],
+      newHosts: ['api.spotify.com'],
+      onConfirm: vi.fn(),
+      onClose: vi.fn(),
+    }
+    const view = wrap(<PluginAdditionalAsksDialog open {...props} />)
+    await user.click(screen.getByTestId('perm-row-cache').querySelector('input')!)
+    await user.click(screen.getByTestId('host-row-api.spotify.com').querySelector('input')!)
+    view.rerender(<ThemeProvider theme={theme}><PluginAdditionalAsksDialog open={false} {...props} /></ThemeProvider>)
+    view.rerender(<ThemeProvider theme={theme}><PluginAdditionalAsksDialog open {...props} /></ThemeProvider>)
+
+    expect((screen.getByTestId('perm-row-cache').querySelector('input') as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByTestId('perm-row-devices.read').querySelector('input') as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByTestId('host-row-api.spotify.com').querySelector('input') as HTMLInputElement).checked).toBe(false)
+    await user.click(screen.getByTestId('additional-asks-confirm'))
+    expect(props.onConfirm).toHaveBeenCalledWith({ grantedCodes: ['devices.read'], grantedDeviceTypes: [], grantedHosts: [] })
+  })
+})

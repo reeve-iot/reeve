@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
@@ -143,15 +143,22 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
   it('blocks the update and says so when the current grant could not be read', async () => {
     vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
     vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
-    vi.spyOn(apiClient.pluginPermissions, 'get').mockRejectedValue(new Error('permissions exploded'))
+    const permissions = vi.spyOn(apiClient.pluginPermissions, 'get').mockRejectedValue(new Error('permissions exploded'))
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install')
       .mockResolvedValue({ requiresRestart: false } as never)
 
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
 
-    expect(await screen.findByTestId('update-grant-unreadable')).toHaveTextContent(/could not be read/i)
+    const notice = await screen.findByTestId('update-grant-unreadable')
+    expect(notice).toHaveTextContent(/could not be read/i)
     expect(screen.getByTestId('user-update-btn')).toBeDisabled()
     expect(installSpy).not.toHaveBeenCalled()
+
+    permissions.mockResolvedValue(emptyPermissions())
+    await userEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() => expect(screen.queryByTestId('update-grant-unreadable')).not.toBeInTheDocument())
+    expect(screen.getByTestId('user-update-btn')).toBeEnabled()
   })
 
   it('shows an in-progress indicator while a non-deployment update runs', async () => {

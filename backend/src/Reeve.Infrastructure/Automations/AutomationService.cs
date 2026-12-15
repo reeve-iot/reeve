@@ -4,7 +4,6 @@ using Cronos;
 using Microsoft.EntityFrameworkCore;
 using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Application.Abstractions;
-using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using IAuditWriter = Reeve.Application.Auditing.IAuditWriter;
 using Reeve.Application.Automations;
 using Reeve.Application.Common;
@@ -41,14 +40,13 @@ public sealed class AutomationService(
     TriggerStateConditionRegistry stateConditions,
     IDeviceModelRevalidator modelRevalidator,
     IDeviceModelAlerts alerts,
-    IAuditWriter auditWriter,
+    Reeve.Application.Auditing.IAuditWriter auditWriter,
     ReeveReadDbContext? readDb = null) : IAutomationService
 {
     private const string WebhookTriggerTypeId = "Webhook";
     private const string AutomationObjectType = "automation";
-    private const string AutomationEntityType = "Automation";
-    private const string AutomationTriggerEntityType = "AutomationTrigger";
 
+    private readonly AutomationAuditTrail audit = new(auditWriter);
     private readonly ReeveDbContext readDb = readDb ?? db;
 
     public async Task<IReadOnlyCollection<AutomationSummaryResponse>> GetAutomationsAsync(Guid userId, CancellationToken cancellationToken = default)
@@ -149,9 +147,7 @@ public sealed class AutomationService(
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "automation.created", AutomationEntityType, automation.Id, new { automation.Name }), cancellationToken).ConfigureAwait(false);
-        foreach (var added in addedTriggers)
-            await AuditTriggerAsync(userId, "automation.trigger.added", automation.Id, added.Id, added.TriggerTypeId, cancellationToken).ConfigureAwait(false);
+        await audit.CreatedAsync(userId, automation, addedTriggers, cancellationToken).ConfigureAwait(false);
 
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automation.Id, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
         disabledNow.AddRange(await AutomationModelBlock.ApplyLockingClosureAsync(db, [automation.Id], now, cancellationToken).ConfigureAwait(false));
@@ -209,9 +205,7 @@ public sealed class AutomationService(
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "automation.updated", AutomationEntityType, automation.Id, new { automation.Name }), cancellationToken).ConfigureAwait(false);
-        foreach (var change in triggerChanges)
-            await AuditTriggerAsync(userId, change.Action, automation.Id, change.TriggerId, change.TriggerTypeId, cancellationToken).ConfigureAwait(false);
+        await audit.UpdatedAsync(userId, automation, triggerChanges, cancellationToken).ConfigureAwait(false);
 
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automation.Id, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
         disabledNow.AddRange(await AutomationModelBlock.ApplyLockingClosureAsync(db, [automation.Id], now, cancellationToken).ConfigureAwait(false));
@@ -235,7 +229,7 @@ public sealed class AutomationService(
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "automation.deleted", AutomationEntityType, automation.Id, new { automation.Name }), cancellationToken).ConfigureAwait(false);
+        await audit.DeletedAsync(userId, automation, cancellationToken).ConfigureAwait(false);
 
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automation.Id, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
 
@@ -258,7 +252,7 @@ public sealed class AutomationService(
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await write.CommitAsync(cancellationToken).ConfigureAwait(false);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "automation.enabled_changed", AutomationEntityType, automationId, new { IsEnabled = isEnabled }), cancellationToken).ConfigureAwait(false);
+        await audit.EnabledChangedAsync(userId, automationId, isEnabled, cancellationToken).ConfigureAwait(false);
 
         if (isEnabled) await alerts.AutomationDisabledClearedAsync(automationId, cancellationToken).ConfigureAwait(false);
 
@@ -322,7 +316,7 @@ public sealed class AutomationService(
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-        await AuditTriggerAsync(userId, "automation.trigger.added", automationId, trigger.Id, trigger.TriggerTypeId, cancellationToken).ConfigureAwait(false);
+        await audit.TriggerAsync(userId, AutomationAuditTrail.TriggerAdded, automationId, trigger.Id, trigger.TriggerTypeId, cancellationToken).ConfigureAwait(false);
 
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
 
@@ -363,7 +357,7 @@ public sealed class AutomationService(
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-        await AuditTriggerAsync(userId, "automation.trigger.updated", automationId, trigger.Id, trigger.TriggerTypeId, cancellationToken).ConfigureAwait(false);
+        await audit.TriggerAsync(userId, AutomationAuditTrail.TriggerUpdated, automationId, trigger.Id, trigger.TriggerTypeId, cancellationToken).ConfigureAwait(false);
 
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
 
@@ -385,15 +379,10 @@ public sealed class AutomationService(
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-        await AuditTriggerAsync(userId, "automation.trigger.removed", automationId, trigger.Id, trigger.TriggerTypeId, cancellationToken).ConfigureAwait(false);
+        await audit.TriggerAsync(userId, AutomationAuditTrail.TriggerRemoved, automationId, trigger.Id, trigger.TriggerTypeId, cancellationToken).ConfigureAwait(false);
 
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
     }
-
-    private Task AuditTriggerAsync(Guid userId, string action, Guid automationId, Guid triggerId, string triggerTypeId, CancellationToken cancellationToken) =>
-        auditWriter.WriteAsync(new AuditEntry(userId, action, AutomationTriggerEntityType, triggerId, new { AutomationId = automationId, TriggerTypeId = triggerTypeId }), cancellationToken);
-
-    private sealed record TriggerChange(string Action, Guid TriggerId, string TriggerTypeId);
 
     public async Task<IReadOnlyCollection<WorkflowExecutionResponse>> GetExecutionsAsync(Guid userId, Guid automationId, bool? hasErrors = null, string? status = null, CancellationToken cancellationToken = default)
     {
@@ -535,7 +524,7 @@ public sealed class AutomationService(
                     Guid.NewGuid(), automation.Id, item.TriggerTypeId,
                     triggerConfigProtector.ProtectNew(item.TriggerTypeId, configurationJson), true, now);
                 db.AutomationTriggers.Add(added);
-                changes.Add(new TriggerChange("automation.trigger.added", added.Id, added.TriggerTypeId));
+                changes.Add(new TriggerChange(AutomationAuditTrail.TriggerAdded, added.Id, added.TriggerTypeId));
             }
             else
             {
@@ -545,14 +534,14 @@ public sealed class AutomationService(
                     current.Id, item.TriggerTypeId, configurationJson, current.ConfigurationJson));
                 kept.Add(current.Id);
                 if (current.TriggerTypeId != typeBefore || current.ConfigurationJson != configurationBefore)
-                    changes.Add(new TriggerChange("automation.trigger.updated", current.Id, current.TriggerTypeId));
+                    changes.Add(new TriggerChange(AutomationAuditTrail.TriggerUpdated, current.Id, current.TriggerTypeId));
             }
         }
 
         foreach (var dropped in existing.Values.Where(trigger => !kept.Contains(trigger.Id)))
         {
             db.AutomationTriggers.Remove(dropped);
-            changes.Add(new TriggerChange("automation.trigger.removed", dropped.Id, dropped.TriggerTypeId));
+            changes.Add(new TriggerChange(AutomationAuditTrail.TriggerRemoved, dropped.Id, dropped.TriggerTypeId));
         }
 
         return changes;
