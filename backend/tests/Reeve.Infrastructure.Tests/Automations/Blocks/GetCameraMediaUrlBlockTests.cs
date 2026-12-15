@@ -200,7 +200,8 @@ public sealed class GetCameraMediaUrlBlockTests
         var act = () => new GetCameraMediaUrlBlock().ExecuteAsync(
             Inputs(new DeviceRef(CameraId), eventId), Context(), default);
 
-        await act.Should().ThrowAsync<GetCameraMediaUrlBlockException>();
+        (await act.Should().ThrowAsync<GetCameraMediaUrlBlockException>())
+            .WithMessage("Input 'EventId'*");
     }
 
     [Fact]
@@ -211,7 +212,8 @@ public sealed class GetCameraMediaUrlBlockTests
         var act = () => new GetCameraMediaUrlBlock().ExecuteAsync(
             Inputs(new DeviceRef(CameraId), null), Context(), default);
 
-        await act.Should().ThrowAsync<GetCameraMediaUrlBlockException>();
+        (await act.Should().ThrowAsync<GetCameraMediaUrlBlockException>())
+            .WithMessage("Input 'EventId'*");
     }
 
     [Fact]

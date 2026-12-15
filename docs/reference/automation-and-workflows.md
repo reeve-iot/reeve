@@ -707,6 +707,11 @@ released once nothing references it, so a rarely run script costs compile time, 
 the SDK's `Reeve.PluginAbstractions.CSharpScriptEnvironment` (the editor's
 cheatsheet lists them) and the host assemblies those depend on.
 
+A script reads its inputs from `Input` and writes its results to `Output`, both keyed by port name. A `Device` or
+`Room` port, a device subtype port included, carries a `DeviceRef` (`Reeve.Contracts.Devices`) or a `RoomRef`
+(`Reeve.Contracts.Household`), both imported, whose `Id` is the device's or room's id:
+`var lamp = (DeviceRef)Input["Lamp"]!;` and then `await Host.GetDeviceAsync(lamp.Id)`.
+
 ## Concurrency
 
 One coordinator per workflow decides what happens when a trigger fires while a run is in progress. **The budget is per

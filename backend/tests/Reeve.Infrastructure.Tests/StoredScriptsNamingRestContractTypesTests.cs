@@ -37,7 +37,7 @@ public sealed class StoredScriptsNamingRestContractTypesTests
 
         var refusal = (await act.Should().ThrowAsync<CSharpScriptCompilationException>()).Which;
         var errors = refusal.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
-        errors.Should().Contain(d => d.Id == "CS0029" || d.Id == "CS1503");
+        errors.Should().Contain(d => d.Id == "CS0246");
         errors.Should().Contain(d => d.GetMessage().Contains(typeName));
     }
 
