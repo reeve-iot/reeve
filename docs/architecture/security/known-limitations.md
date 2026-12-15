@@ -420,7 +420,9 @@ could be read then, or a signature forged:
 
 - Camera WebRTC media. The media plane's DTLS (pion/dtls 3) has no ML-KEM.
 - Matter. The specification fixes P-256 for commissioning, sessions and fabric certificates.
-- The Bluetooth plugin's bindkeys, sealed to its adapter with X25519 (`AdapterSecretEncryptor`).
+- The Bluetooth plugin's bindkeys sent to an adapter built against Reeve SDK 1.8 or earlier, which
+  `AdapterSecretEncryptor` still seals with X25519. An adapter built against SDK 1.9 or later publishes an X-Wing key
+  (ML-KEM-768 with X25519), and its bindkeys are sealed with the hybrid.
 - A PostgreSQL server whose `ssl_groups` stays at the default, an edge without the hybrid group, and Android 8 and 9,
   which have no TLS 1.3.
 
