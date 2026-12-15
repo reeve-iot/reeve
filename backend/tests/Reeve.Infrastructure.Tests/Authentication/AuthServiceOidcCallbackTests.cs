@@ -60,8 +60,7 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
             Options.Create(jwt),
             Options.Create(new OidcOptions { StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234", CallbackBaseUrl = "http://localhost:5000" }),
             new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()),
-                Options.Create(new LoginLockoutOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<LoginAttemptGate>.Instance),
-            Options.Create(new ClientFeaturesOptions()), backchannel, TestDomainMetrics.Create(),
+                Options.Create(new LoginLockoutOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<LoginAttemptGate>.Instance), backchannel, TestDomainMetrics.Create(),
             totp, Substitute.For<IWebAuthnService>(), backupCodes, new SafeModeState(false, null), authorizationService: null!,
             handoffs, Options.Create(new BabyMonitorOptions()), ManagedFeatureSet.None, DeploymentCapabilities.All);
     }

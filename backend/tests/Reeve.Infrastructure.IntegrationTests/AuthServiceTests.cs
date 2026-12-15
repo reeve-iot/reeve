@@ -10,15 +10,19 @@ using Reeve.Application.Authentication;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
+using Reeve.Domain.Applications;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.RateLimiting;
 using Reeve.Tests.Shared.Fakes;
+using Reeve.Workloads.Abstractions.Domain;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -206,6 +210,30 @@ public sealed class AuthServiceTests
 
         currentUser.Roles.Should().ContainSingle().Which.Should().Be("Household Member");
         currentUser.Permissions.Should().Contain(new[] { "devices.view", "devices.control", "rooms.view" });
+    }
+
+    [Fact]
+    public async Task The_current_user_sees_the_Matter_bridge_as_deployed_only_while_its_application_exists()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(The_current_user_sees_the_Matter_bridge_as_deployed_only_while_its_application_exists));
+        var context = await SeedUserAsync(dbContext, "member", "Secret!123", mustChangePassword: false, SeedIds.HouseholdMemberRoleId);
+        var authService = context.CreateAuthService();
+
+        var before = await authService.GetCurrentUserAsync(context.User.Id);
+        var application = new WorkloadApplication(
+            Guid.NewGuid(), MatterBridgeWellKnownIds.ApplicationTypeId, "Matter bridge",
+            new ConsentedDeploymentProfile(new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)),
+            null, DateTimeOffset.UtcNow);
+        dbContext.WorkloadApplications.Add(application);
+        await dbContext.SaveChangesAsync();
+        var deployed = await authService.GetCurrentUserAsync(context.User.Id);
+        dbContext.WorkloadApplications.Remove(application);
+        await dbContext.SaveChangesAsync();
+        var removed = await authService.GetCurrentUserAsync(context.User.Id);
+
+        before.Features!.MatterBridge.Should().BeFalse();
+        deployed.Features!.MatterBridge.Should().BeTrue();
+        removed.Features!.MatterBridge.Should().BeFalse();
     }
 
     [Fact]
@@ -436,7 +464,7 @@ public sealed class AuthServiceTests
         {
             StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",
             CallbackBaseUrl = "http://localhost:5000"
-        }), new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()), Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance), Options.Create(new ClientFeaturesOptions()), oidcBackchannelClient, TestDomainMetrics.Create(), Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new SafeModeState(false, null), new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock), new InMemoryOidcHandoffStore(clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
+        }), new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()), Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance), oidcBackchannelClient, TestDomainMetrics.Create(), Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new SafeModeState(false, null), new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock), new InMemoryOidcHandoffStore(clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
         var challenge = await authService.CreateOidcChallengeAsync(new OidcChallengeRequest(providerId));
 
         var response = await authService.HandleOidcCallbackAsync(new OidcCallbackQuery(challenge.State, "code-456", null, null), challenge.SignedPkcePayload);
@@ -1490,7 +1518,7 @@ public sealed class AuthServiceTests
             {
                 StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",
                 CallbackBaseUrl = "http://localhost:5000"
-            }), new LoginAttemptGate(counters ?? LoginCounters, Options.Create(new RateLimitingStorageOptions()), Options.Create(lockout ?? new LoginLockoutOptions { MaxAttempts = MaxAttempts }), NullLogger<LoginAttemptGate>.Instance), Options.Create(new ClientFeaturesOptions()), OidcBackchannelClient, TestDomainMetrics.Create(), totpService ?? Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new SafeModeState(safeMode, safeMode ? "Test safe mode." : null), new AuthorizationService(DbContext, HomeConfigs.Over(DbContext), Clock), new InMemoryOidcHandoffStore(Clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
+            }), new LoginAttemptGate(counters ?? LoginCounters, Options.Create(new RateLimitingStorageOptions()), Options.Create(lockout ?? new LoginLockoutOptions { MaxAttempts = MaxAttempts }), NullLogger<LoginAttemptGate>.Instance), OidcBackchannelClient, TestDomainMetrics.Create(), totpService ?? Substitute.For<ITotpService>(), Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(), new SafeModeState(safeMode, safeMode ? "Test safe mode." : null), new AuthorizationService(DbContext, HomeConfigs.Over(DbContext), Clock), new InMemoryOidcHandoffStore(Clock), Options.Create(new BabyMonitorOptions()), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
         }
     }
 

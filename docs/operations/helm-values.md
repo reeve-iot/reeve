@@ -26,15 +26,11 @@ image:
     repository: ghcr.io/reeve-iot/reeve-frontend
     tag: ""
     pullPolicy: IfNotPresent
-adapters:
-  matterBridge:
-    image:
-      repository: ghcr.io/reeve-iot/reeve-matter-bridge
 ```
 
 An empty tag runs the release the chart belongs to (the chart's `appVersion`). Do not run `latest`: it is the newest
-release, which can move past the chart. `image.backend.digest`, `image.frontend.digest` and
-`adapters.matterBridge.image.digest` (`sha256:<64 hex>`) name an image by digest instead of by tag. The pod image, and
+release, which can move past the chart. `image.backend.digest` and `image.frontend.digest`
+(`sha256:<64 hex>`) name an image by digest instead of by tag. The pod image, and
 the migration Job's, is then `repository@digest`, and a digest wins over a tag that is also set. A malformed digest
 fails the render.
 
@@ -473,22 +469,17 @@ Secret-backed sources are mounted read-only and passed to Reeve as `<NAME>_FILE`
 container environment variables. Two configured sources for one setting fail the render.
 
 The auxiliary secrets take the same four non-reference sources (`value`, `existingSecret`, `externalSecret`, `file`):
-`adapters.matterBridge.workloadTokenSource`, `adapters.matterBridge.dacKeySource`,
-`cameras.mediaPlane.auth.passwordSource` and `cameras.mediaPlane.ingest.secretSource`. A `file` source for the Matter
-bridge or the media plane must also be mounted into that pod through its `extraVolumes` and `extraVolumeMounts`, and
+`cameras.mediaPlane.auth.passwordSource` and `cameras.mediaPlane.ingest.secretSource`. A `file` source for the media
+plane must also be mounted into that pod through its `extraVolumes` and `extraVolumeMounts`, and
 the backend needs it too where it reads the same value (`backend.extraVolumes`, `backend.extraVolumeMounts`).
 
-- The Matter bridge and the backend receive the workload token as `REEVE_WORKLOAD_TOKEN_FILE` and
-  `MatterBridge__WorkloadToken_FILE`.
-- The bridge's DAC key is delivered as `MATTER_DAC_KEY_FILE`. `dacKeySource.file` names a path already mounted into the
-  sidecar.
 - MediaMTX's password is read from a mounted file by an init container that writes the runtime configuration into an
   `emptyDir`. It is never set in the MediaMTX environment.
 - The media plane's ingest secret is read only by the backend. MediaMTX receives a per-camera credential derived from
   it.
 
-`ref` is refused for `redis.external.password`, `metrics.bearerToken`, the Matter bridge workload token and DAC key,
-and the media plane's password and ingest secret. The Matter bridge and MediaMTX do not resolve provider references,
+`ref` is refused for `redis.external.password`, `metrics.bearerToken` and the media plane's password and ingest
+secret. MediaMTX does not resolve provider references,
 and the other values have no consumer that does. With the ServiceMonitor enabled, Prometheus reads the metrics bearer
 token from a Kubernetes Secret, so the chart rejects a `file` source there.
 

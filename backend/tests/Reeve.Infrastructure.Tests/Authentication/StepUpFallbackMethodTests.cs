@@ -454,7 +454,6 @@ public sealed class StepUpFallbackMethodTests
                     CallbackBaseUrl = "http://localhost:5000"
                 }),
                 new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()), Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance),
-                Options.Create(new ClientFeaturesOptions()),
                 Substitute.For<IOidcBackchannelClient>(),
                 TestDomainMetrics.Create(),
                 totpService,

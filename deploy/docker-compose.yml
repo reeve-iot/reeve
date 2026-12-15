@@ -100,8 +100,6 @@ services:
       ForwardedHeaders__ForwardedForHeaderName: ${FORWARDEDHEADERS__FORWARDEDFORHEADERNAME:-X-Forwarded-For}
       BootstrapAdmin__InitialPassword_FILE: /run/secrets/bootstrap_admin_password
       Bootstrap__DemoMode__Enabled: ${BOOTSTRAP__DEMOMODE__ENABLED:-false}
-      MatterBridge__WorkloadToken: ${MATTER_BRIDGE_WORKLOAD_TOKEN:-}
-      Features__MatterBridge: ${FEATURES_MATTER_BRIDGE:-false}
       Cameras__MediaPlane__Enabled: ${CAMERAS_MEDIA_PLANE_ENABLED:-false}
       Cameras__MediaPlane__ControlAddress: http://media-plane:9997/
       Cameras__MediaPlane__SignallingAddress: http://media-plane:8889/
@@ -170,36 +168,6 @@ services:
       backend:
         condition: service_started
 
-  matter-bridge:
-    build:
-      context: ..
-      dockerfile: services/matter-bridge/Dockerfile
-    network_mode: ${MATTER_BRIDGE_NETWORK_MODE:-host}
-    profiles: ["matter-bridge"]
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-    environment:
-      REEVE_GATEWAY_URL: ${MATTER_BRIDGE_GATEWAY_URL:-ws://127.0.0.1:${BACKEND_PORT:-8080}/ws/workloads/a1b2c3d4-0003-4e5f-8a9b-000000000003}
-      REEVE_BACKEND_URL: ${MATTER_BRIDGE_BACKEND_URL:-http://127.0.0.1:${BACKEND_PORT:-8080}}
-      REEVE_WORKLOAD_TOKEN: ${MATTER_BRIDGE_WORKLOAD_TOKEN:-}
-      REEVE_SPEC_HASH: ${MATTER_BRIDGE_SPEC_HASH:-matter-bridge}
-      MATTER_BRIDGE_PORT: "5540"
-      MATTER_BRIDGE_MEDIA_PORT: ${MATTER_BRIDGE_MEDIA_PORT:-5541}
-      MATTER_BRIDGE_VENDOR_ID: "0xFFF1"
-      MATTER_BRIDGE_PRODUCT_ID: "0x8001"
-      MATTER_BRIDGE_DEVICE_NAME: "Reeve Bridge"
-      MATTER_BRIDGE_STORAGE_PATH: /data/matter-bridge
-      HOME: /data/matter-bridge
-      MATTER_BRIDGE_HEALTH_PORT: ${MATTER_BRIDGE_HEALTH_PORT:-8090}
-    volumes:
-      - matter-bridge-fabric:/data/matter-bridge
-    depends_on:
-      backend:
-        condition: service_started
-
   media-plane:
     image: bluenviron/mediamtx:1.22.1
     profiles: ["media-plane"]
@@ -251,7 +219,6 @@ services:
 volumes:
   postgres-data:
   redis-data:
-  matter-bridge-fabric:
   reeve-plugins:
 
 secrets:

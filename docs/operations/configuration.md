@@ -34,7 +34,7 @@ These settings accept exactly one operator source: the value itself (`X`), a fil
 reference (`X_REF`):
 
 `Database:Password`, `Redis:Password`, `Authentication:Jwt:SigningKey`, `Authentication:Oidc:StateSigningKey`,
-`BootstrapAdmin:InitialPassword`, `Metrics:BearerToken`, `Plugins:GitHubToken`, `MatterBridge:WorkloadToken`,
+`BootstrapAdmin:InitialPassword`, `Metrics:BearerToken`, `Plugins:GitHubToken`,
 `Plugins:Pools:Default:Token` (refused at start while set, [see below](#the-pool-processes)), `Cameras:MediaPlane:Password`, `Cameras:MediaPlane:IngestSecret`, `DataProtection:Kek`
 and `DataProtection:KekPrevious`, the `Token` of every index in `Managed:Indexes:Indexes`, the `ClientSecret` of every
 provider in `Managed:Oidc:Providers` and the `SecretKey` of every provider in `Managed:ObjectStorage:Providers`.
@@ -1051,7 +1051,6 @@ they worked.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Features:MatterBridge` | `false` | Shows the Matter bridge entry in the application. Client feature flags describe what is deployed, not permissions |
 | `BabyMonitor:Enabled` | `false` | See [baby monitor](#baby-monitor) |
 
 ## Baby monitor
@@ -1110,8 +1109,8 @@ host list and address check do not apply to it.
 ## The Matter bridge
 
 The Matter bridge is a separate container that exposes Reeve's devices to Apple Home, Google Home, Amazon Alexa
-and Home Assistant as one Matter bridge node. Its backend settings, its own environment and its Helm values are
-in [Matter bridge](matter-bridge.md#settings-reference); how it works is in
+and Home Assistant as one Matter bridge node. Reeve deploys it as an application; its parameters and its own
+environment are in [Matter bridge](matter-bridge.md#settings-reference); how it works is in
 [the Matter bridge reference](../reference/matter-bridge.md).
 
 ## Cameras and media
@@ -1179,8 +1178,6 @@ default may be left out.
 | `COORDINATION_CLUSTERED` | `false` | `Coordination__Clustered` | Set `true` and restart the existing backend before starting the multi-replica overlay. The Docker workload provider runs on a single backend only: first move workloads off Docker and set the provider to Automatic |
 | `REPLICA_ID` | `reeve-backend` | `REPLICA_ID` | Stable identity of the base backend. The multi-replica overlay gives each service its own |
 | `BOOTSTRAP__DEMOMODE__ENABLED` | `false` | `Bootstrap__DemoMode__Enabled` | Seeds demo content; `deploy/demo.env.example` turns it on |
-| `MATTER_BRIDGE_WORKLOAD_TOKEN` | empty | `MatterBridge__WorkloadToken` and the bridge's `REEVE_WORKLOAD_TOKEN` | The bridge's token. Set it together with `FEATURES_MATTER_BRIDGE` and the `matter-bridge` profile |
-| `FEATURES_MATTER_BRIDGE` | `false` | `Features__MatterBridge` | Shows the bridge in the application |
 | `CAMERAS_MEDIA_PLANE_ENABLED` | `false` | `Cameras__MediaPlane__Enabled` | Turn on with the `media-plane` profile |
 | `CAMERAS_MEDIA_PLANE_PASSWORD` | empty | `Cameras__MediaPlane__Password` and the plane's `reeve` account | The plane credential; mind MediaMTX's character set ([the shared media plane](media-plane.md#deploying-it)) |
 | `CAMERAS_MEDIA_PLANE_INGEST_SECRET` | empty | `Cameras__MediaPlane__IngestSecret` | Enables ingest of cameras the plane cannot dial |
@@ -1203,12 +1200,6 @@ default may be left out.
 | `VITE_API_BASE_URL` | empty | frontend build argument | Must stay empty: the application calls the API on its own origin |
 | `ASSETLINKS_OVERRIDE_FILE` | the repository's `frontend/public/.well-known/assetlinks.json` | the frontend's `/.well-known/assetlinks.json` | Your own Digital Asset Links file for Android passkeys. The file must exist |
 | `FRONTEND_BIND`, `FRONTEND_PORT` | `127.0.0.1`, `5173` | the frontend publish | The one port to publish. Publish the frontend, never the backend: plugin pages embedded in the application need one origin |
-| `MATTER_BRIDGE_NETWORK_MODE` | `host` | the bridge's network mode | mDNS is link-local, so commissioning needs the host network |
-| `MATTER_BRIDGE_GATEWAY_URL` | `ws://127.0.0.1:<BACKEND_PORT>/ws/workloads/<bridge instance id>` | the bridge's `REEVE_GATEWAY_URL` | Under host networking the bridge reaches the backend's loopback publish |
-| `MATTER_BRIDGE_BACKEND_URL` | `http://127.0.0.1:<BACKEND_PORT>` | the bridge's `REEVE_BACKEND_URL` | Service names do not resolve under host networking |
-| `MATTER_BRIDGE_SPEC_HASH` | `matter-bridge` | the bridge's `REEVE_SPEC_HASH` | |
-| `MATTER_BRIDGE_MEDIA_PORT` | `5541` | the bridge's media port | |
-| `MATTER_BRIDGE_HEALTH_PORT` | `8090` | the bridge's health port | Kept off 8080 and 8081, which the backend's publishes take on the host network |
 | `SECRET_PROVIDER_ID`, `SECRET_PROVIDER_ADDRESS`, `SECRET_PROVIDER_KV_MOUNT`, `SECRET_PROVIDER_ALLOWED_PREFIX` | none | `SecretProviders__0__*` in the secret-provider overlay | Replace the example address and references before starting Reeve |
 | `SECRET_PROVIDER_DB_PATH`, `SECRET_PROVIDER_DB_KEY` | none | the OpenBao Agent template | Where the agent variant reads the database password |
 | `REEVE_DATABASE_PASSWORD_REF`, `REEVE_JWT_SIGNING_KEY_REF`, `REEVE_OIDC_STATE_KEY_REF`, `REEVE_BOOTSTRAP_PASSWORD_REF` | none | the matching `_REF` settings | References used by the secret-provider overlay |
@@ -1221,10 +1212,8 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 
 | File | Use |
 |---|---|
-| `docker-compose.yml` | The base stack: TimescaleDB, Redis, the backend and the frontend, plus the `matter-bridge` and `media-plane` profiles |
+| `docker-compose.yml` | The base stack: TimescaleDB, Redis, the backend and the frontend, plus the `media-plane` profile. The Matter bridge is not part of it: Reeve deploys it as an [application](matter-bridge.md#deploying-it), through the Docker workloads overlay or, without it, the Manual provider |
 | `docker-compose.docker-workloads.yml` | Opt-in. Gives the backend the Docker socket, the socket's group (`DOCKER_GID`) and the `reeve-workloads` network, so the Docker workload provider can run sidecars. Root on the host; single backend only. See [the Docker socket](deployment.md#the-docker-socket) |
-| `docker-compose.matter-bridge-secrets.yml` | Reads the bridge token from `secrets/matter-bridge-workload-token` instead of `.env`, for both `MatterBridge__WorkloadToken_FILE` and the bridge's `REEVE_WORKLOAD_TOKEN_FILE` |
-| `docker-compose.matter-dac-key-secrets.yml` | Supplies the bridge's production attestation key as `MATTER_DAC_KEY_FILE` |
 | `docker-compose.media-plane-secrets.yml` | Reads the plane password and ingest secret from files (`Cameras__MediaPlane__Password_FILE`, `IngestSecret_FILE`). MediaMTX itself takes no `_FILE` form, so the plane's own copy stays an environment value |
 | `docker-compose.plugin-pool.yml` | Opt-in. The plugin pool of the stack (the service `plugin-pool`), beside the backend, on the stack's default network, which the backend waits for when it stops. Reads `REEVE_POOL_ID` from `.env` and the pool's token from `secrets/plugin-pool-token`. Combines with the multi-replica overlay; set `REEVE_POOL_GATEWAY_URL` then |
 | `docker-compose.multi.yml` | Three backend replicas behind a balancer. Each has its own egress proxy address and holds no pool token; see [running multiple replicas](running-multiple-replicas.md) |
@@ -1247,7 +1236,7 @@ test values; the product defaults are 250 ms and 60 s.
 ### Secret files
 
 `scripts/bootstrap-secrets.sh` creates the first seven files below in a directory only its owner can enter and never
-replaces an existing file. You create the Matter bridge and media-plane files yourself.
+replaces an existing file. You create the media-plane files yourself.
 
 | File | Used as |
 |---|---|
@@ -1257,7 +1246,6 @@ replaces an existing file. You create the Matter bridge and media-plane files yo
 | `secrets/oidc-state-signing-key` | `Authentication__Oidc__StateSigningKey_FILE` |
 | `secrets/redis-password` | Redis's `requirepass` (fed to the server on stdin, never on its command line) and `Redis__Password_FILE` |
 | `secrets/cluster-ask-key` | `Cluster__Redis__AskAuthenticationKey_FILE`, the key that authenticates requests between replicas |
-| `secrets/matter-bridge-workload-token` | With the bridge secrets overlays |
 | `secrets/cameras-media-plane-password`, `secrets/cameras-media-plane-ingest-secret` | With the media-plane secrets overlays |
 
 Moving these values to a secret store is in [secrets](secrets.md).
@@ -1270,12 +1258,10 @@ Moving these values to a secret store is in [secrets](secrets.md).
 | `redis` | `redis:8.12.0-alpine`. RDB snapshots (`save 900 1`, `save 300 10`) and an append-only file synced every second; `maxmemory 256mb` with `noeviction`, which the backend requires |
 | `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, `Plugins__CustomPluginsDirectory=/var/lib/reeve/plugins` on the `reeve-plugins` volume, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 214s`, which is `Hosting__ShutdownTimeoutSeconds` (204) plus 10 s. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
 | `frontend` | Built from `frontend/`; nginx serves the application and proxies `/api` and `/hubs` to the backend (camera sockets live under `/api`). Health check `/healthz`, memory limit 64 MiB |
-| `matter-bridge` (profile `matter-bridge`) | Built from `services/matter-bridge/Dockerfile`, like the backend. Host networking, no `sysctls` (runc refuses them under host networking with exit 125; enable IPv6 on the host instead), memory limit 512 MiB. Fabric state lives on the `matter-bridge-fabric` volume: losing it means commissioning every ecosystem again |
 | `media-plane` (profile `media-plane`) | `bluenviron/mediamtx:1.21.4`, pinned because the backend's behaviour is verified against it. `mediamtx/mediamtx.yml` mounted read-only, the `reeve` account from `MTX_AUTHINTERNALUSERS_0_*`, the three timeouts from `CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS`, port 8189 over UDP and TCP, user 1000:1000, read-only root, all capabilities dropped. It has no health check |
 | `media-remux` (profile `media-plane`) | `alexxit/go2rtc:1.9.15` in the plane's network namespace (`network_mode: service:media-plane`). Its seed file is copied into a tmpfs `/config` owned by uid 1000 |
 
-Volumes: `postgres-data`, `redis-data`, `matter-bridge-fabric` and
-`reeve-plugins`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
+Volumes: `postgres-data`, `redis-data` and `reeve-plugins`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
 Docker workloads overlay declares.
 
 **The Docker socket is root on the host.** The base backend has no socket and no docker group, and Automatic then
@@ -1397,8 +1383,8 @@ list item.
 | `resources.backend.requests.{cpu,memory}` | `250m`, `512Mi` | Backend requests. |
 | `resources.frontend.limits.{cpu,memory}` | `500m`, `256Mi` | Frontend limits. |
 | `resources.frontend.requests.{cpu,memory}` | `100m`, `128Mi` | Frontend requests. |
-| `resources.adapters.limits.{cpu,memory}` | `500m`, `256Mi` | Shared default for chart-rendered adapter pods. The Matter bridge has its own (`adapters.matterBridge.resources`). |
-| `resources.adapters.requests.{cpu,memory}` | `50m`, `64Mi` | Shared adapter requests. |
+| `resources.adapters.limits.{cpu,memory}` | `500m`, `256Mi` | Limits of the media plane's init containers, and of MediaMTX and the remux when `cameras.mediaPlane.resources` and `cameras.mediaPlane.remux.resources` are unset. |
+| `resources.adapters.requests.{cpu,memory}` | `50m`, `64Mi` | Requests of the same containers. |
 
 ### Secrets and secret sources
 
@@ -1432,7 +1418,6 @@ Auxiliary credentials use a `*Source` object that takes one of `value`, `existin
 `file`. A provider `ref` is refused for them, because another consumer (the bridge, MediaMTX, the
 Prometheus scraper) must read the same value and does not resolve provider references: `redis.external.passwordSource`,
 `redis.builtin.passwordSource` (which also refuses `file`),
-`adapters.matterBridge.workloadTokenSource`, `adapters.matterBridge.dacKeySource`,
 `cameras.mediaPlane.auth.passwordSource`, `cameras.mediaPlane.ingest.secretSource` and `metrics.bearerTokenSource`.
 
 Startup secret references are resolved before the backend listens. Transient provider outages are retried for
@@ -1749,17 +1734,16 @@ values are in [Media plane](media-plane.md#helm-chart-values-camerasmediaplane).
 
 See [observability](observability.md).
 
-### Matter bridge (`adapters.matterBridge`)
+### Matter bridge
 
-The bridge exposes Reeve's own devices to Apple Home, Google Home, Alexa and Home Assistant as one LAN Matter
-node, so it runs as exactly one instance. It owns no radio. Every `adapters.matterBridge` value is in
-[Matter bridge](matter-bridge.md#helm-chart-values-adaptersmatterbridge).
+The chart does not deploy the Matter bridge. Reeve deploys it as an [application](matter-bridge.md#deploying-it)
+through its Kubernetes workload provider, and the chart refuses any `adapters` value.
 
 ### GitOps (`argocd`)
 
 | Key | Default | Effect |
 |---|---|---|
-| `argocd.enabled` | `false` | Declares that the chart is rendered by `helm template` (Argo CD), where `lookup` returns nothing and every generated secret would be minted anew on each sync. With it on, the render fails without `workloadTokenSource` (with the Matter bridge) and `cluster.ask.keySource`. |
+| `argocd.enabled` | `false` | Declares that the chart is rendered by `helm template` (Argo CD), where `lookup` returns nothing and every generated secret would be minted anew on each sync. With it on, the render fails without `cluster.ask.keySource`. |
 
 ### Render-time validation
 
@@ -1806,8 +1790,7 @@ when:
 - hardware encoding is half-built: `gpu.hostPath` without `gpu.enabled`, `gpu.enabled` without a device (no
   `hostPath` and no extended resource in `remux.resources.limits`), `hostPath` without `privileged: true` or
   `renderGroupId`, or an encoder other than `vaapi` with no `gpu.ffmpeg` entry;
-- `adapters.matterBridge.networkAttachment` is set with `hostNetwork: true`;
-- `argocd.enabled` with the bridge and no workload-token source;
+- any `adapters` value is set: the chart no longer deploys the Matter bridge;
 - `assetlinks.releaseFingerprint` is not 32 uppercase colon-separated hex pairs (lowercase `apksigner` output is
   refused too), `extraFingerprints` is set without `acknowledgeExtraSigningKeys`, without `ingress.tls`, or with a
   host that is not publicly resolvable, or an ingress annotation rewrites or redirects the request URI;
@@ -1830,9 +1813,8 @@ helm template reeve deploy/helm/reeve \
   for `reeve.example.com` with `/`, `/api`, `/hubs`, `/ws/workloads` and `/ws/pools` and no `rewrite-target` annotation,
   `callbackBaseUrl: "https://reeve.example.com"`, and the JWT key, the bootstrap password and the OIDC state signing
   key taken from the `reeve-secrets` Secret. It sets no image tags.
-- `Chart.yaml`'s `appVersion` equals the host version in `backend/Directory.Build.props`. It also feeds the Matter bridge's default spec hash, so a version change restarts the
-  bridge once.
+- `Chart.yaml`'s `appVersion` equals the host version in `backend/Directory.Build.props`.
 - `deploy/helm/package-chart.sh TAG OUTDIR` packages the chart for a release tag `vX.Y.Z`: `version` and
-  `appVersion` become `X.Y.Z`, and the three image tags (backend, frontend, Matter bridge) stay empty, so each
+  `appVersion` become `X.Y.Z`, and the two image tags (backend, frontend) stay empty, so each
   image defaults to the `appVersion`. A chart version therefore names its images, and you deploy a release by
   moving your pin to its chart version.

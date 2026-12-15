@@ -746,9 +746,9 @@ public sealed partial class MatterBridgeIntegrationService(
             "The bridge sidecar checks this on the host it runs on (not the backend) and refuses to start without it. Matter needs IPv6 for mDNS/DNS-SD."));
 
         items.Add(Deployment("lan-reachable-host", "The bridge runs on one host that shares the LAN with your controllers",
-            "The sidecar must run on a single host on the same LAN/L2 segment as your controllers (IPv6 + mDNS). On Kubernetes it is a single-replica Deployment schedulable on ANY node by default — pin it with adapters.matterBridge.nodeSelector only if some of your nodes cannot reach that LAN; on Docker/bare-metal it's whichever host you start it on."));
+            "The bridge must run on a single host on the same LAN/L2 segment as your controllers (IPv6 + mDNS). Reeve deploys it as one workload: with the Docker provider on the backend's Docker host, on Kubernetes on the node the scheduler picks, so that node must reach the LAN, or give the bridge an operator network in its lanNetwork parameter; with the Manual provider it runs wherever you start it."));
         items.Add(Deployment("network-interface", "Multi-NIC hosts pin the LAN advertise interface",
-            "If the bridge host has more than one NIC, set MATTER_BRIDGE_NETWORK_INTERFACE (Helm: adapters.matterBridge.networkInterface) to the LAN NIC name, or to an address that host holds, so mDNS advertises on the right one. The sidecar refuses to start if the value matches no interface."));
+            "If the bridge host has more than one NIC, set the bridge's networkInterface parameter to the LAN NIC name, or to an address that host holds, so mDNS advertises on the right one. The bridge refuses to start if the value matches no interface."));
         items.Add(Deployment("l2-segment", "The bridge shares an L2 segment with every controller hub",
             "Apple TV/HomePod, Nest, Echo and Home Assistant must reach the bridge over the same LAN segment — Matter discovery is local mDNS, not routed."));
         items.Add(Deployment("firewall", "The host firewall allows inbound UDP 5540 + 5353 from the LAN",

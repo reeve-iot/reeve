@@ -116,7 +116,6 @@ public sealed class OidcStepUpStateTests
                 jwtOptionsAccessor: Options.Create(new JwtOptions()),
                 oidcOptionsAccessor: Options.Create(new OidcOptions { StateSigningKey = SigningKey }),
                 loginAttemptGate: null!,
-                clientFeaturesOptionsAccessor: Options.Create(new ClientFeaturesOptions()),
                 oidcBackchannelClient: null!,
                 domainMetrics: null!,
                 totpService: null!,

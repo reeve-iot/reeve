@@ -516,49 +516,6 @@ metrics:
   bearerToken: ""
   bearerTokenSource: null
 
-adapters:
-
-  matterBridge:
-    enabled: false
-    image:
-      repository: ghcr.io/reeve-iot/reeve-matter-bridge
-      tag: ""
-      digest: ""
-      pullPolicy: IfNotPresent
-    nodeSelector: {}
-    networkAttachment: ""
-    hostNetwork: true
-    mediaPort: 5541
-    runAsUser: 2000
-    vendorId: "0xFFF1"
-    productId: "0x8001"
-    deviceName: "Reeve Bridge"
-    storagePath: /data/matter-bridge
-    networkInterface: ""
-    gatewayUrl: ""
-    specHash: ""
-    workloadTokenSecret: ""
-    workloadTokenSecretKey: "REEVE_WORKLOAD_TOKEN"
-    workloadTokenSource: null
-    dacKeySource: null
-    extraVolumes: []
-    extraVolumeMounts: []
-    backendUrl: ""
-    logLevel: notice
-    logFormat: plain
-    nodeOptions: "--max-old-space-size-percentage=35"
-    persistence:
-      enabled: true
-      size: 256Mi
-      storageClassName: ""
-    resources:
-      limits:
-        cpu: 1000m
-        memory: 512Mi
-      requests:
-        cpu: 100m
-        memory: 192Mi
-
 prometheus:
   enabled: true
   serviceMonitor:

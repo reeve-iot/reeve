@@ -1,7 +1,8 @@
 # Reeve Helm chart
 
 Deploys Reeve to Kubernetes: the backend, the web frontend, a database migration Job and, optionally, a built-in
-Redis, the Matter bridge and the camera media plane. The chart runs against a PostgreSQL you provide. Reeve ships no
+Redis and the camera media plane. The chart runs against a PostgreSQL you provide. The Matter bridge is not part of
+the chart: Reeve deploys it as an [application](../../../docs/operations/matter-bridge.md#deploying-it). Reeve ships no
 MQTT broker; MQTT integrations connect to one you run (see [MQTT integrations](../../../docs/operations/helm-values.md#mqtt-integrations)).
 
 The chart is published as an OCI artifact, `oci://ghcr.io/reeve-iot/charts/reeve`. Its version equals the Reeve
@@ -247,8 +248,8 @@ pods. Restart the backend workload yourself.
 helm uninstall reeve --namespace reeve
 ```
 
-The database and the persistent volume claims of the built-in Redis, the plugin volumes and the Matter bridge are not
-removed with the release.
+The database and the persistent volume claims of the built-in Redis and the plugin volumes are not removed with the
+release.
 
 ## Troubleshooting
 
