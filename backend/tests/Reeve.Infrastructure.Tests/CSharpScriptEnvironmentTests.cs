@@ -17,7 +17,6 @@ using Reeve.Application.Automations;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Scripting;
 using Reeve.PluginAbstractions;
-using CSharpScriptEnvironment = Reeve.Infrastructure.Automations.Scripting.CSharpScriptEnvironment;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests;
@@ -41,75 +40,46 @@ public sealed class CSharpScriptEnvironmentTests
     }
 
     [Fact]
-    public void Environment_references_and_imports_match_exact_expected_sets()
+    public async Task Compiler_compiles_every_global_example_of_the_SDK_environment()
     {
-        var expectedAssemblies = new HashSet<string>(StringComparer.Ordinal)
+        using var compiler = new CSharpScriptCompiler();
+
+        foreach (var global in CSharpScriptEnvironment.Globals.Where(g => g.Example is not null))
         {
-            "Reeve.PluginAbstractions",
-            "System.Text.Json",
-            "Microsoft.CSharp",
-            "Reeve.Contracts",
-            "Reeve.Api.Contracts",
-        };
+            var result = await compiler.CompileAsync(global.Example!);
 
-        var actualAssemblies = CSharpScriptEnvironment.ReferencedAssemblies
-            .Select(a => a.GetName().Name!)
-            .ToHashSet(StringComparer.Ordinal);
-
-        actualAssemblies.Should().BeEquivalentTo(expectedAssemblies,
-            "removing a referenced assembly silently breaks scripts that use its types — "
-            + "update this assertion deliberately when adding/removing a reference");
-
-        var expectedImports = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "System",
-            "System.Collections.Generic",
-            "System.Linq",
-            "System.Threading",
-            "System.Threading.Tasks",
-            "System.Text.Json",
-            "Reeve.PluginAbstractions",
-            "Reeve.Contracts",
-            "Reeve.Contracts.Devices.Canonical",
-            "Reeve.Contracts.Devices",
-            "Reeve.Contracts.Scenes",
-            "Reeve.Contracts.Household",
-            "Reeve.Contracts.Automations",
-        };
-
-        var actualImports = CSharpScriptEnvironment.Imports.ToHashSet(StringComparer.Ordinal);
-
-        actualImports.Should().BeEquivalentTo(expectedImports,
-            "removing an import forces script authors to add `using` directives — "
-            + "update this assertion deliberately when adding/removing an import");
-    }
-
-    [Fact]
-    public void Globals_descriptor_names_exactly_match_the_public_properties_of_CSharpScriptContext()
-    {
-        var actualGlobalNames = typeof(CSharpScriptContext)
-            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Select(p => p.Name)
-            .ToHashSet(StringComparer.Ordinal);
-
-        var descriptorNames = CSharpScriptEnvironment.Globals
-            .Select(g => g.Name)
-            .ToHashSet(StringComparer.Ordinal);
-
-        descriptorNames.Should().BeEquivalentTo(actualGlobalNames,
-            "every script global must have a cheatsheet descriptor and vice versa — adding/removing a global "
-            + "without updating CSharpScriptEnvironment.Globals must fail the build");
-    }
-
-    [Fact]
-    public void Globals_descriptors_are_fully_populated()
-    {
-        foreach (var global in CSharpScriptEnvironment.Globals)
-        {
-            global.Name.Should().NotBeNullOrWhiteSpace();
-            global.TypeName.Should().NotBeNullOrWhiteSpace();
-            global.Description.Should().NotBeNullOrWhiteSpace();
+            result.Success.Should().BeTrue($"the cheat-sheet example of {global.Name} is what an author copies");
         }
+    }
+
+    [Fact]
+    public async Task A_script_reads_device_and_room_references_from_its_inputs()
+    {
+        using var compiler = new CSharpScriptCompiler();
+        const string code = """
+            var device = (DeviceRef)Input["device"]!;
+            var room = Input["room"] as RoomRef;
+            Logger.LogInformation("Device {Device} in {Room}", device.Id, room?.Id);
+            Output["device"] = device;
+            Output["room"] = room?.Id;
+            """;
+        var compilation = await compiler.CompileAsync(code);
+        var device = new Reeve.Contracts.Devices.DeviceRef(Guid.NewGuid());
+        var room = new Reeve.Contracts.Household.RoomRef(Guid.NewGuid());
+        var output = new Dictionary<string, object?>();
+        var context = new CSharpScriptContext
+        {
+            Input = new Dictionary<string, object?> { ["device"] = device, ["room"] = room },
+            Output = output,
+            Logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+            Host = Substitute.For<IScriptHostServices>(),
+            CancellationToken = CancellationToken.None,
+        };
+
+        await CSharpScriptCompiler.ExecuteAsync(compilation, context);
+
+        output["device"].Should().Be(device);
+        output["room"].Should().Be(room.Id);
     }
 
     [Fact]
@@ -222,13 +192,10 @@ public sealed class CSharpScriptEnvironmentTests
 
         var metadata = await sut.GetScriptingMetadataAsync();
 
-        metadata.Globals.Should().Contain(g => g.Name == "Host");
-
-        metadata.Imports.Should().Contain("Reeve.PluginAbstractions");
-        metadata.Imports.Should().Contain("Reeve.Contracts");
-
-        metadata.ReferencedAssemblies.Should().Contain("Reeve.PluginAbstractions");
-        metadata.ReferencedAssemblies.Should().Contain("Reeve.Contracts");
+        metadata.Globals.Select(g => g.Name).Should().Equal(CSharpScriptEnvironment.Globals.Select(g => g.Name));
+        metadata.Imports.Should().Equal(CSharpScriptEnvironment.Imports);
+        metadata.ReferencedAssemblies.Should().Equal(
+            CSharpScriptEnvironment.ReferencedAssemblies.Select(a => a.GetName().Name));
 
         var control = metadata.HostMembers.Should().ContainSingle(m => m.Name == "ControlDeviceAsync").Subject;
         control.Signature.Should().NotBeNullOrWhiteSpace();

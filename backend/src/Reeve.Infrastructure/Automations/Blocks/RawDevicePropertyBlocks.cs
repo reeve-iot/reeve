@@ -46,9 +46,9 @@ internal static class RawDevicePropertyHelper
         if (!inputs.TryGetValue(portName, out var deviceObj) || deviceObj is null)
             throw new ArgumentException($"Input '{portName}' is required.");
 
-        return DevicePortValue.TryReadId(deviceObj, out var deviceId)
+        return DevicePortInputs.TryReadId(deviceObj, out var deviceId)
             ? deviceId
-            : throw new ArgumentException(DevicePortValue.Refusal(portName));
+            : throw new ArgumentException(DevicePortInputs.Refusal(portName));
     }
 
     internal static string ResolveRawKey(IReadOnlyDictionary<string, object?> inputs)

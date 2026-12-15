@@ -1,3 +1,4 @@
+using Reeve.Contracts.Devices;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration.Managed;
 using Microsoft.Extensions.DependencyInjection;
@@ -91,7 +92,7 @@ public sealed class GetCameraMediaUrlBlockTests
         ArrangeCamera(Origin());
 
         var outputs = await new GetCameraMediaUrlBlock().ExecuteAsync(
-            Inputs(new DevicePortValue(CameraId), Detection), Context(baseUrl: "https://home.example/"), default);
+            Inputs(new DeviceRef(CameraId), Detection), Context(baseUrl: "https://home.example/"), default);
 
         outputs["SnapshotUrl"].Should().Be(
             $"https://home.example/api/devices/{CameraId}/camera/events/{Detection}/snapshot.jpg");
@@ -106,7 +107,7 @@ public sealed class GetCameraMediaUrlBlockTests
         var warnings = new CapturedWarnings();
 
         var outputs = await new GetCameraMediaUrlBlock().ExecuteAsync(
-            Inputs(new DevicePortValue(CameraId), Detection), Context(logger: warnings), default);
+            Inputs(new DeviceRef(CameraId), Detection), Context(logger: warnings), default);
 
         outputs["SnapshotUrl"].Should().Be(
             $"/api/devices/{CameraId}/camera/events/{Detection}/snapshot.jpg");
@@ -120,7 +121,7 @@ public sealed class GetCameraMediaUrlBlockTests
         ArrangeCamera(Origin(clipTemplate: null));
 
         var outputs = await new GetCameraMediaUrlBlock().ExecuteAsync(
-            Inputs(new DevicePortValue(CameraId), Detection), Context(), default);
+            Inputs(new DeviceRef(CameraId), Detection), Context(), default);
 
         outputs["SnapshotUrl"].Should().NotBeNull();
         outputs["ClipUrl"].Should().BeNull();
@@ -133,7 +134,7 @@ public sealed class GetCameraMediaUrlBlockTests
         var warnings = new CapturedWarnings();
 
         var outputs = await new GetCameraMediaUrlBlock().ExecuteAsync(
-            Inputs(new DevicePortValue(CameraId), Detection), Context(logger: warnings), default);
+            Inputs(new DeviceRef(CameraId), Detection), Context(logger: warnings), default);
 
         warnings.Messages.Should().ContainMatch("*template*",
             "the null reads as 'keeps none'; only the warning names the plugin as the fault");
@@ -149,7 +150,7 @@ public sealed class GetCameraMediaUrlBlockTests
         var warnings = new CapturedWarnings();
 
         var outputs = await new GetCameraMediaUrlBlock().ExecuteAsync(
-            Inputs(new DevicePortValue(CameraId), Detection), Context(logger: warnings), default);
+            Inputs(new DeviceRef(CameraId), Detection), Context(logger: warnings), default);
 
         outputs["SnapshotUrl"].Should().BeNull();
         outputs["ClipUrl"].Should().BeNull();
@@ -163,7 +164,7 @@ public sealed class GetCameraMediaUrlBlockTests
         ArrangeCamera(Origin(snapshotTemplate: null, clipTemplate: null));
 
         var outputs = await new GetCameraMediaUrlBlock().ExecuteAsync(
-            Inputs(new DevicePortValue(CameraId), Detection), Context(), default);
+            Inputs(new DeviceRef(CameraId), Detection), Context(), default);
 
         var nulled = outputs.Where(pair => pair.Value is null).Select(pair => pair.Key).ToList();
         nulled.Should().BeEquivalentTo(new[] { "SnapshotUrl", "ClipUrl" });
@@ -180,7 +181,7 @@ public sealed class GetCameraMediaUrlBlockTests
             .Returns((CameraMediaRoute?)null);
 
         var act = () => new GetCameraMediaUrlBlock().ExecuteAsync(
-            Inputs(new DevicePortValue(CameraId), Detection), Context(), default);
+            Inputs(new DeviceRef(CameraId), Detection), Context(), default);
 
         (await act.Should().ThrowAsync<GetCameraMediaUrlBlockException>())
             .WithMessage("*is not a camera with an active source*");
@@ -197,9 +198,10 @@ public sealed class GetCameraMediaUrlBlockTests
         ArrangeCamera(Origin());
 
         var act = () => new GetCameraMediaUrlBlock().ExecuteAsync(
-            Inputs(new DevicePortValue(CameraId), eventId), Context(), default);
+            Inputs(new DeviceRef(CameraId), eventId), Context(), default);
 
-        await act.Should().ThrowAsync<GetCameraMediaUrlBlockException>();
+        (await act.Should().ThrowAsync<GetCameraMediaUrlBlockException>())
+            .WithMessage("Input 'EventId'*");
     }
 
     [Fact]
@@ -208,9 +210,10 @@ public sealed class GetCameraMediaUrlBlockTests
         ArrangeCamera(Origin());
 
         var act = () => new GetCameraMediaUrlBlock().ExecuteAsync(
-            Inputs(new DevicePortValue(CameraId), null), Context(), default);
+            Inputs(new DeviceRef(CameraId), null), Context(), default);
 
-        await act.Should().ThrowAsync<GetCameraMediaUrlBlockException>();
+        (await act.Should().ThrowAsync<GetCameraMediaUrlBlockException>())
+            .WithMessage("Input 'EventId'*");
     }
 
     [Fact]
@@ -219,7 +222,7 @@ public sealed class GetCameraMediaUrlBlockTests
         ArrangeCamera(Origin());
 
         var act = () => new GetCameraMediaUrlBlock().ExecuteAsync(
-            new Dictionary<string, object?> { ["Device"] = new DevicePortValue(CameraId) }, Context(), default);
+            new Dictionary<string, object?> { ["Device"] = new DeviceRef(CameraId) }, Context(), default);
 
         (await act.Should().ThrowAsync<GetCameraMediaUrlBlockException>())
             .WithMessage("*'EventId' is required*");

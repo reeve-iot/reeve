@@ -253,7 +253,7 @@ public sealed class WorkflowService(
         => Task.FromResult(ReeveWorkflow.Core.Catalog.WorkflowBlockDescription.Describe(blockRegistry.GetAll()));
 
     public Task<WorkflowScriptingMetadataResponse> GetScriptingMetadataAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(Scripting.CSharpScriptEnvironment.BuildMetadata());
+        => Task.FromResult(Scripting.WorkflowScriptingMetadata.Get());
 
     public Task<IReadOnlyCollection<TriggerTypeResponse>> GetTriggerTypesAsync(CancellationToken cancellationToken = default)
     {

@@ -1,3 +1,4 @@
+using Reeve.Contracts.Devices;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Automations;
 using ReeveWorkflow.Abstractions;
@@ -60,7 +61,7 @@ internal sealed class ReeveWorkflowStartArgumentValidator(IServiceScopeFactory s
         {
             case null:
                 yield break;
-            case DevicePortValue device:
+            case DeviceRef device:
                 yield return device.Id;
                 break;
             case System.Collections.IEnumerable items and not string:
@@ -70,7 +71,7 @@ internal sealed class ReeveWorkflowStartArgumentValidator(IServiceScopeFactory s
                 break;
             default:
                 throw new InvalidOperationException(
-                    $"Start argument '{argument.Parameter}' of {argument.Term} arrived as {value.GetType().Name}, not a {nameof(DevicePortValue)}.");
+                    $"Start argument '{argument.Parameter}' of {argument.Term} arrived as {value.GetType().Name}, not a {nameof(DeviceRef)}.");
         }
     }
 }

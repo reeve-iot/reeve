@@ -402,6 +402,11 @@ Upgrading:
 
 ### Changed
 
+- C# Script blocks compile against the SDK's script environment (`Reeve.PluginAbstractions.CSharpScriptEnvironment`),
+  and the editor's cheat sheet lists its globals, imports and assemblies. A script now also imports
+  `Microsoft.Extensions.Logging` and `ReeveWorkflow.Abstractions`, so `Logger.LogInformation(...)` compiles, and no
+  longer sees the backend's REST DTOs. A `Device` or `Room` port value is the SDK's `DeviceRef` or `RoomRef`, which a
+  script can name; its JSON form is still the id string, and an id that is not in the canonical `D` form is refused.
 - On a clustered backend the triggers of a pooled plugin are armed by the replica that holds the pool's session, and no
   longer by the replica that holds the `trigger-host` kind, which could not reach the pool and left them unarmed. They
   arm when the session of the pool is admitted, a restart of their type restarts them at that replica, and losing the

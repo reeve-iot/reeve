@@ -1,3 +1,4 @@
+using Reeve.Contracts.Devices;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -82,7 +83,7 @@ public sealed class SendCameraNotificationBlockTests
         {
             ["Title"] = "Gate",
             ["Message"] = "Someone is at the gate.",
-            ["Device"] = new DevicePortValue(CameraId),
+            ["Device"] = new DeviceRef(CameraId),
             ["EventId"] = Detection,
         };
 

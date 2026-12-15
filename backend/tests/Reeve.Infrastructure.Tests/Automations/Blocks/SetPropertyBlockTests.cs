@@ -212,7 +212,7 @@ public sealed class SetPropertyBlockTests
         using var db = Seeded("Light");
 
         var act = () => new SetPropertyBlock().ExecuteAsync(
-            new Dictionary<string, object?> { ["Target"] = new DevicePortValue(deviceId), ["Value"] = true },
+            new Dictionary<string, object?> { ["Target"] = new DeviceRef(deviceId), ["Value"] = true },
             Context(db, deviceService), CancellationToken.None);
 
         await act.Should().ThrowAsync<ArgumentException>().WithMessage("*'Target'*");
