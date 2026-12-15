@@ -339,9 +339,13 @@ test.describe('Plugin Marketplace E2E', () => {
     }
   })
 
-  test('UPD escalation: user-initiated update opens additional-asks pre-checked; unchecking a new ask installs without it', async ({ page, request: baseRequest }, testInfo) => {
+  async function updateWithNewCacheAsk(
+    page: import('@playwright/test').Page,
+    baseRequest: import('@playwright/test').APIRequestContext,
+    suffix: string,
+    tickCache: boolean,
+  ) {
     const api = await newApiContext(baseRequest)
-    const suffix = `${RUN_ID}-r${testInfo.retry}-user-update`
     try {
       await resetDatabase(api, { scope: 'all' })
       const seed = await seedMarketplaceRepository(api, {
@@ -364,14 +368,30 @@ test.describe('Plugin Marketplace E2E', () => {
       await page.goto(`/app/admin/plugin-marketplace/${seed.repositoryId}`)
       await page.getByTestId('user-update-btn').first().click()
 
-      const cacheRow = page.getByTestId('perm-row-cache')
-      await expect(cacheRow).toBeVisible()
-      await expect(cacheRow.locator('input[type="checkbox"]')).toBeChecked()
-      await cacheRow.locator('input[type="checkbox"]').uncheck()
-      await expect(cacheRow.locator('input[type="checkbox"]')).not.toBeChecked()
-      await expect(page.getByTestId('additional-asks-confirm')).toBeEnabled()
+      const cacheBox = page.getByTestId('perm-row-cache').locator('input[type="checkbox"]')
+      await expect(cacheBox).not.toBeChecked()
+      if (tickCache) {
+        await cacheBox.check()
+        await expect(cacheBox).toBeChecked()
+      }
+      await page.getByTestId('additional-asks-confirm').click()
+      await expect(page.getByTestId('additional-asks-confirm')).toHaveCount(0, { timeout: 15_000 })
+
+      await expect.poll(async () => {
+        const response = await api.get(`/api/plugins/types/${encodeURIComponent(seed.pluginTypeId)}/permissions`)
+        const body = await response.json() as { permissions: { code: string; granted: boolean }[] }
+        return body.permissions.find((permission) => permission.code === 'cache')?.granted ?? false
+      }, { timeout: 15_000 }).toBe(tickCache)
     } finally {
       await api.dispose()
     }
+  }
+
+  test('UPD escalation: a new optional ask starts unticked and confirming installs the update without it', async ({ page, request: baseRequest }, testInfo) => {
+    await updateWithNewCacheAsk(page, baseRequest, `${RUN_ID}-r${testInfo.retry}-user-update`, false)
+  })
+
+  test('UPD escalation: ticking a new optional ask and confirming grants it', async ({ page, request: baseRequest }, testInfo) => {
+    await updateWithNewCacheAsk(page, baseRequest, `${RUN_ID}-r${testInfo.retry}-user-update-ticked`, true)
   })
 })
