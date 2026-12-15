@@ -137,6 +137,19 @@ function escalatingPreview(): Record<string, unknown> {
   })
 }
 
+function stubPermissions(body: Record<string, unknown>): void {
+  server.use(http.get('*/api/plugins/types/:pluginTypeId/permissions', () => HttpResponse.json(body)))
+}
+
+function captureInstalls(): Record<string, unknown>[] {
+  const bodies: Record<string, unknown>[] = []
+  server.use(http.post('*/api/plugins/repositories/:repositoryId/install', async ({ request }) => {
+    bodies.push((await request.json()) as Record<string, unknown>)
+    return HttpResponse.json(installResponse())
+  }))
+  return bodies
+}
+
 function currentPermissions(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     instanceId: WIZARD_PLUGIN_INSTANCE_ID,
@@ -193,7 +206,7 @@ beforeEach(() => {
   stubWizardEndpoints()
   vi.spyOn(apiClient.workloads, 'list').mockResolvedValue(workloadListResponse() as never)
   vi.spyOn(apiClient.workloads.updates, 'preview').mockResolvedValue(cleanPreview() as never)
-  vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(currentPermissions() as never)
+  stubPermissions(currentPermissions())
 })
 
 describe('update wizard — steps driven by the backend privilege diff', () => {
@@ -304,12 +317,10 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
   })
 
   it('does not treat an optional permission the operator declined earlier as new, and does not grant it', async () => {
-    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(
-      currentPermissions({
+    stubPermissions(currentPermissions({
         permissions: [{ code: 'devices.read', requested: true, required: false, granted: false }],
-      }) as never,
-    )
-    const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)
+      }))
+    const installs = captureInstalls()
     renderWizardUpdate()
 
     await screen.findByTestId('update-clean-summary')
@@ -318,13 +329,13 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
     await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
-    await waitFor(() => expect(install).toHaveBeenCalled())
-    expect(install.mock.calls[0][1]).toMatchObject({ grantedPermissions: [] })
+    await waitFor(() => expect(installs).toHaveLength(1))
+    expect(installs[0]).toMatchObject({ grantedPermissions: [] })
   })
 
   it('lists a new optional permission unticked and grants it only when the operator ticks it', async () => {
-    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(currentPermissions({ permissions: [] }) as never)
-    const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)
+    stubPermissions(currentPermissions({ permissions: [] }))
+    const installs = captureInstalls()
     renderWizardUpdate()
 
     const row = await screen.findByTestId('perm-row-devices.read')
@@ -336,13 +347,13 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
     await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
-    await waitFor(() => expect(install).toHaveBeenCalled())
-    expect(install.mock.calls[0][1]).toMatchObject({ grantedPermissions: ['devices.read'] })
+    await waitFor(() => expect(installs).toHaveLength(1))
+    expect(installs[0]).toMatchObject({ grantedPermissions: ['devices.read'] })
   })
 
   it('leaves a new optional permission ungranted when the operator clicks through', async () => {
-    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(currentPermissions({ permissions: [] }) as never)
-    const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)
+    stubPermissions(currentPermissions({ permissions: [] }))
+    const installs = captureInstalls()
     renderWizardUpdate()
 
     await screen.findByTestId('perm-row-devices.read')
@@ -352,8 +363,8 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
     await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
-    await waitFor(() => expect(install).toHaveBeenCalled())
-    expect(install.mock.calls[0][1]).toMatchObject({ grantedPermissions: [] })
+    await waitFor(() => expect(installs).toHaveLength(1))
+    expect(installs[0]).toMatchObject({ grantedPermissions: [] })
   })
 
   it('keeps a required permission that is not granted as a locked ask the update grants', async () => {
@@ -361,12 +372,10 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
       ...(JSON.parse(deploymentManifestJson) as Record<string, unknown>),
       permissions: [{ code: 'devices.read', required: true }],
     })
-    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(
-      currentPermissions({
+    stubPermissions(currentPermissions({
         permissions: [{ code: 'devices.read', requested: true, required: true, granted: false }],
-      }) as never,
-    )
-    const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)
+      }))
+    const installs = captureInstalls()
     renderWizardUpdate(requiredManifest)
 
     const row = await screen.findByTestId('perm-row-devices.read')
@@ -378,20 +387,20 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
     await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
-    await waitFor(() => expect(install).toHaveBeenCalled())
-    expect(install.mock.calls[0][1]).toMatchObject({ grantedPermissions: ['devices.read'] })
+    await waitFor(() => expect(installs).toHaveLength(1))
+    expect(installs[0]).toMatchObject({ grantedPermissions: ['devices.read'] })
   })
 
   it('keeps the grants the operator holds when the update asks for nothing new', async () => {
-    const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)
+    const installs = captureInstalls()
     renderWizardUpdate()
 
     await screen.findByTestId('update-clean-summary')
     await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
-    await waitFor(() => expect(install).toHaveBeenCalled())
-    expect(install.mock.calls[0][1]).toMatchObject({ grantedPermissions: ['devices.read'] })
+    await waitFor(() => expect(installs).toHaveLength(1))
+    expect(installs[0]).toMatchObject({ grantedPermissions: ['devices.read'] })
   })
 
   it('honours the allHostsGranted sentinel instead of re-prompting for "*"', async () => {

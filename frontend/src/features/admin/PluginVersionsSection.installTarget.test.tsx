@@ -1,7 +1,9 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { http, HttpResponse } from 'msw'
 import { apiClient } from '../../lib/api'
+import { server } from '../../test/server'
 import { useAuthStore } from '../auth/authStore'
 import { buildPluginInstance, buildUser } from '../../test/fixtures'
 import { renderApp, warmUpRoute } from '../../test/render'
@@ -46,10 +48,10 @@ describe('PluginVersionsSection — the install target while the dialog is open'
     vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseOf('2.0.0'), releaseOf('1.0.0')])
     vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
     vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
-    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue({
-      repositoryId: 'r', pluginTypeId: 'zwave', permissions: [], deviceTypesRequested: [], deviceTypesGranted: [],
+    server.use(http.get('*/api/plugins/types/:pluginTypeId/permissions', () => HttpResponse.json({
+      repositoryId: repoId, pluginTypeId: 'zwave', permissions: [], deviceTypesRequested: [], deviceTypesGranted: [],
       allDeviceTypesGranted: false, missingRequiredCodes: [], hostsRequested: [], hostsGranted: [], allHostsGranted: false,
-    } as never)
+    })))
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({ pluginTypeId: 'zwave', version: '2.0.0', assemblyPath: 'x', requiresRestart: false, artifactRejectedReason: null })
     const createSpy = vi.spyOn(apiClient.plugins, 'createInstance').mockResolvedValue(buildPluginInstance())
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
