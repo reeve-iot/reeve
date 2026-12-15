@@ -499,6 +499,26 @@ Upgrading:
 
 ### Fixed
 
+- Changes to automations are written to the audit log: creating, editing, enabling or disabling, switching debug mode
+  and deleting one, and adding, editing or removing a trigger, each with the user who made it. A trigger's
+  configuration, a webhook secret included, is never written to the entry.
+- The device picker of a scene action keys its options by device id and shows each device's type beside its room, so
+  devices that share a name (the endpoints of one Matter node) are listed once each and can be told apart. Filtering
+  left devices that did not match in the list, and choosing one could select another device. The device picker of a
+  chart series keys its options by id too.
+- The plugin update wizard marks a permission as new only when the new release declares it and the installed one did
+  not, or when it became required, and it leaves optional permissions unchecked. An optional permission the operator
+  had not granted was shown as new and checked, so clicking through the update granted it. Installing a plugin,
+  an instance's form, a configuration flow and the dialog for additional asks leave optional permissions unchecked too.
+- An index sync started with Sync now runs to its end and is audited even when the page that started it is closed.
+  Closing the page stopped the sync half way and lost its audit entry.
+- Deleting a workflow, an automation, a folder or a widget repository that the server refuses keeps the dialog open
+  and shows the reason, such as a workflow that a blueprint installed. The dialog closed and nothing said why the
+  item stayed.
+- Required fields of plugin, configuration flow and workload parameter forms show one asterisk, not two.
+- Moving a plugin type to a pool that no replica hosts says that the pool is not connected and how to start its
+  process. The refusal spoke only of replicas.
+
 - A workload parameter form shows a manifest's integer and boolean defaults. It showed only text defaults, so an
   integer parameter started empty.
 - Adding a blueprint, widget or resource index repository whose host is refused names the host and the list that
