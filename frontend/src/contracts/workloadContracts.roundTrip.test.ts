@@ -383,6 +383,7 @@ describe('Workload contracts — populated round-trips (barrel import exercises 
           progress: '0/1',
           message: 'not ready',
           appliedSpecHash: 'hash-1',
+          degradations: [],
           updatedAtUtc: '2026-07-08T10:05:30Z',
         },
       ],

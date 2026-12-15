@@ -6,6 +6,7 @@ using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Infrastructure.Workloads.HostSettings;
@@ -180,7 +181,7 @@ public sealed partial class WorkloadOrchestratorSettingsController(
         {
             EffectiveProvider = library.EffectiveProvider,
             AutoDetected = library.AutoDetected,
-            Providers = library.Providers,
+            Providers = NotOfferedWorkloadSurface.WithoutNotOfferedFeatures(library.Providers),
             WorkloadProviders = new WorkloadProvidersConfig
             {
                 Providers = settingsRules.Mask(new WorkloadOrchestratorSettings { Providers = providers.Providers }).Providers,

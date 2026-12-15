@@ -15,6 +15,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Infrastructure.Workloads.Preview;
+using Reeve.Infrastructure.Workloads;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain;
@@ -129,6 +130,11 @@ public sealed partial class WorkloadApplicationService(
         ArgumentNullException.ThrowIfNull(request);
         var type = RequireType(typeId);
         var parameters = request.Parameters ?? NoValues;
+        if (NotOfferedWorkloadSurface.RefusalFor(parameters) is { } notOffered)
+        {
+            throw new ApplicationRefusedException(ApplicationRefusedException.Invalid, notOffered);
+        }
+
         var provider = request.Provider
             ?? (await orchestratorSettings.GetAsync(cancellationToken).ConfigureAwait(false)).EffectiveProvider;
         var consent = await preview.GetDeploymentConsentPreviewAsync(
@@ -169,6 +175,11 @@ public sealed partial class WorkloadApplicationService(
         }
 
         var parameters = request.Parameters ?? NoValues;
+        if (NotOfferedWorkloadSurface.RefusalFor(parameters) is { } notOffered)
+        {
+            throw new ApplicationRefusedException(ApplicationRefusedException.Invalid, notOffered);
+        }
+
         var read = await ReadInstallAsync(type, parameters, cancellationToken).ConfigureAwait(false);
         if (!string.Equals(request.RequirementsFingerprint, read.Fingerprint, StringComparison.Ordinal))
         {

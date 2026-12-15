@@ -12,6 +12,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Workloads.Consent;
+using Reeve.Infrastructure.Workloads;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using WorkloadInstance = Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance;
 
@@ -130,6 +131,14 @@ internal sealed class PluginInstallAdmission(
         if (manifest.Deployment is not null)
         {
             await providerSwitchGate.EnsureNoneAsync(cancellationToken);
+        }
+
+        if ((NotOfferedWorkloadSurface.RefusalFor(manifest.Deployment) ?? NotOfferedWorkloadSurface.RefusalFor(attempt.Request.DeploymentParameters)) is { } notOffered)
+        {
+            await auditWriter.WriteAsync(
+                attempt.Failed(new { repo.Slug, release.Version, reason = NotOfferedWorkloadSurface.NotOfferedCode, detail = notOffered }),
+                cancellationToken);
+            throw new PluginInstallFailedException(NotOfferedWorkloadSurface.NotOfferedCode, notOffered);
         }
 
         if (WorkloadDeploymentConsent.DeclaresComponentImage(manifest.Deployment))

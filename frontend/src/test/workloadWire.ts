@@ -37,7 +37,7 @@ export function consentPreviewWire(over: Wire = {}): Wire {
 }
 
 export function providerInfoWire(over: Wire = {}): Wire {
-  return { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null, ...over }
+  return { provider: 'kubernetes', displayName: null, compiledIn: true, unavailableReason: null, features: {}, ...over }
 }
 
 export function orchestratorSettingsWire(over: Wire = {}): Wire {

@@ -280,6 +280,9 @@ export const workloadConsentRenewalResponseSchema = z.object({
 })
 export type WorkloadConsentRenewalResponse = z.infer<typeof workloadConsentRenewalResponseSchema>
 
+export const workloadDegradationReasonSchema = z.enum(['providerUnsupported', 'hostNetwork', 'devicePassthrough', 'persistentVolume', 'invalidValue', 'podPatch'])
+export type WorkloadDegradationReason = z.infer<typeof workloadDegradationReasonSchema>
+
 export const workloadDisclosureSeveritySchema = z.enum(['danger', 'info'])
 export type WorkloadDisclosureSeverity = z.infer<typeof workloadDisclosureSeveritySchema>
 
@@ -307,6 +310,23 @@ export const workloadEventSchema = z.object({
   message: z.string(),
 })
 export type WorkloadEvent = z.infer<typeof workloadEventSchema>
+
+export const workloadFeatureSchema = z.enum(['workload.perNode', 'workload.scanPerNode', 'resources.cpuRequest', 'placement.nodeSelector', 'network.hostPort', 'network.operatorNetworks', 'security.userNamespace', 'security.appArmor', 'storage.sizedVolumes', 'storage.storageClass', 'config.configMapMounts', 'health.http', 'escape.podPatch', 'workload.replicas'])
+export type WorkloadFeature = z.infer<typeof workloadFeatureSchema>
+
+export const workloadFeatureWeightSchema = z.enum(['none', 'performance', 'functional', 'security'])
+export type WorkloadFeatureWeight = z.infer<typeof workloadFeatureWeightSchema>
+
+export const workloadFeatureDegradationSchema = z.object({
+  feature: workloadFeatureSchema,
+  reason: workloadDegradationReasonSchema,
+  message: z.string(),
+  weight: workloadFeatureWeightSchema,
+})
+export type WorkloadFeatureDegradation = z.infer<typeof workloadFeatureDegradationSchema>
+
+export const workloadFeatureSupportSchema = z.enum(['unsupported', 'supported', 'dependsOnInstallation'])
+export type WorkloadFeatureSupport = z.infer<typeof workloadFeatureSupportSchema>
 
 export const workloadForgetAvailabilityResponseSchema = z.object({
   workloadInstanceId: guidSchema,
@@ -396,6 +416,7 @@ export const workloadInstanceSummarySchema = z.object({
   provisioningPercent: z.number().int().nullable(),
   desiredSpecHash: z.string().nullable(),
   appliedSpecHash: z.string().nullable(),
+  degradations: z.array(workloadFeatureDegradationSchema),
   observeOnly: z.boolean(),
   restartCount: z.number().int(),
   lastHealthyAtUtc: z.iso.datetime({ offset: true }).nullable(),
@@ -590,6 +611,7 @@ export const workloadProviderInfoSchema = z.object({
   displayName: z.string().nullable(),
   compiledIn: z.boolean(),
   unavailableReason: z.string().nullable(),
+  features: z.record(z.string(), workloadFeatureSupportSchema),
 })
 export type WorkloadProviderInfo = z.infer<typeof workloadProviderInfoSchema>
 

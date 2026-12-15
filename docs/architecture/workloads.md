@@ -20,9 +20,15 @@ extension, the `adapter-session` health mode, consent, and the plugin swap at th
 | `manual` | nothing; Reeve renders artifacts, the operator runs them | needs an externally reachable gateway URL |
 
 One active provider per installation, overridable per instance. All three consume the same typed
-manifest. A manifest feature a provider cannot honour (HTTP health probes, per-node kind, raw pod
-patches and config-map mounts are Kubernetes-only) fails with a named error at that provider's preflight
-and never degrades silently. A settings write naming a provider that is not compiled in is refused.
+manifest. Each provider declares, per feature of the workloads library's catalog, whether it supports it, supports it
+where the installation has what it needs, or does not. A workload that asks for a feature its provider lacks still
+deploys: it runs with the feature's fallback (a per-node workload runs once on Docker, a pod patch or a config-map
+mount is skipped, `http` health follows the container's state), and the fallback is reported, never silent. The
+instance carries its degradations, each with the feature, the reason, what it costs (`security`, `functional`,
+`performance` or `none`) and an operator-facing message, and the workload panel shows them. The preflight carries a
+`feature-degraded:<feature>` check per degradation: a warning when the workload loses function or isolation, a passing
+note otherwise, never a blocking error. The orchestrator settings list each provider's feature support. A settings
+write naming a provider that is not compiled in is refused.
 
 A saved remote kubeconfig must carry embedded certificate and token data. File references, exec or
 auth-provider credential plugins, and skip-TLS-verify are refused at save time.
@@ -80,7 +86,11 @@ key is an error.
   directions. The integers have at most 9 digits. Absent means undeclared, and a blank token is refused.
 - `apiSchema` is the module-to-sidecar pair contract. When declared, Reeve forces `REEVE_API_SCHEMA` into
   the workload's env.
-- `health.mode` must be `container`, `http` or `adapter-session`.
+- `health.mode` must be `container`, `http` or `adapter-session`. `http` needs a `livenessPath`, a
+  `readinessPath` or both (`DEPLOYMENT_INVALID_HEALTH_SHAPE`), and a path under any mode starts with `/`
+  (`DEPLOYMENT_INVALID_HEALTH_PATH`). A `scan-per-node` workload may not use `http`. Kubernetes renders the paths as
+  kubelet probes on the cluster address, so a workload on an operator network must listen on the probe port of its
+  cluster interface too.
 - No workload takes broker material. An adapter speaks to the gateway
   ([constraints](constraints.md#sidecars-talk-to-the-backend-never-to-the-broker)).
 
@@ -105,7 +115,14 @@ update is active. An update keeps every override except for workloads named in
 `adoptDeclaredResourceWorkloadIds` in the update request.
 
 `security.userNamespace` (default false) runs a workload in its own user namespace. Only Kubernetes offers
-it.
+it. The value is stored and validated on every provider; elsewhere the workload runs without one and reports it as a
+degradation.
+
+`workload.replicas` is reserved by the workloads library for a `service` workload, but Reeve does not offer it: every
+workload runs one replica. The install and edit forms do not show it, the provider feature list leaves it out, and a
+value for it is refused with `reserved_parameter_not_offered` on a plugin install or update, on a parameter edit and on
+an application deploy, as is a plugin manifest that declares a parameter of that name. Remove the value or the
+declaration to go on.
 
 `security.runAsUser`, `security.runAsGroup` and `security.fsGroup` set the user, the primary group and the volume
 group a workload's container runs with, on every provider. They are the operator's choice: a manifest may suggest
@@ -709,7 +726,8 @@ token is never logged.
 
 `network.mode` is `cluster`, `hostNetwork` or `operatorNetwork`, with an attachment list under the last.
 Both are synthesized reserved parameters, not manifest fields. A Kubernetes workload on `hostNetwork`
-runs without a user namespace even when the switch is on, and the preflight warns.
+runs without a user namespace even when the switch is on: the instance reports the degradation and the preflight
+warns with `feature-degraded:security.userNamespace`.
 
 ### Reeve never owns the operator's network
 

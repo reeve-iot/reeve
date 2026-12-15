@@ -83,6 +83,7 @@ const DETAIL: WorkloadInstanceDetailResponse = {
     provisioningPercent: null,
     desiredSpecHash: 'spec-1',
     appliedSpecHash: 'spec-1',
+    degradations: [],
     observeOnly: false,
     restartCount: 0,
     lastHealthyAtUtc: null,

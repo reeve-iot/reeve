@@ -29,6 +29,7 @@ using Reeve.Workloads.Testing;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Xunit;
+using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Domain;
 
@@ -243,6 +244,51 @@ public sealed class WorkloadsControllerTests
         health.GroupInstanceId.Should().Be(plugin);
         health.AggregateState.Should().Be(nameof(WorkloadInstanceState.Failed));
         health.AnySuspended.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task List_carries_the_degradations_the_instance_recorded()
+    {
+        var degraded = Instance(WorkloadInstanceState.Healthy, provider: DockerProvider.Id);
+        degraded.RecordDegradations(
+            new WorkloadDesiredSpec
+            {
+                GroupInstanceId = degraded.GroupInstanceId,
+                GroupId = "acme.zwave",
+                WorkloadId = "controller",
+                InstanceId = degraded.Id,
+                Inst8 = "abcdef12",
+                Provider = DockerProvider.Id,
+                ResourceName = "controller",
+                SecretName = "controller",
+                Labels = new Dictionary<string, string>(),
+                Image = "registry.example/zwave@sha256:" + new string('a', 64),
+                Kind = WorkloadKind.Service,
+                Health = new WorkloadHealth { Mode = WorkloadHealthMode.Container },
+                SpecHash = "sha256:spec",
+                Degradations =
+                [
+                    new WorkloadFeatureDegradation
+                    {
+                        Feature = WorkloadFeature.HttpHealth,
+                        Reason = WorkloadDegradationReason.ProviderUnsupported,
+                        Message = "The workload declares http health; health follows the container's state.",
+                    },
+                ],
+            },
+            Now);
+        var plain = Instance(WorkloadInstanceState.Healthy);
+        repository.ListAllAsync(Arg.Any<CancellationToken>()).Returns(new[] { degraded, plain });
+
+        var result = await CreateController().List(pluginInstanceId: null, CancellationToken.None);
+
+        var body = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<WorkloadInstanceListResponse>().Subject;
+        var degradation = body.Instances.Single(i => i.Id == degraded.Id).Degradations.Should().ContainSingle().Subject;
+        degradation.Feature.Should().Be(WorkloadFeature.HttpHealth);
+        degradation.Weight.Should().Be(WorkloadFeatureWeight.Functional);
+        degradation.Message.Should().Contain("container's state");
+        body.Instances.Single(i => i.Id == plain.Id).Degradations.Should().BeEmpty();
     }
 
     [Fact]

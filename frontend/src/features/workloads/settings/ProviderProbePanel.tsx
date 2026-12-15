@@ -20,6 +20,7 @@ import type {
   WorkloadProviderProbeResult,
 } from '../../../contracts/generated/workloads'
 import { providerLabel } from '../providerLabels'
+import { ProviderFeatureSupport } from './ProviderFeatureSupport'
 
 export function ProviderProbePanel({
   provider,
@@ -85,6 +86,8 @@ export function ProviderProbePanel({
             </Typography>
           )}
         </Stack>
+
+        <ProviderFeatureSupport info={providers.find((p) => p.provider === target)} />
 
         {probeMutation.isError && (
           <Alert severity="error" role="alert" sx={{ mb: 2 }}>

@@ -12,7 +12,7 @@ function get(providers: Record<string, unknown>) {
     settings: { provider: 'docker', providers, allowUnpinnedImages: false, mirrors: [], reconciliationPaused: false },
     effectiveProvider: 'docker',
     autoDetected: false,
-    providers: [{ provider: 'docker', displayName: 'Docker', compiledIn: true, unavailableReason: null }],
+    providers: [{ provider: 'docker', displayName: 'Docker', compiledIn: true, unavailableReason: null, features: {} }],
     workloadProviders: { providers },
     workloadOrchestrator: { provider: 'docker', allowUnpinnedImages: false, mirrors: [] },
     reconciliationPaused: false,

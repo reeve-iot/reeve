@@ -89,10 +89,10 @@ public sealed class ReservedParameterLockstepGuardTests
         var declared = workload.Parameters.Any(p => p.Name == name);
 
         var projected = ReservedParameterDescriptorProjector.Project(workload, descriptor).Single(d => d.Name == name);
-        projected.Renderable.Should().Be(descriptor.SupportsUserNamespaces);
-        projected.ProviderApplicable.Should().Be(descriptor.SupportsUserNamespaces);
+        projected.Renderable.Should().Be(descriptor.Offers(WorkloadFeature.UserNamespace));
+        projected.ProviderApplicable.Should().Be(descriptor.Offers(WorkloadFeature.UserNamespace));
         var resolvedKeys = WorkloadParameterResolver.Resolve(workload, EmptyOperatorValues, descriptor).Keys;
-        resolvedKeys.Contains(name).Should().Be(descriptor.SupportsUserNamespaces || declared,
+        resolvedKeys.Contains(name).Should().Be(descriptor.Offers(WorkloadFeature.UserNamespace) || declared,
             $"site 2 [{corpusMember} on {provider}]");
     }
 
@@ -105,10 +105,10 @@ public sealed class ReservedParameterLockstepGuardTests
         var descriptor = ShippedWorkloadProviders.Describe(provider);
 
         var projected = ReservedParameterDescriptorProjector.Project(workload, descriptor).Single(d => d.Name == name);
-        projected.Renderable.Should().Be(descriptor.SupportsAppArmorProfiles);
-        projected.ProviderApplicable.Should().Be(descriptor.SupportsAppArmorProfiles);
+        projected.Renderable.Should().Be(descriptor.Offers(WorkloadFeature.AppArmor));
+        projected.ProviderApplicable.Should().Be(descriptor.Offers(WorkloadFeature.AppArmor));
         WorkloadParameterResolver.Resolve(workload, EmptyOperatorValues, descriptor).Keys.Contains(name)
-            .Should().Be(descriptor.SupportsAppArmorProfiles, $"site 2 [{corpusMember} on {provider}]");
+            .Should().Be(descriptor.Offers(WorkloadFeature.AppArmor), $"site 2 [{corpusMember} on {provider}]");
     }
 
     [Fact]

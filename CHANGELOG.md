@@ -22,6 +22,15 @@ Upgrading:
   exists, and the clients show the bridge as deployed while its application exists. The application runs the test
   attestation chain only, and its `healthPort` parameter (8090) keeps the health endpoint off the backend's ports on
   the host network.
+- The workloads library is 1.8.0 ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-180)). A
+  workload that asks for a feature its provider lacks deploys with a reported fallback instead of being refused: the
+  workload panel lists each degradation, the preflight carries a non-blocking `feature-degraded:<feature>` check per
+  degradation, and the orchestrator settings list each provider's feature support. Kubernetes renders `http` health
+  as kubelet probes and reports a workload ready only once the applied revision has rolled out, so workloads under
+  `http` health and per-node, config-map, pod-patch and `http` workloads on Docker are applied once after the
+  upgrade. `http` health needs a path that starts with `/`. The library's `workload.replicas` parameter is not
+  offered: every workload runs one replica, and a value for it or a manifest declaring it is refused with
+  `reserved_parameter_not_offered`.
 - The workloads library is 1.7.0. Every workload is applied once more after the upgrade: Docker containers are
   recreated, Kubernetes pods roll, and Manual workloads show an update to redeploy.
   - The user a workload container runs as is the operator's choice. A container with no `security.runAsUser` runs as
