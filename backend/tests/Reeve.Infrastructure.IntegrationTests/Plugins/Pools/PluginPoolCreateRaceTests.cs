@@ -105,6 +105,58 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
         }
     }
 
+    [Fact]
+    public async Task A_delete_whose_row_a_failed_deploy_removed_first_completes_audits_once_and_closes_the_session()
+    {
+        var poolId = $"gone-{Guid.NewGuid():N}"[..20];
+        var actor = Guid.NewGuid();
+        await using (var seed = world.Scope())
+        {
+            var seeded = seed.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            seeded.PluginPools.Add(PluginPool.ForApplication(poolId, "Gone", "hash", "protected", Guid.NewGuid(), Moment));
+            await seeded.SaveChangesAsync();
+        }
+
+        var applications = Substitute.For<IWorkloadApplicationService>();
+        applications.RemovePluginPoolAsync(default, default, null!, default).ReturnsForAnyArgs(async call =>
+        {
+            await call.ArgAt<Func<CancellationToken, Task>>(2)(CancellationToken.None);
+            return true;
+        });
+        var sessions = Substitute.For<IExternalPoolSessions>();
+        try
+        {
+            await using var scope = world.Scope();
+            var options = new DbContextOptionsBuilder<ReeveDbContext>(scope.ServiceProvider.GetRequiredService<DbContextOptions<ReeveDbContext>>())
+                .AddInterceptors(new RivalBeforeThePoolIsDeleted(() => RemoveAsync(poolId)))
+                .Options;
+            await using var db = new ReeveDbContext(options);
+            var service = PoolServiceRig.Create(db, new FixedClock(), applications: applications, sessions: sessions);
+
+            await service.DeleteAsync(actor, poolId).WaitAsync(HangGuard);
+
+            await using var check = world.Scope();
+            var read = check.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            (await read.PluginPools.AsNoTracking().AnyAsync(pool => pool.Id == poolId)).Should().BeFalse();
+            (await read.AuditEntries.AsNoTracking().Where(entry => entry.UserId == actor).Select(entry => entry.EventType).ToListAsync())
+                .Should().Equal(PluginPoolService.DeletedAuditEvent);
+            await sessions.Received(1).CloseAsync(poolId, PluginPoolService.DeletedCloseReason);
+        }
+        finally
+        {
+            await using var scope = world.Scope();
+            await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().AuditEntries.Where(entry => entry.UserId == actor).ExecuteDeleteAsync();
+        }
+    }
+
+    private async Task RemoveAsync(string poolId)
+    {
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        db.PluginPools.Remove(await db.PluginPools.SingleAsync(pool => pool.Id == poolId));
+        await db.SaveChangesAsync();
+    }
+
     private async Task ReplaceAsync(string poolId, Guid applicationId)
     {
         await using var scope = world.Scope();

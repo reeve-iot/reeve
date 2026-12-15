@@ -252,6 +252,17 @@ public sealed class PluginPoolService(
         {
             await db.SaveChangesAsync(cancellationToken);
         }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            if (await db.PluginPools.AnyAsync(pool => pool.Id == row.Id, cancellationToken))
+            {
+                throw;
+            }
+
+            db.AuditEntries.Add(AuditEntryOf(actorUserId, DeletedAuditEvent, new { poolId = row.Id, name = row.Name, wasDefault = row.IsDefault }));
+            await db.SaveChangesAsync(cancellationToken);
+        }
         catch (DbUpdateException e) when (IsAssignmentPoolConstraint(e))
         {
             db.ChangeTracker.Clear();

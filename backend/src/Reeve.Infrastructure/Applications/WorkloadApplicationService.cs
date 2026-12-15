@@ -831,6 +831,7 @@ public sealed partial class WorkloadApplicationService(
             await RemoveAsync(actorUserId, admission, application, purgeData: true, cancellationToken).ConfigureAwait(false);
         }
 
+        RefuseIfLost(admission, "This replica lost its hold on the pool's application before it removed the pool, so the pool was kept. Delete it again.");
         await removeThePool(cancellationToken).ConfigureAwait(false);
         return application is not null;
     }

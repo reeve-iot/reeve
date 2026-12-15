@@ -156,7 +156,8 @@ runs it ([the Manual provider](../architecture/workloads.md)). Reeve neither sta
   the old build is refused with `build_mismatch`) and after a change of the pool's settings.
 - Run the container with a restart policy such as `--restart unless-stopped`. A pool ends when its session ends, for
   example when the backend restarts, and expects to be started again.
- Point the provider's external gateway URL at an address
+
+Point the provider's external gateway URL at an address
 that machine reaches: the frontend's nginx proxies `/ws/pools/` to the backend, so the origin the panel is published at
 works, and a reverse proxy in front of it must pass WebSocket upgrades on `/ws/pools` and keep its read timeout above
 the session's heartbeats ([requirements](requirements.md#network)). A container cannot reach a loopback address, and

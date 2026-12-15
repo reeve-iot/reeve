@@ -582,6 +582,23 @@ describe("The pools' update", () => {
     expect(screen.getByRole('button', { name: 'Stop Garage pool' })).toBeDisabled()
   })
 
+  it('closes the review when the update stops waiting for one and does not reopen it later', async () => {
+    poolsUpdate = POOLS_UPDATE
+    const user = setupUser()
+    render(<PluginPoolsPage />)
+
+    await user.click(await screen.findByTestId('pools-review-update'))
+    await screen.findByRole('dialog', { name: /review the pools' update/i })
+    poolsUpdate = { ...POOLS_UPDATE, automatic: true }
+    await queryClient.refetchQueries({ queryKey: queryKeys.pluginPoolsUpdate })
+    await screen.findByTestId('pools-update-automatic')
+    poolsUpdate = POOLS_UPDATE
+    await queryClient.refetchQueries({ queryKey: queryKeys.pluginPoolsUpdate })
+
+    await screen.findByTestId('pools-update-available')
+    expect(screen.queryByRole('dialog', { name: /review the pools' update/i })).toBeNull()
+  })
+
   it('sends the fingerprints it reviewed even when the preview changes while the review is open', async () => {
     poolsUpdate = POOLS_UPDATE
     const user = setupUser()

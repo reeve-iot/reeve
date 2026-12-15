@@ -398,6 +398,11 @@ export function PoolsUpdateSection({ applications }: { applications: Application
     retry: false,
     refetchInterval: 30_000,
   })
+  const preview = previewQuery.data
+  const reviewable = applications.length > 0 && !updatingTo && !previewQuery.error && preview != null && !preview.automatic
+  if (!reviewable && reviewed !== null) {
+    setReviewed(null)
+  }
 
   if (applications.length === 0) {
     return null
@@ -421,7 +426,6 @@ export function PoolsUpdateSection({ applications }: { applications: Application
     )
   }
 
-  const preview = previewQuery.data
   if (!preview) {
     return null
   }

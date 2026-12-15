@@ -534,6 +534,23 @@ public sealed class WorkloadApplicationServiceTests
         (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task A_plugin_pool_removal_whose_admission_lapsed_keeps_the_pool()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_removal_whose_admission_lapsed_keeps_the_pool));
+        var applicationId = Guid.NewGuid();
+        var lapsed = Substitute.For<IClusterMutex>();
+        lapsed.Lost.Returns(new CancellationToken(canceled: true));
+        mutexes.TryAcquireAsync($"application-change:{applicationId}", Arg.Any<CancellationToken>()).Returns(lapsed);
+        var poolRemoved = false;
+
+        var remove = () => Service(db).RemovePluginPoolAsync(
+            ActorId, applicationId, _ => { poolRemoved = true; return Task.CompletedTask; }, CancellationToken.None);
+
+        (await remove.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        poolRemoved.Should().BeFalse();
+    }
+
     private static async Task<Guid> PoolRowAsync(ReeveDbContext db, Guid? applicationId = null)
     {
         var id = applicationId ?? Guid.NewGuid();
