@@ -69,7 +69,6 @@ Upgrading:
 - A native plugin's workflow block may declare dynamic ports: the node lists them with their types, and every input
   reaches the pool with its port type, a dynamic port's included. A node whose input and output share a name fails
   with `plugin-block-port-name-shared`. A WASM block that declares dynamic ports is still refused.
-
 - **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
   and stop, removal that keeps the data by default, and boot-time enforcement. A type may be single per installation,
   and a plugin with an application type's id gets no instance ([applications](docs/architecture/applications.md)).

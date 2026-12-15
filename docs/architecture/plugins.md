@@ -2574,6 +2574,10 @@ be retried. Every attempt opens the run's scope for the plugin type, or reuses i
   the host services of the facade are disposed right after the closes were started. A binding can therefore outlive its
   run by up to 30 s, and a host call a late block makes in that time meets disposed host services and is refused.
 
+A block that declares dynamic ports refuses a node whose input has the name of one of its outputs, a declared one or a
+dynamic one, with `plugin-block-port-name-shared` before anything is sent: the node's port types are keyed by name and
+hold the output's type there, so the input could not cross with its own.
+
 The proxy writes every input with the writer of its port type, `ClosedPortType.ToJson` of the node's `context.Types`; an
 input with no entry there, such as a configuration key, is written with the backend's canonical wire serializer (web
 defaults), and a null crosses as JSON null. A port type that cannot be written as JSON fails the attempt with the code
