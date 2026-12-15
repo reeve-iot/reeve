@@ -730,6 +730,20 @@ function hasTimeLeft(entries: CapabilityModelEntry[]): boolean {
   return remaining?.kind === CapabilityKind.Number && typeof remaining.number === 'number' && remaining.number > 0
 }
 
+function leadingStateWord(
+  entries: CapabilityModelEntry[],
+  primary: CapabilityModelEntry | null,
+  category: ReturnType<typeof normalizeDeviceCategory>,
+  token: { key: string; text: string } | null,
+): { key: string; text: string } | null {
+  if (category === DeviceCategory.Appliance && token !== null) return null
+  return describeStateWord(entries, primary)
+}
+
+function silenceSpentTimeLeft(entries: CapabilityModelEntry[], spokenFor: Set<string>): void {
+  if (!hasTimeLeft(entries)) spokenFor.add(APPLIANCE_REMAINING_KEY)
+}
+
 function describeToggleStateWord(entries: CapabilityModelEntry[]): { key: string; text: string } | null {
   for (const entry of entries) {
     if (entry.kind !== CapabilityKind.Toggle) continue
@@ -867,8 +881,8 @@ function describeState(
   const spokenFor = new Set<string>()
 
   const token = describeStateToken(entries, headline.stateTokenKeys)
-  const word = category === DeviceCategory.Appliance && token !== null ? null : describeStateWord(entries, primary)
-  if (category === DeviceCategory.Appliance && !hasTimeLeft(entries)) spokenFor.add(APPLIANCE_REMAINING_KEY)
+  const word = leadingStateWord(entries, primary, category, token)
+  if (category === DeviceCategory.Appliance) silenceSpentTimeLeft(entries, spokenFor)
   const cover = category === DeviceCategory.Cover ? describeCoverLine(entries, headline.positionKey) : []
   if (headline.chosenReadingKeys !== null) {
     const lead = leadStateParts(word, token, cover)

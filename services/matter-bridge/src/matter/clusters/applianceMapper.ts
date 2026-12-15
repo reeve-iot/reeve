@@ -240,21 +240,32 @@ async function publishMode(
   return accepted ? undefined : { status: ModeBase.ModeChangeStatus.GenericFailure, statusText: "the appliance refused the mode" };
 }
 
+interface ModeServerState {
+  readonly currentMode: number;
+  readonly supportedModes: readonly { readonly mode: number }[];
+}
+
+async function changeApplianceMode(
+  endpointId: string,
+  state: ModeServerState,
+  newMode: number,
+  apply: () => MaybePromise<ModeBase.ChangeToModeResponse>,
+): Promise<ModeBase.ChangeToModeResponse> {
+  if (newMode === state.currentMode || !state.supportedModes.some((m) => m.mode === newMode)) {
+    return apply();
+  }
+  return (await publishMode(endpointId, newMode)) ?? apply();
+}
+
 class ReeveLaundryWasherModeServer extends LaundryWasherModeServer {
-  override async changeToMode(request: { newMode: number }): Promise<ModeBase.ChangeToModeResponse> {
-    if (request.newMode === this.state.currentMode || !this.state.supportedModes.some((m) => m.mode === request.newMode)) {
-      return super.changeToMode(request);
-    }
-    return (await publishMode(this.endpoint.id, request.newMode)) ?? super.changeToMode(request);
+  override changeToMode(request: { newMode: number }): Promise<ModeBase.ChangeToModeResponse> {
+    return changeApplianceMode(this.endpoint.id, this.state, request.newMode, () => super.changeToMode(request));
   }
 }
 
 class ReeveDishwasherModeServer extends DishwasherModeServer {
-  override async changeToMode(request: { newMode: number }): Promise<ModeBase.ChangeToModeResponse> {
-    if (request.newMode === this.state.currentMode || !this.state.supportedModes.some((m) => m.mode === request.newMode)) {
-      return super.changeToMode(request);
-    }
-    return (await publishMode(this.endpoint.id, request.newMode)) ?? super.changeToMode(request);
+  override changeToMode(request: { newMode: number }): Promise<ModeBase.ChangeToModeResponse> {
+    return changeApplianceMode(this.endpoint.id, this.state, request.newMode, () => super.changeToMode(request));
   }
 }
 
@@ -358,44 +369,61 @@ function errorDetails(text: string): string {
   return chars.join("");
 }
 
+function projectOperationalState(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  const token = readText(canonicalState, KEY_STATE);
+  const state = token === undefined ? undefined : STATE_TOKENS.get(token);
+  if (state === undefined) {
+    return;
+  }
+  b.cluster("operationalState", "operationalState", state);
+  if (state !== ERROR) {
+    return;
+  }
+  const text = hasCapability(descriptor, KEY_ERROR) ? readText(canonicalState, KEY_ERROR) : undefined;
+  b.cluster("operationalState", "operationalError", {
+    errorStateId: OperationalState.ErrorState.UnableToCompleteOperation,
+    ...(text !== undefined && text !== "" ? { errorStateDetails: errorDetails(text) } : {}),
+  });
+}
+
+function projectCountdown(b: StateBuilder, canonicalState: CanonicalStateFrame): void {
+  const seconds = readNumber(canonicalState, KEY_REMAINING);
+  if (seconds !== undefined) {
+    b.cluster("operationalState", "countdownTime", Math.round(seconds));
+  } else if (canonicalState[KEY_REMAINING] === null) {
+    b.cluster("operationalState", "countdownTime", null);
+  }
+}
+
+function projectRawText(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  key: string,
+  rawKey: string,
+): void {
+  if (!hasCapability(descriptor, key)) {
+    return;
+  }
+  const text = readText(canonicalState, key);
+  if (text !== undefined) {
+    b.rawEntry(rawKey, text);
+  }
+}
+
 function projectProgramme(b: StateBuilder, canonicalState: CanonicalStateFrame, descriptor: CapabilityAvailabilityDescriptor): void {
   if (hasCapability(descriptor, KEY_STATE)) {
-    const token = readText(canonicalState, KEY_STATE);
-    const state = token === undefined ? undefined : STATE_TOKENS.get(token);
-    if (state !== undefined) {
-      b.cluster("operationalState", "operationalState", state);
-      if (state === ERROR) {
-        const text = hasCapability(descriptor, KEY_ERROR) ? readText(canonicalState, KEY_ERROR) : undefined;
-        b.cluster("operationalState", "operationalError", {
-          errorStateId: OperationalState.ErrorState.UnableToCompleteOperation,
-          ...(text !== undefined && text !== "" ? { errorStateDetails: errorDetails(text) } : {}),
-        });
-      }
-    }
+    projectOperationalState(b, canonicalState, descriptor);
   }
-
   if (hasCapability(descriptor, KEY_REMAINING)) {
-    const seconds = readNumber(canonicalState, KEY_REMAINING);
-    if (seconds !== undefined) {
-      b.cluster("operationalState", "countdownTime", Math.round(seconds));
-    } else if (canonicalState[KEY_REMAINING] === null) {
-      b.cluster("operationalState", "countdownTime", null);
-    }
+    projectCountdown(b, canonicalState);
   }
-
-  if (hasCapability(descriptor, KEY_PHASE)) {
-    const phase = readText(canonicalState, KEY_PHASE);
-    if (phase !== undefined) {
-      b.rawEntry("phase", phase);
-    }
-  }
-
-  if (hasCapability(descriptor, KEY_ERROR)) {
-    const error = readText(canonicalState, KEY_ERROR);
-    if (error !== undefined) {
-      b.rawEntry("error", error);
-    }
-  }
+  projectRawText(b, canonicalState, descriptor, KEY_PHASE, "phase");
+  projectRawText(b, canonicalState, descriptor, KEY_ERROR, "error");
 }
 
 function projectSettings(b: StateBuilder, canonicalState: CanonicalStateFrame, descriptor: CapabilityAvailabilityDescriptor): void {

@@ -60,25 +60,122 @@ function stateWord(operationalState: string | null, isOn: boolean | null): strin
   return 'Online'
 }
 
+interface ApplianceStatus {
+  deviceClass: string | null
+  operationalState: string | null
+  error: string | null
+  word: string
+  progress: string
+  subtitle: string
+  dimmed: boolean
+}
+
+function joinParts(parts: readonly (string | null)[]): string {
+  return parts.filter((part): part is string => part !== null && part !== '').join(' · ')
+}
+
+function readApplianceStatus(model: ReturnType<typeof buildCapabilityModel>): ApplianceStatus {
+  const deviceClass = enumText(getCapability(model, ApplianceCapabilityKeys.deviceClass))
+  const operationalState = enumText(getCapability(model, ApplianceCapabilityKeys.operationalState))
+  const remainingTime = numberValue(getCapability(model, ApplianceCapabilityKeys.remainingTime))
+  const isOnValue = getCapability(model, ApplianceCapabilityKeys.isOn)?.value
+  const isOn = isOnValue?.kind === CapabilityKind.Toggle ? isOnValue.toggle : null
+  const timeLeft = remainingTime !== null && remainingTime > 0 ? `${formatRemainingTime(remainingTime)} left` : null
+  const progress = joinParts([textValue(getCapability(model, ApplianceCapabilityKeys.phase)), timeLeft])
+  return {
+    deviceClass,
+    operationalState,
+    error: textValue(getCapability(model, ApplianceCapabilityKeys.error)),
+    word: stateWord(operationalState, isOn),
+    progress,
+    subtitle: joinParts([deviceClass === null ? null : formatCanonicalToken(deviceClass), progress]),
+    dimmed: operationalState === null ? isOn === false : operationalState === 'stopped',
+  }
+}
+
+function CompactApplianceStatus({ status }: { status: ApplianceStatus }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      <Box sx={{ color: status.dimmed ? 'text.disabled' : 'text.primary', display: 'flex' }}>
+        {createElement(applianceClassIcon(status.deviceClass), { fontSize: 'small' })}
+      </Box>
+      <Typography variant="body2" color={status.operationalState === 'error' ? 'errorText' : 'textSecondary'}>
+        {joinParts([status.word, status.progress])}
+      </Typography>
+    </Box>
+  )
+}
+
+function ApplianceHeading({ status }: { status: ApplianceStatus }) {
+  return (
+    <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+      <Box
+        sx={{
+          width: 48,
+          height: 48,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderRadius: '50%',
+          bgcolor: 'action.disabledBackground',
+          color: status.dimmed ? 'text.disabled' : 'text.primary',
+        }}
+      >
+        {createElement(applianceClassIcon(status.deviceClass), { sx: { fontSize: '1.5rem' } })}
+      </Box>
+      <Box>
+        <Typography variant="subtitle1" sx={{ fontWeight: 600 }} data-testid="appliance-state">
+          {status.word}
+        </Typography>
+        {status.subtitle !== '' && (
+          <Typography variant="body2" color="textSecondary">
+            {status.subtitle}
+          </Typography>
+        )}
+      </Box>
+    </Stack>
+  )
+}
+
+interface ApplianceCommandButtonsProps {
+  verbs: readonly ApplianceCommand[]
+  enabled: boolean
+  operationalState: string | null
+  onCommand: (verb: ApplianceCommand) => void
+}
+
+function ApplianceCommandButtons({ verbs, enabled, operationalState, onCommand }: ApplianceCommandButtonsProps) {
+  if (verbs.length === 0) return null
+  return (
+    <Stack direction="row" spacing={1}>
+      {verbs.map((verb) => (
+        <Button
+          key={verb}
+          variant={verb === 'stop' ? 'outlined' : 'contained'}
+          startIcon={createElement(COMMAND_ICONS[verb])}
+          onClick={() => onCommand(verb)}
+          disabled={!enabled || !applianceCommandAccepted(verb, operationalState)}
+        >
+          {COMMAND_LABELS[verb]}
+        </Button>
+      ))}
+    </Stack>
+  )
+}
+
+function declaredVerbs(commandEntry: CapabilityModelEntry | undefined): readonly ApplianceCommand[] {
+  if (commandEntry === undefined) return []
+  const allowed: readonly string[] = commandEntry.allowedTokens ?? APPLIANCE_COMMANDS
+  return APPLIANCE_COMMANDS.filter((verb) => allowed.includes(verb))
+}
+
 export function ApplianceDeviceControl({ device, canControl = false, compact = false }: ApplianceDeviceControlProps) {
   const { id: deviceId } = device
   const model = buildCapabilityModel(device)
-
-  const deviceClassEntry = getCapability(model, ApplianceCapabilityKeys.deviceClass)
-  const operationalStateEntry = getCapability(model, ApplianceCapabilityKeys.operationalState)
+  const status = readApplianceStatus(model)
   const commandEntry = getCapability(model, ApplianceCapabilityKeys.command)
   const modeEntry = getCapability(model, ApplianceCapabilityKeys.mode)
-  const phaseEntry = getCapability(model, ApplianceCapabilityKeys.phase)
-  const remainingTimeEntry = getCapability(model, ApplianceCapabilityKeys.remainingTime)
-  const errorEntry = getCapability(model, ApplianceCapabilityKeys.error)
   const isOnEntry = getCapability(model, ApplianceCapabilityKeys.isOn)
-
-  const deviceClass = enumText(deviceClassEntry)
-  const operationalState = enumText(operationalStateEntry)
-  const phase = textValue(phaseEntry)
-  const remainingTime = numberValue(remainingTimeEntry)
-  const error = textValue(errorEntry)
-  const isOn = isOnEntry?.value?.kind === CapabilityKind.Toggle ? isOnEntry.value.toggle : null
 
   const commandErrorMeta = useCommandErrorMeta()
   const commands = useDeviceCommandTarget()
@@ -93,80 +190,24 @@ export function ApplianceDeviceControl({ device, canControl = false, compact = f
   const send = (values: DeviceCommandValue[], options?: { onError?: () => void }) =>
     commandMutation.mutate(values, options)
 
-  const allowedVerbs: readonly string[] = commandEntry?.allowedTokens ?? APPLIANCE_COMMANDS
-  const declaredCommands = commandEntry === undefined ? [] : APPLIANCE_COMMANDS.filter((verb) => allowedVerbs.includes(verb))
-  const canCommand = canControl && commandEntry !== undefined && (commandEntry.controllable ?? true) && !commandMutation.isPending
+  if (compact) return <CompactApplianceStatus status={status} />
 
-  const icon = applianceClassIcon(deviceClass)
-  const word = stateWord(operationalState, isOn)
-  const progress = [phase, remainingTime !== null && remainingTime > 0 ? `${formatRemainingTime(remainingTime)} left` : null]
-    .filter((part): part is string => part !== null && part !== '')
-    .join(' · ')
-  const dimmed = operationalState === null ? isOn === false : operationalState === 'stopped'
-
-  if (compact) {
-    return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        <Box sx={{ color: dimmed ? 'text.disabled' : 'text.primary', display: 'flex' }}>
-          {createElement(icon, { fontSize: 'small' })}
-        </Box>
-        <Typography variant="body2" color={operationalState === 'error' ? 'errorText' : 'textSecondary'}>
-          {progress === '' ? word : `${word} · ${progress}`}
-        </Typography>
-      </Box>
-    )
-  }
+  const canCommand = canControl && (commandEntry?.controllable ?? true) && !commandMutation.isPending
 
   return (
     <Stack spacing={3} sx={{ width: '100%', py: 1 }}>
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-        <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-          <Box
-            sx={{
-              width: 48,
-              height: 48,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: '50%',
-              bgcolor: 'action.disabledBackground',
-              color: dimmed ? 'text.disabled' : 'text.primary',
-            }}
-          >
-            {createElement(icon, { sx: { fontSize: '1.5rem' } })}
-          </Box>
-          <Box>
-            <Typography variant="subtitle1" sx={{ fontWeight: 600 }} data-testid="appliance-state">
-              {word}
-            </Typography>
-            {(deviceClass !== null || progress !== '') && (
-              <Typography variant="body2" color="textSecondary">
-                {[deviceClass !== null ? formatCanonicalToken(deviceClass) : null, progress === '' ? null : progress]
-                  .filter((part): part is string => part !== null)
-                  .join(' · ')}
-              </Typography>
-            )}
-          </Box>
-        </Stack>
-        {declaredCommands.length > 0 && (
-          <Stack direction="row" spacing={1}>
-            {declaredCommands.map((verb) => (
-              <Button
-                key={verb}
-                variant={verb === 'stop' ? 'outlined' : 'contained'}
-                startIcon={createElement(COMMAND_ICONS[verb])}
-                onClick={() => send([canonicalEnum(ApplianceCapabilityKeys.command, verb)])}
-                disabled={!canCommand || !applianceCommandAccepted(verb, operationalState)}
-              >
-                {COMMAND_LABELS[verb]}
-              </Button>
-            ))}
-          </Stack>
-        )}
+        <ApplianceHeading status={status} />
+        <ApplianceCommandButtons
+          verbs={declaredVerbs(commandEntry)}
+          enabled={canCommand}
+          operationalState={status.operationalState}
+          onCommand={(verb) => send([canonicalEnum(ApplianceCapabilityKeys.command, verb)])}
+        />
       </Stack>
 
-      {error !== null && error !== '' && (
-        <Alert severity={operationalState === 'error' ? 'error' : 'warning'}>{error}</Alert>
+      {status.error !== null && status.error !== '' && (
+        <Alert severity={status.operationalState === 'error' ? 'error' : 'warning'}>{status.error}</Alert>
       )}
 
       <CapabilityGroup title="Programme" entries={[modeEntry, isOnEntry]}>
