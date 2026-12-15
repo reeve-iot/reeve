@@ -119,9 +119,10 @@ it. The value is stored and validated on every provider; elsewhere the workload 
 degradation.
 
 `workload.replicas` is reserved by the workloads library for a `service` workload, but Reeve does not offer it: every
-workload runs one replica. The install and edit forms do not show it, the provider feature list leaves it out, and a
-value for it is refused with `reserved_parameter_not_offered` on a plugin install or update, on a parameter edit and on
-an application deploy, as is a plugin manifest that declares a parameter of that name. Remove the value or the
+workload runs one replica. The install and edit forms do not show it and the provider feature list leaves it out. A
+plugin install or update that carries a value for it, or whose manifest declares a parameter of that name, is refused
+with `reserved_parameter_not_offered`. A parameter edit with a value answers `400`, and an application preview or
+deploy with one answers `409` with the code `invalid`. Each refusal names the parameter; remove the value or the
 declaration to go on.
 
 `security.runAsUser`, `security.runAsGroup` and `security.fsGroup` set the user, the primary group and the volume

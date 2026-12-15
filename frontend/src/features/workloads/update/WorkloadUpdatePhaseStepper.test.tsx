@@ -82,7 +82,6 @@ describe('WorkloadUpdatePhaseStepper', () => {
             progress: '0/1',
             message: 'in progress',
             appliedSpecHash: null,
-            degradations: [],
             updatedAtUtc: '2026-07-08T10:02:00Z',
           },
         ],

@@ -756,9 +756,10 @@ per installation, overridable per instance, and all three consume the same typed
 | `docker` | One local socket, a single backend instance | Host-local volumes; a clustered backend refuses it | No |
 | `manual` | Reeve renders artifacts, you run them | Needs an externally reachable gateway address, preflighted for a WebSocket upgrade | No |
 
-A manifest feature only one provider can honour fails closed at that provider's preflight with a named
-error rather than degrading. HTTP health probes, per-node workloads, raw pod patches and ConfigMap mounts
-are Kubernetes-only. Managed providers pull by immutable digest: a registry mirror that cannot serve the
+A manifest feature the provider lacks does not block the workload: it runs with a fallback, the workload's
+panel lists what was left out, and the install wizard's Preflight step shows a `feature-degraded:<feature>` note or
+warning for it. On Docker a per-node workload runs once, raw pod patches and ConfigMap mounts are skipped, and HTTP
+health follows the container's state. The orchestrator settings list each provider's feature support. Managed providers pull by immutable digest: a registry mirror that cannot serve the
 pinned digest fails the apply, and one that does not keep the previous release's digests makes rollback
 impossible.
 
@@ -835,7 +836,8 @@ daemon's reason. Bind health listeners to all interfaces or to the primary inter
 attachment address, which the node cannot reach.
 
 The user-namespace setting is one value per deployment. Host-networked workloads skip it and produce a
-`user-namespaces` warning on the install wizard's Preflight step; sibling workloads still use it. Preflight
+`feature-degraded:security.userNamespace` warning on the install wizard's Preflight step; sibling workloads still use
+it. Preflight
 also warns below Kubernetes 1.33 and names schedulable matching nodes whose runtime reports no support. It
 does not check kernel idmap mounts (tmpfs needs Linux 6.3+), volume filesystems or device permissions. A
 pod failing with `FailedCreatePodSandBox` may need the switch turned off for that workload.

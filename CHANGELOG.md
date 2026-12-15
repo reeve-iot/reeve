@@ -29,8 +29,8 @@ Upgrading:
   as kubelet probes and reports a workload ready only once the applied revision has rolled out, so workloads under
   `http` health and per-node, config-map, pod-patch and `http` workloads on Docker are applied once after the
   upgrade. `http` health needs a path that starts with `/`. The library's `workload.replicas` parameter is not
-  offered: every workload runs one replica, and a value for it or a manifest declaring it is refused with
-  `reserved_parameter_not_offered`.
+  offered: every workload runs one replica, the forms do not show it, and a value for it or a plugin manifest
+  declaring it is refused.
 - The workloads library is 1.7.0. Every workload is applied once more after the upgrade: Docker containers are
   recreated, Kubernetes pods roll, and Manual workloads show an update to redeploy.
   - The user a workload container runs as is the operator's choice. A container with no `security.runAsUser` runs as

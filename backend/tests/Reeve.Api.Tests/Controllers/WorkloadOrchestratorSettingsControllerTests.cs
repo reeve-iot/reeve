@@ -271,6 +271,34 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
     }
 
     [Fact]
+    public async Task Get_lists_each_provider_s_feature_support_without_the_replica_count()
+    {
+        var service = Substitute.For<IWorkloadOrchestratorSettingsService>();
+        service.GetAsync(Arg.Any<CancellationToken>()).Returns(SampleResponse() with
+        {
+            Providers =
+            [
+                new WorkloadProviderInfo
+                {
+                    Provider = KubernetesProvider.Id,
+                    CompiledIn = true,
+                    Features = Reeve.Workloads.Abstractions.Providers.WorkloadFeatures.All.ToDictionary(
+                        Reeve.Workloads.Abstractions.Providers.WorkloadFeatures.Wire,
+                        KubernetesProvider.Descriptor.SupportOf,
+                        StringComparer.Ordinal),
+                },
+            ],
+        });
+
+        var result = await CreateController(service).Get(CancellationToken.None);
+
+        var body = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<WorkloadSettingsResponse>().Subject;
+        var features = body.Providers.Should().ContainSingle().Subject.Features;
+        features.Should().NotContainKey("workload.replicas");
+        features.Should().Contain("health.http", Reeve.Workloads.Abstractions.Providers.WorkloadFeatureSupport.Supported);
+    }
+
+    [Fact]
     public async Task Get_carries_the_managed_state_the_reader_answers()
     {
         var managed = new WorkloadManagedState

@@ -521,6 +521,26 @@ public sealed class WorkloadsControllerTests
     }
 
     [Fact]
+    public async Task Get_offers_no_replica_count_for_a_service_workload_on_kubernetes()
+    {
+        var instance = Instance(WorkloadInstanceState.Healthy);
+        repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
+        providerRegistry.Describe(KubernetesProvider.Id).Returns(KubernetesProvider.Descriptor);
+        var context = DeploymentContextWithHostNetwork(instance.WorkloadId);
+        var service = context.Deployment.Workloads[0] with { Kind = WorkloadKind.Service, Network = null };
+        deploymentContextSource
+            .GetForGroupAsync(instance.GroupId, Arg.Any<CancellationToken>())
+            .Returns(context with { Deployment = context.Deployment with { Workloads = [service] } });
+
+        var body = (await CreateController().Get(instance.Id, CancellationToken.None))
+            .Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<WorkloadInstanceDetailResponse>().Subject;
+
+        body.ReservedParameters.Select(d => d.Name).Should().NotContain(WorkloadParameterResolver.ReplicasParameterName)
+            .And.Contain(WorkloadParameterResolver.NodeSelectorParameterName);
+    }
+
+    [Fact]
     public async Task Get_returns_no_reserved_descriptors_when_the_deployment_context_is_unreadable()
     {
         var instance = Instance(WorkloadInstanceState.Healthy);
