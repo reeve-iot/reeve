@@ -390,7 +390,7 @@ test.describe('Plugin Marketplace E2E', () => {
   }
 
   test('UPD escalation: a new optional ask starts unticked and confirming installs the update without it', async ({ page, request: baseRequest }, testInfo) => {
-    await updateWithNewCacheAsk(page, baseRequest, `${RUN_ID}-r${testInfo.retry}-user-update`, false)
+    await updateWithNewCacheAsk(page, baseRequest, `${RUN_ID}-r${testInfo.retry}-user-update-unticked`, false)
   })
 
   test('UPD escalation: ticking a new optional ask and confirming grants it', async ({ page, request: baseRequest }, testInfo) => {
