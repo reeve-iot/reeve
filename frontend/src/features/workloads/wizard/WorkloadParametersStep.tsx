@@ -417,7 +417,7 @@ function ParameterField({
   segmented,
 }: ParameterFieldProps) {
   const testId = `param-field-${param.name}`
-  const label = param.displayName + (param.required ? ' *' : '')
+  const label = param.displayName
   const helperText = widgetHint(param)
 
   if (param.widget === 'networkAttachment') {

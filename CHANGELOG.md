@@ -540,6 +540,17 @@ Upgrading:
 - A device command a plugin in a pool refuses reads "The command was not carried out: " and the plugin's message, where it
   began the message with the plugin's exception class name. The class name stays in the backend log. The status stays 502
   with `device.command.failed`, as a plugin's refusal is not told apart from other failures.
+- Updating a plugin keeps an optional permission the operator declined declined. The update listed every requested
+  permission that was not granted as new and ticked it, so clicking through granted it. Only what the new version asks
+  for and the installed one did not is listed as new, an optional ask starts unticked, and a declined optional
+  permission is named as staying off. Newly requested device types and hosts start unticked as well.
+- The device pickers of the scene editor, the chart widget's series editor, the utility meter dialog and the audit log
+  actor filter tell entries with the same name apart, and a filter lists only the matching ones. The scene editor's
+  picker also shows each device's type and room. Same-named entries showed as repeated or wrong options, and picking
+  one could select another device.
+- Deleting or exporting a workflow that the server refuses shows the server's reason, such as a workflow a blueprint
+  installed. The dialog closed without a word.
+- A required field of a plugin form or a workload parameter shows one asterisk, not two.
 
 ## [1.4.0-rc.2] - 2026-12-14
 

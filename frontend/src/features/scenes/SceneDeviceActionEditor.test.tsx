@@ -743,3 +743,37 @@ describe('SceneDeviceActionEditor colour actions', () => {
     expect(within(listbox).queryByRole('option', { name: 'Right' })).not.toBeInTheDocument()
   })
 })
+
+describe('SceneDeviceActionEditor device picker', () => {
+  function namedDevice(id: string, friendlyName: string, deviceType: string, roomName: string | null) {
+    return { id, friendlyName, deviceType, roomName, availabilityDescriptor: lightDescriptor } as unknown as TypedDeviceSummary
+  }
+
+  it('lists devices sharing a friendly name as distinct options and filters to the matches', async () => {
+    const user = setupUser()
+    const devices = [
+      namedDevice('home-1', 'home', 'Sensor', 'Kitchen'),
+      namedDevice('home-2', 'home', 'Light', null),
+      namedDevice('tv-1', 'tv', 'MediaPlayer', 'Lounge'),
+    ]
+    render(
+      <Host
+        initialAction={{ deviceId: '', capabilityKey: '', targetValueJson: '' }}
+        devices={devices}
+        deviceDetailsById={{}}
+        onActionChange={() => {}}
+      />,
+    )
+
+    const input = screen.getByRole('combobox', { name: 'Device' })
+    await user.click(input)
+    expect(within(await screen.findByRole('listbox')).getAllByRole('option')).toHaveLength(3)
+
+    await user.type(input, 'home')
+    const options = within(screen.getByRole('listbox')).getAllByRole('option')
+    expect(options).toHaveLength(2)
+    expect(options[0]).toHaveTextContent('Sensor · Kitchen')
+    expect(options[1]).toHaveTextContent('Light · No room')
+    expect(screen.queryByText(/Media Player/)).not.toBeInTheDocument()
+  })
+})

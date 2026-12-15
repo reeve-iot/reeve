@@ -95,6 +95,7 @@ export function SeriesEditor({ series, showColor = true, removedDeviceIds, onCha
               loading={isLoading}
               options={uniqueDevices}
               getOptionLabel={([, name]) => name}
+              getOptionKey={([id]) => id}
               value={uniqueDevices.find(([id]) => id === s.deviceId) ?? null}
               onChange={(_, value) => {
                 handleChange(s.id, { deviceId: value?.[0] ?? '', metricName: '' })

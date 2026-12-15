@@ -303,17 +303,95 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
     expect(screen.queryByTestId('update-clean-summary')).not.toBeInTheDocument()
   })
 
-  it('treats a REVOKED permission as a new ask — the baseline is the grant, not the manifest', async () => {
+  it('does not treat an optional permission the operator declined earlier as new, and does not grant it', async () => {
     vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(
       currentPermissions({
         permissions: [{ code: 'devices.read', requested: true, required: false, granted: false }],
       }) as never,
     )
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)
     renderWizardUpdate()
 
-    expect(await screen.findByTestId('update-consent-asks')).toBeInTheDocument()
-    expect(screen.getByLabelText('permission devices.read')).toBeInTheDocument()
-    expect(stepLabels()).toEqual(['Consent', 'Deploy'])
+    await screen.findByTestId('update-clean-summary')
+    expect(screen.queryByTestId('update-consent-asks')).not.toBeInTheDocument()
+    expect(stepLabels()).toEqual(['Deploy'])
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).toMatchObject({ grantedPermissions: [] })
+  })
+
+  it('lists a new optional permission unticked and grants it only when the operator ticks it', async () => {
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(currentPermissions({ permissions: [] }) as never)
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)
+    renderWizardUpdate()
+
+    const row = await screen.findByTestId('perm-row-devices.read')
+    expect(within(row).getByRole('checkbox')).not.toBeChecked()
+    await userEvent.click(within(row).getByRole('checkbox'))
+    await userEvent.click(await screen.findByTestId('consent-ack'))
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('wizard-next'))
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).toMatchObject({ grantedPermissions: ['devices.read'] })
+  })
+
+  it('leaves a new optional permission ungranted when the operator clicks through', async () => {
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(currentPermissions({ permissions: [] }) as never)
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)
+    renderWizardUpdate()
+
+    await screen.findByTestId('perm-row-devices.read')
+    await userEvent.click(await screen.findByTestId('consent-ack'))
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('wizard-next'))
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).toMatchObject({ grantedPermissions: [] })
+  })
+
+  it('keeps a required permission that is not granted as a locked ask the update grants', async () => {
+    const requiredManifest = JSON.stringify({
+      ...(JSON.parse(deploymentManifestJson) as Record<string, unknown>),
+      permissions: [{ code: 'devices.read', required: true }],
+    })
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(
+      currentPermissions({
+        permissions: [{ code: 'devices.read', requested: true, required: true, granted: false }],
+      }) as never,
+    )
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)
+    renderWizardUpdate(requiredManifest)
+
+    const row = await screen.findByTestId('perm-row-devices.read')
+    expect(within(row).getByRole('checkbox')).toBeChecked()
+    expect(within(row).getByRole('checkbox')).toBeDisabled()
+    await userEvent.click(await screen.findByTestId('consent-ack'))
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('wizard-next'))
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).toMatchObject({ grantedPermissions: ['devices.read'] })
+  })
+
+  it('keeps the grants the operator holds when the update asks for nothing new', async () => {
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)
+    renderWizardUpdate()
+
+    await screen.findByTestId('update-clean-summary')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).toMatchObject({ grantedPermissions: ['devices.read'] })
   })
 
   it('honours the allHostsGranted sentinel instead of re-prompting for "*"', async () => {

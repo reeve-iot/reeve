@@ -6,7 +6,7 @@ import type { RequestedPermission } from '../../contracts/generated/plugins'
 import type { WorkloadUpdateDiffResponse } from '../../contracts/generated/workloads'
 import { workloadQueryKeys } from '../workloads/queryKeys'
 import type { WorkloadWizardStepId } from '../workloads/wizard/wizardTypes'
-import { additionalUpdateAsks } from './pluginUpdateGrant'
+import { additionalUpdateAsks, declinedOptionalPermissions, type GrantSelection, type InstalledRequests } from './pluginUpdateGrant'
 import {
   hasAnyAsks,
   isCleanUpdateDiff,
@@ -30,6 +30,8 @@ export interface UseUpdateDiffInput {
 export interface UseUpdateDiffResult {
   steps: WorkloadWizardStepId[]
   asks: UpdateAsksDelta
+  declinedOptional: string[]
+  currentGrant: GrantSelection
   cleanUpdate: boolean
   consentPreview: WorkloadUpdateDiffResponse | null
   diffPending: boolean
@@ -75,6 +77,11 @@ export function useUpdateDiff({
     ? ['*']
     : (permissionsQuery.data?.hostsGranted ?? [])
 
+  const installed: InstalledRequests = {
+    codes: (permissionsQuery.data?.permissions ?? []).filter((p) => p.requested).map((p) => p.code),
+    deviceTypes: permissionsQuery.data?.deviceTypesRequested ?? [],
+    hosts: permissionsQuery.data?.hostsRequested ?? [],
+  }
   const asks: UpdateAsksDelta = additionalUpdateAsks(
     requested,
     requestedTypes,
@@ -82,7 +89,14 @@ export function useUpdateDiff({
     currentGrantedCodes,
     currentGrantedTypes,
     currentGrantedHosts,
+    installed,
   )
+  const declinedOptional = declinedOptionalPermissions(requested, currentGrantedCodes, installed.codes)
+  const currentGrant: GrantSelection = {
+    grantedCodes: currentGrantedCodes,
+    grantedDeviceTypes: currentGrantedTypes,
+    grantedHosts: currentGrantedHosts,
+  }
 
   const updateDiffResolved = updatePreviewQuery.isSuccess && permissionsQuery.isSuccess
   const resolvedPreview = isUpdate && updateDiffResolved ? (updatePreviewQuery.data ?? null) : null
@@ -117,5 +131,5 @@ export function useUpdateDiff({
   const diffPending =
     (previewEnabled && updatePreviewQuery.isPending) || (grantEnabled && permissionsQuery.isPending)
 
-  return { steps, asks, cleanUpdate, consentPreview, diffPending }
+  return { steps, asks, declinedOptional, currentGrant, cleanUpdate, consentPreview, diffPending }
 }

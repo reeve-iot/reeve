@@ -795,6 +795,11 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
     currentGrantedCodes,
     currentGrantedTypes,
     currentGrantedHosts,
+    {
+      codes: (permissionsQuery.data?.permissions ?? []).filter((p) => p.requested).map((p) => p.code),
+      deviceTypes: permissionsQuery.data?.deviceTypesRequested ?? [],
+      hosts: permissionsQuery.data?.hostsRequested ?? [],
+    },
   )
   const latestReqCodes = manifestRequestedPermissions(latestManifest).map((p) => p.code)
   const latestReqTypes = manifestRequestedDeviceTypes(latestManifest)
