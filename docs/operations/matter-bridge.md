@@ -5,7 +5,8 @@ Amazon Alexa and Home Assistant commission it once per ecosystem and then contro
 LAN: no Reeve cloud, no per-vendor OAuth fulfilment, no public HTTPS endpoint. It is the way Reeve
 reaches voice assistants and ecosystem apps; Reeve has no Google Home or Alexa cloud integration.
 
-The bridge can expose 20 of Reeve's 22 canonical device types, all but Coordinator and Unknown. Nothing
+The bridge can expose 21 of Reeve's 23 canonical device types, all but Coordinator and Unknown, and an appliance only
+when it is a washer, dryer or dishwasher. Nothing
 is exported until you mark it: a device is bridged only when it is marked exported on the Devices tab,
 and a scene only when it is marked exported in the Scenes section of the same page.
 
@@ -255,6 +256,7 @@ cluster that Home Assistant can read and the other ecosystems ignore; see
 | SmokeCoDetector, GasDetector | Boolean-state alarm sensor | alarm sensor only | full |
 | MediaPlayer | Speaker subset (on/off and volume); transport, title and artist on the raw cluster | on/off and volume only, or nothing | full transport |
 | Chime | Matter Chime (installed sounds, selected sound, enabled); PlayChimeSound sets the requested sound (when `chime.sound` is controllable) and then plays it through `chime.command`; an index outside the installed sounds is refused, and a chime without a controllable sound plays its current sound | controller-dependent | controller-dependent |
+| Appliance (washer, dryer, dishwasher) | Laundry Washer, Laundry Dryer or Dishwasher with Operational State (start, pause, resume, stop as the appliance declares them, the time left as the countdown), its programmes as modes and its power switch; ovens, cooktops, microwaves and refrigerators are not exposed | controller-dependent | controller-dependent |
 | Siren | A switch | a switch, not a siren panel | usable |
 | AlarmControlPanel | Arm and disarm through ModeSelect, a triggered Boolean-state, PIN on the raw cluster | sensor only, not a panel | usable |
 | Vacuum | RVC run and clean modes, operational state, battery, ServiceArea rooms; `locate` rides Identify | core works; mode names depend on the controller | full |
@@ -501,9 +503,11 @@ cannot map, and readiness, the endpoint gauge and the Devices tab stay healthy. 
 matter_bridge_devices_without_endpoints
 ```
 
-Anything above 0 is a defect. The sidecar log names the device and the reason in the same event,
-`bridge.expose_skipped_unmapped_type` or `bridge.expose_skipped_no_clusters`. A failed endpoint build never
-fails the boot.
+Anything above 0 is a defect, except an exported appliance the bridge does not expose: an oven, cooktop,
+microwave or refrigerator, or an appliance whose class it cannot tell, which also logs
+`bridge.appliance_class_not_bridged`. Turn export off for such a device. The sidecar log names the device and the
+reason in the same event, `bridge.expose_skipped_unmapped_type` or `bridge.expose_skipped_no_clusters`. A failed
+endpoint build never fails the boot.
 
 **The bridge container restarts with `bridge.endpoint_build_stuck` in its log.** Building one device's endpoint
 did not finish within 60 s. The bridge drops that device from its own store and exits, so the workload restarts
