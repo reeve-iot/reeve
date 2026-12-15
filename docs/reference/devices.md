@@ -80,7 +80,7 @@ Once a request is valid, every command endpoint answers the same way.
 | Result | Meaning |
 |---|---|
 | `200` with the command-log entry | The plugin took the command. |
-| `502`, `errorCode` `device.command.failed` | The plugin reported the command was not carried out. `detail` carries the plugin's reason, the message of the exception it threw without the exception's class name (a plugin in a pool logs the class on the backend; an exception for a file that cannot be loaded, such as a `FileNotFoundException`, is the exception: its reason names the class and the file name), and `commandLogId` names the log entry, recorded as `Failed`. |
+| `502`, `errorCode` `device.command.failed` | The plugin reported the command was not carried out. `detail` carries the plugin's reason, the message of the exception it threw without the exception's class name (a plugin in a pool logs the class on the backend; an exception for a file that cannot be loaded, such as a `FileNotFoundException`, is the exception: its reason names the class and, when the exception carries one, the file name), and `commandLogId` names the log entry, recorded as `Failed`. |
 | `504` | The adapter did not answer in time. Recorded as `TimedOut`. The command was sent, so the device may still have applied it. |
 | `400` | The device has no active source (all sources offline), or the command was refused for its target (below). |
 | `422` | The plugin has not opted in to typed commands. |
