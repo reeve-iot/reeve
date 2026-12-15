@@ -1,5 +1,7 @@
 using System.Collections;
 using System.Text.Json;
+using Reeve.Contracts.Devices;
+using Reeve.Contracts.Household;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
@@ -8,9 +10,15 @@ namespace Reeve.PluginHost.Types;
 
 internal static class PoolBlockValues
 {
-    public static Dictionary<string, object?> ReadInputs(IWorkflowBlockFactory factory, IReadOnlyDictionary<string, JsonElement> inputs)
+    public static Dictionary<string, object?> ReadInputs(
+        IWorkflowBlockFactory factory, IReadOnlyDictionary<string, JsonElement> inputs, IReadOnlyDictionary<string, string>? inputTypes)
     {
         var ports = new Dictionary<string, PortTerm>(StringComparer.Ordinal);
+        foreach (var (name, declaration) in inputTypes ?? new Dictionary<string, string>())
+        {
+            ports[name] = PortTerm.Parse(declaration, PortTermGrammar.Declaration);
+        }
+
         foreach (var port in factory.Inputs)
         {
             if (port.Type.IsDefault)
@@ -73,8 +81,27 @@ internal static class PoolBlockValues
                 return ReadInstant(port, term, value);
             case Atom.Json:
                 return value.Clone();
+            case Atom.Device:
+                return ReadReference<DeviceRef>(port, term, value);
+            case Atom.Room:
+                return ReadReference<RoomRef>(port, term, value);
+            case Atom.Scene:
+                return value.ValueKind == JsonValueKind.String && Guid.TryParseExact(value.GetString(), "D", out var scene) ? scene : throw Invalid(port, term);
             default:
                 return PoolJsonValues.ToClr(value);
+        }
+    }
+
+    private static T ReadReference<T>(string port, PortTerm term, JsonElement value)
+        where T : class
+    {
+        try
+        {
+            return value.Deserialize<T>() ?? throw Invalid(port, term);
+        }
+        catch (JsonException)
+        {
+            throw Invalid(port, term);
         }
     }
 
@@ -137,6 +164,9 @@ internal static class PoolBlockValues
                 Atom.Boolean => typeof(bool),
                 Atom.DateTime => typeof(DateTimeOffset),
                 Atom.Json => typeof(JsonElement),
+                Atom.Device => typeof(DeviceRef),
+                Atom.Room => typeof(RoomRef),
+                Atom.Scene => typeof(Guid),
                 _ => typeof(object),
             },
             PortTermKind.Constructor when term.IsCollection => typeof(List<>).MakeGenericType(ClrOf(term.Arguments[0])),
@@ -155,6 +185,9 @@ internal static class PoolBlockValues
             "BOOLEAN" => Atom.Boolean,
             "DATETIME" => Atom.DateTime,
             "JSON" => Atom.Json,
+            "DEVICE" => Atom.Device,
+            "ROOM" => Atom.Room,
+            "SCENE" => Atom.Scene,
             _ => Atom.Host,
         };
 
@@ -170,5 +203,8 @@ internal static class PoolBlockValues
         Boolean,
         DateTime,
         Json,
+        Device,
+        Room,
+        Scene,
     }
 }

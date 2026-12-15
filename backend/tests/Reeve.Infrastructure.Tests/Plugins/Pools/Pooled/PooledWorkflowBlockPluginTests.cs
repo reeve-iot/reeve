@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.Plugins;
+using Reeve.Contracts.Devices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
@@ -327,6 +329,48 @@ public sealed partial class PooledWorkflowBlockPluginTests
         sent.Inputs["Note"].ValueKind.Should().Be(JsonValueKind.Null);
         sent.DeclaredOutputs.Should().Equal("Result");
         sent.NodeId.Should().Be("n");
+    }
+
+    [Fact]
+    public async Task Inputs_cross_with_their_port_types_and_a_device_subtype_crosses_as_a_device()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var factory = rig.Factory(PooledBlockRig.Block(inputs: []) with { HasDynamicPorts = true });
+        var types = await PooledBlockRig.TypesOf(factory, configuration: new Dictionary<string, string>
+        {
+            ["InputPorts"] = """[{"name":"Lamp","type":"LightDevice"},{"name":"Lamps","type":"Collection<LightDevice>"},{"name":"Where","type":"Room?"},{"name":"Count","type":"Int"}]""",
+        });
+        await using var run = rig.NewRun();
+        var lamp = Guid.NewGuid();
+
+        await ExecuteAsync(
+            rig,
+            factory,
+            run,
+            Inputs(("Lamp", new DeviceRef(lamp)), ("Lamps", new List<DeviceRef> { new(lamp) }), ("Where", null), ("Count", 3L), ("Mode", "fast")),
+            types: types);
+
+        var sent = rig.Scopes.Executed.Single();
+        sent.InputTypes.Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["Lamp"] = "Device",
+            ["Lamps"] = "Collection<Device>",
+            ["Where"] = "Room?",
+            ["Count"] = "Int",
+        });
+        sent.Inputs["Lamp"].GetString().Should().Be(lamp.ToString("D"));
+        sent.Inputs["Lamps"].EnumerateArray().Select(item => item.GetString()).Should().Equal(lamp.ToString("D"));
+        sent.Inputs["Where"].ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task A_native_block_with_dynamic_ports_is_an_action_block()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+
+        var refusal = PluginActionBlock.RefusalOf(rig.Factory(PooledBlockRig.Block(inputs: []) with { HasDynamicPorts = true }));
+
+        refusal.Should().BeNull();
     }
 
     [Fact]
@@ -685,7 +729,7 @@ public sealed partial class PooledWorkflowBlockPluginTests
 
         var failure = await FailureAsync(() => scope.CallAsync(
             BlockTargets.Execute,
-            new BlockExecuteRequest("b", new Dictionary<string, JsonElement>(), null, Guid.NewGuid(), Guid.NewGuid(), [], null),
+            new BlockExecuteRequest("b", new Dictionary<string, JsonElement>(), null, Guid.NewGuid(), Guid.NewGuid(), [], null, null),
             PoolPluginJson.Default.BlockExecuteRequest,
             PoolPluginJson.Default.BlockExecuteResponse,
             null,

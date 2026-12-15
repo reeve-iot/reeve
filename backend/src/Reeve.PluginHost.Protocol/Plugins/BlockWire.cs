@@ -37,7 +37,8 @@ public sealed record BlockExecuteRequest(
     Guid ExecutionId,
     Guid UserId,
     IReadOnlyList<string> DeclaredOutputs,
-    Guid? RevealHandle)
+    Guid? RevealHandle,
+    IReadOnlyDictionary<string, string>? InputTypes)
 {
     private bool PrintMembers(StringBuilder builder)
     {
@@ -47,7 +48,8 @@ public sealed record BlockExecuteRequest(
             .Append(", ExecutionId = ").Append(ExecutionId)
             .Append(", UserId = ").Append(UserId)
             .Append(", DeclaredOutputs = [").Append(string.Join(", ", DeclaredOutputs)).Append(']')
-            .Append(", RevealHandle = ").Append(RevealHandle is null ? "null" : "***");
+            .Append(", RevealHandle = ").Append(RevealHandle is null ? "null" : "***")
+            .Append(", InputTypes = [").Append(string.Join(", ", (InputTypes ?? new Dictionary<string, string>()).Select(type => $"{type.Key}: {type.Value}"))).Append(']');
         return true;
     }
 }

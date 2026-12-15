@@ -23,7 +23,7 @@ public sealed class ForwardedBlockExecutionTests
             Reeve.PluginHost.Protocol.PoolBuild.Current, "garage", Guid.NewGuid(), ScopeRig.TypeId, PoolTypeForwardOperations.BlockExecute,
             JsonSerializer.SerializeToElement(
                 new BlockExecuteRequest(
-                    blockTypeId, new Dictionary<string, JsonElement> { ["Text"] = JsonSerializer.SerializeToElement("hello") }, "n", Guid.NewGuid(), Guid.NewGuid(), ["Result"], null),
+                    blockTypeId, new Dictionary<string, JsonElement> { ["Text"] = JsonSerializer.SerializeToElement("hello") }, "n", Guid.NewGuid(), Guid.NewGuid(), ["Result"], null, null),
                 PoolPluginJson.Default.BlockExecuteRequest),
             300_000);
 

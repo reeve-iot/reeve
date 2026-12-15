@@ -15,7 +15,7 @@ public sealed class PluginActionBlockTests
         { "container", f => f with { DrivesSubCanvases = true }, "OnlyDrivesItsSubCanvases" },
         { "declared outputs", f => f with { DeclaredOutputs = true }, "SupportsDeclaredOutputs" },
         { "collected outputs", f => f with { CollectsDeclaredOutputs = true }, "DeclaredOutputsCollect" },
-        { "dynamic ports", f => f with { DynamicPorts = true }, "HasDynamicPorts" },
+        { "dynamic ports outside a native plugin", f => f with { DynamicPorts = true }, "HasDynamicPorts" },
         { "ports resolved elsewhere", f => f with { ResolvedElsewhere = true }, "PortsAreResolvedElsewhere" },
         { "runs a workflow", f => f with { RunsFrom = "workflowId" }, "runs another workflow" },
         { "suspends", f => f with { Suspends = true }, "CanSuspend" },

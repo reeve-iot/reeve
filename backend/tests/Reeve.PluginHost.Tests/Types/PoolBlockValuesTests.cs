@@ -25,8 +25,8 @@ public sealed class PoolBlockValuesTests
         { "MaybeText", "\"x\"", "System.String", "x" },
         { "Counts", "[1,null,3]", "System.Collections.Generic.List`1[System.Nullable`1[System.Int64]]", "[1,null,3]" },
         { "Lookup", """{"a":["x","y"],"b":[]}""", "System.Collections.Generic.Dictionary`2[System.String,System.Collections.Generic.List`1[System.String]]", "{a:[x,y],b:[]}" },
-        { "Target", "\"b9d1c2a0-0000-0000-0000-000000000001\"", "System.String", "b9d1c2a0-0000-0000-0000-000000000001" },
-        { "Targets", "[\"one\",\"two\"]", "System.Collections.Generic.List`1[System.Object]", "[one,two]" },
+        { "Target", "\"b9d1c2a0-0000-0000-0000-000000000001\"", "Reeve.Contracts.Devices.DeviceRef", "DeviceRef { Id = b9d1c2a0-0000-0000-0000-000000000001 }" },
+        { "Targets", "[\"b9d1c2a0-0000-0000-0000-000000000002\"]", "System.Collections.Generic.List`1[Reeve.Contracts.Devices.DeviceRef]", "[DeviceRef { Id = b9d1c2a0-0000-0000-0000-000000000002 }]" },
         { "Scores", """{"a":1,"b":2.5}""", "System.Collections.Generic.Dictionary`2[System.String,System.Double]", "{a:1,b:2.5}" },
         { "Instants", "[\"2026-03-05T10:00:00Z\"]", "System.Collections.Generic.List`1[System.DateTimeOffset]", "[2026-03-05T10:00:00.0000000+00:00]" },
     };
@@ -130,6 +130,9 @@ public sealed class PoolBlockValuesTests
     [InlineData("Number", "\"1\"")]
     [InlineData("Counts", "5")]
     [InlineData("Lookup", """["a"]""")]
+    [InlineData("Target", "\"seven\"")]
+    [InlineData("Target", "7")]
+    [InlineData("Targets", "[\"seven\"]")]
     public async Task A_value_that_does_not_fit_its_declared_type_is_refused_naming_the_port_and_no_value(string input, string rawJson)
     {
         await using var rig = await PoolRig.StartAsync();
@@ -139,6 +142,47 @@ public sealed class PoolBlockValuesTests
 
         failure.Code.Should().Be(PluginCallCodes.PluginArgumentInvalid);
         failure.Message.Should().Contain(input).And.NotContain("seven").And.NotContain("7.5");
+    }
+
+    public static TheoryData<string, string, string, string> TypedRows => new()
+    {
+        { "Device", "\"b9d1c2a0-0000-0000-0000-000000000001\"", "Reeve.Contracts.Devices.DeviceRef", "DeviceRef { Id = b9d1c2a0-0000-0000-0000-000000000001 }" },
+        { "Room?", "\"b9d1c2a0-0000-0000-0000-000000000003\"", "Reeve.Contracts.Household.RoomRef", "RoomRef { Id = b9d1c2a0-0000-0000-0000-000000000003 }" },
+        { "Room?", "null", "null", "null" },
+        { "Scene", "\"b9d1c2a0-0000-0000-0000-000000000004\"", "System.Guid", "b9d1c2a0-0000-0000-0000-000000000004" },
+        { "Collection<Room>", "[\"b9d1c2a0-0000-0000-0000-000000000003\"]", "System.Collections.Generic.List`1[Reeve.Contracts.Household.RoomRef]", "[RoomRef { Id = b9d1c2a0-0000-0000-0000-000000000003 }]" },
+        { "Int", "4", "System.Int64", "4" },
+        { "Number", "4", "System.Double", "4" },
+    };
+
+    [Theory]
+    [MemberData(nameof(TypedRows))]
+    public async Task An_input_the_block_does_not_declare_arrives_in_the_shape_of_the_type_the_request_names(
+        string declaration, string rawJson, string clrType, string text)
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await rig.OpenBlockScopeAsync();
+
+        var outputs = await rig.OutputsAsync(binding, Request("pool-fixture.probe", ("Extra", rawJson)).Typed(("Extra", declaration)));
+
+        outputs["Report"].GetProperty("Extra").GetString().Should().Be(clrType);
+        outputs["Values"].GetProperty("Extra").GetString().Should().Be(text);
+    }
+
+    [Theory]
+    [InlineData("Device", "\" b9d1c2a0-0000-0000-0000-000000000001 \"")]
+    [InlineData("Room", "\"b9d1c2a0000000000000000000000001\"")]
+    [InlineData("Scene", "\"kitchen\"")]
+    [InlineData("Device", "null")]
+    public async Task A_reference_that_is_not_an_id_in_its_canonical_form_is_refused_naming_the_port(string declaration, string rawJson)
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await rig.OpenBlockScopeAsync();
+
+        var failure = await rig.FailureAsync(binding, Request("pool-fixture.probe", ("Extra", rawJson)).Typed(("Extra", declaration)));
+
+        failure.Code.Should().Be(PluginCallCodes.PluginArgumentInvalid);
+        failure.Message.Should().Contain("Extra").And.NotContain("kitchen");
     }
 
     [Fact]
@@ -188,7 +232,7 @@ public sealed class PoolBlockValuesTests
         using var document = JsonDocument.Parse("""{"a":[1,2]}""");
         var factory = new InputOnlyFactory(new BlockPortDefinition("Payload", "Payload", PortValueType.Json, false));
 
-        var read = PoolBlockValues.ReadInputs(factory, new Dictionary<string, JsonElement> { ["Payload"] = document.RootElement });
+        var read = PoolBlockValues.ReadInputs(factory, new Dictionary<string, JsonElement> { ["Payload"] = document.RootElement }, null);
 
         document.Dispose();
         read["Payload"].Should().BeOfType<JsonElement>().Which.GetRawText().Should().Be("""{"a":[1,2]}""");
@@ -199,7 +243,7 @@ public sealed class PoolBlockValuesTests
     {
         var factory = new InputOnlyFactory(new BlockPortDefinition("Payload", "Payload", PortValueType.Json, false));
 
-        var act = () => PoolBlockValues.ReadInputs(factory, new Dictionary<string, JsonElement> { ["Payload"] = Json("null") });
+        var act = () => PoolBlockValues.ReadInputs(factory, new Dictionary<string, JsonElement> { ["Payload"] = Json("null") }, null);
 
         act.Should().Throw<PoolCallException>().Which.Should().Match<PoolCallException>(failure =>
             failure.Code == PluginCallCodes.PluginArgumentInvalid && failure.Message.Contains("Payload", StringComparison.Ordinal));

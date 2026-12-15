@@ -210,14 +210,16 @@ The services a plugin sees are scoped to it:
 
 ## Workflow blocks
 
-A plugin block is an action block: fixed input and output ports, a configuration schema and one execution from inputs
+A plugin block is an action block: input and output ports, a configuration schema and one execution from inputs
 to outputs with the grant-built facade as `context.HostServices`. Its `context.Services` resolves nothing, it gets no
 sub-canvas executor, and its expression evaluator throws. A block that declares sub-canvases
 (`SubCanvasNames`, `OnlyDrivesItsSubCanvases`), declared outputs (`SupportsDeclaredOutputs`,
-`DeclaredOutputsCollect`), dynamic or generic ports (`HasDynamicPorts`, `TypeParameters`), ports resolved elsewhere
+`DeclaredOutputsCollect`), generic ports (`TypeParameters`), dynamic ports (`HasDynamicPorts`) outside a native plugin, ports resolved elsewhere
 (`PortsAreResolvedElsewhere`, `RunsWorkflowFrom`), suspension (`CanSuspend`) or an `Expression<T>` or scope-variable
 port is refused on its own: the plugin installs and its other blocks and types load, and the replica logs the refused
-block with every rule it breaks. The rule is the same for a WASM block descriptor. `IsIdempotent` and `IsPrivileged` are allowed. See
+block with every rule it breaks. The rule is the same for a WASM block descriptor. A native plugin's block may declare
+dynamic ports: the node's `InputPorts` and `OutputPorts` configuration lists them with their types, and the pool reads
+each input by the type the backend sends with it. `IsIdempotent` and `IsPrivileged` are allowed. See
 [plugin authoring](../development/plugin-authoring.md#workflow-blocks-are-actions).
 
 ## Permissions

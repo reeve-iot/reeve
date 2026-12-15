@@ -149,7 +149,10 @@ internal sealed class PooledBlockRig : IAsyncDisposable
     }
 
     public static async Task<IReadOnlyDictionary<string, ClosedPortType>> TypesOf(
-        PooledWorkflowBlockFactory factory, IReadOnlyDictionary<string, object?>? literals = null, IWorkflowTypeRegistry? registry = null)
+        PooledWorkflowBlockFactory factory,
+        IReadOnlyDictionary<string, object?>? literals = null,
+        IWorkflowTypeRegistry? registry = null,
+        IReadOnlyDictionary<string, string>? configuration = null)
     {
         var mappings = new Dictionary<string, object?>();
         foreach (var (input, value) in literals ?? new Dictionary<string, object?>())
@@ -162,7 +165,13 @@ internal sealed class PooledBlockRig : IAsyncDisposable
             Nodes =
             [
                 new WorkflowNodeDefinition { Id = "start", BlockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId },
-                new WorkflowNodeDefinition { Id = "n", BlockTypeId = factory.BlockTypeId },
+                new WorkflowNodeDefinition
+                {
+                    Id = "n",
+                    BlockTypeId = factory.BlockTypeId,
+                    Config = (configuration ?? new Dictionary<string, string>())
+                        .ToDictionary(entry => entry.Key, entry => JsonSerializer.SerializeToElement(entry.Value), StringComparer.Ordinal),
+                },
             ],
             Edges =
             [

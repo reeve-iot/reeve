@@ -28,7 +28,7 @@ internal sealed class BlockTypeEndpoints : IPoolTypeEndpoints
         var known = await FactoriesAsync(scope.Type, cancellationToken).ConfigureAwait(false);
         var factory = known.FirstOrDefault(candidate => string.Equals(candidate.BlockTypeId, request.BlockTypeId, StringComparison.Ordinal))
             ?? throw BlockFailures.Unknown(request.BlockTypeId);
-        var inputs = PoolBlockValues.ReadInputs(factory, request.Inputs);
+        var inputs = PoolBlockValues.ReadInputs(factory, request.Inputs, request.InputTypes);
         var context = PoolBlockContext.Build(scope, request);
 
         IReadOnlyDictionary<string, object?> outputs;

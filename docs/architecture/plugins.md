@@ -2541,7 +2541,8 @@ with that text. No new start of a workflow that holds one of the blocks is admit
 
 `plugin.block.execute` runs one execution of one block in a type scope and is answered by the block endpoints of
 `PoolEndpointSets.Types`. It carries a `BlockExecuteRequest`: the block type id, the inputs as JSON, the node id, the
-execution id, the user id, the outputs the node declares, and an optional reveal handle. It is answered with a
+execution id, the user id, the outputs the node declares, an optional reveal handle, and the port type of each input
+written through one. It is answered with a
 `BlockExecuteResponse` of the outputs as JSON. Both print the names of their members and never a value. The call runs
 under the scope's binding and counts as one call of the scope, so a close waits for it. A cancelled call cancels the
 block's token and ends as any cancelled call does.
@@ -2622,8 +2623,11 @@ registration class, and stores nothing, so the next call reads again. A block ty
 answered `block_unknown`. Every execution calls `Create()` of the factory and runs the block once: the attempts of one
 node execution do not share a block object, because each attempt is one call.
 
-Inputs are converted by the declared type of their port, because the backend wrote them as JSON through the port
-type's own writer and the pool has no engine to read them back:
+Inputs are converted by the type of their port, because the backend wrote them as JSON through the port type's own
+writer and the pool has no engine to read them back. The request's `InputTypes` names the type of every input the
+backend wrote through a port type, a dynamic port's included, and the pool reads that type first and the block's
+declared port second. The backend writes a device subtype (`LightDevice`) as `Device` there, because both cross as the
+same id:
 
 | Port type | CLR value the block gets |
 |---|---|
@@ -2633,7 +2637,9 @@ type's own writer and the pool has no engine to read them back:
 | `T?` | `null` or the value of `T` |
 | `Collection<T>` | a `List<T'>` of the element's CLR type |
 | `Map<String,V>` | a `Dictionary<string, V'>` |
-| any other port type, such as a device, and a key without a port, such as a configuration key | the shape `PoolJsonValues.ToClr` gives: a scalar, or a `JsonElement` for an object or an array |
+| `Device`, `Room` | the SDK's `DeviceRef` or `RoomRef`, read from the id string in its canonical `D` form; any other text is refused |
+| `Scene` | a `Guid`, read from the id string in its canonical `D` form |
+| any other port type, and a key without a port, such as a configuration key | the shape `PoolJsonValues.ToClr` gives: a scalar, or a `JsonElement` for an object or an array |
 
 A JSON null on a port whose type is not nullable, or a value that does not fit the declared type, fails the call
 `plugin_argument_invalid` and names the port, never the value.

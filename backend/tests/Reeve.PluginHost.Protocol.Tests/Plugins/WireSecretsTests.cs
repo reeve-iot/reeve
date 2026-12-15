@@ -29,7 +29,7 @@ public sealed partial class WireSecretsTests
         [typeof(OAuthClientTokenSet)] = () => new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read"),
         [typeof(PushDeviceListResponse)] = () => new PushDeviceListResponse([new PushDeviceInfo { Id = Guid.NewGuid(), Platform = "android", Token = Secret }]),
         [typeof(BlockExecuteRequest)] = () => new BlockExecuteRequest(
-            "reeve.demo.block", new Dictionary<string, JsonElement> { ["Headers"] = JsonElement.Parse($"{{\"k\":\"{Secret}\"}}") }, "node", Guid.NewGuid(), Guid.NewGuid(), ["Out"], Guid.NewGuid()),
+            "reeve.demo.block", new Dictionary<string, JsonElement> { ["Headers"] = JsonElement.Parse($"{{\"k\":\"{Secret}\"}}") }, "node", Guid.NewGuid(), Guid.NewGuid(), ["Out"], Guid.NewGuid(), new Dictionary<string, string> { ["Headers"] = "Map<String>" }),
         [typeof(BlockExecuteResponse)] = () => new BlockExecuteResponse(new Dictionary<string, JsonElement> { ["Out"] = JsonElement.Parse($"\"{Secret}\"") }),
         [typeof(TriggerArmRequest)] = () => new TriggerArmRequest("reeve.demo.trigger", Guid.NewGuid(), new Dictionary<string, string> { ["Token"] = Secret }),
         [typeof(TriggerFireRequest)] = () => new TriggerFireRequest(Guid.NewGuid(), Secret, new Dictionary<string, JsonElement> { ["Zone"] = JsonElement.Parse($"\"{Secret}\"") }),

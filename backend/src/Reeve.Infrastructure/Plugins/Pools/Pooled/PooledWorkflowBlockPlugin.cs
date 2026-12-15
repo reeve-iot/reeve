@@ -41,7 +41,8 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
             var response = await forwarding.ExecuteAsync(
                 destination,
                 new BlockExecuteRequest(
-                    blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], reveal is null ? null : Guid.NewGuid()),
+                    blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], reveal is null ? null : Guid.NewGuid(),
+                    PooledInputTypes.Of(context.Types, written.Keys)),
                 Guid.NewGuid(),
                 reveal,
                 cancellationToken).ConfigureAwait(false);
@@ -84,7 +85,9 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
         {
             var response = await scope.CallAsync(
                 BlockTargets.Execute,
-                new BlockExecuteRequest(blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], reveal?.Handle),
+                new BlockExecuteRequest(
+                    blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], reveal?.Handle,
+                    PooledInputTypes.Of(context.Types, written.Keys)),
                 PoolPluginJson.Default.BlockExecuteRequest,
                 PoolPluginJson.Default.BlockExecuteResponse,
                 deadline: null,

@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -9,8 +10,8 @@ internal static class PluginActionBlock
         var refusals = RefusalsOf(factory);
         return refusals.Count == 0
             ? null
-            : $"it {string.Join("; it ", refusals)}. A plugin contributes action blocks only, with fixed input and output "
-              + "ports and one execution from inputs to outputs; control flow is built into the host.";
+            : $"it {string.Join("; it ", refusals)}. A plugin contributes action blocks only, with input and output "
+              + "ports, dynamic ones only in a native plugin, and one execution from inputs to outputs; control flow is built into the host.";
     }
 
     public static IReadOnlyList<string> RefusalsOf(IWorkflowBlockFactory factory)
@@ -23,8 +24,8 @@ internal static class PluginActionBlock
             refusals.Add("declares itself a sub-canvas container (OnlyDrivesItsSubCanvases)");
         if (factory.SupportsDeclaredOutputs || factory.DeclaredOutputsCollect)
             refusals.Add("lets a node declare its own outputs (SupportsDeclaredOutputs, DeclaredOutputsCollect)");
-        if (factory.HasDynamicPorts)
-            refusals.Add("declares dynamic ports (HasDynamicPorts)");
+        if (factory.HasDynamicPorts && factory is not PooledWorkflowBlockFactory)
+            refusals.Add("declares dynamic ports (HasDynamicPorts), which only a block of a native plugin may");
         if (factory.PortsAreResolvedElsewhere)
             refusals.Add("has ports resolved elsewhere (PortsAreResolvedElsewhere)");
         if (!string.IsNullOrEmpty(factory.RunsWorkflowFrom))

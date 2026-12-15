@@ -402,6 +402,10 @@ Upgrading:
 
 ### Changed
 
+- A native plugin's workflow block may declare dynamic ports, and its inputs reach the pool with their port types, a
+  dynamic port's included. A `Device` or `Room` input, a device subtype's included, arrives in the pool as the SDK's
+  `DeviceRef` or `RoomRef` and a `Scene` input as a `Guid`, where a block got the id string before; an id that is not in
+  the canonical `D` form is refused. A WASM block that declares dynamic ports is still refused.
 - C# Script blocks compile against the SDK's script environment (`Reeve.PluginAbstractions.CSharpScriptEnvironment`),
   and the editor's cheat sheet lists its globals, imports and assemblies. A script now also imports
   `Microsoft.Extensions.Logging` and `ReeveWorkflow.Abstractions`, so `Logger.LogInformation(...)` compiles, and no
