@@ -27,6 +27,7 @@ public enum DeviceCategory
     SceneController,
     Camera,
     Chime,
+    Appliance,
     Presence,
 }
 

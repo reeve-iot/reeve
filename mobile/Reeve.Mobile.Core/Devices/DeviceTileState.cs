@@ -103,6 +103,7 @@ public sealed partial record DeviceTileState(
             DeviceCategory.Vacuum => VacuumContent(s),
             DeviceCategory.Camera => CameraContent(s),
             DeviceCategory.Chime => ChimeContent(s),
+            DeviceCategory.Appliance => ApplianceContent(s),
             DeviceCategory.Cover => CoverContent(s),
             _ when on.IsReading => ReadingContent(s, category),
             _ => ControlContent(s, category, on),
@@ -331,6 +332,19 @@ public sealed partial record DeviceTileState(
 
     private static Content ChimeContent(TypedDeviceSummaryResponse s) =>
         new(null, ReadToggle(s, "chime.enabled") == false ? "Disabled" : "Ready");
+
+    private static Content ApplianceContent(TypedDeviceSummaryResponse s)
+    {
+        var operationalState = ReadToken(s, "appliance.operationalState");
+        var isOn = ReadToggle(s, "appliance.isOn");
+        var word = operationalState is not null ? CanonicalValueFormatter.Token(operationalState, NoValue)
+            : isOn is bool on ? (on ? CanonicalValueFormatter.ToggleOn : CanonicalValueFormatter.ToggleOff)
+            : NoValue;
+        var remaining = ReadNumber(s, "appliance.remainingTime");
+        return remaining is double seconds && seconds > 0 && word != NoValue
+            ? new Content(null, word + ClauseSeparator + CanonicalValueFormatter.Duration(seconds) + " left")
+            : new Content(null, word);
+    }
 
     private static Content CameraContent(TypedDeviceSummaryResponse s) =>
         new(null, string.Equals(ReadToken(s, "camera.streamState"), "unavailable", StringComparison.OrdinalIgnoreCase)
