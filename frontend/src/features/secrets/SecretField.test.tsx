@@ -73,6 +73,24 @@ describe('SecretField', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
+  it('marks the source selector required when the field is required, and not otherwise', async () => {
+    queryClient.clear()
+    useAuthStore.getState().setAuthenticated(buildUser(['secrets.bind']))
+    server.use(http.get('/api/secrets/providers', () => HttpResponse.json({
+      providers: [{ id: 'home-vault', type: 'vault', allowedPrefixes: ['app/'], supportsListing: false, supportsVersions: true }],
+      requireReferences: false,
+    })))
+    const view = render(<SecretField label="API token" value="" onChange={() => {}} required />)
+
+    const label = await screen.findByText(/API token source/, { selector: 'label' })
+    expect(label).toHaveClass('Mui-required')
+    expect(label).toHaveTextContent('*')
+
+    view.unmount()
+    render(<SecretField label="API token" value="" onChange={() => {}} />)
+    expect(await screen.findByText(/API token source/, { selector: 'label' })).not.toHaveClass('Mui-required')
+  })
+
   it('submits the exact provider reference and clears stale parent values when a reference is incomplete', async () => {
     const user = setupUser()
     const onChange = vi.fn()

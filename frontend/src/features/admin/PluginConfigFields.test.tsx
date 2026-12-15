@@ -26,6 +26,14 @@ describe('PluginConfigFields password requirement', () => {
     expect(container.querySelector('input')).toBeRequired()
   })
 
+  it('marks a required field with a single asterisk and names it by its label', () => {
+    const text = { ...field, name: 'device', label: 'Device to identify', type: 'String', sensitive: false }
+    const { container } = render(<PluginConfigFields fields={[text]} config={{ device: '' }} onChange={() => {}} />)
+
+    expect(screen.getByRole('textbox', { name: /^Device to identify/ })).toBeRequired()
+    expect(container.querySelector('label')!.textContent!.match(/\*/g)).toHaveLength(1)
+  })
+
   it('does not auto-pin plugin configuration references', async () => {
     const onChange = vi.fn()
     let versionsResponse!: () => void

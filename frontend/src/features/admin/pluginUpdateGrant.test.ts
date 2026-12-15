@@ -1,26 +1,62 @@
 import { describe, expect, it } from 'vitest'
-import { additionalUpdateAsks, mergeUpdateGrant } from './pluginUpdateGrant'
+import { additionalUpdateAsks, declinedOptionalPermissions, mergeUpdateGrant } from './pluginUpdateGrant'
 import type { RequestedPermission } from '../../contracts/generated/plugins'
 
 const perm = (code: string): RequestedPermission => ({ code, required: false })
+const nothingInstalled = { codes: [], deviceTypes: [], hosts: [] }
 
 describe('additionalUpdateAsks', () => {
   it('offers only asks not already granted (new + previously revoked), never the carried-forward grant', () => {
     const latest = [perm('devices.read'), perm('devices.control'), perm('cache')]
-    const { permissions } = additionalUpdateAsks(latest, [], [], ['devices.read'], [], [])
+    const { permissions } = additionalUpdateAsks(latest, [], [], ['devices.read'], [], [], nothingInstalled)
     expect(permissions.map((p) => p.code)).toEqual(['devices.control', 'cache'])
   })
 
   it('returns empty when everything requested is already granted', () => {
     const latest = [perm('devices.read')]
-    const { permissions, deviceTypes } = additionalUpdateAsks(latest, ['Climate'], [], ['devices.read'], ['Climate'], [])
+    const { permissions, deviceTypes } = additionalUpdateAsks(latest, ['Climate'], [], ['devices.read'], ['Climate'], [], nothingInstalled)
     expect(permissions).toEqual([])
     expect(deviceTypes).toEqual([])
   })
 
   it('offers only the not-yet-granted device types', () => {
-    const { deviceTypes } = additionalUpdateAsks([], ['Climate', 'Lock'], [], [], ['Climate'], [])
+    const { deviceTypes } = additionalUpdateAsks([], ['Climate', 'Lock'], [], [], ['Climate'], [], nothingInstalled)
     expect(deviceTypes).toEqual(['Lock'])
+  })
+})
+
+describe('additionalUpdateAsks — what the installed version already requested', () => {
+  const installed = { codes: ['http.outbound'], deviceTypes: ['Climate'], hosts: ['api.example.com'] }
+
+  it('does not offer an optional permission the operator declined while the installed version requested it', () => {
+    const { permissions } = additionalUpdateAsks([perm('http.outbound'), perm('cache')], [], [], [], [], [], installed)
+    expect(permissions.map((p) => p.code)).toEqual(['cache'])
+  })
+
+  it('offers a required permission that is not granted even though the installed version requested it', () => {
+    const { permissions } = additionalUpdateAsks(
+      [{ code: 'http.outbound', required: true }], [], [], [], [], [], installed)
+    expect(permissions.map((p) => p.code)).toEqual(['http.outbound'])
+  })
+
+  it('does not offer a device type or host the installed version already requested', () => {
+    const asks = additionalUpdateAsks(
+      [], ['Climate', 'Lock'], ['API.example.com', 'new.example.com'], [], [], [], installed)
+    expect(asks.deviceTypes).toEqual(['Lock'])
+    expect(asks.hosts).toEqual(['new.example.com'])
+  })
+
+  it('offers nothing when the new version requests exactly what the installed one did', () => {
+    const asks = additionalUpdateAsks([perm('http.outbound')], ['Climate'], ['api.example.com'], [], [], [], installed)
+    expect(asks).toEqual({ permissions: [], deviceTypes: [], hosts: [] })
+  })
+})
+
+describe('declinedOptionalPermissions', () => {
+  it('lists optional permissions the installed version requested and the operator has not granted', () => {
+    const latest = [perm('http.outbound'), perm('cache'), perm('storage'), { code: 'devices.read', required: true }]
+    expect(declinedOptionalPermissions(latest, ['storage'], ['http.outbound', 'storage', 'devices.read']))
+      .toEqual(['http.outbound'])
   })
 })
 
@@ -45,9 +81,9 @@ describe('mergeUpdateGrant', () => {
 describe('additionalUpdateAsks — host axis', () => {
   it('offers only host tokens not already granted', () =>
     expect(additionalUpdateAsks([perm('http.outbound')], [], ['api.spotify.com', '*.spotify.com'],
-      ['http.outbound'], [], ['api.spotify.com']).hosts).toEqual(['*.spotify.com']))
+      ['http.outbound'], [], ['api.spotify.com'], nothingInstalled).hosts).toEqual(['*.spotify.com']))
   it('returns no host asks when every requested host is granted', () =>
-    expect(additionalUpdateAsks([], [], ['api.spotify.com'], [], [], ['api.spotify.com', '*.spotify.com']).hosts).toEqual([]))
+    expect(additionalUpdateAsks([], [], ['api.spotify.com'], [], [], ['api.spotify.com', '*.spotify.com'], nothingInstalled).hosts).toEqual([]))
 })
 
 describe('mergeUpdateGrant — host axis', () => {
@@ -61,7 +97,7 @@ describe('mergeUpdateGrant — host axis', () => {
 })
 
 describe('mergeUpdateGrant — clamping to latest requested set (FE-MERGE-CARRYFWD-NOCLAMP)', () => {
-  it('drops a carried-forward "*" when the latest manifest no longer requests "*"', () => {
+  it('replaces a carried-forward "*" by the named hosts the latest manifest requests', () => {
     const merged = mergeUpdateGrant(
       [], [], ['*'],
       { grantedCodes: [], grantedDeviceTypes: [], grantedHosts: [] },
@@ -70,7 +106,7 @@ describe('mergeUpdateGrant — clamping to latest requested set (FE-MERGE-CARRYF
       ['api.spotify.com'],
     )
     expect(merged.grantedHosts).not.toContain('*')
-    expect(merged.grantedHosts).toEqual([])
+    expect(merged.grantedHosts).toEqual(['api.spotify.com'])
   })
 
   it('keeps "*" when the latest manifest still requests "*"', () => {
@@ -121,16 +157,14 @@ describe('additionalUpdateAsks — case-insensitive host comparison', () => {
   it('does not re-prompt for a host already granted with different casing', () => {
     const result = additionalUpdateAsks(
       [], [], ['api.spotify.com'],
-      [], [], ['API.Spotify.com'],
-    )
+      [], [], ['API.Spotify.com'], nothingInstalled)
     expect(result.hosts).toEqual([])
   })
 
   it('correctly identifies a genuinely new host even with mixed-case already-granted set', () => {
     const result = additionalUpdateAsks(
       [], [], ['api.spotify.com', 'new.host.com'],
-      [], [], ['API.Spotify.com'],
-    )
+      [], [], ['API.Spotify.com'], nothingInstalled)
     expect(result.hosts).toEqual(['new.host.com'])
   })
 })
@@ -177,8 +211,7 @@ describe('additionalUpdateAsks — allHostsGranted=true produces no new host ask
       ['*'],
       [],
       [],
-      currentGrantedHosts,
-    )
+      currentGrantedHosts, nothingInstalled)
     expect(result.hosts).toEqual([])
   })
 
@@ -187,7 +220,50 @@ describe('additionalUpdateAsks — allHostsGranted=true produces no new host ask
     const hostsGrantedRaw: string[] = []
     const currentGrantedHosts = allHostsGranted ? ['*'] : hostsGrantedRaw
 
-    const result = additionalUpdateAsks([], [], ['*'], [], [], currentGrantedHosts)
+    const result = additionalUpdateAsks([], [], ['*'], [], [], currentGrantedHosts, nothingInstalled)
     expect(result.hosts).toEqual(['*'])
+  })
+})
+
+describe('a held all-hosts grant covers every named host', () => {
+  const nothing = { grantedCodes: [], grantedDeviceTypes: [], grantedHosts: [] }
+
+  it('raises no host ask for a named host while "*" is granted', () => {
+    const result = additionalUpdateAsks([], [], ['api.x.com'], [], [], ['*'], { codes: [], deviceTypes: [], hosts: ['*'] })
+    expect(result.hosts).toEqual([])
+  })
+
+  it('keeps every requested named host when the grant is "*" and the new version requests named hosts', () => {
+    const merged = mergeUpdateGrant([], [], ['*'], nothing, [], [], ['api.x.com', 'cdn.x.com'])
+    expect(merged.grantedHosts).toEqual(['api.x.com', 'cdn.x.com'])
+  })
+
+  it('keeps "*" when the new version still requests it', () => {
+    const merged = mergeUpdateGrant([], [], ['*'], nothing, [], [], ['*'])
+    expect(merged.grantedHosts).toEqual(['*'])
+  })
+
+  it('grants no host from a "*" grant when the new version requests none', () => {
+    const merged = mergeUpdateGrant([], [], ['*'], nothing, [], [], [])
+    expect(merged.grantedHosts).toEqual([])
+  })
+})
+
+describe('a held all-device-types grant covers every named type', () => {
+  const nothing = { grantedCodes: [], grantedDeviceTypes: [], grantedHosts: [] }
+
+  it('raises no device type ask while all types are granted', () => {
+    const result = additionalUpdateAsks([], ['thermostat'], [], [], [], [], nothingInstalled, true)
+    expect(result.deviceTypes).toEqual([])
+  })
+
+  it('still asks for a device type when only some types are granted', () => {
+    const result = additionalUpdateAsks([], ['thermostat'], [], [], ['light'], [], nothingInstalled, false)
+    expect(result.deviceTypes).toEqual(['thermostat'])
+  })
+
+  it('keeps every requested type after the clamp when all types were granted', () => {
+    const merged = mergeUpdateGrant([], [], [], nothing, [], ['thermostat', 'light'], [], true)
+    expect(merged.grantedDeviceTypes).toEqual(['thermostat', 'light'])
   })
 })

@@ -367,7 +367,7 @@ internal sealed partial class PoolInstance(
     public Task CommandAsync(RawCommandRequest request, CancellationToken cancellationToken)
     {
         var input = Input(InstanceContracts.Input);
-        return PluginCalls.RunAsync(
+        return PluginCalls.RunCommandAsync(
             token => Marked(request.Forwarded, () => input.SendDeviceCommandAsync(request.DeviceSourceId, request.CommandName, request.PayloadJson, token)),
             cancellationToken);
     }
@@ -375,7 +375,7 @@ internal sealed partial class PoolInstance(
     public Task TypedCommandAsync(TypedCommandRequest request, CancellationToken cancellationToken)
     {
         var input = Input(InstanceContracts.InputTypedCommands);
-        return PluginCalls.RunAsync(
+        return PluginCalls.RunCommandAsync(
             token => Marked(request.Forwarded, () => input.SendDeviceCommandAsync(request.DeviceSourceId, request.Command, token)),
             cancellationToken);
     }

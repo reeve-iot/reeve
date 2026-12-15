@@ -10,8 +10,12 @@ namespace Reeve.Api.Controllers;
 [ApiController]
 [Route("api/resource-indexes")]
 [Authorize(Policy = PermissionCodes.IntegrationsManage)]
-public sealed class ResourceIndexesController(IResourceIndexService indexService) : ReeveControllerBase
+public sealed class ResourceIndexesController(
+    IResourceIndexService indexService,
+    IHostApplicationLifetime hostLifetime) : ReeveControllerBase
 {
+    private static readonly TimeSpan ManualSyncTimeout = TimeSpan.FromMinutes(10);
+
     [HttpGet]
     [ProducesResponseType<IReadOnlyCollection<ResourceIndexDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyCollection<ResourceIndexDto>>> GetIndexes(CancellationToken cancellationToken)
@@ -76,12 +80,16 @@ public sealed class ResourceIndexesController(IResourceIndexService indexService
     [HttpPost("{id:guid}/sync")]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> SyncIndex(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> SyncIndex(Guid id)
     {
         if (!TryGetCurrentUserId(out var userId)) return Unauthorized();
+
+        using var sync = CancellationTokenSource.CreateLinkedTokenSource(hostLifetime.ApplicationStopping);
+        sync.CancelAfter(ManualSyncTimeout);
+
         try
         {
-            await indexService.SyncIndexAsync(userId, id, cancellationToken);
+            await indexService.SyncIndexAsync(userId, id, sync.Token);
             return Accepted();
         }
         catch (ResourceIndexNotFoundException)

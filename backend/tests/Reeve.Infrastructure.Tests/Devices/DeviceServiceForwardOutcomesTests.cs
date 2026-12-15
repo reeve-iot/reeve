@@ -191,6 +191,33 @@ public sealed class DeviceServiceForwardOutcomesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_canonical_command_a_pooled_plugin_refused_is_Failed_with_the_plugins_message_alone()
+    {
+        await SeedAsync();
+        CanonicalFails(new PooledPluginCallException(
+            Reeve.PluginHost.Protocol.Plugins.PluginCallCodes.PluginFailed,
+            "The closure is latched. Nothing was sent.",
+            new Dictionary<string, string> { [Reeve.PluginHost.Protocol.Plugins.PluginCallData.ExceptionType] = "MatterCommandNotTranslatableException" }));
+
+        var response = await SendCanonicalAsync();
+
+        response.Status.Should().Be(CommandExecutionStatus.Failed.ToString());
+        response.FailureReason.Should().Be("The closure is latched. Nothing was sent.");
+    }
+
+    [Fact]
+    public async Task A_canonical_command_an_in_process_plugin_refused_is_Failed_with_its_message()
+    {
+        await SeedAsync();
+        CanonicalFails(new InvalidOperationException("The lock is jammed."));
+
+        var response = await SendCanonicalAsync();
+
+        response.Status.Should().Be(CommandExecutionStatus.Failed.ToString());
+        response.FailureReason.Should().Be("The lock is jammed.");
+    }
+
+    [Fact]
     public async Task A_forward_that_failed_is_a_timed_out_command_because_it_may_have_run()
     {
         await SeedAsync();

@@ -115,7 +115,7 @@ export function FormStepRenderer({ step, isPending, onSubmit, onBack, onCancel, 
             return (
               <TextField
                 key={field.name}
-                label={field.label + (field.required ? ' *' : '')}
+                label={field.label}
                 size="small"
                 multiline
                 rows={5}
@@ -146,7 +146,7 @@ export function FormStepRenderer({ step, isPending, onSubmit, onBack, onCancel, 
             return (
               <SecretField
                 key={field.name}
-                label={field.label + (field.required ? ' *' : '')}
+                label={field.label}
                 value={value}
                 onChange={(next) => handleChange(field.name, next)}
                 required={field.required}
@@ -164,7 +164,7 @@ export function FormStepRenderer({ step, isPending, onSubmit, onBack, onCancel, 
           return (
             <TextField
               key={field.name}
-              label={field.label + (field.required ? ' *' : '')}
+              label={field.label}
               size="small"
               type={field.type === 'Integer' ? 'number' : 'text'}
               value={value}

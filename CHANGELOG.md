@@ -532,6 +532,35 @@ Upgrading:
   device with the Matter plugin in a pool failed at once with `The host services of type:matter are disposed`. These
   are now the instance's, so the device events and issues of an action step in a pool reach the instance, where they
   were dropped.
+- Creating, editing, enabling, disabling and deleting an automation, and adding, changing or removing its triggers,
+  are audited as `automation.created`, `automation.updated`, `automation.enabled_changed`, `automation.deleted` and
+  `automation.trigger.added`, `automation.trigger.updated`, `automation.trigger.removed`. They were not. A trigger
+  entry names the trigger type and never its configuration, so a webhook secret does not reach the audit trail.
+- Syncing a resource index by hand carries on when the operator leaves the page. It ran on the request, so leaving
+  cancelled the child repository syncs and the marketplace kept showing stale versions. It now runs until it finishes,
+  the ten-minute limit passes or the backend stops, as a plugin repository sync does. An audit entry for an action
+  that was carried out is written even when the request that caused it was aborted, within a ten-second limit.
+- Moving a plugin type to a pool that no replica reports is refused with `not_pool_host` and a text that says so and
+  to check that the pool's host is running with its token and try again. When the replicas' reports cannot be read it
+  says that whether the pool is connected cannot be told now and to try again shortly. The text talked of replicas twice
+  and named no next step.
+- A device command a plugin in a pool refuses reads "The command was not carried out: " and the plugin's message, where it
+  began the message with the plugin's exception class name. The class name stays in the backend log. The status stays 502
+  with `device.command.failed`, as a plugin's refusal is not told apart from other failures.
+- Updating a plugin keeps an optional permission the operator declined declined. The update listed every requested
+  permission that was not granted as new and ticked it, so clicking through granted it. Only what the new version asks
+  for and the installed one did not is listed as new, an optional ask starts unticked, and a declined optional
+  permission is named as staying off. Newly requested device types and hosts start unticked as well. A grant of all
+  hosts or all device types covers every named host or type the new version requests: it is no new ask and the update
+  keeps those entries granted. An update whose current grant could not be read is blocked with a retry, where it would
+  have replaced the grant by the required permissions alone.
+- The device pickers of the scene editor, the chart widget's series editor, the utility meter dialog and the audit log
+  actor filter tell entries with the same name apart, and a filter lists only the matching ones. The scene editor's
+  picker also shows each device's type and room. Same-named entries showed as repeated or wrong options, and picking
+  one could select another device.
+- Deleting or exporting a workflow that the server refuses shows the server's reason, such as a workflow a blueprint
+  installed. The dialog closed without a word.
+- A required field of a plugin form or a workload parameter shows one asterisk, not two.
 
 ## [1.4.0-rc.2] - 2026-12-14
 

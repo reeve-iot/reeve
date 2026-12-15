@@ -79,6 +79,35 @@ public sealed class PluginFailureTextTests
         PluginFailureText.MessageOf(exception).Should().Be("The sensor is offline.");
     }
 
+    [Fact]
+    public void A_command_the_plugin_refused_shows_its_message_without_the_exception_type_and_keeps_the_type_as_data()
+    {
+        var call = PluginFailures.ToCommandException(new InvalidOperationException("The closure is latched. Nothing was sent."));
+
+        call.Code.Should().Be(PluginCallCodes.PluginFailed);
+        call.Message.Should().Be("The closure is latched. Nothing was sent.");
+        call.Data[PluginCallData.ExceptionType].Should().Be(nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public void A_command_with_an_argument_the_plugin_refused_keeps_its_code_and_hides_the_exception_type()
+    {
+        var call = PluginFailures.ToCommandException(new ArgumentOutOfRangeException(null, "The level is out of range."));
+
+        call.Code.Should().Be(PluginCallCodes.PluginArgumentInvalid);
+        call.Message.Should().NotContain(nameof(ArgumentOutOfRangeException));
+        call.Data[PluginCallData.ExceptionType].Should().Be(nameof(ArgumentOutOfRangeException));
+    }
+
+    [Fact]
+    public void A_command_that_is_not_supported_keeps_its_code_and_text()
+    {
+        var call = PluginFailures.ToCommandException(new NotSupportedException("No such command."));
+
+        call.Code.Should().Be(PluginCallCodes.PluginNotSupported);
+        call.Message.Should().Be("No such command.");
+    }
+
     [Theory]
     [MemberData(nameof(LoadFailures))]
     public void A_plugin_failure_over_a_bad_dependency_carries_no_server_path(Exception exception, string expected)

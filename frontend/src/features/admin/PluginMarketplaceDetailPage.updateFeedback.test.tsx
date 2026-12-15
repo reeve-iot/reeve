@@ -1,7 +1,9 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { http, HttpResponse } from 'msw'
 import { apiClient } from '../../lib/api'
+import { server } from '../../test/server'
 import { queryClient } from '../../lib/queryClient'
 import { renderApp, warmUpRoute } from '../../test/render'
 import type {
@@ -120,6 +122,56 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
 
     await waitFor(() => expect(installSpy).toHaveBeenCalled())
     expect(installSpy.mock.calls[0]?.[1]).toMatchObject({ instanceId: newerId, displayName: 'Newer' })
+  })
+
+  function serveUpdatablePlugin() {
+    server.use(
+      http.get('*/api/plugins/marketplace/:repositoryId', () => HttpResponse.json(detailFixture())),
+      http.get('*/api/plugins/types/:pluginTypeId/auto-update', () => HttpResponse.json(cleanSubscription)),
+    )
+    const installs: unknown[] = []
+    server.use(http.post('*/api/plugins/repositories/:repositoryId/install', async ({ request }) => {
+      installs.push(await request.json())
+      return HttpResponse.json({ requiresRestart: false })
+    }))
+    return installs
+  }
+
+  it('keeps the update button disabled while the current grant is still loading', async () => {
+    const installs = serveUpdatablePlugin()
+    let releasePermissions: () => void = () => {}
+    const held = new Promise<void>((resolve) => { releasePermissions = resolve })
+    server.use(http.get('*/api/plugins/types/:pluginTypeId/permissions', async () => {
+      await held
+      return HttpResponse.json(emptyPermissions())
+    }))
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+
+    expect(await screen.findByTestId('user-update-btn')).toBeDisabled()
+    expect(installs).toHaveLength(0)
+
+    releasePermissions()
+    await waitFor(() => expect(screen.getByTestId('user-update-btn')).toBeEnabled())
+  })
+
+  it('blocks the update and says so when the current grant could not be read', async () => {
+    const installs = serveUpdatablePlugin()
+    server.use(http.get('*/api/plugins/types/:pluginTypeId/permissions', () =>
+      HttpResponse.json({ title: 'Server error', status: 500 }, { status: 500 })))
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+
+    const notice = await screen.findByTestId('update-grant-unreadable')
+    expect(notice).toHaveTextContent(/could not be read/i)
+    expect(screen.getByTestId('user-update-btn')).toBeDisabled()
+    expect(installs).toHaveLength(0)
+
+    server.use(http.get('*/api/plugins/types/:pluginTypeId/permissions', () => HttpResponse.json(emptyPermissions())))
+    await userEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() => expect(screen.queryByTestId('update-grant-unreadable')).not.toBeInTheDocument())
+    expect(screen.getByTestId('user-update-btn')).toBeEnabled()
   })
 
   it('shows an in-progress indicator while a non-deployment update runs', async () => {
