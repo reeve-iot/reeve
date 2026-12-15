@@ -23,7 +23,7 @@ test.describe('plugin device-type scope (consent screen)', () => {
       await resetDatabase(api)
       const seed = await seedPermissionedRepository(api, {
         slug: `p3/${suffix}`,
-        displayName: 'Scope Plugin',
+        displayName: `Scope Plugin ${suffix}`,
         pluginTypeId: `p3-scope-${suffix}`,
         permissions: ['devices.read'],
         deviceTypes: ['Climate', 'Lock', 'Lock'],
@@ -52,7 +52,7 @@ test.describe('plugin device-type scope (consent screen)', () => {
       await resetDatabase(api)
       const seed = await seedPermissionedRepository(api, {
         slug: `p3/${suffix}`,
-        displayName: 'All Types Plugin',
+        displayName: `All Types Plugin ${suffix}`,
         pluginTypeId: `p3-alltypes-${suffix}`,
         permissions: ['devices.read'],
       })
