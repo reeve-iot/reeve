@@ -1,3 +1,4 @@
+using DeviceRef = Reeve.Contracts.Devices.DeviceRef;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AwesomeAssertions;
@@ -197,7 +198,7 @@ public sealed class RawDevicePropertyBlocksTests
         {
             inputs["Device"] = device switch
             {
-                ValidDevice => new DevicePortValue(deviceId),
+                ValidDevice => new DeviceRef(deviceId),
                 GuidString => deviceId.ToString(),
                 _ => device,
             };
@@ -222,7 +223,7 @@ public sealed class RawDevicePropertyBlocksTests
         using var db = CreateDb();
         SeedDevice(db, deviceId, "Light", SerializeLikeSink(light));
 
-        var device = new DevicePortValue(deviceId);
+        var device = new DeviceRef(deviceId);
 
         var result = await new GetRawDevicePropertyBlock().ExecuteAsync(
             new Dictionary<string, object?> { ["Device"] = device, ["PropertyKey"] = "vendor_quirk" },
@@ -365,10 +366,10 @@ public sealed class RawDevicePropertyBlocksTests
         JsonSerializer.SerializeToDocument(canonical, canonical.GetType(), SinkOptions);
 
     private static Dictionary<string, object?> GetInputs(Guid deviceId, string propertyKey) =>
-        new() { ["Device"] = new DevicePortValue(deviceId), ["PropertyKey"] = propertyKey };
+        new() { ["Device"] = new DeviceRef(deviceId), ["PropertyKey"] = propertyKey };
 
     private static Dictionary<string, object?> SetInputs(Guid deviceId, string propertyKey, object? value) =>
-        new() { ["DeviceId"] = new DevicePortValue(deviceId), ["PropertyKey"] = propertyKey, ["Value"] = value };
+        new() { ["DeviceId"] = new DeviceRef(deviceId), ["PropertyKey"] = propertyKey, ["Value"] = value };
 
     private static Reeve.Application.Devices.IDeviceService AcceptingDeviceService(
         Guid deviceId, out IReadOnlyDictionary<string, JsonElement>? sent)

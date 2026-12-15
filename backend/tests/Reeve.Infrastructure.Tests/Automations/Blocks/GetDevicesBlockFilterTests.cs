@@ -1,3 +1,4 @@
+using Reeve.Contracts.Devices;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,7 @@ using Reeve.Infrastructure.Persistence;
 using Xunit;
 using ReeveWorkflow.Abstractions;
 using Reeve.Infrastructure.Automations;
+using RoomRef = Reeve.Contracts.Household.RoomRef;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 
@@ -45,7 +47,7 @@ public sealed class GetDevicesBlockFilterTests
         var result = await Execute(db, new Dictionary<string, object?>());
 
         result.Keys.Should().BeEquivalentTo(new[] { "Devices" });
-        result["Devices"].Should().BeAssignableTo<IEnumerable<DevicePortValue>>();
+        result["Devices"].Should().BeAssignableTo<IEnumerable<DeviceRef>>();
     }
 
     [Fact]
@@ -81,7 +83,7 @@ public sealed class GetDevicesBlockFilterTests
         SeedDevice(db, "Lock", bedroomId);
         SeedDevice(db, "Switch", roomId: null);
 
-        var result = await Execute(db, new Dictionary<string, object?> { ["Room"] = new RoomPortValue(officeId) });
+        var result = await Execute(db, new Dictionary<string, object?> { ["Room"] = new RoomRef(officeId) });
 
         Devices(result).Select(d => d.Id).Should().ContainSingle().Which.Should().Be(inOffice);
     }
@@ -114,7 +116,7 @@ public sealed class GetDevicesBlockFilterTests
         SeedRoom(db, "Office");
         SeedDevice(db, "Light", roomId: null);
 
-        var result = await Execute(db, new Dictionary<string, object?> { ["Room"] = new RoomPortValue(Guid.NewGuid()) });
+        var result = await Execute(db, new Dictionary<string, object?> { ["Room"] = new RoomRef(Guid.NewGuid()) });
 
         Devices(result).Should().BeEmpty();
     }
@@ -193,7 +195,7 @@ public sealed class GetDevicesBlockFilterTests
 
         var result = await Execute(db, new Dictionary<string, object?>
         {
-            ["Room"] = new RoomPortValue(officeId),
+            ["Room"] = new RoomRef(officeId),
             ["DeviceType"] = "Light",
         });
 
@@ -212,7 +214,7 @@ public sealed class GetDevicesBlockFilterTests
 
         var result = await Execute(db, new Dictionary<string, object?>
         {
-            ["Room"] = new RoomPortValue(officeId),
+            ["Room"] = new RoomRef(officeId),
             ["DeviceType"] = "Light",
         });
 
@@ -270,8 +272,8 @@ public sealed class GetDevicesBlockFilterTests
         var result = await new GetRoomsBlock().ExecuteAsync(
             new Dictionary<string, object?>(), CreateContext(db), CancellationToken.None);
 
-        result["Rooms"].Should().BeAssignableTo<IEnumerable<RoomPortValue>>().Which.Should()
-            .Equal(new RoomPortValue(first), new RoomPortValue(second));
+        result["Rooms"].Should().BeAssignableTo<IEnumerable<RoomRef>>().Which.Should()
+            .Equal(new RoomRef(first), new RoomRef(second));
         JsonSerializer.Serialize(result["Rooms"]).Should().Be($$"""["{{first:D}}","{{second:D}}"]""");
     }
 
@@ -287,10 +289,10 @@ public sealed class GetDevicesBlockFilterTests
 
         var rooms = await new GetRoomsBlock().ExecuteAsync(
             new Dictionary<string, object?>(), CreateContext(db), CancellationToken.None);
-        var room = ((IEnumerable<RoomPortValue>)rooms["Rooms"]!).Single();
+        var room = ((IEnumerable<RoomRef>)rooms["Rooms"]!).Single();
         if (readBackAfterAResume)
         {
-            room = JsonSerializer.Deserialize<RoomPortValue>(JsonSerializer.Serialize(room))!;
+            room = JsonSerializer.Deserialize<RoomRef>(JsonSerializer.Serialize(room))!;
         }
 
         var result = await Execute(db, new Dictionary<string, object?> { ["Room"] = room });
@@ -302,8 +304,8 @@ public sealed class GetDevicesBlockFilterTests
         ReeveDbContext db, IReadOnlyDictionary<string, object?> inputs)
         => await new GetDevicesBlock().ExecuteAsync(inputs, CreateContext(db), CancellationToken.None);
 
-    private static List<DevicePortValue> Devices(IReadOnlyDictionary<string, object?> result)
-        => result["Devices"].Should().BeAssignableTo<IEnumerable<DevicePortValue>>().Subject.ToList();
+    private static List<DeviceRef> Devices(IReadOnlyDictionary<string, object?> result)
+        => result["Devices"].Should().BeAssignableTo<IEnumerable<DeviceRef>>().Subject.ToList();
 
     private static ReeveDbContext CreateDb() => new(
         new DbContextOptionsBuilder<ReeveDbContext>()

@@ -1,3 +1,5 @@
+using Reeve.Contracts.Household;
+using Reeve.Contracts.Devices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Authorization;
@@ -28,7 +30,7 @@ public sealed class GetDevicesBlock : IWorkflowBlockPlugin
 
         if (inputs.TryGetValue("Room", out var roomObj) && roomObj != null)
         {
-            if (roomObj is not RoomPortValue room)
+            if (roomObj is not RoomRef room)
             {
                 throw new GetDevicesBlockException(
                     $"'Room' filter value of type {roomObj.GetType().Name} is not a Room.");
@@ -49,7 +51,7 @@ public sealed class GetDevicesBlock : IWorkflowBlockPlugin
         }
 
         var devices = await query
-            .Select(d => new DevicePortValue(d.Id))
+            .Select(d => new DeviceRef(d.Id))
             .ToListAsync(cancellationToken);
 
         return new Dictionary<string, object?>
@@ -92,7 +94,7 @@ public sealed class GetRoomsBlock : IWorkflowBlockPlugin
         var rooms = await db.Rooms
             .AsNoTracking()
             .OrderBy(r => r.SortOrder)
-            .Select(r => new RoomPortValue(r.Id))
+            .Select(r => new RoomRef(r.Id))
             .ToListAsync(cancellationToken);
 
         return new Dictionary<string, object?>

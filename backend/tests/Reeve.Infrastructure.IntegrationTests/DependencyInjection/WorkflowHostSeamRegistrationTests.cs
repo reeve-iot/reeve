@@ -1,3 +1,5 @@
+using Reeve.Contracts.Household;
+using Reeve.Contracts.Devices;
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -241,8 +243,8 @@ public sealed class WorkflowHostSeamRegistrationTests
 
         types.Keys.Should().BeEquivalentTo(["Device", "Room", "Scene", .. subtypes, .. channelAtoms],
             "the editor's port-type registry is seeded from this vocabulary; DeviceCapability is no longer a type");
-        types["Device"].ClrType.Should().Be<Infrastructure.Automations.DevicePortValue>();
-        types["Room"].ClrType.Should().Be<Infrastructure.Automations.RoomPortValue>();
+        types["Device"].ClrType.Should().Be<Reeve.Contracts.Devices.DeviceRef>();
+        types["Room"].ClrType.Should().Be<Reeve.Contracts.Household.RoomRef>();
         types["Scene"].ClrType.Should().Be<Guid>();
         foreach (var plain in new[] { "Device", "Room", "Scene" })
         {
@@ -252,7 +254,7 @@ public sealed class WorkflowHostSeamRegistrationTests
 
         foreach (var name in subtypes)
         {
-            types[name].ClrType.Should().Be<Infrastructure.Automations.DevicePortValue>($"{name} has Device's CLR type and so its one JSON form");
+            types[name].ClrType.Should().Be<Reeve.Contracts.Devices.DeviceRef>($"{name} has Device's CLR type and so its one JSON form");
             types[name].WidensTo.Should().Equal(["Device"], $"{name} has one row, to Device");
             types[name].Aliases.Should().BeEmpty($"{name} has no alias");
         }

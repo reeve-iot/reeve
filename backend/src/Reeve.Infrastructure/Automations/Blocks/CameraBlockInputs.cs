@@ -16,12 +16,12 @@ internal static class CameraBlockInputs
             return false;
         }
 
-        if (DevicePortValue.TryReadId(deviceObject, out deviceId))
+        if (DevicePortInputs.TryReadId(deviceObject, out deviceId))
         {
             return true;
         }
 
-        error = DevicePortValue.Refusal("Device");
+        error = DevicePortInputs.Refusal("Device");
         return false;
     }
 

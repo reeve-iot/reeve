@@ -1,3 +1,4 @@
+using Reeve.Contracts.Devices;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -124,8 +125,8 @@ public sealed class GetDevicesBlockTests
         ReeveDbContext db, IReadOnlyDictionary<string, object?> inputs)
         => await new GetDevicesBlock().ExecuteAsync(inputs, CreateContext(db), CancellationToken.None);
 
-    private static List<DevicePortValue> Devices(IReadOnlyDictionary<string, object?> result)
-        => result["Devices"].Should().BeAssignableTo<IEnumerable<DevicePortValue>>().Subject.ToList();
+    private static List<DeviceRef> Devices(IReadOnlyDictionary<string, object?> result)
+        => result["Devices"].Should().BeAssignableTo<IEnumerable<DeviceRef>>().Subject.ToList();
 
     private static ReeveDbContext CreateDb() => new(
         new DbContextOptionsBuilder<ReeveDbContext>()

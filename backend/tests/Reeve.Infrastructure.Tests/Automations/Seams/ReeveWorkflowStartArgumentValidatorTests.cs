@@ -1,3 +1,5 @@
+using Reeve.Contracts.Household;
+using Reeve.Contracts.Devices;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Automations;
@@ -71,8 +73,8 @@ public sealed class ReeveWorkflowStartArgumentValidatorTests : IDisposable
     {
         (await Validate(
             new WorkflowStartArgument("Lamp", "Property<Boolean>?", null),
-            new WorkflowStartArgument("Device", "Device", new DevicePortValue(Guid.NewGuid())),
-            new WorkflowStartArgument("Room", "Room", new RoomPortValue(Guid.NewGuid())),
+            new WorkflowStartArgument("Device", "Device", new DeviceRef(Guid.NewGuid())),
+            new WorkflowStartArgument("Room", "Room", new RoomRef(Guid.NewGuid())),
             new WorkflowStartArgument("Maybe", "LightDevice?", null))).Should().BeEmpty();
         _devices.Reads.Should().BeEmpty();
     }
@@ -85,7 +87,7 @@ public sealed class ReeveWorkflowStartArgumentValidatorTests : IDisposable
         await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
-    private static WorkflowStartArgument Device(string parameter, string term, Guid id) => new(parameter, term, new DevicePortValue(id));
+    private static WorkflowStartArgument Device(string parameter, string term, Guid id) => new(parameter, term, new DeviceRef(id));
 
     [Fact]
     public async Task A_device_of_the_subtypes_type_is_admitted()
@@ -122,7 +124,7 @@ public sealed class ReeveWorkflowStartArgumentValidatorTests : IDisposable
         var wall = _devices.Add(DeviceType.Switch);
 
         var findings = await Validate(new WorkflowStartArgument("Lamps", "Collection<LightDevice>",
-            new List<DevicePortValue> { new(lamp), new(wall) }));
+            new List<DeviceRef> { new(lamp), new(wall) }));
 
         findings.Select(f => (f.Parameter, f.Code)).Should().Equal(("Lamps", "device.type-mismatch"));
     }
@@ -135,9 +137,9 @@ public sealed class ReeveWorkflowStartArgumentValidatorTests : IDisposable
 
         var findings = await Validate(
             new WorkflowStartArgument("Groups", "Collection<Collection<LightDevice>>",
-                new List<List<DevicePortValue?>> { new() { new(lamp) }, new() { null, new(wall) } }),
+                new List<List<DeviceRef?>> { new() { new(lamp) }, new() { null, new(wall) } }),
             new WorkflowStartArgument("Clean", "Collection<Collection<LightDevice>>",
-                new List<List<DevicePortValue?>> { new() { new(lamp) } }));
+                new List<List<DeviceRef?>> { new() { new(lamp) } }));
 
         findings.Select(f => (f.Parameter, f.Code)).Should().Equal(("Groups", "device.type-mismatch"));
     }

@@ -1,3 +1,4 @@
+using Reeve.Contracts.Devices;
 using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Automations;
@@ -32,7 +33,7 @@ public sealed class DeviceSubtypeAtomsTests
 
         var subtype = types.Single(t => t.Name == name);
 
-        subtype.ClrType.Should().Be<DevicePortValue>().And.Be(device.ClrType);
+        subtype.ClrType.Should().Be<DeviceRef>().And.Be(device.ClrType);
         subtype.WidensTo.Should().Equal("Device");
         subtype.Literal.Should().BeEquivalentTo(device.Literal);
         subtype.Implements.Should().BeEquivalentTo(device.Implements);
