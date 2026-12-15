@@ -777,12 +777,11 @@ describe("STRUCTURAL_ONLY keys demonstrably shape the endpoint plan (not a free 
     }
   });
 
-  it("a declaration naming several classes takes the class the appliance reports, and builds nothing without one", () => {
+  it("a declaration naming several classes builds nothing, whatever class the appliance reports", () => {
     const mapper = registry.forType("Appliance")!;
     const classes = ["laundry_washer", "dishwasher"];
-    expect(deviceTypeIds(mapper.matterEndpoints(appliance(classes, "dishwasher")))).toEqual([0x0075]);
     expect(mapper.matterEndpoints(appliance(classes))).toEqual([]);
-    expect(mapper.matterEndpoints(appliance(classes, "oven"))).toEqual([]);
+    expect(mapper.matterEndpoints(appliance(classes, "dishwasher"))).toEqual([]);
   });
 });
 

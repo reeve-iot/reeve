@@ -97,6 +97,25 @@ const VERB_RULES: Readonly<Record<Verb, VerbRule>> = {
 
 const RUN_IN_PROGRESS: ReadonlySet<number> = new Set([RUNNING, PAUSED]);
 
+const reportedStates = new Map<string, number>();
+
+export function clearApplianceReport(reeveDeviceId: string): void {
+  reportedStates.delete(reeveDeviceId);
+}
+
+function recordReportedState(member: MemberRef, canonicalState: CanonicalStateFrame): void {
+  if (!Object.hasOwn(canonicalState, KEY_STATE)) {
+    return;
+  }
+  const token = readText(canonicalState, KEY_STATE);
+  const state = token === undefined ? undefined : STATE_TOKENS.get(token);
+  if (state === undefined) {
+    reportedStates.delete(member.reeveDeviceId);
+  } else {
+    reportedStates.set(member.reeveDeviceId, state);
+  }
+}
+
 function respond(errorStateId: OperationalState.ErrorState): OperationalState.OperationalCommandResponse {
   return { commandResponseState: { errorStateId } };
 }
@@ -136,7 +155,7 @@ class ReeveApplianceOperationalStateServer extends OperationalStateServer.enable
     if (runtime === undefined) {
       return respond(rule.refused);
     }
-    if (hasCapability(runtime.descriptor, KEY_STATE)) {
+    if (hasCapability(runtime.descriptor, KEY_STATE) && reportedStates.has(runtime.member.reeveDeviceId)) {
       const current = this.state.operationalState;
       if (current === rule.alreadyIn) {
         return respond(OperationalState.ErrorState.NoError);
@@ -326,16 +345,9 @@ const PROFILES: ReadonlyMap<string, ApplianceProfile> = new Map([
   ],
 ]);
 
-export function applianceClass(
-  descriptor: CapabilityAvailabilityDescriptor,
-  state: CanonicalStateFrame | undefined,
-): string | undefined {
+export function applianceClass(descriptor: CapabilityAvailabilityDescriptor): string | undefined {
   const declared = allowedTokensFor(descriptor, KEY_CLASS);
-  if (declared.length === 1) {
-    return declared[0];
-  }
-  const reported = state === undefined ? undefined : readText(state, KEY_CLASS);
-  return reported !== undefined && declared.includes(reported) ? reported : undefined;
+  return declared.length === 1 ? declared[0] : undefined;
 }
 
 function modeTagsFor(token: string, profile: ApplianceProfile): Array<{ value: number }> {
@@ -430,7 +442,7 @@ function projectSettings(b: StateBuilder, canonicalState: CanonicalStateFrame, d
   if (hasCapability(descriptor, KEY_MODE)) {
     const mode = readText(canonicalState, KEY_MODE);
     if (mode !== undefined) {
-      const profile = PROFILES.get(applianceClass(descriptor, canonicalState) ?? "");
+      const profile = PROFILES.get(applianceClass(descriptor) ?? "");
       const index = profile === undefined ? undefined : supportedModes(descriptor, profile)?.findIndex((m) => m.label === mode);
       if (profile !== undefined && index !== undefined && index >= 0) {
         b.cluster(profile.modeCluster, "currentMode", index);
@@ -453,13 +465,14 @@ export class ApplianceMapper implements DeviceMapper {
 
   matterEndpoints(device: MatterBridgeExposeDevice): readonly EndpointPlan[] {
     const d = device.availabilityDescriptor;
-    const deviceClass = applianceClass(d, device.canonicalState);
+    const deviceClass = applianceClass(d);
     const profile = PROFILES.get(deviceClass ?? "");
     if (profile === undefined) {
       console.warn("[matter-bridge] bridge.appliance_class_not_bridged", {
         logicalDeviceId: device.logicalDeviceId,
-        deviceClass: deviceClass ?? null,
+        declaredClasses: allowedTokensFor(d, KEY_CLASS),
         bridged: [...PROFILES.keys()],
+        detail: "an appliance is bridged when it declares exactly one of the bridged classes",
       });
       return [];
     }
@@ -503,10 +516,13 @@ export class ApplianceMapper implements DeviceMapper {
   }
 
   stateToAttributes(
-    _member: MemberRef,
+    member: MemberRef,
     canonicalState: CanonicalStateFrame,
     descriptor: CapabilityAvailabilityDescriptor,
   ): StateProjection {
+    if (hasCapability(descriptor, KEY_STATE)) {
+      recordReportedState(member, canonicalState);
+    }
     const b = new StateBuilder();
     projectProgramme(b, canonicalState, descriptor);
     projectSettings(b, canonicalState, descriptor);

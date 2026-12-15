@@ -504,7 +504,7 @@ matter_bridge_devices_without_endpoints
 ```
 
 Anything above 0 is a defect, except an exported appliance the bridge does not expose: an oven, cooktop,
-microwave or refrigerator, or an appliance whose class it cannot tell, which also logs
+microwave or refrigerator, or an appliance that declares more than one class, which also logs
 `bridge.appliance_class_not_bridged`. Turn export off for such a device. The sidecar log names the device and the
 reason in the same event, `bridge.expose_skipped_unmapped_type` or `bridge.expose_skipped_no_clusters`. A failed
 endpoint build never fails the boot.

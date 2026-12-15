@@ -219,6 +219,21 @@ describe("a bridged appliance follows the Matter Operational State and mode clus
     });
   });
 
+  it("Stop before the appliance has reported its state reaches the appliance instead of assuming it is stopped", async () => {
+    const ep = await expose(appliance([CLASS("dishwasher"), STATE, COMMAND(ALL_VERBS)]));
+    expect(await operational(ep, "stop")).toBe(NoError);
+    expect(awaitedValues()).toEqual([verbValue("stop")]);
+  });
+
+  it("Stop after the appliance reported an unknown state reaches the appliance", async () => {
+    const d = appliance([CLASS("dishwasher"), STATE, COMMAND(ALL_VERBS)]);
+    const ep = await expose(d);
+    await push(ep, d, programme("stopped"));
+    await push(ep, d, { "appliance.operationalState": null });
+    expect(await operational(ep, "stop")).toBe(NoError);
+    expect(awaitedValues()).toEqual([verbValue("stop")]);
+  });
+
   describe("the accepted commands follow the declared verbs and the cluster's pairing rules", () => {
     async function accepted(verbs: readonly string[]): Promise<number[]> {
       const ep = await expose(appliance([CLASS("laundry_washer"), STATE, COMMAND(verbs)]));

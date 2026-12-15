@@ -6,6 +6,7 @@ import type { RequestorSignaller } from "./RequestorSignaller.js";
 import type { CapabilityAvailabilityDescriptor } from "../protocol/index.js";
 import type { MemberRef } from "./identifiers.js";
 import { clearClimateEndpointRuntime } from "./clusters/climateMapper.js";
+import { clearApplianceReport } from "./clusters/applianceMapper.js";
 
 export interface EndpointRuntime {
   readonly translator: CommandTranslator;
@@ -29,6 +30,10 @@ export function getEndpointRuntime(endpointId: string): EndpointRuntime | undefi
 }
 
 export function clearEndpointRuntime(endpointId: string): void {
+  const member = registry.get(endpointId)?.member;
+  if (member !== undefined) {
+    clearApplianceReport(member.reeveDeviceId);
+  }
   registry.delete(endpointId);
   clearClimateEndpointRuntime(endpointId);
 }
