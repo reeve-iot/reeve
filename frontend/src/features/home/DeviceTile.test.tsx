@@ -2321,6 +2321,75 @@ describe('real backend declare order', () => {
     expect(screen.getByTestId('basic-device-state')).toHaveTextContent(word)
   })
 
+  it('reads a running appliance as its operational state and the time left, never its command verbs', () => {
+    renderTile(
+      buildDevice({
+        deviceType: 'Appliance',
+        availabilityDescriptor: {
+          deviceType: 'Appliance',
+          capabilities: [
+            enumCap('appliance.deviceClass', 'Device class', ['laundry_washer']),
+            enumCap('appliance.operationalState', 'Operational state', ['stopped', 'running', 'paused', 'error']),
+            { key: 'appliance.command', kind: CapabilityKind.Enum, controllable: true, label: 'Command', allowedTokens: ['start', 'pause', 'resume', 'stop'], isCritical: false },
+            readingCap('appliance.remainingTime', 'Remaining time', 'second'),
+          ],
+        },
+        canonicalState: {
+          'appliance.deviceClass': enumState('laundry_washer'),
+          'appliance.operationalState': enumState('running'),
+          'appliance.remainingTime': numberState(1830),
+        },
+      }),
+    )
+
+    const state = screen.getByTestId('basic-device-state')
+    expect(state).toHaveTextContent('Running')
+    expect(state).toHaveTextContent('Running · 31 min')
+    expect(state).not.toHaveTextContent('Start')
+    expect(state).not.toHaveTextContent('1830')
+  })
+
+  it.each([
+    ['running', 1830, 'Running · 31 min'],
+    ['stopped', 0, 'Stopped'],
+  ])('reads an appliance with a power switch by its operational state (%s), not by On', (operational, seconds, line) => {
+    renderTile(
+      buildDevice({
+        deviceType: 'Appliance',
+        availabilityDescriptor: {
+          deviceType: 'Appliance',
+          capabilities: [
+            enumCap('appliance.operationalState', 'Operational state', ['stopped', 'running', 'paused', 'error']),
+            readingCap('appliance.remainingTime', 'Remaining time', 'second'),
+            toggleCap('appliance.isOn', 'Power'),
+          ],
+        },
+        canonicalState: {
+          'appliance.operationalState': enumState(operational),
+          'appliance.remainingTime': numberState(seconds),
+          'appliance.isOn': toggleState(true),
+        },
+      }),
+    )
+
+    expect(screen.getByTestId('basic-device-state')).toHaveTextContent(new RegExp(`^${line}$`))
+  })
+
+  it('reads a tariff sensor by its energy price', () => {
+    renderTile(
+      buildDevice({
+        deviceType: 'Sensor',
+        availabilityDescriptor: {
+          deviceType: 'Sensor',
+          capabilities: [readingCap('sensor.energyPrice', 'Energy price', 'currency_per_kilowatt_hour')],
+        },
+        canonicalState: { 'sensor.energyPrice': numberState(0.27345) },
+      }),
+    )
+
+    expect(screen.getByTestId('basic-device-state')).toHaveTextContent('0.273 /kWh')
+  })
+
   it('leads an air-quality sensor with its temperature, not the battery declared before the CO₂', () => {
     const { container } = renderTile(
       sensorTile(
@@ -3399,6 +3468,28 @@ describe('household override of the tile', () => {
     const text = screen.getByTestId('basic-device-state').textContent ?? ''
     expect(text).toContain(formatCanonicalNumber(19, 'celsius'))
     expect(text).not.toContain(formatCanonicalNumber(23, 'celsius'))
+  })
+
+  it.each([
+    [1830, 'Running · 31 min'],
+    [0, 'Running'],
+  ])('speaks a chosen time left of %s seconds only while time is left', (seconds, line) => {
+    renderTile(
+      buildDevice({
+        deviceType: 'Appliance',
+        availabilityDescriptor: descriptor([
+          enumCap('appliance.operationalState', 'Operational state', ['stopped', 'running', 'paused', 'error']),
+          readingCap('appliance.remainingTime', 'Remaining time', 'second'),
+        ]),
+        canonicalState: {
+          'appliance.operationalState': enumState('running'),
+          'appliance.remainingTime': numberState(seconds),
+        },
+        basicTilePreferences: prefs({ stateLine: ['appliance.remainingTime'] }),
+      }),
+    )
+
+    expect(screen.getByTestId('basic-device-state')).toHaveTextContent(new RegExp(`^${line}$`))
   })
 
   it('keeps the automatic state line when the household chose none', () => {

@@ -283,6 +283,7 @@ public sealed class CanonicalDeviceStateMapTests
     [InlineData("sensor.nitrogenDioxide", 21d)]
     [InlineData("sensor.ozone",           60d)]
     [InlineData("sensor.radon",           110d)]
+    [InlineData("sensor.energyPrice",     -0.0125d)]
     public void Number_Resolver_FieldSet_ResolvesNumberWithCorrectValue(string key, double value)
     {
         var sensor = BuildSensorWithField(key, value);
@@ -320,6 +321,7 @@ public sealed class CanonicalDeviceStateMapTests
     [InlineData("sensor.nitrogenDioxide")]
     [InlineData("sensor.ozone")]
     [InlineData("sensor.radon")]
+    [InlineData("sensor.energyPrice")]
     public void Number_Resolver_FieldNull_KeyPresentWithNullValue(string key)
     {
         var sensor = new CanonicalContracts.SensorDevice(
@@ -460,6 +462,7 @@ public sealed class CanonicalDeviceStateMapTests
             "sensor.nitrogenDioxide" => new CanonicalContracts.SensorDevice(id, "s", "S", true, Now) { NitrogenDioxide = value },
             "sensor.ozone"           => new CanonicalContracts.SensorDevice(id, "s", "S", true, Now) { Ozone = value },
             "sensor.radon"           => new CanonicalContracts.SensorDevice(id, "s", "S", true, Now) { Radon = value },
+            "sensor.energyPrice"     => new CanonicalContracts.SensorDevice(id, "s", "S", true, Now) { EnergyPrice = value, EnergyPriceCurrency = "EUR" },
             _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown sensor numeric key")
         };
     }
@@ -810,6 +813,76 @@ public sealed class CanonicalDeviceStateMapTests
         map["chime.sound"]!.Text.Should().Be("ding");
         map["chime.enabled"]!.Toggle.Should().Be(true);
         map["chime.command"].Should().BeNull("a chime plays once and keeps no command state");
+    }
+
+    [Fact]
+    public void Sensor_EnergyPriceCurrency_ResolvesItsIsoCodeAsText()
+    {
+        var sensor = new CanonicalContracts.SensorDevice(Guid.NewGuid(), "tariff-1", "Tariff", Online: true, LastUpdateUtc: Now)
+        {
+            EnergyPrice = 0.2734,
+            EnergyPriceCurrency = "PLN",
+        };
+
+        var descriptor = CanonicalAvailabilityDescriptor(
+            DeviceType.Sensor,
+            ("sensor.energyPrice", CapabilityKind.Number),
+            ("sensor.energyPriceCurrency", CapabilityKind.Text));
+
+        var map = CanonicalDeviceStateMap.Build(StateOf(sensor), descriptor);
+
+        map["sensor.energyPrice"]!.Number.Should().Be(0.2734);
+        map["sensor.energyPriceCurrency"]!.Kind.Should().Be(CapabilityKind.Text);
+        map["sensor.energyPriceCurrency"]!.Text.Should().Be("PLN");
+    }
+
+    [Fact]
+    public void Appliance_ProgrammeState_ResolvesAndTheCommandCarriesNoState()
+    {
+        var washer = new CanonicalContracts.ApplianceDevice(
+            Guid.NewGuid(), "washer-1", "Washer", Online: true, LastUpdateUtc: Now,
+            DeviceClass: "laundry_washer", OperationalState: "running", Command: "start", Mode: "Cotton 40",
+            Phase: "Rinse", RemainingTime: 1800, Error: null, IsOn: true);
+
+        var descriptor = CanonicalAvailabilityDescriptor(
+            DeviceType.Appliance,
+            ("appliance.deviceClass", CapabilityKind.Enum),
+            ("appliance.operationalState", CapabilityKind.Enum),
+            ("appliance.command", CapabilityKind.Enum),
+            ("appliance.mode", CapabilityKind.OpenEnum),
+            ("appliance.phase", CapabilityKind.Text),
+            ("appliance.remainingTime", CapabilityKind.Number),
+            ("appliance.error", CapabilityKind.Text),
+            ("appliance.isOn", CapabilityKind.Toggle));
+
+        var map = CanonicalDeviceStateMap.Build(StateOf(washer), descriptor);
+
+        map["appliance.deviceClass"]!.Text.Should().Be("laundry_washer");
+        map["appliance.operationalState"]!.Text.Should().Be("running");
+        map["appliance.mode"]!.Text.Should().Be("Cotton 40");
+        map["appliance.phase"]!.Text.Should().Be("Rinse");
+        map["appliance.remainingTime"]!.Number.Should().Be(1800);
+        map["appliance.isOn"]!.Toggle.Should().Be(true);
+        map["appliance.error"].Should().BeNull("the washer reports no error");
+        map["appliance.command"].Should().BeNull("a command verb is written, never read back");
+    }
+
+    [Fact]
+    public void Appliance_UnknownOperationalState_StaysNull()
+    {
+        var oven = new CanonicalContracts.ApplianceDevice(
+            Guid.NewGuid(), "oven-1", "Oven", Online: true, LastUpdateUtc: Now, DeviceClass: "oven");
+
+        var descriptor = CanonicalAvailabilityDescriptor(
+            DeviceType.Appliance,
+            ("appliance.operationalState", CapabilityKind.Enum),
+            ("appliance.isOn", CapabilityKind.Toggle));
+
+        var map = CanonicalDeviceStateMap.Build(StateOf(oven), descriptor);
+
+        map.Should().ContainKey("appliance.operationalState");
+        map["appliance.operationalState"].Should().BeNull("a state outside the four base Matter values reads as unknown");
+        map["appliance.isOn"].Should().BeNull();
     }
 
     [Fact]

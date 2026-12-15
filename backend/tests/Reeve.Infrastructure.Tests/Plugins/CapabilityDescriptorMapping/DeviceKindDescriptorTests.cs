@@ -192,6 +192,8 @@ public sealed class DeviceKindDescriptorTests
             ("sensor.nitrogenDioxide", CapabilityKind.Number, false),
             ("sensor.ozone", CapabilityKind.Number, false),
             ("sensor.radon", CapabilityKind.Number, false),
+            ("sensor.energyPrice", CapabilityKind.Number, false),
+            ("sensor.energyPriceCurrency", CapabilityKind.Text, true),
         ],
         ["climate"] =
         [
@@ -271,6 +273,17 @@ public sealed class DeviceKindDescriptorTests
             ("chime.sound", CapabilityKind.OpenEnum, false),
             ("chime.enabled", CapabilityKind.Toggle, false),
         ],
+        ["appliance"] =
+        [
+            ("appliance.deviceClass", CapabilityKind.Enum, true),
+            ("appliance.operationalState", CapabilityKind.Enum, true),
+            ("appliance.command", CapabilityKind.Enum, false),
+            ("appliance.mode", CapabilityKind.OpenEnum, false),
+            ("appliance.phase", CapabilityKind.Text, true),
+            ("appliance.remainingTime", CapabilityKind.Number, true),
+            ("appliance.error", CapabilityKind.Text, true),
+            ("appliance.isOn", CapabilityKind.Toggle, false),
+        ],
         ["mediaplayer"] =
         [
             ("mediaplayer.state", CapabilityKind.Enum, false),
@@ -312,6 +325,7 @@ public sealed class DeviceKindDescriptorTests
         ["smoke"] = (DeviceType.SmokeCoDetector, []),
         ["vacuum"] = (DeviceType.Vacuum, []),
         ["chime"] = (DeviceType.Chime, ["chime.command"]),
+        ["appliance"] = (DeviceType.Appliance, []),
         ["mediaplayer"] = (DeviceType.MediaPlayer, []),
         ["scenecontroller"] = (DeviceType.SceneController, []),
     };
@@ -475,6 +489,8 @@ public sealed class DeviceKindDescriptorTests
             Radon = Numeric(c),
             RainDetected = Toggle(c),
             FreezeDetected = Toggle(c),
+            EnergyPrice = Numeric(c),
+            EnergyPriceCurrency = Text(c),
         },
         "climate" => new DiscoveredClimateDevice("climate", "Climate", null,
             CurrentTemperature: Numeric(c),
@@ -542,6 +558,15 @@ public sealed class DeviceKindDescriptorTests
         },
         "chime" => new DiscoveredChimeDevice("chime", "Chime", null, Enum(c),
             Sound: Enum(c), Enabled: Toggle(c)),
+        "appliance" => new DiscoveredApplianceDevice("appliance", "Appliance", null,
+            DeviceClass: Enum(c),
+            OperationalState: Enum(c),
+            Command: Enum(c),
+            Mode: Enum(c),
+            Phase: Text(c),
+            RemainingTime: Numeric(c),
+            Error: Text(c),
+            IsOn: Toggle(c)),
         "mediaplayer" => new DiscoveredMediaPlayerDevice("mediaplayer", "MediaPlayer", null,
             State: Enum(c),
             Volume: Numeric(c),
@@ -581,6 +606,7 @@ public sealed class DeviceKindDescriptorTests
         "smoke" => new DiscoveredSmokeCoDetectorDevice("smoke", "SmokeCoDetector", null),
         "vacuum" => new DiscoveredVacuumDevice("vacuum", "Vacuum", null),
         "chime" => new DiscoveredChimeDevice("chime", "Chime", null, Enum(c)),
+        "appliance" => new DiscoveredApplianceDevice("appliance", "Appliance", null),
         "mediaplayer" => new DiscoveredMediaPlayerDevice("mediaplayer", "MediaPlayer", null),
         "scenecontroller" => new DiscoveredSceneControllerDevice("scenecontroller", "SceneController", null, AvailableEventTypes: []),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),

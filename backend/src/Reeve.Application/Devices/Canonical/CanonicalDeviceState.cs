@@ -150,7 +150,7 @@ public sealed class CanonicalDeviceState
         return false;
     }
 
-    private static readonly HashSet<string> WriteOnlyKeys = new(StringComparer.Ordinal) { "chime.command" };
+    private static readonly HashSet<string> WriteOnlyKeys = new(StringComparer.Ordinal) { "chime.command", "appliance.command" };
 
     public static bool IsWriteOnly(string capabilityKey) => WriteOnlyKeys.Contains(capabilityKey);
 
@@ -176,7 +176,7 @@ public sealed class CanonicalDeviceState
             CanonicalContracts.SwitchDevice d => TryResolveSwitch(d, capabilityKey, ref kind, ref boolean, ref text),
             CanonicalContracts.LightDevice d => TryResolveLight(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
             CanonicalContracts.OutletDevice d => TryResolveOutlet(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
-            CanonicalContracts.SensorDevice d => TryResolveSensor(d, capabilityKey, ref kind, ref boolean, ref number),
+            CanonicalContracts.SensorDevice d => TryResolveSensor(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
             CanonicalContracts.ClimateDevice d => TryResolveClimate(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
             CanonicalContracts.CoverDevice d => TryResolveCover(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
             CanonicalContracts.LockDevice d => TryResolveLock(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
@@ -193,6 +193,7 @@ public sealed class CanonicalDeviceState
             CanonicalContracts.AlarmControlPanelDevice d => TryResolveAlarmControlPanel(d, capabilityKey, ref kind, ref boolean, ref text),
             CanonicalContracts.CameraDevice d => TryResolveCamera(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
             CanonicalContracts.ChimeDevice d => TryResolveChime(d, capabilityKey, ref kind, ref boolean, ref text),
+            CanonicalContracts.ApplianceDevice d => TryResolveAppliance(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
             CanonicalContracts.SceneControllerDevice d => TryResolveSceneController(d, capabilityKey, ref kind, ref boolean, ref number),
             _ => false,
         };
@@ -289,7 +290,7 @@ public sealed class CanonicalDeviceState
         _ => false,
     };
 
-    private static bool TryResolveSensor(CanonicalContracts.SensorDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref double number) => key switch
+    private static bool TryResolveSensor(CanonicalContracts.SensorDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref double number, ref string? text) => key switch
     {
         "sensor.temperature" => Number(d.Temperature, ref kind, ref number),
         "sensor.humidity" => Number(d.Humidity, ref kind, ref number),
@@ -327,6 +328,8 @@ public sealed class CanonicalDeviceState
         "sensor.nitrogenDioxide" => Number(d.NitrogenDioxide, ref kind, ref number),
         "sensor.ozone" => Number(d.Ozone, ref kind, ref number),
         "sensor.radon" => Number(d.Radon, ref kind, ref number),
+        "sensor.energyPrice" => Number(d.EnergyPrice, ref kind, ref number),
+        "sensor.energyPriceCurrency" => Text(d.EnergyPriceCurrency, ref kind, ref text),
         _ => false,
     };
 
@@ -462,6 +465,18 @@ public sealed class CanonicalDeviceState
     {
         "chime.sound" => OpenEnum(d.Sound, ref kind, ref text),
         "chime.enabled" => d.Enabled is { } enabled && Toggle(enabled, ref kind, ref boolean),
+        _ => false,
+    };
+
+    private static bool TryResolveAppliance(CanonicalContracts.ApplianceDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref double number, ref string? text) => key switch
+    {
+        "appliance.deviceClass" => Enum(d.DeviceClass, ref kind, ref text),
+        "appliance.operationalState" => Enum(d.OperationalState, ref kind, ref text),
+        "appliance.mode" => OpenEnum(d.Mode, ref kind, ref text),
+        "appliance.phase" => Text(d.Phase, ref kind, ref text),
+        "appliance.remainingTime" => Number(d.RemainingTime, ref kind, ref number),
+        "appliance.error" => Text(d.Error, ref kind, ref text),
+        "appliance.isOn" => d.IsOn is { } on && Toggle(on, ref kind, ref boolean),
         _ => false,
     };
 

@@ -460,6 +460,41 @@ public sealed partial class DeviceTileStateTests
         tile.CanToggle.Should().BeFalse("a chime has no on and off state to switch");
     }
 
+    [Theory]
+    [InlineData("running", 1830d, "Running · 31\u00a0min left")]
+    [InlineData("paused", 45d, "Paused · 45\u00a0s left")]
+    [InlineData("stopped", 0d, "Stopped")]
+    [InlineData("error", 3600d, "Error · 1\u00a0h left")]
+    public void An_appliance_reads_as_its_operational_state_and_the_time_left(string state, double remaining, string expected)
+    {
+        var device = Device(
+            "appliance", DeviceType.Appliance,
+            [
+                EnumCap("appliance.operationalState", "Operational state"),
+                new CapabilityAvailability("appliance.command", CapabilityKind.Enum, true, "Command"),
+                NumberCap("appliance.remainingTime", "Remaining time", "second", 0, 259200),
+                OnCap("appliance.isOn"),
+            ],
+            [("appliance.operationalState", Token(state)), ("appliance.remainingTime", Number(remaining)), ("appliance.isOn", Toggle(true))]);
+
+        var tile = Tile(device);
+
+        tile.StatusLine.Should().Be(expected);
+        tile.IconKey.Should().Be("IconAppliance");
+        tile.CanToggle.Should().BeFalse("an appliance runs a programme, so the tile offers no power quick action");
+    }
+
+    [Fact]
+    public void An_appliance_without_an_operational_state_reads_as_on_or_off()
+    {
+        var device = Device(
+            "appliance", DeviceType.Appliance,
+            [OnCap("appliance.isOn")],
+            [("appliance.isOn", Toggle(false))]);
+
+        Tile(device).StatusLine.Should().Be("Off");
+    }
+
     [Fact]
     public void A_reachable_camera_asks_for_its_still_and_an_offline_one_or_a_light_does_not()
     {

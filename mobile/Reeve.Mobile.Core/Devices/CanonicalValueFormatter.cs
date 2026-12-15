@@ -28,6 +28,7 @@ public static class CanonicalValueFormatter
         ["percent_relative_humidity"] = "%",
         ["microgram_per_cubic_meter"] = "µg/m³",
         ["becquerel_per_cubic_meter"] = "Bq/m³",
+        ["currency_per_kilowatt_hour"] = "/kWh",
         ["cubic_meter_per_hour"] = "m³/h",
         ["decibel"] = "dB",
         ["parts_per_million"] = "ppm",
@@ -73,6 +74,7 @@ public static class CanonicalValueFormatter
         ["parts_per_million"] = 0,
         ["ppm"] = 0,
         ["becquerel_per_cubic_meter"] = 0,
+        ["currency_per_kilowatt_hour"] = 3,
         ["microgram_per_cubic_meter"] = 1,
         ["cubic_meter_per_hour"] = 1,
         ["index"] = 1,
@@ -169,6 +171,30 @@ public static class CanonicalValueFormatter
         }
 
         return symbol == "°" ? number + symbol : number + SymbolSpace + symbol;
+    }
+
+    public static string Duration(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds < 0)
+        {
+            return Missing;
+        }
+
+        if (seconds < 60)
+        {
+            return Math.Round(seconds, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.CurrentCulture) + SymbolSpace + "s";
+        }
+
+        var totalMinutes = (int)Math.Ceiling(seconds / 60);
+        var hours = totalMinutes / 60;
+        var minutes = totalMinutes % 60;
+        if (hours == 0)
+        {
+            return minutes.ToString(CultureInfo.CurrentCulture) + SymbolSpace + "min";
+        }
+
+        var hoursText = hours.ToString(CultureInfo.CurrentCulture) + SymbolSpace + "h";
+        return minutes == 0 ? hoursText : hoursText + " " + minutes.ToString(CultureInfo.CurrentCulture) + SymbolSpace + "min";
     }
 
     public static string Token(string? token, string emptyFallback)

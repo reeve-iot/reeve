@@ -52,17 +52,20 @@ const COMMAND_ONLY_KEYS: Readonly<Record<string, readonly string[]>> = {
   Vacuum: ["vacuum.command"],
   MediaPlayer: ["mediaplayer.command"],
   Chime: ["chime.command"],
+  Appliance: ["appliance.command"],
 };
 
 const STRUCTURAL_ONLY_KEYS: Readonly<Record<string, readonly string[]>> = {
   SceneController: ["scenecontroller.channels"],
+  Appliance: ["appliance.deviceClass"],
 };
 
 const DEVICE_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
-const ANCHOR_KEYS: Readonly<Record<string, readonly { key: string; kind: CapabilityKind }[]>> = {
+const ANCHOR_KEYS: Readonly<Record<string, readonly { key: string; kind: CapabilityKind; tokens?: readonly string[] }[]>> = {
   Light: [{ key: "light.isOn", kind: "Toggle" }],
   Sensor: [{ key: "sensor.temperature", kind: "Number" }],
+  Appliance: [{ key: "appliance.deviceClass", kind: "Enum", tokens: ["laundry_washer"] }],
 };
 
 type TargetSpec =
@@ -128,6 +131,8 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "sensor.nitrogenDioxide": "reeveRaw:nitrogenDioxide",
     "sensor.ozone": "reeveRaw:ozone",
     "sensor.radon": "reeveRaw:radon",
+    "sensor.energyPrice": "reeveRaw:energyPrice",
+    "sensor.energyPriceCurrency": "reeveRaw:energyPriceCurrency",
     "sensor.power": "electricalPowerMeasurement.activePower",
     "sensor.energy": "electricalEnergyMeasurement.cumulativeEnergyImported",
     "sensor.voltage": "electricalPowerMeasurement.rmsVoltage",
@@ -323,6 +328,21 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "chime.sound": ["chime.selectedChime", "reeveRaw:sound"],
     "chime.enabled": "chime.enabled",
   },
+  Appliance: {
+    "appliance.deviceClass": "STRUCTURAL_ONLY",
+    "appliance.operationalState": {
+      perToken: {
+        error: ["operationalState.operationalState", "operationalState.operationalError"],
+        default: "operationalState.operationalState",
+      },
+    },
+    "appliance.command": "COMMAND_ONLY",
+    "appliance.mode": ["laundryWasherMode.currentMode", "reeveRaw:mode"],
+    "appliance.phase": "reeveRaw:phase",
+    "appliance.remainingTime": "operationalState.countdownTime",
+    "appliance.error": "reeveRaw:error",
+    "appliance.isOn": "onOff.onOff",
+  },
   Camera: {
     "camera.streamState": "reeveRaw:streamState",
     "camera.motion": "reeveRaw:motion",
@@ -414,7 +434,7 @@ function probeRoutes(type: DeviceType, entry: CatalogEntry): { members: number; 
   const tokens = entry.allowedTokens && entry.allowedTokens.length > 0 ? entry.allowedTokens : SYNTH_TOKENS;
 
   const anchors = (ANCHOR_KEYS[type] ?? []).filter((a) => a.key !== entry.key && a.key !== instanceKey);
-  const capabilities: CapabilityAvailability[] = [cap(instanceKey, kind, tokens), ...anchors.map((a) => cap(a.key, a.kind))];
+  const capabilities: CapabilityAvailability[] = [cap(instanceKey, kind, tokens), ...anchors.map((a) => cap(a.key, a.kind, a.tokens))];
   const descriptor: CapabilityAvailabilityDescriptor = { deviceType: type, capabilities };
   const device: MatterBridgeExposeDevice = {
     logicalDeviceId: DEVICE_ID,
@@ -463,7 +483,7 @@ function probeUndeclaredWrites(type: DeviceType, entry: CatalogEntry): string[] 
   const tokens = entry.allowedTokens && entry.allowedTokens.length > 0 ? entry.allowedTokens : SYNTH_TOKENS;
 
   const anchors = (ANCHOR_KEYS[type] ?? []).filter((a) => a.key !== entry.key && a.key !== instanceKey);
-  const capabilities: CapabilityAvailability[] = [cap(instanceKey, kind, tokens), ...anchors.map((a) => cap(a.key, a.kind))];
+  const capabilities: CapabilityAvailability[] = [cap(instanceKey, kind, tokens), ...anchors.map((a) => cap(a.key, a.kind, a.tokens))];
   const descriptor: CapabilityAvailabilityDescriptor = { deviceType: type, capabilities };
   const device: MatterBridgeExposeDevice = {
     logicalDeviceId: DEVICE_ID,
@@ -722,6 +742,47 @@ describe("STRUCTURAL_ONLY keys demonstrably shape the endpoint plan (not a free 
     expect(one).toHaveLength(1);
     expect(six).toHaveLength(6);
   });
+
+  function appliance(classes: readonly string[], reported?: string): MatterBridgeExposeDevice {
+    return {
+      logicalDeviceId: DEVICE_ID,
+      friendlyName: "Appliance",
+      deviceType: "Appliance",
+      availability: "Online",
+      availabilityDescriptor: {
+        deviceType: "Appliance",
+        capabilities: [
+          { key: "appliance.deviceClass", kind: "Enum", controllable: false, label: "Class", allowedTokens: classes, isCritical: false },
+        ],
+      },
+      ...(reported !== undefined ? { canonicalState: { "appliance.deviceClass": { kind: "Enum", text: reported } } } : {}),
+    };
+  }
+
+  function deviceTypeIds(plans: readonly EndpointPlan[]): number[] {
+    return plans.map((p) => (p.type as unknown as { deviceType: number }).deviceType);
+  }
+
+  it("appliance.deviceClass picks the Matter device type: washer 0x0073, dryer 0x007C, dishwasher 0x0075", () => {
+    const mapper = registry.forType("Appliance")!;
+    expect(deviceTypeIds(mapper.matterEndpoints(appliance(["laundry_washer"])))).toEqual([0x0073]);
+    expect(deviceTypeIds(mapper.matterEndpoints(appliance(["laundry_dryer"])))).toEqual([0x007c]);
+    expect(deviceTypeIds(mapper.matterEndpoints(appliance(["dishwasher"])))).toEqual([0x0075]);
+  });
+
+  it("an appliance class whose Matter device type needs data the contract does not carry builds no endpoint", () => {
+    const mapper = registry.forType("Appliance")!;
+    for (const deviceClass of ["oven", "cooktop", "microwave_oven", "refrigerator"]) {
+      expect(mapper.matterEndpoints(appliance([deviceClass])), deviceClass).toEqual([]);
+    }
+  });
+
+  it("a declaration naming several classes builds nothing, whatever class the appliance reports", () => {
+    const mapper = registry.forType("Appliance")!;
+    const classes = ["laundry_washer", "dishwasher"];
+    expect(mapper.matterEndpoints(appliance(classes))).toEqual([]);
+    expect(mapper.matterEndpoints(appliance(classes, "dishwasher"))).toEqual([]);
+  });
 });
 
 let canConstruct = true;
@@ -918,8 +979,36 @@ maybe("Command-only keys are genuinely wired in Direction B (driven on a live en
     await factory.unexposeDevice(device.logicalDeviceId);
   });
 
+  it("appliance.command — Operational State Start and Pause publish the matching appliance.command", async () => {
+    const device: MatterBridgeExposeDevice = {
+      logicalDeviceId: "44440000-2222-3333-4444-555566667777",
+      friendlyName: "Washer",
+      deviceType: "Appliance",
+      availability: "Online",
+      availabilityDescriptor: {
+        deviceType: "Appliance",
+        capabilities: [
+          exerciseCap("appliance.deviceClass", "Enum", false, ["laundry_washer"]),
+          exerciseCap("appliance.command", "Enum", true, ["start", "pause", "resume", "stop"]),
+        ],
+      },
+    };
+    const built = await factory.exposeDevice(device);
+    const ep = built[0]!.endpoint as Endpoint;
+
+    reset();
+    await act(ep, (a) => a["operationalState"]!["start"]!());
+    await act(ep, (a) => a["operationalState"]!["pause"]!());
+    expect(sink.awaited.map((c) => c.request.values)).toEqual([
+      [{ key: "appliance.command", kind: "Enum", tokenValue: "start" }],
+      [{ key: "appliance.command", kind: "Enum", tokenValue: "pause" }],
+    ]);
+
+    await factory.unexposeDevice(device.logicalDeviceId);
+  });
+
   it("every declared COMMAND_ONLY key has an exercise above (no unproven allowlist entry)", () => {
-    const proven = new Set(["vacuum.command", "mediaplayer.command", "chime.command"]);
+    const proven = new Set(["vacuum.command", "mediaplayer.command", "chime.command", "appliance.command"]);
     const declared = new Set(Object.values(COMMAND_ONLY_KEYS).flat());
     expect([...declared].sort()).toEqual([...proven].sort());
   });

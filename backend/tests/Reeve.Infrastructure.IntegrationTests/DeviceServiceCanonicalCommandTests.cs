@@ -424,6 +424,34 @@ public sealed class DeviceServiceCanonicalCommandTests
     }
 
     [Fact]
+    public async Task SendCanonicalCommandAsync_delivers_an_appliance_pause_command_to_the_plugin()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(SendCanonicalCommandAsync_delivers_an_appliance_pause_command_to_the_plugin));
+        var clock = new TestClock(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+        var (service, plugin, user, deviceId, _) = Arrange(
+            dbContext,
+            clock,
+            deviceType: "Appliance",
+            descriptor: new CapabilityAvailabilityDescriptor(
+                DeviceType.Appliance,
+                new[]
+                {
+                    new CapabilityAvailability(
+                        "appliance.command", CapabilityKind.Enum, Controllable: true, "Command",
+                        AllowedTokens: ApplianceCommandTokens.All),
+                }),
+            supportsTypedCommands: true);
+
+        await service.SendCanonicalCommandAsync(
+            user.Id, deviceId,
+            new CanonicalDeviceCommandRequest(DeviceType.Appliance, new[] { DeviceCommandValue.Enum("appliance.command", ApplianceCommandTokens.Pause) }));
+
+        var command = plugin.ReceivedCommands.Should().ContainSingle().Subject.Command;
+        command.Values.Should().ContainSingle().Which.Should().Match<DeviceCommandValue>(
+            v => v.Key == "appliance.command" && v.TokenValue == "pause");
+    }
+
+    [Fact]
     public async Task SendCanonicalCommandAsync_rejects_number_above_catalog_max()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(SendCanonicalCommandAsync_rejects_number_above_catalog_max));

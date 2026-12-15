@@ -90,6 +90,8 @@ internal static class TypedDeviceSnapshots
                 members.Add("vibrationDetected", sensor.VibrationDetected);
                 members.Add("tamperDetected", sensor.TamperDetected);
                 members.Add("gasDetected", sensor.GasDetected);
+                members.Add("energyPrice", sensor.EnergyPrice);
+                members.Add("energyPriceCurrency", sensor.EnergyPriceCurrency);
                 break;
             case ClimateDevice climate:
                 members.Add("currentTemperature", climate.CurrentTemperature);
@@ -197,6 +199,15 @@ internal static class TypedDeviceSnapshots
             case ChimeDevice chimeSnap:
                 members.Add("sound", chimeSnap.Sound);
                 members.Add("enabled", chimeSnap.Enabled);
+                break;
+            case ApplianceDevice applianceSnap:
+                members.Add("deviceClass", applianceSnap.DeviceClass);
+                members.Add("operationalState", applianceSnap.OperationalState);
+                members.Add("mode", applianceSnap.Mode);
+                members.Add("phase", applianceSnap.Phase);
+                members.Add("remainingTime", applianceSnap.RemainingTime);
+                members.Add("error", applianceSnap.Error);
+                members.Add("on", applianceSnap.IsOn);
                 break;
             case CameraDevice cameraSnap:
                 members.Add("streamState", cameraSnap.StreamState);

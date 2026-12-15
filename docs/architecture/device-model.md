@@ -167,12 +167,17 @@ vendor vocabulary onto that set and cannot invent a capability or a token. Addin
 
 `Switch`, `Light`, `Outlet`, `Sensor`, `Climate`, `Cover`, `Lock`, `Fan`, `SmokeCoDetector`, `GasDetector`, `Valve`,
 `Coordinator`, `Siren`, `Humidifier`, `WaterHeater`, `Vacuum`, `SceneController`, `MediaPlayer`, `AlarmControlPanel`,
-`Unknown`, `Camera`, `Chime`, in ordinal order.
+`Unknown`, `Camera`, `Chime`, `Appliance`, in ordinal order.
 
 - `SceneController` is stateless. `Unknown` is the absence of a classification.
 - Smoke and carbon monoxide share one record.
 - A `Chime` plays a sound once and keeps no on/off state. `chime.command` is a write-only command with the single token
   `play`, so it has no state to restore and a scene never captures it; `chime.sound` and `chime.enabled` are settings.
+- An `Appliance` is a household machine that runs a programme: a washer, dryer, dishwasher, oven, cooktop, microwave or
+  refrigerator, named by the read-only `appliance.deviceClass`. `appliance.operationalState` (`stopped`, `running`,
+  `paused`, `error`) is what it is doing, `appliance.command` (`start`, `pause`, `resume`, `stop`) is a write-only verb
+  set, so a scene never captures it and a state-change trigger refuses it, and `appliance.mode` is the programme.
+  `phase`, `remainingTime` (seconds, at most three days), `error` and the `isOn` power switch complete it.
 - A water heater reports its tank, not the room, so it starts excluded from room and home temperature averages.
 
 `Sensor` is deliberately wide: one record with the curated set of home-relevant measurements plus one named typed toggle

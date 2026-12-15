@@ -355,11 +355,12 @@ exit 125. See [Matter bridge](operations/matter-bridge.md).
 
 Cause: the device produced no Matter endpoint: its type is not mapped, its plan is empty, or the mapper produced an
 endpoint that matter.js rejects. The bridge logs it at warn and counts it in a gauge of exposed devices without an
-endpoint; a non-zero value is always a defect worth reporting. Health, the endpoint gauge and the UI look healthy
-otherwise.
+endpoint; a non-zero value is a defect worth reporting, unless the device is an appliance the bridge does not expose.
+Health, the endpoint gauge and the UI look healthy otherwise.
 
 Also check: a camera with no media plane is exposed as a snapshot camera; coordinators are exposed only when opted in;
-Google Home ignores room hints and asks you to place each device.
+only washers, dryers and dishwashers among appliances are exposed (`bridge.appliance_class_not_bridged`); Google Home
+ignores room hints and asks you to place each device.
 
 ## Android app
 

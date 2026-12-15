@@ -33,11 +33,14 @@ import CloudOutlined from '@mui/icons-material/CloudOutlined'
 import FactoryOutlined from '@mui/icons-material/FactoryOutlined'
 import BubbleChartOutlined from '@mui/icons-material/BubbleChartOutlined'
 import HealthAndSafetyOutlined from '@mui/icons-material/HealthAndSafetyOutlined'
+import SellOutlined from '@mui/icons-material/SellOutlined'
+import TimerOutlined from '@mui/icons-material/TimerOutlined'
 
 import { CapabilityKind } from '../../../contracts/capabilityAvailability'
 import { numberValue, toggleValue, formatCanonicalNumber } from './capabilityRendering'
 import type { CapabilityModelEntry } from './capabilityRendering'
 import { isDiagnosticCapability } from '../capabilityRole'
+import { formatRemainingTime } from './applianceState'
 
 export type TonePalette = 'success.main' | 'warning.main' | 'error.main' | 'text.primary' | 'text.disabled'
 export type ToneBg = 'success.50' | 'warning.50' | 'error.50' | 'surface.inset' | 'info.50' | 'primary.50'
@@ -383,6 +386,30 @@ export const SENSOR_TREATMENTS: Record<string, SensorTreatment> = {
     label: 'Current',
     icon: PowerOutlined,
     format: numFmt,
+    tone: () => NEUTRAL,
+  },
+  'sensor.energyPrice': {
+    group: 'power',
+    label: 'Energy price',
+    icon: SellOutlined,
+    format: numFmt,
+    tone: () => NEUTRAL,
+  },
+  'sensor.energyPriceCurrency': {
+    group: 'power',
+    label: 'Price currency',
+    icon: SellOutlined,
+    format: (entry) => (entry.value?.kind === CapabilityKind.Text ? entry.value.text : null),
+    tone: () => NEUTRAL,
+  },
+  'appliance.remainingTime': {
+    group: 'device',
+    label: 'Remaining',
+    icon: TimerOutlined,
+    format: (entry) => {
+      const seconds = numberValue(entry)
+      return seconds == null ? null : formatRemainingTime(seconds)
+    },
     tone: () => NEUTRAL,
   },
 

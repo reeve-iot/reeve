@@ -252,6 +252,17 @@ Upgrading:
 - **Rain and freeze readings.** A `Sensor` can report `sensor.rainDetected` and `sensor.freezeDetected`. They show on
   tiles like a leak does ("Raining" and "Freezing"), a freeze raises the room's safety alarm and rain does not, and the
   Matter bridge exposes them as a Rain Sensor and a Water Freeze Detector.
+- **Reeve SDK 1.8.0.** The host provides SDK 1.8.0, so a plugin whose manifest requires it installs. SDK 1.7.0 adds the
+  `Appliance` device type and the sensor energy price; SDK 1.8.0 adds the `workflows.script-host` permission code,
+  which the host parses.
+- **Appliances.** An `Appliance` device (a washer, dryer, dishwasher, oven, cooktop, microwave or refrigerator) reports
+  its programme state, programme, phase, time left and error, and takes the write-only verbs `start`, `pause`,
+  `resume` and `stop`. The web application shows it with the verbs its state accepts, its programme and power, and
+  the mobile companion shows its state and time left on the tile. A scene does not capture the verbs. The Matter
+  bridge exposes washers, dryers and dishwashers as their Matter device types with Operational State and programme
+  modes.
+- **Energy price.** A `Sensor` can report `sensor.energyPrice` per kilowatt-hour with its currency in
+  `sensor.energyPriceCurrency`; tiles and controls show it as "0.273 /kWh".
 - **Plugin pools.** A pool is a process that runs plugin types and connects to the backend with a token. On a clustered
   backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a person,
   an automation or another plugin does with a running instance reaches it from every replica (see the next entry). The

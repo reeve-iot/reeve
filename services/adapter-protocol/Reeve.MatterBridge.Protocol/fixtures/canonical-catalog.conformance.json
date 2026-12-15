@@ -22,7 +22,8 @@
     "AlarmControlPanel",
     "Unknown",
     "Camera",
-    "Chime"
+    "Chime",
+    "Appliance"
   ],
   "capabilityKinds": [
     "Toggle",
@@ -299,6 +300,14 @@
       {
         "key": "sensor.freezeDetected",
         "kind": "Toggle"
+      },
+      {
+        "key": "sensor.energyPrice",
+        "kind": "Number"
+      },
+      {
+        "key": "sensor.energyPriceCurrency",
+        "kind": "Text"
       }
     ],
     "Climate": [
@@ -1145,9 +1154,64 @@
         "key": "chime.enabled",
         "kind": "Toggle"
       }
+    ],
+    "Appliance": [
+      {
+        "key": "appliance.deviceClass",
+        "kind": "Enum",
+        "allowedTokens": [
+          "microwave_oven",
+          "oven",
+          "cooktop",
+          "dishwasher",
+          "laundry_washer",
+          "laundry_dryer",
+          "refrigerator"
+        ]
+      },
+      {
+        "key": "appliance.operationalState",
+        "kind": "Enum",
+        "allowedTokens": [
+          "stopped",
+          "running",
+          "paused",
+          "error"
+        ]
+      },
+      {
+        "key": "appliance.command",
+        "kind": "Enum",
+        "allowedTokens": [
+          "start",
+          "pause",
+          "resume",
+          "stop"
+        ]
+      },
+      {
+        "key": "appliance.mode",
+        "kind": "OpenEnum"
+      },
+      {
+        "key": "appliance.phase",
+        "kind": "Text"
+      },
+      {
+        "key": "appliance.remainingTime",
+        "kind": "Number"
+      },
+      {
+        "key": "appliance.error",
+        "kind": "Text"
+      },
+      {
+        "key": "appliance.isOn",
+        "kind": "Toggle"
+      }
     ]
   },
-  "distinctKeyCount": 209,
+  "distinctKeyCount": 219,
   "optionSemantics": {
     "vacuum.fanSpeed": [
       "vacuum",

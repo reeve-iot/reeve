@@ -20,7 +20,8 @@ export type DeviceType =
   | "AlarmControlPanel"
   | "Unknown"
   | "Camera"
-  | "Chime";
+  | "Chime"
+  | "Appliance";
 
 export type CapabilityKind =
   | "Toggle"
