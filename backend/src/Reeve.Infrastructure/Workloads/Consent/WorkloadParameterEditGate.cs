@@ -11,7 +11,6 @@ using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Secrets;
-using Reeve.Infrastructure.Workloads;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -92,11 +91,6 @@ public sealed partial class WorkloadParameterEditGate(
         capabilities.Ensure(CapabilitySwitches.WorkloadOperations, caller, "Editing workload parameters is refused.");
         ArgumentNullException.ThrowIfNull(newValues);
         ArgumentNullException.ThrowIfNull(approveAuthorized);
-
-        if (NotOfferedWorkloadSurface.RefusalFor(newValues) is { } notOffered)
-        {
-            return new(WorkloadParameterEditGateOutcome.ValidationFailed, Error: notOffered);
-        }
 
         var loadStep = await LoadAsync(workloadInstanceId, cancellationToken).ConfigureAwait(false);
         if (loadStep.Refusal is { } loadRefusal)

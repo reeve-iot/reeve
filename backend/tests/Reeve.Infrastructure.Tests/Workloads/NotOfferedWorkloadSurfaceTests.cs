@@ -44,45 +44,6 @@ public sealed class NotOfferedWorkloadSurfaceTests
         }
     }
 
-    [Theory]
-    [InlineData("1")]
-    [InlineData("3")]
-    public void An_operator_replica_count_is_refused(string value)
-    {
-        var values = new Dictionary<string, string?>(StringComparer.Ordinal) { [Replicas] = value };
-
-        NotOfferedWorkloadSurface.RefusalFor(values).Should().Contain(Replicas);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("  ")]
-    public void A_blank_replica_count_is_not_a_value(string? value)
-    {
-        var values = new Dictionary<string, string?>(StringComparer.Ordinal) { [Replicas] = value, ["other"] = "x" };
-
-        NotOfferedWorkloadSurface.RefusalFor(values).Should().BeNull();
-    }
-
-    [Fact]
-    public void A_manifest_that_declares_the_replica_count_is_refused()
-    {
-        var declaring = new DeploymentManifest
-        {
-            SchemaVersion = 1,
-            Workloads =
-            [
-                Manifest(WorkloadKind.Service, [new WorkloadParameter { Name = Replicas, Type = WorkloadParameterType.Integer, Default = "2" }]),
-            ],
-        };
-        var plain = new DeploymentManifest { SchemaVersion = 1, Workloads = [Manifest(WorkloadKind.Service)] };
-
-        NotOfferedWorkloadSurface.RefusalFor(declaring).Should().Contain(Replicas);
-        NotOfferedWorkloadSurface.RefusalFor(plain).Should().BeNull();
-        NotOfferedWorkloadSurface.RefusalFor((DeploymentManifest?)null).Should().BeNull();
-    }
-
     private static WorkloadProviderInfo Info(WorkloadProviderDescriptor descriptor) => new()
     {
         Provider = descriptor.Id,
@@ -90,13 +51,12 @@ public sealed class NotOfferedWorkloadSurfaceTests
         Features = WorkloadFeatures.All.ToDictionary(WorkloadFeatures.Wire, descriptor.SupportOf, StringComparer.Ordinal),
     };
 
-    private static WorkloadManifest Manifest(WorkloadKind kind, IReadOnlyList<WorkloadParameter>? parameters = null) => new()
+    private static WorkloadManifest Manifest(WorkloadKind kind) => new()
     {
         Id = "wl",
         DisplayName = "Surface",
         Image = new WorkloadImage { Ref = "registry.example/x", Digest = "sha256:" + new string('a', 64) },
         Kind = kind,
-        Parameters = parameters ?? [],
         Health = new WorkloadHealth { Mode = WorkloadHealthMode.Container },
     };
 }

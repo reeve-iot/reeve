@@ -191,19 +191,6 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
     }
 
     [Fact]
-    public async Task A_replica_count_is_refused_before_anything_is_read()
-    {
-        var instance = SeedDevice();
-
-        var result = await EditAsync(instance, Values(("workload.replicas", "3")));
-
-        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.ValidationFailed);
-        result.Error.Should().Contain("workload.replicas");
-        await requirements.DidNotReceiveWithAnyArgs().ForParameterEditAsync(default, default!, default);
-        edits.Calls.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task Requirements_the_library_cannot_find_are_not_found()
     {
         var instance = SeedDevice();

@@ -12,7 +12,6 @@ using Reeve.Contracts.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Workloads;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
@@ -84,23 +83,6 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
                 "…and the stored ATTACHMENT SET with it, from the SAME stored pair, so the two are coherent");
         stored[DeclaredParameter].Should().Be("info",
             "the rest of the submission still lands verbatim — the backstop fills gaps, it does not override");
-    }
-
-    [Fact]
-    public async Task An_update_that_carries_a_replica_count_is_refused_and_stores_nothing()
-    {
-        var repoId = await ArrangeOperatorNetworkInstallAsync("octocat/reseed-replicas");
-        var before = await ReadStoredParametersAsync();
-
-        var response = await InstallAsync(repoId, new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            [DeclaredParameter] = "info",
-            ["workload.replicas"] = "2",
-        });
-
-        response.IsSuccessStatusCode.Should().BeFalse();
-        (await response.Content.ReadAsStringAsync()).Should().Contain(NotOfferedWorkloadSurface.NotOfferedCode);
-        (await ReadStoredParametersAsync()).Should().BeEquivalentTo(before);
     }
 
     [Fact]

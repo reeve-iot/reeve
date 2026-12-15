@@ -118,12 +118,9 @@ update is active. An update keeps every override except for workloads named in
 it. The value is stored and validated on every provider; elsewhere the workload runs without one and reports it as a
 degradation.
 
-`workload.replicas` is reserved by the workloads library for a `service` workload, but Reeve does not offer it: every
-workload runs one replica. The install and edit forms do not show it and the provider feature list leaves it out. A
-plugin install or update that carries a value for it, or whose manifest declares a parameter of that name, is refused
-with `reserved_parameter_not_offered`. A parameter edit with a value answers `400`, and an application preview or
-deploy with one answers `409` with the code `invalid`. Each refusal names the parameter; remove the value or the
-declaration to go on.
+`workload.replicas` is reserved by the workloads library for a `service` workload, but Reeve does not offer it: the
+install and edit forms do not show it and the provider feature list leaves it out, so every workload runs one
+replica.
 
 `security.runAsUser`, `security.runAsGroup` and `security.fsGroup` set the user, the primary group and the volume
 group a workload's container runs with, on every provider. They are the operator's choice: a manifest may suggest

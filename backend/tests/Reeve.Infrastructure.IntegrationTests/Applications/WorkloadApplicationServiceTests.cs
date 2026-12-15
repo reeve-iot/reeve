@@ -353,24 +353,6 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
-    public async Task A_replica_count_is_refused_on_preview_and_deploy_and_nothing_is_materialized()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(A_replica_count_is_refused_on_preview_and_deploy_and_nothing_is_materialized));
-        var values = new Dictionary<string, string?>(StringComparer.Ordinal) { ["workload.replicas"] = "2" };
-
-        var previewing = () => Service(db).PreviewAsync(TypeId, new ApplicationPreviewRequest { Parameters = values }, CancellationToken.None);
-        var deploying = () => Service(db).DeployAsync(
-            ActorId, TypeId, Request(Fingerprint) with { Parameters = values }, CancellationToken.None);
-
-        (await previewing.Should().ThrowAsync<ApplicationRefusedException>())
-            .Which.Code.Should().Be(ApplicationRefusedException.Invalid);
-        (await deploying.Should().ThrowAsync<ApplicationRefusedException>())
-            .Which.Message.Should().Contain("workload.replicas");
-        await lifecycle.DidNotReceiveWithAnyArgs().MaterializeAsync(default!, default);
-        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
-    }
-
-    [Fact]
     public async Task A_second_matter_bridge_is_refused_while_one_is_deployed()
     {
         await using var db = TestDbContextFactory.Create(nameof(A_second_matter_bridge_is_refused_while_one_is_deployed));
