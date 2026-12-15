@@ -377,11 +377,13 @@ test.describe('Plugin Marketplace E2E', () => {
       await page.getByTestId('additional-asks-confirm').click()
       await expect(page.getByTestId('additional-asks-confirm')).toHaveCount(0, { timeout: 15_000 })
 
-      await expect.poll(async () => {
+      const cacheEntry = async () => {
         const response = await api.get(`/api/plugins/types/${encodeURIComponent(seed.pluginTypeId)}/permissions`)
-        const body = await response.json() as { permissions: { code: string; granted: boolean }[] }
-        return body.permissions.find((permission) => permission.code === 'cache')?.granted ?? false
-      }, { timeout: 15_000 }).toBe(tickCache)
+        const body = await response.json() as { permissions: { code: string; requested: boolean; granted: boolean }[] }
+        return body.permissions.find((permission) => permission.code === 'cache')
+      }
+      await expect.poll(async () => (await cacheEntry())?.requested ?? false, { timeout: 15_000 }).toBe(true)
+      expect((await cacheEntry())?.granted).toBe(tickCache)
     } finally {
       await api.dispose()
     }
