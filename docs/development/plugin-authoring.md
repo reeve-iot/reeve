@@ -727,20 +727,22 @@ The blocks of a native plugin run in the pool, and the backend registers them fr
   blocks of the plugin out, while a block the block registry refuses, such as one that
   controls flow, or one whose input and output ports share a name, is refused alone.
 
-A block that runs C# scripts in its pool, the plugin type `csharp-script` with the block `CSharpScript`, gets the
-script host from `context.HostServices.TryGet<IScriptHostServices>()`:
+A block of any native plugin whose grant holds `workflows.script-host` gets the script host from
+`context.HostServices.TryGet<IScriptHostServices>()`. The plugin type `csharp-script` with the block `CSharpScript`
+runs C# scripts through it. A plugin that shares a pool with such a plugin shares its process; the operator decides
+which plugins share a pool:
 
 - The id `CSharpScript` is given only to a block of the type `csharp-script` that declares `IsPrivileged`, only while
   C# scripting is switched on, and only when the built-in script block does not hold it.
-- The script host is there only when the operator granted `workflows.script-host`. Every call acts as the workflow
+- The script host is there only when the operator granted `workflows.script-host`, to any plugin type. Every call acts as the workflow
   owner and in the run's execution; you cannot name another user.
-- `Time` reads the backend's clock, `Logger` is your scope's logger, and `CreateHttpClient` builds a client of your
-  outbound egress, so it needs `http.outbound`. `GuardEgress` changes nothing in a pool, where the egress proxy guards
+- `Time` reads the backend's clock as it was when the backend issued the call, before any wait for a place. `Logger`
+  is your scope's logger, and `CreateHttpClient` builds a client of your outbound egress, so it needs `http.outbound`. `GuardEgress` changes nothing in a pool, where the egress proxy guards
   every request.
 - `TriggerWorkflowAsync` waits for the workflow without a deadline and throws the same `WorkflowStartRefusedException`,
   `WorkflowVersionRefusedException` and `WorkflowParkedException` as the built-in block, and refuses a cycle and a chain
   deeper than ten. A block of your type in the started workflow fails with `plugin-block-nested-places-taken` when all
-  16 places of your type are taken.
+  16 places of your type are taken; the 32-per-work and 48-per-session limits queue.
 - A call fails with an `InvalidOperationException` when the execution was forwarded to the backend that hosts your
   pool: the script host is served only on that backend's own executions.
 

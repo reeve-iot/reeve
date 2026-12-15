@@ -124,7 +124,7 @@ public sealed class PluginReplicaOutcomesTests
     }
 
     private PluginReplicaOutcomes Reader(WorkflowBlockRegistry? registry = null) =>
-        new(_census, _coordinator, _records, _process, registry ?? new WorkflowBlockRegistry([], []));
+        new(_census, _coordinator, _records, _process, registry ?? new WorkflowBlockRegistry([], [], true));
 
     private static ReplicaTypeReport Report(string replicaId) =>
         new(replicaId, TypeId, Guid.NewGuid(), 1, ReplicaTypeState.NotRegistered, null, SafeModeCause.Off, []);

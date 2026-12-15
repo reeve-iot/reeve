@@ -17,7 +17,7 @@ public sealed class WorkflowExecutionLogDanglingReferenceTests
 {
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
     private readonly TriggerPluginRegistry triggerRegistry = new([], []);
-    private readonly WorkflowBlockRegistry blockRegistry = new([], []);
+    private readonly WorkflowBlockRegistry blockRegistry = new([], [], true);
 
     private WorkflowService CreateService(ReeveDbContext db) => new(
         db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry, clock),

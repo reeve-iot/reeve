@@ -150,7 +150,7 @@ public sealed partial class DemoContentBuilderTests
             new AuthorizingSubWorkflowBlockFactory(),
             new IncrementHelperBlockFactory(),
         ],
-        []);
+        [], true);
 
     [Fact]
     public async Task BuildAsync_with_C_sharp_scripting_switched_off_builds_no_script_workflow_and_still_publishes_every_other_one()
@@ -162,7 +162,7 @@ public sealed partial class DemoContentBuilderTests
         var withoutScript = new WorkflowBlockRegistry(
             [new IfElseBlockFactory(), new SendNotificationBlockFactory(), new ActivateSceneBlockFactory(), new WaitForDurationBlockFactory(),
                 new SetPropertyBlockFactory(), new GetPropertyBlockFactory(), new AuthorizingSubWorkflowBlockFactory(), new IncrementHelperBlockFactory()],
-            []);
+            [], true);
 
         var build = () => CreateBuilder(dbContext, capabilities: DeploymentCapabilities.Off(CapabilitySwitches.CSharpScripting), blocks: withoutScript)
             .BuildAsync(target, inventory, rooms, CancellationToken.None);

@@ -108,7 +108,7 @@ public sealed class WorkflowContainerCeilingTests : IDisposable
         factory.Create().Returns(plugin);
 
         var engine = TestWorkflowEngine.Create(
-            _scopeFactory, new WorkflowBlockRegistry([factory], []), _loggerFactory, TestDomainMetrics.Create(),
+            _scopeFactory, new WorkflowBlockRegistry([factory], [], true), _loggerFactory, TestDomainMetrics.Create(),
             _notifier,
             Options.Create(new WorkflowOptions
             {

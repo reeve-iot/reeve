@@ -46,7 +46,7 @@ public sealed class BlueprintScriptApprovalGateTests
     private static Task<BlueprintGatedContent> GateAsync(string content, bool approveScripts)
         => new BlueprintScriptGate(
                 MayScript(), Substitute.For<IAuditWriter>(), DeploymentCapabilities.All,
-                new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []))
+                new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true))
             .GateContentAsync(
                 new BlueprintGateRequest(Guid.NewGuid(), "nested-bp", BlueprintTrustLevel.Community, approveScripts, "blueprint-install"),
                 1_000_000, isTampered: false, content, CancellationToken.None);

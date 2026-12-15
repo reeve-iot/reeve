@@ -65,7 +65,7 @@ public sealed class BlueprintRepositoryServiceCatalogTests : IDisposable
         blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
         scopeFactory: null!, changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(),
         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
-        capabilities: DeploymentCapabilities.All, blockRegistry: new WorkflowBlockRegistry([new CSharpScriptBlockFactory()], []),
+        capabilities: DeploymentCapabilities.All, blockRegistry: new WorkflowBlockRegistry([new CSharpScriptBlockFactory()], [], true),
         syncLocks: Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
         marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()),
         logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BlueprintRepositoryService>.Instance);

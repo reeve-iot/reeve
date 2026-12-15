@@ -216,7 +216,7 @@ public sealed class NativeHotInstallTypeVisibilityTests
 
         var runtimeRecords = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
         var ledger = new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger();
-        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []);
+        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true);
         var slots = new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots();
         var registrar = new NativeRegistrar(
             new Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue(

@@ -125,7 +125,7 @@ public sealed class RecoverySweepParityTests
         var suspensions = new WorkflowSuspensionService(
             scopeFactory, TestDomainMetrics.Create());
         var registry = new WorkflowBlockRegistry(
-            [new WaitForTriggerBlockFactory(), new CountingBlockFactory(counter)], []);
+            [new WaitForTriggerBlockFactory(), new CountingBlockFactory(counter)], [], true);
         var notifier = Substitute.For<Reeve.Application.Automations.IWorkflowExecutionNotifier>();
 
         var engine = TestWorkflowEngine.Create(

@@ -33,7 +33,7 @@ public sealed class WorkflowBundleServiceAtomicityTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
 
-        var blocks = new WorkflowBlockRegistry([], []);
+        var blocks = new WorkflowBlockRegistry([], [], true);
         return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, new TriggerPluginRegistry([], []), Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
     }
 
@@ -45,9 +45,9 @@ public sealed class WorkflowBundleServiceAtomicityTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         return new WorkflowBundleService(db, db.WorkflowStore(), clock, workflowService,
-            WorkflowContextForTests.DraftPublisherFor(db, new WorkflowBlockRegistry([], [])),
+            WorkflowContextForTests.DraftPublisherFor(db, new WorkflowBlockRegistry([], [], true)),
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
-            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new WorkflowBlockRegistry([], []), null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), capabilities, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>());
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new WorkflowBlockRegistry([], [], true), null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), capabilities, NSubstitute.Substitute.For<Reeve.Application.Scenes.ISceneService>());
     }
 
     private const string DefinitionThatDoesNotCompile =
@@ -325,7 +325,7 @@ public sealed class WorkflowBundleServiceAtomicityTests
         var db = await TestDbContextFactory.CreateAsync(nameof(A_failed_remap_after_the_commit_is_that_workflows_own_outcome_and_the_rest_still_publish));
         var userId = Guid.NewGuid();
         await db.SeedUserAsync(userId);
-        var blocks = new WorkflowBlockRegistry([new Reeve.Infrastructure.Automations.Blocks.AuthorizingSubWorkflowBlockFactory()], []);
+        var blocks = new WorkflowBlockRegistry([new Reeve.Infrastructure.Automations.Blocks.AuthorizingSubWorkflowBlockFactory()], [], true);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         var real = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, new TriggerPluginRegistry([], []), Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);

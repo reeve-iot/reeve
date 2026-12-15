@@ -103,7 +103,7 @@ public sealed class WorkflowSeamsTests
 
         using var engine = TestWorkflowEngine.Create(
             Substitute.For<IServiceScopeFactory>(),
-            new WorkflowBlockRegistry([], []),
+            new WorkflowBlockRegistry([], [], true),
             NullLoggerFactory.Instance,
             Substitute.For<IWorkflowMetrics>(),
             Substitute.For<IWorkflowNodeObserver>(),

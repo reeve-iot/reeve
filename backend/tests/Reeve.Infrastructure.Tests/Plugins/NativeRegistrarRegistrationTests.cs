@@ -34,7 +34,7 @@ public sealed class NativeRegistrarRegistrationTests
             new Reeve.Tests.Shared.Fakes.FakeTargetableTypes());
         services.AddSingleton(Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger>();
-        services.AddSingleton(new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []));
+        services.AddSingleton(new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>(new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots());
         services.AddSingleton(sp => Pools.Pooled.PooledPartsRig.RegistrarOver(
             new Pools.Pooled.FakeAssemblyPaths(),

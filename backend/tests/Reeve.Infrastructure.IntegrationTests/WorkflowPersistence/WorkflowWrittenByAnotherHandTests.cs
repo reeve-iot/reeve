@@ -106,7 +106,7 @@ public sealed class WorkflowWrittenByAnotherHandTests
         blockFactory.Create().Returns(blockPlugin);
 
         var engine = TestWorkflowEngine.Create(
-            _scopeFactory, new WorkflowBlockRegistry([blockFactory], []), _loggerFactory,
+            _scopeFactory, new WorkflowBlockRegistry([blockFactory], [], true), _loggerFactory,
             TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
@@ -166,7 +166,7 @@ public sealed class WorkflowWrittenByAnotherHandTests
         WorkflowContextForTests.ServedBy(_serviceProvider, db);
 
         var engine = TestWorkflowEngine.Create(
-            _scopeFactory, new WorkflowBlockRegistry([], []), _loggerFactory,
+            _scopeFactory, new WorkflowBlockRegistry([], [], true), _loggerFactory,
             TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 

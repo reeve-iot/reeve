@@ -99,7 +99,7 @@ public sealed class RecoverySweepTests
             scopes, Substitute.For<ILogger<WorkflowExecutionStateStore>>());
         var suspensions = new WorkflowSuspensionService(
             scopes, TestDomainMetrics.Create());
-        var registry = new WorkflowBlockRegistry(blocks, []);
+        var registry = new WorkflowBlockRegistry(blocks, [], true);
         var notifier = Substitute.For<Reeve.Application.Automations.IWorkflowExecutionNotifier>();
 
         var engine = TestWorkflowEngine.Create(

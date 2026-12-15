@@ -132,7 +132,7 @@ public sealed class WorkflowClusterSeamReachTests : IAsyncLifetime, IClassFixtur
 
         var engine = TestWorkflowEngine.Create(
             scopeFactory,
-            new WorkflowBlockRegistry([factory], []),
+            new WorkflowBlockRegistry([factory], [], true),
             NullLoggerFactory.Instance,
             new Reeve.Infrastructure.Automations.Seams.ReeveWorkflowMetrics(TestDomainMetrics.Create()),
             Substitute.For<IWorkflowExecutionNotifier>(),

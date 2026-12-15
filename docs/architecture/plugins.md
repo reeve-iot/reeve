@@ -2542,7 +2542,7 @@ with that text. No new start of a workflow that holds one of the blocks is admit
 `plugin.block.execute` runs one execution of one block in a type scope and is answered by the block endpoints of
 `PoolEndpointSets.Types`. It carries a `BlockExecuteRequest`: the block type id, the inputs as JSON, the node id, the
 execution id, the user id, the outputs the node declares, an optional reveal handle, the port type of each input
-written through one, and the backend's clock when it sent the call. It is answered with a
+written through one, and the backend's clock when it issued the call. It is answered with a
 `BlockExecuteResponse` of the outputs as JSON. Both print the names of their members and never a value. The call runs
 under the scope's binding and counts as one call of the scope, so a close waits for it. A cancelled call cancels the
 block's token and ends as any cancelled call does.
@@ -2770,8 +2770,9 @@ The pool offers it only when the scope's grant holds `workflows.script-host`, an
 
 - `OwnerUserId` and `ExecutionId` are the user id and the execution id of the request, and `CancellationToken` is the
   execution's token.
-- `Time` is the backend's clock: `BlockExecuteRequest.HostTime`, the backend's `ISystemClock` when it sent the call,
-  plus the time that passed in the pool since the execution began.
+- `Time` is the backend's clock: `BlockExecuteRequest.HostTime`, the backend's `ISystemClock` when the backend issued
+  the call, plus the time that passed in the pool since the execution began. The backend takes it before the call
+  waits for a place, so a block that waited reads a clock behind by that wait.
 - `Logger` is the scope's logger.
 - `CreateHttpClient` builds a client of the plugin's pool egress (`IHttpEgress`), so it needs `http.outbound`, and only
   `Timeout` of the options applies. `GuardEgress` has no effect in a pool: the pool's egress proxy is the guard.
@@ -2783,7 +2784,9 @@ Every other member is one host target of `ScriptHostTargets` (`host.script.devic
 through `PoolContractJson`, the requests and answers through the strict context `PoolScriptJson`, and no record prints a
 value. `ScriptHostEndpoints` serves them on the backend:
 
-- A target serves a type binding only. It refuses a binding whose grant lacks `workflows.script-host` with
+- A target serves a type binding only, of any plugin type whose grant holds `workflows.script-host`, not only
+  `csharp-script`. A plugin that shares a pool with such a plugin shares its process: the pool is the isolation unit, and
+  the operator decides which plugins share one. It refuses a binding whose grant lacks `workflows.script-host` with
   `permission_denied`, and a binding that carries no run with `script_host_no_run_context`, which the pool raises as an
   `InvalidOperationException`.
 - The run is pinned to the binding. The proxy of a block captures the run's owner, its execution id and the script
@@ -2804,7 +2807,8 @@ value. `ScriptHostEndpoints` serves them on the backend:
 A workflow a script starts may run a block of the same type, and that block needs a place of `type:<id>/blocks` while
 the block that started it holds one. The backend counts the places it has taken under each work owner on each replica,
 and a block executing in a run that a script started is refused with `plugin-block-nested-places-taken` when all
-sixteen are taken, instead of queueing behind blocks that wait for it. Any other block queues as before.
+sixteen are taken, instead of queueing behind blocks that wait for it. Only the sixteen places of the block's type are
+counted: the limits of 32 calls per work and 48 per session still queue. Any other block queues as before.
 
 ### What proves the workflow blocks of a pooled type
 

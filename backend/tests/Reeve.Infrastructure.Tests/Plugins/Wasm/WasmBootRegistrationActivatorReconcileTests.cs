@@ -72,7 +72,7 @@ public sealed class WasmBootRegistrationActivatorReconcileTests
             new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()));
 
     private static WorkflowBlockRegistry EmptyBlockRegistry() =>
-        new(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>());
+        new(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>(), true);
 
     private static TriggerPluginRegistry EmptyTriggerRegistry() =>
         new(Array.Empty<ITriggerPluginFactory>(), Array.Empty<ITriggerPluginRegistration>());

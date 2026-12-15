@@ -239,7 +239,7 @@ public sealed class WorkflowEngineSubCanvasTests : IDisposable
 
         var inner = new InnerBlock();
         var control = new ControlPlugin("Branch");
-        var registry = new WorkflowBlockRegistry([new ControlFactory(control, ["Branch"]), new InnerFactory(inner)], []);
+        var registry = new WorkflowBlockRegistry([new ControlFactory(control, ["Branch"]), new InnerFactory(inner)], [], true);
 
         var result = await CreateEngine(registry).ExecuteAsync(workflow.Id, null, null);
 
@@ -257,7 +257,7 @@ public sealed class WorkflowEngineSubCanvasTests : IDisposable
         await SeedWorkflowAsync(workflow);
 
         var control = new ControlPlugin("Branch", callSubCanvas: false);
-        var registry = new WorkflowBlockRegistry([new ControlFactory(control, []), new InnerFactory(new InnerBlock())], []);
+        var registry = new WorkflowBlockRegistry([new ControlFactory(control, []), new InnerFactory(new InnerBlock())], [], true);
 
         var run = async () => await CreateEngine(registry).ExecuteAsync(workflow.Id, null, null);
 
@@ -276,7 +276,7 @@ public sealed class WorkflowEngineSubCanvasTests : IDisposable
         await SeedWorkflowAsync(workflow);
 
         var control = new ControlPlugin("Branch", callSubCanvas: false);
-        var registry = new WorkflowBlockRegistry([new ControlFactory(control, ["Branch"])], []);
+        var registry = new WorkflowBlockRegistry([new ControlFactory(control, ["Branch"])], [], true);
 
         await CreateEngine(registry).ExecuteAsync(workflow.Id, null, null);
 
@@ -293,7 +293,7 @@ public sealed class WorkflowEngineSubCanvasTests : IDisposable
         await SeedWorkflowAsync(workflow);
 
         var control = new ControlPlugin("Branch", callSubCanvas: false);
-        var registry = new WorkflowBlockRegistry([new ControlFactory(control, [])], []);
+        var registry = new WorkflowBlockRegistry([new ControlFactory(control, [])], [], true);
 
         await CreateEngine(registry).ExecuteAsync(workflow.Id, null, null);
 
@@ -310,7 +310,7 @@ public sealed class WorkflowEngineSubCanvasTests : IDisposable
 
         var inner = new InnerBlock();
         var control = new ControlPlugin("Branch");
-        var registry = new WorkflowBlockRegistry([new ControlFactory(control, ["Branch"]), new InnerFactory(inner)], []);
+        var registry = new WorkflowBlockRegistry([new ControlFactory(control, ["Branch"]), new InnerFactory(inner)], [], true);
 
         await CreateEngine(registry).ExecuteAsync(workflow.Id, null, null);
 
@@ -328,7 +328,7 @@ public sealed class WorkflowEngineSubCanvasTests : IDisposable
         await SeedWorkflowAsync(workflow);
 
         var control = new ControlPlugin("Branch");
-        var registry = new WorkflowBlockRegistry([new ControlFactory(control, ["Branch"])], []);
+        var registry = new WorkflowBlockRegistry([new ControlFactory(control, ["Branch"])], [], true);
 
         var result = await CreateEngine(registry).ExecuteAsync(workflow.Id, null, null);
 

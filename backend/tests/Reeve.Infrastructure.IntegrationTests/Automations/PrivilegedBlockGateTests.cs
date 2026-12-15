@@ -93,7 +93,7 @@ public sealed class PrivilegedBlockGateTests
             : new OrdinaryBlockFactory(plugin);
 
         var engine = TestWorkflowEngine.Create(
-            _scopeFactory, new WorkflowBlockRegistry([factory], []), _loggerFactory,
+            _scopeFactory, new WorkflowBlockRegistry([factory], [], true), _loggerFactory,
             TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 

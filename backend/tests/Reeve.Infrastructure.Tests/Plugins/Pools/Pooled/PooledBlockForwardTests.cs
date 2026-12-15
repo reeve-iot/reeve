@@ -57,6 +57,18 @@ public sealed class PooledBlockForwardTests
     }
 
     [Fact]
+    public async Task A_forwarded_execute_carries_the_host_clock()
+    {
+        var (rig, forward) = await StartAsync();
+        await using var _ = rig;
+        rig.Clock.UtcNow = new DateTimeOffset(2026, 7, 4, 9, 30, 0, TimeSpan.Zero);
+
+        await RunAsync(rig);
+
+        forward.Sent.Single().Body.Deserialize(PoolPluginJson.Default.BlockExecuteRequest)!.HostTime.Should().Be(rig.Clock.UtcNow);
+    }
+
+    [Fact]
     public async Task A_forwarded_execute_carries_a_finite_deadline_and_a_local_execute_carries_none()
     {
         var (rig, forward) = await StartAsync();

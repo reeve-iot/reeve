@@ -1759,8 +1759,8 @@ public static class ServiceCollectionExtensions
             return new WorkflowBlockRegistry(
                 factories,
                 diRegistrations,
-                sp.GetRequiredService<ILoggerFactory>().CreateLogger<WorkflowBlockRegistry>(),
-                sp.GetRequiredService<Reeve.Application.Configuration.IDeploymentCapabilities>().IsOn(Reeve.Application.Configuration.CapabilitySwitches.CSharpScripting));
+                sp.GetRequiredService<Reeve.Application.Configuration.IDeploymentCapabilities>().IsOn(Reeve.Application.Configuration.CapabilitySwitches.CSharpScripting),
+                sp.GetRequiredService<ILoggerFactory>().CreateLogger<WorkflowBlockRegistry>());
         });
         services.AddSingleton<TriggerPluginRegistry>(sp =>
         {

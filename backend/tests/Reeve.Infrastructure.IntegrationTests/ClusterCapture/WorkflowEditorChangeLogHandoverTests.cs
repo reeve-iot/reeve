@@ -15,7 +15,7 @@ namespace Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 [Collection("InfrastructureIntegration")]
 public sealed class WorkflowEditorChangeLogHandoverTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>
 {
-    private static readonly Reeve.Infrastructure.Automations.WorkflowBlockRegistry NoBlocks = new([], []);
+    private static readonly Reeve.Infrastructure.Automations.WorkflowBlockRegistry NoBlocks = new([], [], true);
 
     private static CreateWorkflowRequest Definition(string name) =>
         new(name, null, SeededWorkflow.StartOnly, null, null, null, null, null, null, null, null, null);

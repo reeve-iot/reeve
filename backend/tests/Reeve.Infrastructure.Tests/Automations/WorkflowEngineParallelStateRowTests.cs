@@ -156,7 +156,7 @@ public sealed class WorkflowEngineParallelStateRowTests : IDisposable
         fastFactory.DisplayName.Returns("Fast");
         fastFactory.Create().Returns(fastPlugin);
 
-        var registry = new WorkflowBlockRegistry([barrierFactory, fastFactory], []);
+        var registry = new WorkflowBlockRegistry([barrierFactory, fastFactory], [], true);
         var engine = TestWorkflowEngine.Create(
             _scopeFactory, registry, _loggerFactory,
             TestDomainMetrics.Create(), _notifier,

@@ -36,7 +36,7 @@ internal sealed class ImportSecretsRig : IDisposable
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         var blocks = new WorkflowBlockRegistry(
-            [new SsrfGuardedHttpRequestBlockFactory(), new AuthorizingSubWorkflowBlockFactory()], []);
+            [new SsrfGuardedHttpRequestBlockFactory(), new AuthorizingSubWorkflowBlockFactory()], [], true);
         var codec = Codec = new TestCodec(policy);
         var secrets = new WorkflowDefinitionSecrets(blocks, codec);
         Workflows = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, clock, codec), WorkflowContextForTests.CatalogOver(db, blocks, codec), clock, blocks, new TriggerPluginRegistry([], []), Audit, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), secrets, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);

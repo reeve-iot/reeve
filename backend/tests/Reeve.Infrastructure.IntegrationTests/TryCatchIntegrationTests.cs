@@ -81,7 +81,7 @@ public sealed class TryCatchIntegrationTests
         testFactory.BlockTypeId.Returns("test-block");
         testFactory.Create().Returns(testPlugin);
 
-        var registry = new WorkflowBlockRegistry([new TryCatchBlockFactory(), failFactory, testFactory], []);
+        var registry = new WorkflowBlockRegistry([new TryCatchBlockFactory(), failFactory, testFactory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
         using var observationScope = ReeveWorkflow.Abstractions.WorkflowRunObservationScope.Push(
@@ -201,7 +201,7 @@ public sealed class TryCatchIntegrationTests
             }), null, """[{"name":"result","type":"String"}]""", true, userId, DateTimeOffset.UtcNow);
         await db.SeedWorkflowAsync(workflow);
 
-        var registry = new WorkflowBlockRegistry([new TryCatchBlockFactory()], []);
+        var registry = new WorkflowBlockRegistry([new TryCatchBlockFactory()], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
         var result = await engine.ExecuteAsync(workflow.Id, null, null);
@@ -254,7 +254,7 @@ public sealed class TryCatchIntegrationTests
         testFactory.BlockTypeId.Returns("test-block");
         testFactory.Create().Returns(testPlugin);
 
-        var registry = new WorkflowBlockRegistry([new TryCatchBlockFactory(), new RethrowBlockFactory(), failFactory, testFactory], []);
+        var registry = new WorkflowBlockRegistry([new TryCatchBlockFactory(), new RethrowBlockFactory(), failFactory, testFactory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
         using var observationScope = ReeveWorkflow.Abstractions.WorkflowRunObservationScope.Push(

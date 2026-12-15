@@ -33,8 +33,8 @@ public sealed class WorkflowBlockRegistry : IWorkflowBlocks
     public WorkflowBlockRegistry(
         IEnumerable<IWorkflowBlockFactory> factories,
         IEnumerable<IWorkflowBlockRegistration> registrations,
-        ILogger? logger = null,
-        bool scriptingOn = true)
+        bool scriptingOn,
+        ILogger? logger = null)
     {
         _logger = logger;
         _scriptingOn = scriptingOn;

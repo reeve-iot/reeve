@@ -87,7 +87,7 @@ public sealed class SeededWorkflowsStructureTests
             new CSharpScriptBlockFactory(), new WaitForDurationBlockFactory(), new SetPropertyBlockFactory(),
             new GetPropertyBlockFactory(), new AuthorizingSubWorkflowBlockFactory(), new IncrementHelperBlockFactory(),
         ],
-        []);
+        [], true);
 
     [Fact]
     public async Task Every_seeded_workflow_compiles_as_publish_would_compile_it_callees_first()

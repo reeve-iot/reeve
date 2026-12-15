@@ -89,7 +89,7 @@ internal sealed class PooledPartsRig : IDisposable
 
     public PooledPartsRig()
     {
-        Blocks = new WorkflowBlockRegistry([], [], BlockLog);
+        Blocks = new WorkflowBlockRegistry([], [], true, BlockLog);
     }
 
     public static PluginDeclaration NoParts { get; } = new(PluginDeclarationSchema.Current, null, new PluginPartsDescriptor([], [], []));

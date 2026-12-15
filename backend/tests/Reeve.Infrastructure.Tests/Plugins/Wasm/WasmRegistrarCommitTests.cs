@@ -46,7 +46,7 @@ public sealed class WasmRegistrarCommitTests
         public IWasmModule[] Modules { get; }
         public PluginRegistry Plugins { get; } = new(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
-        public WorkflowBlockRegistry Blocks { get; } = new([], []);
+        public WorkflowBlockRegistry Blocks { get; } = new([], [], true);
         public TriggerPluginRegistry Triggers { get; } = new([], []);
         public WasmRegistrar Registrar { get; }
 

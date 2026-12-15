@@ -76,7 +76,7 @@ public sealed class SubWorkflowBlockCrossOwnerTests
     private static WorkflowBlockContext Context(ReeveDbContext db, IWorkflowEngine engine, Guid runningWorkflowOwner)
     {
         var services = Substitute.For<IServiceProvider>();
-        var blocks = new WorkflowBlockRegistry([], []);
+        var blocks = new WorkflowBlockRegistry([], [], true);
         services.GetService(typeof(IWorkflowEngine)).Returns(engine);
         services.GetService(typeof(Reeve.Infrastructure.Automations.IWorkflowEnabledGate)).Returns(TestWorkflowEnabledGate.AllEnabled);
         services.GetService(typeof(IWorkflowService)).Returns(new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks), new TestClock(DateTimeOffset.UtcNow), blocks, new TriggerPluginRegistry([], []), Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All));

@@ -501,14 +501,14 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
             _targetable,
             _records,
             ledger ?? new NativeBootLedger(),
-            new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []),
+            new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true),
             new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(),
             pooledParts: PooledParts(ledger),
             verification: Reeve.Tests.Shared.InertTypeVerification.Instance);
 
     private Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar PooledParts(NativeBootLedger? ledger) =>
         Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.RegistrarOver(
-            _paths, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), ledger ?? new NativeBootLedger(), _records,
+            _paths, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), ledger ?? new NativeBootLedger(), _records,
             new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots());
 
     private FaultOccurrences SingleOccurrence(string pluginTypeId) =>

@@ -77,7 +77,7 @@ public sealed class WorkflowEngineTests
         blockFactory.DisplayName.Returns("Test Block");
         blockFactory.Create().Returns(blockPlugin);
 
-        var registry = new WorkflowBlockRegistry([blockFactory], []);
+        var registry = new WorkflowBlockRegistry([blockFactory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
         using var observationScope = ReeveWorkflow.Abstractions.WorkflowRunObservationScope.Push(
             new ReeveWorkflow.Abstractions.WorkflowRunObservation { RecordLogEntries = true });
@@ -147,7 +147,7 @@ public sealed class WorkflowEngineTests
         targetFactory.Create().Returns(targetPlugin);
         Declare(targetFactory, ["in1"], ["out2"]);
 
-        var registry = new WorkflowBlockRegistry([sourceFactory, targetFactory], []);
+        var registry = new WorkflowBlockRegistry([sourceFactory, targetFactory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
         var result = await engine.ExecuteAsync(workflow.Id, null, null);
 
@@ -224,7 +224,7 @@ public sealed class WorkflowEngineTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        var registry = new WorkflowBlockRegistry([sourceFactory, targetFactory], []);
+        var registry = new WorkflowBlockRegistry([sourceFactory, targetFactory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
         await engine.ExecuteAsync(workflow.Id, null, null);
 
@@ -268,7 +268,7 @@ public sealed class WorkflowEngineTests
         blockFactory.BlockTypeId.Returns("fail-block");
         blockFactory.Create().Returns(blockPlugin);
 
-        var registry = new WorkflowBlockRegistry([blockFactory], []);
+        var registry = new WorkflowBlockRegistry([blockFactory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
         using var observationScope = ReeveWorkflow.Abstractions.WorkflowRunObservationScope.Push(
             new ReeveWorkflow.Abstractions.WorkflowRunObservation { RecordLogEntries = true });
@@ -335,7 +335,7 @@ public sealed class WorkflowEngineTests
         logicFactory.Create().Returns(logicPlugin);
         Declare(logicFactory, ["logicIn"], ["logicOut"]);
 
-        var registry = new WorkflowBlockRegistry([logicFactory], []);
+        var registry = new WorkflowBlockRegistry([logicFactory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
         var inputParams = new Dictionary<string, object?> { ["inParam1"] = "initial-data" };
 
@@ -415,7 +415,7 @@ public sealed class WorkflowEngineTests
         _serviceProvider.GetService(typeof(Reeve.Application.Authorization.IAuthorizationService)).Returns(authService);
 
         var factory = new CSharpScriptBlockFactory();
-        var registry = new WorkflowBlockRegistry([factory], []);
+        var registry = new WorkflowBlockRegistry([factory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
         var result = await engine.ExecuteAsync(workflow.Id, null,
             new Dictionary<string, object?> { ["val"] = 21d });
@@ -485,7 +485,7 @@ public sealed class WorkflowEngineTests
             }), null, Outputs(("final", "String")), true, userId, DateTimeOffset.UtcNow);
         await db.SeedWorkflowAsync(workflow);
 
-        var registry = new WorkflowBlockRegistry([controlFactory, innerFactory], []);
+        var registry = new WorkflowBlockRegistry([controlFactory, innerFactory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
         var result = await engine.ExecuteAsync(workflow.Id, null, null);
 
@@ -534,7 +534,7 @@ public sealed class WorkflowEngineTests
             null, null, true, userId, DateTimeOffset.UtcNow);
         await db.SeedWorkflowAsync(workflow);
 
-        var registry = new WorkflowBlockRegistry([blockFactory], []);
+        var registry = new WorkflowBlockRegistry([blockFactory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
         await engine.ExecuteAsync(workflow.Id, null, null);
 
@@ -651,7 +651,7 @@ public sealed class WorkflowEngineTests
         logicFactory.Create().Returns(logicPlugin);
         Declare(logicFactory, ["logicIn"], ["logicOut"]);
 
-        var registry = new WorkflowBlockRegistry([logicFactory], []);
+        var registry = new WorkflowBlockRegistry([logicFactory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
         var inputParams = new Dictionary<string, object?> {
             ["sensor"] = "sensor-data",
@@ -759,7 +759,7 @@ public sealed class WorkflowEngineTests
             new GetRoomsBlockFactory(),
             new IterateOverBlockFactory(),
             new GetDevicesBlockFactory()
-        ], []);
+        ], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
         using var observationScope = ReeveWorkflow.Abstractions.WorkflowRunObservationScope.Push(
             new ReeveWorkflow.Abstractions.WorkflowRunObservation { RecordLogEntries = true });
@@ -817,7 +817,7 @@ public sealed class WorkflowEngineTests
             MakeFactory("block-a", new Dictionary<string, object?> { ["out"] = "a-result" }),
             MakeFactory("block-b", new Dictionary<string, object?> { ["out"] = "b-result" }),
             MakeFactory("block-c", new Dictionary<string, object?> { ["out"] = "c-result" }),
-        ], []);
+        ], [], true);
 
         var options = Microsoft.Extensions.Options.Options.Create(
             new Reeve.Infrastructure.Configuration.WorkflowOptions { TraceMode = ReeveWorkflow.Core.Model.WorkflowTraceMode.Full });
@@ -875,7 +875,7 @@ public sealed class WorkflowEngineTests
         factory.DisplayName.Returns("Secret Block");
         factory.Create().Returns(plugin);
 
-        var registry = new WorkflowBlockRegistry([factory], []);
+        var registry = new WorkflowBlockRegistry([factory], [], true);
         var options = Microsoft.Extensions.Options.Options.Create(
             new Reeve.Infrastructure.Configuration.WorkflowOptions { TraceMode = ReeveWorkflow.Core.Model.WorkflowTraceMode.Full });
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, options);
@@ -930,7 +930,7 @@ public sealed class WorkflowEngineTests
         blockFactory.DisplayName.Returns("Sleep Block");
         blockFactory.Create().Returns(blockPlugin);
 
-        var registry = new WorkflowBlockRegistry([blockFactory], []);
+        var registry = new WorkflowBlockRegistry([blockFactory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
         Func<Task> act = () => engine.ExecuteAsync(workflow.Id, null, null);
@@ -979,7 +979,7 @@ public sealed class WorkflowEngineTests
         blockFactory.DisplayName.Returns("Blocking Block");
         blockFactory.Create().Returns(blockPlugin);
 
-        var registry = new WorkflowBlockRegistry([blockFactory], []);
+        var registry = new WorkflowBlockRegistry([blockFactory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
         using var externalCts = new CancellationTokenSource();
@@ -1053,7 +1053,7 @@ public sealed class WorkflowEngineTests
             }), Params(("Condition", "Boolean")), Outputs(("result", "String")), true, userId, DateTimeOffset.UtcNow);
         await db.SeedWorkflowAsync(workflow);
 
-        var registry = new WorkflowBlockRegistry([new IfElseBlockFactory()], []);
+        var registry = new WorkflowBlockRegistry([new IfElseBlockFactory()], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
         var result = await engine.ExecuteAsync(workflow.Id, null,
@@ -1101,7 +1101,7 @@ public sealed class WorkflowEngineTests
             }), Params(("safe-value", "String"), ("secret", "String")), Outputs(("result", "String"), ("token", "String")), true, userId, DateTimeOffset.UtcNow);
         await db.SeedWorkflowAsync(workflow);
 
-        var registry = new WorkflowBlockRegistry([], []);
+        var registry = new WorkflowBlockRegistry([], [], true);
         var engine = TestWorkflowEngine.Create(
             _scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
@@ -1209,7 +1209,7 @@ public sealed class WorkflowEngineTests
         factory.Create().Returns(plugin);
 
         var engine = TestWorkflowEngine.Create(
-            _scopeFactory, new WorkflowBlockRegistry([factory], []), _loggerFactory,
+            _scopeFactory, new WorkflowBlockRegistry([factory], [], true), _loggerFactory,
             TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
@@ -1296,7 +1296,7 @@ public sealed class WorkflowEngineTests
         factory.DisplayName.Returns("Notify");
         factory.Create().Returns(plugin);
 
-        var registry = new WorkflowBlockRegistry([new WaitForTriggerBlockFactory(), factory], []);
+        var registry = new WorkflowBlockRegistry([new WaitForTriggerBlockFactory(), factory], [], true);
         var options = Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions());
         var suspensions = new WorkflowSuspensionService(
             _scopeFactory, TestDomainMetrics.Create());

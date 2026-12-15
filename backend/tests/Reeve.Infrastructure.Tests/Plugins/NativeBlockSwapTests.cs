@@ -31,7 +31,7 @@ public sealed class NativeBlockSwapTests : IDisposable
     private const string Naming = "blocks-only.naming";
 
     private readonly List<string> _dirs = [];
-    private readonly WorkflowBlockRegistry _blocks = new([], []);
+    private readonly WorkflowBlockRegistry _blocks = new([], [], true);
     private readonly NativeBootLedger _ledger = new();
     private readonly PluginRuntimeRecords _records = TestPluginRuntimeRecords.Create();
     private readonly FakeAlertSubscriberSlots _alertSubscribers = new();

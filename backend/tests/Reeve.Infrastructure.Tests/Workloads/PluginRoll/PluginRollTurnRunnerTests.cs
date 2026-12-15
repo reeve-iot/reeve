@@ -515,7 +515,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
         var rePull = Substitute.For<IPluginArtifactRePull>();
         rePull.EnsureArtifactPresentAsync(Guid.Parse(Repo), Target, Arg.Any<CancellationToken>()).Returns(Task.FromResult(dir));
 
-        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []);
+        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true);
         var booted = Reeve.Infrastructure.Tests.Plugins.TestBlockFactory.Int(NativeBlock, "Count");
         var incoming = Reeve.Infrastructure.Tests.Plugins.TestBlockFactory.Int(NativeBlock, "Count");
         blocks.ReplaceOwnedBlocks(Type, [booted]);

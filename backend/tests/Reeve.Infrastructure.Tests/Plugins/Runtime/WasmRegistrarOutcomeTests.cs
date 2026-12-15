@@ -33,7 +33,7 @@ public sealed class WasmRegistrarOutcomeTests : IDisposable
     private readonly PluginRuntimeRecords _records;
     private FakeTargetableTypes _targetable = new();
     private readonly TriggerPluginRegistry _triggerRegistry = new([], []);
-    private readonly WorkflowBlockRegistry _blockRegistry = new([], []);
+    private readonly WorkflowBlockRegistry _blockRegistry = new([], [], true);
 
     public WasmRegistrarOutcomeTests()
     {

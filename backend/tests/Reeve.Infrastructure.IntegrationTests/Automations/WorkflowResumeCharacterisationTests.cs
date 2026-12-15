@@ -137,7 +137,7 @@ public sealed class WorkflowResumeCharacterisationTests
         echoFactory.Create().Returns(echoPlugin);
         Declare(echoFactory, ["Value"], ["echoed"]);
 
-        return new WorkflowBlockRegistry([sourceFactory, echoFactory, new WaitForTriggerBlockFactory()], []);
+        return new WorkflowBlockRegistry([sourceFactory, echoFactory, new WaitForTriggerBlockFactory()], [], true);
     }
 
     [Fact]

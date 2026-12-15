@@ -113,7 +113,7 @@ public sealed class TriggerRunModeDispatchTests : IAsyncLifetime
         blockFactory.Create().Returns(_ => new BlockingPlugin(this));
 
         _engine = TestWorkflowEngine.Create(
-            scopeFactory, new WorkflowBlockRegistry([blockFactory], []), NullLoggerFactory.Instance,
+            scopeFactory, new WorkflowBlockRegistry([blockFactory], [], true), NullLoggerFactory.Instance,
             RecordingMetrics(), Substitute.For<IWorkflowNodeObserver>(),
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 

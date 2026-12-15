@@ -69,15 +69,15 @@ public sealed class WorkflowServiceTests
 {
     private readonly ISystemClock _clock = Substitute.For<ISystemClock>();
     private readonly TriggerPluginRegistry _triggerRegistry = new([], []);
-    private readonly WorkflowBlockRegistry _blockRegistry = new([], []);
-    private readonly WorkflowBlockRegistry _notifyBlockRegistry = new([new NotifyBlockFactory()], []);
-    private readonly WorkflowBlockRegistry _deviceBlockRegistry = new([new DeviceBlockFactory(), new RoomBlockFactory()], []);
+    private readonly WorkflowBlockRegistry _blockRegistry = new([], [], true);
+    private readonly WorkflowBlockRegistry _notifyBlockRegistry = new([new NotifyBlockFactory()], [], true);
+    private readonly WorkflowBlockRegistry _deviceBlockRegistry = new([new DeviceBlockFactory(), new RoomBlockFactory()], [], true);
     private readonly WorkflowBlockRegistry _builtInBlockRegistry = new(
         [
             new Reeve.Infrastructure.Automations.Blocks.SsrfGuardedHttpRequestBlockFactory(),
             new ParseJsonBlockFactory(),
             new MathBlockFactory()
-        ], []);
+        ], [], true);
     private readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
     public WorkflowServiceTests()
@@ -955,7 +955,7 @@ public sealed class WorkflowServiceTests
         var db = TestDbContextFactory.Create(nameof(GetBlockTypesAsync_marks_IfElse_as_supporting_declared_outputs));
         var registry = new WorkflowBlockRegistry(
             [new IfElseBlockFactory(), new RoomBlockFactory()],
-            []);
+            [], true);
         var auditWriter = Substitute.For<IAuditWriter>();
         var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, registry), WorkflowContextForTests.CatalogOver(db, registry), _clock, registry, _triggerRegistry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
 

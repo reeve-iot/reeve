@@ -142,7 +142,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
         runtime.DescribeAsync(module, Arg.Any<CancellationToken>()).Returns(Task.FromResult(
             new WasmPluginDescriptor("1.0.0", [], WasmPluginKind.HttpEndpoint, RequestedPermissions: [])));
 
-        var blocks = new WorkflowBlockRegistry([], []);
+        var blocks = new WorkflowBlockRegistry([], [], true);
         var triggers = new TriggerPluginRegistry([], []);
         var registrar = new WasmRegistrar(
             runtime, registry, blocks, triggers,
@@ -163,7 +163,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
     {
         var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
         var ledger = new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger();
-        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []);
+        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true);
         var slots = new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots();
         return new NativeRegistrar(
             Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(), registry, logger,

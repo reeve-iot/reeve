@@ -38,7 +38,7 @@ public sealed class CompilationSweepNativeTypesTests
     [Fact]
     public async Task The_sweep_lists_a_block_that_only_the_native_registration_adds()
     {
-        var blocks = new WorkflowBlockRegistry([], []);
+        var blocks = new WorkflowBlockRegistry([], [], true);
         var boot = Substitute.For<IPooledPartsBoot>();
         boot.RegisterBootAsync(Arg.Any<CancellationToken>()).Returns(_ =>
         {

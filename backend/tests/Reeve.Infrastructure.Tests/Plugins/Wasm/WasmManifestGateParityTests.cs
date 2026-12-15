@@ -42,7 +42,7 @@ public sealed class WasmManifestGateParityTests
         new(
             runtime,
             pluginRegistry,
-            new WorkflowBlockRegistry(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>()),
+            new WorkflowBlockRegistry(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>(), true),
             new TriggerPluginRegistry(Array.Empty<ITriggerPluginFactory>(), Array.Empty<ITriggerPluginRegistration>()),
             scopeFactory ?? Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
             NullLoggerFactory.Instance,

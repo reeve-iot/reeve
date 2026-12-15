@@ -62,7 +62,7 @@ public sealed class WasmWorkflowBlockEndToEndTests
 
         using var runtime = new ExtismWasmRuntime(NullLoggerFactory.Instance, new Reeve.Tests.Shared.Fakes.TestMeterFactory(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
         var registry = new WorkflowBlockRegistry(
-            Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>());
+            Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>(), true);
         var pluginRegistry = EmptyPluginRegistry();
         var registrar = NewRegistrarWithRealRuntime(runtime, pluginRegistry, registry);
 
