@@ -1,5 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -13,6 +16,8 @@ public sealed class AuditWriter(
     ISystemClock systemClock,
     ILogger<AuditWriter> logger) : IAuditWriter, IAuditWriteConfirmation
 {
+    private static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(10);
+
     private readonly ReeveDbContext dbContext = dbContext;
     private readonly ISystemClock systemClock = systemClock;
     private readonly ILogger<AuditWriter> logger = logger;
@@ -26,8 +31,15 @@ public sealed class AuditWriter(
     {
         try
         {
-            dbContext.AuditEntries.Add(Entity(entry, systemClock.UtcNow));
-            await dbContext.SaveChangesAsync(cancellationToken);
+            using var bounded = new CancellationTokenSource(WriteTimeout);
+            await using var auditContext = AuditContext();
+            if (dbContext.Database.CurrentTransaction is { } transaction)
+            {
+                await auditContext.Database.UseTransactionAsync(transaction.GetDbTransaction(), bounded.Token);
+            }
+
+            auditContext.AuditEntries.Add(Entity(entry, systemClock.UtcNow));
+            await auditContext.SaveChangesAsync(bounded.Token);
             return true;
         }
         catch (Exception ex)
@@ -35,6 +47,15 @@ public sealed class AuditWriter(
             logger.LogError(ex, "Failed to write audit entry for action {Action} on {EntityType}", entry.Action, entry.EntityType);
             return false;
         }
+    }
+
+    private ReeveDbContext AuditContext()
+    {
+        var hostOptions = (DbContextOptions<ReeveDbContext>)dbContext.GetService<IDbContextOptions>();
+        var options = new DbContextOptionsBuilder<ReeveDbContext>(hostOptions)
+            .UseNpgsql(dbContext.Database.GetDbConnection())
+            .Options;
+        return new ReeveDbContext(options);
     }
 
     internal static Domain.Entities.AuditEntry Entity(Reeve.Application.Auditing.AuditEntry entry, DateTimeOffset createdAtUtc) =>

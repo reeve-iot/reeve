@@ -3,6 +3,8 @@ import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
+import { http, HttpResponse } from 'msw'
+import { server } from '../../test/server'
 import { renderApp, warmUpRoute } from '../../test/render'
 import { buildUser } from '../../test/fixtures'
 import { findingEditorRoute } from '../alerts/findingLinks'
@@ -279,6 +281,22 @@ describe('WorkflowsPage', () => {
     expect(deleteSpy.mock.calls[0][0]).toBe(mockWorkflow.id)
   })
 
+  it('shows the reason the server gives when a workflow cannot be deleted', async () => {
+    const user = setupUser()
+    mockListsWith([mockWorkflow])
+    const reason = 'The workflow was installed from a blueprint. Uninstall the blueprint installation(s) first.'
+    server.use(http.delete('*/api/workflows/:id', () => HttpResponse.json({ title: 'Conflict', detail: reason, status: 409 }, { status: 409 })))
+
+    await renderApp({ path: '/app/workflows' })
+
+    await screen.findByText('Morning Routine')
+    await user.click(screen.getByLabelText(/delete morning routine/i))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: /^delete$/i }))
+
+    expect(await screen.findByTestId('workflow-delete-error')).toHaveTextContent(reason)
+  })
+
   it('does not delete the workflow when the confirmation is cancelled', async () => {
     const user = setupUser()
     mockListsWith([mockWorkflow])
@@ -294,6 +312,71 @@ describe('WorkflowsPage', () => {
 
     expect(deleteSpy).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+})
+
+describe('WorkflowsPage — exporting', () => {
+  const problem = (detail: string, status: number) =>
+    HttpResponse.json({ title: 'Refused', detail, status }, { status, headers: { 'Content-Type': 'application/problem+json' } })
+
+  async function selectFirstWorkflow(user: ReturnType<typeof setupUser>) {
+    await user.click(screen.getAllByRole('checkbox').find((box) => !box.closest('.MuiSwitch-root'))!)
+  }
+
+  it('shows the reason the server gives when a workflow cannot be exported', async () => {
+    const user = setupUser()
+    mockListsWith([mockWorkflow])
+    server.use(http.get('*/api/workflows/:id/export', () => problem('The workflow is being deleted.', 409)))
+
+    await renderApp({ path: '/app/workflows' })
+
+    await screen.findByText('Morning Routine')
+    await user.click(screen.getByRole('button', { name: 'Export' }))
+
+    expect(await screen.findByTestId('workflow-export-error')).toHaveTextContent('The workflow is being deleted.')
+  })
+
+  it('shows the reason the server gives when a bundle cannot be exported, and closes the notice', async () => {
+    const user = setupUser()
+    mockListsWith([mockWorkflow])
+    server.use(http.get('*/api/workflows/bundle/export', () => problem('The bundle is too large.', 413)))
+
+    await renderApp({ path: '/app/workflows' })
+
+    await screen.findByText('Morning Routine')
+    await selectFirstWorkflow(user)
+    await user.click(await screen.findByRole('button', { name: /export as bundle/i }))
+
+    const notice = await screen.findByTestId('workflow-bundle-export-error')
+    expect(notice).toHaveTextContent('The bundle is too large.')
+
+    await user.click(within(notice).getByRole('button', { name: /close/i }))
+    await waitFor(() => expect(screen.queryByTestId('workflow-bundle-export-error')).not.toBeInTheDocument())
+  })
+
+  it('shows both failures when an export and then a bundle export fail, and closes each on its own', async () => {
+    const user = setupUser()
+    mockListsWith([mockWorkflow])
+    server.use(
+      http.get('*/api/workflows/bundle/export', () => problem('The bundle is too large.', 413)),
+      http.get('*/api/workflows/:id/export', () => problem('The workflow is being deleted.', 409)),
+    )
+
+    await renderApp({ path: '/app/workflows' })
+
+    await screen.findByText('Morning Routine')
+    await user.click(screen.getByRole('button', { name: 'Export' }))
+    await screen.findByTestId('workflow-export-error')
+    await selectFirstWorkflow(user)
+    await user.click(await screen.findByRole('button', { name: /export as bundle/i }))
+    await screen.findByTestId('workflow-bundle-export-error')
+
+    expect(screen.getByTestId('workflow-export-error')).toHaveTextContent('The workflow is being deleted.')
+    expect(screen.getByTestId('workflow-bundle-export-error')).toHaveTextContent('The bundle is too large.')
+
+    await user.click(within(screen.getByTestId('workflow-export-error')).getByRole('button', { name: /close/i }))
+    await waitFor(() => expect(screen.queryByTestId('workflow-export-error')).not.toBeInTheDocument())
+    expect(screen.getByTestId('workflow-bundle-export-error')).toBeInTheDocument()
   })
 })
 

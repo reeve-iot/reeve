@@ -20,19 +20,23 @@ export interface PluginAdditionalAsksDialogProps {
   configFields?: readonly PluginConfigFieldResponse[]
 }
 
+function requiredCodesOf(permissions: RequestedPermission[]): string[] {
+  return permissions.filter((p) => p.required).map((p) => p.code)
+}
+
 export function PluginAdditionalAsksDialog({
   open, newPermissions, newDeviceTypes, newHosts, onConfirm, onClose, busy, configFields,
 }: PluginAdditionalAsksDialogProps) {
-  const [codes, setCodes] = useState<string[]>(newPermissions.map((p) => p.code))
-  const [types, setTypes] = useState<string[]>(newDeviceTypes)
-  const [hosts, setHosts] = useState<string[]>(newHosts)
+  const [codes, setCodes] = useState<string[]>(requiredCodesOf(newPermissions))
+  const [types, setTypes] = useState<string[]>([])
+  const [hosts, setHosts] = useState<string[]>([])
   const [prevOpen, setPrevOpen] = useState(open)
   if (open !== prevOpen) {
     setPrevOpen(open)
     if (open) {
-      setCodes(newPermissions.map((p) => p.code))
-      setTypes(newDeviceTypes)
-      setHosts(newHosts)
+      setCodes(requiredCodesOf(newPermissions))
+      setTypes([])
+      setHosts([])
     }
   }
 

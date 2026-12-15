@@ -210,7 +210,7 @@ export function SecretField({ label, value, onChange, required, disabled = false
       setMode('value')
       onChange('')
     }}>Clear stored secret</Button>}
-    {canBind && providersAvailable && !requireReferences && !providerMode && <FormControl size="small" fullWidth disabled={disabled}><InputLabel>{label} source</InputLabel><Select label={`${label} source`} value={activeMode} onChange={(event) => {
+    {canBind && providersAvailable && !requireReferences && !providerMode && <FormControl size="small" fullWidth disabled={disabled} required={required}><InputLabel>{label} source</InputLabel><Select label={`${label} source`} value={activeMode} onChange={(event) => {
       const next = event.target.value as 'value' | 'provider'; setMode(next)
       onChange(valueAfterModeChange(next, Boolean(parsed), editing, maskSentinel))
     }}><MenuItem value="value">Value</MenuItem><MenuItem value="provider">From a provider</MenuItem></Select></FormControl>}

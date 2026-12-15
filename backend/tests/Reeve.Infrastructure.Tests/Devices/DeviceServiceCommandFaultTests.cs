@@ -188,6 +188,23 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
     }
 
     [Fact]
+    public async Task SetRawPropertiesAsync_reports_a_pooled_plugin_refusal_as_the_plugins_message_alone()
+    {
+        await SeedControllableDeviceAsync();
+        var refusal = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException(
+            Reeve.PluginHost.Protocol.Plugins.PluginCallCodes.PluginFailed,
+            "The closure is latched. Nothing was sent.",
+            new Dictionary<string, string> { [Reeve.PluginHost.Protocol.Plugins.PluginCallData.ExceptionType] = "MatterCommandNotTranslatableException" });
+        _plugin.SendDeviceCommandAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(refusal));
+
+        var response = await SetRawAsync();
+
+        response.Status.Should().Be(CommandExecutionStatus.Failed.ToString());
+        response.FailureReason.Should().Be("The closure is latched. Nothing was sent.");
+    }
+
+    [Fact]
     public async Task A_device_whose_every_source_is_offline_is_refused_as_offline_on_both_command_paths()
     {
         await SeedControllableDeviceAsync();

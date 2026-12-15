@@ -636,6 +636,53 @@ function renderColourAction(
   )
 }
 
+describe('SceneDeviceActionEditor device picker', () => {
+  const twin = (id: string, deviceType: string, roomName: string | null) =>
+    ({ id, friendlyName: 'Lamp', deviceType, roomName, availabilityDescriptor: lightDescriptor }) as unknown as TypedDeviceSummary
+
+  it('lists devices with the same name as distinct options showing their type and room', async () => {
+    const user = setupUser()
+    const first = twin('lamp-1', 'ColorTemperatureLight', 'Kitchen')
+    const second = twin('lamp-2', 'DimmableLight', null)
+    render(
+      <Host
+        initialAction={{ deviceId: first.id, capabilityKey: '', targetValueJson: '' }}
+        devices={[first, second]}
+        deviceDetailsById={{ [first.id]: detail(first), [second.id]: detail(second) }}
+        onActionChange={() => {}}
+      />,
+    )
+
+    await user.click(screen.getByLabelText('Device'))
+    const listbox = await screen.findByRole('listbox')
+    const options = within(listbox).getAllByRole('option')
+
+    expect(options).toHaveLength(2)
+    expect(options[0]).toHaveTextContent('Color Temperature Light · Kitchen')
+    expect(options[1]).toHaveTextContent('Dimmable Light · No room')
+  })
+
+  it('selects the device that was clicked when two share a name', async () => {
+    const user = setupUser()
+    const first = twin('lamp-1', 'ColorTemperatureLight', 'Kitchen')
+    const second = twin('lamp-2', 'DimmableLight', 'Hall')
+    const changes: { deviceId: string }[] = []
+    render(
+      <Host
+        initialAction={{ deviceId: first.id, capabilityKey: '', targetValueJson: '' }}
+        devices={[first, second]}
+        deviceDetailsById={{ [first.id]: detail(first), [second.id]: detail(second) }}
+        onActionChange={(next) => changes.push(next)}
+      />,
+    )
+
+    await user.click(screen.getByLabelText('Device'))
+    await user.click(within(await screen.findByRole('listbox')).getByRole('option', { name: /Dimmable Light · Hall/ }))
+
+    await waitFor(() => expect(changes.at(-1)?.deviceId).toBe('lamp-2'))
+  })
+})
+
 describe('SceneDeviceActionEditor colour actions', () => {
   it('offers no colour-space selector and no raw xy inputs', () => {
     renderColourAction(colourSpaceLightDevice(), '')
@@ -741,5 +788,39 @@ describe('SceneDeviceActionEditor colour actions', () => {
     const listbox = await screen.findByRole('listbox')
     expect(within(listbox).getByRole('option', { name: 'Left' })).toBeInTheDocument()
     expect(within(listbox).queryByRole('option', { name: 'Right' })).not.toBeInTheDocument()
+  })
+})
+
+describe('SceneDeviceActionEditor device picker', () => {
+  function namedDevice(id: string, friendlyName: string, deviceType: string, roomName: string | null) {
+    return { id, friendlyName, deviceType, roomName, availabilityDescriptor: lightDescriptor } as unknown as TypedDeviceSummary
+  }
+
+  it('lists devices sharing a friendly name as distinct options and filters to the matches', async () => {
+    const user = setupUser()
+    const devices = [
+      namedDevice('home-1', 'home', 'Sensor', 'Kitchen'),
+      namedDevice('home-2', 'home', 'Light', null),
+      namedDevice('tv-1', 'tv', 'MediaPlayer', 'Lounge'),
+    ]
+    render(
+      <Host
+        initialAction={{ deviceId: '', capabilityKey: '', targetValueJson: '' }}
+        devices={devices}
+        deviceDetailsById={{}}
+        onActionChange={() => {}}
+      />,
+    )
+
+    const input = screen.getByRole('combobox', { name: 'Device' })
+    await user.click(input)
+    expect(within(await screen.findByRole('listbox')).getAllByRole('option')).toHaveLength(3)
+
+    await user.type(input, 'home')
+    const options = within(screen.getByRole('listbox')).getAllByRole('option')
+    expect(options).toHaveLength(2)
+    expect(options[0]).toHaveTextContent('Sensor · Kitchen')
+    expect(options[1]).toHaveTextContent('Light · No room')
+    expect(screen.queryByText(/Media Player/)).not.toBeInTheDocument()
   })
 })

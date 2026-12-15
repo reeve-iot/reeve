@@ -27,6 +27,7 @@ export interface PluginUpdateAsksDelta {
 export interface PluginUpdateConsentDiffProps {
   preview: WorkloadUpdateDiffResponse | null
   asks: PluginUpdateAsksDelta
+  declinedOptional?: string[]
   checkedAsks: GrantSelection
   onAsksChange: (next: GrantSelection) => void
   fullPrivileges?: string[]
@@ -37,6 +38,7 @@ export interface PluginUpdateConsentDiffProps {
 export function PluginUpdateConsentDiff({
   preview,
   asks,
+  declinedOptional = [],
   checkedAsks,
   onAsksChange,
   fullPrivileges,
@@ -140,6 +142,13 @@ export function PluginUpdateConsentDiff({
             configFields={configFields}
           />
         </Box>
+      )}
+
+      {declinedOptional.length > 0 && (
+        <Typography variant="caption" color="textSecondary" data-testid="update-consent-declined">
+          Not granted, optional, stays off: {declinedOptional.map(permissionLabel).join(', ')}. You can grant it later
+          from the plugin's access settings.
+        </Typography>
       )}
 
       {hasAdditions && (

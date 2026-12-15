@@ -8,10 +8,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -144,13 +146,25 @@ internal sealed class PoolHostArrangement
             "the install answers");
         install.StatusCode.Should().Be(HttpStatusCode.Created, await install.Content.ReadAsStringAsync());
         await Task.WhenAll(new[] { B, C }.Select(replica => Waits.UntilAsync(
-            () =>
-            {
-                var registry = replica.Services.GetRequiredService<PluginRegistry>();
-                return registry.IsLoaded(typeId) || registry.IsInstanceless(typeId, ReleaseVersion);
-            },
-            $"the install reaches replica {replica.ReplicaId}",
+            () => OffersInstalledRelease(replica.Services, typeId),
+            $"replica {replica.ReplicaId} offers the installed release of {typeId}",
             PoolHostBounds.Convergence)));
+    }
+
+    private static bool OffersInstalledRelease(IServiceProvider replica, string typeId)
+    {
+        var entry = replica.GetRequiredService<IConfigView<PluginTypeState>>().TryGet()?.Types.GetValueOrDefault(PluginTypeState.Fold(typeId));
+        if (entry?.InstalledVersion != ReleaseVersion)
+        {
+            return false;
+        }
+
+        var registry = replica.GetRequiredService<PluginRegistry>();
+        return registry.FindRegistered(typeId) is { } registered
+            ? PluginTypeState.Offers(entry, registered)
+            : registry.IsInstanceless(typeId, ReleaseVersion)
+                && replica.GetRequiredService<IPooledPartsPlacement>().Types()
+                    .Any(type => type.PluginTypeId == typeId && type.Version is null or ReleaseVersion);
     }
 
     public async Task<HostedPool> CreatePoolAsync()

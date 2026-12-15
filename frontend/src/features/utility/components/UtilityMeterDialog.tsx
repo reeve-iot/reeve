@@ -263,6 +263,7 @@ export function UtilityMeterDialog({ open, onClose, onSave, initialData }: Utili
             options={propertyOptions}
             groupBy={(option) => option.deviceFriendlyName}
             getOptionLabel={propertyLabel}
+            getOptionKey={(option) => `${option.deviceId}:${option.propertyName}`}
             isOptionEqualToValue={(option, value) =>
               option.deviceId === value.deviceId && option.propertyName === value.propertyName
             }

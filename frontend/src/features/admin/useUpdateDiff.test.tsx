@@ -3,7 +3,11 @@ import { renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { apiClient } from '../../lib/api'
-import { useUpdateDiff, type UseUpdateDiffInput } from './useUpdateDiff'
+import { http, HttpResponse } from 'msw'
+import { server } from '../../test/server'
+import { render as renderWithProviders } from '../../test/render'
+import { queryClient } from '../../lib/queryClient'
+import { useUpdateDiff, type UseUpdateDiffInput, type UseUpdateDiffResult } from './useUpdateDiff'
 import type { WorkloadUpdateDiffResponse } from '../../contracts/generated/workloads'
 
 const INSTANCE_ID = '77777777-7777-7777-7777-777777777777'
@@ -174,7 +178,7 @@ describe('useUpdateDiff', () => {
     await waitFor(() => expect(result.current.steps).toEqual(['consent', 'prerequisites', 'deploy']))
   })
 
-  it('rehydrates allHostsGranted but NOT allDeviceTypesGranted', async () => {
+  it('rehydrates allHostsGranted and allDeviceTypesGranted, so neither raises an ask', async () => {
     stubBoth(
       cleanPreview(),
       currentPermissions({ hostsGranted: [], allHostsGranted: true, allDeviceTypesGranted: true }),
@@ -184,8 +188,31 @@ describe('useUpdateDiff', () => {
     )
 
     await waitFor(() => expect(result.current.asks.hosts).toEqual([]))
-    expect(result.current.asks.deviceTypes).toEqual(['thermostat'])
-    expect(result.current.cleanUpdate).toBe(false)
+    expect(result.current.asks.deviceTypes).toEqual([])
+    expect(result.current.allDeviceTypesGranted).toBe(true)
+    expect(result.current.cleanUpdate).toBe(true)
+  })
+
+  it('reports an unreadable grant so the update can be blocked, and recovers on retry', async () => {
+    queryClient.clear()
+    server.use(http.get('*/api/workloads/updates/preview', () => HttpResponse.json(cleanPreview())))
+    let permissionsFail = true
+    server.use(http.get('*/api/plugins/types/:pluginTypeId/permissions', () =>
+      permissionsFail
+        ? HttpResponse.json({ title: 'Server error', status: 500 }, { status: 500 })
+        : HttpResponse.json({ repositoryId: '11111111-1111-4111-8111-111111111111', ...currentPermissions() })))
+    const latest: { current: UseUpdateDiffResult | null } = { current: null }
+    function Probe() {
+      latest.current = useUpdateDiff(baseInput())
+      return null
+    }
+    renderWithProviders(<Probe />)
+
+    await waitFor(() => expect(latest.current?.grantUnreadable).toBe(true))
+
+    permissionsFail = false
+    latest.current!.retryGrant()
+    await waitFor(() => expect(latest.current?.grantUnreadable).toBe(false))
   })
 
   it('keeps the full five-step install and fires neither query for a FRESH install', async () => {

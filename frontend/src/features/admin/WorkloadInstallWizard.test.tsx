@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AppThemeProvider } from '../../lib/theme-provider'
+import { http, HttpResponse } from 'msw'
+import { server } from '../../test/server'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
 import { useAuthStore } from '../auth/authStore'
@@ -552,5 +554,64 @@ describe('WorkloadInstallWizard — update request target', () => {
     await waitFor(() => expect(install).toHaveBeenCalledTimes(2))
     expect(install.mock.calls[1]![1].instanceId).toBe(targetId)
     expect(install.mock.calls[1]![1].acknowledgedAnomalies).toEqual(['signing_key_changed'])
+  })
+})
+
+describe('WorkloadInstallWizard — an update keeps the grant the operator already holds', () => {
+  const targetId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+
+  function stubUpdate(permissions: () => Response | Promise<Response>) {
+    server.use(
+      http.get('*/api/workloads/updates/preview', () => HttpResponse.json({
+        ok: true, error: null, pluginInstanceId: targetId, fromVersion: '1.0.0', toVersion: '1.1.0',
+        workloads: [], addedWorkloadIds: [], removedWorkloadIds: [],
+        anySecurityEscalation: false, anyProtocolFloorRaised: false, anyProtocolUnparseable: false,
+        anyApiSchemaChanged: false, anyApiSchemaUnparseable: false, anyNewRequiredParameters: false,
+        anyAddedWorkloadRequiresApproval: false, requiresApprove: false, informationalNotes: [], instances: [],
+      })),
+      http.get('*/api/workloads', () => HttpResponse.json({ instances: [], pluginHealth: [] })),
+      http.get('*/api/plugins/types/:pluginTypeId/permissions', () => permissions()),
+    )
+  }
+
+  function captureInstalls(): Record<string, unknown>[] {
+    const bodies: Record<string, unknown>[] = []
+    server.use(http.post('*/api/plugins/repositories/:repositoryId/install', async ({ request }) => {
+      bodies.push((await request.json()) as Record<string, unknown>)
+      return HttpResponse.json(installResponse())
+    }))
+    return bodies
+  }
+
+  const namedHostManifest: PluginManifest = { ...manifest, hosts: ['api.x.com'] }
+
+  it('sends the named host the new version requests when an all-hosts grant is clicked through', async () => {
+    const installs = captureInstalls()
+    stubUpdate(() => HttpResponse.json({
+      repositoryId: WIZARD_REPO_ID, pluginTypeId: manifest.pluginTypeId,
+      permissions: [{ code: 'devices.read', requested: true, required: false, granted: true }],
+      deviceTypesRequested: [], deviceTypesGranted: [], allDeviceTypesGranted: false, missingRequiredCodes: [],
+      hostsRequested: ['*'], hostsGranted: [], allHostsGranted: true,
+    }))
+
+    renderWizard({ manifest: namedHostManifest, instance: { pluginInstanceId: targetId, displayName: 'Newer' }, currentVersion: '1.0.0', version: '1.1.0' })
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(installs).toHaveLength(1))
+    expect(installs[0]!.grantedHosts).toEqual(['api.x.com'])
+  })
+
+  it('blocks the update and says so when the current grant could not be read', async () => {
+    const installs = captureInstalls()
+    stubUpdate(() => HttpResponse.json({ title: 'Server error', status: 500 }, { status: 500 }))
+
+    renderWizard({ instance: { pluginInstanceId: targetId, displayName: 'Newer' }, currentVersion: '1.0.0', version: '1.1.0' })
+
+    expect(await screen.findByTestId('update-grant-unreadable')).toHaveTextContent(/could not be read/i)
+    expect(screen.queryByTestId('workload-deploy-button')).not.toBeInTheDocument()
+    expect(screen.getByTestId('wizard-next')).toBeDisabled()
+    expect(installs).toHaveLength(0)
   })
 })
