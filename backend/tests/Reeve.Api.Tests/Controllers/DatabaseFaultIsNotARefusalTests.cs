@@ -67,9 +67,9 @@ public sealed class DatabaseFaultIsNotARefusalTests
         var fault = DatabaseFault(shape);
         var indexes = Substitute.For<IResourceIndexService>();
         indexes.SyncIndexAsync(UserId, Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ => throw fault);
-        var controller = WithUser(new ResourceIndexesController(indexes));
+        var controller = WithUser(new ResourceIndexesController(indexes, Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>()));
 
-        var act = () => controller.SyncIndex(Guid.NewGuid(), CancellationToken.None);
+        var act = () => controller.SyncIndex(Guid.NewGuid());
 
         (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(fault);
     }
@@ -80,9 +80,9 @@ public sealed class DatabaseFaultIsNotARefusalTests
         var indexes = Substitute.For<IResourceIndexService>();
         indexes.SyncIndexAsync(UserId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(_ => throw new InvalidOperationException("The index document is not valid."));
-        var controller = WithUser(new ResourceIndexesController(indexes));
+        var controller = WithUser(new ResourceIndexesController(indexes, Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>()));
 
-        var result = await controller.SyncIndex(Guid.NewGuid(), CancellationToken.None);
+        var result = await controller.SyncIndex(Guid.NewGuid());
 
         result.Should().BeOfType<AcceptedResult>();
     }

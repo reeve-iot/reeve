@@ -13,6 +13,8 @@ public sealed class AuditWriter(
     ISystemClock systemClock,
     ILogger<AuditWriter> logger) : IAuditWriter, IAuditWriteConfirmation
 {
+    private static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(10);
+
     private readonly ReeveDbContext dbContext = dbContext;
     private readonly ISystemClock systemClock = systemClock;
     private readonly ILogger<AuditWriter> logger = logger;
@@ -27,7 +29,8 @@ public sealed class AuditWriter(
         try
         {
             dbContext.AuditEntries.Add(Entity(entry, systemClock.UtcNow));
-            await dbContext.SaveChangesAsync(cancellationToken);
+            using var bounded = new CancellationTokenSource(WriteTimeout);
+            await dbContext.SaveChangesAsync(bounded.Token);
             return true;
         }
         catch (Exception ex)

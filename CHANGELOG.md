@@ -530,6 +530,10 @@ Upgrading:
   are audited as `automation.created`, `automation.updated`, `automation.enabled_changed`, `automation.deleted` and
   `automation.trigger.added`, `automation.trigger.updated`, `automation.trigger.removed`. They were not. A trigger
   entry names the trigger type and never its configuration, so a webhook secret does not reach the audit trail.
+- Syncing a resource index by hand carries on when the operator leaves the page. It ran on the request, so leaving
+  cancelled the child repository syncs and the marketplace kept showing stale versions. It now runs until it finishes,
+  the ten-minute limit passes or the backend stops, as a plugin repository sync does. An audit entry for an action
+  that was carried out is written even when the request that caused it was aborted, within a ten-second limit.
 
 ## [1.4.0-rc.2] - 2026-12-14
 
