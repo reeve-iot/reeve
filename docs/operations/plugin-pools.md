@@ -337,7 +337,7 @@ The request is refused before anything changes in these cases, each with a code 
 `pool_not_connected` (the pool has no live session: start it),
 `pool_in_grace` (the pool the type is assigned to lost its session less than one grace ago, 30 seconds with the
 default heartbeat: try again then),
-`not_pool_host` (on a clustered backend, no replica hosts the pool, which the text calls not connected, or whether it is connected is not known now: a request that reaches
+`not_pool_host` (on a clustered backend, no replica reports the pool, which the text says with the next step, to check that the pool's host is running with its token and then try again, or whether it is connected cannot be told now: a request that reaches
 a replica that does not host the pool is forwarded to the one that does and answered by it; the text names the host
 when one is named but cannot be reached from this replica),
 `type_not_offered`, `type_not_pooled`, `pool_unknown`, `egress_proxy_not_configured` (a type that uses network egress,

@@ -534,9 +534,10 @@ Upgrading:
   cancelled the child repository syncs and the marketplace kept showing stale versions. It now runs until it finishes,
   the ten-minute limit passes or the backend stops, as a plugin repository sync does. An audit entry for an action
   that was carried out is written even when the request that caused it was aborted, within a ten-second limit.
-- Moving a plugin type to a pool that no replica hosts is refused with `not_pool_host` and a text that says the pool is
-  not connected and to start the pool's host with its token and try again. The text talked of replicas twice and named
-  no next step.
+- Moving a plugin type to a pool that no replica reports is refused with `not_pool_host` and a text that says so and
+  to check that the pool's host is running with its token and try again. When the replicas' reports cannot be read it
+  says that whether the pool is connected cannot be told now and to try again shortly. The text talked of replicas twice
+  and named no next step.
 - A device command a plugin in a pool refuses reads "The command was not carried out: " and the plugin's message, where it
   began the message with the plugin's exception class name. The class name stays in the backend log. The status stays 502
   with `device.command.failed`, as a plugin's refusal is not told apart from other failures.

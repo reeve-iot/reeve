@@ -155,9 +155,10 @@ public sealed class PoolHostRefusalsTests : IAsyncLifetime
         var none = await Refusals().ForAssignmentAsync("pool-fixture", Garage, CancellationToken.None).WaitAsync(HangGuard);
         var unknown = await Refusals().ForAssignmentAsync("pool-fixture", Garage, CancellationToken.None).WaitAsync(HangGuard);
 
-        none!.Message.Should().Contain("the pool is not connected").And.Contain("Start the pool's host with its token, then try again");
-        none.Message.Should().NotContain("replica");
-        unknown!.Message.Should().Contain("not known now").And.Contain("try again");
+        none!.Message.Should().Contain("no replica reports the pool now").And.Contain("host is running with its token").And.Contain("try again");
+        none.Message.Should().NotContain("not connected");
+        unknown!.Message.Should().Contain("cannot be told now").And.Contain("Try again shortly");
+        unknown.Message.Should().NotContain("Pools tab");
     }
 
     [Fact]

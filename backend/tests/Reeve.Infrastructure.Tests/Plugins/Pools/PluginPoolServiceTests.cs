@@ -713,8 +713,8 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, "the pool is not connected")]
-    [InlineData(true, "not known now")]
+    [InlineData(false, "no replica reports the pool now")]
+    [InlineData(true, "cannot be told now")]
     public async Task A_pool_with_no_known_host_is_refused_with_the_text_that_says_so_and_is_not_forwarded(bool notKnown, string where)
     {
         coordination.IsClustered.Returns(true);
@@ -724,7 +724,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var refused = (await ((Func<Task>)(() => AssignAsync("edge"))).Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
 
         refused.Code.Should().Be(PoolAssignmentRefusals.NotPoolHostCode);
-        refused.Message.Should().Contain($"'{TypeId}'").And.Contain("'edge'").And.Contain(where).And.Contain("try again");
+        refused.Message.Should().Contain($"'{TypeId}'").And.Contain("'edge'").And.Contain(where).And.Contain("ry again");
         typeForward.ReceivedCalls().Should().BeEmpty();
     }
 
@@ -1027,7 +1027,7 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         var failure = (await act.Should().ThrowAsync<PoolCallException>()).Which;
         failure.Code.Should().Be(PoolAssignmentRefusals.NotPoolHostCode);
-        failure.Message.Should().Contain("not known now");
+        failure.Message.Should().Contain("cannot be told now");
         await AssertNothingWrittenAsync();
     }
 
