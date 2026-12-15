@@ -4088,6 +4088,17 @@ its own live sessions alone and its own report is never read, so a report that l
 names no host. A roster that cannot be read answers "not known", which callers say instead of "no host". An entry
 carries the host's replica id and process id, the pool process's replica id, the time, the build, the instances and whether the pool holds a feed subscription.
 
+**The pool's host key.** The backend that publishes a pool replica also owns the cluster library's keyed resource
+`plugin-pool-host` under the pool id, so a keyed ask for that key (`IReplicaRequestRelay.SendToOwnerAsync`) reaches the
+host by the owner row in PostgreSQL rather than by a status report. `PoolHostKeys` creates the key as soon as the pool
+replica is published and, every 2 s, for each published pool whose key this backend does not hold. It ends the key once
+the pool replica is no longer published, so a pool in the grace after its session has no key. A tenure that starts after
+the session ended is ended at once. The kind's adoption policy is `None`: the row of a host that died waits for the next
+backend that publishes the pool, which takes it over by creating the key. Until then a keyed ask waits for an owner up to
+the library's failover bound and ends as not taken. The key does not decide admission: [the host
+slot](#one-session-per-pool-the-slot-and-the-grace) does, and the key follows the admitted session. The pool forwards name
+the host from `IPoolHostTable`.
+
 ### The instances of a pool another backend hosts
 
 A backend that does not host a pool still answers for the running instances of the pool's types. `RemotePoolInstances` is

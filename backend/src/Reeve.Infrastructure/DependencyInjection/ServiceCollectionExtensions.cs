@@ -875,6 +875,15 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.External.PoolHostSlots>>()));
+        services.AddClusterKeyedResource<Reeve.Infrastructure.Plugins.Pools.External.PoolHostUnit>(
+            Reeve.Infrastructure.Plugins.Pools.External.PoolHostUnit.Kind,
+            options =>
+            {
+                options.Policy = Reeve.Cluster.AdoptionPolicy.None;
+                options.Eligibility = Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere;
+            });
+        services.AddClusterAskHandler<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>(
+            Reeve.Infrastructure.Plugins.Pools.External.PoolHostUnit.Kind);
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.ExternalPoolSessions>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.IExternalPoolSessions>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.External.ExternalPoolSessions>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.PoolHandshakeRateLimiter>();
@@ -904,6 +913,8 @@ public static class ServiceCollectionExtensions
         Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressRegistration.AddPoolEgress(services);
         Reeve.Infrastructure.Plugins.Pools.Pooled.PoolStreamsRegistration.AddPoolStreams(services);
         services.AddPluginPoolHostedServices();
+        services.AddHostedService(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Pools.External.PoolHostKeys>(
+            sp, new Lazy<Reeve.Cluster.IKeyedResources>(() => sp.GetRequiredService<Reeve.Cluster.IKeyedResources>()), sp.GetRequiredService<TimeProvider>()));
         services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPoolLossOutage>(

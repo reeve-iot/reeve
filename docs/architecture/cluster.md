@@ -339,9 +339,15 @@ ask ([constraint](constraints.md#a-request-to-another-replica-goes-through-the-r
 | `SendWithoutRosterAsync` | A process, no roster read | Pool forwards |
 | `SendToReplicaAsync` | A replica id, no process check | Replica logs, the recovery restart, the redescribe walk, a plugin's holder call |
 | `ListLivePeersAsync` | The running peers | Peer lookups |
+| `SendToOwnerAsync` | The owner of a keyed resource's key, over the library's keyed ask | Requests for a pool's host (`plugin-pool-host`, [the pool's host key](plugins.md#which-replica-hosts-a-pool)) |
 
 A request for a unit kind's holder (the Matter link's verbs and its holder question) goes over the library's keyed ask to
 the `matter-bridge-link` unit instead.
+
+`SendToOwnerAsync` seals the request as the other sends do, with no process, and the owner's member dispatcher answers
+it: the dispatcher is registered as the ask handler of every keyed kind the relay sends to. The library resolves the
+owner from its owned row and redelivers to the new owner when the one it asked declines, so an ask during a move waits
+for the next owner up to the library's failover bound. A key no owner holds ends as not taken.
 
 **Sealed.** Every request and answer is a format byte followed by JSON sealed with ASP.NET Data Protection (purpose
 `Reeve.ReplicaRequestRelay`, one sub-purpose per direction) on the key ring the replicas share. The library keeps both

@@ -922,7 +922,7 @@ Rate limits are not a cluster primitive. The named policies and the failed-login
 
 ### A request to another replica goes through the relay port, sealed
 
-A request one replica sends another (a flow step or end, a redescribe, the replica logs, the recovery restart, a plugin's holder call, a pool forward) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask.
+A request one replica sends another (a flow step or end, a redescribe, the replica logs, the recovery restart, a plugin's holder call, a pool forward) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask, and so does a request for a keyed resource's owner, through the relay's `SendToOwnerAsync`, sealed as every relay request is.
 
 The library writes requests and answers to Redis in plain text, so they are sealed with ASP.NET Data Protection under the purpose `Reeve.ReplicaRequestRelay` before they reach Redis. A handler's failure reaches the library with no text.
 
@@ -1080,7 +1080,7 @@ A release that builds an index on, or rewrites, one of these tables is a full-st
 These are shared between builds by name and are never renamed or reshaped outside a full-stop release:
 
 - change-log types and their key formats
-- owned-unit kinds, capability names and eligibility filters
+- owned-unit kinds, keyed-resource kinds and their keys (`plugin-pool-host`, keyed by the pool id), capability names and eligibility filters
 - Redis claim key formulas (`cooldown:`, `fire:`, `babymonitor-sound:`, `babymonitor-test:`) and held-slot keys, among them `plugin-pool-host:{poolId}`
 - Ask kinds (including `device.redescribe`, `recovery.restart`, `plugin.holder-call`, `plugin.pool-forward`, `plugin.pool-type-forward`, `plugin.pool-callback` and the five flow kinds `configflow.start`, `configflow.submit`, `configflow.end`, `repairflow.start`, `repairflow.submit`) and sealing purposes
 - the `configflow.start` and `repairflow.start` requests: the user, the optional personal access token and the start, which names its kind (configuration, options or action, with the plugin type, the instance or the action id; or the alert for a repair). Both are written with source-generated JSON and refuse a member they do not know
