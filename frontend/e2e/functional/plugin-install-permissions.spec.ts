@@ -19,7 +19,7 @@ test.describe('Plugin permission consent + install', () => {
       await resetDatabase(api)
       const seed = await seedPermissionedRepository(api, {
         slug: `p5/${suffix}`,
-        displayName: 'Consent Plugin',
+        displayName: `Consent Plugin ${suffix}`,
         pluginTypeId: `p5-consent-${suffix}`,
         permissions: ['devices.control!', 'http.outbound'],
         deviceTypes: ['Climate', 'Lock'],
@@ -57,7 +57,7 @@ test.describe('Plugin permission consent + install', () => {
       await resetDatabase(api)
       const seed = await seedPermissionedRepository(api, {
         slug: `p5/${suffix}`,
-        displayName: 'Required Permission Plugin',
+        displayName: `Required Permission Plugin ${suffix}`,
         pluginTypeId: `p5-required-${suffix}`,
         permissions: ['devices.control!'],
       })
@@ -83,7 +83,7 @@ test.describe('Plugin permission consent + install', () => {
       await resetDatabase(api)
       const seed = await seedPermissionedRepository(api, {
         slug: `p5/${suffix}`,
-        displayName: 'No Permissions Plugin',
+        displayName: `No Permissions Plugin ${suffix}`,
         pluginTypeId: `p5-none-${suffix}`,
       })
       await loginThroughUi(page)
@@ -104,7 +104,7 @@ test.describe('Plugin permission consent + install', () => {
       await resetDatabase(api)
       const seed = await seedPermissionedRepository(api, {
         slug: `p5/${suffix}`,
-        displayName: 'All Types Consent Plugin',
+        displayName: `All Types Consent Plugin ${suffix}`,
         pluginTypeId: `p5-alltypes-${suffix}`,
         permissions: ['devices.read'],
       })

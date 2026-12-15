@@ -96,14 +96,14 @@ test.describe('Plugin Marketplace E2E', () => {
       await resetDatabase(api, { scope: 'all' })
       await seedMarketplaceRepository(api, {
         slug: `pm-a-1/${suffix}-alpha`,
-        displayName: 'Marketplace Alpha',
+        displayName: `Marketplace Alpha ${suffix}`,
         pluginTypeId: `pm-a-1-alpha-${suffix}`,
         author: 'octocat',
         capability: 'lighting',
       })
       await seedMarketplaceRepository(api, {
         slug: `pm-a-1/${suffix}-beta`,
-        displayName: 'Marketplace Beta',
+        displayName: `Marketplace Beta ${suffix}`,
         pluginTypeId: `pm-a-1-beta-${suffix}`,
         author: 'monalisa',
         capability: 'sensors',
@@ -144,14 +144,14 @@ test.describe('Plugin Marketplace E2E', () => {
       await resetDatabase(api, { scope: 'all' })
       const seed = await seedMarketplaceRepository(api, {
         slug: `pm-a-1/${suffix}`,
-        displayName: 'Marketplace Detail',
+        displayName: `Marketplace Detail ${suffix}`,
         pluginTypeId: `pm-a-1-detail-${suffix}`,
       })
 
       await loginThroughUi(page)
       await page.goto(`/app/admin/plugin-marketplace/${seed.repositoryId}`)
 
-      await expect(page.getByRole('heading', { level: 1, name: 'Marketplace Detail' })).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByRole('heading', { level: 1, name: `Marketplace Detail ${suffix}` })).toBeVisible({ timeout: 10_000 })
       await expect(page.getByRole('tab', { name: /overview/i })).toBeVisible()
       await expect(page.getByRole('tab', { name: /versions/i })).toBeVisible()
       await expect(page.getByRole('tab', { name: /manifest/i })).toBeVisible()
@@ -168,7 +168,7 @@ test.describe('Plugin Marketplace E2E', () => {
       await resetDatabase(api, { scope: 'all' })
       await seedMarketplaceRepository(api, {
         slug: `pm-a-1/${suffix}`,
-        displayName: 'Marketplace Install',
+        displayName: `Marketplace Install ${suffix}`,
         pluginTypeId: `pm-a-1-install-${suffix}`,
       })
 
@@ -192,7 +192,7 @@ test.describe('Plugin Marketplace E2E', () => {
       await resetDatabase(api, { scope: 'all' })
       await seedMarketplaceRepository(api, {
         slug: `pm-a-1/${suffix}`,
-        displayName: 'Marketplace Empty',
+        displayName: `Marketplace Empty ${suffix}`,
         pluginTypeId: `pm-a-1-empty-${suffix}`,
       })
 
@@ -217,7 +217,7 @@ test.describe('Plugin Marketplace E2E', () => {
       await resetDatabase(api, { scope: 'all' })
       const seed = await seedMarketplaceRepository(api, {
         slug: `pm-a-1/${suffix}`,
-        displayName: 'Marketplace Auto-Update',
+        displayName: `Marketplace Auto-Update ${suffix}`,
         pluginTypeId: `pm-a-1-autoupdate-${suffix}`,
         version: '1.0.0',
       })
@@ -239,7 +239,7 @@ test.describe('Plugin Marketplace E2E', () => {
 
       await loginThroughUi(page)
       await page.goto(`/app/admin/plugin-marketplace/${seed.repositoryId}`)
-      await expect(page.getByRole('heading', { level: 1, name: 'Marketplace Auto-Update' })).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByRole('heading', { level: 1, name: `Marketplace Auto-Update ${suffix}` })).toBeVisible({ timeout: 10_000 })
 
       await simulateUpstreamRelease(api, seed.repositoryId, '1.0.1')
 
@@ -284,7 +284,7 @@ test.describe('Plugin Marketplace E2E', () => {
       await resetDatabase(api, { scope: 'all' })
       const seed = await seedMarketplaceRepository(api, {
         slug: `p5/${suffix}`,
-        displayName: 'Permission Update',
+        displayName: `Permission Update ${suffix}`,
         pluginTypeId: `p5-perm-update-${suffix}`,
         version: '1.0.0',
         permissions: ['devices.read'],
@@ -350,7 +350,7 @@ test.describe('Plugin Marketplace E2E', () => {
       await resetDatabase(api, { scope: 'all' })
       const seed = await seedMarketplaceRepository(api, {
         slug: `p5/${suffix}`,
-        displayName: 'User Update',
+        displayName: `User Update ${suffix}`,
         pluginTypeId: `p5-user-update-${suffix}`,
         version: '1.0.0',
       })
@@ -390,7 +390,7 @@ test.describe('Plugin Marketplace E2E', () => {
   }
 
   test('UPD escalation: a new optional ask starts unticked and confirming installs the update without it', async ({ page, request: baseRequest }, testInfo) => {
-    await updateWithNewCacheAsk(page, baseRequest, `${RUN_ID}-r${testInfo.retry}-user-update`, false)
+    await updateWithNewCacheAsk(page, baseRequest, `${RUN_ID}-r${testInfo.retry}-user-update-unticked`, false)
   })
 
   test('UPD escalation: ticking a new optional ask and confirming grants it', async ({ page, request: baseRequest }, testInfo) => {
