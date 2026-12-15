@@ -140,6 +140,11 @@ const HEADLINES: Readonly<Record<DeviceCategoryKey, CategoryHeadline>> = {
   [DeviceCategory.SceneController]: NO_HEADLINE,
   [DeviceCategory.Camera]: NO_HEADLINE,
   [DeviceCategory.Chime]: NO_HEADLINE,
+  [DeviceCategory.Appliance]: {
+    action: [],
+    stateTokens: ['appliance.operationalState'],
+    readings: ['appliance.remainingTime'],
+  },
   [DeviceCategory.Coordinator]: NO_HEADLINE,
   [DeviceCategory.Presence]: NO_HEADLINE,
   [DeviceCategory.Unknown]: NO_HEADLINE,

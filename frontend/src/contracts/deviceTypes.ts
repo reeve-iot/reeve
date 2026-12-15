@@ -22,6 +22,7 @@ export const DeviceTypes = {
   AlarmControlPanel: 'AlarmControlPanel',
   Camera: 'Camera',
   Chime: 'Chime',
+  Appliance: 'Appliance',
   Unknown: 'Unknown',
 } as const satisfies { readonly [K in DeviceTypeToken | 'Unknown']: K }
 
@@ -50,4 +51,5 @@ export const USER_FACING_DEVICE_TYPES: readonly DeviceType[] = [
   DeviceTypes.AlarmControlPanel,
   DeviceTypes.Camera,
   DeviceTypes.Chime,
+  DeviceTypes.Appliance,
 ]

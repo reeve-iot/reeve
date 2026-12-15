@@ -2321,6 +2321,34 @@ describe('real backend declare order', () => {
     expect(screen.getByTestId('basic-device-state')).toHaveTextContent(word)
   })
 
+  it('reads a running appliance as its operational state and the time left, never its command verbs', () => {
+    renderTile(
+      buildDevice({
+        deviceType: 'Appliance',
+        availabilityDescriptor: {
+          deviceType: 'Appliance',
+          capabilities: [
+            enumCap('appliance.deviceClass', 'Device class', ['laundry_washer']),
+            enumCap('appliance.operationalState', 'Operational state', ['stopped', 'running', 'paused', 'error']),
+            { key: 'appliance.command', kind: CapabilityKind.Enum, controllable: true, label: 'Command', allowedTokens: ['start', 'pause', 'resume', 'stop'], isCritical: false },
+            readingCap('appliance.remainingTime', 'Remaining time', 'second'),
+          ],
+        },
+        canonicalState: {
+          'appliance.deviceClass': enumState('laundry_washer'),
+          'appliance.operationalState': enumState('running'),
+          'appliance.remainingTime': numberState(1830),
+        },
+      }),
+    )
+
+    const state = screen.getByTestId('basic-device-state')
+    expect(state).toHaveTextContent('Running')
+    expect(state).toHaveTextContent('Running · 31 min')
+    expect(state).not.toHaveTextContent('Start')
+    expect(state).not.toHaveTextContent('1830')
+  })
+
   it('leads an air-quality sensor with its temperature, not the battery declared before the CO₂', () => {
     const { container } = renderTile(
       sensorTile(

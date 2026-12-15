@@ -269,6 +269,7 @@ const STATE_ENUM_KEYS = new Set<string>([
   'mediaplayer.state',
   'alarmcontrolpanel.state',
   'fan.fanMode',
+  'appliance.operationalState',
 ])
 
 const CONFIGURATION_ENUM_KEYS = new Set<string>([
@@ -293,6 +294,8 @@ const CONFIGURATION_ENUM_KEYS = new Set<string>([
   'vacuum.command',
   'mediaplayer.command',
   'chime.command',
+  'appliance.deviceClass',
+  'appliance.command',
   'camera.nightVision',
   'camera.nightVisionIllumination',
   'camera.twoWayTalk',
@@ -314,6 +317,7 @@ const EXPECTED_UNIT_SYMBOLS: Record<string, string> = {
   becquerel_per_cubic_meter: 'Bq/m³',
   celsius: '°C',
   count: '',
+  currency_per_kilowatt_hour: '/kWh',
   cubic_meter_per_hour: 'm³/h',
   day: 'd',
   decibel: 'dB',

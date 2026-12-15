@@ -308,7 +308,34 @@ const CHIME_DEVICE = makeDevice({
   },
 })
 
+const WASHER_DEVICE = makeDevice({
+  id: '77777777-7777-4777-8777-777777777777',
+  friendlyName: 'Washer',
+  deviceType: 'Appliance',
+  availabilityDescriptor: {
+    deviceType: CanonicalDeviceType.Appliance,
+    capabilities: [
+      { key: 'appliance.operationalState', kind: CapabilityKind.Enum, controllable: false, label: 'Operational state', allowedTokens: ['stopped', 'running', 'paused', 'error'] },
+      { key: 'appliance.command', kind: CapabilityKind.Enum, controllable: true, label: 'Command', allowedTokens: ['start', 'pause', 'resume', 'stop'] },
+    ],
+  },
+})
+
 describe('StateChangeTriggerForm — canonical (descriptor-driven)', () => {
+  it('offers an appliance its operational state but not its write-only command verbs', async () => {
+    vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([WASHER_DEVICE])
+    const user = setupUser()
+
+    render(<StateChangeTriggerForm configurationJson="{}" onChange={vi.fn()} />)
+
+    await selectOption(user, DEVICE, 'Washer')
+
+    await user.click(await findEnabled(() => combo(CAPABILITY)))
+    const listbox = await screen.findByRole('listbox')
+    expect(within(listbox).getByRole('option', { name: 'Operational state' })).toBeInTheDocument()
+    expect(within(listbox).queryByRole('option', { name: 'Command' })).not.toBeInTheDocument()
+  })
+
   it('offers a chime its enabled switch but not its write-only play command', async () => {
     vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([CHIME_DEVICE])
     const user = setupUser()

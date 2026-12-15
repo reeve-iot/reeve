@@ -173,6 +173,7 @@ describe('sensorCapabilityTreatments — MUI icon registry', () => {
     ['leak, rain and freeze', ['sensor.leakDetected', 'sensor.rainDetected', 'sensor.freezeDetected']],
     ['illuminance and uvIndex', ['sensor.illuminance', 'sensor.uvIndex']],
     ['power, energy, voltage and current', ['sensor.power', 'sensor.energy', 'sensor.voltage', 'sensor.current']],
+    ['energy and energy price', ['sensor.energy', 'sensor.energyPrice']],
     ['occupancy and presence', ['sensor.occupancyDetected', 'sensor.presenceDetected']],
   ])('%s each use a distinct icon', (_name, keys) => {
     const icons = keys.map((k) => SENSOR_TREATMENTS[k]!.icon)
@@ -184,6 +185,11 @@ describe('sensorCapabilityTreatments — canonical number formatting', () => {
   it('energy scales Wh→kWh with grouping: 284500 Wh → "284.5 kWh"', () => {
     const entry = numberEntry('sensor.energy', 284500, 'watt_hour')
     expect(SENSOR_TREATMENTS['sensor.energy']!.format(entry)).toBe('284.5\u00a0kWh')
+  })
+
+  it('an energy price keeps three decimals per kilowatt-hour and names no currency: 0.27345 → "0.273 /kWh"', () => {
+    const entry = numberEntry('sensor.energyPrice', 0.27345, 'currency_per_kilowatt_hour')
+    expect(SENSOR_TREATMENTS['sensor.energyPrice']!.format(entry)).toBe('0.273\u00a0/kWh')
   })
 
   it('illuminance gets a space + thousands separator: 52859.2 lux → "52,859 lx"', () => {

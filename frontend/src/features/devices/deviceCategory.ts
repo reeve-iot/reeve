@@ -23,6 +23,7 @@ import DashboardCustomizeOutlinedIcon from '@mui/icons-material/DashboardCustomi
 import DeviceUnknownOutlinedIcon from '@mui/icons-material/DeviceUnknownOutlined'
 import SmartphoneOutlinedIcon from '@mui/icons-material/SmartphoneOutlined'
 import VideocamOutlinedIcon from '@mui/icons-material/VideocamOutlined'
+import KitchenOutlinedIcon from '@mui/icons-material/KitchenOutlined'
 import type { DeviceCapabilityResponse } from '../../contracts/generated/devices'
 import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 
@@ -49,6 +50,7 @@ export const DeviceCategory = {
   SceneController: 'SceneController',
   Camera: 'Camera',
   Chime: 'Chime',
+  Appliance: 'Appliance',
   Presence: 'Presence',
 } as const
 
@@ -120,6 +122,8 @@ function getCategoryLabel(key: string | null | undefined): string {
       return 'Camera'
     case DeviceCategory.Chime:
       return 'Chime'
+    case DeviceCategory.Appliance:
+      return 'Appliance'
     case DeviceCategory.Presence:
       return 'Presence'
     default:
@@ -153,6 +157,7 @@ const CATEGORY_ICONS: Record<DeviceCategoryKey, ComponentType<SvgIconProps>> = {
   [DeviceCategory.SceneController]: DashboardCustomizeOutlinedIcon,
   [DeviceCategory.Camera]: VideocamOutlinedIcon,
   [DeviceCategory.Chime]: NotificationsActiveOutlinedIcon,
+  [DeviceCategory.Appliance]: KitchenOutlinedIcon,
   [DeviceCategory.Presence]: SmartphoneOutlinedIcon,
   [DeviceCategory.Unknown]: DeviceUnknownOutlinedIcon,
 }
