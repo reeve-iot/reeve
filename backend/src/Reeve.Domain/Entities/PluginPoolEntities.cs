@@ -18,6 +18,19 @@ public sealed partial class PluginPool
         RequiredProcesses = RequireProcesses(requiredProcesses, nameof(requiredProcesses));
     }
 
+    public static PluginPool ForApplication(
+        string id, string name, string tokenHash, string protectedToken, Guid applicationId, DateTimeOffset createdAtUtc)
+    {
+        var pool = new PluginPool(id, name, tokenHash, createdAtUtc)
+        {
+            ApplicationId = applicationId == Guid.Empty
+                ? throw new ArgumentException("A pool's application id is required.", nameof(applicationId))
+                : applicationId,
+            ProtectedToken = RequireProtectedToken(protectedToken),
+        };
+        return pool;
+    }
+
     public string Id { get; private set; } = null!;
 
     public string Name { get; private set; } = null!;
@@ -30,11 +43,26 @@ public sealed partial class PluginPool
 
     public bool IsDefault { get; private set; }
 
+    public Guid? ApplicationId { get; private set; }
+
+    public string? ProtectedToken { get; private set; }
+
     public void MakeDefault() => IsDefault = true;
 
     public void ClearDefault() => IsDefault = false;
 
     public void ReplaceTokenHash(string tokenHash) => TokenHash = RequireHash(tokenHash);
+
+    public void ReplaceToken(string tokenHash, string protectedToken)
+    {
+        if (ApplicationId is null)
+        {
+            throw new InvalidOperationException($"The pool '{Id}' is not deployed by Reeve, so it keeps no token of its own.");
+        }
+
+        TokenHash = RequireHash(tokenHash);
+        ProtectedToken = RequireProtectedToken(protectedToken);
+    }
 
     public void Rename(string name) => Name = RequireName(name);
 
@@ -72,6 +100,11 @@ public sealed partial class PluginPool
         string.IsNullOrWhiteSpace(tokenHash)
             ? throw new ArgumentException("Pool token hash is required.", nameof(tokenHash))
             : tokenHash;
+
+    private static string RequireProtectedToken(string protectedToken) =>
+        string.IsNullOrWhiteSpace(protectedToken)
+            ? throw new ArgumentException("A pool's protected token is required.", nameof(protectedToken))
+            : protectedToken;
 
     [GeneratedRegex(@"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z")]
     private static partial Regex PoolIdPattern();

@@ -96,4 +96,7 @@ ENTRYPOINT ["dotnet", "Reeve.Api.dll"]
 FROM final AS e2e
 COPY --from=e2e-build /app/e2e/Reeve.Api.E2E.dll .
 
+FROM final AS plugin-pool
+ENTRYPOINT ["dotnet", "Reeve.PluginHost.dll"]
+
 FROM final AS production

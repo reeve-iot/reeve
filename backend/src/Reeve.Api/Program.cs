@@ -906,8 +906,6 @@ try
 
     await Reeve.Infrastructure.Workloads.DockerSingleInstanceBootCheck.EnforceAsync(app.Services);
 
-    await Reeve.Infrastructure.Plugins.Pools.ManagedPoolsApplier.ApplyAtBootAsync(app.Services);
-
     await Reeve.Infrastructure.Plugins.Pools.UnplacedNativeTypesReport.LogAtBootAsync(app.Services);
 
     await Reeve.Infrastructure.ObjectStorage.Providers.ObjectStorageProviderBootCheck.EnforceAsync(app.Services);

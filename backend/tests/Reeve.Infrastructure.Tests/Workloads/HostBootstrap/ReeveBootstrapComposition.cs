@@ -102,7 +102,9 @@ internal sealed class ReeveBootstrapComposition : IDisposable
         services.AddSingleton(Substitute.For<IWorkloadAuditSink>());
         services.AddSingleton<Reeve.Application.Configuration.IDeploymentCapabilities>(Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
         services.AddGatewayEndpointOptions(configuration);
-        services.AddSingleton<IWorkloadCredentialPort>(new WorkloadCredentialPort(Substitute.For<IWorkloadTokenService>()));
+        services.AddSingleton<Reeve.Infrastructure.Applications.IPluginPoolWorkloads>(new FixedPluginPoolWorkloads());
+        services.AddSingleton(FixedPluginPoolWorkloads.Tokens());
+        services.AddSingleton<IWorkloadCredentialPort>(new WorkloadCredentialPort(Substitute.For<IWorkloadTokenService>(), new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens()));
         replace?.Invoke(services);
 
         foreach (var missing in workloads.FindMissingHostPorts())

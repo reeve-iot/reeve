@@ -100,6 +100,8 @@ services:
       - Repositories__PlainHttpRegistries__0=host.docker.internal:${MIRROR_PORT:-5010}
       - Repositories__AllowedHosts__2=host.docker.internal:${MIRROR_PORT:-5010}
       - E2E__PoolToken=${E2E_POOL_TOKEN:-rpt_e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e}
+      - Workloads__ProductImages__Components__plugin-pool__Ref=ghcr.io/reeve-iot/reeve-plugin-pool
+      - Workloads__ProductImages__Components__plugin-pool__Digest=${E2E_POOL_IMAGE_DIGEST:-}
       - Plugins__Pools__EgressProxy__ListenAddress=0.0.0.0
       - Plugins__Pools__EgressProxy__Port=1080
       - Plugins__Pools__EgressProxy__AdvertisedHost=backend

@@ -211,7 +211,7 @@ async function ensureDeviceSourceInstalled(api: APIRequestContext) {
   ).toBeOK()
 }
 
-async function configureDockerProvider(api: APIRequestContext) {
+export async function configureDockerProvider(api: APIRequestContext) {
   await saveWorkloadProviderEntry(
     api,
     'docker',

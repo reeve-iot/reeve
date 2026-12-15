@@ -18,7 +18,7 @@ A single replica with the setting unset or `false` takes the direct path for the
 
 **Helm.** Scale out in two upgrades. First set `coordination.clustered=true` while `replicaCount=1` and let that rollout finish. Then raise `replicaCount` to N, so the existing replica already runs with coordination before peers join.
 
-**Compose.** Set `COORDINATION_CLUSTERED=true` and `REPLICA_ID=reeve-backend` in `.env` and run `docker compose up -d backend`. When it is healthy, apply `docker-compose.multi.yml` to start the peers. The base file defaults the id to `reeve-backend` and passes `COORDINATION_CLUSTERED=false` when the variable is unset. The overlay sets it to true and gives each peer its own id. Set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `.env` when you apply it, so the pools dial the balancer ([plugin pools](#plugin-pools)).
+**Compose.** Set `COORDINATION_CLUSTERED=true` and `REPLICA_ID=reeve-backend` in `.env` and run `docker compose up -d backend`. When it is healthy, apply `docker-compose.multi.yml` to start the peers. The base file defaults the id to `reeve-backend` and passes `COORDINATION_CLUSTERED=false` when the variable is unset. The overlay sets it to true and gives each peer its own id.
 
 **Move Docker workloads first.** The Docker workload provider is supported on a single backend only. Before either step, move every workload off Docker (switch it to Manual, or reinstall it on Kubernetes), set the workload provider to Automatic and drop `docker-compose.docker-workloads.yml`. A clustered backend refuses to start otherwise (see [the Docker workload provider](#the-docker-workload-provider)).
 
@@ -211,6 +211,7 @@ These unit kinds are registered on every replica and placed by the cluster libra
 | Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, the OAuth token refresh, `demo-content-seed` |
 | Automations | the workflow journal reconcile, the helper time tick, the trigger host, the baby monitor |
 | Matter | the Matter bridge link (`matter-bridge-link`) |
+| Applications | `plugin-pool-follower`, which starts the plugin pools' update ([updating the pools](plugin-pools.md#updating-the-pools)) |
 | Alerts and status (leader jobs) | `alert-maintenance`, `alert-delivery`, `cluster-workload-alert`, `replica-status-alert`, `replica-id-conflict-alert` |
 | Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `command-cleanup`, `device-model-retention`, `onboarding-session-maintenance`, `plugin-grant-restore`, `secret-reference-refresh`, `trusted-keys-revalidation` |
 | Periodic (leader jobs) | `discovery-cleanup`, `blueprint-validation`, `media-plane-path-sweep` |
@@ -237,6 +238,7 @@ Each job asks the library whether the replica still owns the kind immediately be
 | `plugin-repository-sync` | 20 s after the tenure starts, then every `Plugins:SyncIntervalHours` (6 h) |
 | `device-history-orphan-sweep` | One minute after the tenure starts, then on the interval. A device removal on any replica publishes a hint on the cluster bus. |
 | `blueprint-validation` | At its configured hour of the day, so a hand-over does not repeat it |
+| `plugin-pool-follower` | Once at the start of the tenure, then every minute. It starts the plugin pools' update when it widens nothing ([updating the pools](plugin-pools.md#updating-the-pools)) |
 | `workload-storage-class-seed` | Once per tenure. It offers `workloads.defaultStorageClassName` to the workload settings, which take it only while they have never been saved. |
 
 **Secret reference refresh on demand.** `POST /api/secrets/references/refresh` on any replica is run by the owner.
@@ -724,7 +726,7 @@ A replica in safe mode is fenced on the host side. `/health/ready` answers 503, 
 - It does not take the workloads-engine mutex. It advertises the `safe-mode` capability before it joins, and the placer
   gives it no kind that forbids it. The trigger host, alert delivery, the OAuth refresh, the secret rotation, the
   blueprint, widget and resource-index syncs, the artifact-store repair, the Matter bridge link, the config-flow
-  reconciliation and the baby monitor run on a peer. A lone replica in safe mode leaves those unowned and keeps running
+  reconciliation, the baby monitor and `plugin-pool-follower` run on a peer. A lone replica in safe mode leaves those unowned and keeps running
   the database-only kinds.
 - It runs no plugins, so a request that needs a plugin type loaded (starting a flow, creating an instance) is refused.
 - OIDC answers 503 on the sign-in routes it still serves, so a federated sign-in whose challenge or callback lands there (Compose) fails and has to be retried. A login page loaded from it shows the password form and no provider button until a reload lands elsewhere. With local login disabled it accepts a password only from an account holding the Administrator role.
@@ -797,34 +799,36 @@ Reeve ships no broker, and scaling the backend scales none. Every replica's MQTT
 ## Plugin pools
 
 A [plugin pool](plugin-pools.md) keeps one session with one backend, and on a clustered host the replica that
-admits the session hosts the pool. The pool dials the backend's address, so the load balancer chooses the replica and a
+admits the session hosts the pool. The pool dials the workload provider's gateway URL, so the load balancer chooses the
+replica and a
 second dial of the pool is refused with `pool_hosted_elsewhere` while the first host holds the pool's host slot. A
 clustered host accepts every part of a pool's life:
 
-- A pool can be created, declared in `Managed:Pools` and assigned a type.
+- A pool can be deployed and assigned a type. The Docker workload provider serves one backend only, so a clustered
+  host deploys its pools with Kubernetes or the Manual provider ([where Reeve runs a
+  pool](plugin-pools.md#where-reeve-runs-a-pool)).
 - The plugin instances of a pool's types start on the pool's host only. A replica that is not the host forwards a call
   for one of them, such as a device command, a plugin's HTTP endpoint or a view, to the host, and refuses with
   `not_pool_host` and the host's name what is not about a running instance (the assignment of a type, the flows, the submit
   of an action); the Pools tab shows the host. The replicas learn the host and its instances from each other's status
   reports, so one is available one or two status intervals after a pool connected
   ([a pool on a clustered backend](plugin-pools.md#a-pool-on-a-clustered-backend)).
-- No pool is created or assigned on a cluster until every replica runs this build: an older replica refuses the dial of a
+- No pool is deployed or assigned on a cluster until every replica runs this build: an older replica refuses the dial of a
   pool and does not boot with a pool row in the database.
 - Every backend takes `Plugins:Pools:EgressProxy` and advertises its own address: a binding's credentials live in the
   memory of the replica that hosts the pool, so a pool is told the address of its host's listener and no other. A type
   whose effective grant includes `http.outbound` runs in a pool on a clustered host.
 
-The Compose files run no pool in the default stack and give `backend`, `backend2` and `backend3` no pool token and an
-egress proxy section of their own, advertised as the service's own name. Set
-`REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env` so every pool, the pool of
-`docker-compose.plugin-pool.yml` included, dials the balancer. The balancer needs no setting for it: it passes
+The Compose files run no pool and give `backend`, `backend2` and `backend3` an egress proxy section of their own,
+advertised as the service's own name. A pool of the multi-replica stack, deployed with the Manual provider, dials the
+balancer: set the provider's external gateway URL to `http://balancer:8080` for a pool on the stack's network. The
+balancer needs no setting for it: it passes
 `Authorization` and the upgrade, and a refusal such as `pool_hosted_elsewhere` or `build_mismatch` is answered inside
 the accepted WebSocket session, so the pool redials and the balancer picks the next replica. The handshake limit counts
-each pool under its own address behind this balancer ([plugin pools](plugin-pools.md#settings-of-the-pool)). The plugin
-pool overlay ties only `backend` to the pool, so a stop ends the pool after `backend`, and `backend2` and `backend3` may
-stop after it. The chart renders its pools as Deployments of one replica that dial the backend Service, with any number
-of backend replicas, and sets the egress proxy section, advertised as the pod's own address, on every backend pod ([the
-chart's pools](helm-values.md#plugin-pools)).
+each pool under its own address behind this balancer ([plugin pools](plugin-pools.md#the-session-and-the-gateways-limits)).
+On the chart the Kubernetes provider deploys the pools, which dial the backend Service with any number of backend
+replicas, and the chart sets the egress proxy section, advertised as the pod's own address, on every backend pod ([the
+chart's plugin pools](helm-values.md#plugin-pools)).
 
 ## The Docker workload provider
 

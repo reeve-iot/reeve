@@ -43,7 +43,6 @@ Each file holds a `Managed` object with one child per feature:
 | Egress allowlist | `Managed:Egress` | [Egress allowlist](#egress-allowlist) |
 | Object storage providers | `Managed:ObjectStorage` | [Object storage providers](#object-storage-providers) |
 | Resource indexes | `Managed:Indexes` | [Resource indexes](#resource-indexes) |
-| Plugin pools | `Managed:Pools` | [Plugin pools](#plugin-pools) |
 | OpenID Connect sign-in | `Managed:Oidc` | [OpenID Connect sign-in](#openid-connect-sign-in) |
 | Home settings | `Managed:Home` | [Home settings](#home-settings) |
 | Trusted signing keys | `Managed:TrustedKeys` | [Trusted signing keys](#trusted-signing-keys-managed) |
@@ -63,7 +62,7 @@ A feature is managed when its `Managed:<Feature>` section is present at start, e
 
 Whether a feature is managed is fixed at start. A section that appears later does not manage the feature, and a
 section that disappears is an invalid change for a feature read live and a change that waits for a restart for a
-feature read at start only, which is `Managed:Pools` (see below).
+feature read at start only (see below).
 
 ### Errors and pending changes
 
@@ -73,21 +72,17 @@ feature read at start only, which is `Managed:Pools` (see below).
 | A section read live is invalid after start (bad value, section removed, half-written file) | The replica keeps the last valid configuration, never falls back to the database, and raises the `configuration.invalid` alert for the feature |
 | One entry of a change is invalid | The whole change is refused. Nothing of it applies. The alert clears when the section is valid again |
 | A file cannot be parsed | One `configuration.invalid` alert under the feature name `files` names the file |
-| A section appears after start for a feature this build manages, `Managed:Capabilities` changes, or `Managed:Pools` changes or is removed | The replica logs a warning and raises `configuration.pending` ("declared, applies at the next restart"). It clears when the replica restarts or the directory again matches what the replica read at start |
+| A section appears after start for a feature this build manages, or `Managed:Capabilities` changes | The replica logs a warning and raises `configuration.pending` ("declared, applies at the next restart"). It clears when the replica restarts or the directory again matches what the replica read at start |
 | A key the section does not define (a misspelled `Entries`, for example) | Refused like an invalid value, and the reason names the key |
 
 ### Features read at start only
 
-`Managed:Pools` is read once, when the host starts, and applied to the database then. A change to it, a bad value
-included, and its removal are not read while the backend runs: the replica raises `configuration.pending` and the change
-applies at the next restart. They never raise `configuration.invalid`.
+A change to a section read at start only is not read while the backend runs: the replica raises `configuration.pending`
+and the change applies at the next restart.
 
-A restart without the section leaves the tables as the last declaration wrote them: the feature is not managed then, the
-panel and the API write the tables again, and the pools and their assignments stay.
-
-A token problem that comes from the shared secret handling (a token declared in more than one source, a `Token_FILE` or
-`Token_REF` read at start that changed) names its entry as `Pools:Pools:<id>:Token`, by the pool id. Every other problem
-of the section names the entry by its index, as `Pools:<n>:…`.
+**Plugin pools are not a managed feature.** A pool is a Reeve application deployed in the Pools tab ([plugin
+pools](plugin-pools.md)), and the backend refuses to start while a `Managed:Pools` section is present, with a message
+that says to remove it and deploy the pools in Settings > Plugins > Pools.
 
 A section that needs the database to be judged, such as the object storage list, is checked once the database is readable.
 Both alerts appear as a Warning or Error in the Cluster box of the system status. See [alerts](../reference/alerts.md).
@@ -152,7 +147,7 @@ The sections below say what each hand-back needs.
 | Switch | Off means | Stays open |
 |---|---|---|
 | `CSharpScripting` | The C# script block is not available. See [Turning the script block off](#turning-the-script-block-off) | Everything else in workflows |
-| `PluginInstall` | No installing, updating or uninstalling a plugin type. No creating, deleting, enabling or disabling a plugin instance. No changing a type's permissions. No auto-update choices. No abandoning or retrying a plugin's workload update. No creating a plugin pool and no moving a type to a pool. Routes: `POST api/plugins/repositories/{id}/install`, `DELETE api/plugins/types/{id}`, `POST api/plugins/instances`, `PUT api/plugins/types/{id}/permissions`, `POST api/plugins/types/{id}/auto-update`, `api/workloads/updates`, `POST api/plugins/pools`, `PUT api/plugins/pools/{id}/types/{pluginTypeId}` | Lists, details, release lists, editing an instance's configuration, the options flow, reload and resync. Rotating a pool's token and deleting a pool. Widget and blueprint installs |
+| `PluginInstall` | No installing, updating or uninstalling a plugin type. No creating, deleting, enabling or disabling a plugin instance. No changing a type's permissions. No auto-update choices. No abandoning or retrying a plugin's workload update. No deploying a plugin pool and no moving a type to a pool. Routes: `POST api/plugins/repositories/{id}/install`, `DELETE api/plugins/types/{id}`, `POST api/plugins/instances`, `PUT api/plugins/types/{id}/permissions`, `POST api/plugins/types/{id}/auto-update`, `api/workloads/updates`, `POST api/plugins/pools`, `PUT api/plugins/pools/{id}/types/{pluginTypeId}` | Lists, details, release lists, editing an instance's configuration, the options flow, reload and resync. Rotating a pool's token and deleting a pool. Widget and blueprint installs |
 | `CustomRepositories` | No adding, editing, removing or syncing a repository that has no owning index. No setting or clearing a plugin repository's signing key. No writing a repository credential. Routes: `POST` and `DELETE api/plugins/repositories`, `api/widgets/repositories` and `api/blueprints/repositories`, `PUT api/plugins/repositories/{id}/signing-key`, `api/repository-credentials` | Lists, details and release lists. Sync of index repositories, by the host or by hand |
 | `WorkloadOperations` | No changing a workload's resources, volume size or parameters. No relocating, switching to manual or observe-only. No approving references, purging retained volumes or deleting orphans. No rotating or revoking workload tokens. No revealing the live token in an artifact. No pausing reconciliation for all workloads. Routes: `PUT api/workloads/{id}/resources`, `PUT api/workloads/{id}/parameters`, `POST api/workloads/{id}/relocate/execute`, `POST api/workloads/{id}/rotate-token`, `POST api/workloads/{id}/artifacts/reveal`, `PUT api/integrations/workload-orchestrator/reconciliation-paused` | Lists, logs, restart, pause and resume of one workload, scan, redeploy, the relocate plan, marking a retained volume handled. Applying `Managed:*` settings and the reconciler |
 | `AccountSelfService` | A user cannot change how their own account signs in: password, authenticator app, backup codes, passkeys. They cannot sign out all other sessions. Routes: `POST api/users/me/password`, `DELETE api/users/me/2fa`, `api/users/me/2fa/webauthn/*`, `POST api/auth/logout/all` | Signing in by password, passkey or OIDC. Signing out one session. Two-factor verification. Reading 2FA status. The forced password change of a bootstrap account. Admin user routes. Personal access tokens |
@@ -352,54 +347,6 @@ To hand the indexes back, remove the section and restart.
 - The declared rows stay as ordinary rows, with the repositories they took over. The previous owner of a repository is not restored.
 - An existing official row is recognised by its URL, so no second one is added. A seeded row left without repositories stays as an empty duplicate. Delete it in the panel.
 - A token a declared index carried is not kept. Set the credential on the row in the panel.
-
-## Plugin pools
-
-`Managed:Pools` declares the [plugin pools](plugin-pools.md) that connect to the backend, the token of each, the plugin
-types each runs and which pool is the default. It is read once, when the host starts ([features read at start
-only](#features-read-at-start-only)).
-
-`Pools` is a list of:
-
-| Field | Required | Default | Effect |
-|---|---|---|---|
-| `Id` | yes | | A pool id: 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit, unique |
-| `Name` | no | the id | 1 to 100 characters, not blank, with no control or invisible formatting character |
-| `Token`, `Token_FILE`, `Token_REF` | yes, one of them | | The pool's token, in the three [secret forms](#secrets): `rpt_` and 43 URL-safe base64 characters, unique across the list. A file or reference belongs to the pool with that `Id` |
-| `Types` | no | none | Plugin type ids the pool runs, as installed: lower case with no surrounding whitespace. A type is declared once, and an id is at most 256 characters |
-| `Default` | no | false | `true` makes the pool the one a native install chooses when it names none. At most one pool declares it, and with none declared no pool is the default |
-| `RequiredProcesses` | no | 1 | 0 or 1: whether the absence of the pool raises the alert `plugin.pool_not_connected` on a clustered backend ([a pool's required process count](plugin-pools.md#a-pools-required-process-count)). A changed value is written at the next start, with an audit entry |
-
-A token is made by you; [plugin pools](plugin-pools.md#the-token-and-its-rotation) has a command that makes one. The
-section can be written as environment variables, with the token read from a file of a Compose stack ([the
-example](plugin-pools.md#declaring-pools-in-managed-configuration)). The pool's own container needs the same token.
-
-While `Managed:Pools` is present, the declaration is the whole wanted state:
-
-- At start, after the migrations, the backend makes the pool and assignment tables equal to it: a declared pool has its
-  row with its name and the hash of its token, a pool that is not declared is removed with the rows of its types that are not installed, the default flag is the declared
-  one, and a type that a pool declares has its assignment row under that pool. A type that is no longer listed keeps its row,
-  and a pool that is not declared but holds an installed type refuses the start, naming the pool and the types. Each row it changes writes an audit entry
-  with no actor. A declaration that matches the tables writes nothing. A token you replaced ends the session of that
-  pool on every running backend, and the pool container reconnects only with the new token. Adding the section with
-  fewer pools than the database holds therefore removes the others.
-- Creating, rotating and deleting a pool, changing its required process count, making or clearing the default and moving
-  a type answer `feature_managed` (409). The list answers, and the tab shows the pools read-only. An install still places a
-  native type that has no row, because an install is not a write of the pool configuration. The assignment row of a type
-  that is uninstalled goes with the type and is written again at the next start.
-- The rows are written without the checks of the move request: also for a pool that is not connected, for a type this
-  host does not offer and, for a type that uses network egress, without `Plugins:Pools:EgressProxy`. A WASM plugin runs in
-  the backend and in no pool, so a declaration that lists an installed WASM type refuses the start, naming the type and its
-  pool: remove the type from `Managed:Pools` and start again. A WASM plugin installed later releases a row that an earlier
-  declaration wrote for its type, with an audit entry, and the next start refuses the declaration until the type is removed from it. Its starts then
-  fail with `egress_proxy_not_configured` until you set the section and restart the backend. A refusal of the pool is
-  the instance's fault.
-- A host in safe mode validates the declaration and applies nothing; a restart out of safe mode applies it.
-- A clustered host applies a declaration as any other host does. An invalid section names the entry by its index and
-  never prints a token.
-
-A restart without the section leaves the tables as the last declaration wrote them, and the panel and the API write
-them again.
 
 ## OpenID Connect sign-in
 

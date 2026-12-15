@@ -396,13 +396,14 @@ public sealed class HostBootstrapChainGoldenTests
         {
             services.AddGatewayEndpointOptions(configuration);
             services.AddSingleton(Options.Create(new TlsOptions { TrustedCaCertificates = trustedCaCertificates }));
+            services.AddSingleton<Reeve.Infrastructure.Applications.IPluginPoolWorkloads>(new FixedPluginPoolWorkloads());
             services.AddScoped<IWorkloadHostBootstrapSource, ReeveWorkloadHostBootstrapSource>();
             var tokens = Substitute.For<IWorkloadTokenService>();
             tokens.MintAsync(Arg.Any<Guid>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
                 .Returns(call => new WorkloadTokenMintResult(
                     "rwt_revealed",
                     new WorkloadTokenInfo(Guid.Empty, call.Arg<Guid>(), "rwt_reve", Now, null, null, true)));
-            services.AddSingleton<IWorkloadCredentialPort>(new WorkloadCredentialPort(tokens));
+            services.AddSingleton<IWorkloadCredentialPort>(new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens()));
         }
 
         public async Task<WorkloadDesiredSpec> RenderRuntimeAsync(WorkloadInstance instance)

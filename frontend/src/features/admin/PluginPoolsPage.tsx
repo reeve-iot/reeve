@@ -15,37 +15,27 @@ import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
 import Paper from '@mui/material/Paper'
 import Stack from '@mui/material/Stack'
-import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import AddIcon from '@mui/icons-material/Add'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { Timestamp } from '../../lib/Timestamp'
 import { PageHeader } from '../../components/PageHeader'
-import { ManagedFeatureNotice, MANAGED_FEATURE_TITLE } from '../../components/ManagedFeatureNotice'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { featureKeys } from '../../contracts/featureKeys'
 import type { PluginPoolResponse, PluginPoolTypeResponse } from '../../contracts/generated/plugins'
-import { useIsCapabilityOn, useIsFeatureManaged, usePermissions } from '../auth/authStore'
+import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { PageTabs } from '../layout/PageTabs'
 import { PLUGIN_TABS } from '../layout/pageTabsConfig'
-import { PoolSecretDialog } from './PoolSecretDialog'
+import { DeployPoolDialog, PoolApplicationSection, PoolsUpdateSection } from './PluginPoolDeployment'
+import { usePluginPoolApplications } from './pluginPoolApplications'
 import { NO_PLUGIN_POOL_TEXT } from './NoPluginPoolNotice'
 
-const ID_MAX_LENGTH = 256
-const NAME_MAX_LENGTH = 200
 const NO_OTHER_POOL_TITLE = 'No other pool exists'
 const NO_POOL_TITLE = 'No pool exists'
 const NO_DEFAULT_TEXT = 'No pool is the default: each native plugin install names its pool.'
 const DELETE_DEFAULT_TEXT =
   'This pool is the default. After it is deleted no pool is the default, and installing a native plugin needs a pool chosen in the install dialog.'
-
-interface IssuedSecret {
-  poolId: string
-  token: string
-  rotated: boolean
-}
 
 function withPool(pools: PluginPoolResponse[] | undefined, pool: PluginPoolResponse): PluginPoolResponse[] {
   const rest = (pools ?? []).filter((p) => p.id !== pool.id)
@@ -211,87 +201,14 @@ function PoolTypes({
   )
 }
 
-interface AddPoolDialogProps {
-  open: boolean
-  onClose: () => void
-  onCreated: (pool: PluginPoolResponse, token: string) => void
-}
-
-function AddPoolDialog({ open, onClose, onCreated }: AddPoolDialogProps) {
-  const [id, setId] = useState('')
-  const [name, setName] = useState('')
-
-  const mutation = useMutation({
-    mutationFn: async () => {
-      const created = await apiClient.pluginPools.create({ id: id.trim(), name: name.trim() })
-      onCreated(created.pool, created.token)
-      return created.pool
-    },
-    onSuccess: () => {
-      setId('')
-      setName('')
-      mutation.reset()
-    },
-    onError: () => undefined,
-  })
-
-  const close = () => {
-    mutation.reset()
-    onClose()
-  }
-
-  const canSubmit = id.trim() !== '' && name.trim() !== '' && !mutation.isPending
-
-  return (
-    <Dialog open={open} onClose={mutation.isPending ? undefined : close} maxWidth="sm" fullWidth>
-      <DialogTitle>Add pool</DialogTitle>
-      <DialogContent>
-        <Stack spacing={2} sx={{ mt: 1 }}>
-          <Typography variant="body2" color="textSecondary">
-            A pool is a plugin host you run as a separate container. Adding one gives you a token to start
-            it with.
-          </Typography>
-          <TextField
-            label="Pool id"
-            size="small"
-            fullWidth
-            value={id}
-            onChange={(e) => setId(e.target.value)}
-            helperText="Lowercase letters, digits and hyphens, up to 63 characters, beginning and ending with a letter or digit."
-            slotProps={{ htmlInput: { maxLength: ID_MAX_LENGTH, spellCheck: false, autoCapitalize: 'none' } }}
-          />
-          <TextField
-            label="Pool name"
-            size="small"
-            fullWidth
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            slotProps={{ htmlInput: { maxLength: NAME_MAX_LENGTH } }}
-          />
-          {mutation.isError && <Alert severity="error" role="alert">{mutation.error.message}</Alert>}
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={close} variant="outlined" disabled={mutation.isPending}>Cancel</Button>
-        <Button onClick={() => mutation.mutate()} variant="contained" disabled={!canSubmit}>
-          Add
-        </Button>
-      </DialogActions>
-    </Dialog>
-  )
-}
-
 export function PluginPoolsPage() {
   const permissions = usePermissions()
   const canManage = permissions.includes('integrations.manage')
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
-  const managed = useIsFeatureManaged(featureKeys.pluginPools)
-  const canChange = pluginInstallOn && !managed
-  const canRevoke = !managed
+  const canChange = pluginInstallOn
   const queryClient = useQueryClient()
 
-  const [addOpen, setAddOpen] = useState(false)
-  const [secret, setSecret] = useState<IssuedSecret | null>(null)
+  const [deployOpen, setDeployOpen] = useState(false)
   const [rotateTarget, setRotateTarget] = useState<PluginPoolResponse | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<PluginPoolResponse | null>(null)
   const [moving, setMoving] = useState<{ type: PluginPoolTypeResponse; pool: PluginPoolResponse | null } | null>(null)
@@ -310,15 +227,14 @@ export function PluginPoolsPage() {
     refetchInterval: 10_000,
   })
 
+  const poolApplications = usePluginPoolApplications(canManage)
+
   const markStale = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools, refetchType: 'none' })
   }
 
   const rotateMutation = useMutation({
-    mutationFn: async (poolId: string) => {
-      const rotated = await apiClient.pluginPools.rotateToken(poolId)
-      setSecret({ poolId, token: rotated.token, rotated: true })
-    },
+    mutationFn: (poolId: string) => apiClient.pluginPools.rotateToken(poolId),
     onSuccess: () => setRotateTarget(null),
     onError: () => undefined,
   })
@@ -329,6 +245,7 @@ export function PluginPoolsPage() {
       queryClient.setQueryData<PluginPoolResponse[]>(queryKeys.pluginPools, (old) =>
         (old ?? []).filter((p) => p.id !== poolId))
       markStale()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
       setDeleteTarget(null)
     },
     onError: () => undefined,
@@ -345,16 +262,11 @@ export function PluginPoolsPage() {
     onError: () => undefined,
   })
 
-  const handleCreated = (pool: PluginPoolResponse, token: string) => {
+  const handleDeployed = (pool: PluginPoolResponse) => {
     queryClient.setQueryData<PluginPoolResponse[]>(queryKeys.pluginPools, (old) => withPool(old, pool))
     markStale()
-    setSecret({ poolId: pool.id, token, rotated: false })
-    setAddOpen(false)
-  }
-
-  const closeSecret = () => {
-    setSecret(null)
-    rotateMutation.reset()
+    void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
+    setDeployOpen(false)
   }
 
   if (!canManage) {
@@ -376,15 +288,14 @@ export function PluginPoolsPage() {
   const poolsLoaded = poolsQuery.data !== undefined
   const noPool = poolsLoaded && pools.length === 0
   const noDefault = pools.length > 0 && !pools.some((p) => p.isDefault)
-  const writeTitle = !pluginInstallOn ? CAPABILITY_SWITCHED_OFF_TITLE : managed ? MANAGED_FEATURE_TITLE : undefined
-  const revokeTitle = managed ? MANAGED_FEATURE_TITLE : undefined
+  const writeTitle = !pluginInstallOn ? CAPABILITY_SWITCHED_OFF_TITLE : undefined
 
   return (
     <Box sx={{ p: 3 }}>
       <PageTabs tabs={PLUGIN_TABS} ariaLabel="Plugins sections" />
       <PageHeader
         title="Pools"
-        subtitle="Plugin hosts that run plugin types, and the tokens they connect with."
+        subtitle="Plugin hosts that Reeve deploys and that run plugin types."
         primaryAction={
           <Button
             variant="contained"
@@ -392,15 +303,14 @@ export function PluginPoolsPage() {
             startIcon={<AddIcon />}
             disabled={!canChange}
             title={writeTitle}
-            onClick={() => setAddOpen(true)}
+            onClick={() => setDeployOpen(true)}
           >
-            Add pool
+            Deploy pool
           </Button>
         }
       />
 
       {!pluginInstallOn && <CapabilitySwitchedOffNotice sx={{ my: 2 }} />}
-      {managed && <ManagedFeatureNotice sx={{ my: 2 }} />}
       {noPool && (
         <Alert severity="info" sx={{ my: 2 }} data-testid="pools-none-notice">{NO_PLUGIN_POOL_TEXT}</Alert>
       )}
@@ -408,8 +318,16 @@ export function PluginPoolsPage() {
         <Alert severity="info" sx={{ my: 2 }} data-testid="pools-no-default-notice">{NO_DEFAULT_TEXT}</Alert>
       )}
 
+      <PoolsUpdateSection applications={poolApplications.applications} />
+
       {poolsQuery.isLoading && (
         <Box sx={{ display: 'flex', justifyContent: 'center' }}><CircularProgress /></Box>
+      )}
+
+      {poolApplications.error && (
+        <Alert severity="error" role="alert" sx={{ my: 2 }}>
+          The pools' deployments could not be read: {poolApplications.error.message}
+        </Alert>
       )}
 
       {poolsQuery.error && (
@@ -462,8 +380,7 @@ export function PluginPoolsPage() {
                   <Button
                     size="small"
                     variant="outlined"
-                    disabled={!canRevoke || defaultMutation.isPending}
-                    title={revokeTitle}
+                    disabled={defaultMutation.isPending}
                     aria-label={`Clear default ${pool.name}`}
                     onClick={() => defaultMutation.mutate({ poolId: pool.id, makeDefault: false })}
                   >
@@ -484,8 +401,7 @@ export function PluginPoolsPage() {
                 <Button
                   size="small"
                   variant="outlined"
-                  disabled={!canRevoke}
-                  title={revokeTitle}
+                  disabled={pool.applicationId === null}
                   aria-label={`New token for ${pool.name}`}
                   onClick={() => { rotateMutation.reset(); setRotateTarget(pool) }}
                 >
@@ -494,8 +410,6 @@ export function PluginPoolsPage() {
                 <Button
                   size="small"
                   color="error"
-                  disabled={!canRevoke}
-                  title={revokeTitle}
                   aria-label={`Delete ${pool.name}`}
                   onClick={() => { deleteMutation.reset(); setDeleteTarget(pool) }}
                 >
@@ -503,6 +417,11 @@ export function PluginPoolsPage() {
                 </Button>
               </Stack>
             </Stack>
+            <PoolApplicationSection
+              pool={pool}
+              application={poolApplications.applications.find((candidate) => candidate.id === pool.applicationId) ?? null}
+              applicationsLoaded={poolApplications.loaded}
+            />
             <PoolTypes
               poolId={pool.id}
               types={pool.types ?? []}
@@ -531,12 +450,17 @@ export function PluginPoolsPage() {
         />
       )}
 
-      <AddPoolDialog open={addOpen} onClose={() => setAddOpen(false)} onCreated={handleCreated} />
+      <DeployPoolDialog
+        open={deployOpen}
+        type={poolApplications.type}
+        onClose={() => setDeployOpen(false)}
+        onDeployed={handleDeployed}
+      />
 
       <ConfirmDialog
         open={rotateTarget !== null}
         title="New token"
-        message={`A new token ends the live session of the pool ${rotateTarget?.id ?? ''} and the old token stops working. Start the pool again with the new token.`}
+        message={`A new token ends the live session of the pool ${rotateTarget?.id ?? ''} and the old token stops working. Reeve restarts the pool with the new token.`}
         confirmLabel="Create new token"
         destructive={false}
         busy={rotateMutation.isPending}
@@ -551,7 +475,7 @@ export function PluginPoolsPage() {
       <ConfirmDialog
         open={deleteTarget !== null}
         title="Delete pool"
-        message={`Delete the pool ${deleteTarget?.id ?? ''}? Its live session ends. This cannot be undone.${deleteTarget?.isDefault ? ` ${DELETE_DEFAULT_TEXT}` : ''}`}
+        message={`Delete the pool ${deleteTarget?.id ?? ''}? Reeve tears down its workload and its live session ends. This cannot be undone.${deleteTarget?.isDefault ? ` ${DELETE_DEFAULT_TEXT}` : ''}`}
         confirmLabel="Delete"
         busy={deleteMutation.isPending}
         onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget.id) }}
@@ -562,14 +486,6 @@ export function PluginPoolsPage() {
         )}
       </ConfirmDialog>
 
-      {secret && (
-        <PoolSecretDialog
-          poolId={secret.poolId}
-          token={secret.token}
-          rotated={secret.rotated}
-          onDone={closeSecret}
-        />
-      )}
     </Box>
   )
 }

@@ -65,6 +65,16 @@ public interface IWorkloadApplicationService
     Task<ApplicationDto> SetEnabledAsync(Guid actorUserId, Guid id, bool enabled, CancellationToken cancellationToken);
 
     Task RemoveAsync(Guid actorUserId, Guid id, bool purgeData, CancellationToken cancellationToken);
+
+    Task<ApplicationDto> DeployPluginPoolAsync(
+        Guid actorUserId, Guid applicationId, ApplicationDeployRequest request, CancellationToken cancellationToken);
+
+    Task<bool> RemovePluginPoolAsync(Guid actorUserId, Guid applicationId, CancellationToken cancellationToken);
+
+    Task<PluginPoolsUpdatePreviewResponse?> PreviewPluginPoolsUpdateAsync(CancellationToken cancellationToken);
+
+    Task<Guid?> UpdatePluginPoolsAsync(
+        Guid actorUserId, IReadOnlyDictionary<Guid, string> fingerprints, CancellationToken cancellationToken);
 }
 
 public sealed partial class WorkloadApplicationService(
@@ -75,6 +85,7 @@ public sealed partial class WorkloadApplicationService(
     IWorkloadLifecycleService lifecycle,
     IWorkloadUpdateInitiator updates,
     IActiveWorkloadIntentProvider activeIntents,
+    IWorkloadUpdateIntentRepository intents,
     IWorkloadInstanceRepository workloadInstances,
     IWorkloadGroupRepository groups,
     IWorkloadProviderSwitchGate switchGate,
@@ -159,18 +170,39 @@ public sealed partial class WorkloadApplicationService(
         };
     }
 
-    public async Task<ApplicationDto> DeployAsync(
+    public const string PoolDeployedByPoolsText =
+        "A plugin pool is deployed and removed in Settings > Plugins > Pools, which creates and deletes its pool with it.";
+
+    public const string PoolsUpdatedTogetherText =
+        "The plugin pools are updated together in Settings > Plugins > Pools, where Reeve brings every pool to the manifest of its own build.";
+
+    public Task<ApplicationDto> DeployAsync(
         Guid actorUserId, string typeId, ApplicationDeployRequest request, CancellationToken cancellationToken)
+    {
+        var type = RequireType(typeId);
+        if (string.Equals(type.TypeId, PluginPoolApplication.TypeId, StringComparison.Ordinal))
+        {
+            throw new ApplicationRefusedException(ApplicationRefusedException.Invalid, PoolDeployedByPoolsText);
+        }
+
+        return DeployAsync(actorUserId, type, Guid.NewGuid(), request, cancellationToken);
+    }
+
+    public Task<ApplicationDto> DeployPluginPoolAsync(
+        Guid actorUserId, Guid applicationId, ApplicationDeployRequest request, CancellationToken cancellationToken)
+        => DeployAsync(actorUserId, RequireType(PluginPoolApplication.TypeId), applicationId, request, cancellationToken);
+
+    private async Task<ApplicationDto> DeployAsync(
+        Guid actorUserId, ApplicationType type, Guid id, ApplicationDeployRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
             .ConfigureAwait(false);
-        var type = RequireType(typeId);
         await using var admission = type.Singleton
             ? await AdmitSingletonAsync(type, cancellationToken).ConfigureAwait(false)
             : null;
         await RefuseASecondSingletonAsync(type, cancellationToken).ConfigureAwait(false);
-        await RefuseWhileARemovedSingletonIsTornDownAsync(type, cancellationToken).ConfigureAwait(false);
+        await RefuseWhileARemovedApplicationIsTornDownAsync(type, cancellationToken).ConfigureAwait(false);
 
         if (await switchGate.ReadAsync(cancellationToken).ConfigureAwait(false) is { } pending)
         {
@@ -180,6 +212,7 @@ public sealed partial class WorkloadApplicationService(
         }
 
         var parameters = request.Parameters ?? NoValues;
+        var version = await InstallVersionAsync(type, cancellationToken).ConfigureAwait(false);
         var read = await ReadInstallAsync(type, parameters, cancellationToken).ConfigureAwait(false);
         if (!string.Equals(request.RequirementsFingerprint, read.Fingerprint, StringComparison.Ordinal))
         {
@@ -203,7 +236,6 @@ public sealed partial class WorkloadApplicationService(
                 $"The consent derived for application type '{type.TypeId}' does not cover what it requires: {string.Join("; ", uncovered)}.");
         }
 
-        var id = Guid.NewGuid();
         var application = new WorkloadApplication(
             id,
             type.TypeId,
@@ -222,7 +254,7 @@ public sealed partial class WorkloadApplicationService(
                 GroupInstanceId = id,
                 GroupId = type.TypeId,
                 SourceKey = ApplicationManifestSource.SourceKey,
-                Version = type.Version,
+                Version = version,
                 Parameters = parameters,
                 AttachmentPins = pins,
                 RequirementsFingerprint = read.Fingerprint,
@@ -242,11 +274,11 @@ public sealed partial class WorkloadApplicationService(
             new AuditEntry(actorUserId, "application.deployed", "WorkloadApplication", id, new
             {
                 application.TypeId,
-                type.Version,
+                Version = version,
                 requirementsFingerprint = read.Fingerprint,
             }),
             cancellationToken).ConfigureAwait(false);
-        LogDeployed(logger, id, type.TypeId, type.Version);
+        LogDeployed(logger, id, type.TypeId, version);
         return await ToDtoAsync(application, cancellationToken).ConfigureAwait(false);
     }
 
@@ -254,6 +286,7 @@ public sealed partial class WorkloadApplicationService(
         Guid id, ApplicationUpdatePreviewRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        await RefuseAPluginPoolAsync(id, cancellationToken).ConfigureAwait(false);
         var target = await RequireUpdateTargetAsync(id, tracked: false, cancellationToken).ConfigureAwait(false);
         var consent = await preview.GetDeploymentConsentPreviewAsync(
                 target.Type.Deployment, target.Type.TypeId, target.Type.Version,
@@ -285,6 +318,7 @@ public sealed partial class WorkloadApplicationService(
         ArgumentNullException.ThrowIfNull(request);
         await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
             .ConfigureAwait(false);
+        await RefuseAPluginPoolAsync(id, cancellationToken).ConfigureAwait(false);
         await using var admission = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         var target = await RequireUpdateTargetAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
         if (!target.Application.IsEnabled)
@@ -392,6 +426,360 @@ public sealed partial class WorkloadApplicationService(
         return await ToDtoAsync(target.Application, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<PluginPoolsUpdatePreviewResponse?> PreviewPluginPoolsUpdateAsync(CancellationToken cancellationToken)
+    {
+        var update = await PoolsUpdateAsync(tracked: false, cancellationToken).ConfigureAwait(false);
+        if (update is null)
+        {
+            return null;
+        }
+
+        var names = await PoolNamesAsync(cancellationToken).ConfigureAwait(false);
+        var pools = new List<PluginPoolUpdatePreview>(update.Targets.Count);
+        foreach (var target in update.Targets)
+        {
+            pools.Add(await PreviewPoolAsync(target, names, cancellationToken).ConfigureAwait(false));
+        }
+
+        return new PluginPoolsUpdatePreviewResponse
+        {
+            FromVersion = update.FromVersion,
+            ToVersion = update.Type.Version,
+            DeploymentJson = update.Type.DeploymentJson,
+            Automatic = pools.All(pool => pool.Enabled
+                && !pool.LastUpdateFailed
+                && pool.Consent.Ok
+                && pool.RequirementsFingerprint is not null
+                && !pool.WidensConsent
+                && !pool.RequiresPrivilegedInstall),
+            Pools = pools,
+        };
+    }
+
+    public async Task<Guid?> UpdatePluginPoolsAsync(
+        Guid actorUserId, IReadOnlyDictionary<Guid, string> fingerprints, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(fingerprints);
+        await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
+            .ConfigureAwait(false);
+        var admissions = new Dictionary<Guid, IClusterMutex>();
+        try
+        {
+            foreach (var id in fingerprints.Keys.Order())
+            {
+                admissions[id] = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
+            }
+
+            return await UpdateAdmittedPoolsAsync(actorUserId, fingerprints, admissions, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            foreach (var admission in admissions.Values)
+            {
+                await admission.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<Guid?> UpdateAdmittedPoolsAsync(
+        Guid actorUserId,
+        IReadOnlyDictionary<Guid, string> fingerprints,
+        IReadOnlyDictionary<Guid, IClusterMutex> admissions,
+        CancellationToken cancellationToken)
+    {
+        var update = await PoolsUpdateAsync(tracked: true, cancellationToken).ConfigureAwait(false)
+            ?? throw new ApplicationRefusedException(
+                ApplicationRefusedException.Invalid,
+                "The plugin pools run the manifest this build of Reeve has already; there is nothing to update.");
+        if (!update.Targets.Select(target => target.Application.Id).ToHashSet().SetEquals(fingerprints.Keys))
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.RequirementsChanged,
+                "The plugin pools changed since the update was reviewed. Review it again.");
+        }
+
+        var names = await PoolNamesAsync(cancellationToken).ConfigureAwait(false);
+        if (update.Targets.FirstOrDefault(target => !target.Application.IsEnabled) is { } stopped)
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Invalid,
+                $"The pool {PoolLabel(stopped.Application, names)} is stopped, and the workloads of a stopped pool are held, so no pool was updated. Start it or delete it, then update the pools.");
+        }
+
+        if (await switchGate.ReadAsync(cancellationToken).ConfigureAwait(false) is { } pending)
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Held,
+                $"A switch to the workload provider '{pending.DeclaredTarget}' is pending; update the pools after it.");
+        }
+
+        var reads = new List<(UpdateTarget Target, WorkloadRequirementsRead Read)>(update.Targets.Count);
+        foreach (var target in update.Targets)
+        {
+            var read = await ReadUpdateAsync(target, null, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(fingerprints[target.Application.Id], read.Fingerprint, StringComparison.Ordinal))
+            {
+                throw new ApplicationRefusedException(
+                    ApplicationRefusedException.RequirementsChanged,
+                    $"What the update of the pool {PoolLabel(target.Application, names)} requires changed since it was reviewed. Review it again.");
+            }
+
+            reads.Add((target, read));
+        }
+
+        if (reads.Any(entry => WidensIntoPrivilege(entry.Read.After, entry.Target.Application.ConsentedProfile)))
+        {
+            capabilities.Ensure(CapabilitySwitches.PrivilegedInstall, CapabilityCaller.Actor, "Updating the plugin pools to a privileged deployment is refused.");
+        }
+
+        var written = reads
+            .Select(entry => (
+                entry.Target,
+                entry.Read,
+                Prior: entry.Target.Application.ConsentedProfile,
+                Profile: JoinedConsent(entry.Target, entry.Target.Application.ConsentedProfile, entry.Read.After, null)))
+            .ToList();
+        RefuseIfAnyLost(admissions.Values);
+        await RecordReleaseAsync(update.Type, cancellationToken).ConfigureAwait(false);
+        RefuseIfAnyLost(admissions.Values);
+        foreach (var entry in written)
+        {
+            entry.Target.Application.RecordConsent(entry.Profile, clock.UtcNow);
+        }
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var members = new List<WorkloadUpdateCohortMember>(written.Count);
+        foreach (var entry in written)
+        {
+            var existing = entry.Target.Rows.Select(row => row.WorkloadId).ToHashSet(StringComparer.Ordinal);
+            var pins = await attachmentPins.PinsAsync(
+                    WorkloadConsentEnforcer.ConsentedOperatorNetworkNames(entry.Read.After, entry.Profile)
+                        .Where(pair => existing.Contains(pair.Key))
+                        .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            members.Add(new WorkloadUpdateCohortMember
+            {
+                GroupInstanceId = entry.Target.Application.Id,
+                Precondition = new WorkloadWritePrecondition
+                {
+                    RequirementsFingerprint = entry.Read.Fingerprint,
+                    AttachmentPins = pins,
+                },
+            });
+        }
+
+        var cohorts = updates as IWorkloadUpdateCohortInitiator
+            ?? throw new InvalidOperationException("The workload update initiator cannot start an update cohort.");
+        WorkloadUpdateCohortInitiationResult initiation;
+        try
+        {
+            RefuseIfAnyLost(
+                admissions.Values,
+                "This replica lost its hold on a pool before it started the update, so no update was started. The consent the update needs stays recorded. Try again.");
+            initiation = await cohorts.InitiateCohortAsync(
+                new WorkloadUpdateCohortInitiationRequest
+                {
+                    CandidateVersion = update.Type.Version,
+                    Members = members,
+                    ActorUserId = actorUserId,
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            foreach (var entry in written)
+            {
+                await SettleConsentAsync(
+                        admissions[entry.Target.Application.Id], entry.Target.Application.Id, entry.Profile, entry.Prior, onlyWithoutUpdate: true)
+                    .ConfigureAwait(false);
+            }
+
+            throw;
+        }
+
+        if (initiation.Outcome != WorkloadUpdateInitiationOutcome.Started)
+        {
+            foreach (var entry in written)
+            {
+                await SettleConsentAsync(
+                        admissions[entry.Target.Application.Id], entry.Target.Application.Id, entry.Profile, entry.Prior, onlyWithoutUpdate: false)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        switch (initiation.Outcome)
+        {
+            case WorkloadUpdateInitiationOutcome.Started:
+                break;
+            case WorkloadUpdateInitiationOutcome.AlreadyInProgress:
+                throw new ApplicationRefusedException(
+                    ApplicationRefusedException.Busy,
+                    "An update of the plugin pools is running. Wait for it to finish, or abandon it, before starting another.");
+            case WorkloadUpdateInitiationOutcome.PreconditionFailed:
+                throw new ApplicationRefusedException(
+                    ApplicationRefusedException.RequirementsChanged,
+                    initiation.RefusalMessage ?? "What the update of the plugin pools requires changed since it was reviewed. Review it again.");
+            default:
+                throw new ApplicationRefusedException(
+                    ApplicationRefusedException.Invalid,
+                    initiation.RefusalMessage ?? $"The plugin pools could not be updated ({initiation.Outcome}).");
+        }
+
+        foreach (var entry in written)
+        {
+            await auditWriter.WriteAsync(
+                new AuditEntry(actorUserId, "application.update_started", "WorkloadApplication", entry.Target.Application.Id, new
+                {
+                    entry.Target.Application.TypeId,
+                    update.FromVersion,
+                    ToVersion = update.Type.Version,
+                    initiation.CohortId,
+                    IntentId = initiation.Members
+                        .FirstOrDefault(member => member.GroupInstanceId == entry.Target.Application.Id)?.IntentId,
+                    requirementsFingerprint = entry.Read.Fingerprint,
+                }),
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        LogPoolsUpdateStarted(logger, written.Count, update.FromVersion, update.Type.Version, initiation.CohortId);
+        return initiation.CohortId;
+    }
+
+    private sealed record PoolsUpdate(ApplicationType Type, string FromVersion, IReadOnlyList<UpdateTarget> Targets);
+
+    private async Task<PoolsUpdate?> PoolsUpdateAsync(bool tracked, CancellationToken cancellationToken)
+    {
+        var type = RequireType(PluginPoolApplication.TypeId);
+        var query = tracked ? db.WorkloadApplications : db.WorkloadApplications.AsNoTracking();
+        var applications = await query
+            .Where(application => application.TypeId == type.TypeId)
+            .OrderBy(application => application.CreatedAtUtc).ThenBy(application => application.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (applications.Count == 0)
+        {
+            return null;
+        }
+
+        var fromVersion = (await groups.GetAsync(type.TypeId, cancellationToken).ConfigureAwait(false))?.InstalledVersion;
+        if (fromVersion is null || !await LagsAsync(type, fromVersion, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        await RefuseSplitBuildsAsync(cancellationToken).ConfigureAwait(false);
+        var targets = new List<UpdateTarget>(applications.Count);
+        foreach (var application in applications)
+        {
+            targets.Add(await TargetOfAsync(application, type, fromVersion, cancellationToken).ConfigureAwait(false));
+        }
+
+        return new PoolsUpdate(type, fromVersion, targets);
+    }
+
+    private async Task<PluginPoolUpdatePreview> PreviewPoolAsync(
+        UpdateTarget target, IReadOnlyDictionary<Guid, (string Id, string Name)> names, CancellationToken cancellationToken)
+    {
+        var consent = await preview.GetDeploymentConsentPreviewAsync(
+                target.Type.Deployment, target.Type.TypeId, target.Type.Version,
+                CandidateParameters(target.Rows, null), target.Provider, cancellationToken)
+            .ConfigureAwait(false);
+        var named = names.TryGetValue(target.Application.Id, out var pool) ? pool : ((string Id, string Name)?)null;
+        var result = new PluginPoolUpdatePreview
+        {
+            ApplicationId = target.Application.Id,
+            PoolId = named?.Id,
+            PoolName = named?.Name,
+            Enabled = target.Application.IsEnabled,
+            LastUpdateFailed = await LastUpdateToFailedAsync(target.Application.Id, target.Type.Version, cancellationToken)
+                .ConfigureAwait(false),
+            Consent = consent,
+        };
+        if (!consent.Ok)
+        {
+            return result;
+        }
+
+        var read = await ReadUpdateAsync(target, null, cancellationToken).ConfigureAwait(false);
+        return result with
+        {
+            RequirementsFingerprint = read.Fingerprint,
+            WidensConsent = WidensConsent(read.After, target.Application.ConsentedProfile),
+            RequiresPrivilegedInstall = WidensIntoPrivilege(read.After, target.Application.ConsentedProfile),
+        };
+    }
+
+    private async Task<bool> LastUpdateToFailedAsync(Guid applicationId, string toVersion, CancellationToken cancellationToken)
+        => await intents.GetLatestForInstanceAsync(applicationId, cancellationToken).ConfigureAwait(false) is
+            { IsTerminal: true, Outcome: not WorkloadUpdateOutcome.Completed } latest
+            && string.Equals(latest.ToVersion, toVersion, StringComparison.Ordinal);
+
+    private async Task<IReadOnlyDictionary<Guid, (string Id, string Name)>> PoolNamesAsync(CancellationToken cancellationToken)
+    {
+        var rows = await db.PluginPools.AsNoTracking()
+            .Where(pool => pool.ApplicationId != null)
+            .Select(pool => new { ApplicationId = pool.ApplicationId!.Value, pool.Id, pool.Name })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return rows.ToDictionary(row => row.ApplicationId, row => (row.Id, row.Name));
+    }
+
+    private static string PoolLabel(WorkloadApplication application, IReadOnlyDictionary<Guid, (string Id, string Name)> names)
+        => names.TryGetValue(application.Id, out var pool) ? $"'{pool.Id}'" : $"of application {application.Id}";
+
+    private async Task<bool> LagsAsync(ApplicationType type, string installedVersion, CancellationToken cancellationToken)
+        => !string.Equals(installedVersion, type.Version, StringComparison.Ordinal)
+            && !string.Equals(
+                await RecordedDeploymentJsonAsync(type.TypeId, installedVersion, cancellationToken).ConfigureAwait(false),
+                type.DeploymentJson,
+                StringComparison.Ordinal);
+
+    private async Task<string> InstallVersionAsync(ApplicationType type, CancellationToken cancellationToken)
+    {
+        if (type.Singleton
+            || !await db.WorkloadApplications.AnyAsync(application => application.TypeId == type.TypeId, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            return type.Version;
+        }
+
+        var installed = (await groups.GetAsync(type.TypeId, cancellationToken).ConfigureAwait(false))?.InstalledVersion;
+        if (installed is null || string.Equals(installed, type.Version, StringComparison.Ordinal))
+        {
+            return type.Version;
+        }
+
+        if (!await LagsAsync(type, installed, cancellationToken).ConfigureAwait(false))
+        {
+            return installed;
+        }
+
+        throw new ApplicationRefusedException(
+            ApplicationRefusedException.Held,
+            $"The deployed plugin pools run version {installed} of their manifest, and this build of Reeve has version {type.Version}. Reeve brings them to this build first, on its own or once their update is reviewed in Settings > Plugins > Pools; deploy this pool after that.");
+    }
+
+    private async Task RefuseAPluginPoolAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var typeId = await db.WorkloadApplications.AsNoTracking()
+            .Where(application => application.Id == id)
+            .Select(application => application.TypeId)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (string.Equals(typeId, PluginPoolApplication.TypeId, StringComparison.Ordinal))
+        {
+            throw new ApplicationRefusedException(ApplicationRefusedException.Invalid, PoolsUpdatedTogetherText);
+        }
+    }
+
+    private static void RefuseIfAnyLost(
+        IEnumerable<IClusterMutex> admissions,
+        string message = "This replica lost its hold on a pool before the change was written, so nothing was changed. Try again.")
+    {
+        foreach (var admission in admissions)
+        {
+            RefuseIfLost(admission, message);
+        }
+    }
+
     public async Task<ApplicationDto> SetEnabledAsync(
         Guid actorUserId, Guid id, bool enabled, CancellationToken cancellationToken)
     {
@@ -419,6 +807,32 @@ public sealed partial class WorkloadApplicationService(
     {
         await using var admission = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         var application = await FindAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
+        if (string.Equals(application.TypeId, PluginPoolApplication.TypeId, StringComparison.Ordinal))
+        {
+            throw new ApplicationRefusedException(ApplicationRefusedException.Invalid, PoolDeployedByPoolsText);
+        }
+
+        await RemoveAsync(actorUserId, admission, application, purgeData, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<bool> RemovePluginPoolAsync(Guid actorUserId, Guid applicationId, CancellationToken cancellationToken)
+    {
+        await using var admission = await AdmitChangeAsync(applicationId, cancellationToken).ConfigureAwait(false);
+        var application = await db.WorkloadApplications
+            .SingleOrDefaultAsync(candidate => candidate.Id == applicationId, cancellationToken).ConfigureAwait(false);
+        if (application is null)
+        {
+            return false;
+        }
+
+        await RemoveAsync(actorUserId, admission, application, purgeData: true, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    private async Task RemoveAsync(
+        Guid actorUserId, IClusterMutex admission, WorkloadApplication application, bool purgeData, CancellationToken cancellationToken)
+    {
+        var id = application.Id;
         await RefuseWhileUpdatingAsync(id, "removed", cancellationToken).ConfigureAwait(false);
         RefuseIfLost(admission);
         var retention = purgeData ? WorkloadRetention.PurgeAll : WorkloadRetention.RetainAll;
@@ -477,9 +891,11 @@ public sealed partial class WorkloadApplicationService(
         }
     }
 
-    private async Task RefuseWhileARemovedSingletonIsTornDownAsync(ApplicationType type, CancellationToken cancellationToken)
+    private async Task RefuseWhileARemovedApplicationIsTornDownAsync(ApplicationType type, CancellationToken cancellationToken)
     {
-        if (!type.Singleton)
+        if (!type.Singleton
+            && await db.WorkloadApplications.AnyAsync(application => application.TypeId == type.TypeId, cancellationToken)
+                .ConfigureAwait(false))
         {
             return;
         }
@@ -616,14 +1032,24 @@ public sealed partial class WorkloadApplicationService(
                 $"The application runs the manifest this build of Reeve has already (version {fromVersion}); there is nothing to update.");
         }
 
+        await RefuseSplitBuildsAsync(cancellationToken).ConfigureAwait(false);
+        return await TargetOfAsync(application, type, fromVersion, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RefuseSplitBuildsAsync(CancellationToken cancellationToken)
+    {
         if (await hostBuilds.FindSplitAsync(cancellationToken).ConfigureAwait(false) is { } split)
         {
             throw new ApplicationRefusedException(
                 ApplicationRefusedException.Held,
                 $"{split.Description} An application is updated only while every replica runs one build of Reeve; update it then.");
         }
+    }
 
-        var rows = (await workloadInstances.ListByPluginInstanceAsync(id, cancellationToken).ConfigureAwait(false))
+    private async Task<UpdateTarget> TargetOfAsync(
+        WorkloadApplication application, ApplicationType type, string fromVersion, CancellationToken cancellationToken)
+    {
+        var rows = (await workloadInstances.ListByPluginInstanceAsync(application.Id, cancellationToken).ConfigureAwait(false))
             .Where(row => row.State != WorkloadInstanceState.Terminating)
             .ToList();
         var provider = rows.Select(row => row.Provider).FirstOrDefault(bound => bound is not null)
@@ -721,6 +1147,10 @@ public sealed partial class WorkloadApplicationService(
         return recorded with { Workloads = workloads, AttachmentNames = names };
     }
 
+    private static bool WidensConsent(
+        IReadOnlyDictionary<string, WorkloadPrivilegeRequirements> required, ConsentedDeploymentProfile recorded)
+        => required.Any(entry => !(recorded.Workloads.TryGetValue(entry.Key, out var consented) && consented.Covers(entry.Value, out _)));
+
     private static bool WidensIntoPrivilege(
         IReadOnlyDictionary<string, WorkloadPrivilegeRequirements> required, ConsentedDeploymentProfile recorded)
         => required.Any(entry => PrivilegedWideningJudge.Widens(entry.Value)
@@ -813,6 +1243,9 @@ public sealed partial class WorkloadApplicationService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Started the update of application {ApplicationId} of type '{TypeId}' from version {FromVersion} to {ToVersion}.")]
     private static partial void LogUpdateStarted(ILogger logger, Guid applicationId, string typeId, string fromVersion, string toVersion);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Started updating {Count} plugin pools together from version {FromVersion} to {ToVersion} in cohort {CohortId}.")]
+    private static partial void LogPoolsUpdateStarted(ILogger logger, int count, string fromVersion, string toVersion, Guid? cohortId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Deployed application {ApplicationId} of type '{TypeId}' at version {Version}.")]
     private static partial void LogDeployed(ILogger logger, Guid applicationId, string typeId, string version);

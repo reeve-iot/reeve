@@ -198,7 +198,7 @@ lost session or an abandoned replica is after the grace of the session has ended
 are closed at that moment. A restart or an open draws a new password. The credentials are valid on the replica that
 holds the pool's session: another replica's proxy knows nothing of them. The password of a binding crosses the pools'
 network in clear, as SOCKS5 username and password authentication does, and so do every destination host name and port
-and the whole request and answer of a plain-HTTP target (TLS on `REEVE_POOL_URL` does not cover this port); it protects
+and the whole request and answer of a plain-HTTP target (TLS on the pool's gateway URL does not cover this port); it protects
 one binding and its allowlist, not the backend, and the port is to be reachable from the pools' network only ([known
 limitations](known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client)).
 

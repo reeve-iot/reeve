@@ -214,38 +214,12 @@ backend:
     gracePeriodSeconds: 214
     preStopSleepSeconds: 5
 
-  # The port of the proxy the pools reach the network through. Every backend pod listens on it on every address and tells
-  # the pools its own pod address, so a pool reaches the proxy of the backend that holds its session. It must not be the
+  # The port of the proxy the plugin pools reach the network through. Reeve deploys the pools from Settings > Plugins >
+  # Pools; the chart runs none and refuses a pools value. Every backend pod listens on it on every address and tells the
+  # pools its own pod address, so a pool reaches the proxy of the backend that holds its session. It must not be the
   # backend's own HTTP port, 8080.
   poolEgressProxy:
     port: 1080
-
-# The plugin pools the chart runs beside the backend: one Deployment of one replica and, for `token`, one Secret per
-# entry. Every pool, the default one included, is created in the panel (Settings > Plugins > Pools) or declared in
-# managed configuration, and the panel chooses the default pool; the chart does not declare a pool to the backend. Each
-# entry takes the id of that pool and exactly one of `token` (the token the panel showed, kept in a Secret the chart
-# makes) and `existingSecret` (the name and key of a Secret you made). The pool runs the backend's image and tag. With
-# no entry the chart runs no pool. An install of a plugin is refused only while no pool exists in the panel, and a
-# pool's plugins run only while a process runs that pool.
-# Optional per entry:
-#   extraEnv: the pool container's environment, rendered last so it wins. A pool gets none of backend.extraEnv, so what
-#     the backend's environment gives the plugins it hosts (DOTNET_*, TZ, LANG, LC_ALL, SSL_CERT_FILE, SSL_CERT_DIR,
-#     HOME, TMPDIR) goes here.
-#   resources: the pool's own; with none or `{}` it requests 100m CPU and 256Mi of memory and has no limit.
-#   hostNetwork: run the pod on the node's network, with dnsPolicy ClusterFirstWithHostNet, for plugins that need the
-#     node's own network. The ports plugins listen on are then ports of the node, and keeping them free is yours.
-#   nodeSelector, tolerations, affinity: where the pod runs.
-# pools:
-#   - id: main
-#     token: rpt_<the token the panel showed>
-#     extraEnv:
-#       - name: DOTNET_gcServer
-#         value: "0"
-#   - id: lab
-#     existingSecret:
-#       name: reeve-pool-lab
-#       key: token
-pools: []
 
 cameras:
 

@@ -36,7 +36,13 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
         "Plugins:Pools:Default:Token and Plugins:Pools:Default:RequiredProcesses are not read: every plugin pool, the default one included, "
         + "is created in Settings > Plugins > Pools, and which pool is the default is chosen there. "
         + "Remove these settings (and Plugins__Pools__Default__Token_FILE) and start again. "
-        + "Then create a pool, make it the default, run its process with the token the panel shows, and assign the native plugin types the start lists.";
+        + "Then deploy a pool in Settings > Plugins > Pools, make it the default, and assign the native plugin types the start lists.";
+
+    internal const string LeftoverManagedPoolsText =
+        "Managed:Pools is not read: Reeve deploys every plugin pool itself, from Settings > Plugins > Pools, and keeps its token. "
+        + "Remove the Managed:Pools section (and every Managed__Pools__ variable) and start again, then deploy the pools you need in the panel.";
+
+    private const string ManagedPoolsSection = "Managed:Pools";
 
     private const string KeyPrefix = PluginPoolsOptions.SectionName + ":Default:";
     private const string EgressKeyPrefix = PluginPoolsOptions.SectionName + ":EgressProxy:";
@@ -48,6 +54,11 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
         if (HasLeftoverDefaultSettings())
         {
             failures.Add(LeftoverDefaultSettingsText);
+        }
+
+        if (configuration.GetSection(ManagedPoolsSection).Exists())
+        {
+            failures.Add(LeftoverManagedPoolsText);
         }
 
         if (options.HeartbeatSeconds is < 1 or > 30)

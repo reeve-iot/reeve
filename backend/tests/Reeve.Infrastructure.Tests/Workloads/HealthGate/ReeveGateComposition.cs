@@ -79,8 +79,9 @@ internal sealed class ReeveGateComposition : IDisposable
         services.AddSingleton(identity);
         services.AddSingleton<IWorkloadPresenceStore>(presence);
         services.AddGatewayEndpointOptions(configuration);
+        services.AddSingleton<Reeve.Infrastructure.Applications.IPluginPoolWorkloads>(new FixedPluginPoolWorkloads());
         services.AddScoped<IWorkloadHostBootstrapSource, ReeveWorkloadHostBootstrapSource>();
-        services.AddSingleton<IWorkloadCredentialPort>(new WorkloadCredentialPort(Substitute.For<IWorkloadTokenService>()));
+        services.AddSingleton<IWorkloadCredentialPort>(new WorkloadCredentialPort(Substitute.For<IWorkloadTokenService>(), new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens()));
         builder?.Invoke(workloads);
 
         foreach (var missing in workloads.FindMissingHostPorts())

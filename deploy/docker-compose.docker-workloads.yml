@@ -1,5 +1,7 @@
 services:
   backend:
+    environment:
+      Plugins__Pools__EgressProxy__AdvertisedHost: reeve-backend
     group_add:
       - "${DOCKER_GID:?set DOCKER_GID in .env to the group id that owns /var/run/docker.sock}"
     volumes:

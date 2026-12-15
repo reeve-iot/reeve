@@ -3,12 +3,19 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts;
+using Reeve.Contracts.Applications;
+using Reeve.Domain.Applications;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Applications;
+using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginPackaging.Declarations;
@@ -16,6 +23,7 @@ using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Workloads.Abstractions;
 using Xunit;
 using static Reeve.Api.IntegrationTests.PoolDial;
 
@@ -45,29 +53,29 @@ public sealed class PluginPoolsApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Create_list_rotate_delete_as_an_administrator()
+    public async Task Deploy_list_rotate_delete_as_an_administrator()
     {
         await ArrangeAdministratorAsync();
         var poolId = NewPoolId();
 
-        var create = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage"));
-        create.StatusCode.Should().Be(HttpStatusCode.Created);
-        var created = await create.Content.ReadFromJsonAsync<PluginPoolCreatedResponse>();
-        created!.Pool.Id.Should().Be(poolId);
-        created.Pool.Connected.Should().BeFalse();
-        created.Token.Should().NotBeNullOrEmpty();
+        var deploy = await DeployPoolAsync(poolId, "Garage");
+        deploy.StatusCode.Should().Be(HttpStatusCode.Created, await deploy.Content.ReadAsStringAsync());
+        var deployed = await deploy.Content.ReadFromJsonAsync<PluginPoolResponse>();
+        deployed!.Id.Should().Be(poolId);
+        deployed.Connected.Should().BeFalse();
+        deployed.ApplicationId.Should().NotBeNull();
+        (await client.GetAsync($"/api/applications/{deployed.ApplicationId}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var hashAtDeploy = await TokenHashAsync(poolId);
 
         var list = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
         list!.Select(p => p.Id).Should().Contain(["default", poolId]);
-        var listText = await client.GetStringAsync("/api/plugins/pools");
-        listText.Contains(created.Token, StringComparison.Ordinal).Should().BeFalse("the list holds no token");
+        list!.Single(p => p.Id == poolId).ApplicationId.Should().Be(deployed.ApplicationId);
 
         var rotate = await client.PostAsync($"/api/plugins/pools/{poolId}/token", null);
-        rotate.StatusCode.Should().Be(HttpStatusCode.OK);
-        var rotated = await rotate.Content.ReadFromJsonAsync<PluginPoolTokenResponse>();
-        (rotated!.Token == created.Token).Should().BeFalse("a rotation answers a new token");
+        rotate.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await TokenHashAsync(poolId)).Should().NotBe(hashAtDeploy, "a rotation replaces the token");
 
-        var duplicate = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage"));
+        var duplicate = await DeployPoolAsync(poolId, "Garage");
         duplicate.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         var delete = await client.DeleteAsync($"/api/plugins/pools/{poolId}");
@@ -79,12 +87,41 @@ public sealed class PluginPoolsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task A_deploy_with_a_stale_fingerprint_is_refused_and_leaves_no_pool()
+    {
+        await ArrangeAdministratorAsync();
+        var poolId = NewPoolId();
+
+        using var response = await client.PostAsJsonAsync(
+            "/api/plugins/pools",
+            new PluginPoolDeployRequest { Id = poolId, Name = "Garage", RequirementsFingerprint = "stale" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var pools = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
+        pools!.Select(pool => pool.Id).Should().NotContain(poolId);
+    }
+
+    [Fact]
+    public async Task A_plugin_pool_application_is_refused_by_the_generic_application_deploy()
+    {
+        await ArrangeAdministratorAsync();
+
+        using var response = await client.PostAsJsonAsync(
+            $"/api/applications/types/{PluginPoolApplication.TypeId}/deploy",
+            new ApplicationDeployRequest { DisplayName = "Garage", RequirementsFingerprint = await FingerprintAsync() });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("errorCode").GetString().Should().Be(ApplicationRefusedException.Invalid);
+        problem.GetProperty("detail").GetString().Should().Be(WorkloadApplicationService.PoolDeployedByPoolsText);
+    }
+
+    [Fact]
     public async Task The_list_holds_the_pool_rows_only_with_the_default_flag_and_a_created_pool_has_no_types()
     {
         await ArrangeAdministratorAsync();
         var poolId = NewPoolId();
-        (await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage")))
-            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await DeployPoolAsync(poolId, "Garage")).StatusCode.Should().Be(HttpStatusCode.Created);
 
         var list = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
 
@@ -100,8 +137,7 @@ public sealed class PluginPoolsApiTests : IDisposable
     {
         await ArrangeAdministratorAsync();
         var poolId = NewPoolId();
-        (await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage")))
-            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await DeployPoolAsync(poolId, "Garage")).StatusCode.Should().Be(HttpStatusCode.Created);
 
         (await client.PostAsync($"/api/plugins/pools/{poolId}/default", null)).StatusCode.Should().Be(HttpStatusCode.NoContent);
         var moved = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
@@ -147,8 +183,7 @@ public sealed class PluginPoolsApiTests : IDisposable
     {
         await ArrangeAdministratorAsync();
         var poolId = NewPoolId();
-        (await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage")))
-            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await DeployPoolAsync(poolId, "Garage")).StatusCode.Should().Be(HttpStatusCode.Created);
         (await ListedAsync(poolId)).RequiredProcesses.Should().Be(1);
 
         var none = await client.PatchAsJsonAsync($"/api/plugins/pools/{poolId}", new PluginPoolUpdateRequest(0));
@@ -189,7 +224,7 @@ public sealed class PluginPoolsApiTests : IDisposable
     {
         await ArrangeAdministratorAsync();
 
-        using var response = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(new string('a', 64), "Garage"));
+        using var response = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolDeployRequest { Id = new string('a', 64), Name = "Garage" });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -201,7 +236,7 @@ public sealed class PluginPoolsApiTests : IDisposable
     {
         await ArrangeAdministratorAsync();
 
-        using var response = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(NewPoolId(), new string('n', 201)));
+        using var response = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolDeployRequest { Id = NewPoolId(), Name = new string('n', 201) });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -217,7 +252,7 @@ public sealed class PluginPoolsApiTests : IDisposable
         var responses = new[]
         {
             await client.GetAsync("/api/plugins/pools"),
-            await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(NewPoolId(), "Garage")),
+            await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolDeployRequest { Id = NewPoolId(), Name = "Garage" }),
             await client.PostAsync($"/api/plugins/pools/{NewPoolId()}/token", null),
             await client.DeleteAsync($"/api/plugins/pools/{NewPoolId()}"),
         };
@@ -226,13 +261,13 @@ public sealed class PluginPoolsApiTests : IDisposable
     }
 
     [Fact]
-    public async Task A_pool_created_through_the_api_admits_a_dial_with_its_token_and_refuses_it_after_a_rotation()
+    public async Task A_deployed_pool_admits_a_dial_with_its_token_and_refuses_it_after_a_rotation()
     {
         await ArrangeAdministratorAsync();
         var poolId = NewPoolId();
-        var create = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage"));
-        create.StatusCode.Should().Be(HttpStatusCode.Created);
-        var first = (await create.Content.ReadFromJsonAsync<PluginPoolCreatedResponse>())!.Token;
+        var deploy = await DeployPoolAsync(poolId, "Garage");
+        deploy.StatusCode.Should().Be(HttpStatusCode.Created);
+        var first = await TokenAsync(poolId);
         await using var dial = await DialAsync(factory, poolId, first);
         var stream = dial.Stream;
         dial.Ack.Accepted.Should().BeTrue();
@@ -241,14 +276,33 @@ public sealed class PluginPoolsApiTests : IDisposable
         var run = session.RunAsync(CancellationToken.None);
 
         var rotate = await client.PostAsync($"/api/plugins/pools/{poolId}/token", null);
-        rotate.StatusCode.Should().Be(HttpStatusCode.OK);
-        var second = (await rotate.Content.ReadFromJsonAsync<PluginPoolTokenResponse>())!.Token;
+        rotate.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var end = await run.WaitAsync(HangGuard);
         end.Should().Be(PoolSessionEnd.PeerClosed);
         var oldDial = await FailureOfAsync(factory, poolId, first);
         oldDial.Should().Contain("401");
-        (second == first).Should().BeFalse("a rotation answers a new token");
+        var second = await TokenAsync(poolId);
+        (second == first).Should().BeFalse("a rotation keeps a new token");
+        (PoolTokens.Hash(second) == await TokenHashAsync(poolId)).Should().BeTrue("the pool's workload is given the token the gateway admits");
+    }
+
+    [Fact]
+    public async Task A_pool_row_that_Reeve_did_not_deploy_is_refused_at_the_gateway()
+    {
+        await ArrangeAdministratorAsync();
+        var poolId = NewPoolId();
+        var token = PoolTokens.Generate();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            db.PluginPools.Add(new PluginPool(poolId, "Hand made", token.Hash, DateTimeOffset.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        var refused = await FailureOfAsync(factory, poolId, token.Raw);
+
+        refused.Should().Contain("401");
     }
 
     [Fact]
@@ -308,8 +362,7 @@ public sealed class PluginPoolsApiTests : IDisposable
     {
         await ArrangeAdministratorAsync();
         var poolId = NewPoolId();
-        (await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage")))
-            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await DeployPoolAsync(poolId, "Garage")).StatusCode.Should().Be(HttpStatusCode.Created);
         const string typeId = "acme-pooled-egress";
         var declaration = new PluginDeclaration(
             PluginDeclarationSchema.Current,
@@ -327,6 +380,168 @@ public sealed class PluginPoolsApiTests : IDisposable
         problem.GetProperty("detail").GetString().Should().Contain(typeId).And.Contain(poolId).And.Contain("Plugins:Pools:EgressProxy");
         var pools = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
         pools!.Single(pool => pool.Id == poolId).Types.Should().BeEmpty("nothing was assigned");
+    }
+
+    [Fact]
+    public async Task Pools_running_the_manifest_of_this_build_have_no_update_to_preview()
+    {
+        await ArrangeAdministratorAsync();
+        (await DeployPoolAsync(NewPoolId(), "Garage")).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        using var response = await client.GetAsync("/api/plugins/pools/update");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task Pools_behind_the_manifest_of_this_build_preview_their_update_and_the_reviewed_update_starts_one_cohort()
+    {
+        await ArrangeAdministratorAsync();
+        var garage = await DeployedPoolAsync("Garage");
+        var attic = await DeployedPoolAsync("Attic");
+        await RunAnOlderManifestAsync();
+
+        var preview = await client.GetFromJsonAsync<PluginPoolsUpdatePreviewResponse>("/api/plugins/pools/update");
+        preview!.FromVersion.Should().Be(OlderVersion);
+        preview.Pools.Select(pool => pool.ApplicationId).Should().BeEquivalentTo([garage.ApplicationId!.Value, attic.ApplicationId!.Value]);
+        preview.Pools.Should().OnlyContain(pool => pool.RequirementsFingerprint != null);
+
+        using var update = await client.PostAsJsonAsync("/api/plugins/pools/update", Reviewed(preview));
+
+        update.StatusCode.Should().Be(HttpStatusCode.Accepted, await update.Content.ReadAsStringAsync());
+        (await update.Content.ReadFromJsonAsync<PluginPoolsUpdateStartedResponse>())!.CohortId.Should().NotBeNull();
+        var applications = await client.GetFromJsonAsync<List<ApplicationDto>>("/api/applications");
+        applications!.Where(application => application.TypeId == PluginPoolApplication.TypeId)
+            .Should().OnlyContain(application => application.UpdateIntentId != null);
+    }
+
+    [Fact]
+    public async Task A_pools_update_reviewed_under_other_requirements_answers_409_with_its_code()
+    {
+        await ArrangeAdministratorAsync();
+        await DeployedPoolAsync("Garage");
+        await RunAnOlderManifestAsync();
+        var preview = await client.GetFromJsonAsync<PluginPoolsUpdatePreviewResponse>("/api/plugins/pools/update");
+
+        using var response = await client.PostAsJsonAsync("/api/plugins/pools/update", new PluginPoolsUpdateRequest
+        {
+            Pools = preview!.Pools.Select(pool => new PluginPoolUpdateConsent
+            {
+                ApplicationId = pool.ApplicationId,
+                RequirementsFingerprint = "stale",
+            }).ToList(),
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString()
+            .Should().Be(ApplicationRefusedException.RequirementsChanged);
+    }
+
+    [Fact]
+    public async Task A_pools_update_naming_a_pool_twice_answers_400()
+    {
+        await ArrangeAdministratorAsync();
+        var applicationId = Guid.NewGuid();
+
+        using var response = await client.PostAsJsonAsync("/api/plugins/pools/update", new PluginPoolsUpdateRequest
+        {
+            Pools =
+            [
+                new PluginPoolUpdateConsent { ApplicationId = applicationId, RequirementsFingerprint = "a" },
+                new PluginPoolUpdateConsent { ApplicationId = applicationId, RequirementsFingerprint = "b" },
+            ],
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task A_pool_is_not_updated_through_the_generic_application_update()
+    {
+        await ArrangeAdministratorAsync();
+        var garage = await DeployedPoolAsync("Garage");
+
+        using var response = await client.PostAsJsonAsync(
+            $"/api/applications/{garage.ApplicationId}/update", new ApplicationUpdateRequest { RequirementsFingerprint = "any" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString()
+            .Should().Be(WorkloadApplicationService.PoolsUpdatedTogetherText);
+    }
+
+    [Fact]
+    public async Task Previewing_the_pools_update_needs_integrations_manage_and_starting_it_needs_workloads_approve()
+    {
+        await ArrangeAdministratorAsync();
+        TestAuthHandler.ExcludedPermissions.Add("workloads.approve");
+        using var update = await client.PostAsJsonAsync("/api/plugins/pools/update", new PluginPoolsUpdateRequest { Pools = [] });
+        TestAuthHandler.ExcludedPermissions.Clear();
+        TestAuthHandler.ExcludedPermissions.Add("integrations.manage");
+        using var preview = await client.GetAsync("/api/plugins/pools/update");
+
+        update.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        preview.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    private const string OlderVersion = "0.0.1";
+
+    private async Task<PluginPoolResponse> DeployedPoolAsync(string name)
+    {
+        using var response = await DeployPoolAsync(NewPoolId(), name);
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<PluginPoolResponse>())!;
+    }
+
+    private async Task RunAnOlderManifestAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        var groups = scope.ServiceProvider.GetRequiredService<IWorkloadGroupRepository>();
+        var group = await groups.GetAsync(PluginPoolApplication.TypeId);
+        group!.MoveTo(OlderVersion, DateTimeOffset.UtcNow).Should().BeTrue();
+        await groups.UpdateAsync(group);
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        db.WorkloadApplicationReleases.Add(new WorkloadApplicationRelease(PluginPoolApplication.TypeId, OlderVersion, "{}", DateTimeOffset.UtcNow));
+        await db.SaveChangesAsync();
+    }
+
+    private static PluginPoolsUpdateRequest Reviewed(PluginPoolsUpdatePreviewResponse preview) => new()
+    {
+        Pools = preview.Pools.Select(pool => new PluginPoolUpdateConsent
+        {
+            ApplicationId = pool.ApplicationId,
+            RequirementsFingerprint = pool.RequirementsFingerprint!,
+        }).ToList(),
+    };
+
+    private async Task<string> FingerprintAsync()
+    {
+        using var preview = await client.PostAsJsonAsync(
+            $"/api/applications/types/{PluginPoolApplication.TypeId}/preview", new ApplicationPreviewRequest());
+        preview.StatusCode.Should().Be(HttpStatusCode.OK, await preview.Content.ReadAsStringAsync());
+        var body = await preview.Content.ReadAsStringAsync();
+        var fingerprint = JsonDocument.Parse(body).RootElement.TryGetProperty("requirementsFingerprint", out var value) ? value.GetString() : null;
+        fingerprint.Should().NotBeNullOrEmpty(body);
+        return fingerprint!;
+    }
+
+    private async Task<HttpResponseMessage> DeployPoolAsync(string poolId, string name) =>
+        await client.PostAsJsonAsync(
+            "/api/plugins/pools",
+            new PluginPoolDeployRequest { Id = poolId, Name = name, RequirementsFingerprint = await FingerprintAsync() });
+
+    private async Task<string> TokenHashAsync(string poolId)
+    {
+        using var scope = factory.Services.CreateScope();
+        return (await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools.AsNoTracking()
+            .SingleAsync(pool => pool.Id == poolId)).TokenHash;
+    }
+
+    private async Task<string> TokenAsync(string poolId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var row = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools.AsNoTracking()
+            .SingleAsync(pool => pool.Id == poolId);
+        return scope.ServiceProvider.GetRequiredService<PoolTokenProtector>().Unprotect(poolId, row.ProtectedToken!);
     }
 
     private async Task ArrangeAdministratorAsync()

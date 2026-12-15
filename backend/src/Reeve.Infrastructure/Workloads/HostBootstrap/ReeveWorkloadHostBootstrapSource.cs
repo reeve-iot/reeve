@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
@@ -14,11 +15,13 @@ public sealed class ReeveWorkloadHostBootstrapSource : IWorkloadHostBootstrapSou
     private readonly IWorkloadGatewaySettingsReader gatewaySettings;
     private readonly GatewayBaseUrlBuilder gatewayBaseUrls;
     private readonly string trustedCaCertificates;
+    private readonly IPluginPoolWorkloads pools;
 
     public ReeveWorkloadHostBootstrapSource(
         IWorkloadGatewaySettingsReader gatewaySettings, GatewayBaseUrlBuilder gatewayBaseUrls,
-        IOptions<TlsOptions> trustedCaOptions)
+        IOptions<TlsOptions> trustedCaOptions, IPluginPoolWorkloads pools)
     {
+        this.pools = pools ?? throw new ArgumentNullException(nameof(pools));
         this.gatewaySettings = gatewaySettings ?? throw new ArgumentNullException(nameof(gatewaySettings));
         this.gatewayBaseUrls = gatewayBaseUrls ?? throw new ArgumentNullException(nameof(gatewayBaseUrls));
         ArgumentNullException.ThrowIfNull(trustedCaOptions);
@@ -29,6 +32,12 @@ public sealed class ReeveWorkloadHostBootstrapSource : IWorkloadHostBootstrapSou
         WorkloadHostBootstrapRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        var pool = await pools.FindAsync(request.InstanceId, cancellationToken).ConfigureAwait(false);
+        if (pool.IsPool && pool.Pool is null)
+        {
+            return WorkloadHostBootstrapResult.Refused(PluginPoolWorkload.PoolGoneText);
+        }
 
         var row = await gatewaySettings.ReadAsync(cancellationToken).ConfigureAwait(false);
         string? baseUrl;
@@ -56,8 +65,10 @@ public sealed class ReeveWorkloadHostBootstrapSource : IWorkloadHostBootstrapSou
                 BackendBaseUrl = baseUrl,
                 TrustedCaCertificates = trustedCaCertificates,
             }),
-            HostEnv = ReeveHostEnv.Contribute(request.Extensions),
-            ProvisionedCredentials = ReeveCredentials.Provisioned,
+            HostEnv = pool.Pool is { } placed
+                ? [.. ReeveHostEnv.Contribute(request.Extensions), PluginPoolApplication.PoolIdOf(placed.PoolId)]
+                : ReeveHostEnv.Contribute(request.Extensions),
+            ProvisionedCredentials = pool.IsPool ? PluginPoolApplication.Provisioned : ReeveCredentials.Provisioned,
         };
     }
 }

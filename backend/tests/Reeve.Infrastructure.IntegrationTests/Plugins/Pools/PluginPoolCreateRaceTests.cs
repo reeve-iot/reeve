@@ -8,6 +8,8 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
+using Reeve.Contracts;
+using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.PluginAbstractions;
@@ -32,19 +34,21 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
     private static readonly DateTimeOffset Moment = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task Two_creates_of_one_pool_id_that_both_passed_the_existence_check_answer_one_token_and_one_pool_exists()
+    public async Task Two_deploys_of_one_pool_id_that_both_passed_the_existence_check_deploy_one_application_and_one_pool_exists()
     {
         var poolId = $"race-{Guid.NewGuid():N}"[..20];
         var actor = Guid.NewGuid();
         using var bothChecked = new Barrier(2);
+        var applications = Substitute.For<IWorkloadApplicationService>();
         try
         {
-            var first = CreateAsync(actor, poolId, bothChecked);
-            var second = CreateAsync(actor, poolId, bothChecked);
+            var first = DeployAsync(actor, poolId, bothChecked, applications);
+            var second = DeployAsync(actor, poolId, bothChecked, applications);
 
             var outcomes = await Task.WhenAll(first, second).WaitAsync(HangGuard);
 
-            outcomes.Count(outcome => outcome is null).Should().Be(1, "exactly one create is answered with a token");
+            outcomes.Count(outcome => outcome is null).Should().Be(1, "exactly one deploy is answered");
+            await applications.ReceivedWithAnyArgs(1).DeployPluginPoolAsync(default, default, null!, default);
             var refused = outcomes.Single(outcome => outcome is not null)!;
             refused.Code.Should().Be(PoolRequestRefusals.PoolExistsCode);
             refused.Message.Should().Be($"The pool '{poolId}' already exists.");
@@ -52,7 +56,7 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             (await db.PluginPools.AsNoTracking().CountAsync(pool => pool.Id == poolId)).Should().Be(1);
             (await db.AuditEntries.AsNoTracking().CountAsync(entry => entry.EventType == PluginPoolService.CreatedAuditEvent && entry.UserId == actor))
-                .Should().Be(1, "only the create that was answered left an audit entry");
+                .Should().Be(1, "only the deploy that was answered left an audit entry");
         }
         finally
         {
@@ -64,21 +68,17 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
         }
     }
 
-    private Task<PluginPoolRefusedException?> CreateAsync(Guid actor, string poolId, Barrier bothChecked) =>
+    private Task<PluginPoolRefusedException?> DeployAsync(
+        Guid actor, string poolId, Barrier bothChecked, IWorkloadApplicationService applications) =>
         Task.Run(async () =>
         {
             await using var scope = world.Scope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
-            var service = new PluginPoolService(
-                db, Substitute.For<IAuthorizationService>(), new MeetingClock(bothChecked), EmptyRegistry(),
-                directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, directory,
-                Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
-                Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), new PoolFailures(),
-            new Reeve.Infrastructure.Cluster.ReplicaIdentity("replica-A"), () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement());
+            var service = PoolServiceRig.Create(db, new MeetingClock(bothChecked), applications: applications);
             try
             {
-                await service.CreateAsync(actor, poolId, "Race");
+                await service.DeployAsync(
+                    actor, new PluginPoolDeployRequest { Id = poolId, Name = "Race", RequirementsFingerprint = "fingerprint" });
                 return null;
             }
             catch (PluginPoolRefusedException refused)
@@ -86,9 +86,6 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
                 return refused;
             }
         });
-
-    private static PluginRegistry EmptyRegistry() =>
-        new(new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
 
     private sealed class MeetingClock(Barrier barrier) : ISystemClock
     {

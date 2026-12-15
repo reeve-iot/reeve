@@ -1189,7 +1189,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<PluginPool>(builder =>
         {
-            builder.ToTable("plugin_pools", "integration");
+            builder.ToTable("plugin_pools", "integration", table => table.HasCheckConstraint(
+                "ck_plugin_pools_application_token", "(application_id IS NULL) = (protected_token IS NULL)"));
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Id).HasColumnName("id").HasColumnType("text");
             builder.Property(entity => entity.Name).HasColumnName("name").HasColumnType("text").IsRequired();
@@ -1199,6 +1200,9 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasDefaultValue(PluginPool.DefaultRequiredProcesses).HasSentinel(-1);
             builder.Property(entity => entity.IsDefault).HasColumnName("is_default").HasColumnType("boolean").HasDefaultValue(false);
             builder.HasIndex(entity => entity.IsDefault).IsUnique().HasFilter("is_default").HasDatabaseName("ux_plugin_pools_single_default");
+            builder.Property(entity => entity.ApplicationId).HasColumnName("application_id").HasColumnType("uuid");
+            builder.Property(entity => entity.ProtectedToken).HasColumnName("protected_token").HasColumnType("text");
+            builder.HasIndex(entity => entity.ApplicationId).IsUnique().HasDatabaseName("ux_plugin_pools_application_id");
         });
 
         modelBuilder.Entity<PluginPoolAssignment>(builder =>

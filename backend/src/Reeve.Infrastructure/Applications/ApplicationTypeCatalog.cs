@@ -27,6 +27,7 @@ public sealed class ApplicationTypeCatalog : IApplicationTypeCatalog
     private static readonly (string TypeId, string DisplayName, bool Singleton)[] BuiltIn =
     [
         ("matter-bridge", "Matter bridge", true),
+        (PluginPoolApplication.TypeId, "Plugin pool", false),
     ];
 
     public ApplicationTypeCatalog()

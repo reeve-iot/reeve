@@ -26,6 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\Pools\FixedPluginPoolWorkloads.cs" Link="Shared\Pools\FixedPluginPoolWorkloads.cs" />
     <Compile Include="..\Shared\EngineComposition.cs" Link="Shared\EngineComposition.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
     <Compile Include="..\Shared\GatewaySettingsRowData.cs" Link="Shared\GatewaySettingsRowData.cs" />

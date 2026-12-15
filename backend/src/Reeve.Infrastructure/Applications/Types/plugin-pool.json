@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "workloads": [
+    {
+      "id": "plugin-pool",
+      "displayName": "Plugin pool",
+      "description": "Runs the native plugin types placed in the pool, in a process of its own that talks to the backend over a private session.",
+      "image": {
+        "component": "plugin-pool"
+      },
+      "kind": "service",
+      "health": {
+        "mode": "container"
+      },
+      "resources": {
+        "requests": {
+          "cpu": "100m",
+          "memory": "256Mi"
+        },
+        "limits": {
+          "cpu": "2000m",
+          "memory": "1024Mi"
+        }
+      },
+      "volumes": [
+        {
+          "id": "files",
+          "mountPath": "/var/lib/reeve",
+          "size": "2Gi",
+          "criticality": "cache",
+          "description": "The plugin files the pool fetches from the backend. The pool empties it at every start."
+        }
+      ],
+      "scratch": [
+        {
+          "mountPath": "/tmp",
+          "size": "1Gi"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "security.runAsUser",
+          "type": "integer",
+          "required": true,
+          "default": 1654,
+          "displayName": "User ID",
+          "description": "The numeric user the pool runs as on this host."
+        },
+        {
+          "name": "security.fsGroup",
+          "type": "integer",
+          "required": true,
+          "default": 1654,
+          "displayName": "Volume group ID",
+          "description": "The numeric group that owns the pool's files volume."
+        },
+        {
+          "name": "security.readOnlyRootFilesystem",
+          "type": "boolean",
+          "default": "true",
+          "displayName": "Read-only root filesystem"
+        }
+      ],
+      "env": [
+        { "name": "REEVE_POOL_URL", "from": "bootstrap:backendBaseUrl" },
+        { "name": "REEVE_POOL_FILES_DIR", "from": "literal:/var/lib/reeve" },
+        { "name": "XDG_CACHE_HOME", "from": "literal:/tmp/.cache" }
+      ],
+      "extensions": {
+        "reeve": {
+          "protocol": {
+            "version": "1",
+            "minSupported": "1"
+          }
+        }
+      }
+    }
+  ]
+}

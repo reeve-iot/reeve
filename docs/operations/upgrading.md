@@ -34,10 +34,9 @@ To check before starting, compare the running version (`/version`, or the Cluste
 - Back up retained workload volumes. Mark the claims worth keeping with the storage-retention annotation before the chart upgrade, or a pruning sync deletes them.
 - Pin the release with a chart version from the registry, which fixes the chart and its images together, or with an image tag. Do not use `latest`. On a mutable tag with `imagePullPolicy: Always`, a pod re-created during the upgrade pulls whatever the tag points to by then.
 - Check that no plugin update or install is running. While host builds are split, an install or update answers `409 host_builds_mixed`. One already running finishes or halts first ([a plugin update that halts](#a-plugin-update-that-halts)).
-- Plan to update the image of every [pool](plugin-pools.md#stops-upgrades-and-the-way-back) together with the
-  backend's. The pool Deployments of the chart and the Compose pool services run the image of the backend, [the chart
-  roll](#the-pools-of-the-chart) replaces them with the backends, and [the Compose roll](#compose) recreates them before
-  the backends.
+- Expect each [pool](plugin-pools.md#updating-the-pools) to be away while its image moves to the new build, which
+  happens on its own as the new build applies its workload; a release that changes the pool's manifest also updates
+  the pools, on its own unless the update needs more consent ([the pools during a roll](#the-pools-during-a-roll)).
 - Know which of your plugins have a release built on the Reeve SDK 1.4.0 or later, and what each plugin's publisher has
   released. This release [takes the plugin SDK as packages](#the-plugin-sdk-comes-from-its-own-repository): a plugin
   built before it is refused with `sdk_floor_missing` or `signature_retired` until you update it, and the upgrade is a
@@ -147,30 +146,39 @@ connection still reaches the backend through the frontend's nginx, which proxies
 but one hop further and under the ordinary timeouts of the first Ingress object in front of the frontend. An install
 that runs no pool needs nothing.
 
-### Pools are created in the panel
+### Plugin pools are Reeve applications
 
-Every pool is a row of the panel, the default one included, and the backend takes no pool token from its own
-configuration. It refuses to start while `Plugins:Pools:Default:Token` (also as `Plugins__Pools__Default__Token_FILE`) or
-`Plugins:Pools:Default:RequiredProcesses` is set, and says so in the log. An install that ran with those settings:
+A pool is an [application](plugin-pools.md) of the type `plugin-pool` that Reeve deploys through its workload provider,
+with a token it generates and keeps. Nothing runs a pool by hand any more: `deploy/docker-compose.plugin-pool.yml` is
+gone, the chart refuses a `pools` value ([the chart's plugin pools](helm-values.md#plugin-pools)), and the backend
+refuses to start while a `Managed:Pools` section is set. It also refuses to start while `Plugins:Pools:Default:Token`
+(also as `Plugins__Pools__Default__Token_FILE`) or `Plugins:Pools:Default:RequiredProcesses` is set. A pool row that
+Reeve did not deploy keeps its types, but its process can no longer connect: the gateway refuses it, and its card
+says so.
 
-1. Remove the settings (and the secret file or Secret that held the token), and remove `default-pool-token` from the
-   Compose secrets you pass. `docker-compose.yml` runs no pool: run one with `docker-compose.plugin-pool.yml`.
-2. Start the backend. The log lists the native plugin types that are not in a pool, with one Warning. They do not run.
-3. In Settings > Plugins > Pools create a pool, copy its token into the pool's Secret or into
-   `secrets/plugin-pool-token`, run its process (Compose: `docker-compose.plugin-pool.yml` with the id in
-   `REEVE_POOL_ID`; chart: an entry of `pools`) and make the pool the default.
-4. Assign the types the start listed to the pool. Each one starts without a restart.
+A pool's workload has the parameters of the `plugin-pool` manifest and nothing else: the chart's per-pool
+`hostNetwork`, `nodeSelector`, tolerations, affinity, `extraEnv` and resources are gone, and a pool cannot be pinned
+to a node or given its devices. A native plugin that needs the node's network or hardware runs that part as a
+[workload](../architecture/workloads.md) of its own.
+
+An install that ran pools of its own:
+
+1. Back up the database together with the Data Protection key ring: the pools' tokens are kept protected with it
+   ([backup and restore](backup-and-restore.md)).
+2. Configure a workload provider that can run a pool ([where Reeve runs a pool](plugin-pools.md#where-reeve-runs-a-pool)):
+   on Compose add `docker-compose.docker-workloads.yml`, on the chart the Kubernetes provider.
+3. Upgrade. Remove `docker-compose.plugin-pool.yml` from `-f` and `COMPOSE_FILE`, the chart's `pools` value and its token
+   Secrets, `Managed:Pools` and the files of `deploy/secrets/` that held pool tokens, and stop the old pool containers.
+   During a roll from the previous release the old pools keep their sessions only with replicas of that release.
+4. In Settings > Plugins > Pools deploy one pool for each old one, and make the new pool the default where the old one
+   was.
+5. Move each old pool's types to its new pool, then delete the old rows. Each type starts in its new pool without a
+   restart.
 
 With no pool, installing and updating a plugin from a repository is refused (`no_plugin_pool`). With pools and no default, a
 native install names its pool (`install_pool_required`). A plugin type stays in the pool it was placed in whichever pool
-is the default later ([plugin pools](plugin-pools.md#a-type-that-is-in-no-pool)).
-
-The chart's part of the move, the Deployment of the pool, is in [the chart's plugin pools](helm-values.md#plugin-pools).
-A network policy of your own has to admit the pods with the component `plugin-pool` to the backend pods on 8080 and on
-`backend.poolEgressProxy.port` (default 1080), because every native plugin runs in a pool pod; without that rule every
-native plugin reads as not connected ([Network policy](deployment.md#network-policy)).
-For Compose, take `docker-compose.default-pool.yml` out of `-f` and `COMPOSE_FILE` if you still name it: the file does not
-exist.
+is the default later ([plugin pools](plugin-pools.md#a-type-that-is-in-no-pool)). A network policy of your own has to let
+the pool workloads reach the backend and its egress proxy port ([Network policy](deployment.md#network-policy)).
 
 ### A clustered install accepts plugin pools
 
@@ -178,7 +186,7 @@ A clustered install (`Coordination:Clustered`) accepts [plugin pools](plugin-poo
 release on: the replica that admits a pool's session hosts it ([a pool on a clustered
 backend](plugin-pools.md#a-pool-on-a-clustered-backend)). Three things follow:
 
-- Create or assign no pool until every replica runs this build. A replica of an earlier build of this release refuses
+- Deploy or assign no pool until every replica runs this build. A replica of an earlier build of this release refuses
   the dial of every pool and does not start while the database holds a pool row. The roll has no mechanism that tells
   the builds apart.
 - The alert `plugin.pool_not_connected` is raised while no replica hosts the pool, whether or
@@ -301,14 +309,15 @@ A clustered Deployment (`persistence.plugins.mode` not `perReplica`, `replicaCou
 
 The PodDisruptionBudget is rendered when `replicaCount` is above 1 (`podDisruptionBudget.enabled` overrides). It guards evictions only. Scaling to 0 and deleting pods, which the full stop does, ignore it.
 
-### The pools of the chart
+### The pools during a roll
 
-An image change replaces the pool Deployments (`<fullname>-pool-<id>`) while the backends
-roll, because every pool runs the backend's image and tag. The chart orders nothing between them. A pool of the new build
-is refused with `build_mismatch` and dials again until the first backend of the new build serves, and a pool is admitted
-from then on; a type that runs in a pool is unavailable on the replicas of the other build until the roll ends. The roll
-waits on backend readiness only, so no pool holds it. With a token in an `existingSecret` the chart sees no change: after
-a rotation run `kubectl rollout restart deployment/<fullname>-pool-<id>`.
+A pool's image is tagged with the version of the backend that renders its workload, and the tag is computed again at
+every reconcile, so a pool moves to the new image without an update once a replica of the new build applies its
+workload. Until then it runs its old build and is admitted only by the replicas of that build, and a type that runs in a
+pool is unavailable on the replicas of the other. A release whose built-in `plugin-pool` manifest changed also needs the
+pools' update: Reeve starts it within a minute once every replica runs the new build when it widens no consent, and
+otherwise after you review it in the Pools tab ([updating the pools](plugin-pools.md#updating-the-pools)). The roll
+waits on backend readiness only, so no pool holds it.
 
 ### GitOps (Argo CD)
 
@@ -320,16 +329,11 @@ Pin the next release only once every backend pod runs the previous one and is re
 
 Compose has no controller, so replace the backends yourself, one at a time. Pass the same `-f` files the stack runs with (`docker-compose.yml`, plus `docker-compose.multi.yml` and your overlays).
 
-The pool services come first. Each runs the image the backend builds, so they are recreated on the new image before any
-backend, and a pool of the new build is refused with `build_mismatch` and dials again until the first backend of the new
-build serves. A type that runs in a pool is then unavailable on the replicas of the other build until the roll ends.
-With `docker-compose.multi.yml` the pools must dial the balancer (`REEVE_POOL_GATEWAY_URL=http://balancer:8080` in
-`deploy/.env`, set before the roll): a pool that dials `backend` only meets the old build there, which refuses it until
-`backend`, the last replica of the loop, is replaced, while the balancer hands it to the first backend of the new build.
+The pools are not services of the stack: Reeve updates them after the roll ([the pools during a
+roll](#the-pools-during-a-roll)).
 
 ```bash
 docker compose -f … build            # builds the new release from your checkout
-docker compose -f … up -d --no-deps plugin-pool   # and every other pool service you added
 for svc in backend3 backend2 backend; do
   docker compose -f … up -d --no-deps "$svc"
   read -r -p "wait until $svc is active on the Cluster tab, then press Enter " _
@@ -337,7 +341,7 @@ done
 docker compose -f … up -d            # the frontend, the balancer and anything else whose image changed
 ```
 
-`--no-deps` leaves the database, Redis and the other services running and replaces only that container. A clean stop takes up to 214 s, so the requests it was serving finish first. No roll with pools has been run: 1.4.0 is a full-stop release and no earlier release has a pool that dials the backend, so the first roll with pools is the one between 1.4.0 and the release after it. Replace the next replica only once the new one is `active`, which means it has joined, passed the start-up window check and serves.
+`--no-deps` leaves the database, Redis and the other services running and replaces only that container. A clean stop takes up to 214 s, so the requests it was serving finish first. Replace the next replica only once the new one is `active`, which means it has joined, passed the start-up window check and serves.
 
 The final `up -d` also replaces the database container when a release moves the pinned TimescaleDB image. The database keeps the extension version it was created with, because the image still carries the libraries of older versions. After a backup, bring it to the image's version with `ALTER EXTENSION timescaledb UPDATE;` as the first command of a fresh session:
 
@@ -442,9 +446,9 @@ On a mutable image tag with `imagePullPolicy: Always`, any backend pod re-create
 
 **Helm Deployment.** Set `cluster.fullStopUpgrade: true`, and the chart renders `strategy: Recreate`. On an unchanged tag an upgrade changes no pod template, so run `kubectl rollout restart deploy/<fullname>-backend`, which honours `Recreate`.
 
-**Helm pools.** The pool Deployments are replaced at once by the apply, whatever the strategy of the backends, and with
-no backend of the new build serving they stay away and dial again for the whole stop; they are admitted when the first
-backend of the new build serves. The chart orders nothing.
+**Pools.** The pools keep running through the stop and dial again until a backend serves. The first reconcile of the
+new build applies each pool's workload with the image of that build, and the pool connects then; until then the
+backend refuses it with `build_mismatch` ([updating the pools](plugin-pools.md#updating-the-pools)).
 
 **Helm StatefulSet (`persistence.plugins.mode: perReplica`).** With `cluster.fullStopUpgrade: true` the chart renders `updateStrategy: OnDelete`. A new chart or image then changes no pod by itself, and neither does `kubectl rollout restart`. A pod takes the new template whenever it is re-created, one that crashed or was evicted included. The full stop is:
 
@@ -477,7 +481,7 @@ kubectl patch statefulset/<fullname>-backend --type=json -p '[{"op":"remove","pa
 A GitOps application that ignores `.spec.updateStrategy` hides the StatefulSet's strategy from its diff. A change to `OnDelete` then reaches the cluster only when something else on the StatefulSet syncs. Remove that ignore entry.
 
 **Compose.** Pass every command the `-f` files the stack runs with.
-1. Build and pull the release's images (`docker compose -f … build`, then `docker compose -f … pull --ignore-buildable`). The pool services and the multi-replica peers run the image `backend` builds and are never pulled.
+1. Build and pull the release's images (`docker compose -f … build`, then `docker compose -f … pull --ignore-buildable`). The multi-replica peers run the image `backend` builds and are never pulled.
 2. Stop only the backends and the pools, leaving the database and Redis running: `docker compose -f … stop backend plugin-pool`, adding `backend2 backend3` with the multi-replica overlay. The backends depend on the pools, so Compose ends the pools after the backends.
 3. Run `docker compose -f … up -d`, which recreates every service whose image changed, the pools before the backends that depend on them.
 

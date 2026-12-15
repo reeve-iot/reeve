@@ -1,0 +1,552 @@
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import Alert from '@mui/material/Alert'
+import Button from '@mui/material/Button'
+import Chip from '@mui/material/Chip'
+import CircularProgress from '@mui/material/CircularProgress'
+import Dialog from '@mui/material/Dialog'
+import DialogActions from '@mui/material/DialogActions'
+import DialogContent from '@mui/material/DialogContent'
+import DialogTitle from '@mui/material/DialogTitle'
+import Divider from '@mui/material/Divider'
+import Stack from '@mui/material/Stack'
+import TextField from '@mui/material/TextField'
+import Typography from '@mui/material/Typography'
+import { apiClient } from '../../lib/api'
+import { queryKeys } from '../../lib/queryKeys'
+import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
+import { WorkloadParameterEditForm } from '../workloads/deployment/WorkloadParameterEditForm'
+import { WorkloadConsentPanel } from '../workloads/wizard/WorkloadConsentPanel'
+import { errorMessage } from '../workloads/deployment/deploymentErrors'
+import { workloadQueryKeys } from '../workloads/queryKeys'
+import { ApplicationWorkloadSettings, type ApplicationLabels } from '../applications/ApplicationParts'
+import { manifestJsonOf } from '../applications/applicationQueries'
+import { PLUGIN_POOL_WORKLOAD_ID } from './pluginPoolApplications'
+import type {
+  Application,
+  ApplicationPreviewResponse,
+  ApplicationType,
+  PluginPoolsUpdatePreviewResponse,
+  PluginPoolUpdatePreview,
+} from '../../contracts/generated/applications'
+import type { PluginPoolResponse } from '../../contracts/generated/plugins'
+
+const ID_MAX_LENGTH = 256
+const NAME_MAX_LENGTH = 200
+
+function poolLabels(poolId: string): ApplicationLabels {
+  return { subject: 'pool', testId: `pool-${poolId}`, formTestId: `pool-${poolId}` }
+}
+
+function useInvalidatePools() {
+  const queryClient = useQueryClient()
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
+    void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
+  }
+}
+
+interface Review {
+  parameters: Record<string, string | null>
+  preview: ApplicationPreviewResponse
+}
+
+export function DeployPoolDialog({
+  open,
+  type,
+  onClose,
+  onDeployed,
+}: {
+  open: boolean
+  type: ApplicationType | null
+  onClose: () => void
+  onDeployed: (pool: PluginPoolResponse) => void
+}) {
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth aria-labelledby="deploy-pool-title">
+      <DialogTitle id="deploy-pool-title">Deploy a pool</DialogTitle>
+      {open ? (
+        type ? (
+          <DeployPoolSteps type={type} onClose={onClose} onDeployed={onDeployed} />
+        ) : (
+          <>
+            <DialogContent>
+              <Alert severity="warning">This build of Reeve cannot deploy a plugin pool.</Alert>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={onClose} variant="outlined">Close</Button>
+            </DialogActions>
+          </>
+        )
+      ) : null}
+    </Dialog>
+  )
+}
+
+function DeployPoolSteps({
+  type,
+  onClose,
+  onDeployed,
+}: {
+  type: ApplicationType
+  onClose: () => void
+  onDeployed: (pool: PluginPoolResponse) => void
+}) {
+  const permissions = usePermissions()
+  const canApprove = hasPermission('workloads.approve', permissions)
+  const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
+  const manifestJson = useMemo(() => manifestJsonOf(type.deploymentJson), [type.deploymentJson])
+  const [id, setId] = useState('')
+  const [name, setName] = useState('')
+  const [missingIdentity, setMissingIdentity] = useState(false)
+  const [chosen, setChosen] = useState<Record<string, string | null>>({})
+  const [review, setReview] = useState<Review | null>(null)
+
+  const baselineQuery = useQuery({
+    queryKey: [...queryKeys.applications.types, type.typeId, type.version, 'baseline'],
+    queryFn: () => apiClient.applications.preview(type.typeId, {}),
+    retry: false,
+    staleTime: 60_000,
+  })
+  const reservedParameters = useMemo(
+    () => baselineQuery.data?.consent.workloads.flatMap((workload) => workload.reservedParameters) ?? [],
+    [baselineQuery.data],
+  )
+
+  const previewMutation = useMutation({
+    mutationFn: async (parameters: Record<string, string | null>) => ({
+      parameters,
+      preview: await apiClient.applications.preview(type.typeId, { parameters }),
+    }),
+    onSuccess: (result) => {
+      setChosen(result.parameters)
+      setReview(result)
+    },
+  })
+
+  const deployMutation = useMutation({
+    mutationFn: (accepted: Review) =>
+      apiClient.pluginPools.deploy({
+        id: id.trim(),
+        name: name.trim(),
+        parameters: accepted.parameters,
+        requirementsFingerprint: accepted.preview.requirementsFingerprint ?? '',
+      }),
+    onSuccess: onDeployed,
+  })
+
+  const currentValues = useMemo(() => {
+    const values: Record<string, string> = {}
+    for (const [key, value] of Object.entries(chosen)) values[key] = value ?? ''
+    return values
+  }, [chosen])
+
+  const submitSettings = (parameters: Record<string, string | null>) => {
+    if (id.trim() === '' || name.trim() === '') {
+      setMissingIdentity(true)
+      return
+    }
+    setMissingIdentity(false)
+    previewMutation.mutate(parameters)
+  }
+
+  if (review === null) {
+    return (
+      <>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Typography variant="body2" color="textSecondary">
+              Reeve runs the pool through its workload provider, from the image of this build, and gives it its
+              token. Choose its id, name and settings, then review what it needs.
+            </Typography>
+            <TextField
+              label="Pool id"
+              size="small"
+              fullWidth
+              value={id}
+              onChange={(e) => setId(e.target.value)}
+              helperText="Lowercase letters, digits and hyphens, up to 63 characters, beginning and ending with a letter or digit."
+              slotProps={{ htmlInput: { maxLength: ID_MAX_LENGTH, spellCheck: false, autoCapitalize: 'none' } }}
+            />
+            <TextField
+              label="Pool name"
+              size="small"
+              fullWidth
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              slotProps={{ htmlInput: { maxLength: NAME_MAX_LENGTH } }}
+            />
+            {baselineQuery.isLoading ? (
+              <CircularProgress size={24} />
+            ) : baselineQuery.error ? (
+              <Alert
+                severity="error"
+                role="alert"
+                action={
+                  <Button color="inherit" size="small" onClick={() => void baselineQuery.refetch()}>
+                    Retry
+                  </Button>
+                }
+              >
+                {errorMessage(baselineQuery.error, 'What a pool needs could not be read.')}
+              </Alert>
+            ) : (
+              <WorkloadParameterEditForm
+                manifestJson={manifestJson}
+                workloadId={PLUGIN_POOL_WORKLOAD_ID}
+                currentValues={currentValues}
+                canApprove
+                onSubmit={submitSettings}
+                submitting={previewMutation.isPending}
+                testIdSuffix="pool-deploy"
+                reservedParameters={reservedParameters}
+                submitLabel="Review deployment"
+                feedback={
+                  <>
+                    {missingIdentity ? (
+                      <Alert severity="error" role="alert">
+                        The pool needs an id and a name.
+                      </Alert>
+                    ) : null}
+                    {previewMutation.error ? (
+                      <Alert severity="error" role="alert">
+                        {errorMessage(previewMutation.error, 'The deployment could not be reviewed.')}
+                      </Alert>
+                    ) : null}
+                  </>
+                }
+              />
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose} variant="outlined" disabled={previewMutation.isPending}>
+            Cancel
+          </Button>
+        </DialogActions>
+      </>
+    )
+  }
+
+  const { preview } = review
+  const privilegedBlocked = preview.requiresPrivilegedInstall && !privilegedInstallOn
+  const deployable = preview.consent.ok && preview.requirementsFingerprint !== null
+
+  return (
+    <>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }} data-testid="pool-deploy-review">
+          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+            Review what the pool {id.trim()} needs
+          </Typography>
+          {deployable ? (
+            <WorkloadConsentPanel preview={preview.consent} userHasApprove={canApprove} />
+          ) : (
+            <Alert severity="error" role="alert">
+              {preview.consent.error ?? 'The deployment cannot be reviewed with these settings.'}
+            </Alert>
+          )}
+          {deployable && privilegedBlocked ? (
+            <Stack spacing={1}>
+              <Typography variant="body2">
+                The pool needs more than the baseline, which the <code>privileged-install</code> switch allows.
+              </Typography>
+              <CapabilitySwitchedOffNotice />
+            </Stack>
+          ) : null}
+          {deployMutation.error ? (
+            <Alert severity="error" role="alert" data-testid="pool-deploy-error">
+              {errorMessage(deployMutation.error, 'The pool could not be deployed.')}
+            </Alert>
+          ) : null}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button
+          onClick={() => {
+            deployMutation.reset()
+            setReview(null)
+          }}
+          disabled={deployMutation.isPending}
+        >
+          Back
+        </Button>
+        <Button
+          variant="contained"
+          onClick={() => deployMutation.mutate(review)}
+          disabled={!deployable || !canApprove || privilegedBlocked || deployMutation.isPending}
+          data-testid="pool-deploy"
+        >
+          {deployMutation.isPending ? 'Deploying…' : 'Deploy the pool'}
+        </Button>
+      </DialogActions>
+    </>
+  )
+}
+
+export function PoolApplicationSection({
+  pool,
+  application,
+  applicationsLoaded,
+}: {
+  pool: PluginPoolResponse
+  application: Application | null
+  applicationsLoaded: boolean
+}) {
+  const invalidate = useInvalidatePools()
+  const [showSettings, setShowSettings] = useState(false)
+  const labels = poolLabels(pool.id)
+  const manifestJson = useMemo(() => manifestJsonOf(application?.deploymentJson), [application?.deploymentJson])
+
+  const enabledMutation = useMutation({
+    mutationFn: (target: Application) => apiClient.applications.setEnabled(target.id, !target.enabled),
+    onSuccess: invalidate,
+  })
+
+  if (pool.applicationId === null) {
+    return (
+      <Alert severity="warning" sx={{ mt: 2 }} data-testid={`pool-${pool.id}-not-deployed`}>
+        Reeve did not deploy this pool, so it cannot connect. Deploy a pool, move these types there and delete this
+        one.
+      </Alert>
+    )
+  }
+
+  if (application === null) {
+    return applicationsLoaded ? (
+      <Alert severity="warning" sx={{ mt: 2 }} data-testid={`pool-${pool.id}-application-missing`}>
+        The deployment of this pool is gone, so it cannot connect. Deploy a pool, move these types there and delete
+        this one.
+      </Alert>
+    ) : null
+  }
+
+  const updating = application.updateIntentId !== null
+  const workload = application.workloads.find((candidate) => candidate.workloadId === PLUGIN_POOL_WORKLOAD_ID)
+
+  return (
+    <Stack spacing={1.5} sx={{ mt: 2 }} data-testid={`pool-${pool.id}-application`}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Chip
+          size="small"
+          label={application.enabled ? 'Running' : 'Stopped'}
+          color={application.enabled ? 'success' : 'default'}
+        />
+        {application.workloads.map((candidate) => (
+          <Chip key={candidate.workloadInstanceId} size="small" variant="outlined" label={candidate.state} />
+        ))}
+        <Typography variant="body2" color="textSecondary">
+          {application.version ? `Version ${application.version}` : 'Reeve has no record of the version it runs.'}
+        </Typography>
+        <Button
+          size="small"
+          variant="outlined"
+          onClick={() => enabledMutation.mutate(application)}
+          disabled={enabledMutation.isPending || updating}
+          aria-label={`${application.enabled ? 'Stop' : 'Start'} ${pool.name}`}
+        >
+          {application.enabled ? 'Stop' : 'Start'}
+        </Button>
+        {workload ? (
+          <Button
+            size="small"
+            onClick={() => setShowSettings((shown) => !shown)}
+            aria-expanded={showSettings}
+            aria-label={`Settings of ${pool.name}`}
+          >
+            {showSettings ? 'Hide settings' : 'Settings'}
+          </Button>
+        ) : null}
+      </Stack>
+      {enabledMutation.error ? (
+        <Alert severity="error" role="alert">
+          {errorMessage(enabledMutation.error, 'The pool could not be started or stopped.')}
+        </Alert>
+      ) : null}
+      {showSettings && workload ? (
+        <>
+          <Divider />
+          <ApplicationWorkloadSettings
+            workload={workload}
+            manifestJson={manifestJson}
+            labels={labels}
+            onChanged={invalidate}
+          />
+        </>
+      ) : null}
+    </Stack>
+  )
+}
+
+function poolTitle(pool: PluginPoolUpdatePreview): string {
+  return pool.poolName ?? pool.poolId ?? pool.applicationId
+}
+
+function poolUpdatable(pool: PluginPoolUpdatePreview): boolean {
+  return pool.enabled && pool.consent.ok && pool.requirementsFingerprint !== null
+}
+
+export function PoolsUpdateSection({ applications }: { applications: Application[] }) {
+  const [reviewing, setReviewing] = useState(false)
+  const updatingTo = applications.find((candidate) => candidate.updateIntentId !== null)
+  const previewQuery = useQuery({
+    queryKey: queryKeys.pluginPoolsUpdate,
+    queryFn: ({ signal }) => apiClient.pluginPools.updatePreview(signal),
+    enabled: applications.length > 0 && !updatingTo,
+    retry: false,
+    refetchInterval: 30_000,
+  })
+
+  if (applications.length === 0) {
+    return null
+  }
+
+  if (updatingTo) {
+    return (
+      <Alert severity="info" sx={{ my: 2 }} data-testid="pools-updating">
+        {updatingTo.availableVersion
+          ? `The pools are being updated to version ${updatingTo.availableVersion}.`
+          : 'The pools are being updated.'}
+      </Alert>
+    )
+  }
+
+  if (previewQuery.error) {
+    return (
+      <Alert severity="warning" sx={{ my: 2 }} data-testid="pools-update-unavailable">
+        {errorMessage(previewQuery.error, "The pools' update could not be read.")}
+      </Alert>
+    )
+  }
+
+  const preview = previewQuery.data
+  if (!preview) {
+    return null
+  }
+
+  if (preview.automatic) {
+    return (
+      <Alert severity="info" sx={{ my: 2 }} data-testid="pools-update-automatic">
+        Reeve updates the pools to version {preview.toVersion} on its own.
+      </Alert>
+    )
+  }
+
+  return (
+    <>
+      <Alert
+        severity="info"
+        sx={{ my: 2 }}
+        data-testid="pools-update-available"
+        action={
+          <Button color="inherit" size="small" onClick={() => setReviewing(true)} data-testid="pools-review-update">
+            Review the pools&apos; update
+          </Button>
+        }
+      >
+        This build of Reeve has version {preview.toVersion} of the pools, and they run {preview.fromVersion}.{' '}
+        {updateWaitReason(preview)} They keep running {preview.fromVersion} until it is reviewed.
+      </Alert>
+      <PoolsUpdateDialog open={reviewing} preview={preview} onClose={() => setReviewing(false)} />
+    </>
+  )
+}
+
+function updateWaitReason(preview: PluginPoolsUpdatePreviewResponse): string {
+  if (preview.pools.some((pool) => pool.lastUpdateFailed)) {
+    return 'Their last update to it did not complete, so Reeve does not start it again on its own.'
+  }
+  if (preview.pools.some((pool) => !pool.enabled)) {
+    return 'A pool is stopped, so Reeve does not update them on its own.'
+  }
+  return 'The update needs more than the pools were allowed.'
+}
+
+function PoolsUpdateDialog({
+  open,
+  preview,
+  onClose,
+}: {
+  open: boolean
+  preview: PluginPoolsUpdatePreviewResponse
+  onClose: () => void
+}) {
+  const invalidate = useInvalidatePools()
+  const permissions = usePermissions()
+  const canApprove = hasPermission('workloads.approve', permissions)
+  const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
+  const privilegedBlocked = preview.pools.some((pool) => pool.requiresPrivilegedInstall) && !privilegedInstallOn
+  const updatable = preview.pools.every(poolUpdatable)
+
+  const updateMutation = useMutation({
+    mutationFn: () =>
+      apiClient.pluginPools.update({
+        pools: preview.pools.map((pool) => ({
+          applicationId: pool.applicationId,
+          requirementsFingerprint: pool.requirementsFingerprint ?? '',
+        })),
+      }),
+    onSuccess: () => {
+      invalidate()
+      onClose()
+    },
+  })
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth aria-labelledby="pools-update-title">
+      <DialogTitle id="pools-update-title">Review the pools&apos; update</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }} data-testid="pools-update-review">
+          <Typography variant="body2">
+            Every pool moves from version {preview.fromVersion} to {preview.toVersion} together.
+          </Typography>
+          {preview.pools.map((pool) => (
+            <Stack key={pool.applicationId} spacing={1} data-testid={`pools-update-pool-${pool.poolId ?? pool.applicationId}`}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                {poolTitle(pool)}
+              </Typography>
+              {!pool.enabled ? (
+                <Alert severity="warning">Start the pool {poolTitle(pool)} to update the pools.</Alert>
+              ) : null}
+              {pool.consent.ok && pool.requirementsFingerprint !== null ? (
+                <WorkloadConsentPanel preview={pool.consent} userHasApprove={canApprove} />
+              ) : (
+                <Alert severity="error" role="alert">
+                  {pool.consent.error ?? 'The update of this pool cannot be reviewed.'}
+                </Alert>
+              )}
+            </Stack>
+          ))}
+          {privilegedBlocked ? (
+            <Stack spacing={1} data-testid="pools-update-privileged">
+              <Typography variant="body2">
+                The update needs more than the baseline, which the <code>privileged-install</code> switch allows.
+              </Typography>
+              <CapabilitySwitchedOffNotice />
+            </Stack>
+          ) : null}
+          {updateMutation.error ? (
+            <Alert severity="error" role="alert" data-testid="pools-update-error">
+              {errorMessage(updateMutation.error, 'The pools could not be updated.')}
+            </Alert>
+          ) : null}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} variant="outlined" disabled={updateMutation.isPending}>
+          Cancel
+        </Button>
+        <Button
+          variant="contained"
+          onClick={() => updateMutation.mutate()}
+          disabled={!canApprove || privilegedBlocked || !updatable || updateMutation.isPending}
+          data-testid="pools-update"
+        >
+          {updateMutation.isPending ? 'Updating…' : 'Update the pools'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}

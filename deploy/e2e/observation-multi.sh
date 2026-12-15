@@ -6,14 +6,13 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 COMPOSE=(docker compose -p deploy
   -f "${REPO_ROOT}/deploy/docker-compose.yml"
   -f "${REPO_ROOT}/deploy/docker-compose.multi.yml"
-  -f "${REPO_ROOT}/deploy/docker-compose.plugin-pool.yml"
   -f "${REPO_ROOT}/deploy/docker-compose.observation.yml")
 
 export COMPOSE_PROJECT_NAME=deploy
-export REEVE_POOL_GATEWAY_URL=http://backend:8080
-export REEVE_POOL_ID=observation
-POOL_SERVICE="plugin-pool"
-POOL_TOKEN_FILE="${REPO_ROOT}/deploy/secrets/plugin-pool-token"
+POOL_ID="observation"
+POOL_IMAGE="deploy-plugin-pool:observation"
+POOL_CONTAINER="deploy-observation-pool"
+POOL_TYPE_ID="plugin-pool"
 REPLICAS=(backend backend2 backend3)
 PORTS=(8080 8081 8082)
 PLUGIN_TYPE_ID="observer-fixture"
@@ -88,6 +87,7 @@ cleanup() {
     fi
   else
     step "tearing the stack down"
+    docker rm -f --volumes "${POOL_CONTAINER}" >/dev/null 2>&1
     "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1
     if [[ -n "${GENERATED_ENV}" ]]; then rm -f "${GENERATED_ENV}"; fi
     if [[ ${#GENERATED_SECRETS[@]} -gt 0 ]]; then rm -f "${GENERATED_SECRETS[@]}"; fi
@@ -234,12 +234,12 @@ step "building the backend image"
 "${COMPOSE[@]}" build backend >"${WORK_DIR}/image-build.log" 2>&1 \
   || { tail -40 "${WORK_DIR}/image-build.log"; fail "the backend image did not build"; }
 
+step "building the plugin pool image from the same sources"
+docker build --target plugin-pool -f "${REPO_ROOT}/backend/Dockerfile" -t "${POOL_IMAGE}" "${REPO_ROOT}" \
+  >"${WORK_DIR}/pool-image-build.log" 2>&1 \
+  || { tail -40 "${WORK_DIR}/pool-image-build.log"; fail "the plugin pool image did not build"; }
+
 step "bringing the three replicas up"
-if [[ ! -e "${POOL_TOKEN_FILE}" ]]; then
-  GENERATED_SECRETS+=("${POOL_TOKEN_FILE}")
-  : >"${POOL_TOKEN_FILE}"
-  chmod 0644 "${POOL_TOKEN_FILE}"
-fi
 "${COMPOSE[@]}" up -d --wait timescaledb redis
 "${COMPOSE[@]}" up -d --no-deps registry backend backend2 backend3
 REGISTRY_PORT="$("${COMPOSE[@]}" port registry 5000 | sed 's/.*://')"
@@ -281,22 +281,6 @@ for i in 0 1 2; do wait_ready "${REPLICAS[$i]}" "${PORTS[$i]}"; done
 step "opening an admin session on replica 1"
 E2E_API_BASE_URL="$(api 0)" "${SCRIPT_DIR}/admin-session.sh" "${JAR}" >/dev/null
 
-step "creating the plugin pool and making it the default"
-call POST 0 /api/plugins/pools "$(jq -nc --arg id "${REEVE_POOL_ID}" '{id: $id, name: "Observation pool"}')"
-expect_status 201 "creating the pool"
-POOL_TOKEN="$(jq -r '.token // empty' <<<"${CALL_BODY}")"
-[[ -n "${POOL_TOKEN}" ]] || fail "the pool answer holds no token"
-printf '%s\n' "${POOL_TOKEN}" >"${POOL_TOKEN_FILE}"
-"${COMPOSE[@]}" up -d --no-deps "${POOL_SERVICE}"
-deadline=$((SECONDS + 180))
-until call GET 0 /api/plugins/pools && [[ "${CALL_STATUS}" == "200" ]] \
-    && [[ "$(jq -r --arg id "${REEVE_POOL_ID}" '[.[] | select(.id == $id and .connected)] | length' <<<"${CALL_BODY}")" == "1" ]]; do
-  (( SECONDS < deadline )) || fail "the pool ${REEVE_POOL_ID} never connected: ${CALL_BODY}"
-  sleep 3
-done
-call POST 0 "/api/plugins/pools/${REEVE_POOL_ID}/default"
-expect_status 204 "making the pool the default"
-
 step "configuring the manual provider and pointing its gateway at the local adapter"
 curl -sf -o /dev/null -b "${JAR}" -X PUT "$(api 0)/api/integrations/workload-orchestrator/providers/manual" \
   -H 'Content-Type: application/json' \
@@ -306,8 +290,48 @@ curl -sf -o /dev/null -b "${JAR}" -X PUT "$(api 0)/api/integrations/workload-orc
 step "pointing the orchestrator at the manual provider"
 curl -sf -o /dev/null -b "${JAR}" -X PUT "$(api 0)/api/integrations/workload-orchestrator/selection" \
   -H 'Content-Type: application/json' \
-  -d '{"provider":"manual","mirrors":[]}' \
+  -d '{"provider":"manual","allowUnpinnedImages":true,"mirrors":[]}' \
   || fail "the provider selection was refused"
+
+step "deploying the plugin pool on the manual provider"
+call POST 0 "/api/applications/types/${POOL_TYPE_ID}/preview" '{}'
+expect_status 200 "previewing the pool"
+POOL_FINGERPRINT="$(jq -r '.requirementsFingerprint // empty' <<<"${CALL_BODY}")"
+[[ -n "${POOL_FINGERPRINT}" ]] || fail "the pool preview holds no requirements fingerprint: ${CALL_BODY}"
+call POST 0 /api/plugins/pools "$(jq -nc --arg id "${POOL_ID}" --arg fp "${POOL_FINGERPRINT}" \
+  '{id: $id, name: "Observation pool", parameters: {}, requirementsFingerprint: $fp}')"
+expect_status 201 "deploying the pool"
+deadline=$((SECONDS + 120))
+while :; do
+  POOL_WORKLOAD_ID="$(curl -sf -b "${JAR}" "$(api 0)/api/workloads" \
+    | jq -r --arg m "${POOL_TYPE_ID}" 'first(.instances[] | select(.pluginTypeId == $m) | .id) // empty')"
+  [[ -n "${POOL_WORKLOAD_ID}" ]] && break
+  (( SECONDS < deadline )) || fail "the pool's workload instance never appeared"
+  sleep 3
+done
+
+step "starting the pool with the token Reeve gives its workload"
+call POST 0 "/api/workloads/${POOL_WORKLOAD_ID}/artifacts/reveal?format=env"
+expect_status 200 "revealing the pool's artifact"
+POOL_TOKEN="$(jq -r '.. | strings' <<<"${CALL_BODY}" | grep -o 'REEVE_POOL_TOKEN=rpt_[A-Za-z0-9_-]*' | head -n 1 | cut -d= -f2)"
+CALL_BODY=""
+: >"${WORK_DIR}/call.body"
+[[ "${POOL_TOKEN}" == rpt_* ]] || fail "the pool's artifact holds no pool token"
+docker rm -f "${POOL_CONTAINER}" >/dev/null 2>&1 || true
+REEVE_POOL_TOKEN="${POOL_TOKEN}" docker run --detach --init --name "${POOL_CONTAINER}" \
+  --network "${COMPOSE_PROJECT_NAME}_default" \
+  --env "REEVE_POOL_ID=${POOL_ID}" --env "REEVE_POOL_URL=http://backend:8080" --env REEVE_POOL_TOKEN \
+  --env "REEVE_POOL_FILES_DIR=/var/lib/reeve" --env "XDG_CACHE_HOME=/tmp/.cache" \
+  "${POOL_IMAGE}" >/dev/null || fail "the pool container did not start"
+unset POOL_TOKEN
+deadline=$((SECONDS + 120))
+until call GET 0 /api/plugins/pools && [[ "${CALL_STATUS}" == "200" ]] \
+    && [[ "$(jq -r --arg id "${POOL_ID}" '[.[] | select(.id == $id and .connected)] | length' <<<"${CALL_BODY}")" == "1" ]]; do
+  (( SECONDS < deadline )) || { docker logs --tail 40 "${POOL_CONTAINER}" >&2 || true; fail "the pool ${POOL_ID} never connected: ${CALL_BODY}"; }
+  sleep 3
+done
+call POST 0 "/api/plugins/pools/${POOL_ID}/default"
+expect_status 204 "making the pool the default"
 
 step "publishing the fixture to the stack's registry"
 ( cd "${ARTIFACT_DIR}" && oras push --plain-http "127.0.0.1:${REGISTRY_PORT}/reeve-e2e/observer-fixture:${FIXTURE_VERSION}" \

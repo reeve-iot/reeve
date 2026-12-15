@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host roll harness driver: rolls the three-replica stack one replica at a time and runs seven checks on every step.
+"""Host roll harness driver: rolls the three-replica stack one replica at a time and runs six checks on every step.
 
 Exit 0 all checks held, 1 a check failed, 2 an
 infrastructure fault or an incomplete step x check matrix. Python standard library only; docker, psql and
@@ -17,7 +17,6 @@ import http.cookiejar
 import io
 import json
 import os
-import re
 import secrets
 import shutil
 import subprocess
@@ -36,20 +35,10 @@ SWITCH_PLUGIN = "roll.switch-endpoint"
 SWITCH_SOURCE = "endpoint-switch-1"
 PEER_REPOSITORIES = ("roll/p1", "roll/p2", "roll/p3")
 PEER_SERVICE_WASM = "peer-service.wasm"
-NATIVE_TEMPLATE = "native.json"
-NATIVE_REPOSITORY = "roll/native"
-NATIVE_PLUGIN = "hello-world"
-NATIVE_FIXTURE = os.path.join(REPO, "backend", "tests", "Fixtures", "HelloWorldPlugin")
-NATIVE_DLL = "HelloWorldPlugin.dll"
-POOL_SERVICE = "plugin-pool"
-POOL_TOKEN_FILE = "plugin-pool-token"
-POOL_ID = "main"
-POOL_GATEWAY_URL = "http://balancer:8080"
 WORKLOAD_TEMPLATE = "workload.json"
 DEVICES_PATH = "/api/devices"
 UNUSED_WORKDIR = "/nonexistent"
-COMPOSE_FILES = ["deploy/docker-compose.yml", "deploy/docker-compose.multi.yml", "deploy/docker-compose.plugin-pool.yml",
-                 "deploy/docker-compose.roll.yml"]
+COMPOSE_FILES = ["deploy/docker-compose.yml", "deploy/docker-compose.multi.yml", "deploy/docker-compose.roll.yml"]
 REPLICAS = ["backend", "backend2", "backend3"]
 REPLICA_IDS = ["reeve-backend", "reeve-backend-2", "reeve-backend-3"]
 TRIGGER_ARM_SECONDS = 35
@@ -57,8 +46,7 @@ LAST_RELEASE_WITHOUT_ASK_KEY = (1, 0, 1)
 SETTLE_SECONDS = 15
 REMOVED_UNIT_KINDS = {"system-plugin-bootstrap"}
 CHECKS = {1: "sign-in and config write", 2: "event fires once", 3: "one owner per unit kind",
-          4: "plugin update refused, then accepted", 5: "parameter encryption", 6: "outsider refused with reason",
-          7: "native type runs in the default pool"}
+          4: "plugin update refused, then accepted", 5: "parameter encryption", 6: "outsider refused with reason"}
 
 
 def accepts_unauthenticated_asks(old_version: str) -> bool:
@@ -147,17 +135,12 @@ class Stack:
         self.admin = self.admin_initial + "Z"
         self.jars: dict[str, http.cookiejar.CookieJar] = {}
         self.db = "reeve"
-        self.pool_image = next(iter(images.values()), "")
-        self.pool_stamp = ""
-        self.pool_token_file = os.path.join(workdir, POOL_TOKEN_FILE)
 
     def compose(self, *args: str, check: bool = True, input_text: str | None = None, extra_env: dict | None = None, timeout: int = 900):
         base = ["docker", "compose", "-p", self.project, "--env-file", self.env_file]
         for name in COMPOSE_FILES:
             base += ["-f", os.path.join(REPO, name)]
-        env = dict(os.environ, **self.secret_env, **{f"ROLL_IMAGE_{i + 1}": self.images[REPLICAS[i]] for i in range(3)},
-                   ROLL_POOL_IMAGE=self.pool_image, ROLL_POOL_TOKEN_FILE=self.pool_token_file,
-                   REEVE_POOL_GATEWAY_URL=POOL_GATEWAY_URL, REEVE_POOL_ID=POOL_ID)
+        env = dict(os.environ, **self.secret_env, **{f"ROLL_IMAGE_{i + 1}": self.images[REPLICAS[i]] for i in range(3)})
         env.update(extra_env or {})
         return sh(base + list(args), check=check, input_text=input_text, env=env, timeout=timeout)
 
@@ -167,25 +150,9 @@ class Stack:
                            "ROLL_SECRET_OIDC_STATE_SIGNING_KEY": secrets.token_hex(48),
                            "ROLL_SECRET_REDIS_PASSWORD": secrets.token_hex(32),
                            "ROLL_SECRET_CLUSTER_ASK_KEY": secrets.token_hex(32)}
-        with open(self.pool_token_file, "w") as handle:
-            handle.write(f"rpt_{secrets.token_urlsafe(32)}\n")
-        os.chmod(self.pool_token_file, 0o644)
         with open(self.env_file, "w") as handle:
             handle.write(f"POSTGRES_DB={self.db}\nPOSTGRES_USER=reeve\nPOSTGRES_PORT=\nREDIS_PORT=\n"
                          f"CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS={str(accept_unauthenticated_asks).lower()}\n")
-
-    def create_pool(self) -> None:
-        status, body = self.call("backend", "POST", "/api/plugins/pools", {"id": POOL_ID, "name": "Roll pool"})
-        if status != 201:
-            raise Fault(f"creating the pool {POOL_ID}: {status} {body}")
-        with open(self.pool_token_file, "r+") as handle:
-            handle.seek(0)
-            handle.write(f"{body['token']}\n")
-            handle.truncate()
-        self.compose("up", "-d", "--no-deps", POOL_SERVICE)
-        status, body = self.call("backend", "POST", f"/api/plugins/pools/{POOL_ID}/default")
-        if status != 204:
-            raise Fault(f"making the pool {POOL_ID} the default: {status} {body}")
 
     def psql(self, sql: str) -> str:
         return self.compose("exec", "-T", "timescaledb", "psql", "-At", "-U", "reeve", "-d", self.db, "-c", sql).stdout.strip()
@@ -266,12 +233,6 @@ class Stack:
         self.login(replica)
 
 
-    def replace_pool(self, image: str, stamp: str) -> None:
-        self.pool_image, self.pool_stamp = image, stamp
-        log(f"replacing {POOL_SERVICE} with {image}")
-        self.compose("up", "-d", "--no-deps", "--force-recreate", POOL_SERVICE)
-
-
 def tar_layer(name: str, data: bytes) -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as archive:
@@ -295,47 +256,6 @@ def push_plugin(workdir: str, repo: str, version: str, template: str, module: st
         handle.write(tar_layer(module, wasm))
     with open(os.path.join(folder, "reeve-plugin.json"), "w") as handle:
         handle.write(manifest)
-    subprocess.run(["oras", "push", "--plain-http", f"registry:5000/{repo}:{version}",
-                    "--config", "reeve-plugin.json:application/vnd.reeve.plugin.config.v1+json",
-                    "layer.tar:application/vnd.reeve.plugin.layer.v1.tar"], cwd=folder, check=True, capture_output=True, timeout=120)
-
-
-def build_is(build: str, stamp: str) -> bool:
-    if "+roll." in build and "+roll." not in stamp:
-        return False
-    return build == stamp or build.startswith(stamp + ".") or build.startswith(stamp + "+")
-
-
-def sdk_version() -> str:
-    with open(os.path.join(REPO, "Directory.Packages.props")) as handle:
-        found = re.search(r"<ReeveSdkVersion>(.*?)</ReeveSdkVersion>", handle.read())
-    if found is None:
-        raise Fault("ReeveSdkVersion is not set in Directory.Packages.props")
-    return found.group(1)
-
-
-def push_native_plugin(workdir: str, repo: str, version: str) -> None:
-    build = os.path.join(workdir, "native-build")
-    sh(["dotnet", "publish", os.path.join(NATIVE_FIXTURE, "HelloWorldPlugin.csproj"), "-c", "Release", "-o", build, "-m:1"], timeout=900)
-    with open(os.path.join(build, NATIVE_DLL), "rb") as handle:
-        dll = handle.read()
-    sdk = sdk_version()
-    manifest = open(os.path.join(HERE, "plugins", NATIVE_TEMPLATE)).read()
-    for key, value in {"__VERSION__": version, "__SDK_VERSION__": sdk, "__SHA256__": hashlib.sha256(dll).hexdigest()}.items():
-        manifest = manifest.replace(key, value)
-    folder = os.path.join(workdir, f"oci-{repo.replace('/', '_')}-{version}")
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, NATIVE_DLL), "wb") as handle:
-        handle.write(dll)
-    with open(os.path.join(folder, "layer.tar"), "wb") as handle:
-        handle.write(tar_layer(NATIVE_DLL, dll))
-    with open(os.path.join(folder, "reeve-plugin.json"), "w") as handle:
-        handle.write(manifest)
-    tool = os.path.join(workdir, "plugindev")
-    if not os.path.isdir(tool):
-        sh(["dotnet", "tool", "install", "Reeve.PluginDev", "--version", sdk, "--tool-path", tool,
-            "--add-source", "https://api.nuget.org/v3/index.json"], timeout=300)
-    sh([os.path.join(tool, "reeve-plugindev"), "declare", "--manifest", os.path.join(folder, "reeve-plugin.json")], timeout=300)
     subprocess.run(["oras", "push", "--plain-http", f"registry:5000/{repo}:{version}",
                     "--config", "reeve-plugin.json:application/vnd.reeve.plugin.config.v1+json",
                     "layer.tar:application/vnd.reeve.plugin.layer.v1.tar"], cwd=folder, check=True, capture_output=True, timeout=120)
@@ -413,15 +333,6 @@ class Run:
             if status not in (200, 201):
                 raise Fault(f"{repo} instance: {status} {body}")
             self.instance_ids[repo] = body["id"]
-        push_native_plugin(self.workdir, NATIVE_REPOSITORY, "1.0.0")
-        self.add_repository(r, NATIVE_REPOSITORY)
-        status, body = self.install(r, NATIVE_REPOSITORY, "1.0.0", "Roll native type")
-        if status not in (200, 201):
-            raise Fault(f"native type install: {status} {body}")
-        status, body = s.call(r, "POST", "/api/plugins/instances", {
-            "pluginTypeId": NATIVE_PLUGIN, "displayName": "Roll native type", "isEnabled": True, "config": {}})
-        if status not in (200, 201):
-            raise Fault(f"native type instance: {status} {body}")
         status, body = s.call(r, "POST", "/api/plugins/instances", {
             "pluginTypeId": SWITCH_PLUGIN, "displayName": "Roll switch", "isEnabled": True, "config": {}})
         if status not in (200, 201, 409):
@@ -629,29 +540,6 @@ class Run:
             return False, "the status page does not carry the refusal reason"
         return True, "exit 76, [window] reason recorded, no consecutive failure, no member row"
 
-    def native_in_default_pool(self, replica: str, stamp: str) -> bool:
-        status, pools = self.stack.call(replica, "GET", "/api/plugins/pools")
-        if status != 200:
-            raise RuntimeError(f"/api/plugins/pools answered {status} on {replica}")
-        pool = next((p for p in pools if p.get("isDefault")), None)
-        if pool is None or not pool.get("connected") or not build_is(str(pool.get("build") or ""), stamp):
-            raise RuntimeError(f"the default pool is {pool and {k: pool.get(k) for k in ('connected', 'build')}} on {replica}, not connected as {stamp}")
-        running = [i for t in pool.get("types") or [] if t.get("pluginTypeId") == NATIVE_PLUGIN
-                   for i in t.get("instances") or [] if i.get("runningPoolId") == pool.get("id")]
-        if not running:
-            raise RuntimeError(f"no instance of {NATIVE_PLUGIN} runs in the default pool, seen from {replica}")
-        return True
-
-    def check7(self) -> tuple[bool, str]:
-        stamp = self.stack.pool_stamp
-        serving = [replica for replica, build in self.builds().items() if build_is(build, stamp)]
-        if not serving:
-            return False, f"no replica runs the build {stamp} of the default pool"
-        for replica in serving:
-            until(f"{NATIVE_PLUGIN} running in the default pool of build {stamp}, seen from {replica}",
-                  lambda r=replica: self.native_in_default_pool(r, stamp), 180, 5)
-        return True, f"the default pool of build {stamp} runs the native instance, seen from {', '.join(serving)}"
-
     def record(self, step: str, number: int, outcome: tuple[bool, str] | tuple[str, str]) -> None:
         verdict = outcome[0] if isinstance(outcome[0], str) else ("pass" if outcome[0] else "fail")
         self.results.setdefault(step, {})[number] = (verdict, outcome[1])
@@ -679,7 +567,6 @@ class Run:
             self.guarded(step, 6, lambda: self.check6(candidate_image))
         else:
             self.record(step, 6, ("na", "asked at the baseline and each leg's last step"))
-        self.guarded(step, 7, self.check7)
 
     def execute(self, candidate_image: str, old_image: str) -> None:
         s, p = self.stack, self.pair
@@ -690,15 +577,11 @@ class Run:
         with open(os.path.join(self.out, "containers-baseline.log"), "w") as handle:
             handle.write(s.compose("logs", "--no-color", check=False).stdout)
         for count, replica in enumerate(reversed(REPLICAS), start=1):
-            if count == 1:
-                s.replace_pool(candidate_image, new_stamp)
             s.replace(replica, candidate_image, new_stamp)
             last = count == 3
             self.run_checks(f"forward-replace-{replica}", new_stamp, not last, "forward", last, candidate_image)
         if p["mode"] == "round-trip":
             for count, replica in enumerate(REPLICAS, start=1):
-                if count == 1:
-                    s.replace_pool(old_image, p["old_version"])
                 s.replace(replica, old_image, p["old_version"])
                 last = count == 3
                 self.run_checks(f"back-replace-{replica}", new_stamp, not last, "back", last, candidate_image)
@@ -772,7 +655,6 @@ def main(argv: list[str]) -> int:
     candidate = f"reeve-roll-candidate:{args.project}"
     old_image = old_image_reference(os.environ["BACKEND_IMAGE"], pair)
     stack = Stack(args.project, workdir, dict.fromkeys(REPLICAS, old_image))
-    stack.pool_stamp = pair["old_version"]
     run = Run(stack, pair, workdir)
     run.out = args.out
     code = 2
@@ -791,7 +673,6 @@ def main(argv: list[str]) -> int:
         until("three active members", lambda: sum(1 for v in stack.members().values() if v[0] == "active") >= 3, 180)
         for replica in REPLICAS:
             stack.login(replica)
-        stack.create_pool()
         run.execute(candidate, old_image)
         red = run.write_reports(args.out)
         failed = {n for n, bad in red.items() if bad}
@@ -809,8 +690,7 @@ def main(argv: list[str]) -> int:
 
 
 def self_test_plugin_templates(failures: list[str]) -> None:
-    for plugin, fields in (("switch.json", {}), (WORKLOAD_TEMPLATE, {"__PLUGIN_TYPE_ID__": "x"}),
-                           (NATIVE_TEMPLATE, {"__SDK_VERSION__": "1.0.0"})):
+    for plugin, fields in (("switch.json", {}), (WORKLOAD_TEMPLATE, {"__PLUGIN_TYPE_ID__": "x"})):
         text = open(os.path.join(HERE, "plugins", plugin)).read()
         for key, value in dict(fields, __VERSION__="1.0.0", __SHA256__="0" * 64).items():
             text = text.replace(key, value)
@@ -873,54 +753,6 @@ def self_test_call_ok(failures: list[str]) -> None:
         failures.append("a 200 answer was taken as a fault")
 
 
-def self_test_pool_step(failures: list[str]) -> None:
-    workdir = tempfile.mkdtemp()
-    try:
-        stack = Stack("t", workdir, dict.fromkeys(REPLICAS, "old-image"))
-        stack.prepare(False)
-        with open(stack.pool_token_file) as handle:
-            token = handle.read().strip()
-        if re.fullmatch(r"rpt_[A-Za-z0-9_-]{43}", token) is None:
-            failures.append("the pool token file does not hold a pool token")
-        if not os.stat(stack.pool_token_file).st_mode & 0o004:
-            failures.append("the pool token file is not readable by the pool's user")
-        seen: list[tuple[list[str], dict]] = []
-        real_run = subprocess.run
-
-        def fake_run(args, **kwargs):
-            seen.append((list(args), kwargs.get("env") or {}))
-            return subprocess.CompletedProcess(args, 0, "", "")
-
-        subprocess.run = fake_run
-        try:
-            stack.replace_pool("new-image", "1.4.1+roll.1")
-        finally:
-            subprocess.run = real_run
-        if len(seen) != 1:
-            failures.append(f"replacing the pool ran {len(seen)} commands, not one")
-            return
-        command, env = seen[0]
-        if command[-5:] != ["up", "-d", "--no-deps", "--force-recreate", POOL_SERVICE]:
-            failures.append(f"the pool is not recreated alone: {command[-5:]!r}")
-        if env.get("ROLL_POOL_IMAGE") != "new-image" or env.get("ROLL_POOL_TOKEN_FILE") != stack.pool_token_file:
-            failures.append("the pool's image and token file do not reach Compose")
-        if env.get("REEVE_POOL_GATEWAY_URL") != "http://balancer:8080":
-            failures.append("the pool does not dial the balancer, so an old backend would refuse a new-build pool until the last step")
-        if env.get("ROLL_IMAGE_1") != "old-image":
-            failures.append("replacing the pool changed a replica's image")
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
-
-
-def self_test_build_stamp(failures: list[str]) -> None:
-    cases = (("1.4.1+roll.3", "1.4.1+roll.3", True), ("1.4.1+roll.3.abc", "1.4.1+roll.3", True), ("1.4.1+roll.3+abc", "1.4.1+roll.3", True),
-             ("1.4.0+abc", "1.4.0", True), ("1.4.0", "1.4.0", True), ("1.4.0+roll.9", "1.4.0", False),
-             ("1.4.1+roll.31", "1.4.1+roll.3", False), ("1.4.01", "1.4.0", False), ("1.4.0", "1.4.1+roll.3", False))
-    for build, stamp, expected in cases:
-        if build_is(build, stamp) != expected:
-            failures.append(f"build {build!r} against stamp {stamp!r} should be {expected}")
-
-
 def self_test() -> int:
     failures = []
     run = Run(Stack("t", UNUSED_WORKDIR, {}), {"mode": "forward-only", "candidate_stamp": "1.0.0+roll.1", "old_version": "0.9.0"}, UNUSED_WORKDIR)
@@ -939,8 +771,6 @@ def self_test() -> int:
         failures.append("the old image reference is not the version without the v")
     self_test_redis_probe(failures)
     self_test_call_ok(failures)
-    self_test_pool_step(failures)
-    self_test_build_stamp(failures)
     for version, expected in (("1.0.0", True), ("1.0.1", True), ("1.0.2", False), ("1.1.0-rc.1", False), ("2.0.0+roll.3", False)):
         if accepts_unauthenticated_asks(version) != expected:
             failures.append(f"an old side of {version} should accept unauthenticated Asks: {expected}")

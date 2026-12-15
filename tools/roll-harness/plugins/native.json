@@ -1,8 +1,0 @@
-{
-  "pluginTypeId": "hello-world",
-  "displayName": "Roll harness native type",
-  "version": "__VERSION__",
-  "dllAssetName": "HelloWorldPlugin.dll",
-  "minSdkVersion": "__SDK_VERSION__",
-  "sha256": "__SHA256__"
-}

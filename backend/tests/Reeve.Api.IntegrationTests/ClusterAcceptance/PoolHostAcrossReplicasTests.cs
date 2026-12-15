@@ -329,7 +329,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
                 PoolHostBounds.Rest,
                 "the token is rotated");
 
-            rotation.StatusCode.Should().Be(HttpStatusCode.OK, await rotation.Content.ReadAsStringAsync());
+            rotation.StatusCode.Should().Be(HttpStatusCode.NoContent, await rotation.Content.ReadAsStringAsync());
             await process.WaitForErrorAsync($"shut down: {PluginPoolService.TokenRotatedCloseReason}", bound: PoolHostBounds.Convergence);
             (await PoolHostArrangement.Within(process.ExitCodeAsync(), PoolDeadlines.SessionEndExit, "the pool process whose token was rotated ends")).Should().Be(0);
         });

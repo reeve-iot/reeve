@@ -756,9 +756,9 @@ backend log at Information.
 
 ## The pool session on the backend
 
-Every pool is a process that an operator runs and that dials the backend with a token ([the connection of a
-pool](#the-connection-of-a-pool), [the operator's guide](../operations/plugin-pools.md)): the Compose stack
-and the chart run it as a service of their own, and a developer runs it as a second command. A native plugin type runs
+Every pool is a Reeve application of the type `plugin-pool` whose workload dials the backend with a token ([the
+connection of a pool](#the-connection-of-a-pool), [the operator's guide](../operations/plugin-pools.md),
+[applications](applications.md#plugin-pools)): Reeve deploys it through the workload provider from the Pools tab. A native plugin type runs
 in a pool only when a row places it there ([pools and the assignment of a type](#pools-and-the-assignment-of-a-type));
 `default` is an ordinary pool id, and its pool has a row like every other. The backend loads no native plugin assembly.
 A WASM type runs as the rest of this page describes. A pool has one session at a time, held by one replica of the
@@ -768,8 +768,8 @@ The replica a pool publishes is held by the pool replica directory, which answer
 id or by replica id, the wait for a pool's next replica and `Abandon`) and `IPoolPublications` (the replicas published
 now and an observer that is told of each publication, also of one made before it registered). The directory holds
 replicas of any pool id, answers `null` for an id nothing published and lets a wait for it wait. A pool process ends
-whenever its session ends, so what starts it again is the container's own: the chart's pools run a loop that does it
-([the chart's pools](../operations/helm-values.md#plugin-pools)), and the Compose service has a restart policy. What
+whenever its session ends, so what starts it again is the workload provider that runs the pool's workload ([where
+Reeve runs a pool](../operations/plugin-pools.md#where-reeve-runs-a-pool)). What
 a plugin of a pool shares with the backend is in [plugin
 trust](security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
 
@@ -901,7 +901,7 @@ the call from completing.
 
 - A process a plugin starts is not ended by the backend, which holds no handle on the pool's processes. It keeps running
   until it ends on its own or the pool's container is replaced.
-- One plugin that crashes the pool restarts every instance of that pool. The container's restart policy is the only
+- One plugin that crashes the pool restarts every instance of that pool. The workload provider's restart of the pool is the only
   brake: there is no rule that keeps the instance that caused the crashes from starting again.
 - A plugin whose `StartAsync`, `StopAsync` or constructor never returns keeps its instance id refused
   (`previous_copy_running`, `instance_exists`) until the pool process is replaced. The backend treats those refusals
@@ -1815,10 +1815,10 @@ pool makes before such a call, such as the refusal to register a refresh context
 mistakes and are not a boundary.
 
 The pool holds the proxy credentials of each binding in memory, so other plugin code in the same pool can read them.
-They cross the network between the pool and the proxy in clear (on the pod network for a pool of the chart, which dials
+They cross the network between the pool and the proxy in clear (on the pod network for a pool on Kubernetes, which dials
 the backend pod's address) and protect one binding and its allowlist, not the backend. That hop carries in clear,
 besides the credentials, every destination host name and port and the whole request and answer of a plain-HTTP target,
-and TLS on `REEVE_POOL_URL` does not cover its port. A type runs in the pool it is assigned to ([pools and the
+and TLS on the pool's gateway URL (`REEVE_POOL_URL`) does not cover its port. A type runs in the pool it is assigned to ([pools and the
 assignment of a type][pool-assignment]), and every type of one pool shares that process and its boundary; no
 configuration separates two pooled types of one pool from each other. See [known limitations][pool-egress-limits] for
 the consequences for egress.
@@ -1851,7 +1851,7 @@ back-off, as for a missing pool. An install of a native type with no row writes 
 installation, into the pool the request names or else the default pool, and refuses with `install_pool_required` when
 it names none and no pool is the default; an update of a placed type writes nothing, so a type keeps its pool whatever the
 default becomes. With no pool row at all every install and update from a repository is refused with `no_plugin_pool`;
-a WASM install ignores the pool choice and releases a placement that `Managed:Pools` wrote for the type, with the audit entry
+a WASM install ignores the pool choice and releases a placement of the type, with the audit entry
 `plugin.pool.assigned` and no new placement. The reader of `PoolOf` is the `plugin_pool_assignment` generation, as the generation guard
 reads the grants, so a replica answers from the assignments it has applied; when a generation places a type that the
 previous generation had none for, the assignment convergence asks the instance manager to start that type's waiting
@@ -1902,9 +1902,8 @@ to an assignment answers `pool_has_types` with every type the pool is assigned w
 session of the pool is not closed. The operator repeats the deletion or moves the types first; the service does not retry.
 
 The row stays with the type's last instance: a placement changes only by an assignment in the panel, by the placement an
-install or an update carries, by the reconciliation of `Managed:Pools`, by the uninstall of the type, and by the deletion
-of the pool. The deletion refuses a pool that holds an installed type, a type with a registered factory and a type that
-declares parts and no factory (the notion `Managed:Pools` applies); it removes the rows of the other types in the save
+install or an update carries, by the uninstall of the type, and by the deletion of the pool. The deletion refuses a pool that holds an installed type, a type with a registered factory and a type that
+declares parts and no factory; it removes the rows of the other types in the save
 that deletes the pool. The uninstall removes the row in the save that removes the type's grants and consent, as a tracked remove, because a bulk
 delete would write no change-log entry. A move that overtook the uninstall wins: the uninstall answers the 409 of a lost
 race and removes nothing, which needs an uninstall inside the verification of a move and is rare. An assignment whose
@@ -3631,8 +3630,9 @@ Code 3 does not occur: a refused or failed handshake is retried until a session 
 
 ## The connection of a pool
 
-Every pool is a pool process that an operator runs, in a container of its own, and that connects to the backend with a
-token ([the operator's guide](../operations/plugin-pools.md)). The backend neither launches, supervises nor kills it.
+Every pool is a pool process in a container of its own, the workload of a Reeve application, that connects to the
+backend with a token ([the operator's guide](../operations/plugin-pools.md)). The workload provider runs and restarts
+it; the session code neither launches, supervises nor kills it.
 This section says what the connection is, from the route to the order of a stop; how an absent pool is reported is in [a
 pool that is not connected raises one alert](#a-pool-that-is-not-connected-raises-one-alert). The session is a hello, an
 acknowledgement and frames over a WebSocket, and runs through `PoolSessionHost`.
@@ -3681,9 +3681,14 @@ A token is `rpt_` and the Base64Url of 32 random bytes (`PoolTokens`). Only its 
 `plugin_pools.token_hash`, and the gateway finds a pool by equality of that hash, as the workload token is found:
 there is no unique index and no prefix column, because two pools cannot share the hash of 32 random bytes and the
 table holds a handful of rows. The token travels in the `Authorization: Bearer` header of the upgrade and the hello
-carries none. Creating a pool and rotating its token are the only answers that hold a token; they hold it once, and
-nothing stores or lists it afterwards. No token and no hash of one is written to a log, an exception, an audit entry,
-a trace or a metric tag, and the class that carries a generated token does not print it.
+carries none. Beside the hash the row keeps a copy of the token protected with Data Protection
+(`plugin_pools.protected_token`, purpose `Reeve.PluginPools.Token.v1`, `PoolTokenProtector`), from which the workload
+credential port hands the token to the pool's workload as its provisioned credential `pool-token`, the variable
+`REEVE_POOL_TOKEN`. No answer holds a token. A copy the key ring cannot read any longer refuses the credential with a
+text that says to give the pool a new token in Settings > Plugins > Pools. A row without an application, from an
+installation older than pools as applications, has no copy and cannot connect. No token and no hash of one is written
+to a log, an exception, an audit entry, a trace or a metric tag, and the class that carries a generated token does not
+print it.
 
 Every pool has a row, the pool `default` included, and the gateway admits a session only by the hash of its token in
 `plugin_pools`: it reads no token from the backend's configuration, and a token dialled at the route of another pool is
@@ -3814,8 +3819,10 @@ takes the working directory of its image and the environment of its container, a
 The names of the variables live in one class, `PoolConnectSettings`. Started with an argument, or with no argument and
 without `REEVE_POOL_ID`, it says that no argument is taken and that `REEVE_POOL_ID`, `REEVE_POOL_URL`,
 `REEVE_POOL_FILES_DIR` and a token make it dial the backend as that pool, and exits with 2, the code the image
-build's check relies on. Every log line starts with a UTC time
-([settings of the pool](../operations/plugin-pools.md#settings-of-the-pool)).
+build's check relies on. Every log line starts with a UTC time. The pool application sets `REEVE_POOL_ID`,
+`REEVE_POOL_URL`, `REEVE_POOL_TOKEN` and `REEVE_POOL_FILES_DIR` on the pool's workload ([settings of the
+pool](../operations/plugin-pools.md#settings-of-the-pool)); the file forms below are read by the program and set by no
+workload Reeve deploys.
 
 | Variable | Meaning |
 |---|---|
@@ -3824,13 +3831,13 @@ build's check relies on. Every log line starts with a UTC time
 | `REEVE_POOL_TOKEN` | The pool's token |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token; it is read once and one trailing newline is stripped |
 | `REEVE_POOL_FILES_DIR` | An absolute path below which the pool keeps the plugin files it fetches (below) |
-| `REEVE_POOL_READY_FILE` | Optional, an absolute path: the file the pool writes while it holds an accepted session ([settings of the pool](../operations/plugin-pools.md#settings-of-the-pool)) |
+| `REEVE_POOL_READY_FILE` | Optional, an absolute path: the file the pool writes while it holds an accepted session |
 
 Exactly one of the two token variables is set, and a token has only visible ASCII characters. A
 `REEVE_POOL_FILES_DIR` that is not set, or is not an absolute path, is a setting that is wrong. A setting that is wrong
 or missing ends the process with exit code 2 and a text on standard error that names the variable and never a value
 of the token; the settings object does not print the token. A missing or empty token file is the same error: the pool
-host does not wait for a secret that is not mounted yet, and the container's restart policy starts it again. The two
+host does not wait for a secret that is not mounted yet, and the workload provider starts it again. The two
 homes of the shape of a pool id, `PluginPool.HasShape` for the backend and `PoolConnectSettings` for the pool host,
 which may not reference the domain, are kept equal by a test.
 
@@ -3899,18 +3906,20 @@ what tells its builds apart.
 ### What a pool request answers
 
 `IPluginPoolService` answers four requests besides the assignment, and `PluginPoolsController` reaches them at
-`api/plugins/pools` behind the policy `integrations.manage`. Creating a pool checks the capability `PluginInstall` and
-then the permission `IntegrationsManage`, as the assignment does. Rotating a token and deleting a pool check the
-permission only, so a deployment that switched the capability off can still revoke a leaked token and remove a pool; the
-list needs the permission only. The codes and texts of a refused request live in `PoolRequestRefusals`; the exception is
-`PluginPoolRefusedException`. The two answers that hold a token are exempt from response compression.
+`api/plugins/pools` behind the policy `integrations.manage`. A pool is a Reeve application of the built-in type
+`plugin-pool` ([applications](applications.md)): the pool row names its application (`ApplicationId`), and the
+application's workload runs the pool process. Deploying a pool checks the capability `PluginInstall` and then the
+permission `IntegrationsManage`, as the assignment does, and the application's deploy checks `workloads.approve`.
+Rotating a token and deleting a pool check the permission only, so a deployment that switched the capability off can
+still revoke a leaked token and remove a pool; the list needs the permission only. The codes and texts of a refused
+request live in `PoolRequestRefusals`; the exception is `PluginPoolRefusedException`. No answer holds a token.
 
 | Request and route | Answer | What it does | Refusals |
 | --- | --- | --- | --- |
-| `CreateAsync`, `POST api/plugins/pools` with `{ id, name, requiredProcesses }` | 201, the pool and its `token` (`PluginPoolCreatedResponse`); `202 write_unconfirmed` without the `token` when the wait for the replicas runs out | stores the row with the hash of a generated token and the audit entry `plugin.pool.created` (the id, the name and the required process count, 1 when the request names none) in one save | `pool_id_invalid`, `pool_name_invalid` (blank, over 100 characters after trimming, or holding a control or invisible formatting character), `pool_required_processes_invalid` (a count other than 0 or 1), `pool_exists` |
-| `UpdateAsync`, `PATCH api/plugins/pools/{id}` with `{ requiredProcesses }` | 204 | sets the pool's required process count and writes `plugin.pool.required-processes-changed` (the pool, the count it had and the count it has) in one save; a request for the count the pool has writes nothing. The count is not part of any state a replica holds, so the write appends no change entry and its answer waits for no replica | `pool_unknown`, `pool_required_processes_invalid`, and `feature_managed` for a declared pool |
-| `RotateTokenAsync`, `POST api/plugins/pools/{id}/token` | 200, the new `token` (`PluginPoolTokenResponse`); `202 write_unconfirmed` without the `token` when the wait for the replicas runs out | replaces the hash and writes `plugin.pool.token-rotated` in one save, then closes the pool's session | `pool_unknown` |
-| `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | removes the row, and the rows of its types that are neither installed nor loaded by this host (a type that declares parts and no factory is loaded), and writes `plugin.pool.deleted` (with `wasDefault`) in one save, then closes the pool's session. The default pool may be deleted and then no pool is the default | `pool_unknown`, `pool_has_types` (the installed types it holds, sorted, ten named and the count of the rest; for an assignment that lands during the delete, every type the pool is assigned then) |
+| `DeployAsync`, `POST api/plugins/pools` with `{ id, name, parameters, requiredProcesses, requirementsFingerprint }` | 201, the pool (`PluginPoolResponse`) | stores the row with the hash of a generated token, its copy protected with Data Protection (purpose `Reeve.PluginPools.Token.v1`) and the id of a new application, with the audit entry `plugin.pool.created` (the id, the name, the required process count, 1 when the request names none, and the application) in one save, then deploys the application of the type `plugin-pool` with the parameters and the fingerprint of the preview `POST api/applications/types/plugin-pool/preview`. A deploy the applications refuse removes the row again and answers their refusal | `pool_id_invalid`, `pool_name_invalid` (blank, over 100 characters after trimming, or holding a control or invisible formatting character), `pool_required_processes_invalid` (a count other than 0 or 1), `pool_exists`, and the refusals of an application deploy, among them a changed `plugin-pool` manifest the deployed pools are not updated to yet ([updating the pools](../operations/plugin-pools.md#updating-the-pools)); a new pool otherwise joins the others at their installed version |
+| `UpdateAsync`, `PATCH api/plugins/pools/{id}` with `{ requiredProcesses }` | 204 | sets the pool's required process count and writes `plugin.pool.required-processes-changed` (the pool, the count it had and the count it has) in one save; a request for the count the pool has writes nothing. The count is not part of any state a replica holds, so the write appends no change entry and its answer waits for no replica | `pool_unknown`, `pool_required_processes_invalid` |
+| `RotateTokenAsync`, `POST api/plugins/pools/{id}/token` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | replaces the hash and the protected copy and writes `plugin.pool.token-rotated` in one save, closes the pool's session, then has the provider apply the pool's workload again, so the pool restarts with the new token | `pool_unknown`, `pool_not_deployed` for a row that has no application |
+| `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | tears down the pool's application, its files volume included, then removes the row, and the rows of its types that are neither installed nor loaded by this host (a type that declares parts and no factory is loaded), and writes `plugin.pool.deleted` (with `wasDefault`) in one save, then closes the pool's session. The default pool may be deleted and then no pool is the default | `pool_unknown`, `pool_has_types` (the installed types it holds, sorted, ten named and the count of the rest; for an assignment that lands during the delete, every type the pool is assigned then) |
 | `ListAsync`, `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) | answers the rows by id, each with `isDefault`, with the presence of each pool from `IPoolPresence`, its required process count and the types it holds; on a clustered host also the host that [the host table](#which-replica-hosts-a-pool) names | none |
 
 Three more routes complete the pool API. `POST api/plugins/pools/{id}/default` makes the pool the default: in one
@@ -3920,7 +3929,7 @@ answers 409 `pool_default_changed`. Two concurrent requests for the same pool bo
 entry; the flag ends the same. A change whose target or previous default is deleted meanwhile answers `pool_unknown`
 naming the pool that is gone. `DELETE api/plugins/pools/{id}/default` clears the flag and writes
 `plugin.pool.default-cleared`. Setting needs the capability `PluginInstall` and the permission, clearing the permission
-only; both answer `pool_unknown` as 404 and `feature_managed` as 409 while `Managed:Pools` is present.
+only; both answer `pool_unknown` as 404.
 `GET api/plugins/pools/unplaced` answers the native types this host offers that have no assignment row, each with its
 instances (`PluginPoolTypeResponse`); it needs the permission only.
 
@@ -3928,18 +3937,17 @@ The assignment of a type, `PUT api/plugins/pools/{id}/types/{pluginTypeId}`, has
 described under [moving a type](#moving-a-type). The records are in `Reeve.Api.Contracts`. A refused request is answered
 with the refusal's code as `errorCode` and its text as the detail: `pool_unknown` is 404; `pool_id_invalid`,
 `pool_name_invalid` and `pool_required_processes_invalid` are 400;
-`pool_exists`, `pool_has_types` and `pool_default_changed` are 409. A blank or missing `id` or `name` reaches the service
+`pool_exists`, `pool_not_deployed`, `pool_has_types` and `pool_default_changed` are 409. A blank or missing `id` or `name` reaches the service
 and is refused as `pool_id_invalid` or `pool_name_invalid`; a code the controller does not map is answered as a 500.
 The request bounds its strings at the transport, an `id` at 256 and a `name` at 200 characters, to guard against
 absurd input; a value over them is answered 400 by the framework, without an `errorCode`, before the capability check. The domain's rules stay in the service, which also answers an id of 64 to 256 characters
 with `pool_id_invalid`, and a name holding a control or invisible formatting character with `pool_name_invalid` and a
 text that names the rule, so that a caller that does not go through HTTP meets the same check.
 
-Creating, rotating and deleting a pool are configuration writes, because a pool row is captured
+Deploying, rotating and deleting a pool are configuration writes, because a pool row is captured
 ([the pool rows](#pools-and-the-assignment-of-a-type)). The request is answered once every serving replica applied
 the write, and when that wait runs out it is answered `202 write_unconfirmed`, an error envelope in place of the body
-of the request: the pool exists, the hash is replaced or the row is gone. A create or a rotation answered so shows no
-token: rotate the pool's token to get one. The answer and the wait are those of every configuration write
+of the request: the pool exists, the hash is replaced or the row is gone. The answer and the wait are those of every configuration write
 ([configuration writes](cluster.md#configuration-writes)).
 
 The list answers, for each pool, whether it is connected, the replica's id and the build of a connected pool, `Since`
@@ -3957,8 +3965,16 @@ and `MoveRefusal`, the move's reason that [moving a type](#moving-a-type) descri
 and null for a type that runs in no pool; the card of a type on the Available plugins tab shows a chip when it is not
 `default`.
 
-Neither the token nor its hash is written to an audit entry. Two simultaneous creates of one id answer one token and
-`pool_exists`. The audit entry of a delete and of a rotation is written in the same save as the change.
+Neither the token, its protected copy nor its hash is written to an audit entry. Two simultaneous deploys of one id
+answer one pool and `pool_exists`. The generic application routes refuse to deploy, update or remove an application of
+the type `plugin-pool`: the pool's row and its application are created and deleted together here, and the pools are
+updated together through `api/plugins/pools/update` ([updating the pools](../operations/plugin-pools.md#updating-the-pools),
+[applications](applications.md#plugin-pools)): `GET` previews the cohort for `integrations.manage` (200, 204 when
+nothing is to update, 409 while the replicas run different builds), and `POST` with each pool's `applicationId` and
+`requirementsFingerprint` starts it for `workloads.approve` as well (202 with the `cohortId`, 400 for a pool named twice,
+409 for a pool deployed or removed since the review, a stopped pool, a pending provider switch or a fingerprint that
+does not match). The cluster unit `plugin-pool-follower` starts the update itself when it widens nothing. A pool's image
+follows the backend's version at every reconcile, so the update is needed only when the built-in manifest changes. The audit entry of a delete and of a rotation is written in the same save as the change.
 
 ### A pool that is not connected raises one alert
 
@@ -4111,8 +4127,8 @@ A pool keeps its session in one backend, and on a clustered host that replica is
 gateway admits the session on whichever replica the dial reaches, takes the pool's host slot there
 ([one session per pool](#one-session-per-pool-the-slot-and-the-grace)) and publishes the session; a dial to another
 replica is refused `pool_hosted_elsewhere` until the slot is free. Every part of a pool's life is open on a clustered host:
-creating a pool, declaring pools in `Managed:Pools`, assigning a type, and the
-gateway.
+deploying a pool, assigning a type, and the gateway. The Docker workload provider serves one backend only, so a
+clustered host runs its pools with Kubernetes or the Manual provider.
 
 - **The start rule.** The instances of a pooled type start on the pool's host only. On any other replica
   `PluginInstanceStartAttempt` answers `NotStarted(NotPoolHost)` when `IPoolHostRule` holds (the host is clustered and
@@ -4122,8 +4138,8 @@ gateway.
   the next recovery sweep, at most 60 s. The rule reads the type's placement, not this replica's registry: a type placed
   in a pool that another replica hosts is held elsewhere on every other replica even when that replica did not load the
   type, so its sweep leaves the instance out and no local fault hides the cause, while the host, which holds no such
-  exemption, still tries the start and records the outage when it fails. WASM and in-process types are never skipped;
-  `Managed:Pools` refuses a start that lists a WASM type, so no WASM type is placed. The host of a pool is read from
+  exemption, still tries the start and records the outage when it fails. WASM and in-process types are never skipped, and
+  no WASM type is placed. The host of a pool is read from
   `IPoolHostTable`, one or two status intervals behind the host's session ([which replica hosts a
   pool](#which-replica-hosts-a-pool)).
 - **`not_pool_host`.** The entry points that need the pool's session, or a type-level call, on a replica that does not
@@ -4170,40 +4186,12 @@ gateway.
   at the replica that admits the pool lifts it, unless the host's queued outage record lands after the lift ([devices](device-model.md#a-down-plugin-instance-holds-its-sources-offline)). Other instances of a clustered host record an outage on a disable only
   ([devices](device-model.md#a-down-plugin-instance-holds-its-sources-offline)).
 
-### Managed pools
+### Pools are not managed
 
-With the section `Managed:Pools` present at start, the feature `plugin-pools` is managed and the declaration is the
-whole wanted state. Each entry of `Pools` has an `Id`, an optional `Name` (the id when absent), a token as `Token`,
-`Token_FILE` or `Token_REF`, `Types`, the plugin type ids the pool runs, and `Default`, which marks the pool new installs go to. The validation names an entry by its index
-and never prints a token: it refuses an id that is not a pool id, a repeated id, a second entry with `Default: true`, a name outside the
-rule of the create request, a missing or repeated token source, a token that is not a pool token, two pools with one
-token, a blank type id or one longer than 256 characters, a type id that is not lower case or has surrounding whitespace, a
-type declared twice (under two pools or twice under one), and a `RequiredProcesses` other than 0 or 1. The token is made by the operator: `rpt_` and 43 characters of the
-URL-safe base64 alphabet.
-
-`ManagedPoolsApplier` makes `plugin_pools` and `plugin_pool_assignments` match the declaration: a declared pool gets its
-row with its name, the hash of its token and its default flag, a pool that is not declared is removed with the rows of
-its types that are not installed, a type that a pool declares gets its assignment row under that pool, and a type that is
-no longer listed keeps its row. A pool that is not declared and holds an installed type refuses the start
-(`ManagedPoolsRefusedException`, naming the pool and its types) and nothing is written. It reads both tables and writes its one save inside a transaction that first takes the transaction-scoped
-advisory lock named `managed-pools-apply`, so two hosts that start at once apply one after the other and the second
-reads what the first wrote. It writes the audit events of a create, a token rotation, a deletion, an assignment and a
-rename (`plugin.pool.renamed`) and a change of the required process count (`plugin.pool.required-processes-changed`) with no
-actor, one for each row it changes, and one Information line for each. A
-declaration that matches the tables writes nothing. A replaced token is an entry of the change log like any other
-change of a pool row, so every running replica ends the session of that pool (the `plugin_pool` reconciler and
-`CloseRevokedAsync`, [the token](#the-token)); the applier itself runs before its host serves and has no session of its
-own to close. A host in safe mode validates the declaration and applies nothing, because safe
-mode runs no plugin; a restart out of safe mode applies it. The declaration is written without the verification of the
-assignment request, also for a pool that is not connected, for a type this host does not offer and for a type whose
-grant needs the egress proxy address when `Plugins:Pools:EgressProxy` is not set: a start verifies the type in its pool,
-and a refusal is the instance's fault. The starts of a type whose grant needs the missing address fail with
-`egress_proxy_not_configured` until the section is set and the backend restarts.
-
-The create, rotation, deletion and assignment requests answer `feature_managed` (409); the list answers. The section is
-read when the host starts: a change or a removal while the backend runs is reported as `configuration.pending` and
-applies at the next restart. The assignment row of a type that is uninstalled goes with the type and is written again at
-the next start.
+A pool is deployed only through its request, as a Reeve application. The backend refuses to start while a
+`Managed:Pools` section or a `Managed__Pools__` variable is present (`PluginPoolsOptions.LeftoverManagedPoolsText`), and
+while `Plugins:Pools:Default:Token` or `Plugins:Pools:Default:RequiredProcesses` is set, in any of its forms, with a
+text that says to remove them and deploy the pools in Settings > Plugins > Pools.
 
 ### Plugin files in a pool
 
@@ -4267,7 +4255,8 @@ only; the backend's log names the full path of a file that cannot be read.
 #### The pool's directory for plugin files and its fetch
 
 `PoolFileDirectory` resolves the directory of a pool as `reeve-pool-files/{pool id}` below the value of
-`REEVE_POOL_FILES_DIR`, which a pool must set. Before its first dial the pool host deletes that directory with
+`REEVE_POOL_FILES_DIR`, which a pool must set and which the pool application sets to its `files` volume,
+`/var/lib/reeve`. Before its first dial the pool host deletes that directory with
 everything in it and creates it, for its owner only where the platform has file modes; it touches nothing beside it, so
 a directory shared with other files loses only that folder. It refuses to start, with exit code 2 and a line on standard
 error that names the directory, when the directory or the folder `reeve-pool-files` is a link, or cannot be prepared. A
@@ -4344,14 +4333,12 @@ use](#the-pool-verifies-a-type-before-its-first-use)). A build that the backend 
 
 ### What a pool does not do
 
-- The backend does not run the pool: the operator's container runtime starts it, and its restart policy has to restart
-  it on every exit code. The image starts no init process for its container; the Compose services set `init: true` and
-  the chart's pod shares its process namespace for the reaping
+- The backend does not run the pool process itself: the workload provider runs the pool's workload and starts it again
+  after every exit. The image starts no init process and the pool's workload adds none
   ([plugin pools](../operations/plugin-pools.md)).
 - No readiness or liveness check of the backend reads a pool, and there is no metric beside `reeve_pool_restarts_total`, no dashboard
-  and no route for one pool. The pool's name has no request that changes it, the list is not paged, an issue with the
-  cause `Pool` carries no pool id (the Pools tab shows every pool with its state), and `Managed:Pools` is not applied
-  while the backend runs.
+  and no route for one pool. The pool's name has no request that changes it, the list is not paged, and an issue with the
+  cause `Pool` carries no pool id (the Pools tab shows every pool with its state).
 
 ## Flows
 

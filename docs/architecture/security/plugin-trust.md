@@ -52,19 +52,21 @@ a boundary between the plugin types of the pool: they share its process.
 ## Who holds a pool token and what it allows
 
 A pool presents a token to `/ws/pools/{pool id}`: `rpt_` and 32 random bytes in the URL-safe
-base64 alphabet. The backend stores only its hash, the panel shows the token once, at the creation of the pool or at a
-rotation, and `Managed:Pools` takes it from the operator's own file, secret or environment. Whoever holds it can start a
+base64 alphabet. Reeve generates it when the pool is deployed or given a new token, and stores its hash and a copy
+protected with Data Protection, from which it hands the token to the pool's workload as the provisioned credential
+`pool-token`; the panel never shows it. Whoever holds it can start a
 pool of that id from the backend's build, and the backend then treats that process as the pool: it serves it the files
 of every build of the types assigned to the pool, hands it the configuration and the host calls of every binding the
 pool holds, and trusts what the pool says within the bounds below. The token opens no other pool, no API route and no
 session of a user, and the pool holds one session at a time, so a second holder is refused with `pool_already_connected`
 while the first is connected.
 
-The holders are the operator, whoever can read the container's environment or the secret file, whoever can read the
-network between a pool and a backend dialled over `http`, and every plugin in the pool, because a plugin runs as the
-pool's user and reads the same variable or file. A plugin that takes the token can dial as its own pool and as no
-other. Keep the token in a file in a directory only the operator can read, never in a variable, and rotate it when it
-may have left the pool: a rotation ends the live session, so the old holder is refused. See [plugin
+The holders are the backend, whoever can read the pool's container environment or the provider's copy of its secret
+(the Docker daemon, a Kubernetes Secret, the files the Manual provider renders), whoever can read the network between a
+pool and a backend dialled over `http`, and every plugin in the pool, because a plugin runs as the pool's user and reads
+the same variable. A plugin that takes the token can dial as its own pool and as no other. Give the pool a new token
+when it may have left the pool: the new token restarts the pool's workload with it and ends the live session, so the
+old holder is refused. See [plugin
 pools](../../operations/plugin-pools.md#the-token-and-its-rotation).
 
 ## What the backend takes on trust from a pool

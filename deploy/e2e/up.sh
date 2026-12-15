@@ -31,6 +31,22 @@ done
 
 "${SCRIPT_DIR}/mirror-artifacts.sh"
 
+POOL_IMAGE="${E2E_POOL_IMAGE:-reeve-e2e-plugin-pool:local}"
+POOL_MIRROR_REF="${MIRROR_REGISTRY:-127.0.0.1:${MIRROR_PORT:-5010}}/reeve-iot/reeve-plugin-pool:e2e"
+if (( ${#COMPOSE_BUILD_ARGS[@]} > 0 )); then
+  echo "==> building the plugin pool image"
+  docker build --target plugin-pool -f "${REPO_ROOT}/backend/Dockerfile" -t "${POOL_IMAGE}" "${REPO_ROOT}"
+fi
+echo "==> pushing the plugin pool image to the mirror"
+docker tag "${POOL_IMAGE}" "${POOL_MIRROR_REF}"
+docker push --quiet "${POOL_MIRROR_REF}" >/dev/null
+E2E_POOL_IMAGE_DIGEST="$(docker inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "${POOL_MIRROR_REF}" \
+  | grep -F "${POOL_MIRROR_REF%:*}@" | head -n 1 | cut -d@ -f2)"
+[[ "${E2E_POOL_IMAGE_DIGEST}" == sha256:* ]] \
+  || { echo "the mirror gave no digest for ${POOL_MIRROR_REF}" >&2; exit 1; }
+export E2E_POOL_IMAGE_DIGEST
+if [[ -n "${GITHUB_ENV:-}" ]]; then echo "E2E_POOL_IMAGE_DIGEST=${E2E_POOL_IMAGE_DIGEST}" >> "${GITHUB_ENV}"; fi
+
 echo "==> docker compose up"
 docker compose up -d "${COMPOSE_BUILD_ARGS[@]}"
 

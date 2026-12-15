@@ -209,4 +209,51 @@ public sealed class PluginPoolEntitiesTests
         replace.Should().Throw<ArgumentException>();
         pool.TokenHash.Should().Be("hash");
     }
+
+    [Fact]
+    public void A_pool_deployed_as_an_application_keeps_its_application_and_its_protected_token()
+    {
+        var applicationId = Guid.NewGuid();
+
+        var pool = PluginPool.ForApplication("edge", "Edge", "hash", "protected", applicationId, T0);
+
+        pool.ApplicationId.Should().Be(applicationId);
+        pool.ProtectedToken.Should().Be("protected");
+        pool.TokenHash.Should().Be("hash");
+        pool.RequiredProcesses.Should().Be(PluginPool.DefaultRequiredProcesses);
+        pool.IsDefault.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_pool_deployed_as_an_application_needs_an_application_id_and_a_protected_token()
+    {
+        var noApplication = () => PluginPool.ForApplication("edge", "Edge", "hash", "protected", Guid.Empty, T0);
+        var noToken = () => PluginPool.ForApplication("edge", "Edge", "hash", " ", Guid.NewGuid(), T0);
+
+        noApplication.Should().Throw<ArgumentException>();
+        noToken.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Replacing_the_token_of_a_deployed_pool_replaces_its_hash_and_its_protected_copy()
+    {
+        var pool = PluginPool.ForApplication("edge", "Edge", "hash", "protected", Guid.NewGuid(), T0);
+
+        pool.ReplaceToken("new-hash", "new-protected");
+
+        pool.TokenHash.Should().Be("new-hash");
+        pool.ProtectedToken.Should().Be("new-protected");
+    }
+
+    [Fact]
+    public void A_pool_Reeve_did_not_deploy_has_no_token_of_its_own_to_replace()
+    {
+        var pool = new PluginPool("edge", "Edge", "hash", T0);
+
+        var act = () => pool.ReplaceToken("new-hash", "new-protected");
+
+        act.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("'edge'");
+        pool.TokenHash.Should().Be("hash");
+        pool.ProtectedToken.Should().BeNull();
+    }
 }

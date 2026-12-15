@@ -171,13 +171,12 @@ internal sealed class PoolHostArrangement
     {
         var poolId = PoolDial.NewPoolId();
         pools.Add(poolId);
-        var response = await Within(
-            B.Client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Pool host fact", RequiredProcesses: 0)),
-            PoolHostBounds.Rest,
-            "the pool is created");
-        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
-        var created = await response.Content.ReadFromJsonAsync<PluginPoolCreatedResponse>();
-        return new HostedPool(poolId, created!.Token);
+        await using var scope = B.Services.CreateAsyncScope();
+        var (pool, token) = DeployedPoolRows.New(scope.ServiceProvider, poolId, "Pool host fact", requiredProcesses: 0);
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        db.PluginPools.Add(pool);
+        await db.SaveChangesAsync();
+        return new HostedPool(poolId, token);
     }
 
     public ConnectedPoolProcess StartProcess(PoolReplicaBridge bridge, HostedPool pool)

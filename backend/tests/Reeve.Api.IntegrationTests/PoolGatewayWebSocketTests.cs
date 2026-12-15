@@ -444,11 +444,11 @@ public sealed class PoolGatewayWebSocketTests
 
     private static async Task<string> InsertPoolAsync(WebApplicationFactory<Program> host, string poolId)
     {
-        var token = PoolTokens.Generate();
         using var scope = host.Services.CreateScope();
         var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        database.PluginPools.Add(new PluginPool(poolId, poolId, token.Hash, DateTimeOffset.UtcNow));
+        var (pool, token) = DeployedPoolRows.New(scope.ServiceProvider, poolId, poolId);
+        database.PluginPools.Add(pool);
         await database.SaveChangesAsync();
-        return token.Raw;
+        return token;
     }
 }

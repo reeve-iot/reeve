@@ -21,8 +21,6 @@ public sealed class PluginPoolsControllerTests
 {
     private static readonly Guid ActorId = Guid.Parse("22222222-2222-4222-8222-222222222222");
 
-    private static string NewToken() => "tok_" + Convert.ToHexString(Guid.NewGuid().ToByteArray());
-
     [Fact]
     public async Task List_answers_200_with_the_pools()
     {
@@ -71,36 +69,36 @@ public sealed class PluginPoolsControllerTests
     }
 
     [Fact]
-    public async Task Create_answers_201_with_the_pool_and_the_token_and_passes_the_actor()
+    public async Task Deploy_answers_201_with_the_pool_and_its_application_and_passes_the_actor_and_the_request()
     {
-        var token = NewToken();
+        var applicationId = Guid.NewGuid();
+        var request = new PluginPoolDeployRequest { Id = "garage", Name = "Garage", RequirementsFingerprint = "fingerprint" };
         var service = Substitute.For<IPluginPoolService>();
-        service.CreateAsync(ActorId, "garage", "Garage", null, CapabilityCaller.Actor, Arg.Any<CancellationToken>())
-            .Returns(new PluginPoolCreated(new PluginPoolView("garage", "Garage", false, null, null, null, []), token));
+        service.DeployAsync(ActorId, request, Arg.Any<CancellationToken>())
+            .Returns(new PluginPoolView("garage", "Garage", false, null, null, null, [], ApplicationId: applicationId));
 
-        var result = await CreateController(service)
-            .Create(new PluginPoolCreateRequest("garage", "Garage"), CancellationToken.None);
+        var result = await CreateController(service).Deploy(request, CancellationToken.None);
 
         var created = result.Result.Should().BeOfType<ObjectResult>().Subject;
         created.StatusCode.Should().Be(StatusCodes.Status201Created);
-        var body = created.Value.Should().BeOfType<PluginPoolCreatedResponse>().Subject;
-        (body.Token == token).Should().BeTrue("the create answer carries the token it was given");
-        body.Pool.Id.Should().Be("garage");
-        body.Pool.Types.Should().NotBeNull().And.BeEmpty();
+        var body = created.Value.Should().BeOfType<PluginPoolResponse>().Subject;
+        body.Id.Should().Be("garage");
+        body.ApplicationId.Should().Be(applicationId);
+        body.Types.Should().NotBeNull().And.BeEmpty();
     }
 
     [Fact]
-    public async Task Create_passes_the_required_count_of_the_request()
+    public async Task Deploy_answers_the_required_count_the_service_kept()
     {
         var service = Substitute.For<IPluginPoolService>();
-        service.CreateAsync(ActorId, "garage", "Garage", 0, CapabilityCaller.Actor, Arg.Any<CancellationToken>())
-            .Returns(new PluginPoolCreated(new PluginPoolView("garage", "Garage", false, null, null, null, [], 0), NewToken()));
+        service.DeployAsync(default, null!, default)
+            .ReturnsForAnyArgs(new PluginPoolView("garage", "Garage", false, null, null, null, [], 0));
 
         var result = await CreateController(service)
-            .Create(new PluginPoolCreateRequest("garage", "Garage", 0), CancellationToken.None);
+            .Deploy(new PluginPoolDeployRequest { Id = "garage", Name = "Garage", RequiredProcesses = 0 }, CancellationToken.None);
 
-        result.Result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeOfType<PluginPoolCreatedResponse>()
-            .Which.Pool.RequiredProcesses.Should().Be(0);
+        result.Result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeOfType<PluginPoolResponse>()
+            .Which.RequiredProcesses.Should().Be(0);
     }
 
     [Fact]
@@ -131,17 +129,14 @@ public sealed class PluginPoolsControllerTests
     }
 
     [Fact]
-    public async Task Rotate_answers_200_with_the_token()
+    public async Task Rotate_answers_204_and_passes_the_actor_and_the_pool()
     {
-        var token = NewToken();
         var service = Substitute.For<IPluginPoolService>();
-        service.RotateTokenAsync(ActorId, "garage", Arg.Any<CancellationToken>()).Returns(token);
 
         var result = await CreateController(service).RotateToken("garage", CancellationToken.None);
 
-        var body = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
-            .Should().BeOfType<PluginPoolTokenResponse>().Subject;
-        (body.Token == token).Should().BeTrue("the rotate answer carries the token it was given");
+        result.Should().BeOfType<NoContentResult>();
+        await service.Received(1).RotateTokenAsync(ActorId, "garage", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -155,38 +150,6 @@ public sealed class PluginPoolsControllerTests
         await service.Received(1).DeleteAsync(ActorId, "garage", Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task The_token_is_in_the_create_and_rotate_answers_only()
-    {
-        var token = NewToken();
-        var service = Substitute.For<IPluginPoolService>();
-        var view = new PluginPoolView("garage", "Garage", false, null, null, null, []);
-        service.CreateAsync(default, default!, default!, default, default, default).ReturnsForAnyArgs(new PluginPoolCreated(view, token));
-        service.RotateTokenAsync(default, default!, default).ReturnsForAnyArgs(token);
-        service.ListAsync(default, default).ReturnsForAnyArgs(new[] { view });
-        var controller = CreateController(service);
-
-        var list = Json((await controller.List(CancellationToken.None)).Result);
-        var create = Json((await controller.Create(new PluginPoolCreateRequest("garage", "Garage"), CancellationToken.None)).Result);
-        var rotate = Json((await controller.RotateToken("garage", CancellationToken.None)).Result);
-
-        list.Contains(token, StringComparison.Ordinal).Should().BeFalse("the list must not carry a token");
-        create.Contains(token, StringComparison.Ordinal).Should().BeTrue("the create answer carries the token");
-        rotate.Contains(token, StringComparison.Ordinal).Should().BeTrue("the rotate answer carries the token");
-    }
-
-    [Fact]
-    public void A_contract_record_that_carries_a_token_does_not_print_it()
-    {
-        var token = NewToken();
-        var pool = new PluginPoolResponse("garage", "Garage", false, null, null, null);
-
-        (new PluginPoolCreatedResponse(pool, token).ToString()!.Contains(token, StringComparison.Ordinal))
-            .Should().BeFalse("a created answer prints without its token");
-        (new PluginPoolTokenResponse(token).ToString()!.Contains(token, StringComparison.Ordinal))
-            .Should().BeFalse("a token answer prints without its token");
-    }
-
     public static TheoryData<string, int> Refusals => new()
     {
         { PoolRequestRefusals.PoolUnknownCode, 404 },
@@ -197,6 +160,7 @@ public sealed class PluginPoolsControllerTests
         { PoolRequestRefusals.PoolHasTypesCode, 409 },
         { PoolRequestRefusals.PoolDefaultChangedCode, 409 },
         { PoolRequestRefusals.PoolHostsUnreadableCode, 503 },
+        { PoolRequestRefusals.PoolNotDeployedCode, 409 },
     };
 
     [Theory]
@@ -206,8 +170,8 @@ public sealed class PluginPoolsControllerTests
         var refusal = new PluginPoolRefusedException(code, "The reason.");
         var service = Substitute.For<IPluginPoolService>();
         service.ListAsync(default, default).ReturnsForAnyArgs(Task.FromException<IReadOnlyList<PluginPoolView>>(refusal));
-        service.CreateAsync(default, default!, default!, default, default, default).ReturnsForAnyArgs(Task.FromException<PluginPoolCreated>(refusal));
-        service.RotateTokenAsync(default, default!, default).ReturnsForAnyArgs(Task.FromException<string>(refusal));
+        service.DeployAsync(default, null!, default).ReturnsForAnyArgs(Task.FromException<PluginPoolView>(refusal));
+        service.RotateTokenAsync(default, default!, default).ReturnsForAnyArgs(Task.FromException(refusal));
         service.DeleteAsync(default, default!, default).ReturnsForAnyArgs(Task.FromException(refusal));
         service.UpdateAsync(default, default!, default, default).ReturnsForAnyArgs(Task.FromException(refusal));
         var controller = CreateController(service);
@@ -215,8 +179,8 @@ public sealed class PluginPoolsControllerTests
         var answers = new[]
         {
             (await controller.List(CancellationToken.None)).Result,
-            (await controller.Create(new PluginPoolCreateRequest("garage", "Garage"), CancellationToken.None)).Result,
-            (await controller.RotateToken("garage", CancellationToken.None)).Result,
+            (await controller.Deploy(new PluginPoolDeployRequest { Id = "garage", Name = "Garage" }, CancellationToken.None)).Result,
+            await controller.RotateToken("garage", CancellationToken.None),
             await controller.Delete("garage", CancellationToken.None),
             await controller.Update("garage", new PluginPoolUpdateRequest(0), CancellationToken.None),
         };

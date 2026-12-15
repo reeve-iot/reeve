@@ -148,6 +148,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Cameras:MediaPlane:IngestCandidateGrace", "00:00:00.200");
         builder.UseSetting("Cameras:Media:ParameterSetGraceSeconds", "2");
         builder.UseSetting("Authentication:WebAuthn:RpId", "localhost");
+        builder.UseSetting("Workloads:ProductImages:Components:plugin-pool:Digest", "sha256:" + new string('0', 64));
         builder.UseSetting("Authentication:WebAuthn:RpName", "Reeve Integration Tests");
         builder.UseSetting("Authentication:WebAuthn:AllowedOrigins:0", "http://localhost");
         builder.UseSetting("Authentication:WebAuthn:AllowedOrigins:1", "https://localhost");
@@ -1577,6 +1578,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit.Key,
         Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit.Key,
+        Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key,
     };
 
     private sealed class NeverWinningLeaderElection : Reeve.Workloads.Abstractions.IWorkloadLeaderElection

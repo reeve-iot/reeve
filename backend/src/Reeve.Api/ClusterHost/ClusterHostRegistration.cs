@@ -80,7 +80,6 @@ internal static class ClusterHostRegistration
         services.AddHomeFeatureConfig(configuration);
         services.AddConfigView<IndexesConfig>(IndexesReconciler.Type);
         services.AddFeatureConfig(FeatureKeys.Indexes, configuration, Reeve.Infrastructure.Repositories.ManagedIndexes.CreateBinding(configuration));
-        services.AddManagedPools(configuration);
         services.AddConfigView<ObjectStorageConfig>(ObjectStorageReconciler.Type);
         services.AddFeatureConfig(FeatureKeys.ObjectStorage, configuration, ManagedObjectStorage.Binding);
 

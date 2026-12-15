@@ -1,12 +1,12 @@
 # Plugin pools
 
 Every native plugin runs in a pool: a process that loads plugin code and talks to the backend over a private session. A
-pool is a row you create in the panel, or declare in [`Managed:Pools`](#declaring-pools-in-managed-configuration), with
-a token that the panel shows once. You run the pool's process yourself, with that token, as a container of your own: the
-Helm chart runs it as a Deployment ([the chart's plugin pools](helm-values.md#plugin-pools)) and the Compose stack as
-the service `plugin-pool` of `docker-compose.plugin-pool.yml` ([below](#the-pool-of-the-compose-stack)), and a developer
-runs it as a second command ([getting started](../development/getting-started.md#running-the-backend-from-source)). The
-backend starts no pool process.
+pool is a Reeve [application](../architecture/applications.md) of the built-in type `plugin-pool`. You deploy it in the
+Pools tab, and Reeve runs it through its workload provider: Docker beside a Compose stack, Kubernetes for the Helm chart,
+or Manual, where you apply what Reeve renders ([where Reeve runs a pool](#where-reeve-runs-a-pool)). Reeve generates the
+pool's token, keeps it, gives it to the pool's workload and brings the pool to its own build after an upgrade. There is
+no pool you start by hand. A plugin that needs hardware of a machine asks for it as a
+[workload](../architecture/workloads.md), not through a pool.
 
 A plugin type runs in the pool it is **placed** in, and only there. An install of a native type places it in the pool
 the install names, or else in the pool that is the **default**; an update keeps the pool, and a pool that becomes the
@@ -14,38 +14,33 @@ default later moves nothing that is placed already. The default is a switch of o
 or none), and it is only the pool that new installs choose when they name none. A native type that is in no pool does
 not run until you assign it in the panel ([a type that is in no pool](#a-type-that-is-in-no-pool)). [Plugin
 trust](../architecture/security/plugin-trust.md) states what a plugin of a pool shares with the backend. A pool gives a
-plugin type a process and a container limit of its own, and on another machine hardware of its own. How the session
-works inside is in [the connection of a pool](../architecture/plugins.md#the-connection-of-a-pool).
-
-A pool is meant to run on the network of the site the backend manages, which is at most one complex of
-buildings: on the backend's own Compose stack, in its cluster, or on another machine of the same site.
+plugin type a process and a container limit of its own. How the session works inside is in [the connection of a
+pool](../architecture/plugins.md#the-connection-of-a-pool).
 
 ## What a pool is, and what it is not
 
 - **One backend replica hosts it.** A pool keeps one session with one backend. On a clustered backend
   (`Coordination:Clustered`) that replica is the pool's host: the plugin instances of the pool's types start and run on
   it, and the other replicas forward a call for one of them to the host
-  ([what a clustered install does with a pool][clustered]). The pool dials the backend's address, so any replica can
-  take the session, and the replicas learn the host from each other's status reports within one or two status
-  intervals. The chart runs each pool of a clustered install as one Deployment that dials the backend Service
-  ([the chart's pools](helm-values.md#plugin-pools)), so one replica hosts it.
-- **Exactly the backend's build.** The pool runs the backend's own image and tag, started as
-  `dotnet /app/Reeve.PluginHost.dll`, and the handshake refuses any other build
-  ([both sides are one build](../architecture/plugins.md#both-sides-are-one-build)). The build it compares
-  does not cover every source of the pool host, so run the released image and not a host you built apart from its
-  backend ([what the build identity covers](../architecture/plugins.md#the-build-identity)). The Compose files run
-  the pools from the very image Compose built for the backend of the stack, which makes them one build.
+  ([what a clustered install does with a pool][clustered]). The pool dials the gateway URL of the workload provider, so
+  any replica behind it can take the session, and the replicas learn the host from each other's status reports within
+  one or two status intervals.
+- **Exactly the backend's build.** The pool runs the image `ghcr.io/reeve-iot/reeve-plugin-pool` with the tag of the
+  running Reeve version, which the release builds from the same source and Dockerfile as the backend's image, and the
+  handshake refuses any other build ([both sides are one build](../architecture/plugins.md#both-sides-are-one-build)).
+  `Workloads:ProductImages:Components:plugin-pool` names another reference, tag or digest
+  ([workloads configuration](workloads-configuration.md)); point it only at an image built from the backend's own
+  commit ([what the build identity covers](../architecture/plugins.md#the-build-identity)). After an upgrade Reeve
+  updates every pool to the new image ([updating the pools](#updating-the-pools)).
 - **No readiness check.** Nothing in the backend's readiness reads a pool, so a pool that is away leaves the replica
   ready. What shows is the instances' health, the alert `plugin.pool_not_connected` and the Pools tab
-  ([what "not connected" means](#what-not-connected-means)). A pool can keep a file for whatever starts
-  it to read ([`REEVE_POOL_READY_FILE`](#settings-of-the-pool)); the backend does not read it. The pools of the chart have
-  no probe and set no ready file.
-- **The backend does not run it.** The backend neither starts, supervises nor kills a pool. Only the container's
-  runtime reads its exit codes and restarts it, the container has its own memory limit and environment, and a child
-  process a plugin started ends with the container ([what a pool does not get from the backend][not-get]).
+  ([what "not connected" means](#what-not-connected-means)).
+- **The workload provider runs it.** The backend does not start the pool's process itself: it deploys the pool's
+  workload, and the provider starts it, restarts it after every exit and tears it down when the pool is deleted. The
+  container has its own memory limit and environment. It has no init process, so a child process a plugin started and
+  left behind is not reaped until the container restarts ([what a pool does not get from the backend][not-get]).
 - **It keeps its own copy of the plugin files.** The backend does not share its file system with the pool. It lists
-  a plugin's build, and the pool fetches the files over the session into its files directory
-  ([`REEVE_POOL_FILES_DIR`](#settings-of-the-pool)) and loads from that copy.
+  a plugin's build, and the pool fetches the files over the session into its files volume and loads from that copy.
 - **No plugin writes files beside its assembly.** This is a rule of the platform for every pool. A pool
   refuses a build whose copy holds a file that is not one of the build's own files, with the text in
   [a pool's file refusals](troubleshooting.md#a-pool-refuses-a-plugins-files). Use a release of the plugin that
@@ -53,27 +48,42 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
 - **No pool is a security boundary between its types.** All the types of one pool share its process
   ([plugin trust](../architecture/security/plugin-trust.md)).
 
-## Create the pool in the panel
+## Deploy a pool in the panel
 
-A fresh install has no pool, and no plugin can be installed or updated from a repository until one exists. Open Plugins,
-then the Pools tab (`/app/admin/plugin-pools`). The tab needs the permission `integrations.manage`, and creating a pool,
-making a pool the default and assigning a type need the capability `PluginInstall`; rotating a token, clearing the
-default and deleting a pool do not ([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)).
-It lists every pool with whether it is connected, since when, and the
-plugin types it holds with their instances. On a clustered host a pool shows the replica that hosts it
-("Hosted by replica ...") with the host's session, build and instances, and no host line when no replica hosts it;
-[the pool's alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert) says that no replica hosts
-it. A card shows the host one or two status intervals after the pool connected.
+A fresh install has no pool, and no plugin can be installed or updated from a repository until one exists. Configure a
+workload provider first ([workloads](../architecture/workloads.md)), then open Plugins and the Pools tab
+(`/app/admin/plugin-pools`). The tab needs the permission `integrations.manage`. Deploying a pool needs the capability
+`PluginInstall` and the permission `workloads.approve` as well; making a pool the default and assigning a type need the
+capability `PluginInstall`; a new token, clearing the default and deleting a pool need only `integrations.manage`
+([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)). The tab lists every pool with
+whether it is connected, since when, the plugin types it holds with their instances, and the state of its workload. On a
+clustered host a pool shows the replica that hosts it ("Hosted by replica ...") with the host's session, build and
+instances, and no host line when no replica hosts it; [the pool's
+alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert) says that no replica hosts it. A card
+shows the host one or two status intervals after the pool connected.
 
-1. Choose Add pool. The id is 1 to 63 characters of lowercase letters, digits and hyphens that begins and ends with a
+1. Choose Deploy pool. The id is 1 to 63 characters of lowercase letters, digits and hyphens that begins and ends with a
    letter or digit, and the name is 1 to 100 characters. The id is what the pool presents when it connects. `default` is
    an id like any other.
-2. The panel shows the pool's token once. Copy it before you close the dialog: nothing stores or lists it, and a
-   lost token is replaced by [a new one](#the-token-and-its-rotation).
-3. Start the pool by one of the roads the dialog shows: two Compose roads and the Helm values.
+2. Choose the pool's settings ([the pool's workload](#settings-of-the-pool)) and review what it needs. The review is
+   the preview of the application type `plugin-pool`: the consent the workload needs, under the same rules as any
+   workload. A pool that needs more than the baseline needs the `PrivilegedInstall` switch.
+3. Deploy it. Reeve creates the pool's row with a new token, deploys its workload with that token, and the pool connects
+   once the provider runs it. A deployment the backend refuses removes the row again, and the dialog shows the backend's
+   text.
 4. Make the pool the default. The default is the pool that a native install chooses when it names none, and there is at
    most one. Clear it, or make another pool the default, whenever you like: nothing that is placed moves.
 5. Assign the types that are in no pool ([below](#a-type-that-is-in-no-pool)). Each type starts without a restart.
+
+The same request is `POST /api/plugins/pools` with the `id`, the `name`, the `parameters`, the optional
+`requiredProcesses` and the `requirementsFingerprint` of the preview `POST /api/applications/types/plugin-pool/preview`.
+The generic application routes refuse to deploy or remove a pool: a pool is deployed and deleted only through the Pools
+tab, which creates and deletes its row with its application. Starting and stopping a pool are the application's own
+(Start and Stop on the pool's card, `PUT /api/applications/{id}/enabled`). A stopped pool is not connected, and its
+types do not run.
+
+Each pool's card has its workload's state, Start or Stop, the settings the pool runs with, New token and Delete. The
+settings form changes the pool's parameters, and the pool restarts with them.
 
 In the install dialog of a native plugin a pool picker offers the pools with the default preselected; with no default
 pool it has no selection and the install button waits for a choice. The update of a type that is placed shows its pool
@@ -83,11 +93,16 @@ the marketplace and repository pages show the reason and offer no install or upd
 read they do the same. Uninstalling, the instances and the Pools tab keep working. With pools and no default, a native
 install must name its pool and is refused with `install_pool_required` otherwise; an install of a WASM plugin needs no
 pool choice. A pool that still holds an installed plugin type cannot be deleted: move the types to another pool or
-uninstall them first (`pool_has_types`). The default pool can be deleted, and then no pool is the default.
+uninstall them first (`pool_has_types`). The default pool can be deleted, and then no pool is the default. Deleting a
+pool tears down its workload, its files volume included, and then removes the row.
 
 A request the backend refuses (a repeated id, an id or name that does not fit, a pool that still holds types when you
-delete it) shows the backend's text inside the dialog, which stays open. The tab shows a managed feature read-only
-([`Managed:Pools`](#declaring-pools-in-managed-configuration)).
+delete it) shows the backend's text inside the dialog, which stays open.
+
+**A pool Reeve did not deploy.** A pool row that has no application, which is every pool an installation created
+before pools were applications, cannot connect: the gateway refuses its token, and a new token for it is refused with
+`pool_not_deployed`. Its card says so. Deploy a pool, make it the default if the old one was, move the old pool's
+types to it and delete the old row ([upgrading](upgrading.md#plugin-pools-are-reeve-applications)).
 
 ## A type that is in no pool
 
@@ -101,164 +116,139 @@ replica starts its instances as soon as it applies the assignment, without a res
 
 A bundled type keeps its pool when its last instance is deleted; only an uninstall removes the row.
 
-## Run it beside the backend's Compose stack
+## Where Reeve runs a pool
 
-The overlay `deploy/docker-compose.plugin-pool.yml` adds one pool to the stack. The dialog's first road gives it the
-pool's id and token. Compose refuses the overlay while `REEVE_POOL_ID` is missing from `deploy/.env`, so start the
-stack, create the pool in the panel first, write the two values, and only then name the overlay in the command; then make
-the pool the default and assign the types in the panel. The overlay
-adds the pool to the dependencies of the backend, so a stop of the stack ends the pool after the backend.
+A pool runs where the effective workload provider runs workloads, and the provider's gateway URL is the address the
+pool dials (`bootstrap:backendBaseUrl`, [the gateway URLs](workloads-configuration.md#the-gateway-urls)). The URL has to be
+reachable from where the pool's container runs.
 
-1. Put the line `REEVE_POOL_ID=<the id>` in `deploy/.env`.
-2. Put the token, alone, in the file `deploy/secrets/plugin-pool-token`. The overlay reads it as a Compose secret
-   through `REEVE_POOL_TOKEN_FILE`, because Compose refuses an environment-sourced secret in a read-only service. Keep
-   the directory at mode 0700 and the file at mode 0644, owned by the operator, as for the other files of
-   `deploy/secrets/` ([deployment](deployment.md#supplying-secrets-from-files)).
-3. Start it from `deploy/` with the base file and the overlay:
+### The pool of the Compose stack
 
-   ```bash
-   docker compose -f docker-compose.yml -f docker-compose.plugin-pool.yml up -d
-   ```
+A Compose stack runs pools through the Docker workload provider, which needs the overlay
+`docker-compose.docker-workloads.yml` ([the Docker socket](deployment.md#the-docker-socket)). The overlay mounts the
+Docker socket, joins the backend to the network `reeve-workloads` under the alias `reeve-backend`, and advertises the
+backend's egress proxy there as `reeve-backend` ([network egress](#network-egress-of-a-pool)). Set the provider's network
+to `reeve-workloads` and its gateway URL to `ws://reeve-backend:8080` in the orchestrator settings, then deploy the pool
+in the panel. The pool's container is on `reeve-workloads` and not on the stack's default network, so it reaches the
+backend and its egress proxy and not the database or Redis.
 
-The default stack runs no pool, so a fresh stack runs no native plugin until you have done this once per database. The
-overlay is written for one pool. With `docker-compose.multi.yml` name it after the multi file and set
-`REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env`, so the pool dials the balancer and any backend can take
-its session ([running multiple replicas][clustered]). Only `backend` waits for the pool when the stack
-stops: `backend2` and `backend3` may stop after it. A second pool beside the stack is a copy of the `plugin-pool` service with its
-own id, its own secret file and its own volume: do not follow the dialog for a second pool by editing the first pool's
-`REEVE_POOL_ID` and `deploy/secrets/plugin-pool-token`, which would give the first pool's container the second pool's
-identity.
+The Docker provider serves one backend only ([running multiple
+replicas](running-multiple-replicas.md#the-docker-workload-provider)), so a stack with `docker-compose.multi.yml` deploys
+its pools with the Manual provider ([below](#with-the-manual-provider)) or moves to Kubernetes. A pool of such a stack
+dials the balancer, `http://balancer:8080`, and each backend advertises its own egress proxy address (`backend`,
+`backend2`, `backend3`) on the stack's default network.
 
-What the overlay sets, and why:
+### On Kubernetes
 
-| Setting | Why |
-|---|---|
-| `entrypoint: ["dotnet", "/app/Reeve.PluginHost.dll"]` | The image starts the backend by default; the pool is the plugin host program |
-| `init: true` | The pool host is the first process of its container and reaps no orphaned child. A plugin can leave child processes behind, and the init process reaps them |
-| `restart: unless-stopped` | A pool process ends after a session that was accepted and then ended, and starts again only when its container does, so every exit code, 0 included, has to restart it. `docker compose stop` is how you keep it down |
-| `stop_grace_period: 30s` | The pool ends the plugins it runs within 15 s of a stop signal or a closed session. Docker's default of 10 s would kill it in the middle of that |
-| `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges` | Nothing a plugin runs can change the image's files or gain privileges |
-| `tmpfs: /tmp` and a volume at `/var/lib/reeve` | The volume is the files directory (`REEVE_POOL_FILES_DIR`). It is mounted at the directory the image made for its user, so the new volume takes that owner, and unlike the `tmpfs` it allows mapped executables, which loading an assembly needs |
-| `pull_policy: never` | The image is the one Compose builds for the backend in the same `up`, so the pool never pulls it. A missing image is refused by name |
-| the stack's default network | The pool is on the network of the backend, with no network of its own. It reaches the backend by name, and the database and Redis by network as every service of the stack does; their passwords are mounted into the backend only |
+The Helm chart runs no pool of its own and refuses a `pools` value ([the chart's plugin
+pools](helm-values.md#plugin-pools)). Reeve deploys each pool through the Kubernetes workload provider into the
+workloads namespace. The pool dials the provider's gateway URL, which is the backend Service inside the cluster, and
+reaches the egress proxy at the address of the backend pod that hosts it; a network policy of your own has to let pool
+pods reach the backend Service and the backend pods' proxy port ([network policy](deployment.md#network-policy)).
 
-The backend's egress proxy section is in `docker-compose.yml`: it listens on every address of the backend, on the port
-`REEVE_POOL_EGRESS_PORT` (default 1080), advertised as `backend`. Its port is published on no host interface, and only
-the password of a live binding admits a dial. The stack's own services on the default network can reach the port as
-well ([network egress](#network-egress-of-a-pool)).
+### With the Manual provider
 
-A plugin of such a pool that dials its own socket instead of the vended client, such as a device on the LAN, reaches
-whatever the stack's network reaches and is not held to its grant: read the known limitation [a plugin reaches the
-network through the proxy only by its vended client][proxy-limit]. Keeping the pool's network apart from what you want
-kept from it is yours to arrange.
-
-## The pool of the Compose stack
-
-`docker-compose.yml` runs no pool and sets the egress proxy section on the backend, which holds no pool token. The pool
-is the service `plugin-pool` of `docker-compose.plugin-pool.yml` ([above](#run-it-beside-the-backends-compose-stack)):
-it runs from the image Compose builds for the backend, with the id you created in the panel and the token the panel
-showed, and has the hardening, the restart policy, the stop grace period, the files volume and the memory limit of 1G
-that the table lists. It is on the stack's default network, so it can reach the database and Redis by network as every
-service can; their passwords stay in the backend. With `docker-compose.docker-workloads.yml` the backend joins the
-network `reeve-workloads` and the pool does not.
-
-The backend depends on the pool in the overlay, so a stop of the stack ends the pool last, and the pool dials the
-backend until it answers. With `docker-compose.multi.yml` set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in
-`deploy/.env` so the pool dials the balancer, which hands its session to any backend. Each backend has its own egress
-proxy address (`backend`, `backend2`, `backend3`).
-
-What a plugin of a pool shares with the backend is in [plugin
-trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend). The service
-shares neither the backend's files nor its secrets nor its environment. The token is read once at start by the pool: after
-a change to the file, recreate it (`docker compose up -d --force-recreate plugin-pool`). The service's output is in its own
-log (`docker compose logs plugin-pool`) and not in the backend's. A pool that is away is reported as every pool that
-connects is ([what "not connected" means](#what-not-connected-means)); the stack's `restart: unless-stopped` starts the
-service again after every exit.
-
-The backend refuses to start while `Plugins:Pools:Default:Token` or `Plugins:Pools:Default:RequiredProcesses` is set;
-[upgrading](upgrading.md#pools-are-created-in-the-panel) lists the steps.
-
-## Run it on another machine of the site
-
-The dialog's second road is a Compose file with one service for a machine that does not run the backend's stack. It
-carries the pool's id, the file `secrets/reeve-pool-token-<id>` for the token, and the URL the pool dials, which the
-dialog prefills with the origin the panel is published at.
-
-- **The URL is the published origin.** A container cannot reach a loopback address, so `http://localhost:5173` does not
-  work from the pool's container. The frontend's nginx proxies `/ws/pools/` to the backend, so the origin you publish
-  for the panel is also where a pool connects. A reverse proxy in front of it must pass WebSocket upgrades on
-  `/ws/pools` and keep its read timeout above the session's heartbeats ([requirements](requirements.md#network)).
-- **A site's own certificate authority.** The pool trusts the certificate store of its image, as the .NET runtime reads
-  it, and this page gives no recipe for adding a certificate to that store. When the panel is published over `https`
-  with a certificate from the site's own CA, point `REEVE_POOL_URL` at the backend over `http` on the site's network.
-- **Over `http` nothing is encrypted.** The pool token, which the pool sends on every dial, and the whole session
-  cross the network in clear: the settings and the tokens of its bindings, the proxy's credentials and the plugin
-  files. Whoever can read that network can connect as the pool whenever the pool itself is not connected, until the
-  token is [rotated](#the-token-and-its-rotation).
-- **The backend has to be reachable from the machine.** The Compose stack binds the backend's listener to loopback
-  and the frontend's to `FRONTEND_BIND`, which is loopback by default, so a pool on another machine needs a listener
-  bound to an address it can reach.
-- **The image is a placeholder.** Put the image and tag the backend runs there: the pool runs exactly that build.
-- **The token file** is kept as above, beside the Compose file. On another machine, keep it in a directory only the
-  operator can read, with the file at mode 0644.
-- **The settings are the overlay's.** The snippet carries the same entrypoint, init process, restart policy, stop
-  timeout, read-only root, `tmpfs` and files volume, for the same reasons.
-
-The snippet does not join the backend's project.
-
-## Run it with the Helm chart
-
-Create the pool in the panel, copy its token and list it in the chart's `pools` with the pool's id: the chart runs each
-entry as a Deployment of one replica that runs the backend's image and tag, with no service account token, a shared
-process namespace in place of an init process, a loop that starts the pool program again, no probe, and 30 seconds to end
-its plugins. The dialog's Helm values show the entry; an entry may also set `extraEnv`, `resources` and the placement of
-the pod. The chart does not declare the pool to the backend, and it does not make a pool the default: choose the default
-in the panel once the pool is connected. With no entry the chart runs no pool. The
-settings and the refusals at render time are in [the chart's plugin pools](helm-values.md#plugin-pools), and the hops a
-network policy of your own has to keep are in [Network policy](deployment.md#network-policy). The pool
-dials the backend Service inside the cluster, on one backend replica or on several.
+With the Manual provider Reeve renders the pool's workload, its token included, and you apply it on the machine that
+runs it ([the Manual provider](../architecture/workloads.md)). Point the provider's external gateway URL at an address
+that machine reaches: the frontend's nginx proxies `/ws/pools/` to the backend, so the origin the panel is published at
+works, and a reverse proxy in front of it must pass WebSocket upgrades on `/ws/pools` and keep its read timeout above
+the session's heartbeats ([requirements](requirements.md#network)). A container cannot reach a loopback address, and
+over `http` the pool's token and its whole session cross the network in clear. For a type with network egress set the
+egress proxy section on the backend to an address that machine reaches ([network egress](#network-egress-of-a-pool)).
 
 ## Settings of the pool
+
+The type `plugin-pool` declares one workload, `plugin-pool`, of kind service, with these settings. The parameters are
+the ones the deploy dialog and the pool's settings form show.
+
+| Setting | Value |
+|---|---|
+| Resources | requests 100m CPU and 256Mi memory, limits 2000m CPU and 1024Mi memory |
+| `files` volume at `/var/lib/reeve` | 2Gi, criticality cache. The pool keeps the plugin files it fetched below it. It is a volume because a `tmpfs` is mounted `noexec`, and loading an assembly needs mapped executables |
+| Scratch `/tmp` | 1Gi |
+| `security.runAsUser`, `security.fsGroup` | 1654, the image's own user |
+| `security.readOnlyRootFilesystem` | `true` |
+
+Reeve gives the workload its environment; none of it is a parameter.
+
+| Variable | Source |
+|---|---|
+| `REEVE_POOL_ID` | The pool's id, set by the host for the pool's workload |
+| `REEVE_POOL_URL` | `bootstrap:backendBaseUrl`, the provider's gateway URL. The scheme is `http`, `https`, `ws` or `wss`; `http` and `https` are dialled as `ws` and `wss`, and the path of the URL is kept below the route `/ws/pools/<id>` |
+| `REEVE_POOL_TOKEN` | The pool's token, the provisioned credential `pool-token`. The provider writes it when it applies the workload, and it is outside the workload's spec hash |
+| `REEVE_POOL_FILES_DIR` | `/var/lib/reeve`, the files volume |
+| `XDG_CACHE_HOME` | `/tmp/.cache` |
 
 The pool host reads them once at start. A setting that is wrong or missing ends the process with exit code 2 and a text
 on its standard error that names the variable and never the token. Every log line the pool writes starts with a UTC
 time. A dial that is not answered within its deadline is a failed attempt and is retried with the others ([the
-dial](../architecture/plugins.md#what-the-pool-host-does-at-start)).
+dial](../architecture/plugins.md#what-the-pool-host-does-at-start)). The pool's own output is in its workload's log, not
+in the backend's.
 
-| Variable | Meaning |
+## Updating the pools
+
+A pool must run the backend's build. Its image follows the backend on its own: the default of the product image
+`plugin-pool` is tagged with the running Reeve version, and the tag is computed again at every reconcile, so after an
+upgrade every pool's workload moves to the new image without an update. An override in
+`Workloads:ProductImages:Components:plugin-pool` is yours to move with the backend; a pool of another build is refused
+with `build_mismatch`.
+
+An update is needed only when the built-in manifest of `plugin-pool` changes between builds. Reeve then updates the
+pools together, as one cohort of the type `plugin-pool`: the workloads keep one installed version for the type, so one
+pool is never updated apart from the others.
+
+- **On its own.** The cluster unit `plugin-pool-follower` runs on one replica, not in safe mode, at its start and every
+  minute ([placed unit kinds](running-multiple-replicas.md#placed-unit-kinds)). When the pools lag the manifest and no
+  update of them runs, and every pool is started, its consent is in order and it has a requirements fingerprint, and the
+  new version widens no pool's consent and needs no privileged install, it starts the update as the system
+  administrator user. The Pools tab says that Reeve updates the pools on its own, and while the update runs that they
+  are being updated. An update to a version that a pool's last update did not complete, because it was rolled back,
+  abandoned or its rollback failed, is not started on its own again: it waits for a review.
+- **After a review.** Otherwise the Pools tab shows "Review the pools' update" with the reason it waits (a widened
+  consent, a stopped pool, or an update that did not complete), the consent of each pool and one "Update the pools"
+  button, which needs `workloads.approve` and, for a privileged widening, the `PrivilegedInstall` switch.
+- **Deploying a pool.** A new pool joins the deployed pools at their installed version while the manifest is the
+  same. When the manifest changed, deploying a pool is refused until the pools are updated. While the workloads of the
+  last removed pool are still torn down and no other pool is deployed, deploying a pool is refused with `Busy`; deploy
+  it again once they are gone.
+
+The review is `GET /api/plugins/pools/update`, which needs `integrations.manage`:
+
+| Answer | Meaning |
 |---|---|
-| `REEVE_POOL_ID` | The pool's id, as created in the panel |
-| `REEVE_POOL_URL` | The backend's absolute URL. The scheme is `http`, `https`, `ws` or `wss`; `http` and `https` are dialled as `ws` and `wss`, and the path of the URL is kept below the route `/ws/pools/<id>` |
-| `REEVE_POOL_TOKEN` | The token the panel showed. Set this or `REEVE_POOL_TOKEN_FILE`, never both |
-| `REEVE_POOL_TOKEN_FILE` | A file that holds the token, read once, one trailing line break dropped. A missing or empty file is an error: the pool does not wait for a secret that is not mounted yet |
-| `REEVE_POOL_FILES_DIR` | Required. A base directory: the pool keeps the plugin files it fetched in `reeve-pool-files/<pool id>` below it and empties only that directory at each start. It must be absolute, writable for the image's user and allow mapped executables (not `noexec`) |
-| `REEVE_POOL_READY_FILE` | Optional, an absolute path, read by the pool. The pool deletes the file when it starts, writes it, empty, once the backend has accepted its handshake, and removes it when the session ends, however the session ends; a process that is killed leaves the file, and the next start deletes it before it dials. A file that cannot be written when a session is accepted ends the process with exit code 1. The file says that the handshake was accepted, not that the backend has published the pool's replica, and the backend never reads it. A plugin in the pool runs as the same user and could remove or create it. A path that is not absolute, or a file that cannot be deleted at the start (its directory has to exist), ends the process with exit code 2 and a line that names the variable |
+| 200 | The preview: `fromVersion`, `toVersion`, `deploymentJson`, `automatic`, and `pools`, each with `applicationId`, `name`, `enabled`, `lastUpdateFailed`, `consent`, `requirementsFingerprint`, `widensConsent` and `requiresPrivilegedInstall` |
+| 204 | Nothing to update |
+| 409 | The replicas run different builds; update once every replica runs one |
 
-Prefer the token file: a token in an environment variable is visible to `docker inspect` and in the Compose
-configuration. The file keeps it out of both; a plugin in the pool can read either, since it runs in the same process.
+`POST /api/plugins/pools/update` starts the cohort and needs `workloads.approve` as well. Its body is
+`{ "pools": [{ "applicationId", "requirementsFingerprint" }] }`, one entry for every deployed pool, with the
+fingerprints of the review. It answers 202 with the `cohortId`, 400 when a pool is named twice, and 409 when a pool was
+deployed or removed since the review, a pool is stopped (the answer names it: start or delete it), a workload provider
+switch is pending, or a fingerprint no longer matches (review again). The generic `api/applications/{id}/update` and
+its preview refuse a pool.
 
 ## The token and its rotation
 
-A token is `rpt_` and 43 characters of the URL-safe base64 alphabet, which 32 random bytes give. The panel makes it;
-you make one yourself only for [`Managed:Pools`](#declaring-pools-in-managed-configuration):
+A token is `rpt_` and 43 characters of the URL-safe base64 alphabet, which 32 random bytes give. Reeve generates it when
+it deploys the pool. The backend stores a hash of it, which the gateway compares, and a copy protected with ASP.NET Data
+Protection (purpose `Reeve.PluginPools.Token.v1`), from which it gives the token to the pool's workload. The Pools tab never
+shows the token. A user with `workloads.approve` can read it from the pool's workload artifact
+(`POST /api/workloads/{id}/artifacts/reveal`), which is how a pool run by the Manual provider gets it; anyone who read
+it that way is cleared by a new token. The copy is readable only with the backend's Data Protection key ring: back the
+key ring up with the database ([backup and restore](backup-and-restore.md)). When the keys cannot read a pool's copy,
+the workload's credential is refused with a text that says to give the pool a new token in Settings > Plugins > Pools.
 
-```bash
-printf 'rpt_%s\n' "$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')"
-```
+Choosing New token in the panel rotates it. The backend stores the new hash and copy, ends the pool's live session and
+sends the pool a shutdown request that says "its token was rotated", and the old token stops working at once. Reeve then
+restarts the pool's workload, so the provider creates it again with the new token, and the pool connects with it. A
+stopped pool gets the new token when it is started. A rotation or a
+deletion that lands after the pool's handshake was accepted and before the backend published its session sends no
+shutdown request, and the pool ends with exit code 4 instead; the effect is the same.
 
-The backend stores only a hash of a token, so nothing shows it again.
-
-Choosing New token in the panel rotates it. The backend replaces the hash, ends the pool's live session and sends the
-pool a shutdown request that says "its token was rotated". The pool ends with exit code 0, the container's restart
-policy starts it again, and it dials with the token it still holds, is refused with 401 and retries until its container
-is given the new token. Update the token file or secret and restart the container. A rotation or a deletion that lands
-after the pool's handshake was accepted and before the backend published its session sends no shutdown request, and the
-pool ends with exit code 4 instead; the effect is the same.
-
-Creating a pool, rotating its token and deleting it are configuration writes: the answer comes once every running
-backend has applied them. When that wait runs out the answer is `202 write_unconfirmed`. The change is made. A create or a
-rotation answered so shows no token: rotate the pool's token to get one. How a write that was not confirmed
-behaves is described in [how configuration reaches every replica](running-multiple-replicas.md#how-configuration-reaches-every-replica).
+Deploying a pool, rotating its token and deleting it are configuration writes: the answer comes once every running
+backend has applied them. When that wait runs out the answer is `202 write_unconfirmed`. The change is made. How a write
+that was not confirmed behaves is described in [how configuration reaches every
+replica](running-multiple-replicas.md#how-configuration-reaches-every-replica).
 
 The backend frees the pool's leases and bindings, and restarts its instances, one grace after the session ends (30
 seconds with the default heartbeat, see
@@ -268,7 +258,7 @@ pool](configuration.md#plugin-pools).
 
 ## Exit codes
 
-Only the container's runtime reads them, and the restart policy must restart on every code.
+The workload provider restarts the pool after every exit.
 
 | Code | Meaning |
 |---|---|
@@ -334,7 +324,7 @@ A type's card on the Available plugins tab shows a chip with its pool, which lea
 native type is in no pool.
 
 The request is refused before anything changes in these cases, each with a code and a text the dialog shows:
-`pool_not_connected` (the pool has no live session: start it),
+`pool_not_connected` (the pool has no live session: start it, or wait until its workload runs),
 `pool_in_grace` (the pool the type is assigned to lost its session less than one grace ago, 30 seconds with the
 default heartbeat: try again then),
 `not_pool_host` (on a clustered backend, no replica reports the pool, which the text says with the next step, to check that the pool's host is running with its token and then try again, or whether it is connected cannot be told now: a request that reaches
@@ -342,7 +332,7 @@ a replica that does not host the pool is forwarded to the one that does and answ
 when one is named but cannot be reached from this replica),
 `type_not_offered`, `type_not_pooled`, `pool_unknown`, `egress_proxy_not_configured` (a type that uses network egress,
 below), `verification_refused`, `pool_not_answering`, `assignment_changed` (another request changed the type at the same
-moment: read the tab and try again), `feature_managed`, `capability_switched_off`, and `plugin_files_unreadable` when the
+moment: read the tab and try again), `capability_switched_off`, and `plugin_files_unreadable` when the
 backend cannot list the type's files. When the request was forwarded to the host and the host did not run it
 (`not-host`, `host_fenced`, `build_mismatch`, `forward_not_taken`, `forward_refused`, `forward_request_too_large`), the
 answer is 503 with that code and nothing was assigned: try again. When the host took it and did not confirm,
@@ -377,30 +367,29 @@ pool is told the proxy's address by the backend, so the backend needs the sectio
 [configuration](configuration.md#the-pool-processes)). It is ordinary configuration, not a managed feature.
 
 - Without the section, a start of such a type in such a pool, the assignment of the type to the pool and a reload of
-  its instance are refused with `egress_proxy_not_configured`. A type that `Managed:Pools` declares is written without
-  that check, and its starts fail with the code until you set the section and restart the backend. An update of such
+  its instance are refused with `egress_proxy_not_configured`. An update of such
   a type whose reload is refused for the missing section leaves the instance on its previous version, and the install
   reports no restart remedy and no badge.
 - A clustered host takes the section like any other. Each backend advertises its own address: a binding's credentials
   live in the memory of the replica that hosts the pool, so a pool is told the address of its host's listener and no
   other, and after the pool moves to another host it dials that host's. In safe mode the listener is not started.
-- The port is published on no host interface. In the Compose stack the stack's services can reach the port, so only the
+- The port is published on no host interface. In the Compose stack the services of the stack's default network, and
+  with `docker-compose.docker-workloads.yml` every workload on `reeve-workloads`, can reach the port, so only the
   per-binding password admits a dial. In the chart the proxy listens on every address of the backend pod, which is
   reachable at the pod's address from every pod that can reach it, because the chart creates no network policy; it is not
   on the backend Service. One of your own can admit the pool pods only (see [Network policy](deployment.md#network-policy)).
 - **The hop between the pool and the proxy is not encrypted.** Besides the binding's credentials, every destination
-  host name and port and the whole request and answer of a plain-HTTP target cross it in clear. TLS on
-  `REEVE_POOL_URL` does not cover this port. Keeping that network private is the operator's: a network of your own and a
+  host name and port and the whole request and answer of a plain-HTTP target cross it in clear. TLS on the gateway URL
+  does not cover this port. Keeping that network private is the operator's: a network of your own and a
   network policy are what do it (known limitation [a plugin reaches the network through the proxy
   only by its vended client][proxy-limit]).
 - **Whose network a plugin's calls use.** The backend resolves the name and dials the target, so DNS, reach and source
   address are the backend's. Placing a pool beside a device gains nothing for calls made through the proxy.
-- **Another machine of the site.** The address a pool is told is the advertised host of its host replica. The Compose
-  files set it to the service name of each backend, which only the stack's network resolves, so a pool on another
-  machine cannot reach it. For a type with network egress in such a pool, set the three keys on the backend yourself to
-  a listen address and an advertised host that machine reaches, and open the port to the pools' network only, then
-  restart the backend. A pool in the stack and one on another machine that both need the proxy have to share one
-  address both can reach.
+- **A pool that the Manual provider runs elsewhere.** The address a pool is told is the advertised host of its host
+  replica. The Compose files set it to a name only the stack's networks resolve, so a pool on another machine cannot
+  reach it. For a type with network egress in such a pool, set the three keys on the backend yourself to a listen
+  address and an advertised host that machine reaches, and open the port to the pools' network only, then restart the
+  backend. Pools that need the proxy have to share one address all of them can reach.
 - **Where the proxy's two Warnings are read.** A request that failed because the pool could not reach the proxy ("the
   egress proxy <host>:<port> cannot be reached") and a connect that timed out ("timed out: the egress proxy ... or the
   target did not answer") are written by the pool host, forwarded to the backend and logged there under the binding's
@@ -459,61 +448,18 @@ backend started, and from the moment its session ends.
 - **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
   verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
 
-## Declaring pools in managed configuration
-
-`Managed:Pools` declares the pools, their tokens and the types each runs, and the panel and the API stop writing them.
-The section, its fields and what a declaration does to the database are in
-[managed configuration](managed-configuration.md#plugin-pools). In short:
-
-- The declaration is the whole wanted state, applied once when the backend starts. A pool that is not declared and holds
-  no installed type is removed, so an operator who adds the section with fewer pools than the database holds loses the
-  empty ones; one that holds an installed type refuses the start. A change to the section while the backend runs applies at the next restart and raises
-  `configuration.pending`; that report exists only for a change in a file of the managed directory
-  (`Managed:Directory`), since a declaration in the container's environment changes only by recreating the container,
-  which applies it.
-- A declared type is written without the checks of the assignment request: also for a pool that is not connected,
-  for a type this host does not offer and, for a type with network egress, without `Plugins:Pools:EgressProxy`, whose
-  starts then fail with `egress_proxy_not_configured` until you set the section and restart the backend.
-- A declared type must be a native plugin type. A declaration that lists an installed WASM type refuses the start, naming the
-  type and its pool: remove the type from `Managed:Pools` and start again. A WASM plugin installed later releases the
-  placement a declaration wrote for its type, with an audit entry, and the next start refuses the declaration until
-  the type is removed from it.
-- `Default: true` on one declared pool makes it the default; without one no pool is the default. At most one pool may
-  declare it, and while the section is managed the panel's make and clear default are refused as `feature_managed`.
-- `Types` places and moves: a type that is declared under a pool is moved there, and a type that is no longer listed
-  keeps its pool. A declaration that no longer declares a pool which holds an installed type refuses the start, naming the
-  pool and the types: declare the pool again, or list the types under a declared pool.
-- A clustered host applies a declaration as any other host does.
-- The section can come from environment variables, with the token from a file in a Compose stack. The backend then
-  needs the secret file mounted:
-
-  ```yaml
-  services:
-    backend:
-      secrets: [edge_pool_token]
-      environment:
-        Managed__Pools__Pools__0__Id: edge
-        Managed__Pools__Pools__0__Token_FILE: /run/secrets/edge_pool_token
-        Managed__Pools__Pools__0__Types__0: example.plugin
-  secrets:
-    edge_pool_token:
-      file: ./secrets/edge-pool-token
-  ```
-
-  The pool's own container reads the same token from its own secret. Declare each list in one configuration source.
-
 ## Stops, upgrades and the way back
 
 A stop of the backend sends every pool a shutdown request and ends its session, and the pool ends with exit code 0 and
-starts again with its restart policy (for the chart's pools, the loop in the container). The Compose backends depend
-on the pool services, so a stop of the stack ends the pools last, and with `docker-compose.multi.yml` and
-`docker-compose.plugin-pool.yml` only `backend` is tied to the pool. A pool dials again with a
-growing delay until the backend answers, so it comes back after a backend restart without being touched.
+the workload provider starts it again. A pool dials again with a growing delay until the backend answers, so it comes
+back after a backend restart without being touched. A stop of the Compose stack does not stop the pools, which the
+Docker provider runs outside the stack's project: stop a pool with Stop on its card.
 
-The pool and the backend are always the same build. Upgrade the backend and every pool's image together, which the
-chart's Deployments and the Compose services do by running the backend's own image; a pool of another build is refused with
-`build_mismatch` until it runs the backend's. The way back from this release is the backup taken before the upgrade,
-which holds no pool and no assignment ([upgrading](upgrading.md#the-full-stop)).
+The pool and the backend are always the same build. After an upgrade a pool of the old build is refused with
+`build_mismatch` until the new build's reconcile has moved its workload to the new image, which needs no update
+([updating the pools](#updating-the-pools)). Going back to an earlier
+release is the backup taken before the upgrade ([upgrading](upgrading.md#the-full-stop)); the pools then run the image
+that release recorded.
 
 ## Reverse proxies
 
@@ -606,12 +552,11 @@ session ended may be admitted by another replica, which then is the host.
 ## A pool's required process count
 
 A pool row has a required process count, 0 or 1 (1 by default), and every pool has one, the default included. The count is set when a pool is
-created (`requiredProcesses` in the request, or `RequiredProcesses` of a `Managed:Pools` entry) and changed with
+deployed (`requiredProcesses` in the request) and changed with
 `PATCH api/plugins/pools/{id}` and the body `{ "requiredProcesses": 0 }`. 1 means that the pool's absence raises
 the alert `plugin.pool_not_connected` on a clustered backend. 0 means that no alert is raised for a pool that is away,
 for a pool that is meant to run only now and then. A count other than 0 or 1 is refused with
-`pool_required_processes_invalid` (400). The change is an audited write of the pool's row and a declared pool refuses it
-as `feature_managed`.
+`pool_required_processes_invalid` (400). The change is an audited write of the pool's row.
 
 ## Where to look when it does not work
 

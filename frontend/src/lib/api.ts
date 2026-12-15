@@ -103,11 +103,9 @@ import {
   pluginMarketplaceSearchResponseSchema,
   pluginNavEntryResponseSchema,
   pluginPermissionsResponseSchema,
-  type PluginPoolCreateRequest,
-  pluginPoolCreatedResponseSchema,
+  type PluginPoolDeployRequest,
   pluginPoolResponseSchema,
   pluginPoolTypeResponseSchema,
-  pluginPoolTokenResponseSchema,
   pluginReloadPreviewResponseSchema,
   pluginReloadResponseSchema,
   pluginReplicaOutcomesResponseSchema,
@@ -413,6 +411,9 @@ import {
   applicationSchema,
   applicationTypeSchema,
   applicationUpdatePreviewResponseSchema,
+  pluginPoolsUpdatePreviewResponseSchema,
+  pluginPoolsUpdateStartedResponseSchema,
+  type PluginPoolsUpdateRequest,
   type ApplicationDeployRequest,
   type ApplicationPreviewRequest,
   type ApplicationUpdatePreviewRequest,
@@ -3611,15 +3612,12 @@ export const apiClient = {
         z.array(pluginPoolResponseSchema),
         signal,
       ),
-    create: (req: PluginPoolCreateRequest) =>
-      apiRequest(
-        { method: 'POST', url: '/api/plugins/pools', data: req },
-        pluginPoolCreatedResponseSchema,
-      ),
+    deploy: (req: PluginPoolDeployRequest) =>
+      apiRequest({ method: 'POST', url: '/api/plugins/pools', data: req }, pluginPoolResponseSchema),
     rotateToken: (poolId: string) =>
       apiRequest(
         { method: 'POST', url: `/api/plugins/pools/${encodeURIComponent(poolId)}/token` },
-        pluginPoolTokenResponseSchema,
+        z.undefined(),
       ),
     remove: (poolId: string) =>
       apiRequest(
@@ -3644,6 +3642,14 @@ export const apiClient = {
         { method: 'DELETE', url: `/api/plugins/pools/${encodeURIComponent(poolId)}/default` },
         z.undefined(),
       ),
+    updatePreview: async (signal?: AbortSignal) =>
+      (await apiRequest(
+        { method: 'GET', url: '/api/plugins/pools/update' },
+        pluginPoolsUpdatePreviewResponseSchema.or(z.undefined()),
+        signal,
+      )) ?? null,
+    update: (req: PluginPoolsUpdateRequest) =>
+      apiRequest({ method: 'POST', url: '/api/plugins/pools/update', data: req }, pluginPoolsUpdateStartedResponseSchema),
     listUnplaced: (signal?: AbortSignal) =>
       apiRequest(
         { method: 'GET', url: '/api/plugins/pools/unplaced' },

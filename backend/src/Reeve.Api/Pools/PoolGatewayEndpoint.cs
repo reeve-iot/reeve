@@ -122,7 +122,7 @@ public static partial class PoolGatewayEndpoint
         var database = context.RequestServices.GetRequiredService<ReeveDbContext>();
         var owner = await database.PluginPools
             .AsNoTracking()
-            .Where(pool => pool.TokenHash == hash)
+            .Where(pool => pool.TokenHash == hash && pool.ApplicationId != null)
             .Select(pool => pool.Id)
             .SingleOrDefaultAsync(context.RequestAborted);
         return owner is null ? null : new PoolMatch(owner, hash);
@@ -131,7 +131,7 @@ public static partial class PoolGatewayEndpoint
     private static Task<string?> CurrentTokenHashAsync(HttpContext context, string poolId, CancellationToken cancellationToken) =>
         context.RequestServices.GetRequiredService<ReeveDbContext>().PluginPools
             .AsNoTracking()
-            .Where(pool => pool.Id == poolId)
+            .Where(pool => pool.Id == poolId && pool.ApplicationId != null)
             .Select(pool => pool.TokenHash)
             .SingleOrDefaultAsync(cancellationToken);
 

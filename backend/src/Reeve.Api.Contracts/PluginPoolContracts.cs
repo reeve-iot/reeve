@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace Reeve.Contracts;
 
@@ -13,7 +14,8 @@ namespace Reeve.Contracts;
 /// absence raises no alert on a clustered backend. On a clustered backend a pool is hosted by one replica:
 /// <c>HostReplicaId</c> is that replica's id and is absent when no replica hosts the pool; <c>Connected</c>,
 /// <c>Since</c>, <c>ReplicaId</c> and <c>Build</c> describe the host's session, and each instance's
-/// <c>RunningPoolId</c> is what the host reports.</summary>
+/// <c>RunningPoolId</c> is what the host reports. <c>ApplicationId</c> is the <c>plugin-pool</c> application Reeve runs
+/// the pool as; it is absent for a pool row Reeve did not deploy, which cannot connect.</summary>
 public sealed record PluginPoolResponse(
     string Id,
     string Name,
@@ -24,7 +26,8 @@ public sealed record PluginPoolResponse(
     IReadOnlyList<PluginPoolTypeResponse>? Types = null,
     int RequiredProcesses = 1,
     string? HostReplicaId = null,
-    bool IsDefault = false);
+    bool IsDefault = false,
+    Guid? ApplicationId = null);
 
 /// <summary>A plugin type a pool holds, or, in the list of unplaced types, a native type this host offers that no pool
 /// holds and that therefore does not run. <c>DisplayName</c> and <c>Instances</c> are empty for a type with no pooled
@@ -44,22 +47,30 @@ public sealed record PluginPoolInstanceResponse(
     string? RunningPoolId,
     string? MoveRefusal);
 
-/// <summary>Request body for creating a pool. An absent <c>RequiredProcesses</c> is 1.</summary>
-public sealed record PluginPoolCreateRequest([StringLength(256)] string? Id, [StringLength(200)] string? Name, int? RequiredProcesses = null);
+/// <summary>Request body for deploying a pool: its id and name, an absent <c>RequiredProcesses</c> being 1, and the
+/// parameters and requirements fingerprint of the <c>plugin-pool</c> application that runs it, as its preview returned
+/// them. Sending it is the operator's consent to what the preview listed.</summary>
+public sealed record PluginPoolDeployRequest
+{
+    [JsonPropertyName("id")]
+    [StringLength(256)]
+    public string? Id { get; init; }
+
+    [JsonPropertyName("name")]
+    [StringLength(200)]
+    public string? Name { get; init; }
+
+    [JsonPropertyName("requiredProcesses")]
+    public int? RequiredProcesses { get; init; }
+
+    [JsonPropertyName("parameters")]
+    public IReadOnlyDictionary<string, string?>? Parameters { get; init; }
+
+    [JsonPropertyName("requirementsFingerprint")]
+    [StringLength(256)]
+    public string? RequirementsFingerprint { get; init; }
+}
 
 /// <summary>Request body for changing the required process count of a pool, 0 or 1.</summary>
 public sealed record PluginPoolUpdateRequest(int? RequiredProcesses);
 
-/// <summary>The created pool and its token. The token is shown here once and never again; it is left out of
-/// <see cref="object.ToString"/>.</summary>
-public sealed record PluginPoolCreatedResponse(PluginPoolResponse Pool, string Token)
-{
-    public override string ToString() => $"PluginPoolCreatedResponse {{ Pool = {Pool} }}";
-}
-
-/// <summary>A pool's new token after a rotation. The token is shown here once and never again; it is left out of
-/// <see cref="object.ToString"/>.</summary>
-public sealed record PluginPoolTokenResponse(string Token)
-{
-    public override string ToString() => nameof(PluginPoolTokenResponse);
-}

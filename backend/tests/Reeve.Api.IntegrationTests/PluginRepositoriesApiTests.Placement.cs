@@ -157,7 +157,7 @@ public sealed partial class PluginRepositoriesApiTests
             await db.PluginPools.Where(pool => pool.IsDefault).ExecuteUpdateAsync(set => set.SetProperty(pool => pool.IsDefault, false));
         }
 
-        var pool = new PluginPool(poolId, "Placed", PoolTokens.Generate().Hash, DateTimeOffset.UtcNow);
+        var (pool, _) = DeployedPoolRows.New(scope.ServiceProvider, poolId, "Placed");
         if (isDefault)
         {
             pool.MakeDefault();

@@ -78,8 +78,7 @@ Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked sep
 Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or later.
 
 No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation. A
-pool can keep a file that says its handshake was accepted
-([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it. A replica whose pool is
+replica whose pool is
 not connected stays ready; its signals are the `Faulted` instances (on a host with `Coordination:Clustered` unset, or a
 clustered host whose roster read fails, the system status line of each pooled instance that found the pool away when it
 started, with the cause `Pool`, linking to the Pools tab; on a clustered host the cause `Pool` is read from the roster's
@@ -93,9 +92,8 @@ the same alert (after a backend start, once [the first-dial window](plugin-pools
 passed; on a clustered backend raised while no replica hosts the pool, whether or not an instance waits for it) and the
 Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus rules do not see a
 pool that never connected, since it has no lost session and no error count; the alert `plugin.pool_not_connected` and
-the health cause `Pool` do. The pools the chart runs, one Deployment each, and the `plugin-pool` service of
-`docker-compose.plugin-pool.yml` are pools of their own containers: these are their signals, and the backend writes the
-output of none of them. A pool that is away does not change the backend pod's readiness on Kubernetes.
+the health cause `Pool` do. Every pool is a workload that the workload provider runs: these are its signals, and the backend writes none of its
+output; the workload's page shows its state as for any workload. A pool that is away does not change the backend pod's readiness on Kubernetes.
 
 The permission-filtered `GET /api/system/status` adds what a probe should not expose: the security box reports
 key-ring posture, the active and oldest key-encryption-key versions and the count of key rows still wrapped by an older
@@ -280,8 +278,7 @@ reaches the exporters up to five seconds after the plugin records it.
   lost n measurements since its last report: a measurement over a limit (a whole-number value beyond 2^53 included), a
   value that is not finite, a negative delta on a counter, or a report the backend did not receive or refused.
 - **The pool's own warnings.** A pool writes them to its output, which is not in the backend's log: it is in the log of
-  the pool's own container, which for a pool the chart runs is the pod of the Deployment `<fullname>-pool-<id>`, and for
-  the pool `docker-compose.plugin-pool.yml` runs the `plugin-pool` service. An installation that keeps Warning and above
+  the pool's own workload, the container or pod the workload provider runs for it. An installation that keeps Warning and above
   in the backend sees none of them, only the backend's warning above; read the pool's own log for the cause (see
   [troubleshooting plugins](troubleshooting.md#plugins)). The lines are:
   - `The instrument <name> of the meter <meter> is not collected: <reason>.` names an instrument the pool refuses,

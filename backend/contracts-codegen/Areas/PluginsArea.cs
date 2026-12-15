@@ -35,9 +35,7 @@ internal sealed class PluginsArea : ContractArea
             .Response<PluginUninstallResponse>()
             .Response<PluginReplicaOutcomesResponse>()
             .Response<PluginPoolResponse>()
-            .Response<PluginPoolCreatedResponse>()
-            .Response<PluginPoolTokenResponse>()
-            .Request<PluginPoolCreateRequest>()
+            .Request<PluginPoolDeployRequest>()
             .Request<PluginPoolUpdateRequest>()
             .Request<CreatePluginInstanceRequest>()
             .Request<UpdatePluginInstanceRequest>()
@@ -60,7 +58,8 @@ internal sealed class PluginsArea : ContractArea
         area.Member<PluginPoolResponse>(nameof(PluginPoolResponse.Types)).DefaultEmpty(MayBeAbsent)
             .Member<PluginPoolResponse>(nameof(PluginPoolResponse.RequiredProcesses)).Default(1, MayBeAbsent)
             .Member<PluginPoolResponse>(nameof(PluginPoolResponse.HostReplicaId)).Default(null, MayBeAbsent)
-            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.IsDefault)).Default(false, MayBeAbsent);
+            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.IsDefault)).Default(false, MayBeAbsent)
+            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.ApplicationId)).Default(null, MayBeAbsent);
 
         area.Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.SignatureStatus)).Default(0, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.LoadedAssemblySha256)).Optional(MayBeAbsent)

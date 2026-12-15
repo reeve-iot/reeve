@@ -5,12 +5,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { buildUser } from '../../test/fixtures'
-import { queryClient } from '../../lib/queryClient'
 import type { PluginPoolResponse } from '../../contracts/generated/plugins'
 
 const PATH = '/app/admin/plugin-pools'
-const TOKEN = `rpt_${'Ab3_-xYz9Q'.repeat(4)}Abc`
-const NEW_TOKEN = `rpt_${'Zy8-_wVu7P'.repeat(4)}Zyx`
 
 const defaultPool: PluginPoolResponse = {
   isDefault: true,
@@ -23,6 +20,7 @@ const defaultPool: PluginPoolResponse = {
   types: [],
   requiredProcesses: 1,
   hostReplicaId: null,
+  applicationId: 'aaaaaaaa-0000-4000-8000-00000000000d',
 }
 
 const connectedPool: PluginPoolResponse = {
@@ -36,6 +34,7 @@ const connectedPool: PluginPoolResponse = {
   types: [],
   requiredProcesses: 1,
   hostReplicaId: null,
+  applicationId: 'aaaaaaaa-0000-4000-8000-00000000000a',
 }
 
 const awayPool: PluginPoolResponse = {
@@ -49,6 +48,7 @@ const awayPool: PluginPoolResponse = {
   types: [],
   requiredProcesses: 1,
   hostReplicaId: null,
+  applicationId: 'aaaaaaaa-0000-4000-8000-00000000000b',
 }
 
 const neverPool: PluginPoolResponse = {
@@ -62,6 +62,7 @@ const neverPool: PluginPoolResponse = {
   types: [],
   requiredProcesses: 1,
   hostReplicaId: null,
+  applicationId: 'aaaaaaaa-0000-4000-8000-00000000000c',
 }
 
 const bridgeInstanceId = '11111111-1111-4111-8111-111111111111'
@@ -118,39 +119,19 @@ function listPools(pools: PluginPoolResponse[]) {
   server.use(http.get('/api/plugins/pools', () => HttpResponse.json(pools)))
 }
 
+function serveNoApplications() {
+  server.use(
+    http.get('/api/applications/types', () => HttpResponse.json([])),
+    http.get('/api/applications', () => HttpResponse.json([])),
+  )
+}
+
+function cardOrder() {
+  return screen.getAllByTestId(/^pool-[a-z]+$/).map((card) => card.getAttribute('data-testid'))
+}
+
 function refusal(status: number, errorCode: string, detail: string) {
   return HttpResponse.json({ title: 'Refused', detail, status, errorCode }, { status })
-}
-
-function tokenIsHeldByAnyCache(token: string): boolean {
-  const inQueries = queryClient.getQueryCache().getAll()
-    .some((query) => JSON.stringify(query.state.data ?? null).includes(token))
-  const inMutations = queryClient.getMutationCache().getAll()
-    .some((mutation) => JSON.stringify([
-      mutation.state.data ?? null,
-      mutation.state.variables ?? null,
-      mutation.state.error?.message ?? null,
-    ]).includes(token))
-  return inQueries || inMutations
-}
-
-function documentShows(token: string): boolean {
-  const inText = (document.body.textContent ?? '').includes(token)
-  const inFields = Array.from(document.querySelectorAll('input, textarea'))
-    .some((field) => (field as HTMLInputElement).value.includes(token))
-  return inText || inFields
-}
-
-async function openAddDialog() {
-  await userEvent.click(await screen.findByRole('button', { name: /^add pool$/i }))
-  return screen.findByRole('dialog', { name: /add pool/i })
-}
-
-async function addPool(id: string, name: string) {
-  const dialog = await openAddDialog()
-  await userEvent.type(within(dialog).getByLabelText(/pool id/i), id)
-  await userEvent.type(within(dialog).getByLabelText(/pool name/i), name)
-  await userEvent.click(within(dialog).getByRole('button', { name: /^add$/i }))
 }
 
 let listRequests = 0
@@ -161,6 +142,7 @@ const countListRequests = ({ request }: { request: Request }) => {
 beforeEach(() => {
   listRequests = 0
   server.events.on('request:start', countListRequests)
+  serveNoApplications()
 })
 
 afterEach(() => {
@@ -172,6 +154,7 @@ afterEach(() => {
 
 beforeAll(async () => {
   listPools([defaultPool, connectedPool, awayPool])
+  serveNoApplications()
   await warmUpRoute({ path: PATH }, (wait) => screen.findByTestId('pool-garage', {}, wait))
 }, 300_000)
 
@@ -180,7 +163,7 @@ describe('PluginPoolsPage', () => {
     await renderApp({ path: PATH, user: buildUser(['integrations.read'], ['Viewer']) })
 
     expect(await screen.findByText(/plugin pool management is restricted/i)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /add pool/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /deploy pool/i })).not.toBeInTheDocument()
   })
 
   it('names the replica that hosts a pool and says nothing of a host when none is named', async () => {
@@ -200,7 +183,7 @@ describe('PluginPoolsPage', () => {
     await renderApp({ path: PATH })
 
     await screen.findByTestId('pool-default')
-    const order = screen.getAllByTestId(/^pool-/).map((card) => card.getAttribute('data-testid'))
+    const order = cardOrder()
     expect(order).toEqual(['pool-default', 'pool-attic', 'pool-cellar', 'pool-garage'])
     expect(within(screen.getByTestId('pool-default')).getByText(/not connected since/i)).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-default')).getByText('Not connected')).toBeInTheDocument()
@@ -231,180 +214,48 @@ describe('PluginPoolsPage', () => {
     await renderApp({ path: PATH })
 
     await screen.findByTestId('pool-garage')
-    const order = screen.getAllByTestId(/^pool-/).map((card) => card.getAttribute('data-testid'))
+    const order = cardOrder()
     expect(order).toEqual(['pool-garage', 'pool-attic', 'pool-default'])
     expect(within(screen.getByTestId('pool-garage')).getByText('Default', { selector: '.MuiChip-label' })).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-attic')).queryByText('Default', { selector: '.MuiChip-label' })).not.toBeInTheDocument()
     expect(within(screen.getByTestId('pool-default')).queryByText('Default', { selector: '.MuiChip-label' })).not.toBeInTheDocument()
   })
 
-  it('sends the id and the name and shows the token once with both snippets', async () => {
-    let sent: unknown = null
-    listPools([defaultPool])
-    server.use(http.post('/api/plugins/pools', async ({ request }) => {
-      sent = await request.json()
-      return HttpResponse.json({ pool: { ...connectedPool, id: 'shed', name: 'Shed pool', connected: false, since: null, build: null }, token: TOKEN }, { status: 201 })
-    }))
-
-    await renderApp({ path: PATH })
-    await addPool('shed', 'Shed pool')
-
-    const field = await screen.findByTestId('pool-token')
-    expect((field as HTMLInputElement).value).toBe(TOKEN)
-    expect(sent).toEqual({ id: 'shed', name: 'Shed pool' })
-    const compose = screen.getByTestId('pool-compose-snippet').textContent ?? ''
-    const helm = screen.getByTestId('pool-helm-snippet').textContent ?? ''
-    const origin = window.location.origin
-    const composeTokenFile = screen.getByTestId('pool-compose-token-file').textContent ?? ''
-    const overlayTokenFile = screen.getByTestId('pool-overlay-token-file').textContent ?? ''
-    const overlayEnv = screen.getByTestId('pool-overlay-env').textContent ?? ''
-    for (const snippet of [compose, helm]) {
-      expect(snippet.includes('shed')).toBe(true)
-      expect(snippet.includes(origin)).toBe(true)
-    }
-    expect(compose.includes(TOKEN)).toBe(false)
-    expect(helm.includes(TOKEN)).toBe(true)
-    expect(compose.includes('REEVE_POOL_ID: "shed"')).toBe(true)
-    expect(compose.includes('plugin-pool-shed:')).toBe(true)
-    expect(compose.includes('    file: ./secrets/reeve-pool-token-shed')).toBe(true)
-    expect(compose.includes('    security_opt:\n      - no-new-privileges:true\n')).toBe(true)
-    expect(compose.includes('        limits:\n          memory: 1G\n')).toBe(true)
-    expect(compose.includes('environment: REEVE')).toBe(false)
-    expect(compose.includes('content:')).toBe(false)
-    expect(compose.includes('The one writable place')).toBe(false)
-    expect(compose.includes('# Temporary files, kept in memory: the rest of the root is read-only.')).toBe(true)
-    expect(composeTokenFile.includes('secrets/reeve-pool-token-shed')).toBe(true)
-    expect(composeTokenFile.includes(TOKEN)).toBe(false)
-    expect(overlayTokenFile.includes('deploy/secrets/plugin-pool-token')).toBe(true)
-    expect(overlayTokenFile.includes(TOKEN)).toBe(false)
-    expect(/REEVE_POOL_TOKEN(?!_FILE)/.test(document.body.textContent ?? '')).toBe(false)
-    expect(helm.includes('- id: "shed"')).toBe(true)
-    const dialogText = document.body.textContent ?? ''
-    expect(dialogText.split('the directory at mode 0700 and the file at mode 0644').length - 1).toBe(1)
-    expect(dialogText).not.toContain('1654')
-    expect(overlayEnv.includes('REEVE_POOL_ID=shed')).toBe(true)
-    expect(overlayEnv).toBe('REEVE_POOL_ID=shed\n')
-    expect(screen.getByText(/docker-compose\.plugin-pool\.yml/)).toBeInTheDocument()
-    expect(screen.getByText(/on another machine of the site/i)).toBeInTheDocument()
-    expect(document.body.textContent?.includes('http://backend:8080')).toBe(false)
-  })
-
-  it('changes both snippets with the URL field', async () => {
-    listPools([defaultPool])
-    server.use(http.post('/api/plugins/pools', () =>
-      HttpResponse.json({ pool: { ...connectedPool, id: 'shed', name: 'Shed pool' }, token: TOKEN }, { status: 201 })))
-
-    await renderApp({ path: PATH })
-    await addPool('shed', 'Shed pool')
-
-    const url = await screen.findByLabelText(/url the pool dials/i)
-    await userEvent.clear(url)
-    await userEvent.type(url, 'http://pool-host.example:8080')
-
-    expect(screen.getByTestId('pool-compose-snippet').textContent?.includes('REEVE_POOL_URL: "http://pool-host.example:8080"')).toBe(true)
-    expect(screen.getByTestId('pool-helm-snippet').textContent?.includes('http://pool-host.example:8080')).toBe(true)
-  })
-
-  it('does not close the token dialog on Escape and closes it only after the acknowledgement', async () => {
-    listPools([defaultPool])
-    server.use(http.post('/api/plugins/pools', () =>
-      HttpResponse.json({ pool: { ...connectedPool, id: 'shed', name: 'Shed pool' }, token: TOKEN }, { status: 201 })))
-
-    await renderApp({ path: PATH })
-    await addPool('shed', 'Shed pool')
-    await screen.findByTestId('pool-token')
-
-    await userEvent.keyboard('{Escape}')
-    expect(screen.getByTestId('pool-token')).toBeInTheDocument()
-
-    const done = screen.getByRole('button', { name: /^done$/i })
-    expect(done).toBeDisabled()
-    await userEvent.click(screen.getByRole('checkbox', { name: /i have saved the token/i }))
-    await userEvent.click(done)
-
-    await waitFor(() => expect(screen.queryByTestId('pool-token')).not.toBeInTheDocument())
-  })
-
-  it('leaves the token in no cache and nowhere in the document after the close', async () => {
-    listPools([defaultPool])
-    server.use(http.post('/api/plugins/pools', () =>
-      HttpResponse.json({ pool: { ...connectedPool, id: 'shed', name: 'Shed pool' }, token: TOKEN }, { status: 201 })))
-
-    await renderApp({ path: PATH })
-    await addPool('shed', 'Shed pool')
-    await screen.findByTestId('pool-token')
-    expect(documentShows(TOKEN)).toBe(true)
-
-    await userEvent.click(screen.getByRole('checkbox', { name: /i have saved the token/i }))
-    await userEvent.click(screen.getByRole('button', { name: /^done$/i }))
-    await waitFor(() => expect(screen.queryByTestId('pool-token')).not.toBeInTheDocument())
-
-    expect(tokenIsHeldByAnyCache(TOKEN)).toBe(false)
-    expect(documentShows(TOKEN)).toBe(false)
-    expect(await screen.findByTestId('pool-shed')).toBeInTheDocument()
-  })
-
-  it('reports a failed copy', async () => {
-    vi.stubGlobal('navigator', {
-      ...navigator,
-      clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
-    })
-    listPools([defaultPool])
-    server.use(http.post('/api/plugins/pools', () =>
-      HttpResponse.json({ pool: { ...connectedPool, id: 'shed', name: 'Shed pool' }, token: TOKEN }, { status: 201 })))
-
-    await renderApp({ path: PATH })
-    await addPool('shed', 'Shed pool')
-    await screen.findByTestId('pool-token')
-
-    await userEvent.click(screen.getByRole('button', { name: /copy token/i }))
-
-    expect(await screen.findByText(/the copy failed/i)).toBeInTheDocument()
-  })
-
-  it('keeps the form open with the backend text when the pool exists', async () => {
-    listPools([defaultPool, connectedPool])
-    server.use(http.post('/api/plugins/pools', () =>
-      refusal(409, 'pool_exists', "The pool 'garage' already exists.")))
-
-    await renderApp({ path: PATH })
-    await addPool('garage', 'Garage pool')
-
-    expect(await screen.findByText("The pool 'garage' already exists.")).toBeInTheDocument()
-    const dialog = screen.getByRole('dialog', { name: /add pool/i })
-    expect(within(dialog).getByLabelText(/pool id/i)).toHaveValue('garage')
-    expect(within(dialog).getByLabelText(/pool name/i)).toHaveValue('Garage pool')
-    expect(screen.queryByTestId('pool-token')).not.toBeInTheDocument()
-  })
-
-  it('asks before a new token and then shows it', async () => {
+  it('asks before a new token, then has Reeve restart the pool with it and shows no token', async () => {
     let rotations = 0
     listPools([defaultPool, connectedPool])
     server.use(http.post('/api/plugins/pools/garage/token', () => {
       rotations += 1
-      return HttpResponse.json({ token: NEW_TOKEN })
+      return new HttpResponse(null, { status: 204 })
     }))
 
     await renderApp({ path: PATH })
     await userEvent.click(await screen.findByRole('button', { name: /new token for garage pool/i }))
 
     const confirm = await screen.findByRole('dialog', { name: /new token/i })
-    expect(within(confirm).getByText(/ends the live session/i)).toBeInTheDocument()
-    expect(within(confirm).getByText(/start the pool again with the new token/i)).toBeInTheDocument()
+    expect(within(confirm).getByText(/ends the live session of the pool garage/i)).toBeInTheDocument()
+    expect(within(confirm).getByText(/reeve restarts the pool with the new token/i)).toBeInTheDocument()
     expect(rotations).toBe(0)
 
     await userEvent.click(within(confirm).getByRole('button', { name: /create new token/i }))
 
-    const field = await screen.findByTestId('pool-token')
-    expect((field as HTMLInputElement).value).toBe(NEW_TOKEN)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(rotations).toBe(1)
-    expect(screen.getByTestId('pool-compose-snippet').textContent?.includes('REEVE_POOL_ID: "garage"')).toBe(true)
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
 
-    await userEvent.click(screen.getByRole('checkbox', { name: /i have saved the token/i }))
-    await userEvent.click(screen.getByRole('button', { name: /^done$/i }))
-    await waitFor(() => expect(screen.queryByTestId('pool-token')).not.toBeInTheDocument())
-    expect(tokenIsHeldByAnyCache(NEW_TOKEN)).toBe(false)
-    expect(documentShows(NEW_TOKEN)).toBe(false)
+  it('keeps the new-token dialog with the backend text when Reeve did not deploy the pool', async () => {
+    listPools([defaultPool, connectedPool])
+    const text = "The pool 'garage' was not deployed by Reeve. Deploy a pool, move its types there and delete this one."
+    server.use(http.post('/api/plugins/pools/garage/token', () => refusal(409, 'pool_not_deployed', text)))
+
+    await renderApp({ path: PATH })
+    await userEvent.click(await screen.findByRole('button', { name: /new token for garage pool/i }))
+    const confirm = await screen.findByRole('dialog', { name: /new token/i })
+    await userEvent.click(within(confirm).getByRole('button', { name: /create new token/i }))
+
+    expect(await within(confirm).findByText(text)).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /new token/i })).toBeInTheDocument()
   })
 
   it('shows the refusal of a delete and keeps the dialog, then removes the row once confirmed', async () => {
@@ -434,7 +285,7 @@ describe('PluginPoolsPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /delete pool/i })).not.toBeInTheDocument())
   })
 
-  it('disables adding a pool and moving a type, and offers a new token and a delete, while pluginInstall is off', async () => {
+  it('disables deploying a pool and moving a type, and offers a new token and a delete, while pluginInstall is off', async () => {
     listPools([defaultPool, poolWithTypes])
 
     await renderApp({
@@ -442,7 +293,7 @@ describe('PluginPoolsPage', () => {
       user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }),
     })
 
-    expect(await screen.findByRole('button', { name: /^add pool$/i })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: /^deploy pool$/i })).toBeDisabled()
     expect(screen.getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /^move Zigbee2MQTT$/i })).toBeDisabled()
     expect(screen.getByRole('button', { name: /new token for garage pool/i })).toBeEnabled()
@@ -454,7 +305,7 @@ describe('PluginPoolsPage', () => {
     listPools([defaultPool, connectedPool])
     server.use(http.post('/api/plugins/pools/garage/token', () => {
       rotations += 1
-      return HttpResponse.json({ token: NEW_TOKEN })
+      return new HttpResponse(null, { status: 204 })
     }))
 
     await renderApp({
@@ -465,8 +316,7 @@ describe('PluginPoolsPage', () => {
     const confirm = await screen.findByRole('dialog', { name: /new token/i })
     await userEvent.click(within(confirm).getByRole('button', { name: /create new token/i }))
 
-    const field = await screen.findByTestId('pool-token')
-    expect(field).toHaveValue(NEW_TOKEN)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /new token/i })).not.toBeInTheDocument())
     expect(rotations).toBe(1)
   })
 
@@ -489,21 +339,6 @@ describe('PluginPoolsPage', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }))
 
     await waitFor(() => expect(screen.queryByTestId('pool-garage')).not.toBeInTheDocument())
-  })
-
-  it('keeps the data and disables every write with the notice while the feature is managed', async () => {
-    listPools([defaultPool, connectedPool])
-
-    await renderApp({
-      path: PATH,
-      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: ['plugin-pools'] }),
-    })
-
-    expect(await screen.findByTestId('pool-garage')).toBeInTheDocument()
-    expect(screen.getByText('Managed by the deployment configuration', { selector: 'p' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^add pool$/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /new token for garage pool/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /delete garage pool/i })).toBeDisabled()
   })
 
   it('lists a pool\'s types with their instances and where each instance runs', async () => {
@@ -614,16 +449,6 @@ describe('PluginPoolsPage', () => {
     expect(move).toHaveAttribute('title', 'No other pool exists')
   })
 
-  it('disables the move while the feature is managed', async () => {
-    listPools([defaultPool, poolWithTypes])
-
-    await renderApp({
-      path: PATH,
-      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: ['plugin-pools'] }),
-    })
-
-    expect(await screen.findByRole('button', { name: /^move zigbee2mqtt$/i })).toBeDisabled()
-  })
 })
 
 describe('PluginPoolsPage default pool', () => {
@@ -655,7 +480,7 @@ describe('PluginPoolsPage default pool', () => {
 
     await waitFor(() => expect(made).toHaveBeenCalledWith('garage'))
     await waitFor(() => {
-      const order = screen.getAllByTestId(/^pool-/).map((card) => card.getAttribute('data-testid'))
+      const order = cardOrder()
       expect(order).toEqual(['pool-garage', 'pool-default'])
     })
     expect(within(screen.getByTestId('pool-garage')).getByRole('button', { name: /clear default garage pool/i })).toBeEnabled()
@@ -689,22 +514,6 @@ describe('PluginPoolsPage default pool', () => {
     await userEvent.click(await screen.findByRole('button', { name: /make garage pool the default/i }))
 
     expect(await screen.findByTestId('pool-default-error')).toHaveTextContent('Another change of the default pool committed first.')
-  })
-
-  it('disablesTheDefaultButtonsUnderManagedPools', async () => {
-    statefulPools([defaultPool, connectedPool])
-
-    await renderApp({
-      path: PATH,
-      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: ['plugin-pools'] }),
-    })
-
-    const make = await screen.findByRole('button', { name: /make garage pool the default/i })
-    const clear = screen.getByRole('button', { name: /clear default default pool/i })
-    expect(make).toBeDisabled()
-    expect(clear).toBeDisabled()
-    expect(make).toHaveAttribute('title', 'Managed by the deployment configuration')
-    expect(clear).toHaveAttribute('title', 'Managed by the deployment configuration')
   })
 
   it('deletingTheDefaultAsksForConfirmationAndNamesTheConsequence', async () => {
@@ -789,29 +598,15 @@ describe('PluginPoolsPage default pool', () => {
     expect(within(screen.getByTestId('pool-garage')).getByText('Zigbee2MQTT')).toBeInTheDocument()
   })
 
-  it('disablesAssignUnderManagedPools', async () => {
-    statefulPools([defaultPool, connectedPool])
-    server.use(http.get('/api/plugins/pools/unplaced', () => HttpResponse.json([unplacedType])))
-
-    await renderApp({
-      path: PATH,
-      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: ['plugin-pools'] }),
-    })
-
-    const assign = await screen.findByRole('button', { name: /^assign matter$/i })
-    expect(assign).toBeDisabled()
-    expect(assign).toHaveAttribute('title', 'Managed by the deployment configuration')
-  })
-
   it('saysSoWhenNoPoolExists', async () => {
     statefulPools([])
 
     await renderApp({ path: PATH })
 
     expect(await screen.findByTestId('pools-none-notice'))
-      .toHaveTextContent('Plugins cannot be installed or updated while no plugin pool exists.')
+      .toHaveTextContent('Plugins cannot be installed or updated while no plugin pool exists. Deploy a pool in Settings > Plugins > Pools and make it the default.')
     expect(screen.queryByTestId('pools-no-default-notice')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^add pool$/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^deploy pool$/i })).toBeEnabled()
   })
 
   it('saysSoWhenPoolsExistAndNoneIsTheDefault', async () => {

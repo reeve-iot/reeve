@@ -1070,11 +1070,16 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Workloads.WorkloadDiagnosticsSinkFactory>();
         services.AddSingleton<Reeve.Infrastructure.Applications.IApplicationTypeCatalog, Reeve.Infrastructure.Applications.ApplicationTypeCatalog>();
         services.AddSingleton<Reeve.Infrastructure.Applications.IApplicationWorkloadLocator, Reeve.Infrastructure.Applications.ApplicationWorkloadLocator>();
+        services.AddScoped<Reeve.Infrastructure.Applications.IPluginPoolWorkloads, Reeve.Infrastructure.Applications.PluginPoolWorkloads>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.PoolTokenProtector>();
         services.PostConfigure<Reeve.Workloads.Abstractions.Domain.DesiredSpec.ProductImageOptions>(
             Reeve.Infrastructure.Applications.ApplicationProductImages.Apply);
         services.AddScoped<Reeve.Infrastructure.Applications.ApplicationManifestSource>();
         services.AddScoped<Reeve.Infrastructure.Applications.IApplicationConsentEnforcer, Reeve.Infrastructure.Applications.ApplicationConsentEnforcer>();
         services.AddScoped<Reeve.Infrastructure.Applications.IWorkloadApplicationService, Reeve.Infrastructure.Applications.WorkloadApplicationService>();
+        services.AddSingleton<Reeve.Infrastructure.Applications.PluginPoolFollower>();
+        services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit>(
+            Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
         services.AddScoped<Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource>();
         var workloads = services
             .AddReeveWorkloads(configuration, ports => ports
@@ -2085,7 +2090,6 @@ public static class ServiceCollectionExtensions
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignmentForward>);
         services.AddScoped<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>();
         services.AddScoped<Reeve.Application.Plugins.IPluginPoolService>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>());
-        services.AddScoped<Reeve.Infrastructure.Plugins.Pools.ManagedPoolsApplier>();
         services.AddReeveJob<PluginRepositorySyncJob>(PluginRepositorySyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
     }
 
