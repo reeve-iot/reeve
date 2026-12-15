@@ -13,6 +13,7 @@ export function manifestJsonOf(deploymentJson: string | null | undefined): strin
 }
 
 export function useMatterBridgeApplication(enabled = true) {
+  const queryClient = useQueryClient()
   const typesQuery = useQuery({
     queryKey: queryKeys.applications.types,
     queryFn: ({ signal }) => apiClient.applications.types(signal),
@@ -26,9 +27,16 @@ export function useMatterBridgeApplication(enabled = true) {
     refetchInterval: (query) =>
       query.state.data?.some((application) => application.updateIntentId !== null) ? 3000 : false,
   })
+  const type = typesQuery.data?.find((candidate) => candidate.typeId === MATTER_BRIDGE_APPLICATION_TYPE) ?? null
+  const application =
+    listQuery.data?.find((candidate) => candidate.typeId === MATTER_BRIDGE_APPLICATION_TYPE) ?? null
+  const typeLags = !!type && !!application?.availableVersion && type.version !== application.availableVersion
+  useEffect(() => {
+    if (typeLags) void queryClient.invalidateQueries({ queryKey: queryKeys.applications.types })
+  }, [typeLags, queryClient])
   return {
-    type: typesQuery.data?.find((type) => type.typeId === MATTER_BRIDGE_APPLICATION_TYPE) ?? null,
-    application: listQuery.data?.find((application) => application.typeId === MATTER_BRIDGE_APPLICATION_TYPE) ?? null,
+    type,
+    application,
     isLoading: typesQuery.isLoading || listQuery.isLoading,
     error: typesQuery.error ?? listQuery.error ?? null,
   }

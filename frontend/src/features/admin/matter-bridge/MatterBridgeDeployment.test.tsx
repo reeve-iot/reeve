@@ -513,6 +513,42 @@ describe('Updating the Matter bridge', () => {
     expect(screen.getByTestId('matter-bridge-toggle')).toBeDisabled()
     expect(screen.getByTestId('matter-bridge-remove')).toBeDisabled()
   })
+
+  it('keeps the update open for the operator after it ends, until they close it', async () => {
+    const user = setupUser()
+    server.use(
+      http.get('/api/workloads/updates', () =>
+        HttpResponse.json({ pluginInstanceId: DEPLOYED.id, activeIntentId: null, intents: [] }),
+      ),
+      http.get(`/api/workloads/updates/${UPDATING.updateIntentId}`, () => new HttpResponse(null, { status: 404 })),
+    )
+    applications = [UPDATING]
+    render(<MatterBridgeOverviewPage />)
+    await user.click(await screen.findByTestId('matter-bridge-watch-update'))
+    expect(await screen.findByTestId('update-flow-dialog')).toBeInTheDocument()
+
+    applications = [{ ...DEPLOYED, version: '1.5.0' }]
+    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    await waitFor(() => expect(screen.queryByTestId('matter-bridge-updating')).not.toBeInTheDocument())
+
+    expect(screen.getByTestId('update-flow-dialog')).toBeInTheDocument()
+    await user.click(screen.getByTestId('update-flow-close'))
+    await waitFor(() => expect(screen.queryByTestId('update-flow-dialog')).not.toBeInTheDocument())
+  })
+
+  it('reads the types again before it offers an update the types it holds do not describe', async () => {
+    types = [TYPE]
+    server.use(
+      http.get('/api/applications/types', () => {
+        recorded.typeReads += 1
+        return HttpResponse.json(recorded.typeReads === 1 ? [TYPE] : [NEXT_TYPE])
+      }),
+    )
+    render(<MatterBridgeOverviewPage />)
+
+    expect(await screen.findByTestId('matter-bridge-review-update')).toBeEnabled()
+    expect(recorded.typeReads).toBe(2)
+  })
 })
 
 describe('The not-deployed notice on the other tabs', () => {

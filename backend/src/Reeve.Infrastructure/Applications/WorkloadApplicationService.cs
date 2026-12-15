@@ -317,6 +317,7 @@ public sealed partial class WorkloadApplicationService(
 
         var profile = JoinedConsent(target, recorded, read.After, request.Parameters);
         await RecordReleaseAsync(target.Type, cancellationToken).ConfigureAwait(false);
+        RefuseIfLost(admission);
         target.Application.RecordConsent(profile, clock.UtcNow);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         var existing = target.Rows.Select(row => row.WorkloadId).ToHashSet(StringComparer.Ordinal);
@@ -326,7 +327,11 @@ public sealed partial class WorkloadApplicationService(
                     .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal),
                 cancellationToken)
             .ConfigureAwait(false);
-        var initiation = await updates.InitiateAsync(
+        WorkloadUpdateInitiationResult initiation;
+        try
+        {
+            RefuseIfLost(admission);
+            initiation = await updates.InitiateAsync(
             new WorkloadUpdateInitiationRequest
             {
                 PluginInstanceId = id,
@@ -340,10 +345,20 @@ public sealed partial class WorkloadApplicationService(
                 OperatorParameters = request.Parameters,
             },
             cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            if (await NoUpdateStartedAsync(id).ConfigureAwait(false))
+            {
+                await PutConsentBackAsync(id, profile, recorded).ConfigureAwait(false);
+            }
+
+            throw;
+        }
+
         if (initiation.Outcome != WorkloadUpdateInitiationOutcome.Started)
         {
-            target.Application.RecordConsent(recorded, clock.UtcNow);
-            await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+            await PutConsentBackAsync(id, profile, recorded).ConfigureAwait(false);
         }
 
         switch (initiation.Outcome)
@@ -384,6 +399,7 @@ public sealed partial class WorkloadApplicationService(
         await using var admission = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         var application = await FindAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
         await RefuseWhileUpdatingAsync(id, enabled ? "started" : "stopped", cancellationToken).ConfigureAwait(false);
+        RefuseIfLost(admission);
         if (application.IsEnabled != enabled)
         {
             application.SetEnabled(enabled, clock.UtcNow);
@@ -405,6 +421,7 @@ public sealed partial class WorkloadApplicationService(
         await using var admission = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         var application = await FindAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
         await RefuseWhileUpdatingAsync(id, "removed", cancellationToken).ConfigureAwait(false);
+        RefuseIfLost(admission);
         var retention = purgeData ? WorkloadRetention.PurgeAll : WorkloadRetention.RetainAll;
         await lifecycle.BeginUninstallAsync(id, retention, cancellationToken).ConfigureAwait(false);
         var rows = await workloadInstances.ListByPluginInstanceAsync(id, cancellationToken).ConfigureAwait(false);
@@ -499,6 +516,37 @@ public sealed partial class WorkloadApplicationService(
             ?? throw new ApplicationRefusedException(
                 ApplicationRefusedException.Busy,
                 "Another change to the application is in progress. Try again once it finishes.");
+
+    private static void RefuseIfLost(IClusterMutex admission)
+    {
+        if (admission.Lost.IsCancellationRequested)
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Busy,
+                "This replica lost its hold on the application before the change was written, so nothing was changed. Try again.");
+        }
+    }
+
+    private async Task<bool> NoUpdateStartedAsync(Guid id)
+        => await activeIntents.GetActiveIntentIdAsync(id, CancellationToken.None).ConfigureAwait(false) is null;
+
+    private async Task PutConsentBackAsync(Guid id, ConsentedDeploymentProfile written, ConsentedDeploymentProfile prior)
+    {
+        db.ChangeTracker.Clear();
+        var application = await db.WorkloadApplications
+            .FirstOrDefaultAsync(candidate => candidate.Id == id, CancellationToken.None).ConfigureAwait(false);
+        if (application is null
+            || !string.Equals(
+                ConsentColumnJson.SerializeProfileOrEmpty(application.ConsentedProfile),
+                ConsentColumnJson.SerializeProfileOrEmpty(written),
+                StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        application.RecordConsent(prior, clock.UtcNow);
+        await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+    }
 
     private async Task RefuseWhileUpdatingAsync(Guid id, string what, CancellationToken cancellationToken)
     {

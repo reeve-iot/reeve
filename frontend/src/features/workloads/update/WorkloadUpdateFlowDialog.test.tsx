@@ -1573,4 +1573,73 @@ describe('WorkloadUpdateFlowDialog — abandoning a wedged update', () => {
       expect(screen.queryByTestId('update-abandon-error')).not.toBeInTheDocument()
     })
   })
+
+  it('lets an application update be abandoned while pluginInstall is off', async () => {
+    const onAbandon = vi.fn()
+    watching(inFlight('HealthGate'), { onAbandon })
+    useAuthStore
+      .getState()
+      .setAuthenticated(buildUser([MANAGE, APPROVE], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }))
+    wrap(
+      <WorkloadUpdateFlowDialog
+        moduleInstanceId={INSTANCE_ID}
+        pluginTypeId={PLUGIN_TYPE_ID}
+        toVersion={TO_VERSION}
+        open
+        onClose={vi.fn()}
+        observeOnly
+        observeIntentId={INTENT_ID}
+        gatedByPluginInstall={false}
+      />,
+    )
+
+    await userEvent.click(await screen.findByTestId('update-abandon-button'))
+    await userEvent.click(within(await screen.findByTestId('abandon-confirm-dialog')).getByTestId('abandon-confirm-button'))
+    await waitFor(() => expect(onAbandon).toHaveBeenCalledTimes(1))
+  })
+
+  it('drops a confirmation once the dialog follows another update, so it never abandons one it did not show', async () => {
+    const OTHER_INTENT_ID = '66666666-6666-6666-6666-666666666666'
+    const onAbandon = vi.fn()
+    const onOtherAbandon = vi.fn()
+    watching(inFlight('HealthGate'), { onAbandon })
+    server.use(
+      http.get('/api/workloads/updates', () =>
+        HttpResponse.json({ pluginInstanceId: INSTANCE_ID, activeIntentId: null, intents: [] }),
+      ),
+      http.get(`/api/workloads/updates/${OTHER_INTENT_ID}`, () =>
+        HttpResponse.json(fullIntent({ ...inFlight('HealthGate'), id: OTHER_INTENT_ID })),
+      ),
+      http.post(`/api/workloads/updates/${OTHER_INTENT_ID}/abandon`, () => {
+        onOtherAbandon()
+        return new HttpResponse(null, { status: 500 })
+      }),
+    )
+    useAuthStore.getState().setAuthenticated(buildUser([MANAGE, APPROVE]))
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const dialog = (intentId: string) => (
+      <AppThemeProvider>
+        <QueryClientProvider client={qc}>
+          <WorkloadUpdateFlowDialog
+            moduleInstanceId={INSTANCE_ID}
+            pluginTypeId={PLUGIN_TYPE_ID}
+            toVersion={TO_VERSION}
+            open
+            onClose={vi.fn()}
+            observeOnly
+            observeIntentId={intentId}
+          />
+        </QueryClientProvider>
+      </AppThemeProvider>
+    )
+    const { rerender } = render(dialog(INTENT_ID))
+
+    await userEvent.click(await screen.findByTestId('update-abandon-button'))
+    await screen.findByTestId('abandon-confirm-dialog')
+    rerender(dialog(OTHER_INTENT_ID))
+
+    await waitFor(() => expect(screen.queryByTestId('abandon-confirm-dialog')).not.toBeInTheDocument())
+    expect(onAbandon).not.toHaveBeenCalled()
+    expect(onOtherAbandon).not.toHaveBeenCalled()
+  })
 })

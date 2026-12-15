@@ -453,13 +453,14 @@ export default function WorkloadUpdateFlowDialog({
     refetchInterval: (query) => (query.state.data && !query.state.data.isTerminal ? 3000 : false),
   })
 
-  const [confirmAbandonOpen, setConfirmAbandonOpen] = useState(false)
+  const [abandonTarget, setAbandonTarget] = useState<string | null>(null)
+  const confirmAbandonOpen = abandonTarget !== null && abandonTarget === observedId
   const [abandonError, setAbandonError] = useState<string | null>(null)
   const abandonMutation = useMutation({
-    mutationFn: () => apiClient.workloads.updates.abandon(observedId as string),
+    mutationFn: (intentId: string) => apiClient.workloads.updates.abandon(intentId),
     onSuccess: () => {
       setAbandonError(null)
-      setConfirmAbandonOpen(false)
+      setAbandonTarget(null)
       void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.updates })
       void detailQuery.refetch()
     },
@@ -569,7 +570,7 @@ export default function WorkloadUpdateFlowDialog({
         </Button>
         {showAbandon && (
           <Button
-            onClick={() => setConfirmAbandonOpen(true)}
+            onClick={() => setAbandonTarget(observedId)}
             variant="outlined"
             color="error"
             disabled={abandonGatedByPermission || abandonMutation.isPending || !pluginInstallOn}
@@ -604,7 +605,7 @@ export default function WorkloadUpdateFlowDialog({
 
       <Dialog
         open={confirmAbandonOpen}
-        onClose={() => setConfirmAbandonOpen(false)}
+        onClose={() => setAbandonTarget(null)}
         maxWidth="xs"
         fullWidth
         data-testid="abandon-confirm-dialog"
@@ -620,14 +621,14 @@ export default function WorkloadUpdateFlowDialog({
         </DialogContent>
         <DialogActions>
           <Button
-            onClick={() => setConfirmAbandonOpen(false)}
+            onClick={() => setAbandonTarget(null)}
             variant="outlined"
             data-testid="abandon-confirm-cancel"
           >
             Keep waiting
           </Button>
           <Button
-            onClick={() => abandonMutation.mutate()}
+            onClick={() => abandonTarget && abandonMutation.mutate(abandonTarget)}
             variant="contained"
             color="error"
             disabled={abandonMutation.isPending}

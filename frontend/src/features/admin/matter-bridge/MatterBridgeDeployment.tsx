@@ -428,17 +428,35 @@ function BridgeUpdate({ application, type }: { application: Application; type: A
   const permissions = usePermissions()
   const canApprove = hasPermission('workloads.approve', permissions)
   const [reviewing, setReviewing] = useState(false)
-  const [watching, setWatching] = useState(false)
+  const [watchedIntentId, setWatchedIntentId] = useState<string | null>(null)
   const workload = application.workloads.find((candidate) => candidate.workloadId === MATTER_BRIDGE_WORKLOAD_ID)
+  const watch = watchedIntentId ? (
+    <WorkloadUpdateFlowDialog
+      moduleInstanceId={application.id}
+      pluginTypeId={application.typeId}
+      toVersion={application.availableVersion ?? application.version ?? ''}
+      open
+      onClose={() => setWatchedIntentId(null)}
+      observeOnly
+      observeIntentId={watchedIntentId}
+      gatedByPluginInstall={false}
+    />
+  ) : null
+  const updateIntentId = application.updateIntentId
 
-  if (application.updateIntentId) {
+  if (updateIntentId) {
     return (
       <>
         <Alert
           severity="info"
           data-testid="matter-bridge-updating"
           action={
-            <Button color="inherit" size="small" onClick={() => setWatching(true)} data-testid="matter-bridge-watch-update">
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => setWatchedIntentId(updateIntentId)}
+              data-testid="matter-bridge-watch-update"
+            >
               Watch
             </Button>
           }
@@ -447,45 +465,41 @@ function BridgeUpdate({ application, type }: { application: Application; type: A
             ? `The bridge is being updated to version ${application.availableVersion}.`
             : 'The bridge is being updated.'}
         </Alert>
-        <WorkloadUpdateFlowDialog
-          moduleInstanceId={application.id}
-          pluginTypeId={application.typeId}
-          toVersion={application.availableVersion ?? application.version ?? ''}
-          open={watching}
-          onClose={() => setWatching(false)}
-          observeOnly
-          observeIntentId={application.updateIntentId}
-          gatedByPluginInstall={false}
-        />
+        {watch}
       </>
     )
   }
 
-  if (!application.availableVersion || !type || !workload) return null
+  if (!application.availableVersion || !type || !workload || type.version !== application.availableVersion) {
+    return watch
+  }
 
   if (!reviewing) {
     return (
-      <Alert
-        severity="info"
-        data-testid="matter-bridge-update-available"
-        action={
-          canApprove ? (
-            <Button
-              color="inherit"
-              size="small"
-              onClick={() => setReviewing(true)}
-              disabled={!application.enabled}
-              data-testid="matter-bridge-review-update"
-            >
-              Review the update
-            </Button>
-          ) : undefined
-        }
-      >
-        This build of Reeve has version {application.availableVersion} of the bridge, and the bridge runs{' '}
-        {application.version}. It keeps running {application.version} until you update it.
-        {application.enabled ? null : ' Start the bridge to update it.'}
-      </Alert>
+      <>
+        {watch}
+        <Alert
+          severity="info"
+          data-testid="matter-bridge-update-available"
+          action={
+            canApprove ? (
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => setReviewing(true)}
+                disabled={!application.enabled}
+                data-testid="matter-bridge-review-update"
+              >
+                Review the update
+              </Button>
+            ) : undefined
+          }
+        >
+          This build of Reeve has version {application.availableVersion} of the bridge, and the bridge runs{' '}
+          {application.version}. It keeps running {application.version} until you update it.
+          {application.enabled ? null : ' Start the bridge to update it.'}
+        </Alert>
+      </>
     )
   }
 
