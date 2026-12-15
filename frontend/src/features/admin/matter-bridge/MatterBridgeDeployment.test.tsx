@@ -5,9 +5,17 @@ import { setupUser } from '../../../test/userEvent'
 import { render } from '../../../test/render'
 import { server } from '../../../test/server'
 import { useAuthStore } from '../../auth/authStore'
-import type { Application, ApplicationPreviewResponse, ApplicationType } from '../../../contracts/generated/applications'
+import type {
+  Application,
+  ApplicationPreviewResponse,
+  ApplicationType,
+  ApplicationUpdatePreviewResponse,
+} from '../../../contracts/generated/applications'
 import type { MatterBridgeStatusResponse } from '../../../contracts/generated/plugins'
-import type { WorkloadInstanceDetailResponse } from '../../../contracts/generated/workloads'
+import type {
+  WorkloadInstanceDetailResponse,
+  WorkloadUpdateIntentDetailResponse,
+} from '../../../contracts/generated/workloads'
 import { MatterBridgeOverviewPage } from './MatterBridgeOverviewPage'
 import { MatterBridgeDevicesPage } from './MatterBridgeDevicesPage'
 
@@ -51,8 +59,30 @@ const DEPLOYED: Application = {
   createdAtUtc: '2026-12-14T12:00:00+00:00',
   version: '1.4.0',
   deploymentJson: DEPLOYMENT_JSON,
+  availableVersion: null,
+  updateIntentId: null,
   workloads: [{ workloadInstanceId: ROW_ID, workloadId: 'matter-bridge', state: 'Running' }],
 }
+
+const NEXT_DEPLOYMENT_JSON = JSON.stringify({
+  schemaVersion: 1,
+  workloads: [
+    {
+      id: 'matter-bridge',
+      parameters: [
+        { name: 'security.runAsUser', displayName: 'Run as user', type: 'integer', required: true, default: 2000 },
+        { name: 'deviceName', displayName: 'Device name', type: 'text', default: 'Reeve Bridge' },
+        { name: 'healthPort', displayName: 'Health port', type: 'integer', default: 8090 },
+      ],
+    },
+  ],
+})
+
+const NEXT_TYPE: ApplicationType = { ...TYPE, version: '1.5.0', deploymentJson: NEXT_DEPLOYMENT_JSON }
+
+const BEHIND: Application = { ...DEPLOYED, availableVersion: '1.5.0' }
+
+const UPDATING: Application = { ...BEHIND, updateIntentId: '55555555-5555-5555-5555-555555555555' }
 
 const PREVIEW: ApplicationPreviewResponse = {
   consent: {
@@ -67,6 +97,15 @@ const PREVIEW: ApplicationPreviewResponse = {
   },
   requirementsFingerprint: 'fingerprint-1',
   requiresPrivilegedInstall: true,
+}
+
+const UPDATE_PREVIEW: ApplicationUpdatePreviewResponse = {
+  fromVersion: '1.4.0',
+  toVersion: '1.5.0',
+  deploymentJson: NEXT_DEPLOYMENT_JSON,
+  consent: { ...PREVIEW.consent, version: '1.5.0' },
+  requirementsFingerprint: 'fingerprint-2',
+  requiresPrivilegedInstall: false,
 }
 
 const DETAIL: WorkloadInstanceDetailResponse = {
@@ -142,17 +181,26 @@ interface Recorded {
   enabled: unknown[]
   removals: string[]
   parameters: unknown[]
+  updatePreviews: unknown[]
+  updates: unknown[]
   listReads: number
   typeReads: number
 }
 
 let recorded: Recorded
 let applications: Application[]
+let types: ApplicationType[]
 
-function serve(deployResponse: () => Response = () => {
-  applications = [DEPLOYED]
-  return HttpResponse.json(DEPLOYED, { status: 201 })
-}) {
+function serve(
+  deployResponse: () => Response = () => {
+    applications = [DEPLOYED]
+    return HttpResponse.json(DEPLOYED, { status: 201 })
+  },
+  updateResponse: () => Response = () => {
+    applications = [UPDATING]
+    return HttpResponse.json(UPDATING)
+  },
+) {
   server.use(
     http.get('/api/integrations/matter-bridge', () => HttpResponse.json(STATUS)),
     http.get('/api/integrations/matter-bridge/scenes', () => HttpResponse.json({ scenes: [] })),
@@ -161,7 +209,7 @@ function serve(deployResponse: () => Response = () => {
     ),
     http.get('/api/applications/types', () => {
       recorded.typeReads += 1
-      return HttpResponse.json([TYPE])
+      return HttpResponse.json(types)
     }),
     http.get('/api/applications', () => {
       recorded.listReads += 1
@@ -183,6 +231,14 @@ function serve(deployResponse: () => Response = () => {
       recorded.removals.push(new URL(request.url).searchParams.get('purgeData') ?? '')
       return new HttpResponse(null, { status: 204 })
     }),
+    http.post(`/api/applications/${DEPLOYED.id}/update/preview`, async ({ request }) => {
+      recorded.updatePreviews.push(await request.json())
+      return HttpResponse.json(UPDATE_PREVIEW)
+    }),
+    http.post(`/api/applications/${DEPLOYED.id}/update`, async ({ request }) => {
+      recorded.updates.push(await request.json())
+      return updateResponse()
+    }),
     http.get(`/api/workloads/${ROW_ID}`, () => HttpResponse.json(DETAIL)),
     http.put(`/api/workloads/${ROW_ID}/parameters`, async ({ request }) => {
       recorded.parameters.push(await request.json())
@@ -193,8 +249,19 @@ function serve(deployResponse: () => Response = () => {
 
 beforeEach(() => {
   hub.onEvent.length = 0
-  recorded = { previews: [], deploys: [], enabled: [], removals: [], parameters: [], listReads: 0, typeReads: 0 }
+  recorded = {
+    previews: [],
+    deploys: [],
+    enabled: [],
+    removals: [],
+    parameters: [],
+    updatePreviews: [],
+    updates: [],
+    listReads: 0,
+    typeReads: 0,
+  }
   applications = []
+  types = [TYPE]
   signIn(['integrations.manage', 'workloads.approve'])
   serve()
 })
@@ -354,6 +421,184 @@ describe('A deployed Matter bridge', () => {
     await waitFor(() =>
       expect(recorded.parameters).toEqual([{ parameters: { 'security.runAsUser': '3000', deviceName: 'Garage bridge' } }]),
     )
+  })
+})
+
+describe('Updating the Matter bridge', () => {
+  beforeEach(() => {
+    applications = [BEHIND]
+    types = [NEXT_TYPE]
+  })
+
+  it('offers nothing while the bridge runs the version this build has', async () => {
+    applications = [DEPLOYED]
+    types = [TYPE]
+    render(<MatterBridgeOverviewPage />)
+
+    await screen.findByTestId('matter-bridge-toggle')
+    expect(screen.queryByTestId('matter-bridge-update-available')).not.toBeInTheDocument()
+  })
+
+  it('reviews the settings of the new version from the values the bridge runs with, then updates with the fingerprint', async () => {
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+
+    expect(await screen.findByTestId('matter-bridge-update-available')).toHaveTextContent('version 1.5.0')
+    await user.click(screen.getByTestId('matter-bridge-review-update'))
+    const settings = await screen.findByTestId('matter-bridge-update-settings')
+    expect(within(settings).getByLabelText(/Device name/)).toHaveValue('Hall bridge')
+    const health = within(settings).getByLabelText(/Health port/)
+    expect(health).toHaveValue(8090)
+    await user.clear(health)
+    await user.type(health, '8091')
+    await user.click(within(settings).getByRole('button', { name: 'Review the update' }))
+
+    await screen.findByTestId('matter-bridge-update-review')
+    expect(recorded.updatePreviews).toEqual([
+      { parameters: { 'security.runAsUser': '3000', deviceName: 'Hall bridge', healthPort: '8091' } },
+    ])
+    await user.click(screen.getByTestId('matter-bridge-update'))
+
+    expect(await screen.findByTestId('matter-bridge-updating')).toHaveTextContent('version 1.5.0')
+    expect(recorded.updates).toEqual([
+      {
+        parameters: { 'security.runAsUser': '3000', deviceName: 'Hall bridge', healthPort: '8091' },
+        requirementsFingerprint: 'fingerprint-2',
+      },
+    ])
+  })
+
+  it('shows why the server refused the update', async () => {
+    const user = setupUser()
+    serve(undefined, () =>
+      HttpResponse.json(
+        {
+          title: 'Conflict',
+          status: 409,
+          detail: 'An update of the application is running. Wait for it to finish, or abandon it, before starting another.',
+          errorCode: 'busy',
+        },
+        { status: 409 },
+      ),
+    )
+    render(<MatterBridgeOverviewPage />)
+
+    await user.click(await screen.findByTestId('matter-bridge-review-update'))
+    const settings = await screen.findByTestId('matter-bridge-update-settings')
+    await user.click(within(settings).getByRole('button', { name: 'Review the update' }))
+    await user.click(await screen.findByTestId('matter-bridge-update'))
+
+    expect(await screen.findByTestId('matter-bridge-update-error')).toHaveTextContent(/Wait for it to finish/)
+  })
+
+  it('does not offer the update without the workloads.approve permission', async () => {
+    signIn(['integrations.manage'])
+    render(<MatterBridgeOverviewPage />)
+
+    await screen.findByTestId('matter-bridge-update-available')
+    expect(screen.queryByTestId('matter-bridge-review-update')).not.toBeInTheDocument()
+  })
+
+  it('asks to start a stopped bridge before it is updated', async () => {
+    applications = [{ ...BEHIND, enabled: false }]
+    render(<MatterBridgeOverviewPage />)
+
+    expect(await screen.findByTestId('matter-bridge-update-available')).toHaveTextContent('Start the bridge to update it.')
+    expect(screen.getByTestId('matter-bridge-review-update')).toBeDisabled()
+  })
+
+  it('says the bridge is being updated, and neither stops nor removes it, while its update runs', async () => {
+    applications = [UPDATING]
+    render(<MatterBridgeOverviewPage />)
+
+    expect(await screen.findByTestId('matter-bridge-updating')).toHaveTextContent('version 1.5.0')
+    expect(screen.queryByTestId('matter-bridge-review-update')).not.toBeInTheDocument()
+    expect(screen.getByTestId('matter-bridge-toggle')).toBeDisabled()
+    expect(screen.getByTestId('matter-bridge-remove')).toBeDisabled()
+  })
+
+  it('keeps the update open for the operator after it ends, until they close it', async () => {
+    const user = setupUser()
+    server.use(
+      http.get('/api/workloads/updates', () =>
+        HttpResponse.json({ pluginInstanceId: DEPLOYED.id, activeIntentId: null, intents: [] }),
+      ),
+      http.get(`/api/workloads/updates/${UPDATING.updateIntentId}`, () => new HttpResponse(null, { status: 404 })),
+    )
+    applications = [UPDATING]
+    render(<MatterBridgeOverviewPage />)
+    await user.click(await screen.findByTestId('matter-bridge-watch-update'))
+    expect(await screen.findByTestId('update-flow-dialog')).toBeInTheDocument()
+
+    applications = [{ ...DEPLOYED, version: '1.5.0' }]
+    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    await waitFor(() => expect(screen.queryByTestId('matter-bridge-updating')).not.toBeInTheDocument())
+
+    expect(screen.getByTestId('update-flow-dialog')).toBeInTheDocument()
+    await user.click(screen.getByTestId('update-flow-close'))
+    await waitFor(() => expect(screen.queryByTestId('update-flow-dialog')).not.toBeInTheDocument())
+  })
+
+  it('shows the outcome of an update that rolled back while the operator was reviewing one', async () => {
+    const user = setupUser()
+    const rolledBack: WorkloadUpdateIntentDetailResponse = {
+      id: UPDATING.updateIntentId!,
+      pluginInstanceId: DEPLOYED.id,
+      fromVersion: '1.4.0',
+      toVersion: '1.5.0',
+      phase: 'RolledBack',
+      currentStage: null,
+      direction: 'RollingBack',
+      outcome: 'RolledBack',
+      isTerminal: true,
+      error: 'the bridge did not report healthy',
+      walkFault: null,
+      walkFaultSinceUtc: null,
+      createdAtUtc: '2026-12-15T10:00:00Z',
+      phaseEnteredAtUtc: '2026-12-15T10:05:00Z',
+      completedAtUtc: '2026-12-15T10:05:00Z',
+      pointOfNoReturn: null,
+      fromDigests: {},
+      toDigests: {},
+      steps: [],
+      evidence: null,
+      currentStageStatus: null,
+      cohortSize: 1,
+    }
+    server.use(
+      http.get('/api/workloads/updates', () =>
+        HttpResponse.json({ pluginInstanceId: DEPLOYED.id, activeIntentId: null, intents: [] }),
+      ),
+      http.get(`/api/workloads/updates/${UPDATING.updateIntentId}`, () => HttpResponse.json(rolledBack)),
+    )
+    render(<MatterBridgeOverviewPage />)
+    await user.click(await screen.findByTestId('matter-bridge-review-update'))
+
+    applications = [UPDATING]
+    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    await user.click(await screen.findByTestId('matter-bridge-watch-update'))
+    await screen.findByTestId('update-flow-dialog')
+
+    applications = [BEHIND]
+    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    await waitFor(() => expect(screen.queryByTestId('matter-bridge-updating')).not.toBeInTheDocument())
+
+    expect(screen.getByTestId('update-flow-dialog')).toBeInTheDocument()
+    expect(await screen.findByTestId('update-rolled-back')).toBeInTheDocument()
+  })
+
+  it('reads the types again before it offers an update the types it holds do not describe', async () => {
+    types = [TYPE]
+    server.use(
+      http.get('/api/applications/types', () => {
+        recorded.typeReads += 1
+        return HttpResponse.json(recorded.typeReads === 1 ? [TYPE] : [NEXT_TYPE])
+      }),
+    )
+    render(<MatterBridgeOverviewPage />)
+
+    expect(await screen.findByTestId('matter-bridge-review-update')).toBeEnabled()
+    expect(recorded.typeReads).toBe(2)
   })
 })
 

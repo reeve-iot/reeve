@@ -38,9 +38,10 @@ public sealed class WorkloadUpdatesControllerTests
     private IDeploymentCapabilities capabilities = DeploymentCapabilities.All;
     private readonly IPluginRollActions rollActions = Substitute.For<IPluginRollActions>();
     private readonly Reeve.Application.Plugins.IPluginMarketplaceService marketplace = Substitute.For<Reeve.Application.Plugins.IPluginMarketplaceService>();
+    private readonly IWorkloadInstanceRepository workloadInstances = Substitute.For<IWorkloadInstanceRepository>();
 
     private WorkloadUpdatesController CreateController(Guid? user = null) =>
-        new(readService, intentRepository, abandonService, reviewService, parkStore, rollActions, marketplace, capabilities, NullLogger<WorkloadUpdatesController>.Instance)
+        new(readService, intentRepository, abandonService, reviewService, parkStore, rollActions, marketplace, capabilities, workloadInstances, NullLogger<WorkloadUpdatesController>.Instance)
         {
             ControllerContext = new ControllerContext
             {
@@ -652,6 +653,25 @@ public sealed class WorkloadUpdatesControllerTests
 
         (await act.Should().ThrowAsync<CapabilitySwitchedOffException>()).Which.Capability.Should().Be("plugin-install");
         await abandonService.DidNotReceiveWithAnyArgs().AbandonAsync(default, default, default);
+    }
+
+    [Fact]
+    public async Task Abandoning_an_application_update_needs_no_plugin_install()
+    {
+        capabilities = DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall);
+        var intentId = Guid.NewGuid();
+        var applicationId = Guid.NewGuid();
+        intentRepository.GetByIdAsync(intentId, Arg.Any<CancellationToken>())
+            .Returns(WorkloadUpdateIntent.Create(intentId, applicationId, "1.4.0", "1.5.0", DateTimeOffset.UnixEpoch));
+        workloadInstances.ListByPluginInstanceAsync(applicationId, Arg.Any<CancellationToken>())
+            .Returns([WorkloadInstance.Create(Guid.NewGuid(), applicationId, "matter-bridge", "matter-bridge", DateTimeOffset.UnixEpoch)]);
+        abandonService.AbandonAsync(intentId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns(Abandon(WorkloadUpdateAbandonStatus.Abandoned, intentId, WorkloadUpdateOutcome.InProgress, false, "rolling back"));
+
+        var result = await CreateController(Guid.NewGuid()).Abandon(intentId, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        await abandonService.Received(1).AbandonAsync(intentId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

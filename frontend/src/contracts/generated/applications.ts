@@ -21,6 +21,8 @@ export const applicationSchema = z.object({
   createdAtUtc: z.iso.datetime({ offset: true }),
   version: z.string().nullable(),
   deploymentJson: z.string().nullable(),
+  availableVersion: z.string().nullable(),
+  updateIntentId: guidSchema.nullable(),
   workloads: z.array(applicationWorkloadSchema),
 })
 export type Application = z.infer<typeof applicationSchema>
@@ -58,3 +60,24 @@ export const applicationTypeSchema = z.object({
   deploymentJson: z.string(),
 })
 export type ApplicationType = z.infer<typeof applicationTypeSchema>
+
+export const applicationUpdatePreviewRequestSchema = z.object({
+  parameters: z.record(z.string(), z.string().nullable()).nullable().optional(),
+})
+export type ApplicationUpdatePreviewRequest = z.infer<typeof applicationUpdatePreviewRequestSchema>
+
+export const applicationUpdatePreviewResponseSchema = z.object({
+  fromVersion: z.string(),
+  toVersion: z.string(),
+  deploymentJson: z.string(),
+  consent: workloadConsentPreviewResponseSchema,
+  requirementsFingerprint: z.string().nullable(),
+  requiresPrivilegedInstall: z.boolean(),
+})
+export type ApplicationUpdatePreviewResponse = z.infer<typeof applicationUpdatePreviewResponseSchema>
+
+export const applicationUpdateRequestSchema = z.object({
+  parameters: z.record(z.string(), z.string().nullable()).nullable().optional(),
+  requirementsFingerprint: z.string().max(256),
+})
+export type ApplicationUpdateRequest = z.infer<typeof applicationUpdateRequestSchema>

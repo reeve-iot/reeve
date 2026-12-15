@@ -21,6 +21,7 @@ import { WorkloadParameterEditForm } from '../../workloads/deployment/WorkloadPa
 import { WorkloadConsentPanel } from '../../workloads/wizard/WorkloadConsentPanel'
 import { UPDATE_IN_PROGRESS_MESSAGE, asCommandConflict, errorMessage } from '../../workloads/deployment/deploymentErrors'
 import { workloadQueryKeys } from '../../workloads/queryKeys'
+import WorkloadUpdateFlowDialog from '../../workloads/update/WorkloadUpdateFlowDialog'
 import {
   MATTER_BRIDGE_WORKLOAD_ID,
   manifestJsonOf,
@@ -31,6 +32,7 @@ import type {
   Application,
   ApplicationPreviewResponse,
   ApplicationType,
+  ApplicationUpdatePreviewResponse,
   ApplicationWorkload,
 } from '../../../contracts/generated/applications'
 
@@ -60,7 +62,7 @@ export function MatterBridgeDeploymentCard() {
             {errorMessage(error, 'The bridge deployment could not be read.')}
           </Alert>
         ) : application ? (
-          <DeployedBridge application={application} />
+          <DeployedBridge application={application} type={type} />
         ) : type ? (
           <DeployBridge type={type} />
         ) : (
@@ -233,11 +235,12 @@ function DeployBridge({ type }: { type: ApplicationType }) {
   )
 }
 
-function DeployedBridge({ application }: { application: Application }) {
+function DeployedBridge({ application, type }: { application: Application; type: ApplicationType | null }) {
   const invalidate = useInvalidateApplications()
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [purgeData, setPurgeData] = useState(false)
   const manifestJson = useMemo(() => manifestJsonOf(application.deploymentJson), [application.deploymentJson])
+  const updating = application.updateIntentId !== null
 
   const enabledMutation = useMutation({
     mutationFn: () => apiClient.applications.setEnabled(application.id, !application.enabled),
@@ -282,13 +285,14 @@ function DeployedBridge({ application }: { application: Application }) {
         <Button
           variant="outlined"
           onClick={() => enabledMutation.mutate()}
-          disabled={enabledMutation.isPending}
+          disabled={enabledMutation.isPending || updating}
           data-testid="matter-bridge-toggle"
         >
           {application.enabled ? 'Stop the bridge' : 'Start the bridge'}
         </Button>
         <Button
           color="error"
+          disabled={updating}
           onClick={() => {
             setPurgeData(false)
             setConfirmRemove(true)
@@ -303,6 +307,8 @@ function DeployedBridge({ application }: { application: Application }) {
           {errorMessage(enabledMutation.error, 'The bridge could not be started or stopped.')}
         </Alert>
       ) : null}
+
+      <BridgeUpdate application={application} type={type} />
 
       {application.workloads.map((workload) => (
         <Box key={workload.workloadInstanceId}>
@@ -414,6 +420,263 @@ function ApplicationWorkloadSettings({
           </>
         }
       />
+    </Stack>
+  )
+}
+
+function BridgeUpdate({ application, type }: { application: Application; type: ApplicationType | null }) {
+  const [watchedIntentId, setWatchedIntentId] = useState<string | null>(null)
+  return (
+    <>
+      {watchedIntentId ? (
+        <WorkloadUpdateFlowDialog
+          moduleInstanceId={application.id}
+          pluginTypeId={application.typeId}
+          toVersion={application.availableVersion ?? application.version ?? ''}
+          open
+          onClose={() => setWatchedIntentId(null)}
+          observeOnly
+          observeIntentId={watchedIntentId}
+          gatedByPluginInstall={false}
+        />
+      ) : null}
+      <BridgeUpdateNotice application={application} type={type} onWatch={setWatchedIntentId} />
+    </>
+  )
+}
+
+function BridgeUpdateNotice({
+  application,
+  type,
+  onWatch,
+}: {
+  application: Application
+  type: ApplicationType | null
+  onWatch: (intentId: string) => void
+}) {
+  const permissions = usePermissions()
+  const canApprove = hasPermission('workloads.approve', permissions)
+  const [reviewing, setReviewing] = useState(false)
+  const workload = application.workloads.find((candidate) => candidate.workloadId === MATTER_BRIDGE_WORKLOAD_ID)
+  const updateIntentId = application.updateIntentId
+
+  if (updateIntentId) {
+    return (
+      <Alert
+        severity="info"
+        data-testid="matter-bridge-updating"
+        action={
+          <Button
+            color="inherit"
+            size="small"
+            onClick={() => onWatch(updateIntentId)}
+            data-testid="matter-bridge-watch-update"
+          >
+            Watch
+          </Button>
+        }
+      >
+        {application.availableVersion
+          ? `The bridge is being updated to version ${application.availableVersion}.`
+          : 'The bridge is being updated.'}
+      </Alert>
+    )
+  }
+
+  if (!application.availableVersion || !type || !workload || type.version !== application.availableVersion) {
+    return null
+  }
+
+  if (!reviewing) {
+    return (
+      <Alert
+        severity="info"
+        data-testid="matter-bridge-update-available"
+        action={
+          canApprove ? (
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => setReviewing(true)}
+              disabled={!application.enabled}
+              data-testid="matter-bridge-review-update"
+            >
+              Review the update
+            </Button>
+          ) : undefined
+        }
+      >
+        This build of Reeve has version {application.availableVersion} of the bridge, and the bridge runs{' '}
+        {application.version}. It keeps running {application.version} until you update it.
+        {application.enabled ? null : ' Start the bridge to update it.'}
+      </Alert>
+    )
+  }
+
+  return (
+    <UpdateBridgeReview application={application} type={type} workload={workload} onClose={() => setReviewing(false)} />
+  )
+}
+
+interface UpdateReview {
+  parameters: Record<string, string | null>
+  preview: ApplicationUpdatePreviewResponse
+}
+
+function UpdateBridgeReview({
+  application,
+  type,
+  workload,
+  onClose,
+}: {
+  application: Application
+  type: ApplicationType
+  workload: ApplicationWorkload
+  onClose: () => void
+}) {
+  const invalidate = useInvalidateApplications()
+  const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
+  const manifestJson = useMemo(() => manifestJsonOf(type.deploymentJson), [type.deploymentJson])
+  const [chosen, setChosen] = useState<Record<string, string | null> | null>(null)
+  const [review, setReview] = useState<UpdateReview | null>(null)
+
+  const detailQuery = useQuery({
+    queryKey: workloadQueryKeys.detail(workload.workloadInstanceId),
+    queryFn: ({ signal }) => apiClient.workloads.detail(workload.workloadInstanceId, signal),
+    retry: false,
+  })
+
+  const previewMutation = useMutation({
+    mutationFn: async (parameters: Record<string, string | null>) => ({
+      parameters,
+      preview: await apiClient.applications.previewUpdate(application.id, { parameters }),
+    }),
+    onSuccess: (result) => {
+      setChosen(result.parameters)
+      setReview(result)
+    },
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: (accepted: UpdateReview) =>
+      apiClient.applications.update(application.id, {
+        parameters: accepted.parameters,
+        requirementsFingerprint: accepted.preview.requirementsFingerprint ?? '',
+      }),
+    onSuccess: () => {
+      onClose()
+      invalidate()
+    },
+  })
+
+  if (detailQuery.isLoading) return <CircularProgress size={18} />
+  if (detailQuery.error || !detailQuery.data) {
+    return (
+      <Alert severity="error" role="alert">
+        {errorMessage(detailQuery.error, 'The bridge settings could not be read.')}
+      </Alert>
+    )
+  }
+
+  const detail = detailQuery.data
+  const currentValues: Record<string, string> = {}
+  for (const [name, value] of Object.entries(chosen ?? detail.instance.resolvedParameters ?? {})) {
+    currentValues[name] = value ?? ''
+  }
+
+  if (review === null) {
+    return (
+      <Stack spacing={2} data-testid="matter-bridge-update-settings">
+        <Box>
+          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+            Update to version {application.availableVersion}
+          </Typography>
+          <Typography variant="body2" color="textSecondary">
+            These are the settings of version {application.availableVersion}, filled in with the ones the bridge runs
+            with. Settings it did not have before start at their defaults.
+          </Typography>
+        </Box>
+        <WorkloadParameterEditForm
+          manifestJson={manifestJson}
+          workloadId={workload.workloadId}
+          currentValues={currentValues}
+          canApprove
+          onSubmit={(parameters) => previewMutation.mutate(parameters)}
+          submitting={previewMutation.isPending}
+          testIdSuffix="bridge-update"
+          reservedParameters={detail.reservedParameters}
+          provider={detail.instance.provider ?? null}
+          submitLabel="Review the update"
+          feedback={
+            <>
+              {previewMutation.error ? (
+                <Alert severity="error" role="alert">
+                  {errorMessage(previewMutation.error, 'The update could not be reviewed.')}
+                </Alert>
+              ) : null}
+              <Button onClick={onClose} disabled={previewMutation.isPending}>
+                Cancel
+              </Button>
+            </>
+          }
+        />
+      </Stack>
+    )
+  }
+
+  const { preview } = review
+  const privilegedBlocked = preview.requiresPrivilegedInstall && !privilegedInstallOn
+  const updatable = preview.consent.ok && preview.requirementsFingerprint !== null
+
+  return (
+    <Stack spacing={2} data-testid="matter-bridge-update-review">
+      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+        Review what version {preview.toVersion} needs
+      </Typography>
+      {updatable ? (
+        <WorkloadConsentPanel preview={preview.consent} userHasApprove />
+      ) : (
+        <Alert severity="error" role="alert">
+          {preview.consent.error ?? 'The update cannot be reviewed with these settings.'}
+        </Alert>
+      )}
+      {updatable && privilegedBlocked ? (
+        <Stack spacing={1}>
+          <Typography variant="body2">
+            Version {preview.toVersion} needs more than the bridge was allowed so far, which the{' '}
+            <code>privileged-install</code> switch allows.
+          </Typography>
+          <CapabilitySwitchedOffNotice />
+        </Stack>
+      ) : null}
+      <Typography variant="body2" color="textSecondary">
+        Reeve starts the new version, checks that it is healthy and goes back to version {preview.fromVersion} if it is
+        not.
+      </Typography>
+      {updateMutation.error ? (
+        <Alert severity="error" role="alert" data-testid="matter-bridge-update-error">
+          {errorMessage(updateMutation.error, 'The bridge could not be updated.')}
+        </Alert>
+      ) : null}
+      <Stack direction="row" spacing={1}>
+        <Button
+          onClick={() => {
+            updateMutation.reset()
+            setReview(null)
+          }}
+          disabled={updateMutation.isPending}
+        >
+          Back
+        </Button>
+        <Button
+          variant="contained"
+          onClick={() => updateMutation.mutate(review)}
+          disabled={!updatable || privilegedBlocked || updateMutation.isPending}
+          data-testid="matter-bridge-update"
+        >
+          {updateMutation.isPending ? 'Updating…' : `Update to ${preview.toVersion}`}
+        </Button>
+      </Stack>
     </Stack>
   )
 }

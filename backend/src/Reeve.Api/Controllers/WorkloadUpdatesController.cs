@@ -28,6 +28,7 @@ public sealed class WorkloadUpdatesController(
     IPluginRollActions rollActions,
     Reeve.Application.Plugins.IPluginMarketplaceService marketplaceService,
     IDeploymentCapabilities deploymentCapabilities,
+    IWorkloadInstanceRepository workloadInstances,
     ILogger<WorkloadUpdatesController> logger) : ReeveControllerBase
 {
     private readonly IWorkloadUpdateReadService readService = readService;
@@ -178,7 +179,8 @@ public sealed class WorkloadUpdatesController(
         Guid intentId,
         CancellationToken cancellationToken)
     {
-        deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, CapabilityCaller.Actor, "Abandoning a plugin update is refused.");
+        if (!await UpdatesAnApplicationAsync(intentId, cancellationToken))
+            deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, CapabilityCaller.Actor, "Abandoning a plugin update is refused.");
         var actorUserId = TryGetCurrentUserId(out var uid) ? uid : (Guid?)null;
         var result = await abandonService.AbandonAsync(intentId, actorUserId, cancellationToken);
         if (result.Status == WorkloadUpdateAbandonStatus.Abandoned)
@@ -210,6 +212,14 @@ public sealed class WorkloadUpdatesController(
                 NotFound(CreateProblem(StatusCodes.Status404NotFound, result.Message)),
             _ => Conflict(CreateProblem(StatusCodes.Status409Conflict, result.Message)),
         };
+    }
+
+    private async Task<bool> UpdatesAnApplicationAsync(Guid intentId, CancellationToken cancellationToken)
+    {
+        var intent = await intentRepository.GetByIdAsync(intentId, cancellationToken);
+        if (intent is null) return false;
+        var rows = await workloadInstances.ListByPluginInstanceAsync(intent.GroupInstanceId, cancellationToken);
+        return rows.Count > 0 && Reeve.Infrastructure.Applications.ApplicationTypeCatalog.IsApplicationTypeId(rows[0].GroupId);
     }
 
     /// <summary>The update's plugin roll as the walk reads it, with the <c>haltId</c> a Retry must name. 404 when the
