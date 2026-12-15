@@ -149,7 +149,14 @@ pods reach the backend Service and the backend pods' proxy port ([network policy
 ### With the Manual provider
 
 With the Manual provider Reeve renders the pool's workload, its token included, and you apply it on the machine that
-runs it ([the Manual provider](../architecture/workloads.md)). Point the provider's external gateway URL at an address
+runs it ([the Manual provider](../architecture/workloads.md)). Reeve neither starts nor restarts what it renders, so:
+
+- Read the artifact with `POST /api/workloads/{id}/artifacts/reveal?format=env`, which needs `workloads.approve`, and
+  apply it again after a new token, after an upgrade of Reeve (the artifact names the new build's image, and a pool of
+  the old build is refused with `build_mismatch`) and after a change of the pool's settings.
+- Run the container with a restart policy such as `--restart unless-stopped`. A pool ends when its session ends, for
+  example when the backend restarts, and expects to be started again.
+ Point the provider's external gateway URL at an address
 that machine reaches: the frontend's nginx proxies `/ws/pools/` to the backend, so the origin the panel is published at
 works, and a reverse proxy in front of it must pass WebSocket upgrades on `/ws/pools` and keep its read timeout above
 the session's heartbeats ([requirements](requirements.md#network)). A container cannot reach a loopback address, and
@@ -191,7 +198,8 @@ A pool must run the backend's build. Its image follows the backend on its own: t
 `plugin-pool` is tagged with the running Reeve version, and the tag is computed again at every reconcile, so after an
 upgrade every pool's workload moves to the new image without an update. An override in
 `Workloads:ProductImages:Components:plugin-pool` is yours to move with the backend; a pool of another build is refused
-with `build_mismatch`.
+with `build_mismatch`. A pool on the Manual provider moves when you apply its artifact again
+([with the Manual provider](#with-the-manual-provider)).
 
 An update is needed only when the built-in manifest of `plugin-pool` changes between builds. Reeve then updates the
 pools together, as one cohort of the type `plugin-pool`: the workloads keep one installed version for the type, so one
@@ -241,7 +249,9 @@ the workload's credential is refused with a text that says to give the pool a ne
 Choosing New token in the panel rotates it. The backend stores the new hash and copy, ends the pool's live session and
 sends the pool a shutdown request that says "its token was rotated", and the old token stops working at once. Reeve then
 restarts the pool's workload, so the provider creates it again with the new token, and the pool connects with it. A
-stopped pool gets the new token when it is started. A rotation or a
+stopped pool gets the new token when it is started. A pool on the Manual provider connects again once you apply its
+artifact again ([with the Manual provider](#with-the-manual-provider)). While the pools are being updated a new token
+is refused with `Busy`; give it once the update ends. A rotation or a
 deletion that lands after the pool's handshake was accepted and before the backend published its session sends no
 shutdown request, and the pool ends with exit code 4 instead; the effect is the same.
 

@@ -16,6 +16,8 @@ import type {
 import type { PluginPoolResponse } from '../../contracts/generated/plugins'
 import type { WorkloadInstanceDetailResponse } from '../../contracts/generated/workloads'
 import { PluginPoolsPage } from './PluginPoolsPage'
+import { queryClient } from '../../lib/queryClient'
+import { queryKeys } from '../../lib/queryKeys'
 
 const POOL_DEPLOYMENT_JSON = JSON.stringify({
   schemaVersion: 1,
@@ -578,6 +580,30 @@ describe("The pools' update", () => {
 
     expect(await screen.findByTestId('pools-updating')).toHaveTextContent('The pools are being updated to version 1.1.0.')
     expect(screen.getByRole('button', { name: 'Stop Garage pool' })).toBeDisabled()
+  })
+
+  it('sends the fingerprints it reviewed even when the preview changes while the review is open', async () => {
+    poolsUpdate = POOLS_UPDATE
+    const user = setupUser()
+    render(<PluginPoolsPage />)
+
+    await user.click(await screen.findByTestId('pools-review-update'))
+    const dialog = await screen.findByRole('dialog', { name: /review the pools' update/i })
+    poolsUpdate = {
+      ...POOLS_UPDATE,
+      pools: POOLS_UPDATE.pools.map((pool) => ({ ...pool, requirementsFingerprint: 'changed' })),
+    }
+    await queryClient.refetchQueries({ queryKey: queryKeys.pluginPoolsUpdate })
+    await user.click(within(dialog).getByTestId('pools-update'))
+
+    await waitFor(() => expect(recorded.poolUpdates).toEqual([
+      {
+        pools: [
+          { applicationId: GARAGE_APP_ID, requirementsFingerprint: 'fingerprint-garage' },
+          { applicationId: SHED_APP_ID, requirementsFingerprint: 'fingerprint-shed' },
+        ],
+      },
+    ]))
   })
 
   it('reviews what every pool needs and updates them together with the fingerprints it reviewed', async () => {

@@ -188,8 +188,8 @@ and the KEK is needed too; see [Secrets](secrets.md#data-protection-kek).
   settings for a schema field, or through the instance's options flow for a field only a flow recorded (the
   settings form shows schema fields only). Or restore the matching key ring.
 - A plugin pool whose token cannot be read is refused when Reeve applies its workload, with a text that says to give
-  the pool a new token in the Pools tab. The new token restarts the pool's workload with it
-  ([plugin pools](plugin-pools.md#the-token-and-its-rotation)).
+  the pool a new token in the Pools tab. The new token restarts the pool's workload with it; with the Manual provider
+  apply the pool's artifact again ([plugin pools](plugin-pools.md#the-token-and-its-rotation)).
 
 ## Sharing workflows and automations
 

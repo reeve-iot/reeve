@@ -383,7 +383,7 @@ public sealed class WorkloadApplicationServiceTests
     {
         await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_is_deployed_under_the_application_id_its_pool_row_holds));
         RequireTheTypeOf(PluginPoolApplication.TypeId);
-        var applicationId = Guid.NewGuid();
+        var applicationId = await PoolRowAsync(db);
 
         var deployed = await Service(db).DeployPluginPoolAsync(
             ActorId, applicationId, new ApplicationDeployRequest { DisplayName = "Garage", RequirementsFingerprint = Fingerprint }, CancellationToken.None);
@@ -405,7 +405,8 @@ public sealed class WorkloadApplicationServiceTests
         RequireTheTypeOf(PluginPoolApplication.TypeId);
         TearingDownAPool();
 
-        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, Guid.NewGuid(), Request(Fingerprint), CancellationToken.None);
+        var poolApplicationId = await PoolRowAsync(db);
+        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, poolApplicationId, Request(Fingerprint), CancellationToken.None);
 
         (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
             .Which.Code.Should().Be(ApplicationRefusedException.Busy);
@@ -420,7 +421,7 @@ public sealed class WorkloadApplicationServiceTests
         await SeedPoolAsync(db, "garage", Version);
         TearingDownAPool();
 
-        await Service(db).DeployPluginPoolAsync(ActorId, Guid.NewGuid(), Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), CancellationToken.None);
 
         await lifecycle.Received(1).MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
     }
@@ -439,8 +440,8 @@ public sealed class WorkloadApplicationServiceTests
         await using var db = TestDbContextFactory.Create(nameof(Two_plugin_pools_are_deployed_side_by_side));
         RequireTheTypeOf(PluginPoolApplication.TypeId);
 
-        await Service(db).DeployPluginPoolAsync(ActorId, Guid.NewGuid(), Request(Fingerprint), CancellationToken.None);
-        await Service(db).DeployPluginPoolAsync(ActorId, Guid.NewGuid(), Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), CancellationToken.None);
 
         (await db.WorkloadApplications.CountAsync(application => application.TypeId == PluginPoolApplication.TypeId)).Should().Be(2);
     }
@@ -451,6 +452,7 @@ public sealed class WorkloadApplicationServiceTests
         await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_is_refused_by_the_generic_remove_and_kept));
         RequireTheTypeOf(PluginPoolApplication.TypeId);
         var applicationId = Guid.NewGuid();
+        await PoolRowAsync(db, applicationId);
         await Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), CancellationToken.None);
 
         var remove = () => Service(db).RemoveAsync(ActorId, applicationId, purgeData: true, CancellationToken.None);
@@ -468,9 +470,10 @@ public sealed class WorkloadApplicationServiceTests
         await using var db = TestDbContextFactory.Create(nameof(Removing_a_plugin_pool_tears_its_workloads_down_with_their_data_and_removes_it));
         RequireTheTypeOf(PluginPoolApplication.TypeId);
         var applicationId = Guid.NewGuid();
+        await PoolRowAsync(db, applicationId);
         await Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), CancellationToken.None);
 
-        var removed = await Service(db).RemovePluginPoolAsync(ActorId, applicationId, CancellationToken.None);
+        var removed = await Service(db).RemovePluginPoolAsync(ActorId, applicationId, _ => Task.CompletedTask, CancellationToken.None);
 
         removed.Should().BeTrue();
         await lifecycle.Received(1).BeginUninstallAsync(applicationId, WorkloadRetention.PurgeAll, Arg.Any<CancellationToken>());
@@ -478,14 +481,40 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
-    public async Task Removing_a_plugin_pool_whose_application_is_gone_answers_false_and_tears_nothing_down()
+    public async Task Removing_a_plugin_pool_whose_application_is_gone_answers_false_tears_nothing_down_and_still_removes_the_pool()
     {
-        await using var db = TestDbContextFactory.Create(nameof(Removing_a_plugin_pool_whose_application_is_gone_answers_false_and_tears_nothing_down));
+        await using var db = TestDbContextFactory.Create(nameof(Removing_a_plugin_pool_whose_application_is_gone_answers_false_tears_nothing_down_and_still_removes_the_pool));
+        var poolRemoved = false;
 
-        var removed = await Service(db).RemovePluginPoolAsync(ActorId, Guid.NewGuid(), CancellationToken.None);
+        var removed = await Service(db).RemovePluginPoolAsync(
+            ActorId, Guid.NewGuid(), _ => { poolRemoved = true; return Task.CompletedTask; }, CancellationToken.None);
 
         removed.Should().BeFalse();
+        poolRemoved.Should().BeTrue();
         await lifecycle.DidNotReceiveWithAnyArgs().BeginUninstallAsync(default, default, default);
+    }
+
+    [Fact]
+    public async Task A_plugin_pool_whose_row_was_deleted_meanwhile_is_not_deployed()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_whose_row_was_deleted_meanwhile_is_not_deployed));
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+
+        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, Guid.NewGuid(), Request(Fingerprint), CancellationToken.None);
+
+        (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Message.Should().Contain("deleted while Reeve was deploying it");
+        await lifecycle.DidNotReceive().MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
+        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+    }
+
+    private static async Task<Guid> PoolRowAsync(ReeveDbContext db, Guid? applicationId = null)
+    {
+        var id = applicationId ?? Guid.NewGuid();
+        db.PluginPools.Add(PluginPool.ForApplication($"pool-{id:N}"[..13], "Pool", $"hash-{id:N}", $"protected-{id:N}", id, DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        return id;
     }
 
     [Fact]
@@ -1218,7 +1247,8 @@ public sealed class WorkloadApplicationServiceTests
         await SeedPoolAsync(db, "garage", RunningVersion);
         RequireTheTypeOf(PluginPoolApplication.TypeId);
 
-        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, Guid.NewGuid(), Request(Fingerprint), CancellationToken.None);
+        var poolApplicationId = await PoolRowAsync(db);
+        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, poolApplicationId, Request(Fingerprint), CancellationToken.None);
 
         (await deploy.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Held);
         await lifecycle.DidNotReceiveWithAnyArgs().MaterializeAsync(default!, default);
@@ -1232,7 +1262,7 @@ public sealed class WorkloadApplicationServiceTests
         await SeedPoolAsync(db, "garage", RunningVersion, manifest: catalog.Find(PluginPoolApplication.TypeId)!.DeploymentJson);
         RequireTheTypeOf(PluginPoolApplication.TypeId);
 
-        await Service(db).DeployPluginPoolAsync(ActorId, Guid.NewGuid(), Request(Fingerprint), CancellationToken.None);
+        await Service(db).DeployPluginPoolAsync(ActorId, await PoolRowAsync(db), Request(Fingerprint), CancellationToken.None);
 
         await lifecycle.Received(1).MaterializeAsync(
             Arg.Is<WorkloadGroupInstall>(install => install.GroupId == PluginPoolApplication.TypeId && install.Version == RunningVersion),

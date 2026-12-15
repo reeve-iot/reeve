@@ -166,7 +166,9 @@ An install that ran pools of its own:
 1. Back up the database together with the Data Protection key ring: the pools' tokens are kept protected with it
    ([backup and restore](backup-and-restore.md)).
 2. Configure a workload provider that can run a pool ([where Reeve runs a pool](plugin-pools.md#where-reeve-runs-a-pool)):
-   on Compose add `docker-compose.docker-workloads.yml`, on the chart the Kubernetes provider.
+   on a Compose install with one backend add `docker-compose.docker-workloads.yml`, on a Compose install with several
+   backends the Manual provider (the Docker provider is refused with more than one backend), and on the chart the
+   Kubernetes provider.
 3. Upgrade. Remove `docker-compose.plugin-pool.yml` from `-f` and `COMPOSE_FILE`, the chart's `pools` value and its token
    Secrets, `Managed:Pools` and the files of `deploy/secrets/` that held pool tokens, and stop the old pool containers.
    During a roll from the previous release the old pools keep their sessions only with replicas of that release.
@@ -482,8 +484,8 @@ A GitOps application that ignores `.spec.updateStrategy` hides the StatefulSet's
 
 **Compose.** Pass every command the `-f` files the stack runs with.
 1. Build and pull the release's images (`docker compose -f … build`, then `docker compose -f … pull --ignore-buildable`). The multi-replica peers run the image `backend` builds and are never pulled.
-2. Stop only the backends and the pools, leaving the database and Redis running: `docker compose -f … stop backend plugin-pool`, adding `backend2 backend3` with the multi-replica overlay. The backends depend on the pools, so Compose ends the pools after the backends.
-3. Run `docker compose -f … up -d`, which recreates every service whose image changed, the pools before the backends that depend on them.
+2. Stop only the backends, leaving the database and Redis running: `docker compose -f … stop backend`, adding `backend2 backend3` with the multi-replica overlay. The pools are workloads, not Compose services: they lose their sessions and dial again.
+3. Run `docker compose -f … up -d`, which recreates every service whose image changed. The first reconcile of the new build moves the pools to its image; with the Manual provider apply each pool's artifact again ([with the Manual provider](plugin-pools.md#with-the-manual-provider)).
 
 ### Shutdown windows
 

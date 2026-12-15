@@ -266,7 +266,8 @@ harness compares against are in `frontend/e2e/visual/mockups/`. Runs are bounded
 
 `tools/roll-harness/roll.py` rolls the three-replica stack (`deploy/docker-compose.yml`, `docker-compose.multi.yml`
 and `docker-compose.roll.yml`) from an old release to the candidate, one replica at a time, and runs six checks on
-every step. The stack runs no plugin pool, so no check covers a native plugin type. No CI job runs it. A contributor
+every step. Before the checks it creates the pool row `roll` on the old release, because a plugin install is refused
+while no pool exists. No pool process runs, so no check covers a native plugin type. No CI job runs it. A contributor
 starts it by hand before changing anything that has to survive a rolling upgrade. It takes about 35 minutes forwards
 only and 55 as a round trip.
 

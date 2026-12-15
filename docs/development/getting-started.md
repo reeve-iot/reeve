@@ -54,7 +54,8 @@ deploys a pool built from the same checkout:
    describes. In the orchestrator settings select the Docker provider with the network `reeve-workloads` and the gateway
    URL `ws://reeve-backend:8080`; the overlay advertises the egress proxy as `reeve-backend` there.
 2. Build the pool image from the checkout the backend was built from and push it to a registry your Docker daemon
-   pulls from, such as a `registry:2` container on the host:
+   pulls from, such as a `registry:2` container on the host. Run this from the repository root, which is the build
+   context:
 
    ```bash
    docker run -d --name reeve-dev-registry -p 127.0.0.1:5050:5000 registry:2
@@ -83,12 +84,21 @@ section on loopback with a port the system chooses. That serves the plugins that
 no pool container reaches a loopback address. To run native plugins with `dotnet run`, a pool that the Docker provider
 deploys has to reach the backend:
 
-- Bind the backend and the egress proxy to an address the containers reach, such as the Docker bridge address of the
-  host (the gateway of the provider's network, `<bridge address>`): `ASPNETCORE_URLS=http://<bridge address>:5299`,
-  `Plugins__Pools__EgressProxy__ListenAddress=<bridge address>`, a fixed `Plugins__Pools__EgressProxy__Port` such as
-  1080 and `Plugins__Pools__EgressProxy__AdvertisedHost=<bridge address>`.
+- Run the backend without its launch profile, whose values would override the environment, and bind it to loopback
+  and to an address the containers reach, such as the Docker bridge address of the host (the gateway of the provider's
+  network, `<bridge address>`), with the egress proxy on that address:
+
+  ```bash
+  ASPNETCORE_ENVIRONMENT=Development REPLICA_ID=reeve-dev \
+  ASPNETCORE_URLS="http://localhost:5299;http://<bridge address>:5299" \
+  Plugins__Pools__EgressProxy__ListenAddress=<bridge address> \
+  Plugins__Pools__EgressProxy__Port=1080 \
+  Plugins__Pools__EgressProxy__AdvertisedHost=<bridge address> \
+      dotnet run --project backend/src/Reeve.Api --no-launch-profile
+  ```
+
 - Set the Docker provider's gateway URL to `ws://<bridge address>:5299`, then deploy the pool as above, from an image
-  built from the same checkout.
+  built from the same checkout. The web app and `reeve-plugindev watch` keep using `http://localhost:5299`.
 
 The simplest road to native plugins remains the Compose stack above with the backend in its container.
 

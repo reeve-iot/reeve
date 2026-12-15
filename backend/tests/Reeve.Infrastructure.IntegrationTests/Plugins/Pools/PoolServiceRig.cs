@@ -43,7 +43,7 @@ internal static class PoolServiceRig
             applications ?? Substitute.For<IWorkloadApplicationService>(),
             Tokens,
             workloads ?? Substitute.For<IWorkloadInstanceRepository>(),
-            workloadOperations ?? Substitute.For<IWorkloadOperationsService>());
+            workloadOperations ?? Substitute.For<IWorkloadOperationsService>(), Substitute.For<IActiveWorkloadIntentProvider>());
     }
 
     public static PluginRegistry EmptyRegistry() =>

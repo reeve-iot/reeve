@@ -69,7 +69,8 @@ public interface IWorkloadApplicationService
     Task<ApplicationDto> DeployPluginPoolAsync(
         Guid actorUserId, Guid applicationId, ApplicationDeployRequest request, CancellationToken cancellationToken);
 
-    Task<bool> RemovePluginPoolAsync(Guid actorUserId, Guid applicationId, CancellationToken cancellationToken);
+    Task<bool> RemovePluginPoolAsync(
+        Guid actorUserId, Guid applicationId, Func<CancellationToken, Task> removeThePool, CancellationToken cancellationToken);
 
     Task<PluginPoolsUpdatePreviewResponse?> PreviewPluginPoolsUpdateAsync(CancellationToken cancellationToken);
 
@@ -200,8 +201,9 @@ public sealed partial class WorkloadApplicationService(
             .ConfigureAwait(false);
         await using var admission = type.Singleton
             ? await AdmitSingletonAsync(type, cancellationToken).ConfigureAwait(false)
-            : null;
+            : await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         await RefuseASecondSingletonAsync(type, cancellationToken).ConfigureAwait(false);
+        await RefuseADeletedPoolAsync(type, id, cancellationToken).ConfigureAwait(false);
         await RefuseWhileARemovedApplicationIsTornDownAsync(type, cancellationToken).ConfigureAwait(false);
 
         if (await switchGate.ReadAsync(cancellationToken).ConfigureAwait(false) is { } pending)
@@ -815,18 +817,31 @@ public sealed partial class WorkloadApplicationService(
         await RemoveAsync(actorUserId, admission, application, purgeData, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<bool> RemovePluginPoolAsync(Guid actorUserId, Guid applicationId, CancellationToken cancellationToken)
+    public async Task<bool> RemovePluginPoolAsync(
+        Guid actorUserId, Guid applicationId, Func<CancellationToken, Task> removeThePool, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(removeThePool);
         await using var admission = await AdmitChangeAsync(applicationId, cancellationToken).ConfigureAwait(false);
         var application = await db.WorkloadApplications
             .SingleOrDefaultAsync(candidate => candidate.Id == applicationId, cancellationToken).ConfigureAwait(false);
-        if (application is null)
+        if (application is not null)
         {
-            return false;
+            await RemoveAsync(actorUserId, admission, application, purgeData: true, cancellationToken).ConfigureAwait(false);
         }
 
-        await RemoveAsync(actorUserId, admission, application, purgeData: true, cancellationToken).ConfigureAwait(false);
-        return true;
+        await removeThePool(cancellationToken).ConfigureAwait(false);
+        return application is not null;
+    }
+
+    private async Task RefuseADeletedPoolAsync(ApplicationType type, Guid id, CancellationToken cancellationToken)
+    {
+        if (string.Equals(type.TypeId, PluginPoolApplication.TypeId, StringComparison.Ordinal)
+            && !await db.PluginPools.AnyAsync(pool => pool.ApplicationId == id, cancellationToken).ConfigureAwait(false))
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Invalid,
+                "The pool was deleted while Reeve was deploying it, so nothing was deployed.");
+        }
     }
 
     private async Task RemoveAsync(

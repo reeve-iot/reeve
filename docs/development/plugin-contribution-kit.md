@@ -99,7 +99,8 @@ and a pool image built from the same checkout; [getting started](getting-started
 gives the settings. Deploy a pool in Settings > Plugins > Pools, make it the default, and assign your plugin's type to
 it on the same tab. The pool restarts with the backend on its own.
 
-The backend listens on `http://localhost:5299`. Add an instance of the plugin in the web app and copy its id
+The backend listens on `http://localhost:5299`, also when it runs with the settings for a pool, which add the bridge
+address beside loopback. Add an instance of the plugin in the web app and copy its id
 from the address of its Diagnostics page (`/app/admin/plugins/<instance-id>/diagnostics`). Then, from the
 `MyWeatherInput` folder, run the watch loop:
 

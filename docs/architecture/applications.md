@@ -177,8 +177,10 @@ the type whose pool row is gone is not started, with a text that says to remove 
 
 `POST api/plugins/pools` writes the pool row with a new application id and then deploys the application through the
 same deploy as above, with the same preview, consent and refusals; a refused deploy removes the row again. Deleting the
-pool tears the application down, its files volume included, and then removes the row. A new token has the provider
-apply the pool's workload again, so it restarts with the token.
+pool tears the application down, its files volume included, and then removes the row. A new token restarts the
+pool's workload, so the provider creates it again with the token; with the Manual provider the operator applies the
+artifact again. A new token is refused while the pools are being updated. A pool deploy and a pool delete hold the same
+change admission of the application, and a deploy whose pool row was deleted meanwhile is refused.
 
 A pool's image follows the backend without an update: the default of the product image `plugin-pool` is tagged with
 the running Reeve version, computed again at every reconcile. An update is needed only when the built-in manifest of

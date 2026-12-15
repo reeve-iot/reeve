@@ -389,7 +389,7 @@ function poolUpdatable(pool: PluginPoolUpdatePreview): boolean {
 }
 
 export function PoolsUpdateSection({ applications }: { applications: Application[] }) {
-  const [reviewing, setReviewing] = useState(false)
+  const [reviewed, setReviewed] = useState<PluginPoolsUpdatePreviewResponse | null>(null)
   const updatingTo = applications.find((candidate) => candidate.updateIntentId !== null)
   const previewQuery = useQuery({
     queryKey: queryKeys.pluginPoolsUpdate,
@@ -441,7 +441,7 @@ export function PoolsUpdateSection({ applications }: { applications: Application
         sx={{ my: 2 }}
         data-testid="pools-update-available"
         action={
-          <Button color="inherit" size="small" onClick={() => setReviewing(true)} data-testid="pools-review-update">
+          <Button color="inherit" size="small" onClick={() => setReviewed(preview)} data-testid="pools-review-update">
             Review the pools&apos; update
           </Button>
         }
@@ -449,7 +449,7 @@ export function PoolsUpdateSection({ applications }: { applications: Application
         This build of Reeve has version {preview.toVersion} of the pools, and they run {preview.fromVersion}.{' '}
         {updateWaitReason(preview)} They keep running {preview.fromVersion} until it is reviewed.
       </Alert>
-      <PoolsUpdateDialog open={reviewing} preview={preview} onClose={() => setReviewing(false)} />
+      {reviewed && <PoolsUpdateDialog open preview={reviewed} onClose={() => setReviewed(null)} />}
     </>
   )
 }

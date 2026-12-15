@@ -39,6 +39,7 @@ WORKLOAD_TEMPLATE = "workload.json"
 DEVICES_PATH = "/api/devices"
 UNUSED_WORKDIR = "/nonexistent"
 COMPOSE_FILES = ["deploy/docker-compose.yml", "deploy/docker-compose.multi.yml", "deploy/docker-compose.roll.yml"]
+POOL_ID = "roll"
 REPLICAS = ["backend", "backend2", "backend3"]
 REPLICA_IDS = ["reeve-backend", "reeve-backend-2", "reeve-backend-3"]
 TRIGGER_ARM_SECONDS = 35
@@ -197,6 +198,11 @@ class Stack:
 
     def cookie_of(self, replica: str) -> str:
         return "; ".join(f"{c.name}={c.value}" for c in self.jars[replica])
+
+    def create_pool_row(self) -> None:
+        status, body = self.call(REPLICAS[0], "POST", "/api/plugins/pools", {"id": POOL_ID, "name": "Roll pool"})
+        if status != 201:
+            raise Fault(f"creating the pool row {POOL_ID}, which a plugin install needs: {status} {body}")
 
     def login(self, replica: str) -> None:
         for password in (self.admin_initial, self.admin):
@@ -673,6 +679,7 @@ def main(argv: list[str]) -> int:
         until("three active members", lambda: sum(1 for v in stack.members().values() if v[0] == "active") >= 3, 180)
         for replica in REPLICAS:
             stack.login(replica)
+        stack.create_pool_row()
         run.execute(candidate, old_image)
         red = run.write_reports(args.out)
         failed = {n for n, bad in red.items() if bad}

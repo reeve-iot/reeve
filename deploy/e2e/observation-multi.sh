@@ -318,7 +318,7 @@ CALL_BODY=""
 : >"${WORK_DIR}/call.body"
 [[ "${POOL_TOKEN}" == rpt_* ]] || fail "the pool's artifact holds no pool token"
 docker rm -f "${POOL_CONTAINER}" >/dev/null 2>&1 || true
-REEVE_POOL_TOKEN="${POOL_TOKEN}" docker run --detach --init --name "${POOL_CONTAINER}" \
+REEVE_POOL_TOKEN="${POOL_TOKEN}" docker run --detach --init --restart unless-stopped --name "${POOL_CONTAINER}" \
   --network "${COMPOSE_PROJECT_NAME}_default" \
   --env "REEVE_POOL_ID=${POOL_ID}" --env "REEVE_POOL_URL=http://backend:8080" --env REEVE_POOL_TOKEN \
   --env "REEVE_POOL_FILES_DIR=/var/lib/reeve" --env "XDG_CACHE_HOME=/tmp/.cache" \
