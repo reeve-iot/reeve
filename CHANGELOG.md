@@ -56,6 +56,109 @@ Upgrading:
     `security.runAsUser` (and `security.runAsGroup`, `security.fsGroup`) on a plugin's workload to keep it off root.
   - `security.readOnlyRootFilesystem` makes a workload's root filesystem read-only, and a manifest may declare
     bounded in-memory `scratch` directories for the places it writes.
+
+### Added
+
+- **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
+  and stop, removal that keeps the data by default, and boot-time enforcement. A type may be single per installation,
+  and a plugin with an application type's id gets no instance ([applications](docs/architecture/applications.md)).
+- **Deploying the Matter bridge from its tab.** While the bridge is not deployed, the Matter Bridge Overview tab offers
+  its settings, a review of what it needs and the deploy. Once it is deployed, the same card stops, starts, removes and
+  reconfigures it ([Matter bridge](docs/operations/matter-bridge.md#deploying-it)).
+- **Updating an application.** An application keeps the manifest it was deployed with until the operator updates it.
+  When a Reeve upgrade ships another version of its type, the Matter Bridge Overview card offers a review of the new
+  version's settings and requirements and starts the update, which the workload update walk applies and rolls back
+  when the bridge does not become healthy ([applications](docs/architecture/applications.md#updating), [Matter
+  bridge](docs/operations/matter-bridge.md#updating-the-bridge)).
+- **Reeve SDK 1.9.0.** The host provides SDK 1.9.0, so a plugin whose manifest requires it installs. SDK 1.7.0 adds the
+  `Appliance` device type and the sensor energy price; SDK 1.8.0 adds the `workflows.script-host` permission code,
+  which the host parses; SDK 1.9.0 seals a secret a plugin sends to its adapter with X-Wing, the hybrid post-quantum
+  KEM that combines ML-KEM-768 with X25519, when the adapter is built against SDK 1.9.0 or later, and still with X25519
+  to an adapter built against SDK 1.8 or earlier. A plugin seals with the SDK the host provides, and a host older than
+  SDK 1.9.0 refuses the key of a newer adapter, so its secrets do not reach it; a plugin's host floor follows only its
+  `Reeve.PluginAbstractions` version, so build a plugin and its adapter against the same SDK.
+- **Appliances.** An `Appliance` device (a washer, dryer, dishwasher, oven, cooktop, microwave or refrigerator) reports
+  its programme state, programme, phase, time left and error, and takes the write-only verbs `start`, `pause`,
+  `resume` and `stop`. The web application shows it with the verbs its state accepts, its programme and power, and
+  the mobile companion shows its state and time left on the tile. A scene does not capture the verbs. The Matter
+  bridge exposes washers, dryers and dishwashers as their Matter device types with Operational State and programme
+  modes.
+- **Energy price.** A `Sensor` can report `sensor.energyPrice` per kilowatt-hour with its currency in
+  `sensor.energyPriceCurrency`; tiles and controls show it as "0.273 /kWh".
+
+### Changed
+
+- C# Script blocks compile against the SDK's script environment (`Reeve.PluginAbstractions.CSharpScriptEnvironment`),
+  and the editor's cheat sheet lists its globals, imports and assemblies. A script now also imports
+  `Microsoft.Extensions.Logging` and `ReeveWorkflow.Abstractions`, so `Logger.LogInformation(...)` compiles, and no
+  longer sees the backend's REST DTOs. A `Device` or `Room` port value is the SDK's `DeviceRef` or `RoomRef`, which a
+  script can name; its JSON form is still the id string, and an id that is not in the canonical `D` form is refused.
+
+### Fixed
+
+- A workload parameter form shows a manifest's integer and boolean defaults. It showed only text defaults, so an
+  integer parameter started empty.
+
+## [1.4.2] - 2026-12-15
+
+Upgrading from 1.4.1:
+
+- 1.4.2 runs beside 1.4.1: `ReeveRollFrom` is 1.4.1, so a rolling upgrade from 1.4.1 works. It carries no database
+  migration.
+- The images carry the tags `1.4.2`, `1.4` and `1`, and `latest` moves to 1.4.2.
+
+### Fixed
+
+- The mobile app's Devices tab has "+ Add device", which opens pairing. No screen of the app led to pairing, so a
+  Matter device could be paired from the phone only through the launcher shortcut.
+
+## [1.4.1] - 2026-12-15
+
+Upgrading from 1.4.0:
+
+- 1.4.1 runs beside 1.4.0: `ReeveRollFrom` is 1.4.0, so a rolling upgrade from 1.4.0 works. It carries no database
+  migration.
+- The images carry the tags `1.4.1`, `1.4` and `1`, and `latest` moves to 1.4.1.
+
+### Fixed
+
+- Creating, editing, enabling, disabling and deleting an automation, and adding, changing or removing its triggers,
+  are audited as `automation.created`, `automation.updated`, `automation.enabled_changed`, `automation.deleted` and
+  `automation.trigger.added`, `automation.trigger.updated`, `automation.trigger.removed`. They were not. A trigger
+  entry names the trigger type and never its configuration, so a webhook secret does not reach the audit trail.
+- Syncing a resource index by hand carries on when the operator leaves the page. It ran on the request, so leaving
+  cancelled the child repository syncs and the marketplace kept showing stale versions. It now runs until it finishes,
+  the ten-minute limit passes or the backend stops, as a plugin repository sync does. An audit entry for an action
+  that was carried out is written even when the request that caused it was aborted, within a ten-second limit.
+- Moving a plugin type to a pool that no replica reports is refused with `not_pool_host` and a text that says so and
+  to check that the pool's host is running with its token and try again. When the replicas' reports cannot be read it
+  says that whether the pool is connected cannot be told now and to try again shortly. The text talked of replicas twice
+  and named no next step.
+- A device command a plugin in a pool refuses reads "The command was not carried out: " and the plugin's message, where it
+  began the message with the plugin's exception class name. The class name stays in the backend log. The status stays 502
+  with `device.command.failed`, as a plugin's refusal is not told apart from other failures.
+- Updating a plugin keeps an optional permission the operator declined declined. The update listed every requested
+  permission that was not granted as new and ticked it, so clicking through granted it. Only what the new version asks
+  for and the installed one did not is listed as new, an optional ask starts unticked, and a declined optional
+  permission is named as staying off. Newly requested device types and hosts start unticked as well. A grant of all
+  hosts or all device types covers every named host or type the new version requests: it is no new ask and the update
+  keeps those entries granted. An update whose current grant could not be read is blocked with a retry, where it would
+  have replaced the grant by the required permissions alone.
+- The device pickers of the scene editor, the chart widget's series editor, the utility meter dialog and the audit log
+  actor filter tell entries with the same name apart, and a filter lists only the matching ones. The scene editor's
+  picker also shows each device's type and room. Same-named entries showed as repeated or wrong options, and picking
+  one could select another device.
+- Deleting or exporting a workflow that the server refuses shows the server's reason, such as a workflow a blueprint
+  installed. The dialog closed without a word.
+- A required field of a plugin form or a workload parameter shows one asterisk, not two.
+
+## [1.4.0] - 2026-12-15
+
+Upgrading from 1.3.0:
+
+- The upgrade is a full stop: stop the fleet and start it on this release. `ReeveRollFrom` is 1.4.0, so no 1.3.0
+  replica serves beside it. Coming from a 1.4.0 prerelease is a full stop as well.
+- The images carry the tags `1.4.0`, `1.4` and `1`, and `latest` moves to 1.4.0.
 - The heartbeat of a pool session moved from `Plugins:Pools:Default:HeartbeatSeconds` to
   `Plugins:Pools:HeartbeatSeconds` and now holds for every pool. The grace after a lost session (30 seconds with the
   default heartbeat) follows the setting. The old key is ignored, so a value set under it has no effect; see [plugin
@@ -65,8 +168,9 @@ Upgrading:
   heartbeat and safety margin that is a time to live of 33 seconds or more. Raise `Plugins:Pools:HeartbeatSeconds` or
   lower `ClusterMutex:TimeToLive`. The refusal holds for every host.
 - **The backend launches no pool process and speaks no pipes.** A pool is a process that dials the backend with a token,
-  in every deployment, and Reeve deploys it as an application through its workload provider ([plugin
-  pools](docs/operations/plugin-pools.md)).
+  in every deployment: the chart's Deployment, the Compose service `plugin-pool`, and the developer's second command
+  (`dotnet run --project backend/src/Reeve.PluginHost --launch-profile pool`, [getting
+  started](docs/development/getting-started.md#running-the-backend-from-source)).
   - `Plugins:Pools:Default:Launch`, `HostPath`, `StartTimeout`, `RestartDelay`, `RestartDelayMax`, `StableAfter` and
     `ShutdownTimeout` are removed. A leftover one is ignored like any unknown key, `Launch=Child` included: the backend
     starts and launches nothing.
@@ -249,17 +353,6 @@ Upgrading:
 
 ### Added
 
-- **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
-  and stop, removal that keeps the data by default, and boot-time enforcement. A type may be single per installation,
-  and a plugin with an application type's id gets no instance ([applications](docs/architecture/applications.md)).
-- **Deploying the Matter bridge from its tab.** While the bridge is not deployed, the Matter Bridge Overview tab offers
-  its settings, a review of what it needs and the deploy. Once it is deployed, the same card stops, starts, removes and
-  reconfigures it ([Matter bridge](docs/operations/matter-bridge.md#deploying-it)).
-- **Updating an application.** An application keeps the manifest it was deployed with until the operator updates it.
-  When a Reeve upgrade ships another version of its type, the Matter Bridge Overview card offers a review of the new
-  version's settings and requirements and starts the update, which the workload update walk applies and rolls back
-  when the bridge does not become healthy ([applications](docs/architecture/applications.md#updating), [Matter
-  bridge](docs/operations/matter-bridge.md#updating-the-bridge)).
 - **Reeve SDK 1.6.0.** The host provides SDK 1.6.0, so a plugin whose manifest requires it installs. The SDK adds the
   `Chime` device type and the sensor readings `rainDetected` and `freezeDetected`.
 - **Chimes.** A `Chime` device (`chime.command` with the token `play`, `chime.sound`, `chime.enabled`) plays a sound once
@@ -269,21 +362,6 @@ Upgrading:
 - **Rain and freeze readings.** A `Sensor` can report `sensor.rainDetected` and `sensor.freezeDetected`. They show on
   tiles like a leak does ("Raining" and "Freezing"), a freeze raises the room's safety alarm and rain does not, and the
   Matter bridge exposes them as a Rain Sensor and a Water Freeze Detector.
-- **Reeve SDK 1.9.0.** The host provides SDK 1.9.0, so a plugin whose manifest requires it installs. SDK 1.7.0 adds the
-  `Appliance` device type and the sensor energy price; SDK 1.8.0 adds the `workflows.script-host` permission code,
-  which the host parses; SDK 1.9.0 seals a secret a plugin sends to its adapter with X-Wing, the hybrid post-quantum
-  KEM that combines ML-KEM-768 with X25519, when the adapter is built against SDK 1.9.0 or later, and still with X25519
-  to an adapter built against SDK 1.8 or earlier. A plugin seals with the SDK the host provides, and a host older than
-  SDK 1.9.0 refuses the key of a newer adapter, so its secrets do not reach it; a plugin's host floor follows only its
-  `Reeve.PluginAbstractions` version, so build a plugin and its adapter against the same SDK.
-- **Appliances.** An `Appliance` device (a washer, dryer, dishwasher, oven, cooktop, microwave or refrigerator) reports
-  its programme state, programme, phase, time left and error, and takes the write-only verbs `start`, `pause`,
-  `resume` and `stop`. The web application shows it with the verbs its state accepts, its programme and power, and
-  the mobile companion shows its state and time left on the tile. A scene does not capture the verbs. The Matter
-  bridge exposes washers, dryers and dishwashers as their Matter device types with Operational State and programme
-  modes.
-- **Energy price.** A `Sensor` can report `sensor.energyPrice` per kilowatt-hour with its currency in
-  `sensor.energyPriceCurrency`; tiles and controls show it as "0.273 /kWh".
 - **Plugin pools.** A pool is a process that runs plugin types and connects to the backend with a token. On a clustered
   backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a person,
   an automation or another plugin does with a running instance reaches it from every replica (see the next entry). The
@@ -402,11 +480,6 @@ Upgrading:
 
 ### Changed
 
-- C# Script blocks compile against the SDK's script environment (`Reeve.PluginAbstractions.CSharpScriptEnvironment`),
-  and the editor's cheat sheet lists its globals, imports and assemblies. A script now also imports
-  `Microsoft.Extensions.Logging` and `ReeveWorkflow.Abstractions`, so `Logger.LogInformation(...)` compiles, and no
-  longer sees the backend's REST DTOs. A `Device` or `Room` port value is the SDK's `DeviceRef` or `RoomRef`, which a
-  script can name; its JSON form is still the id string, and an id that is not in the canonical `D` form is refused.
 - On a clustered backend the triggers of a pooled plugin are armed by the replica that holds the pool's session, and no
   longer by the replica that holds the `trigger-host` kind, which could not reach the pool and left them unarmed. They
   arm when the session of the pool is admitted, a restart of their type restarts them at that replica, and losing the
@@ -555,10 +628,6 @@ Upgrading:
 
 ### Fixed
 
-- The mobile app's Devices tab has "+ Add device", which opens pairing. No screen of the app led to pairing,
-  so a Matter device could be paired from the phone only through the launcher shortcut.
-- A workload parameter form shows a manifest's integer and boolean defaults. It showed only text defaults, so an
-  integer parameter started empty.
 - Adding a blueprint, widget or resource index repository whose host is refused names the host and the list that
   refuses it: the egress allowlist (the panel, or `Managed:Egress`) or `Repositories:AllowedHosts`. A blueprint or
   widget repository said to use github.com or gitlab.com instead, and a resource index gave no reason.
@@ -584,35 +653,28 @@ Upgrading:
   device with the Matter plugin in a pool failed at once with `The host services of type:matter are disposed`. These
   are now the instance's, so the device events and issues of an action step in a pool reach the instance, where they
   were dropped.
-- Creating, editing, enabling, disabling and deleting an automation, and adding, changing or removing its triggers,
-  are audited as `automation.created`, `automation.updated`, `automation.enabled_changed`, `automation.deleted` and
-  `automation.trigger.added`, `automation.trigger.updated`, `automation.trigger.removed`. They were not. A trigger
-  entry names the trigger type and never its configuration, so a webhook secret does not reach the audit trail.
-- Syncing a resource index by hand carries on when the operator leaves the page. It ran on the request, so leaving
-  cancelled the child repository syncs and the marketplace kept showing stale versions. It now runs until it finishes,
-  the ten-minute limit passes or the backend stops, as a plugin repository sync does. An audit entry for an action
-  that was carried out is written even when the request that caused it was aborted, within a ten-second limit.
-- Moving a plugin type to a pool that no replica reports is refused with `not_pool_host` and a text that says so and
-  to check that the pool's host is running with its token and try again. When the replicas' reports cannot be read it
-  says that whether the pool is connected cannot be told now and to try again shortly. The text talked of replicas twice
-  and named no next step.
-- A device command a plugin in a pool refuses reads "The command was not carried out: " and the plugin's message, where it
-  began the message with the plugin's exception class name. The class name stays in the backend log. The status stays 502
-  with `device.command.failed`, as a plugin's refusal is not told apart from other failures.
-- Updating a plugin keeps an optional permission the operator declined declined. The update listed every requested
-  permission that was not granted as new and ticked it, so clicking through granted it. Only what the new version asks
-  for and the installed one did not is listed as new, an optional ask starts unticked, and a declined optional
-  permission is named as staying off. Newly requested device types and hosts start unticked as well. A grant of all
-  hosts or all device types covers every named host or type the new version requests: it is no new ask and the update
-  keeps those entries granted. An update whose current grant could not be read is blocked with a retry, where it would
-  have replaced the grant by the required permissions alone.
-- The device pickers of the scene editor, the chart widget's series editor, the utility meter dialog and the audit log
-  actor filter tell entries with the same name apart, and a filter lists only the matching ones. The scene editor's
-  picker also shows each device's type and room. Same-named entries showed as repeated or wrong options, and picking
-  one could select another device.
-- Deleting or exporting a workflow that the server refuses shows the server's reason, such as a workflow a blueprint
-  installed. The dialog closed without a word.
-- A required field of a plugin form or a workload parameter shows one asterisk, not two.
+
+## [1.4.0-rc.4] - 2026-12-14
+
+The fourth prerelease of 1.4.0, for testing. It is not meant for production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.4.0-rc.4/CHANGELOG.md#unreleased)
+  lists. Against 1.4.0-rc.3 a refused blueprint, widget or resource index repository names the host and the list that
+  refuses it, and a refused repository credential host lists the forms a host takes.
+- Everything the 1.4.0-rc.1 section below says holds for this build. Moving from 1.4.0-rc.3 to it is a full stop: stop
+  the fleet and start it on this build.
+- The images carry only the tag `1.4.0-rc.4`, and `latest` stays on 1.3.0.
+
+## [1.4.0-rc.3] - 2026-12-14
+
+The third prerelease of 1.4.0, for testing. It is not meant for production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.4.0-rc.3/CHANGELOG.md#unreleased)
+  lists. Against 1.4.0-rc.2 it fixes a host that is stopped again after it was disposed: the publisher that forwards
+  device state changes to plugin pools on other replicas failed that stop with `ObjectDisposedException`.
+- Everything the 1.4.0-rc.1 section below says holds for this build. Moving from 1.4.0-rc.2 to it is a full stop: stop
+  the fleet and start it on this build.
+- The images carry only the tag `1.4.0-rc.3`, and `latest` stays on 1.3.0.
 
 ## [1.4.0-rc.2] - 2026-12-14
 
