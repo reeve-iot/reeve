@@ -40,6 +40,7 @@ import { configHostFieldErrors, invalidConfigFieldsOf, serverRefusedFields } fro
 import { usePluginConfigFields } from './usePluginConfigFields'
 import { getInitialConfig } from './pluginConfigInitial'
 import { computeUpdatePrefillParameters, computeUpdatePrefillProvider } from './pluginUpdatePrefill'
+import { mergeUpdateGrant } from './pluginUpdateGrant'
 import { useUpdateDiff } from './useUpdateDiff'
 import { adoptableWorkloads } from './resourceAdoption'
 import { PoolPicker } from './PoolPicker'
@@ -344,7 +345,15 @@ export function WorkloadInstallWizard({
     [isUpdate, currentWorkloadsQuery.data],
   )
 
-  const { steps, asks: updateAsks, cleanUpdate, consentPreview, diffPending } = useUpdateDiff({
+  const {
+    steps,
+    asks: updateAsks,
+    declinedOptional,
+    currentGrant,
+    cleanUpdate,
+    consentPreview,
+    diffPending,
+  } = useUpdateDiff({
     open,
     isUpdate,
     updateForInstanceId,
@@ -409,9 +418,9 @@ export function WorkloadInstallWizard({
       retainedRestore: {},
     })
     setStepValidity({ canAdvance: false })
-    setGrantedCodes(requested.map((r) => r.code))
-    setGrantedTypes(requestedTypes)
-    setGrantedHosts(requestedHosts)
+    setGrantedCodes(isUpdate ? [] : requested.map((r) => r.code))
+    setGrantedTypes(isUpdate ? [] : requestedTypes)
+    setGrantedHosts(isUpdate ? [] : requestedHosts)
     setConfig(getInitialConfig(configFields))
     setConfigDirty(false)
     setRevealConfigErrors(false)
@@ -474,14 +483,25 @@ export function WorkloadInstallWizard({
 
   function buildReq(acknowledgedAnomalies?: string[]): InstallPluginFromRepositoryRequest {
     const identity = installIdentity()
+    const grant = isUpdate
+      ? mergeUpdateGrant(
+          currentGrant.grantedCodes,
+          currentGrant.grantedDeviceTypes,
+          currentGrant.grantedHosts,
+          { grantedCodes, grantedDeviceTypes: grantedTypes, grantedHosts },
+          requested.map((r) => r.code),
+          requestedTypes,
+          requestedHosts,
+        )
+      : { grantedCodes, grantedDeviceTypes: grantedTypes, grantedHosts }
 
     const request = buildWorkloadInstallRequest({
       version: version!,
       identity,
       config,
-      grantedPermissions: grantedCodes,
-      grantedDeviceTypes: grantedTypes,
-      grantedHosts,
+      grantedPermissions: grant.grantedCodes,
+      grantedDeviceTypes: grant.grantedDeviceTypes,
+      grantedHosts: grant.grantedHosts,
       consentInherited,
       state: wizardState,
       acknowledgedAnomalies,
@@ -688,6 +708,7 @@ export function WorkloadInstallWizard({
                 <PluginUpdateConsentDiff
                   preview={consentPreview}
                   asks={updateAsks}
+                  declinedOptional={declinedOptional}
                   checkedAsks={{
                     grantedCodes,
                     grantedDeviceTypes: grantedTypes,

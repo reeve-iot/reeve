@@ -6,6 +6,12 @@ export interface GrantSelection {
   grantedHosts: string[]
 }
 
+export interface InstalledRequests {
+  codes: string[]
+  deviceTypes: string[]
+  hosts: string[]
+}
+
 export function additionalUpdateAsks(
   latestRequestedPermissions: RequestedPermission[],
   latestRequestedDeviceTypes: string[],
@@ -13,15 +19,35 @@ export function additionalUpdateAsks(
   currentGrantedCodes: string[],
   currentGrantedDeviceTypes: string[],
   currentGrantedHosts: string[],
+  installed: InstalledRequests,
 ): { permissions: RequestedPermission[]; deviceTypes: string[]; hosts: string[] } {
   const grantedCodes = new Set(currentGrantedCodes)
   const grantedTypes = new Set(currentGrantedDeviceTypes)
   const grantedHostsLower = new Set(currentGrantedHosts.map((h) => h.toLowerCase()))
+  const installedCodes = new Set(installed.codes)
+  const installedTypes = new Set(installed.deviceTypes)
+  const installedHostsLower = new Set(installed.hosts.map((h) => h.toLowerCase()))
   return {
-    permissions: latestRequestedPermissions.filter((p) => !grantedCodes.has(p.code)),
-    deviceTypes: latestRequestedDeviceTypes.filter((t) => !grantedTypes.has(t)),
-    hosts: latestRequestedHosts.filter((h) => !grantedHostsLower.has(h.toLowerCase())),
+    permissions: latestRequestedPermissions.filter(
+      (p) => !grantedCodes.has(p.code) && (p.required || !installedCodes.has(p.code)),
+    ),
+    deviceTypes: latestRequestedDeviceTypes.filter((t) => !grantedTypes.has(t) && !installedTypes.has(t)),
+    hosts: latestRequestedHosts.filter(
+      (h) => !grantedHostsLower.has(h.toLowerCase()) && !installedHostsLower.has(h.toLowerCase()),
+    ),
   }
+}
+
+export function declinedOptionalPermissions(
+  latestRequestedPermissions: RequestedPermission[],
+  currentGrantedCodes: string[],
+  installedRequestedCodes: string[],
+): string[] {
+  const granted = new Set(currentGrantedCodes)
+  const installed = new Set(installedRequestedCodes)
+  return latestRequestedPermissions
+    .filter((p) => !p.required && installed.has(p.code) && !granted.has(p.code))
+    .map((p) => p.code)
 }
 
 export function mergeUpdateGrant(
