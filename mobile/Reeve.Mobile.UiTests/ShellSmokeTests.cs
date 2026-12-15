@@ -27,6 +27,24 @@ public sealed class ShellSmokeTests(AppiumFixture fixture) : IClassFixture<Appiu
     }
 
     [RequiresDeviceFact]
+    public void TheDevicesTabOpensThePairingScreen()
+    {
+        var driver = fixture.Driver;
+
+        driver.FindElement(MobileBy.Id("TabDevices")).Click();
+        driver.FindElement(MobileBy.Id("DevicesAddDevice")).Click();
+
+        var wait = new WebDriverWait(driver, TimeSpan.FromSeconds(10))
+        {
+            PollingInterval = TimeSpan.FromMilliseconds(250),
+            Message = "tapping '+ Add device' on the Devices tab should open the pairing screen, which never appeared",
+        };
+        wait.Until(d => d.FindElements(MobileBy.Id("OnboardingChoosingTitle")).Count > 0);
+
+        driver.Navigate().Back();
+    }
+
+    [RequiresDeviceFact]
     public void EveryTabTargetMeetsTheMinimumTouchSize()
     {
         var driver = fixture.Driver;
