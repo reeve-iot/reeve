@@ -106,6 +106,7 @@ public sealed class SceneCaptureTests
     [InlineData("MediaPlayer", DeviceType.MediaPlayer, "mediaplayer.command", "play")]
     [InlineData("Valve", DeviceType.Valve, "valve.state", "stopped")]
     [InlineData("Chime", DeviceType.Chime, "chime.command", "play")]
+    [InlineData("Appliance", DeviceType.Appliance, "appliance.command", "start")]
     public async Task A_command_with_no_resting_token_is_never_captured(
         string deviceType, DeviceType canonicalType, string key, string token)
     {

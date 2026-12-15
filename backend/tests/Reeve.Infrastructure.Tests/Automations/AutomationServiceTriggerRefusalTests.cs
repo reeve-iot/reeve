@@ -135,6 +135,20 @@ public sealed class AutomationServiceTriggerRefusalTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_state_change_trigger_on_an_appliance_command_is_refused()
+    {
+        var washer = new ApplianceDevice(Guid.NewGuid(), "0x00124b0022aa55ef", "Washer", Online: true, LastUpdateUtc: DateTimeOffset.UnixEpoch, OperationalState: "running");
+        await SeedAutomationAsync();
+        var deviceId = await SeedDeviceAsync(DeviceTypes.Appliance, washer);
+
+        var act = () => Service().AddTriggerAsync(userId, automationId, new CreateAutomationTriggerRequest(
+            "StateChange", $$"""{"toValue":"start","deviceId":"{{deviceId}}","canonicalCapabilityKey":"appliance.command"}"""));
+
+        (await act.Should().ThrowAsync<ArgumentException>()).And.Message.Should().Contain("appliance.command");
+        db.AutomationTriggers.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_state_change_trigger_on_a_key_the_device_never_reports_is_refused()
     {
         var light = new LightDevice(Guid.NewGuid(), "0x00124b0022aa55cc", "Light", Online: true, LastUpdateUtc: DateTimeOffset.UnixEpoch, IsOn: false);

@@ -309,6 +309,7 @@ public sealed class PluginWireTests
             new DiscoveredVacuumDevice("s", "n", "t", options, UnmappedProperties: unmapped) { SelectedAreas = new DiscoveredTokenSetFeature("areas", "Areas", true, ["kitchen"]) },
             new DiscoveredCameraDevice("s", "n", "t", options, toggle),
             new DiscoveredChimeDevice("s", "n", "t", options, options, toggle, unmapped),
+            new DiscoveredApplianceDevice("s", "n", "t", options, options, options, options, RemainingTime: numeric, IsOn: toggle, UnmappedProperties: unmapped),
             new DiscoveredUnknownDevice("s", "n", "t", unmapped),
         }.ToDictionary(device => device.GetType().Name);
     }

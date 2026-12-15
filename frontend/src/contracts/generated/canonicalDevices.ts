@@ -97,6 +97,15 @@ export type ThreeLevelAutoToken = z.infer<typeof threeLevelAutoTokenSchema>
 export const chimeCommandTokenSchema = z.enum(['play'])
 export type ChimeCommandToken = z.infer<typeof chimeCommandTokenSchema>
 
+export const applianceDeviceClassTokenSchema = z.enum(['microwave_oven', 'oven', 'cooktop', 'dishwasher', 'laundry_washer', 'laundry_dryer', 'refrigerator'])
+export type ApplianceDeviceClassToken = z.infer<typeof applianceDeviceClassTokenSchema>
+
+export const applianceOperationalStateTokenSchema = z.enum(['stopped', 'running', 'paused', 'error'])
+export type ApplianceOperationalStateToken = z.infer<typeof applianceOperationalStateTokenSchema>
+
+export const applianceCommandTokenSchema = z.enum(['start', 'pause', 'resume', 'stop'])
+export type ApplianceCommandToken = z.infer<typeof applianceCommandTokenSchema>
+
 export const ColorModel = {
   Rgb: 0,
   HueSaturation: 1,
@@ -258,6 +267,8 @@ export const sensorDeviceSchema = z.object({
   radon: z.number().nullable().optional(),
   rainDetected: z.boolean().nullable().optional(),
   freezeDetected: z.boolean().nullable().optional(),
+  energyPrice: z.number().nullable().optional(),
+  energyPriceCurrency: z.string().nullable().optional(),
   unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),
 }).passthrough()
 export type SensorDevice = z.infer<typeof sensorDeviceSchema>
@@ -598,6 +609,25 @@ export const chimeDeviceSchema = z.object({
 }).passthrough()
 export type ChimeDevice = z.infer<typeof chimeDeviceSchema>
 
+export const applianceDeviceSchema = z.object({
+  id: guidSchema,
+  sourceId: z.string(),
+  friendlyName: z.string(),
+  type: z.literal('Appliance'),
+  online: z.boolean(),
+  lastUpdateUtc: isoDateTimeSchema.nullable(),
+  deviceClass: applianceDeviceClassTokenSchema.nullable().optional(),
+  operationalState: applianceOperationalStateTokenSchema.nullable().optional(),
+  command: applianceCommandTokenSchema.nullable().optional(),
+  mode: z.string().nullable().optional(),
+  phase: z.string().nullable().optional(),
+  remainingTime: z.number().nullable().optional(),
+  error: z.string().nullable().optional(),
+  isOn: z.boolean().nullable().optional(),
+  unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),
+}).passthrough()
+export type ApplianceDevice = z.infer<typeof applianceDeviceSchema>
+
 export interface CanonicalCapabilityDescriptor {
   key: string
   kind: CapabilityKind
@@ -681,6 +711,8 @@ export const canonicalCapabilityCatalog = {
     { key: 'sensor.radon', kind: 'Number', label: 'Radon', unit: 'becquerel_per_cubic_meter' },
     { key: 'sensor.rainDetected', kind: 'Toggle', label: 'Rain detected' },
     { key: 'sensor.freezeDetected', kind: 'Toggle', label: 'Freeze detected' },
+    { key: 'sensor.energyPrice', kind: 'Number', label: 'Energy price', unit: 'currency_per_kilowatt_hour' },
+    { key: 'sensor.energyPriceCurrency', kind: 'Text', label: 'Energy price currency' },
   ],
   Climate: [
     { key: 'climate.currentTemperature', kind: 'Number', label: 'Current temperature', unit: 'celsius' },
@@ -864,6 +896,16 @@ export const canonicalCapabilityCatalog = {
     { key: 'chime.command', kind: 'Enum', label: 'Command', allowedTokens: ['play'], isCommand: true },
     { key: 'chime.sound', kind: 'OpenEnum', label: 'Sound', role: 'Setting' },
     { key: 'chime.enabled', kind: 'Toggle', label: 'Enabled', role: 'Setting' },
+  ],
+  Appliance: [
+    { key: 'appliance.deviceClass', kind: 'Enum', label: 'Device class', allowedTokens: ['microwave_oven', 'oven', 'cooktop', 'dishwasher', 'laundry_washer', 'laundry_dryer', 'refrigerator'] },
+    { key: 'appliance.operationalState', kind: 'Enum', label: 'Operational state', allowedTokens: ['stopped', 'running', 'paused', 'error'] },
+    { key: 'appliance.command', kind: 'Enum', label: 'Command', allowedTokens: ['start', 'pause', 'resume', 'stop'], isCommand: true },
+    { key: 'appliance.mode', kind: 'OpenEnum', label: 'Mode' },
+    { key: 'appliance.phase', kind: 'Text', label: 'Phase' },
+    { key: 'appliance.remainingTime', kind: 'Number', label: 'Remaining time', unit: 'second', min: 0, max: 259200 },
+    { key: 'appliance.error', kind: 'Text', label: 'Error' },
+    { key: 'appliance.isOn', kind: 'Toggle', label: 'Is on' },
   ],
 } as const satisfies Record<string, readonly CanonicalCapabilityDescriptor[]>
 

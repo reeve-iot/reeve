@@ -17,6 +17,7 @@ using Reeve.Application.Automations;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Scripting;
 using Reeve.PluginAbstractions;
+using CSharpScriptEnvironment = Reeve.Infrastructure.Automations.Scripting.CSharpScriptEnvironment;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests;

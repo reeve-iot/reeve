@@ -33,6 +33,7 @@ internal static class DiscoveredDeviceDescriptors
         DiscoveredSceneControllerDevice sceneController => SceneController(sceneController),
         DiscoveredCameraDevice camera => Camera(camera),
         DiscoveredChimeDevice chime => Chime(chime),
+        DiscoveredApplianceDevice appliance => Appliance(appliance),
         _ => null,
     };
 
@@ -110,6 +111,8 @@ internal static class DiscoveredDeviceDescriptors
             .Number("sensor.nitrogenDioxide", sensor.NitrogenDioxide)
             .Number("sensor.ozone", sensor.Ozone)
             .Number("sensor.radon", sensor.Radon)
+            .Number("sensor.energyPrice", sensor.EnergyPrice)
+            .ReadOnlyText("sensor.energyPriceCurrency", sensor.EnergyPriceCurrency)
             .Build();
 
     private static CapabilityAvailabilityDescriptor Climate(DiscoveredClimateDevice climate) =>
@@ -226,6 +229,18 @@ internal static class DiscoveredDeviceDescriptors
             .RequiredEnum("chime.command", chime.Command)
             .OpenEnumWithOptions("chime.sound", chime.Sound)
             .Toggle("chime.enabled", chime.Enabled)
+            .Build();
+
+    private static CapabilityAvailabilityDescriptor Appliance(DiscoveredApplianceDevice appliance) =>
+        new DiscoveredFeatureDeclarations(CanonicalDeviceType.Appliance)
+            .ReadOnlyEnum("appliance.deviceClass", appliance.DeviceClass)
+            .ReadOnlyEnum("appliance.operationalState", appliance.OperationalState)
+            .Enum("appliance.command", appliance.Command)
+            .OpenEnumWithOptions("appliance.mode", appliance.Mode)
+            .ReadOnlyText("appliance.phase", appliance.Phase)
+            .ReadOnlyNumber("appliance.remainingTime", appliance.RemainingTime)
+            .ReadOnlyText("appliance.error", appliance.Error)
+            .Toggle("appliance.isOn", appliance.IsOn)
             .Build();
 
     private static CapabilityAvailabilityDescriptor Humidifier(DiscoveredHumidifierDevice humidifier) =>

@@ -44,7 +44,7 @@ public sealed class ParseManifestPermissionsTests
     [Fact]
     public void All_valid_codes_parse_verbatim()
     {
-        var json = """, "permissions": ["devices.read","devices.control","scenes.control","settings","oauth.client","http.outbound","cache","storage","plugins.invoke","users.push","http.endpoints","workloads.deploy","workloads.command","devices.events.write"], "hosts": ["*"]""";
+        var json = """, "permissions": ["devices.read","devices.control","scenes.control","settings","oauth.client","http.outbound","cache","storage","plugins.invoke","users.push","http.endpoints","workloads.deploy","workloads.command","devices.events.write","workflows.script-host"], "hosts": ["*"]""";
         Parse(json).Permissions.Codes.Should().BeEquivalentTo(Reeve.PluginAbstractions.PluginPermissions.All);
     }
 
