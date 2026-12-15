@@ -211,12 +211,10 @@ public static class MauiProgram
 
         builder.Services.AddTransient<TwoFactorChallengeViewModel>();
         builder.Services.AddTransient<HomeViewModel>();
-        builder.Services.AddTransient<FavoritesViewModel>();
         builder.Services.AddTransient<DeviceDetailViewModel>();
         builder.Services.AddTransient<AutomationsViewModel>();
         builder.Services.AddTransient<AuditViewModel>();
         builder.Services.AddTransient<UserManagementViewModel>();
-        builder.Services.AddTransient<DeviceManagementViewModel>();
         builder.Services.AddTransient<OnboardingViewModel>();
         builder.Services.AddTransient<LogicalDevicesViewModel>();
         builder.Services.AddTransient<LogicalDeviceDetailViewModel>();
@@ -240,9 +238,7 @@ public static class MauiProgram
         builder.Services.AddTransient<ChangePasswordPage>();
 
         builder.Services.AddTransient<TwoFactorChallengePage>();
-        builder.Services.AddTransient<FavoritesPage>();
         builder.Services.AddTransient<DeviceDetailPage>();
-        builder.Services.AddTransient<DeviceManagementPage>();
         builder.Services.AddTransient<OnboardingPage>();
         builder.Services.AddTransient<LogicalDeviceListPage>();
         builder.Services.AddTransient<LogicalDeviceDetailPage>();

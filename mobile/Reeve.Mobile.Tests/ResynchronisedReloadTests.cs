@@ -110,24 +110,6 @@ public sealed class ResynchronisedReloadTests
     }
 
     [Fact]
-    public async Task Favourites_reload_on_the_spread_list_refresh_but_not_before_their_first_load()
-    {
-        var reads = new Reads();
-        var updates = new FakeDeviceUpdatesClient();
-        var api = CountingApi(() => reads.Hit());
-        var vm = new FavoritesViewModel(api, new FakeNavigator(), updates, new ViewModeService(api));
-
-        updates.RaiseListRefreshDue();
-        reads.Count.Should().Be(0);
-
-        await vm.InitializeAsync();
-        updates.RaiseListRefreshDue();
-        await reads.ReachedAsync(2);
-
-        reads.Count.Should().Be(2);
-    }
-
-    [Fact]
     public async Task The_device_sheet_re_reads_its_device_after_a_resync()
     {
         var deviceId = Guid.NewGuid();
@@ -162,20 +144,17 @@ public sealed class ResynchronisedReloadTests
         var dashboard = new HomeDashboardViewModel(CountingApi(() => reads.Hit()), new FakeOfflineCacheStore(), updates,
             new FakeFavouritesService(), new FakeNavigator(), new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(new FakeReeveApiClient()), new FakeApiConfigurationStore(), () => DateTimeOffset.UnixEpoch);
         var devices = new HomeViewModel(CountingApi(() => reads.Hit()), new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(new FakeReeveApiClient()));
-        var favouritesApi = CountingApi(() => reads.Hit());
-        var favourites = new FavoritesViewModel(favouritesApi, new FakeNavigator(), updates, new ViewModeService(favouritesApi));
         await dashboard.InitializeAsync();
         await devices.InitializeAsync();
-        await favourites.InitializeAsync();
         var afterFirstLoads = reads.Count;
 
         updates.RaiseResynchronised();
         reads.Count.Should().Be(afterFirstLoads, "the lists wait for the spread refresh, so every phone does not reload at once");
 
         updates.RaiseListRefreshDue();
-        await reads.ReachedAsync(afterFirstLoads + 3);
+        await reads.ReachedAsync(afterFirstLoads + 2);
 
-        reads.Count.Should().Be(afterFirstLoads + 3, "only the spread list refresh reloads a list, once per screen");
+        reads.Count.Should().Be(afterFirstLoads + 2, "only the spread list refresh reloads a list, once per screen");
     }
 
     [Fact]
@@ -187,11 +166,10 @@ public sealed class ResynchronisedReloadTests
             new HomeDashboardViewModel(CountingApi(() => { }), new FakeOfflineCacheStore(), updates,
                 new FakeFavouritesService(), new FakeNavigator(), new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(new FakeReeveApiClient()), new FakeApiConfigurationStore(), () => DateTimeOffset.UnixEpoch),
             new HomeViewModel(CountingApi(() => { }), new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(new FakeReeveApiClient())),
-            new FavoritesViewModel(CountingApi(() => { }), new FakeNavigator(), updates, new ViewModeService(new FakeReeveApiClient())),
             new DeviceDetailViewModel(new FakeReeveApiClient(), new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(new FakeReeveApiClient())),
         };
         updates.ResynchronisedSubscriberCount.Should().Be(1, "the device sheet re-reads its one device at once");
-        updates.ListRefreshDueSubscriberCount.Should().Be(3, "a guard that starts at zero proves nothing");
+        updates.ListRefreshDueSubscriberCount.Should().Be(2, "a guard that starts at zero proves nothing");
 
         foreach (var screen in screens)
         {
