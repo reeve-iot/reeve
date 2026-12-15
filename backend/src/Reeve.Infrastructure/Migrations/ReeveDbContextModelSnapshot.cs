@@ -2849,6 +2849,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("id");
 
                 b.Property<Guid?>("ApplicationId")
+                    .IsConcurrencyToken()
                     .HasColumnType("uuid")
                     .HasColumnName("application_id");
 

@@ -96,6 +96,8 @@ public sealed class PluginPoolServiceTests : IDisposable
             .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
         directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, time);
         sessions = new RecordingSessions(db, poolsOptions);
+        workloadOperations.RestartAsync(default, default)
+            .ReturnsForAnyArgs(WorkloadOperationResult.Success(Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstanceState.Deploying));
         applications.RemovePluginPoolAsync(default, default, null!, default).ReturnsForAnyArgs(async call =>
         {
             await call.ArgAt<Func<CancellationToken, Task>>(2)(CancellationToken.None);
@@ -1335,6 +1337,25 @@ public sealed class PluginPoolServiceTests : IDisposable
         (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "edge")).TokenHash.Should().Be("hash");
         sessions.Closes.Should().BeEmpty();
         await workloadOperations.DidNotReceiveWithAnyArgs().RestartAsync(default, default);
+    }
+
+    [Fact]
+    public async Task Rotate_whose_restart_meets_an_update_that_began_meanwhile_keeps_the_new_token_and_says_it_was_not_restarted()
+    {
+        sessions.WatchedHash = "hash";
+        var workloadId = Guid.NewGuid();
+        var workload = Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.Create(
+            workloadId, EdgeApplication, PluginPoolApplication.TypeId, PluginPoolApplication.TypeId, Now);
+        workloads.ListByPluginInstanceAsync(EdgeApplication, Arg.Any<CancellationToken>()).Returns([workload]);
+        workloadOperations.RestartAsync(workloadId, Arg.Any<CancellationToken>()).Returns(WorkloadOperationResult.Conflict(Guid.NewGuid()));
+
+        var act = () => Sut().RotateTokenAsync(actor, "edge").WaitAsync(HangGuard);
+
+        var refusal = (await act.Should().ThrowAsync<ApplicationRefusedException>()).Which;
+        refusal.Code.Should().Be(ApplicationRefusedException.Busy);
+        refusal.Message.Should().Contain("has a new token").And.Contain("was not restarted");
+        (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "edge")).TokenHash.Should().NotBe("hash");
+        sessions.Closes.Should().ContainSingle();
     }
 
     [Fact]

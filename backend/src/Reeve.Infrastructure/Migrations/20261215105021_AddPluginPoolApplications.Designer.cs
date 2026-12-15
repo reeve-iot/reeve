@@ -2847,6 +2847,7 @@ partial class _20261215105021_AddPluginPoolApplications
                     .HasColumnName("id");
 
                 b.Property<Guid?>("ApplicationId")
+                    .IsConcurrencyToken()
                     .HasColumnType("uuid")
                     .HasColumnName("application_id");
 

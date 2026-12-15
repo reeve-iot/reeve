@@ -145,7 +145,14 @@ public sealed class PluginPoolService(
             db.PluginPools.Remove(row);
         }
 
-        await db.SaveChangesAsync(CancellationToken.None);
+        try
+        {
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+        }
     }
 
     public async Task UpdateAsync(Guid actorUserId, string poolId, int? requiredProcesses, CancellationToken cancellationToken = default)
@@ -190,9 +197,18 @@ public sealed class PluginPoolService(
         db.AuditEntries.Add(AuditEntryOf(actorUserId, TokenRotatedAuditEvent, new { poolId = row.Id }));
         await db.SaveChangesAsync(cancellationToken);
         await sessions.CloseAsync(row.Id, TokenRotatedCloseReason);
-        foreach (var workload in await workloadInstances.ListByPluginInstanceAsync(applicationId, cancellationToken))
+        var updateBegan = false;
+        foreach (var workload in await workloadInstances.ListByPluginInstanceAsync(applicationId, CancellationToken.None))
         {
-            await workloadOperations.RestartAsync(workload.Id, CancellationToken.None);
+            var restart = await workloadOperations.RestartAsync(workload.Id, CancellationToken.None);
+            updateBegan |= restart.Outcome == WorkloadOperationOutcome.Conflict;
+        }
+
+        if (updateBegan)
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Busy,
+                $"The pool '{row.Id}' has a new token, but an update of the pool began before Reeve restarted it, so it was not restarted. Give it a new token again once the update ends.");
         }
     }
 

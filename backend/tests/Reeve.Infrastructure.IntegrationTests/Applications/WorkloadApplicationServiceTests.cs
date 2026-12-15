@@ -508,6 +508,32 @@ public sealed class WorkloadApplicationServiceTests
         (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task A_plugin_pool_deploy_whose_admission_lapses_before_it_materializes_deploys_nothing()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_plugin_pool_deploy_whose_admission_lapses_before_it_materializes_deploys_nothing));
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+        var applicationId = await PoolRowAsync(db);
+        using var lease = new CancellationTokenSource();
+        var admission = Substitute.For<IClusterMutex>();
+        admission.Lost.Returns(lease.Token);
+        mutexes.TryAcquireAsync($"application-change:{applicationId}", Arg.Any<CancellationToken>()).Returns(admission);
+        pins.PinsAsync(Arg.Any<IReadOnlyDictionary<string, IReadOnlyList<string>>>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await lease.CancelAsync();
+                return (IReadOnlyDictionary<string, WorkloadAttachmentPin>)new Dictionary<string, WorkloadAttachmentPin>();
+            });
+
+        var deploy = () => Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), CancellationToken.None);
+
+        var refusal = (await deploy.Should().ThrowAsync<ApplicationRefusedException>()).Which;
+        refusal.Code.Should().Be(ApplicationRefusedException.Busy);
+        refusal.Message.Should().Contain("nothing was deployed");
+        await lifecycle.DidNotReceive().MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
+        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+    }
+
     private static async Task<Guid> PoolRowAsync(ReeveDbContext db, Guid? applicationId = null)
     {
         var id = applicationId ?? Guid.NewGuid();

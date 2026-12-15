@@ -245,11 +245,13 @@ public sealed partial class WorkloadApplicationService(
             profile,
             actorUserId,
             clock.UtcNow);
+        RefuseIfLost(admission, LostBeforeDeployText);
         await RecordReleaseAsync(type, cancellationToken).ConfigureAwait(false);
 
         var pins = await attachmentPins.PinsAsync(
                 WorkloadConsentEnforcer.ConsentedOperatorNetworkNames(read.After, profile), cancellationToken)
             .ConfigureAwait(false);
+        RefuseIfLost(admission, LostBeforeDeployText);
         var materialized = await lifecycle.MaterializeAsync(
             new WorkloadGroupInstall
             {
@@ -953,6 +955,9 @@ public sealed partial class WorkloadApplicationService(
             ?? throw new ApplicationRefusedException(
                 ApplicationRefusedException.Busy,
                 "Another change to the application is in progress. Try again once it finishes.");
+
+    private const string LostBeforeDeployText =
+        "This replica lost its hold on the application before it deployed it, so nothing was deployed. Try again.";
 
     private static void RefuseIfLost(
         IClusterMutex admission,

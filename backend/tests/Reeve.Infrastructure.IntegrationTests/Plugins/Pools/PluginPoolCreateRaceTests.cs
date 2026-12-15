@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -9,6 +10,7 @@ using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.Contracts;
+using Reeve.Contracts.Applications;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Managed;
@@ -65,6 +67,73 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
             db.PluginPools.RemoveRange(await db.PluginPools.Where(pool => pool.Id == poolId).ToListAsync());
             await db.SaveChangesAsync();
             await db.AuditEntries.Where(entry => entry.EventType == PluginPoolService.CreatedAuditEvent && entry.UserId == actor).ExecuteDeleteAsync();
+        }
+    }
+
+    [Fact]
+    public async Task A_failed_deploy_leaves_the_pool_that_replaced_its_row_before_the_cleanup_deleted_it()
+    {
+        var poolId = $"swap-{Guid.NewGuid():N}"[..20];
+        var replacement = Guid.NewGuid();
+        var applications = Substitute.For<IWorkloadApplicationService>();
+        applications.DeployPluginPoolAsync(default, default, null!, default)
+            .ReturnsForAnyArgs<Task<ApplicationDto>>(_ => throw new ApplicationRefusedException(ApplicationRefusedException.Invalid, "refused"));
+        try
+        {
+            await using var scope = world.Scope();
+            var options = new DbContextOptionsBuilder<ReeveDbContext>(scope.ServiceProvider.GetRequiredService<DbContextOptions<ReeveDbContext>>())
+                .AddInterceptors(new RivalBeforeThePoolIsDeleted(() => ReplaceAsync(poolId, replacement)))
+                .Options;
+            await using var db = new ReeveDbContext(options);
+            var service = PoolServiceRig.Create(db, new FixedClock(), applications: applications);
+
+            var act = () => service.DeployAsync(
+                Guid.NewGuid(), new PluginPoolDeployRequest { Id = poolId, Name = "Swap", RequirementsFingerprint = "fingerprint" });
+
+            await act.Should().ThrowAsync<ApplicationRefusedException>().WaitAsync(HangGuard);
+            await using var check = world.Scope();
+            var rows = await check.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools.AsNoTracking()
+                .Where(pool => pool.Id == poolId).ToListAsync();
+            rows.Should().ContainSingle().Which.ApplicationId.Should().Be(replacement);
+        }
+        finally
+        {
+            await using var scope = world.Scope();
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            db.PluginPools.RemoveRange(await db.PluginPools.Where(pool => pool.Id == poolId).ToListAsync());
+            await db.SaveChangesAsync();
+        }
+    }
+
+    private async Task ReplaceAsync(string poolId, Guid applicationId)
+    {
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        db.PluginPools.Remove(await db.PluginPools.SingleAsync(pool => pool.Id == poolId));
+        await db.SaveChangesAsync();
+        db.PluginPools.Add(PluginPool.ForApplication(poolId, "Replacement", "hash", "protected", applicationId, Moment));
+        await db.SaveChangesAsync();
+    }
+
+    private sealed class FixedClock : ISystemClock
+    {
+        public DateTimeOffset UtcNow => Moment;
+    }
+
+    private sealed class RivalBeforeThePoolIsDeleted(Func<Task> rival) : SaveChangesInterceptor
+    {
+        private int fired;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var deletesAPool = eventData.Context!.ChangeTracker.Entries<PluginPool>().Any(entry => entry.State == EntityState.Deleted);
+            if (deletesAPool && Interlocked.Exchange(ref fired, 1) == 0)
+            {
+                await rival();
+            }
+
+            return result;
         }
     }
 

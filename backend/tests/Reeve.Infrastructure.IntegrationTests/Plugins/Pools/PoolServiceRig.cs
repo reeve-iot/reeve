@@ -30,6 +30,13 @@ internal static class PoolServiceRig
         IWorkloadInstanceRepository? workloads = null, IWorkloadOperationsService? workloadOperations = null)
     {
         var directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
+        if (workloadOperations is null)
+        {
+            workloadOperations = Substitute.For<IWorkloadOperationsService>();
+            workloadOperations.RestartAsync(default, default)
+                .ReturnsForAnyArgs(WorkloadOperationResult.Success(Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstanceState.Deploying));
+        }
+
         return new PluginPoolService(
             db, Substitute.For<IAuthorizationService>(), clock, registry ?? EmptyRegistry(),
             directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, directory,
@@ -43,7 +50,7 @@ internal static class PoolServiceRig
             applications ?? Substitute.For<IWorkloadApplicationService>(),
             Tokens,
             workloads ?? Substitute.For<IWorkloadInstanceRepository>(),
-            workloadOperations ?? Substitute.For<IWorkloadOperationsService>(), Substitute.For<IActiveWorkloadIntentProvider>());
+            workloadOperations, Substitute.For<IActiveWorkloadIntentProvider>());
     }
 
     public static PluginRegistry EmptyRegistry() =>

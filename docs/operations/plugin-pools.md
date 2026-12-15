@@ -251,7 +251,9 @@ sends the pool a shutdown request that says "its token was rotated", and the old
 restarts the pool's workload, so the provider creates it again with the new token, and the pool connects with it. A
 stopped pool gets the new token when it is started. A pool on the Manual provider connects again once you apply its
 artifact again ([with the Manual provider](#with-the-manual-provider)). While the pools are being updated a new token
-is refused with `Busy`; give it once the update ends. A rotation or a
+is refused with `Busy`; give it once the update ends. When an update begins between the new token and the restart,
+the pool keeps the new token but is not restarted, and the answer is `Busy` with a text that says so: give it a new
+token again once the update ends. A rotation or a
 deletion that lands after the pool's handshake was accepted and before the backend published its session sends no
 shutdown request, and the pool ends with exit code 4 instead; the effect is the same.
 
