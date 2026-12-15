@@ -1,4 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { server } from '../../test/server'
 import { findEnabled, setupUser } from '../../test/userEvent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
@@ -323,7 +325,7 @@ const WASHER_DEVICE = makeDevice({
 
 describe('StateChangeTriggerForm — canonical (descriptor-driven)', () => {
   it('offers an appliance its operational state but not its write-only command verbs', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([WASHER_DEVICE])
+    server.use(http.get('/api/devices', () => HttpResponse.json([WASHER_DEVICE])))
     const user = setupUser()
 
     render(<StateChangeTriggerForm configurationJson="{}" onChange={vi.fn()} />)

@@ -3470,6 +3470,28 @@ describe('household override of the tile', () => {
     expect(text).not.toContain(formatCanonicalNumber(23, 'celsius'))
   })
 
+  it.each([
+    [1830, 'Running · 31 min'],
+    [0, 'Running'],
+  ])('speaks a chosen time left of %s seconds only while time is left', (seconds, line) => {
+    renderTile(
+      buildDevice({
+        deviceType: 'Appliance',
+        availabilityDescriptor: descriptor([
+          enumCap('appliance.operationalState', 'Operational state', ['stopped', 'running', 'paused', 'error']),
+          readingCap('appliance.remainingTime', 'Remaining time', 'second'),
+        ]),
+        canonicalState: {
+          'appliance.operationalState': enumState('running'),
+          'appliance.remainingTime': numberState(seconds),
+        },
+        basicTilePreferences: prefs({ stateLine: ['appliance.remainingTime'] }),
+      }),
+    )
+
+    expect(screen.getByTestId('basic-device-state')).toHaveTextContent(new RegExp(`^${line}$`))
+  })
+
   it('keeps the automatic state line when the household chose none', () => {
     const automatic = (() => {
       renderTile(climate())

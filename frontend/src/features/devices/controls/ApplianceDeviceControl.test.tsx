@@ -1,7 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
 import { setupUser } from '../../../test/userEvent'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render } from '../../../test/render'
+import { server } from '../../../test/server'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { ApplianceDeviceControl } from './ApplianceDeviceControl'
 import { formatRemainingTime } from './applianceState'
 import type { TypedApplianceDevice } from '../../../contracts/typedDeviceContracts'
@@ -11,7 +13,6 @@ import {
   type CapabilityAvailability,
   type CanonicalCapabilityStateValue,
 } from '../../../contracts/capabilityAvailability'
-import { apiClient } from '../../../lib/api'
 
 const baseDevice: TypedApplianceDevice = {
   id: 'test-washer',
@@ -34,13 +35,6 @@ const baseDevice: TypedApplianceDevice = {
   },
   features: {},
   unmappedProperties: [],
-}
-
-function createWrapper() {
-  const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
-  return function Wrapper({ children }: { children: React.ReactNode }) {
-    return <QueryClientProvider client={qc}>{children}</QueryClientProvider>
-  }
 }
 
 const deviceClassCap: CapabilityAvailability = {
@@ -104,22 +98,38 @@ const washerIn = (operationalState: string | null, extra: Record<string, Canonic
     ...extra,
   })
 
+let sent: { deviceId: string; body: unknown }[] = []
+
 beforeEach(() => {
-  vi.spyOn(apiClient.devices, 'sendCanonicalCommand').mockResolvedValue(undefined as never)
+  sent = []
+  server.use(
+    http.post('/api/devices/:id/canonical-commands', async ({ request, params }) => {
+      sent.push({ deviceId: String(params.id), body: await request.json() })
+      return HttpResponse.json({
+        commandLogId: '11111111-1111-4111-8111-111111111111',
+        deviceId: String(params.id),
+        commandName: 'canonical.command',
+        status: 'Accepted',
+        failureReason: null,
+        createdAtUtc: '2026-12-15T10:00:00Z',
+        completedAtUtc: null,
+      })
+    }),
+  )
 })
 
 describe('ApplianceDeviceControl', () => {
   it('Pause on a running appliance sends the pause verb on appliance.command', async () => {
     const user = setupUser()
-    render(<ApplianceDeviceControl device={washerIn('running')} canControl />, { wrapper: createWrapper() })
+    render(<ApplianceDeviceControl device={washerIn('running')} canControl />)
 
     await user.click(screen.getByRole('button', { name: 'Pause' }))
 
     await waitFor(() => {
-      expect(vi.mocked(apiClient.devices.sendCanonicalCommand)).toHaveBeenCalledWith('test-washer', {
+      expect(sent).toEqual([{ deviceId: 'test-washer', body: {
         deviceType: CanonicalDeviceType.Appliance,
         values: [{ key: 'appliance.command', kind: CapabilityKind.Enum, tokenValue: 'pause' }],
-      })
+      } }])
     })
   })
 
@@ -129,14 +139,14 @@ describe('ApplianceDeviceControl', () => {
     ['paused', ['Resume', 'Stop'], ['Start', 'Pause']],
     ['error', ['Stop'], ['Start', 'Pause', 'Resume']],
   ])('in the %s state only the verbs the Operational State cluster accepts there are enabled', (state, enabled, disabled) => {
-    render(<ApplianceDeviceControl device={washerIn(state)} canControl />, { wrapper: createWrapper() })
+    render(<ApplianceDeviceControl device={washerIn(state)} canControl />)
 
     for (const name of enabled) expect(screen.getByRole('button', { name })).toBeEnabled()
     for (const name of disabled) expect(screen.getByRole('button', { name })).toBeDisabled()
   })
 
   it('enables every declared verb while the operational state is unknown', () => {
-    render(<ApplianceDeviceControl device={washerIn(null)} canControl />, { wrapper: createWrapper() })
+    render(<ApplianceDeviceControl device={washerIn(null)} canControl />)
 
     for (const name of ['Start', 'Pause', 'Resume', 'Stop']) expect(screen.getByRole('button', { name })).toBeEnabled()
   })
@@ -145,7 +155,7 @@ describe('ApplianceDeviceControl', () => {
     const device = appliance([stateCap, commandCap(['start', 'stop'])], {
       'appliance.operationalState': { kind: CapabilityKind.Enum, text: 'stopped' },
     })
-    render(<ApplianceDeviceControl device={device} canControl />, { wrapper: createWrapper() })
+    render(<ApplianceDeviceControl device={device} canControl />)
 
     expect(screen.getByRole('button', { name: 'Start' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
@@ -157,14 +167,14 @@ describe('ApplianceDeviceControl', () => {
     const device = appliance([deviceClassCap, stateCap], {
       'appliance.operationalState': { kind: CapabilityKind.Enum, text: 'running' },
     })
-    render(<ApplianceDeviceControl device={device} canControl />, { wrapper: createWrapper() })
+    render(<ApplianceDeviceControl device={device} canControl />)
 
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
   })
 
   it('disables the verbs without control rights', () => {
-    render(<ApplianceDeviceControl device={washerIn('running')} canControl={false} />, { wrapper: createWrapper() })
+    render(<ApplianceDeviceControl device={washerIn('running')} canControl={false} />)
 
     expect(screen.getByRole('button', { name: 'Pause' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled()
@@ -175,7 +185,7 @@ describe('ApplianceDeviceControl', () => {
       'appliance.phase': { kind: CapabilityKind.Text, text: 'Rinse' },
       'appliance.remainingTime': { kind: CapabilityKind.Number, number: 3900 },
     })
-    render(<ApplianceDeviceControl device={device} canControl />, { wrapper: createWrapper() })
+    render(<ApplianceDeviceControl device={device} canControl />)
 
     expect(screen.getByTestId('appliance-state')).toHaveTextContent('Running')
     expect(screen.getByText('Laundry washer · Rinse · 1 h 5 min left')).toBeInTheDocument()
@@ -183,29 +193,29 @@ describe('ApplianceDeviceControl', () => {
 
   it('shows the error the appliance reports', () => {
     const device = washerIn('error', { 'appliance.error': { kind: CapabilityKind.Text, text: 'Door open' } })
-    render(<ApplianceDeviceControl device={device} canControl />, { wrapper: createWrapper() })
+    render(<ApplianceDeviceControl device={device} canControl />)
 
     expect(screen.getByRole('alert')).toHaveTextContent('Door open')
   })
 
   it('picking a programme sends appliance.mode as an open enum value', async () => {
     const user = setupUser()
-    render(<ApplianceDeviceControl device={washerIn('stopped')} canControl />, { wrapper: createWrapper() })
+    render(<ApplianceDeviceControl device={washerIn('stopped')} canControl />)
 
     await user.click(screen.getByRole('combobox'))
     await user.click(screen.getByRole('option', { name: /quick 30/i }))
 
     await waitFor(() => {
-      expect(vi.mocked(apiClient.devices.sendCanonicalCommand)).toHaveBeenCalledWith('test-washer', {
+      expect(sent).toEqual([{ deviceId: 'test-washer', body: {
         deviceType: CanonicalDeviceType.Appliance,
         values: [{ key: 'appliance.mode', kind: CapabilityKind.OpenEnum, textValue: 'Quick 30' }],
-      })
+      } }])
     })
   })
 
   it('compact view reports the state and the time left', () => {
     const device = washerIn('paused', { 'appliance.remainingTime': { kind: CapabilityKind.Number, number: 45 } })
-    render(<ApplianceDeviceControl device={device} canControl compact />, { wrapper: createWrapper() })
+    render(<ApplianceDeviceControl device={device} canControl compact />)
 
     expect(screen.getByText('Paused · 45 s left')).toBeInTheDocument()
   })
