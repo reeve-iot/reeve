@@ -43,13 +43,18 @@ public sealed class PoolHostRefusals(
 
     public static PoolHostRefusal AssignmentRefusal(string pluginTypeId, string poolId, PoolHosts hosts)
     {
-        var where = !hosts.Known
-            ? "the host of the pool is not known now"
-            : hosts.HostOf(poolId) is { } host
-                ? $"the pool is hosted by replica '{host.HostReplicaId}'"
-                : "no replica hosts the pool now";
-        return new PoolHostRefusal(
-            $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}' by this replica: {where}. This replica cannot reach it ({PoolHostRefusal.Code}).");
+        var cannotAssign = $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}'";
+        if (!hosts.Known)
+        {
+            return new PoolHostRefusal(
+                $"{cannotAssign}: whether the pool is connected is not known now. Check the Pools tab, then try again ({PoolHostRefusal.Code}).");
+        }
+
+        return hosts.HostOf(poolId) is { } host
+            ? new PoolHostRefusal(
+                $"{cannotAssign} by this replica: the pool is hosted by replica '{host.HostReplicaId}'. This replica cannot reach it ({PoolHostRefusal.Code}).")
+            : new PoolHostRefusal(
+                $"{cannotAssign}: the pool is not connected. Start the pool's host with its token, then try again ({PoolHostRefusal.Code}).");
     }
 
     private string? CommittedTypeOf(Guid instanceId) => CommittedPluginTypes.Of(generations, instanceId);

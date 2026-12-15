@@ -534,6 +534,9 @@ Upgrading:
   cancelled the child repository syncs and the marketplace kept showing stale versions. It now runs until it finishes,
   the ten-minute limit passes or the backend stops, as a plugin repository sync does. An audit entry for an action
   that was carried out is written even when the request that caused it was aborted, within a ten-second limit.
+- Moving a plugin type to a pool that no replica hosts is refused with `not_pool_host` and a text that says the pool is
+  not connected and to start the pool's host with its token and try again. The text talked of replicas twice and named
+  no next step.
 
 ## [1.4.0-rc.2] - 2026-12-14
 
