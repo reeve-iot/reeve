@@ -129,6 +129,32 @@ describe("matter.js device-type validation of the bridged endpoints", () => {
       "a battery gas detector with a sensitivity",
       device("GasDetector", [cap("gasdetector.gasDetected", "Toggle"), cap("gasdetector.sensitivity", "Enum"), BATTERY("gasdetector")]),
     ],
+    [
+      "a laundry washer with programmes, power and a countdown",
+      device("Appliance", [
+        cap("appliance.deviceClass", "Enum", { controllable: false, allowedTokens: ["laundry_washer"] }),
+        cap("appliance.operationalState", "Enum", { controllable: false, allowedTokens: ["stopped", "running", "paused", "error"] }),
+        cap("appliance.command", "Enum", { allowedTokens: ["start", "pause", "resume", "stop"] }),
+        cap("appliance.mode", "OpenEnum", { allowedTokens: ["cotton", "delicates", "quick_wash"] }),
+        cap("appliance.remainingTime", "Number", { controllable: false }),
+        cap("appliance.isOn", "Toggle"),
+      ]),
+    ],
+    [
+      "a laundry dryer that only reports its state",
+      device("Appliance", [
+        cap("appliance.deviceClass", "Enum", { controllable: false, allowedTokens: ["laundry_dryer"] }),
+        cap("appliance.operationalState", "Enum", { controllable: false, allowedTokens: ["stopped", "running", "paused", "error"] }),
+      ]),
+    ],
+    [
+      "a dishwasher with programmes and start and stop",
+      device("Appliance", [
+        cap("appliance.deviceClass", "Enum", { controllable: false, allowedTokens: ["dishwasher"] }),
+        cap("appliance.command", "Enum", { allowedTokens: ["start", "stop"] }),
+        cap("appliance.mode", "OpenEnum", { allowedTokens: ["eco", "intensive", "glass"] }),
+      ]),
+    ],
     ["a motion sensor", device("Sensor", [cap("sensor.motionDetected", "Toggle")])],
     ["a presence sensor", device("Sensor", [cap("sensor.presenceDetected", "Toggle")])],
     ["an occupancy sensor", device("Sensor", [cap("sensor.occupancyDetected", "Toggle")])],

@@ -51,7 +51,7 @@ import {
   percentToCentipercent,
   scaleToMilliBigInt,
 } from "../valueKinds.js";
-import { CanonicalStateFrame, hasCapability, readNumber, readToggle, StateBuilder } from "./mapperShared.js";
+import { CanonicalStateFrame, hasCapability, readNumber, readText, readToggle, StateBuilder } from "./mapperShared.js";
 
 const BOOLEAN_FANOUT_KEYS = [
   "sensor.contactOpen",
@@ -521,12 +521,19 @@ function projectRawNumbers(
     ["sensor.nitrogenDioxide", "nitrogenDioxide"],
     ["sensor.ozone", "ozone"],
     ["sensor.radon", "radon"],
+    ["sensor.energyPrice", "energyPrice"],
   ] as const) {
     if (hasCapability(descriptor, key)) {
       const v = readNumber(canonicalState, key);
       if (v !== undefined) {
         b.rawEntry(raw, String(v));
       }
+    }
+  }
+  if (hasCapability(descriptor, "sensor.energyPriceCurrency")) {
+    const currency = readText(canonicalState, "sensor.energyPriceCurrency");
+    if (currency !== undefined) {
+      b.rawEntry("energyPriceCurrency", currency);
     }
   }
 }

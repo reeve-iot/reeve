@@ -20,6 +20,7 @@ import { alarmControlPanelMapper } from "./clusters/alarmControlPanelMapper.js";
 import { sceneControllerMapper } from "./clusters/sceneControllerMapper.js";
 import { cameraMapper } from "./clusters/cameraMapper.js";
 import { chimeMapper } from "./clusters/chimeMapper.js";
+import { applianceMapper } from "./clusters/applianceMapper.js";
 import { unknownMapper } from "./clusters/unknownMapper.js";
 
 export function createDefaultMapperRegistry(): DeviceMapperRegistry {
@@ -45,6 +46,7 @@ export function createDefaultMapperRegistry(): DeviceMapperRegistry {
   registry.register(sceneControllerMapper);
   registry.register(cameraMapper);
   registry.register(chimeMapper);
+  registry.register(applianceMapper);
   registry.register(unknownMapper);
   return registry;
 }
