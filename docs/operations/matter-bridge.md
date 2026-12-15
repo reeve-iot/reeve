@@ -91,6 +91,20 @@ The fabric and credential state lives on the workload's `fabric` volume at `/dat
 `matter-bridge` product image of the running Reeve version; pin it by digest as described in
 [workloads configuration](workloads-configuration.md#settings).
 
+### Updating the bridge
+
+The bridge keeps the deployment manifest it was deployed with: its parameters, environment, ports and requirements.
+Its image follows the running Reeve version (see above). When a Reeve upgrade ships another version of the manifest,
+the deployment card says so and offers **Review the update**. The review shows the settings of the new version, filled
+in with the ones the bridge runs with, and then what the new version needs; **Update** consents to that and starts the
+update. Reeve applies the new version, waits for the bridge to report healthy, and goes back to the previous version
+when it does not. **Watch** shows the update's progress and abandons it. The fabric volume is kept throughout, so the
+controllers stay paired.
+
+From the API: `POST api/applications/{id}/update/preview`, then `POST api/applications/{id}/update` with the
+requirements fingerprint the preview returned. See [applications](../architecture/applications.md#updating) for the
+refusals.
+
 Every other variable of the container, with its default, is in
 [the Matter bridge container](#the-matter-bridge-container).
 

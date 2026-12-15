@@ -230,6 +230,11 @@ Upgrading:
 - **Deploying the Matter bridge from its tab.** While the bridge is not deployed, the Matter Bridge Overview tab offers
   its settings, a review of what it needs and the deploy. Once it is deployed, the same card stops, starts, removes and
   reconfigures it ([Matter bridge](docs/operations/matter-bridge.md#deploying-it)).
+- **Updating an application.** An application keeps the manifest it was deployed with until the operator updates it.
+  When a Reeve upgrade ships another version of its type, the Matter Bridge Overview card offers a review of the new
+  version's settings and requirements and starts the update, which the workload update walk applies and rolls back
+  when the bridge does not become healthy ([applications](docs/architecture/applications.md#updating), [Matter
+  bridge](docs/operations/matter-bridge.md#updating-the-bridge)).
 - **Reeve SDK 1.6.0.** The host provides SDK 1.6.0, so a plugin whose manifest requires it installs. The SDK adds the
   `Chime` device type and the sensor readings `rainDetected` and `freezeDetected`.
 - **Chimes.** A `Chime` device (`chime.command` with the token `play`, `chime.sound`, `chime.enabled`) plays a sound once

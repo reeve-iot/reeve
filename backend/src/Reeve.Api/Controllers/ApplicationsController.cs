@@ -59,6 +59,35 @@ public sealed class ApplicationsController(IWorkloadApplicationService applicati
         return CreatedAtAction(nameof(Get), new { id = deployed.Id }, deployed);
     }
 
+    /// <summary>What updating the application to the version this build has would require with the proposed values.
+    /// An update whose consent cannot be previewed is still 200, with <c>consent.ok</c> false.</summary>
+    [HttpPost("{id:guid}/update/preview")]
+    [ProducesResponseType<ApplicationUpdatePreviewResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApplicationUpdatePreviewResponse>> PreviewUpdate(
+        Guid id, [FromBody] ApplicationUpdatePreviewRequest? request, CancellationToken cancellationToken)
+        => Ok(await applications.PreviewUpdateAsync(id, request ?? new ApplicationUpdatePreviewRequest(), cancellationToken));
+
+    /// <summary>Starts updating the application to the version this build has. The request is the operator's
+    /// consent to what the update preview listed, so it answers 409 when the requirements changed since. The update
+    /// runs as a workload update, read through <c>api/workloads/updates</c>.</summary>
+    [HttpPost("{id:guid}/update")]
+    [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
+    [ProducesResponseType<ApplicationDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApplicationDto>> Update(
+        Guid id, [FromBody] ApplicationUpdateRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+
+        return Ok(await applications.UpdateAsync(userId, id, request, cancellationToken));
+    }
+
     /// <summary>Starts or stops an application. A stopped application keeps its workloads and their data, held.</summary>
     [HttpPut("{id:guid}/enabled")]
     [ProducesResponseType<ApplicationDto>(StatusCodes.Status200OK)]

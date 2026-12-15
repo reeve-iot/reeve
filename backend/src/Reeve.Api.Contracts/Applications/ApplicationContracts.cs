@@ -52,6 +52,16 @@ public sealed record ApplicationDto
     [JsonPropertyName("deploymentJson")]
     public string? DeploymentJson { get; init; }
 
+    /// <summary>The version this build of Reeve has of the application's type when it differs from
+    /// <see cref="Version"/>, so the application can be updated to it; null otherwise.</summary>
+    [JsonPropertyName("availableVersion")]
+    public string? AvailableVersion { get; init; }
+
+    /// <summary>The update of the application that is running, read through the workload update endpoints; null
+    /// when none is.</summary>
+    [JsonPropertyName("updateIntentId")]
+    public Guid? UpdateIntentId { get; init; }
+
     [JsonPropertyName("workloads")]
     public IReadOnlyList<ApplicationWorkloadDto> Workloads { get; init; } = [];
 }
@@ -108,6 +118,55 @@ public sealed record ApplicationDeployRequest
     public IReadOnlyDictionary<string, string?>? Parameters { get; init; }
 
     /// <summary>The <see cref="ApplicationPreviewResponse.RequirementsFingerprint"/> the operator reviewed.</summary>
+    [JsonPropertyName("requirementsFingerprint")]
+    [StringLength(256)]
+    public required string RequirementsFingerprint { get; init; }
+}
+
+/// <summary>The values an operator proposes for updating an application to the version this build has. Values
+/// left out keep what the application runs with.</summary>
+public sealed record ApplicationUpdatePreviewRequest
+{
+    [JsonPropertyName("parameters")]
+    public IReadOnlyDictionary<string, string?>? Parameters { get; init; }
+}
+
+/// <summary>What the application would require once updated with the proposed values. Updating consents to
+/// exactly this, so the update request echoes <see cref="RequirementsFingerprint"/>.</summary>
+public sealed record ApplicationUpdatePreviewResponse
+{
+    [JsonPropertyName("fromVersion")]
+    public required string FromVersion { get; init; }
+
+    [JsonPropertyName("toVersion")]
+    public required string ToVersion { get; init; }
+
+    /// <summary>The type's deployment manifest at <see cref="ToVersion"/>, as JSON.</summary>
+    [JsonPropertyName("deploymentJson")]
+    public required string DeploymentJson { get; init; }
+
+    [JsonPropertyName("consent")]
+    public required WorkloadConsentPreviewResponse Consent { get; init; }
+
+    /// <summary>Null when the update cannot be previewed; <see cref="WorkloadConsentPreviewResponse.Ok"/> then
+    /// says why.</summary>
+    [JsonPropertyName("requirementsFingerprint")]
+    public string? RequirementsFingerprint { get; init; }
+
+    /// <summary>Whether the update needs a privilege beyond the baseline that the application's recorded consent
+    /// does not cover, so it is refused while the <c>PrivilegedInstall</c> switch is off.</summary>
+    [JsonPropertyName("requiresPrivilegedInstall")]
+    public bool RequiresPrivilegedInstall { get; init; }
+}
+
+/// <summary>Updates an application to the version this build has. Sending it is the operator's consent to what
+/// the update preview listed.</summary>
+public sealed record ApplicationUpdateRequest
+{
+    [JsonPropertyName("parameters")]
+    public IReadOnlyDictionary<string, string?>? Parameters { get; init; }
+
+    /// <summary>The <see cref="ApplicationUpdatePreviewResponse.RequirementsFingerprint"/> the operator reviewed.</summary>
     [JsonPropertyName("requirementsFingerprint")]
     [StringLength(256)]
     public required string RequirementsFingerprint { get; init; }

@@ -10,6 +10,7 @@ using Reeve.Application.Workloads;
 using Reeve.Contracts.Applications;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Applications;
+using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
@@ -23,7 +24,9 @@ using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Domain.Network;
 using Reeve.Workloads.Abstractions.Providers;
+using Reeve.Workloads.Abstractions.Update;
 using Reeve.Workloads.Core;
+using Reeve.Workloads.Domain;
 using Reeve.Workloads.Providers.Docker;
 
 namespace Reeve.Infrastructure.IntegrationTests.Applications;
@@ -47,6 +50,8 @@ public sealed class WorkloadApplicationServiceTests
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
     private readonly IWorkloadInstallPreviewService preview = Substitute.For<IWorkloadInstallPreviewService>();
     private readonly IClusterMutexProvider mutexes = Substitute.For<IClusterMutexProvider>();
+    private readonly IWorkloadUpdateInitiator updates = Substitute.For<IWorkloadUpdateInitiator>();
+    private readonly IActiveWorkloadIntentProvider activeIntents = Substitute.For<IActiveWorkloadIntentProvider>();
 
     public WorkloadApplicationServiceTests()
     {
@@ -419,6 +424,256 @@ public sealed class WorkloadApplicationServiceTests
         await deploy.Should().ThrowAsync<ApplicationNotFoundException>();
     }
 
+    private const string RunningVersion = "9.9.8";
+
+    [Fact]
+    public async Task An_application_whose_group_runs_another_version_offers_the_one_this_build_has()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_application_whose_group_runs_another_version_offers_the_one_this_build_has));
+        var application = await SeedRunningAsync(db, RunningVersion);
+
+        var behind = await Service(db).GetAsync(application.Id, CancellationToken.None);
+        RunsVersion(Version);
+        var current = await Service(db).GetAsync(application.Id, CancellationToken.None);
+
+        behind.AvailableVersion.Should().Be(Version);
+        current.AvailableVersion.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_application_names_the_update_it_is_running()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_application_names_the_update_it_is_running));
+        var application = await SeedRunningAsync(db, RunningVersion);
+        var intentId = Guid.NewGuid();
+        activeIntents.GetActiveIntentIdAsync(application.Id, Arg.Any<CancellationToken>()).Returns(intentId);
+
+        var read = await Service(db).GetAsync(application.Id, CancellationToken.None);
+
+        read.UpdateIntentId.Should().Be(intentId);
+    }
+
+    [Fact]
+    public async Task An_update_preview_renders_the_consent_of_the_builds_manifest_with_the_values_the_application_keeps()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_preview_renders_the_consent_of_the_builds_manifest_with_the_values_the_application_keeps));
+        var application = await SeedRunningAsync(db, RunningVersion, new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["deviceName"] = "Office bridge",
+            ["logLevel"] = "info",
+        });
+        preview.GetDeploymentConsentPreviewAsync(
+                Arg.Any<DeploymentManifest>(), Arg.Any<string>(), Arg.Any<string>(),
+                Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<WorkloadProviderId?>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadConsentPreviewResponse { Ok = true });
+
+        var previewed = await Service(db).PreviewUpdateAsync(
+            application.Id,
+            new ApplicationUpdatePreviewRequest { Parameters = new Dictionary<string, string?> { ["logLevel"] = "debug" } },
+            CancellationToken.None);
+
+        previewed.FromVersion.Should().Be(RunningVersion);
+        previewed.ToVersion.Should().Be(Version);
+        previewed.RequirementsFingerprint.Should().Be(Fingerprint);
+        previewed.RequiresPrivilegedInstall.Should().BeFalse();
+        await preview.Received(1).GetDeploymentConsentPreviewAsync(
+            catalog.Find(TypeId)!.Deployment, TypeId, Version,
+            Arg.Is<IReadOnlyDictionary<string, string?>?>(values =>
+                values!["deviceName"] == "Office bridge" && values["logLevel"] == "debug"),
+            DockerProvider.Id, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_update_starts_a_workload_update_to_the_builds_version_and_records_its_manifest()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_starts_a_workload_update_to_the_builds_version_and_records_its_manifest));
+        var application = await SeedRunningAsync(db, RunningVersion);
+        var intentId = Guid.NewGuid();
+        updates.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(WorkloadUpdateInitiationResult.Started(intentId));
+        var values = new Dictionary<string, string?> { ["healthPort"] = "8091" };
+
+        await Service(db).UpdateAsync(
+            ActorId, application.Id, new ApplicationUpdateRequest { RequirementsFingerprint = Fingerprint, Parameters = values },
+            CancellationToken.None);
+
+        await updates.Received(1).InitiateAsync(
+            Arg.Is<WorkloadUpdateInitiationRequest>(request => request.PluginInstanceId == application.Id
+                && request.CandidateVersion == Version
+                && request.Precondition.RequirementsFingerprint == Fingerprint
+                && request.ActorUserId == ActorId
+                && request.OperatorParameters!["healthPort"] == "8091"),
+            Arg.Any<CancellationToken>());
+        await requirements.Received().ForUpdateAsync(
+            application.Id, Version,
+            Arg.Is<IReadOnlyDictionary<string, string?>?>(submitted => submitted!["healthPort"] == "8091"),
+            Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<CancellationToken>());
+        (await db.WorkloadApplicationReleases.AsNoTracking().Select(release => release.Version).ToListAsync())
+            .Should().Contain(Version);
+    }
+
+    [Fact]
+    public async Task An_update_records_the_consent_to_what_the_recorded_one_does_not_cover()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_records_the_consent_to_what_the_recorded_one_does_not_cover));
+        var application = await SeedRunningAsync(db, RunningVersion, consent: new ConsentedDeploymentProfile(
+            new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)));
+        updates.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(WorkloadUpdateInitiationResult.Started(Guid.NewGuid()));
+
+        await Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
+
+        var stored = await db.WorkloadApplications.AsNoTracking().SingleAsync();
+        stored.ConsentedProfile.Workloads.Should().ContainKey("matter-bridge");
+        stored.ConsentedProfile.Workloads["matter-bridge"].Covers(RequiredByTheBuild()["matter-bridge"], out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_update_into_a_privilege_the_recorded_consent_does_not_cover_is_refused_while_privileged_installs_are_switched_off()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_into_a_privilege_the_recorded_consent_does_not_cover_is_refused_while_privileged_installs_are_switched_off));
+        var application = await SeedRunningAsync(db, RunningVersion, consent: new ConsentedDeploymentProfile(
+            new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)));
+        capabilities.IsOn(CapabilitySwitches.PrivilegedInstall).Returns(false);
+
+        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
+
+        await update.Should().ThrowAsync<CapabilitySwitchedOffException>();
+        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
+        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).ConsentedProfile.Workloads.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_update_of_a_privilege_the_recorded_consent_covers_runs_while_privileged_installs_are_switched_off()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_of_a_privilege_the_recorded_consent_covers_runs_while_privileged_installs_are_switched_off));
+        var application = await SeedRunningAsync(db, RunningVersion);
+        capabilities.IsOn(CapabilitySwitches.PrivilegedInstall).Returns(false);
+        updates.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(WorkloadUpdateInitiationResult.Started(Guid.NewGuid()));
+
+        await Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
+
+        await updates.Received(1).InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_update_reviewed_under_other_requirements_is_refused_and_starts_nothing()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_reviewed_under_other_requirements_is_refused_and_starts_nothing));
+        var application = await SeedRunningAsync(db, RunningVersion);
+
+        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest("an-older-review"), CancellationToken.None);
+
+        (await update.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.RequirementsChanged);
+        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_stopped_application_is_not_updated()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_stopped_application_is_not_updated));
+        var application = await SeedRunningAsync(db, RunningVersion, enabled: false);
+
+        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
+
+        (await update.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Message.Should().Contain("Start it, then update it");
+        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_application_at_the_builds_version_has_nothing_to_update_to()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_application_at_the_builds_version_has_nothing_to_update_to));
+        var application = await SeedRunningAsync(db, Version);
+
+        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
+
+        (await update.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Invalid);
+        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_update_while_another_runs_is_refused_as_busy_and_records_no_consent()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_while_another_runs_is_refused_as_busy_and_records_no_consent));
+        var application = await SeedRunningAsync(db, RunningVersion, consent: new ConsentedDeploymentProfile(
+            new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)));
+        updates.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(WorkloadUpdateInitiationResult.AlreadyInProgress(Guid.NewGuid()));
+
+        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
+
+        (await update.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).ConsentedProfile.Workloads.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_update_the_library_refuses_is_refused_with_its_reason()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_the_library_refuses_is_refused_with_its_reason));
+        var application = await SeedRunningAsync(db, RunningVersion);
+        updates.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(WorkloadUpdateInitiationResult.Refused("the library says no"));
+
+        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
+
+        (await update.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Message.Should().Be("the library says no");
+    }
+
+    private IReadOnlyDictionary<string, WorkloadPrivilegeRequirements> RequiredByTheBuild()
+        => WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
+            catalog.Find(TypeId)!.Deployment, null, DockerProvider.Descriptor).Workloads;
+
+    private void RunsVersion(string version)
+    {
+        var group = WorkloadGroup.Record(TypeId, ApplicationManifestSource.SourceKey, version, clock.UtcNow);
+        groups.GetAsync(TypeId, Arg.Any<CancellationToken>()).Returns(group);
+    }
+
+    private async Task<WorkloadApplication> SeedRunningAsync(
+        ReeveDbContext db,
+        string version,
+        IReadOnlyDictionary<string, string?>? parameters = null,
+        ConsentedDeploymentProfile? consent = null,
+        bool enabled = true)
+    {
+        var application = new WorkloadApplication(
+            Guid.NewGuid(), TypeId, "Matter bridge",
+            consent ?? WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
+                catalog.Find(TypeId)!.Deployment, null, DockerProvider.Descriptor),
+            ActorId, clock.UtcNow);
+        application.SetEnabled(enabled, clock.UtcNow);
+        db.WorkloadApplications.Add(application);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var row = Row(Guid.NewGuid(), application.Id);
+        row.SetProvider(DockerProvider.Id, clock.UtcNow);
+        row.SetResolvedParameters(parameters, clock.UtcNow);
+        workloadInstances.ListByPluginInstanceAsync(application.Id, Arg.Any<CancellationToken>()).Returns([row]);
+        RunsVersion(version);
+        requirements.ForUpdateAsync(
+                application.Id, Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, string?>?>(),
+                Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<CancellationToken>())
+            .Returns(WorkloadRequirementsResult.Found(new WorkloadRequirementsRead
+            {
+                After = RequiredByTheBuild(),
+                Changes = new Dictionary<string, WorkloadPrivilegeRequirementsDiff>(),
+                AddedWorkloadIds = [],
+                RemovedWorkloadIds = [],
+                Fingerprint = Fingerprint,
+            }));
+        return application;
+    }
+
+    private static ApplicationUpdateRequest UpdateRequest(string fingerprint) => new() { RequirementsFingerprint = fingerprint };
+
     private WorkloadInstance Row(Guid id, Guid applicationId)
         => WorkloadInstance.Create(id, applicationId, TypeId, "matter-bridge", clock.UtcNow);
 
@@ -446,6 +701,8 @@ public sealed class WorkloadApplicationServiceTests
             preview,
             requirements,
             lifecycle,
+            updates,
+            activeIntents,
             workloadInstances,
             groups,
             Substitute.For<IWorkloadProviderSwitchGate>(),

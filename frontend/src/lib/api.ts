@@ -412,8 +412,11 @@ import {
   applicationPreviewResponseSchema,
   applicationSchema,
   applicationTypeSchema,
+  applicationUpdatePreviewResponseSchema,
   type ApplicationDeployRequest,
   type ApplicationPreviewRequest,
+  type ApplicationUpdatePreviewRequest,
+  type ApplicationUpdateRequest,
 } from '../contracts/generated/applications'
 import { api as axiosInstance, apiRequest, apiRequestWithHeader } from './http'
 import { submitWhileFlowUnavailable } from './flowSubmitRetry'
@@ -1572,6 +1575,13 @@ export const apiClient = {
         { method: 'POST', url: `/api/applications/types/${encodeURIComponent(typeId)}/deploy`, data: payload },
         applicationSchema,
       ),
+    previewUpdate: (id: string, payload: ApplicationUpdatePreviewRequest) =>
+      apiRequest(
+        { method: 'POST', url: `/api/applications/${id}/update/preview`, data: payload },
+        applicationUpdatePreviewResponseSchema,
+      ),
+    update: (id: string, payload: ApplicationUpdateRequest) =>
+      apiRequest({ method: 'POST', url: `/api/applications/${id}/update`, data: payload }, applicationSchema),
     setEnabled: (id: string, enabled: boolean) =>
       apiRequest({ method: 'PUT', url: `/api/applications/${id}/enabled`, data: { enabled } }, applicationSchema),
     remove: (id: string, purgeData: boolean) =>

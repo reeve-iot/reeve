@@ -15,6 +15,9 @@ internal sealed class ApplicationsArea : ContractArea
             .Response<ApplicationPreviewResponse>()
             .Request<ApplicationPreviewRequest>()
             .Request<ApplicationDeployRequest>()
+            .Response<ApplicationUpdatePreviewResponse>()
+            .Request<ApplicationUpdatePreviewRequest>()
+            .Request<ApplicationUpdateRequest>()
             .Request<ApplicationEnabledRequest>();
     }
 }

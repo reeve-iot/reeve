@@ -343,6 +343,32 @@ public sealed class PluginRollStageTests : IDisposable
     }
 
     [Fact]
+    public async Task An_application_update_rolls_no_plugin_and_is_done_at_once()
+    {
+        var context = Context() with { SourceKey = Reeve.Infrastructure.Applications.ApplicationManifestSource.SourceKey };
+
+        var outcome = await UpAsync(NewStage(), context);
+
+        outcome.Kind.Should().Be(StageOutcomeKind.Done);
+        _coordinator.Commits.Should().BeEmpty();
+        _publisher.Turns.Should().BeEmpty();
+        _queue.Turns.Should().BeEmpty();
+        (await _db.ReadAsync(Group, default)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_application_update_can_be_walked_back_past_the_roll_and_a_plugin_update_cannot()
+    {
+        var stage = NewStage();
+
+        (await stage.DownAsync(
+                Context() with { SourceKey = Reeve.Infrastructure.Applications.ApplicationManifestSource.SourceKey },
+                _tenure.Token))
+            .Kind.Should().Be(StageOutcomeKind.Done);
+        (await stage.DownAsync(Context(), _tenure.Token)).Kind.Should().Be(StageOutcomeKind.Failed);
+    }
+
+    [Fact]
     public async Task A_lagging_fleet_sends_the_head_one_turn_and_names_it()
     {
         var outcome = await UpAsync(NewStage());
