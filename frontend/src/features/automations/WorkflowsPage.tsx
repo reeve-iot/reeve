@@ -384,16 +384,14 @@ export function WorkflowsPage() {
           The workflow could not be deleted: {deleteMutation.error.message}
         </Alert>
       )}
-      {(exportMutation.error ?? bulkExportMutation.error) && (
-        <Alert
-          severity="error"
-          onClose={() => {
-            exportMutation.reset()
-            bulkExportMutation.reset()
-          }}
-          data-testid="workflow-export-error"
-        >
-          The export failed: {(exportMutation.error ?? bulkExportMutation.error)?.message}
+      {exportMutation.error && (
+        <Alert severity="error" onClose={() => exportMutation.reset()} data-testid="workflow-export-error">
+          The export failed: {exportMutation.error.message}
+        </Alert>
+      )}
+      {bulkExportMutation.error && (
+        <Alert severity="error" onClose={() => bulkExportMutation.reset()} data-testid="workflow-bundle-export-error">
+          The bundle export failed: {bulkExportMutation.error.message}
         </Alert>
       )}
       {!scriptingSwitchedOn && scriptHoldersQuery.isError && (
