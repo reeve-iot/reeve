@@ -53,7 +53,7 @@ public sealed class CSharpScriptEnvironmentTests
     }
 
     [Fact]
-    public async Task Compiler_compiles_a_script_that_reads_device_and_room_references()
+    public async Task A_script_reads_device_and_room_references_from_its_inputs()
     {
         using var compiler = new CSharpScriptCompiler();
         const string code = """
@@ -61,11 +61,25 @@ public sealed class CSharpScriptEnvironmentTests
             var room = Input["room"] as RoomRef;
             Logger.LogInformation("Device {Device} in {Room}", device.Id, room?.Id);
             Output["device"] = device;
+            Output["room"] = room?.Id;
             """;
+        var compilation = await compiler.CompileAsync(code);
+        var device = new Reeve.Contracts.Devices.DeviceRef(Guid.NewGuid());
+        var room = new Reeve.Contracts.Household.RoomRef(Guid.NewGuid());
+        var output = new Dictionary<string, object?>();
+        var context = new CSharpScriptContext
+        {
+            Input = new Dictionary<string, object?> { ["device"] = device, ["room"] = room },
+            Output = output,
+            Logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+            Host = Substitute.For<IScriptHostServices>(),
+            CancellationToken = CancellationToken.None,
+        };
 
-        var result = await compiler.CompileAsync(code);
+        await CSharpScriptCompiler.ExecuteAsync(compilation, context);
 
-        result.Success.Should().BeTrue("Device and Room ports carry DeviceRef and RoomRef values");
+        output["device"].Should().Be(device);
+        output["room"].Should().Be(room.Id);
     }
 
     [Fact]

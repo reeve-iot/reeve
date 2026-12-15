@@ -704,8 +704,8 @@ recompiling, so a full cache never fails a run. Each compilation's code lives in
 released once nothing references it, so a rarely run script costs compile time, not permanent memory.
 
 `#r` is refused at compile time. A script can use only the assemblies in
-[`CSharpScriptEnvironment`](../../backend/src/Reeve.Infrastructure/Automations/Scripting/CSharpScriptEnvironment.cs)
-(the editor's cheatsheet lists them) and the host assemblies those depend on.
+the SDK's `Reeve.PluginAbstractions.CSharpScriptEnvironment` (the editor's
+cheatsheet lists them) and the host assemblies those depend on.
 
 ## Concurrency
 
