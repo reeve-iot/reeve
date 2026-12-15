@@ -186,6 +186,7 @@ describe('useUpdateDiff', () => {
     await waitFor(() => expect(result.current.asks.hosts).toEqual([]))
     expect(result.current.asks.deviceTypes).toEqual([])
     expect(result.current.allDeviceTypesGranted).toBe(true)
+    expect(result.current.cleanUpdate).toBe(true)
   })
 
   it('reports an unreadable grant so the update can be blocked, and recovers on retry', async () => {

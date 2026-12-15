@@ -784,6 +784,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
     queryKey: queryKeys.pluginPermissions(pluginTypeId),
     queryFn: ({ signal }) => apiClient.pluginPermissions.get(pluginTypeId, signal),
     enabled: canManage && updateAvailable,
+    retry: false,
   })
   const currentGrantedCodes = (permissionsQuery.data?.permissions ?? []).filter((p) => p.granted).map((p) => p.code)
   const currentGrantedTypes = permissionsQuery.data?.deviceTypesGranted ?? []
@@ -907,7 +908,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
             ref={updateButtonRef}
             size="small"
             variant={deepLinkHighlight ? 'contained' : 'outlined'}
-            disabled={!canManage || updateMutation.isPending || updateBlockedTitle !== undefined || placement.typesPending || grantUnreadable}
+            disabled={!canManage || updateMutation.isPending || updateBlockedTitle !== undefined || placement.typesPending || permissionsQuery.isPending || grantUnreadable}
             title={updateBlockedTitle}
             data-testid="user-update-btn"
             onBlur={() => setDeepLinkHighlight(false)}
