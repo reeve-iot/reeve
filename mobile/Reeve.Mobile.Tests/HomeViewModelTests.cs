@@ -294,4 +294,15 @@ public sealed class HomeViewModelTests
         sut.VisibleDevices.Should().BeEmpty("a generic rooms failure discards the refresh, unlike a 403");
         sut.StatusMessage.Should().Be("offline");
     }
+
+    [Fact]
+    public async Task AddDevice_opens_the_pairing_screen()
+    {
+        var navigator = new FakeNavigator();
+        var sut = new HomeViewModel(new FakeReeveApiClient(), new FakeOfflineCacheStore(), navigator, new FakeDeviceUpdatesClient(), new ViewModeService(new FakeReeveApiClient()));
+
+        await sut.AddDeviceCommand.ExecuteAsync(null);
+
+        navigator.OnboardingNavigations.Should().Be(1);
+    }
 }

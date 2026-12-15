@@ -361,6 +361,8 @@ Local Android notifications are unaffected: the automation presenter and the bac
 
 ## Pairing
 
+Pairing starts from "+ Add device" at the top of the Devices tab or from the "Add a device" launcher shortcut. Both open a list of the integrations that offer pairing to this phone.
+
 The phone's platform commissioner does the Bluetooth pairing and network provisioning, then hands the home server a routable address plus a fresh passcode. The server joins the device as a second administrator over IP and never runs Bluetooth.
 
 - Pairing requires platform services on the phone. Where they are absent, the offer is not shown.

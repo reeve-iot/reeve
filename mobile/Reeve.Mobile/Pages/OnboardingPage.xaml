@@ -52,6 +52,7 @@
 
                 <VerticalStackLayout Grid.Row="0">
                     <Label Text="What are you adding?"
+                           AutomationId="OnboardingChoosingTitle"
                            Style="{StaticResource DisplayText}"
                            Margin="16,16,16,0" />
                     <Label Text="Pick the kind of thing you want to add. Reeve walks you through the rest."

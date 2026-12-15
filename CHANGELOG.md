@@ -8,6 +8,19 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-15
+
+Upgrading from 1.4.1:
+
+- 1.4.2 runs beside 1.4.1: `ReeveRollFrom` is 1.4.1, so a rolling upgrade from 1.4.1 works. It carries no database
+  migration.
+- The images carry the tags `1.4.2`, `1.4` and `1`, and `latest` moves to 1.4.2.
+
+### Fixed
+
+- The mobile app's Devices tab has "+ Add device", which opens pairing. No screen of the app led to pairing, so a
+  Matter device could be paired from the phone only through the launcher shortcut.
+
 ## [1.4.1] - 2026-12-15
 
 Upgrading from 1.4.0:
