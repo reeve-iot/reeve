@@ -102,7 +102,7 @@ describe("a bridged appliance follows the Matter Operational State and mode clus
     return built[0]!.endpoint as Endpoint;
   }
 
-  async function push(ep: Endpoint, d: MatterBridgeExposeDevice, state: Record<string, CanonicalCapabilityStateValue>): Promise<void> {
+  async function push(ep: Endpoint, d: MatterBridgeExposeDevice, state: Record<string, CanonicalCapabilityStateValue | null>): Promise<void> {
     const projection = createDefaultMapperRegistry()
       .forType("Appliance")!
       .stateToAttributes(singleRef(d.logicalDeviceId), state, d.availabilityDescriptor);
@@ -146,10 +146,14 @@ describe("a bridged appliance follows the Matter Operational State and mode clus
       completions.length = 0;
     });
 
-    it("Start from Stopped reaches the appliance and moves the state to Running", async () => {
+    it("Start from Stopped reaches the appliance, and the state waits for the appliance to report it", async () => {
       await push(ep, d, programme("stopped"));
       expect(await operational(ep, "start")).toBe(NoError);
       expect(awaitedValues()).toEqual([verbValue("start")]);
+      expect(stateOf<{ operationalState: number }>(ep, "operationalState").operationalState).toBe(Stopped);
+      await push(ep, d, programme("stopped"));
+      expect(completions).toEqual([]);
+      await push(ep, d, programme("running"));
       expect(stateOf<{ operationalState: number }>(ep, "operationalState").operationalState).toBe(Running);
     });
 
@@ -182,14 +186,15 @@ describe("a bridged appliance follows the Matter Operational State and mode clus
       expect(sink.awaited).toEqual([]);
     });
 
-    it("Pause, Resume and Stop walk a running programme and the stop completes the operation", async () => {
+    it("Pause, Resume and Stop walk a running programme and the reported stop completes the operation", async () => {
       await push(ep, d, programme("running"));
       expect(await operational(ep, "pause")).toBe(NoError);
-      expect(stateOf<{ operationalState: number }>(ep, "operationalState").operationalState).toBe(Paused);
+      await push(ep, d, programme("paused"));
       expect(await operational(ep, "resume")).toBe(NoError);
-      expect(stateOf<{ operationalState: number }>(ep, "operationalState").operationalState).toBe(Running);
+      await push(ep, d, programme("running"));
       expect(await operational(ep, "stop")).toBe(NoError);
-      expect(stateOf<{ operationalState: number }>(ep, "operationalState").operationalState).toBe(Stopped);
+      expect(completions).toEqual([]);
+      await push(ep, d, programme("stopped"));
       expect(awaitedValues()).toEqual([verbValue("pause"), verbValue("resume"), verbValue("stop")]);
       expect(completions).toEqual([expect.objectContaining({ completionErrorCode: NoError })]);
     });
@@ -279,9 +284,11 @@ describe("a bridged appliance follows the Matter Operational State and mode clus
       expect(details).toBe("é".repeat(32));
     });
 
-    it("the time left becomes the countdown in seconds", async () => {
+    it("the time left becomes the countdown in seconds, and a cleared time left clears it", async () => {
       await push(ep, d, { ...programme("running"), "appliance.remainingTime": { kind: "Number", number: 1860 } });
       expect(stateOf<{ countdownTime: number | null }>(ep, "operationalState").countdownTime).toBe(1860);
+      await push(ep, d, { ...programme("stopped"), "appliance.remainingTime": null });
+      expect(stateOf<{ countdownTime: number | null }>(ep, "operationalState").countdownTime).toBeNull();
     });
   });
 
@@ -324,6 +331,13 @@ describe("a bridged appliance follows the Matter Operational State and mode clus
       expect(response.status).toBe(ModeBase.ModeChangeStatus.Success);
       expect(awaitedValues()).toEqual([[{ key: "appliance.mode", kind: "OpenEnum", textValue: "wool" }]]);
       expect(stateOf<Modes>(ep, "laundryWasherMode").currentMode).toBe(1);
+    });
+
+    it("ChangeToMode to the current programme answers Success and sends nothing", async () => {
+      const ep = await expose(appliance([CLASS("laundry_washer"), cap("appliance.mode", "OpenEnum", { allowedTokens: ["cotton", "wool"] })]));
+      const response = (await invoke(ep, "laundryWasherMode", "changeToMode", { newMode: 0 })) as ModeBase.ChangeToModeResponse;
+      expect(response.status).toBe(ModeBase.ModeChangeStatus.Success);
+      expect(sink.awaited).toEqual([]);
     });
 
     it("ChangeToMode answers GenericFailure and keeps the mode when the appliance refuses", async () => {

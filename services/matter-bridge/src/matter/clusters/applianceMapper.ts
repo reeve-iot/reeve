@@ -66,7 +66,6 @@ interface VerbRule {
   readonly acceptedFrom: ReadonlySet<number>;
   readonly invalidState: OperationalState.ErrorState;
   readonly refused: OperationalState.ErrorState;
-  readonly next: number;
 }
 
 const VERB_RULES: Readonly<Record<Verb, VerbRule>> = {
@@ -75,28 +74,24 @@ const VERB_RULES: Readonly<Record<Verb, VerbRule>> = {
     acceptedFrom: new Set([STOPPED]),
     invalidState: OperationalState.ErrorState.UnableToStartOrResume,
     refused: OperationalState.ErrorState.UnableToStartOrResume,
-    next: RUNNING,
   },
   stop: {
     alreadyIn: STOPPED,
     acceptedFrom: new Set([RUNNING, PAUSED, ERROR]),
     invalidState: OperationalState.ErrorState.CommandInvalidInState,
     refused: OperationalState.ErrorState.CommandInvalidInState,
-    next: STOPPED,
   },
   pause: {
     alreadyIn: PAUSED,
     acceptedFrom: new Set([RUNNING]),
     invalidState: OperationalState.ErrorState.CommandInvalidInState,
     refused: OperationalState.ErrorState.CommandInvalidInState,
-    next: PAUSED,
   },
   resume: {
     alreadyIn: RUNNING,
     acceptedFrom: new Set([PAUSED]),
     invalidState: OperationalState.ErrorState.CommandInvalidInState,
     refused: OperationalState.ErrorState.UnableToStartOrResume,
-    next: RUNNING,
   },
 };
 
@@ -141,8 +136,7 @@ class ReeveApplianceOperationalStateServer extends OperationalStateServer.enable
     if (runtime === undefined) {
       return respond(rule.refused);
     }
-    const tracksState = hasCapability(runtime.descriptor, KEY_STATE);
-    if (tracksState) {
+    if (hasCapability(runtime.descriptor, KEY_STATE)) {
       const current = this.state.operationalState;
       if (current === rule.alreadyIn) {
         return respond(OperationalState.ErrorState.NoError);
@@ -152,13 +146,7 @@ class ReeveApplianceOperationalStateServer extends OperationalStateServer.enable
       }
     }
     const accepted = await runtime.translator.publishAndAwait([{ key: KEY_COMMAND, kind: "Enum", tokenValue: verb }]);
-    if (!accepted) {
-      return respond(rule.refused);
-    }
-    if (tracksState) {
-      this.state.operationalState = rule.next;
-    }
-    return respond(OperationalState.ErrorState.NoError);
+    return respond(accepted ? OperationalState.ErrorState.NoError : rule.refused);
   }
 }
 
@@ -254,7 +242,7 @@ async function publishMode(
 
 class ReeveLaundryWasherModeServer extends LaundryWasherModeServer {
   override async changeToMode(request: { newMode: number }): Promise<ModeBase.ChangeToModeResponse> {
-    if (!this.state.supportedModes.some((m) => m.mode === request.newMode)) {
+    if (request.newMode === this.state.currentMode || !this.state.supportedModes.some((m) => m.mode === request.newMode)) {
       return super.changeToMode(request);
     }
     return (await publishMode(this.endpoint.id, request.newMode)) ?? super.changeToMode(request);
@@ -263,7 +251,7 @@ class ReeveLaundryWasherModeServer extends LaundryWasherModeServer {
 
 class ReeveDishwasherModeServer extends DishwasherModeServer {
   override async changeToMode(request: { newMode: number }): Promise<ModeBase.ChangeToModeResponse> {
-    if (!this.state.supportedModes.some((m) => m.mode === request.newMode)) {
+    if (request.newMode === this.state.currentMode || !this.state.supportedModes.some((m) => m.mode === request.newMode)) {
       return super.changeToMode(request);
     }
     return (await publishMode(this.endpoint.id, request.newMode)) ?? super.changeToMode(request);
@@ -390,6 +378,8 @@ function projectProgramme(b: StateBuilder, canonicalState: CanonicalStateFrame, 
     const seconds = readNumber(canonicalState, KEY_REMAINING);
     if (seconds !== undefined) {
       b.cluster("operationalState", "countdownTime", Math.round(seconds));
+    } else if (canonicalState[KEY_REMAINING] === null) {
+      b.cluster("operationalState", "countdownTime", null);
     }
   }
 

@@ -162,7 +162,7 @@ export class HealthServer {
       "# HELP matter_bridge_bridged_endpoints The number of bridged Matter endpoints currently exposed.",
       "# TYPE matter_bridge_bridged_endpoints gauge",
       `matter_bridge_bridged_endpoints ${this.#provider.bridgedEndpointCount()}`,
-      "# HELP matter_bridge_devices_without_endpoints Devices the backend exposed that produced no Matter endpoint. Always a defect when non-zero.",
+      "# HELP matter_bridge_devices_without_endpoints Devices the backend exposed that produced no Matter endpoint. A defect when non-zero, unless the device is an appliance class the bridge does not expose.",
       "# TYPE matter_bridge_devices_without_endpoints gauge",
       `matter_bridge_devices_without_endpoints ${this.#provider.devicesWithoutEndpointsCount()}`,
       ...memoryMetricLines(),

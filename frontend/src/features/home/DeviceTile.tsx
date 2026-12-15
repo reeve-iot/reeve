@@ -723,6 +723,13 @@ function stateToggleText(entry: CapabilityModelEntry): string | null {
   return toggle ? words.on : words.off
 }
 
+const APPLIANCE_REMAINING_KEY = 'appliance.remainingTime'
+
+function hasTimeLeft(entries: CapabilityModelEntry[]): boolean {
+  const remaining = entries.find((entry) => entry.key === APPLIANCE_REMAINING_KEY)?.value
+  return remaining?.kind === CapabilityKind.Number && typeof remaining.number === 'number' && remaining.number > 0
+}
+
 function describeToggleStateWord(entries: CapabilityModelEntry[]): { key: string; text: string } | null {
   for (const entry of entries) {
     if (entry.kind !== CapabilityKind.Toggle) continue
@@ -859,8 +866,9 @@ function describeState(
   const parts: string[] = []
   const spokenFor = new Set<string>()
 
-  const word = describeStateWord(entries, primary)
   const token = describeStateToken(entries, headline.stateTokenKeys)
+  const word = category === DeviceCategory.Appliance && token !== null ? null : describeStateWord(entries, primary)
+  if (category === DeviceCategory.Appliance && !hasTimeLeft(entries)) spokenFor.add(APPLIANCE_REMAINING_KEY)
   const cover = category === DeviceCategory.Cover ? describeCoverLine(entries, headline.positionKey) : []
   if (headline.chosenReadingKeys !== null) {
     const lead = leadStateParts(word, token, cover)

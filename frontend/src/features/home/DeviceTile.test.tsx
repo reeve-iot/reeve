@@ -2349,6 +2349,47 @@ describe('real backend declare order', () => {
     expect(state).not.toHaveTextContent('1830')
   })
 
+  it.each([
+    ['running', 1830, 'Running · 31 min'],
+    ['stopped', 0, 'Stopped'],
+  ])('reads an appliance with a power switch by its operational state (%s), not by On', (operational, seconds, line) => {
+    renderTile(
+      buildDevice({
+        deviceType: 'Appliance',
+        availabilityDescriptor: {
+          deviceType: 'Appliance',
+          capabilities: [
+            enumCap('appliance.operationalState', 'Operational state', ['stopped', 'running', 'paused', 'error']),
+            readingCap('appliance.remainingTime', 'Remaining time', 'second'),
+            toggleCap('appliance.isOn', 'Power'),
+          ],
+        },
+        canonicalState: {
+          'appliance.operationalState': enumState(operational),
+          'appliance.remainingTime': numberState(seconds),
+          'appliance.isOn': toggleState(true),
+        },
+      }),
+    )
+
+    expect(screen.getByTestId('basic-device-state')).toHaveTextContent(new RegExp(`^${line}$`))
+  })
+
+  it('reads a tariff sensor by its energy price', () => {
+    renderTile(
+      buildDevice({
+        deviceType: 'Sensor',
+        availabilityDescriptor: {
+          deviceType: 'Sensor',
+          capabilities: [readingCap('sensor.energyPrice', 'Energy price', 'currency_per_kilowatt_hour')],
+        },
+        canonicalState: { 'sensor.energyPrice': numberState(0.27345) },
+      }),
+    )
+
+    expect(screen.getByTestId('basic-device-state')).toHaveTextContent('0.273 /kWh')
+  })
+
   it('leads an air-quality sensor with its temperature, not the battery declared before the CO₂', () => {
     const { container } = renderTile(
       sensorTile(

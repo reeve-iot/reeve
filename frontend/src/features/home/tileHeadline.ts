@@ -69,6 +69,7 @@ const HEADLINES: Readonly<Record<DeviceCategoryKey, CategoryHeadline>> = {
       'sensor.noise',
       'sensor.power',
       'sensor.energy',
+      'sensor.energyPrice',
       'sensor.voltage',
       'sensor.current',
       'sensor.contactOpen',
