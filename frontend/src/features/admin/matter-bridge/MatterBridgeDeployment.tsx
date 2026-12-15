@@ -425,81 +425,91 @@ function ApplicationWorkloadSettings({
 }
 
 function BridgeUpdate({ application, type }: { application: Application; type: ApplicationType | null }) {
+  const [watchedIntentId, setWatchedIntentId] = useState<string | null>(null)
+  return (
+    <>
+      {watchedIntentId ? (
+        <WorkloadUpdateFlowDialog
+          moduleInstanceId={application.id}
+          pluginTypeId={application.typeId}
+          toVersion={application.availableVersion ?? application.version ?? ''}
+          open
+          onClose={() => setWatchedIntentId(null)}
+          observeOnly
+          observeIntentId={watchedIntentId}
+          gatedByPluginInstall={false}
+        />
+      ) : null}
+      <BridgeUpdateNotice application={application} type={type} onWatch={setWatchedIntentId} />
+    </>
+  )
+}
+
+function BridgeUpdateNotice({
+  application,
+  type,
+  onWatch,
+}: {
+  application: Application
+  type: ApplicationType | null
+  onWatch: (intentId: string) => void
+}) {
   const permissions = usePermissions()
   const canApprove = hasPermission('workloads.approve', permissions)
   const [reviewing, setReviewing] = useState(false)
-  const [watchedIntentId, setWatchedIntentId] = useState<string | null>(null)
   const workload = application.workloads.find((candidate) => candidate.workloadId === MATTER_BRIDGE_WORKLOAD_ID)
-  const watch = watchedIntentId ? (
-    <WorkloadUpdateFlowDialog
-      moduleInstanceId={application.id}
-      pluginTypeId={application.typeId}
-      toVersion={application.availableVersion ?? application.version ?? ''}
-      open
-      onClose={() => setWatchedIntentId(null)}
-      observeOnly
-      observeIntentId={watchedIntentId}
-      gatedByPluginInstall={false}
-    />
-  ) : null
   const updateIntentId = application.updateIntentId
 
   if (updateIntentId) {
     return (
-      <>
-        <Alert
-          severity="info"
-          data-testid="matter-bridge-updating"
-          action={
-            <Button
-              color="inherit"
-              size="small"
-              onClick={() => setWatchedIntentId(updateIntentId)}
-              data-testid="matter-bridge-watch-update"
-            >
-              Watch
-            </Button>
-          }
-        >
-          {application.availableVersion
-            ? `The bridge is being updated to version ${application.availableVersion}.`
-            : 'The bridge is being updated.'}
-        </Alert>
-        {watch}
-      </>
+      <Alert
+        severity="info"
+        data-testid="matter-bridge-updating"
+        action={
+          <Button
+            color="inherit"
+            size="small"
+            onClick={() => onWatch(updateIntentId)}
+            data-testid="matter-bridge-watch-update"
+          >
+            Watch
+          </Button>
+        }
+      >
+        {application.availableVersion
+          ? `The bridge is being updated to version ${application.availableVersion}.`
+          : 'The bridge is being updated.'}
+      </Alert>
     )
   }
 
   if (!application.availableVersion || !type || !workload || type.version !== application.availableVersion) {
-    return watch
+    return null
   }
 
   if (!reviewing) {
     return (
-      <>
-        {watch}
-        <Alert
-          severity="info"
-          data-testid="matter-bridge-update-available"
-          action={
-            canApprove ? (
-              <Button
-                color="inherit"
-                size="small"
-                onClick={() => setReviewing(true)}
-                disabled={!application.enabled}
-                data-testid="matter-bridge-review-update"
-              >
-                Review the update
-              </Button>
-            ) : undefined
-          }
-        >
-          This build of Reeve has version {application.availableVersion} of the bridge, and the bridge runs{' '}
-          {application.version}. It keeps running {application.version} until you update it.
-          {application.enabled ? null : ' Start the bridge to update it.'}
-        </Alert>
-      </>
+      <Alert
+        severity="info"
+        data-testid="matter-bridge-update-available"
+        action={
+          canApprove ? (
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => setReviewing(true)}
+              disabled={!application.enabled}
+              data-testid="matter-bridge-review-update"
+            >
+              Review the update
+            </Button>
+          ) : undefined
+        }
+      >
+        This build of Reeve has version {application.availableVersion} of the bridge, and the bridge runs{' '}
+        {application.version}. It keeps running {application.version} until you update it.
+        {application.enabled ? null : ' Start the bridge to update it.'}
+      </Alert>
     )
   }
 

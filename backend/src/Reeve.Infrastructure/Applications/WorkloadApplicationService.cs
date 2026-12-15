@@ -316,6 +316,7 @@ public sealed partial class WorkloadApplicationService(
         }
 
         var profile = JoinedConsent(target, recorded, read.After, request.Parameters);
+        RefuseIfLost(admission);
         await RecordReleaseAsync(target.Type, cancellationToken).ConfigureAwait(false);
         RefuseIfLost(admission);
         target.Application.RecordConsent(profile, clock.UtcNow);
@@ -430,6 +431,13 @@ public sealed partial class WorkloadApplicationService(
             throw new ApplicationRefusedException(
                 ApplicationRefusedException.Busy,
                 "Not every workload of the application was marked for teardown with the data choice asked for, so it was not removed. Remove it again.");
+        }
+
+        if (admission.Lost.IsCancellationRequested)
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Busy,
+                "The application's workloads are being torn down, but this replica lost its hold on the application before it removed it. Remove it again.");
         }
 
         db.WorkloadApplications.Remove(application);

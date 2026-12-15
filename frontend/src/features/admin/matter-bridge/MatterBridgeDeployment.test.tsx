@@ -12,7 +12,10 @@ import type {
   ApplicationUpdatePreviewResponse,
 } from '../../../contracts/generated/applications'
 import type { MatterBridgeStatusResponse } from '../../../contracts/generated/plugins'
-import type { WorkloadInstanceDetailResponse } from '../../../contracts/generated/workloads'
+import type {
+  WorkloadInstanceDetailResponse,
+  WorkloadUpdateIntentDetailResponse,
+} from '../../../contracts/generated/workloads'
 import { MatterBridgeOverviewPage } from './MatterBridgeOverviewPage'
 import { MatterBridgeDevicesPage } from './MatterBridgeDevicesPage'
 
@@ -534,6 +537,54 @@ describe('Updating the Matter bridge', () => {
     expect(screen.getByTestId('update-flow-dialog')).toBeInTheDocument()
     await user.click(screen.getByTestId('update-flow-close'))
     await waitFor(() => expect(screen.queryByTestId('update-flow-dialog')).not.toBeInTheDocument())
+  })
+
+  it('shows the outcome of an update that rolled back while the operator was reviewing one', async () => {
+    const user = setupUser()
+    const rolledBack: WorkloadUpdateIntentDetailResponse = {
+      id: UPDATING.updateIntentId!,
+      pluginInstanceId: DEPLOYED.id,
+      fromVersion: '1.4.0',
+      toVersion: '1.5.0',
+      phase: 'RolledBack',
+      currentStage: null,
+      direction: 'RollingBack',
+      outcome: 'RolledBack',
+      isTerminal: true,
+      error: 'the bridge did not report healthy',
+      walkFault: null,
+      walkFaultSinceUtc: null,
+      createdAtUtc: '2026-12-15T10:00:00Z',
+      phaseEnteredAtUtc: '2026-12-15T10:05:00Z',
+      completedAtUtc: '2026-12-15T10:05:00Z',
+      pointOfNoReturn: null,
+      fromDigests: {},
+      toDigests: {},
+      steps: [],
+      evidence: null,
+      currentStageStatus: null,
+      cohortSize: 1,
+    }
+    server.use(
+      http.get('/api/workloads/updates', () =>
+        HttpResponse.json({ pluginInstanceId: DEPLOYED.id, activeIntentId: null, intents: [] }),
+      ),
+      http.get(`/api/workloads/updates/${UPDATING.updateIntentId}`, () => HttpResponse.json(rolledBack)),
+    )
+    render(<MatterBridgeOverviewPage />)
+    await user.click(await screen.findByTestId('matter-bridge-review-update'))
+
+    applications = [UPDATING]
+    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    await user.click(await screen.findByTestId('matter-bridge-watch-update'))
+    await screen.findByTestId('update-flow-dialog')
+
+    applications = [BEHIND]
+    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    await waitFor(() => expect(screen.queryByTestId('matter-bridge-updating')).not.toBeInTheDocument())
+
+    expect(screen.getByTestId('update-flow-dialog')).toBeInTheDocument()
+    expect(await screen.findByTestId('update-rolled-back')).toBeInTheDocument()
   })
 
   it('reads the types again before it offers an update the types it holds do not describe', async () => {

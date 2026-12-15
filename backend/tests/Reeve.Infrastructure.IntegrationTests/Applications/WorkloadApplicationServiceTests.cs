@@ -806,6 +806,27 @@ public sealed class WorkloadApplicationServiceTests
         await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task A_removal_whose_admission_lapses_during_the_teardown_keeps_the_application_and_says_the_teardown_began()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_removal_whose_admission_lapses_during_the_teardown_keeps_the_application_and_says_the_teardown_began));
+        var application = await SeedRunningAsync(db, RunningVersion);
+        using var lease = new CancellationTokenSource();
+        var admission = Substitute.For<IClusterMutex>();
+        admission.Lost.Returns(lease.Token);
+        mutexes.TryAcquireAsync($"application-change:{application.Id}", Arg.Any<CancellationToken>()).Returns(admission);
+        lifecycle.BeginUninstallAsync(application.Id, WorkloadRetention.RetainAll, Arg.Any<CancellationToken>())
+            .Returns(_ => lease.CancelAsync());
+        workloadInstances.ListByPluginInstanceAsync(application.Id, Arg.Any<CancellationToken>()).Returns([]);
+
+        var remove = () => Service(db).RemoveAsync(ActorId, application.Id, purgeData: false, CancellationToken.None);
+
+        var refusal = (await remove.Should().ThrowAsync<ApplicationRefusedException>()).Which;
+        refusal.Code.Should().Be(ApplicationRefusedException.Busy);
+        refusal.Message.Should().Contain("being torn down");
+        (await db.WorkloadApplications.AsNoTracking().CountAsync()).Should().Be(1);
+    }
+
     private async Task<(WorkloadApplication Application, WorkloadPrivilegeRequirements Running, WorkloadPrivilegeRequirements Next)>
         RunningWithANewDeviceAsync(ReeveDbContext db)
     {
