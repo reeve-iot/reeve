@@ -700,11 +700,13 @@ effectively has code execution on the backend host. Treat that permission as dep
 input (webhook bodies, device payloads) into a script without strict validation.
 
 A native plugin of type `csharp-script` can provide the same block and run scripts in its pool, when the built-in block
-is not registered. A script there has the same `Host`, acting as the workflow owner, with three differences: it needs the
+is not registered. A script there has the same `Host`, acting as the workflow owner, with four differences: it needs the
 plugin's grant of `workflows.script-host`, its `CreateHttpClient` goes through the plugin's outbound egress (which needs
 `http.outbound`, and `GuardEgress` has no effect there), and when the execution was forwarded from another backend its
 `Host` refuses every call that reaches the backend with an `InvalidOperationException`, while `Time`, `Logger` and
-`CreateHttpClient` keep working.
+`CreateHttpClient` keep working. The outputs `TriggerWorkflowAsync` returns cross as JSON: a whole number arrives as a
+`long`, any other number as a `double`, text, a date or an id as a `string`, a list or an object as a `JsonElement`, so
+a script reads `(long)outputs["Count"]` where a built-in script read the output's own type.
 
 A compiled script is cached by the hash of its source (at most 128 scripts, least recently used evicted) only to skip
 recompiling, so a full cache never fails a run. Each compilation's code lives in a collectible load context that is

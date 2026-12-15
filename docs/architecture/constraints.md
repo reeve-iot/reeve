@@ -454,7 +454,10 @@ A `host.*` endpoint that serves a gated facade gets the facade from the host ser
 `TryGet<T>()` and calls it. It never builds a facade, a store or a scope of its own, so the grant, the device type
 scope, the ownership checks and the audit of a pooled plugin are the ones of the host services bound to the binding, and
 a facade the host services do not hold is refused `facade_not_granted`. The pool performs no authorization or ownership
-check of its own: a stub turns a call into a request and the answer back into the SDK's result.
+check of its own: a stub turns a call into a request and the answer back into the SDK's result. The `host.script.*`
+endpoints are the one exception: `workflows.script-host` grants no facade, so they check the grant of the binding's
+host services themselves, refuse a binding without it `permission_denied`, and build the script host as the owner of the
+run pinned to the binding, so its ownership checks and audit are that user's, as for a built-in script.
 
 ### A facade failure crosses as a code and named values
 
@@ -474,7 +477,8 @@ holds them up, and two pooled plugins that call each other never wait on each ot
 timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except the lease check with
 5 s, the holder calls with 45 s, and `host.script.workflows.trigger`, which has no deadline because it waits for the
 workflow a script starts to end. That call runs under its own owner, the type's owner with the work `script-triggers`,
-so a waiting trigger never holds a place of the type's other host calls. Each owner, an instance or the code of one
+so a waiting trigger never holds a place of the type's other host calls. Waiting triggers still hold places of the
+pool's 48 outbound calls, at most 32 of them, which leaves the other owners of that pool 16. Each owner, an instance or the code of one
 plugin type (`PoolOwners`), has at most 16 outstanding calls in each direction, lease and holder calls included, so a
 long call cannot take the places of other owners. A block of a run that a script started is refused with
 `plugin-block-nested-places-taken` when every one of the 16 block places of its type, or of the 32 block places all types

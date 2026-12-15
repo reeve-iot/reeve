@@ -79,7 +79,14 @@ public sealed record ScriptHelperSetRequest(Guid SubjectId, Guid HelperId, strin
     }
 }
 
-public sealed record ScriptHelperIncrementRequest(Guid SubjectId, Guid HelperId, long Delta);
+public sealed record ScriptHelperIncrementRequest(Guid SubjectId, Guid HelperId, long Delta)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("SubjectId = ").Append(SubjectId).Append(", HelperId = ").Append(HelperId).Append(", Delta = ***");
+        return true;
+    }
+}
 
 public sealed record ScriptNotifyRequest(Guid SubjectId, string Title, string Message, string? Level, Guid? UserId)
 {

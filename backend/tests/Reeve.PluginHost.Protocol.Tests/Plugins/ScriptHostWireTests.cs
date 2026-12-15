@@ -56,4 +56,16 @@ public sealed class ScriptHostWireTests
         text.Should().Contain(Subject).And.Contain("Level");
         text.Should().NotContain("secret-level");
     }
+
+    [Fact]
+    public void A_helper_increment_names_the_helper_but_not_the_delta()
+    {
+        var helper = Guid.NewGuid();
+        var request = new ScriptHelperIncrementRequest(Guid.Parse(Subject), helper, 987654321);
+
+        var text = request.ToString();
+
+        text.Should().Contain(helper.ToString());
+        text.Should().NotContain("987654321");
+    }
 }

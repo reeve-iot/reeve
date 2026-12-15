@@ -23,6 +23,7 @@ public sealed class ScriptHostEndpointsTests
 {
     private static readonly Guid Subject = Guid.Parse("6f2d8a41-3c5b-4e97-b0a6-1d9e7c2f5b38");
     private static readonly Guid Target = Guid.Parse("b81c4e2a-7d35-4a90-9f6e-3c5a1d8b2e47");
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly Guid owner = Guid.NewGuid();
     private readonly Guid execution = Guid.NewGuid();
@@ -223,6 +224,31 @@ public sealed class ScriptHostEndpointsTests
 
         fault.Code.Should().Be(HostFaultCodes.InvalidOperation);
         fault.Message.Should().Contain("maximum depth");
+    }
+
+    [Fact]
+    public async Task A_waiting_trigger_ends_when_its_binding_ends()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.ScriptHosts.Host.TriggerWorkflowAsync(Target, Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var token = call.ArgAt<CancellationToken>(2);
+                using var registration = token.Register(() => ended.TrySetResult());
+                entered.TrySetResult();
+                await Task.Delay(Timeout.Infinite, token);
+                return (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>();
+            });
+        var scope = await OpenAsync(rig, Run());
+        var waiting = TriggerAsync(rig, scope);
+        await entered.Task.WaitAsync(HangGuard);
+
+        await ScopeRig.CloseAsync(scope);
+
+        await ended.Task.WaitAsync(HangGuard);
+        await Assert.ThrowsAnyAsync<Exception>(() => waiting.WaitAsync(HangGuard));
     }
 
     private PooledRunContext Run(ImmutableStack<Guid>? chain = null) => new(owner, execution, chain ?? ImmutableStack<Guid>.Empty);
