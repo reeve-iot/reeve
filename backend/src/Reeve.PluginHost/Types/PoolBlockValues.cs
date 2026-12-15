@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Text.Json;
 using Reeve.Contracts.Devices;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Household;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -10,6 +11,8 @@ namespace Reeve.PluginHost.Types;
 
 internal static class PoolBlockValues
 {
+    private const string DeviceSuffix = "Device";
+
     public static Dictionary<string, object?> ReadInputs(
         IWorkflowBlockFactory factory, IReadOnlyDictionary<string, JsonElement> inputs, IReadOnlyDictionary<string, string>? inputTypes)
     {
@@ -177,7 +180,7 @@ internal static class PoolBlockValues
     }
 
     private static Atom AtomOf(PortTerm term) =>
-        term.Name.ToUpperInvariant() switch
+        IsDeviceSubtype(term.Name) ? Atom.Device : term.Name.ToUpperInvariant() switch
         {
             "STRING" => Atom.String,
             "NUMBER" => Atom.Number,
@@ -190,6 +193,13 @@ internal static class PoolBlockValues
             "SCENE" => Atom.Scene,
             _ => Atom.Host,
         };
+
+    private static bool IsDeviceSubtype(string name) =>
+        name.Length > DeviceSuffix.Length
+        && name.EndsWith(DeviceSuffix, StringComparison.Ordinal)
+        && name[..^DeviceSuffix.Length].All(char.IsLetter)
+        && Enum.TryParse<DeviceType>(name[..^DeviceSuffix.Length], out var type)
+        && type != DeviceType.Unknown;
 
     private static PoolCallException Invalid(string port, PortTerm term) =>
         new(PluginCallCodes.PluginArgumentInvalid, $"The input '{port}' does not hold a value of its declared type {term}.");

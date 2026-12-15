@@ -23,7 +23,7 @@ public sealed class ForwardedBlockExecutionTests
             Reeve.PluginHost.Protocol.PoolBuild.Current, "garage", Guid.NewGuid(), ScopeRig.TypeId, PoolTypeForwardOperations.BlockExecute,
             JsonSerializer.SerializeToElement(
                 new BlockExecuteRequest(
-                    blockTypeId, new Dictionary<string, JsonElement> { ["Text"] = JsonSerializer.SerializeToElement("hello") }, "n", Guid.NewGuid(), Guid.NewGuid(), ["Result"], null, null),
+                    blockTypeId, new Dictionary<string, JsonElement> { ["Text"] = JsonSerializer.SerializeToElement("hello") }, "n", Guid.NewGuid(), Guid.NewGuid(), ["Result"], null, new Dictionary<string, string> { ["Text"] = "String?" }),
                 PoolPluginJson.Default.BlockExecuteRequest),
             300_000);
 
@@ -49,6 +49,7 @@ public sealed class ForwardedBlockExecutionTests
         var executed = rig.Scopes.Executed.Should().ContainSingle().Which;
         executed.BlockTypeId.Should().Be(PooledBlockRig.EchoId);
         executed.Inputs["Text"].GetString().Should().Be("hello");
+        executed.InputTypes.Should().Equal(new Dictionary<string, string> { ["Text"] = "String?" });
         rig.Scopes.Opened.Single().SubjectId.Should().Be(Reeve.Infrastructure.Plugins.PluginExtensionGrantScope.DeriveInstanceId(ScopeRig.TypeId));
     }
 

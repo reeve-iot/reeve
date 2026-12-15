@@ -239,6 +239,17 @@ public sealed class PoolBlockValuesTests
     }
 
     [Fact]
+    public void A_device_subtype_port_the_block_declares_arrives_as_a_device_reference()
+    {
+        var lamp = Guid.NewGuid();
+        var factory = new InputOnlyFactory(new BlockPortDefinition("Lamp", "Lamp", PortValueType.Of("LightDevice"), false));
+
+        var read = PoolBlockValues.ReadInputs(factory, new Dictionary<string, JsonElement> { ["Lamp"] = Json($"\"{lamp:D}\"") }, null);
+
+        read["Lamp"].Should().Be(new Reeve.Contracts.Devices.DeviceRef(lamp));
+    }
+
+    [Fact]
     public void A_null_on_a_json_port_is_refused_naming_the_port()
     {
         var factory = new InputOnlyFactory(new BlockPortDefinition("Payload", "Payload", PortValueType.Json, false));

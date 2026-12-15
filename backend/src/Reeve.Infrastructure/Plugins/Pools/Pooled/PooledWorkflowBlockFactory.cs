@@ -81,7 +81,11 @@ internal sealed class PooledWorkflowBlockFactory : IPluginScopedBlockFactory
 
     public string? RunsWorkflowFrom => descriptor.RunsWorkflowFrom;
 
-    public IWorkflowBlockPlugin Create() => new PooledWorkflowBlockPlugin(Owner, descriptor.BlockTypeId, sensitiveInputs);
+    public IWorkflowBlockPlugin Create() =>
+        new PooledWorkflowBlockPlugin(Owner, descriptor.BlockTypeId, sensitiveInputs)
+        {
+            DynamicPortOutputs = descriptor.HasDynamicPorts ? descriptor.Outputs.Select(port => port.Name).ToHashSet(StringComparer.Ordinal) : null,
+        };
 
     private static BlockPortDefinition Port(BlockPortDescriptor port)
     {
