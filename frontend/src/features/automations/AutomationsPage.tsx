@@ -571,7 +571,10 @@ function AutomationCard({
               color="error"
               title="Delete automation"
               data-testid="automation-delete-button"
-              onClick={() => setDeleteConfirm(automation.id)}
+              onClick={() => {
+                deleteMutation.reset()
+                setDeleteConfirm(automation.id)
+              }}
             >
               <DeleteIcon fontSize="small" />
             </IconButton>

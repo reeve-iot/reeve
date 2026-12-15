@@ -32,7 +32,8 @@ import {
 } from '../../contracts/pluginRepositoryContracts'
 import { PluginInstallAnomalyModal } from './PluginInstallAnomalyModal'
 import { PluginPermissionConsent } from './PluginPermissionConsent'
-import { defaultGrantedCodes } from './pluginUpdateGrant'
+import { defaultGrantedCodes, mergeUpdateGrant } from './pluginUpdateGrant'
+import { useCurrentPluginGrant } from './useUpdateDiff'
 import { PluginConfigFields } from './PluginConfigFields'
 import { configHostFieldErrors, serverRefusedFields } from './pluginConfigHosts'
 import { usePluginConfigFields } from './usePluginConfigFields'
@@ -267,6 +268,7 @@ export function SingleStageInstallDialog({
   const canSetUpInstanceHere = configFields.length > 0
   const labelFields = usePluginConfigFields(manifest?.pluginTypeId, manifest, requestedHosts)
   const [revealConfigErrors, setRevealConfigErrors] = useState(false)
+  const currentGrant = useCurrentPluginGrant(manifest?.pluginTypeId ?? undefined, open && isUpdate)
   const [grantedCodes, setGrantedCodes] = useState<string[]>([])
   const [grantedTypes, setGrantedTypes] = useState<string[]>([])
   const [grantedHosts, setGrantedHosts] = useState<string[]>([])
@@ -309,14 +311,25 @@ export function SingleStageInstallDialog({
 
   function buildReq(acknowledgedAnomalies?: string[]): InstallPluginFromRepositoryRequest {
     const identity = identityOf()
+    const grant = isUpdate
+      ? mergeUpdateGrant(
+          currentGrant.grant.grantedCodes,
+          currentGrant.grant.grantedDeviceTypes,
+          currentGrant.grant.grantedHosts,
+          { grantedCodes, grantedDeviceTypes: grantedTypes, grantedHosts },
+          requested.map((r) => r.code),
+          requestedTypes,
+          requestedHosts,
+        )
+      : { grantedCodes, grantedDeviceTypes: grantedTypes, grantedHosts }
     return {
       version: version!,
       displayName: identity.displayName,
       ...(updateForInstanceId ? { instanceId: updateForInstanceId } : {}),
       isEnabled: identity.isEnabled,
-      grantedPermissions: grantedCodes,
-      grantedDeviceTypes: grantedTypes,
-      grantedHosts: grantedHosts,
+      grantedPermissions: grant.grantedCodes,
+      grantedDeviceTypes: grant.grantedDeviceTypes,
+      grantedHosts: grant.grantedHosts,
       ...(identity.includeConfig ? { config } : {}),
       ...(placement.poolId !== undefined ? { poolId: placement.poolId } : {}),
       ...(acknowledgedAnomalies !== undefined ? { acknowledgedAnomalies } : {}),
@@ -465,7 +478,7 @@ export function SingleStageInstallDialog({
             <Button
               variant="contained"
               onClick={handleSubmit}
-              disabled={installMutation.isPending || !version || placement.blocked}
+              disabled={installMutation.isPending || !version || placement.blocked || (isUpdate && !currentGrant.isSuccess)}
               title={placement.blockedTitle}
               data-testid="install-submit"
             >

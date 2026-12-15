@@ -44,6 +44,7 @@ afterEach(() => {
 
 beforeEach(() => {
   useAuthStore.getState().setAuthenticated(buildUser(['integrations.manage', 'workloads.approve']))
+  vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyGrantResponse() as never)
 })
 
 function wrap(ui: React.ReactElement) {

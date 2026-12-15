@@ -26,6 +26,13 @@ afterEach(() => {
 
 beforeEach(() => {
   useAuthStore.getState().setAuthenticated(buildUser(['integrations.manage', 'workloads.approve']))
+  vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue({
+    repositoryId: REPO_ID,
+    pluginTypeId: 'acme.foo',
+    permissions: [],
+    deviceTypesRequested: [], deviceTypesGranted: [], allDeviceTypesGranted: false, missingRequiredCodes: [],
+    hostsRequested: [], hostsGranted: [], allHostsGranted: false,
+  })
 })
 
 function wrap(ui: React.ReactElement) {
@@ -108,5 +115,51 @@ describe('SingleStageInstallDialog — update completion feedback', () => {
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(screen.queryByTestId('single-update-done')).not.toBeInTheDocument()
+  })
+})
+
+describe('SingleStageInstallDialog — the permission grant an update submits', () => {
+  it('keeps an optional permission granted earlier and omits one the operator never granted', async () => {
+    const manifestJson = JSON.stringify({
+      pluginTypeId: 'acme.foo',
+      version: '1.1.0',
+      displayName: 'Manifest Default Name',
+      permissions: [
+        { code: 'devices.read', required: false },
+        { code: 'cache', required: false },
+      ],
+      configSchema: [{ name: 'endpoint', label: 'Endpoint', type: 'text', defaultValue: 'http://default' }],
+    })
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue({
+      repositoryId: REPO_ID,
+      pluginTypeId: 'acme.foo',
+      permissions: [
+        { code: 'devices.read', requested: true, required: false, granted: true },
+        { code: 'cache', requested: true, required: false, granted: false },
+      ],
+      deviceTypesRequested: [], deviceTypesGranted: [], allDeviceTypesGranted: false, missingRequiredCodes: [],
+      hostsRequested: [], hostsGranted: [], allHostsGranted: false,
+    })
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install')
+      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+    wrap(
+      <PluginInstallDialog
+        open
+        seedKey={`update-${INSTANCE_ID}-1.1.0`}
+        repositoryId={REPO_ID}
+        version="1.1.0"
+        manifestJson={manifestJson}
+        title="Update to v1.1.0"
+        target={{ kind: 'changeVersion', instance: { pluginInstanceId: INSTANCE_ID, displayName: 'My Foo', isEnabled: true, currentVersion: '1.0.0' } }}
+        currentVersion="1.0.0"
+        onClose={vi.fn()}
+      />,
+    )
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(1))
+    expect(install.mock.calls[0]![1].grantedPermissions).toEqual(['devices.read'])
   })
 })

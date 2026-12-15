@@ -621,3 +621,102 @@ describe('WorkloadInstallWizard — permission defaults', () => {
     expect(screen.getByLabelText('permission cache')).not.toBeChecked()
   })
 })
+
+describe('WorkloadInstallWizard — the permission grant an update submits', () => {
+  const targetId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+
+  function updateManifest(permissions: Array<{ code: string; required: boolean }>): PluginManifest {
+    return { ...manifest, version: '1.1.0', permissions }
+  }
+
+  function stubUpdateEndpoints(): ReturnType<typeof vi.spyOn> {
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)
+    vi.spyOn(apiClient.workloads, 'list').mockResolvedValue({ instances: [], pluginHealth: [] } as never)
+    vi.spyOn(apiClient.workloads.updates, 'preview').mockResolvedValue({
+      ok: true,
+      pluginInstanceId: targetId,
+      fromVersion: '1.0.0',
+      toVersion: '1.1.0',
+      addedWorkloadIds: [],
+      removedWorkloadIds: [],
+      changedWorkloadIds: [],
+      anyNewRequiredParameters: false,
+      anyAddedWorkloadRequiresApproval: false,
+      anySecurityEscalation: false,
+      anyProtocolFloorRaised: false,
+      anyProtocolUnparseable: false,
+      requiresApprove: false,
+      informationalNotes: [],
+      workloads: [],
+      instances: [],
+    } as never)
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue({
+      repositoryId: WIZARD_REPO_ID,
+      pluginTypeId: manifest.pluginTypeId,
+      permissions: [
+        { code: 'devices.read', requested: true, required: false, granted: true },
+        { code: 'http.outbound', requested: true, required: false, granted: false },
+      ],
+      deviceTypesRequested: [], deviceTypesGranted: [], allDeviceTypesGranted: false, missingRequiredCodes: [],
+      hostsRequested: [], hostsGranted: [], allHostsGranted: false,
+    })
+    return install
+  }
+
+  async function submitUpdate(
+    permissions: Array<{ code: string; required: boolean }>,
+    tick: string[] = [],
+  ): Promise<string[]> {
+    const install = stubUpdateEndpoints()
+    renderWizard({
+      manifest: updateManifest(permissions),
+      instance: { pluginInstanceId: targetId, displayName: 'Newer' },
+      currentVersion: '1.0.0',
+      version: '1.1.0',
+    })
+    await screen.findByTestId('update-consent-asks')
+    for (const code of tick) await userEvent.click(screen.getByLabelText(`permission ${code}`))
+    await userEvent.click(await screen.findByTestId('consent-ack'))
+    await clickNext()
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(1))
+    return (install.mock.calls[0]![1] as { grantedPermissions: string[] }).grantedPermissions
+  }
+
+  it('keeps an optional permission the operator granted earlier', async () => {
+    const granted = await submitUpdate([
+      { code: 'devices.read', required: false },
+      { code: 'cache', required: false },
+    ])
+    expect(granted).toContain('devices.read')
+  })
+
+  it('includes a required permission', async () => {
+    const granted = await submitUpdate([
+      { code: 'devices.read', required: false },
+      { code: 'secrets.read', required: true },
+    ])
+    expect(granted).toEqual(expect.arrayContaining(['devices.read', 'secrets.read']))
+  })
+
+  it('leaves a new optional ask out when the operator did not tick it', async () => {
+    const granted = await submitUpdate([
+      { code: 'devices.read', required: false },
+      { code: 'cache', required: false },
+    ])
+    expect(granted).not.toContain('cache')
+    expect(granted).not.toContain('http.outbound')
+  })
+
+  it('includes a new optional ask the operator ticked', async () => {
+    const granted = await submitUpdate(
+      [
+        { code: 'devices.read', required: false },
+        { code: 'cache', required: false },
+      ],
+      ['cache'],
+    )
+    expect(granted).toEqual(expect.arrayContaining(['devices.read', 'cache']))
+  })
+})

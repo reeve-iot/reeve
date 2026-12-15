@@ -21,6 +21,13 @@ afterEach(() => {
 })
 beforeEach(() => {
   useAuthStore.getState().setAuthenticated(buildUser(['integrations.manage']))
+  vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue({
+    repositoryId: REPO_ID,
+    pluginTypeId: 'acme.foo',
+    permissions: [],
+    deviceTypesRequested: [], deviceTypesGranted: [], allDeviceTypesGranted: false, missingRequiredCodes: [],
+    hostsRequested: [], hostsGranted: [], allHostsGranted: false,
+  })
 })
 
 const NO_PARAMS_MANIFEST = JSON.stringify({

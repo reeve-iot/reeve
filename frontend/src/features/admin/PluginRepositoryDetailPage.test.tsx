@@ -380,6 +380,13 @@ describe('PluginRepositoryDetailPage on an installed plugin type', () => {
   }
 
   it('updates the installed instance instead of offering a first install', async () => {
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue({
+      repositoryId: repoId,
+      pluginTypeId: 'acme-foo',
+      permissions: [],
+      deviceTypesRequested: [], deviceTypesGranted: [], allDeviceTypesGranted: false, missingRequiredCodes: [],
+      hostsRequested: [], hostsGranted: [], allHostsGranted: false,
+    })
     vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
     vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
     vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(
@@ -475,6 +482,13 @@ describe('PluginRepositoryDetailPage on an installed plugin type', () => {
   })
 
   it('switches the source of a type installed from another repository onto its instance', async () => {
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue({
+      repositoryId: repoId,
+      pluginTypeId: 'acme-foo',
+      permissions: [],
+      deviceTypesRequested: [], deviceTypesGranted: [], allDeviceTypesGranted: false, missingRequiredCodes: [],
+      hostsRequested: [], hostsGranted: [], allHostsGranted: false,
+    })
     vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
     vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
     vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(

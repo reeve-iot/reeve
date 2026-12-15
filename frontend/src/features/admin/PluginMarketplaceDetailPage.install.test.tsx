@@ -360,6 +360,7 @@ describe('PluginMarketplaceDetailPage first-time install', () => {
 
 describe('PluginMarketplaceDetailPage source switch', () => {
   it('offers a source switch on a mirror and updates the existing instance without config or a new instance', async () => {
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
     const mirrorManifest = JSON.stringify({
       ...JSON.parse(manifestJson),
       configSchema: [{ name: 'Port', label: 'Port', type: 'text', defaultValue: '80' }],

@@ -27,9 +27,12 @@ public sealed class DetachedIndexSyncTests
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public CancellationToken SeenToken { get; private set; }
+        public int Calls => calls;
+        private int calls;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Interlocked.Increment(ref calls);
             SeenToken = cancellationToken;
             Started.TrySetResult();
             await Release.Task;
@@ -60,14 +63,34 @@ public sealed class DetachedIndexSyncTests
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options;
 
-    [Fact]
-    public async Task A_sync_whose_request_is_cancelled_after_it_started_completes_and_is_audited()
+    private sealed class Rig(
+        ServiceProvider provider,
+        DetachedIndexSync sync,
+        GatedHandler handler,
+        TaskCompletionSource<AuditEntry> audited,
+        List<AuditEntry> auditEntries,
+        Guid indexId) : IAsyncDisposable
+    {
+        public DetachedIndexSync Sync => sync;
+        public GatedHandler Handler => handler;
+        public Task<AuditEntry> Audited => audited.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        public IReadOnlyList<AuditEntry> AuditEntries { get { lock (auditEntries) { return [.. auditEntries]; } } }
+        public Guid IndexId => indexId;
+        public ValueTask DisposeAsync() => provider.DisposeAsync();
+    }
+
+    private static async Task<Rig> CreateRigAsync()
     {
         var databaseName = Guid.NewGuid().ToString();
         var handler = new GatedHandler();
         var audited = new TaskCompletionSource<AuditEntry>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var auditEntries = new List<AuditEntry>();
         var auditWriter = Substitute.For<IAuditWriter>();
-        auditWriter.WriteAsync(Arg.Do<AuditEntry>(e => audited.TrySetResult(e)), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        auditWriter.WriteAsync(Arg.Do<AuditEntry>(e =>
+        {
+            lock (auditEntries) { auditEntries.Add(e); }
+            audited.TrySetResult(e);
+        }), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 
         var services = new ServiceCollection();
         services.AddScoped(_ => new ReeveDbContext(Options(databaseName)));
@@ -87,7 +110,7 @@ public sealed class DetachedIndexSyncTests
                 clock, NullLogger<ResourceIndexSyncService>.Instance);
         });
         services.AddSingleton(auditWriter);
-        await using var provider = services.BuildServiceProvider();
+        var provider = services.BuildServiceProvider();
 
         var indexId = Guid.NewGuid();
         await using (var seed = new ReeveDbContext(Options(databaseName)))
@@ -97,21 +120,45 @@ public sealed class DetachedIndexSyncTests
             await seed.SaveChangesAsync();
         }
 
-        var userId = Guid.NewGuid();
         var sync = new DetachedIndexSync(provider.GetRequiredService<IServiceScopeFactory>(), new Lifetime(),
             NullLogger<DetachedIndexSync>.Instance);
+        return new Rig(provider, sync, handler, audited, auditEntries, indexId);
+    }
+
+    [Fact]
+    public async Task A_sync_whose_request_is_cancelled_after_it_started_completes_and_is_audited()
+    {
+        await using var rig = await CreateRigAsync();
+        var userId = Guid.NewGuid();
         using var request = new CancellationTokenSource();
 
-        var running = sync.RunAsync(userId, indexId, request.Token);
-        await handler.Started.Task;
+        var running = rig.Sync.RunAsync(userId, rig.IndexId, request.Token);
+        await rig.Handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await request.CancelAsync();
         await running.Invoking(t => t).Should().ThrowAsync<OperationCanceledException>();
-        handler.Release.SetResult();
+        rig.Handler.Release.SetResult();
 
-        var entry = await audited.Task;
+        var entry = await rig.Audited;
         entry.Action.Should().Be("resource_index.synced");
         entry.ActorUserId.Should().Be(userId);
-        entry.EntityId.Should().Be(indexId);
-        handler.SeenToken.IsCancellationRequested.Should().BeFalse();
+        entry.EntityId.Should().Be(rig.IndexId);
+        rig.Handler.SeenToken.IsCancellationRequested.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_second_sync_of_the_same_index_joins_the_running_one_instead_of_starting_another()
+    {
+        await using var rig = await CreateRigAsync();
+        using var request = new CancellationTokenSource();
+
+        var first = rig.Sync.RunAsync(Guid.NewGuid(), rig.IndexId, request.Token);
+        await rig.Handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var second = rig.Sync.RunAsync(Guid.NewGuid(), rig.IndexId, request.Token);
+        rig.Handler.Release.SetResult();
+
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30));
+        await rig.Audited;
+        rig.Handler.Calls.Should().Be(1);
+        rig.AuditEntries.Should().ContainSingle();
     }
 }

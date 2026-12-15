@@ -196,6 +196,28 @@ describe('AutomationsPage', () => {
     expect(screen.queryByText(/permanently delete this automation/i)).not.toBeInTheDocument()
   })
 
+  it('does not carry a failed delete error over to another automation confirmation', async () => {
+    const second = { ...automationsFixture[0], id: '99999999-9999-4999-8999-999999999999', name: 'Second Automation' }
+    vi.spyOn(apiClient.automations, 'list').mockResolvedValue([automationsFixture[0], second])
+    vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue([])
+    vi.spyOn(apiClient.automations, 'delete').mockRejectedValue(new Error('Delete refused by the server'))
+
+    await renderApp({ path: '/app/automations' })
+
+    await screen.findByText('Test Automation')
+    const deleteButtons = screen.getAllByTitle(/delete automation/i)
+    await userEvent.click(deleteButtons[0])
+    await userEvent.click(screen.getByRole('button', { name: /confirm delete/i }))
+    const firstConfirmation = screen.getByText(/permanently delete this automation/i).parentElement!
+    expect(await within(firstConfirmation).findByText('Delete refused by the server')).toBeInTheDocument()
+
+    await userEvent.click(screen.getAllByTitle(/delete automation/i)[1])
+
+    const secondConfirmation = screen.getByText(/permanently delete this automation/i).parentElement!
+    expect(within(secondConfirmation).getByRole('button', { name: /confirm delete/i })).toBeInTheDocument()
+    expect(within(secondConfirmation).queryByText('Delete refused by the server')).not.toBeInTheDocument()
+  })
+
   it('shows history view when history button clicked', async () => {
     vi.spyOn(apiClient.automations, 'list').mockResolvedValue(automationsFixture)
     vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue([])

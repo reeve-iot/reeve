@@ -41,7 +41,7 @@ import { usePluginConfigFields } from './usePluginConfigFields'
 import { getInitialConfig } from './pluginConfigInitial'
 import { computeUpdatePrefillParameters, computeUpdatePrefillProvider } from './pluginUpdatePrefill'
 import { useUpdateDiff } from './useUpdateDiff'
-import { defaultGrantedCodes } from './pluginUpdateGrant'
+import { defaultGrantedCodes, mergeUpdateGrant } from './pluginUpdateGrant'
 import { adoptableWorkloads } from './resourceAdoption'
 import { PoolPicker } from './PoolPicker'
 import { usePoolPlacement } from './usePoolPlacement'
@@ -345,7 +345,7 @@ export function WorkloadInstallWizard({
     [isUpdate, currentWorkloadsQuery.data],
   )
 
-  const { steps, asks: updateAsks, cleanUpdate, consentPreview, diffPending } = useUpdateDiff({
+  const { steps, asks: updateAsks, cleanUpdate, consentPreview, diffPending, currentGrant } = useUpdateDiff({
     open,
     isUpdate,
     updateForInstanceId,
@@ -476,13 +476,29 @@ export function WorkloadInstallWizard({
   function buildReq(acknowledgedAnomalies?: string[]): InstallPluginFromRepositoryRequest {
     const identity = installIdentity()
 
+    const grant = isUpdate
+      ? mergeUpdateGrant(
+          currentGrant.grantedCodes,
+          currentGrant.grantedDeviceTypes,
+          currentGrant.grantedHosts,
+          {
+            grantedCodes: [...grantedCodes, ...defaultGrantedCodes(requested)],
+            grantedDeviceTypes: grantedTypes,
+            grantedHosts,
+          },
+          requested.map((r) => r.code),
+          requestedTypes,
+          requestedHosts,
+        )
+      : { grantedCodes, grantedDeviceTypes: grantedTypes, grantedHosts }
+
     const request = buildWorkloadInstallRequest({
       version: version!,
       identity,
       config,
-      grantedPermissions: grantedCodes,
-      grantedDeviceTypes: grantedTypes,
-      grantedHosts,
+      grantedPermissions: grant.grantedCodes,
+      grantedDeviceTypes: grant.grantedDeviceTypes,
+      grantedHosts: grant.grantedHosts,
       consentInherited,
       state: wizardState,
       acknowledgedAnomalies,

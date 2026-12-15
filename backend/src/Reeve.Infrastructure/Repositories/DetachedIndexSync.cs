@@ -10,25 +10,48 @@ internal sealed class DetachedIndexSync(
     IHostApplicationLifetime lifetime,
     ILogger<DetachedIndexSync> logger)
 {
+    private readonly Lock gate = new();
+    private readonly Dictionary<Guid, Task> running = [];
+
     public Task RunAsync(Guid userId, Guid indexId, CancellationToken requestToken)
     {
-        var work = Task.Run(() => SyncAndAuditAsync(userId, indexId, requestToken), CancellationToken.None);
+        Task work;
+        lock (gate)
+        {
+            if (!running.TryGetValue(indexId, out work!))
+            {
+                work = Task.Run(() => SyncAndAuditAsync(userId, indexId), CancellationToken.None);
+                running[indexId] = work;
+                _ = work.ContinueWith(
+                    finished => Complete(indexId, finished),
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+        }
+
         return work.WaitAsync(requestToken);
     }
 
-    private async Task SyncAndAuditAsync(Guid userId, Guid indexId, CancellationToken requestToken)
+    private void Complete(Guid indexId, Task finished)
     {
-        try
+        lock (gate)
         {
-            var stopping = lifetime.ApplicationStopping;
-            using var scope = scopeFactory.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<ResourceIndexSyncService>().SyncAsync(indexId, stopping).ConfigureAwait(false);
-            await scope.ServiceProvider.GetRequiredService<IAuditWriter>()
-                .WriteAsync(new AuditEntry(userId, "resource_index.synced", "ResourceIndex", indexId, null), stopping).ConfigureAwait(false);
+            running.Remove(indexId);
         }
-        catch (Exception ex) when (requestToken.IsCancellationRequested)
+
+        if (finished.Exception is { } failure)
         {
-            logger.LogWarning(ex, "Sync of resource index {IndexId} failed after its request went away.", indexId);
+            logger.LogWarning(failure.GetBaseException(), "Sync of resource index {IndexId} failed.", indexId);
         }
+    }
+
+    private async Task SyncAndAuditAsync(Guid userId, Guid indexId)
+    {
+        var stopping = lifetime.ApplicationStopping;
+        using var scope = scopeFactory.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ResourceIndexSyncService>().SyncAsync(indexId, stopping).ConfigureAwait(false);
+        await scope.ServiceProvider.GetRequiredService<IAuditWriter>()
+            .WriteAsync(new AuditEntry(userId, "resource_index.synced", "ResourceIndex", indexId, null), stopping).ConfigureAwait(false);
     }
 }
