@@ -98,8 +98,9 @@ Its image follows the running Reeve version (see above). When a Reeve upgrade sh
 the deployment card says so and offers **Review the update**. The review shows the settings of the new version, filled
 in with the ones the bridge runs with, and then what the new version needs; **Update** consents to that and starts the
 update. Reeve applies the new version, waits for the bridge to report healthy, and goes back to the previous version
-when it does not. **Watch** shows the update's progress and abandons it. The fabric volume is kept throughout, so the
-controllers stay paired.
+when it does not. **Watch** shows the update's progress and abandons it; the bridge is neither stopped nor removed
+while the update runs. The fabric volume is kept throughout, so the controllers stay paired. A Reeve upgrade that
+ships the manifest unchanged offers no update.
 
 From the API: `POST api/applications/{id}/update/preview`, then `POST api/applications/{id}/update` with the
 requirements fingerprint the preview returned. See [applications](../architecture/applications.md#updating) for the

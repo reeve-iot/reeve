@@ -240,6 +240,7 @@ function DeployedBridge({ application, type }: { application: Application; type:
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [purgeData, setPurgeData] = useState(false)
   const manifestJson = useMemo(() => manifestJsonOf(application.deploymentJson), [application.deploymentJson])
+  const updating = application.updateIntentId !== null
 
   const enabledMutation = useMutation({
     mutationFn: () => apiClient.applications.setEnabled(application.id, !application.enabled),
@@ -284,13 +285,14 @@ function DeployedBridge({ application, type }: { application: Application; type:
         <Button
           variant="outlined"
           onClick={() => enabledMutation.mutate()}
-          disabled={enabledMutation.isPending}
+          disabled={enabledMutation.isPending || updating}
           data-testid="matter-bridge-toggle"
         >
           {application.enabled ? 'Stop the bridge' : 'Start the bridge'}
         </Button>
         <Button
           color="error"
+          disabled={updating}
           onClick={() => {
             setPurgeData(false)
             setConfirmRemove(true)
@@ -448,11 +450,12 @@ function BridgeUpdate({ application, type }: { application: Application; type: A
         <WorkloadUpdateFlowDialog
           moduleInstanceId={application.id}
           pluginTypeId={application.typeId}
-          toVersion={application.availableVersion ?? ''}
+          toVersion={application.availableVersion ?? application.version ?? ''}
           open={watching}
           onClose={() => setWatching(false)}
           observeOnly
           observeIntentId={application.updateIntentId}
+          gatedByPluginInstall={false}
         />
       </>
     )

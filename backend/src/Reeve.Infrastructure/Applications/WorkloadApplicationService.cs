@@ -83,6 +83,7 @@ public sealed partial class WorkloadApplicationService(
     IAttachmentPinBuilder attachmentPins,
     IApplicationConsentEnforcer enforcer,
     IClusterMutexProvider mutexes,
+    IHostBuildConsensus hostBuilds,
     IAuthorizationService authorization,
     IDeploymentCapabilities capabilities,
     IAuditWriter auditWriter,
@@ -284,6 +285,7 @@ public sealed partial class WorkloadApplicationService(
         ArgumentNullException.ThrowIfNull(request);
         await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
             .ConfigureAwait(false);
+        await using var admission = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         var target = await RequireUpdateTargetAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
         if (!target.Application.IsEnabled)
         {
@@ -313,8 +315,10 @@ public sealed partial class WorkloadApplicationService(
             capabilities.Ensure(CapabilitySwitches.PrivilegedInstall, CapabilityCaller.Actor, "Updating the application to a privileged deployment is refused.");
         }
 
-        var profile = WidenedConsent(target, recorded, read.After, request.Parameters);
+        var profile = JoinedConsent(target, recorded, read.After, request.Parameters);
         await RecordReleaseAsync(target.Type, cancellationToken).ConfigureAwait(false);
+        target.Application.RecordConsent(profile, clock.UtcNow);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         var existing = target.Rows.Select(row => row.WorkloadId).ToHashSet(StringComparer.Ordinal);
         var pins = await attachmentPins.PinsAsync(
                 WorkloadConsentEnforcer.ConsentedOperatorNetworkNames(read.After, profile)
@@ -336,6 +340,12 @@ public sealed partial class WorkloadApplicationService(
                 OperatorParameters = request.Parameters,
             },
             cancellationToken).ConfigureAwait(false);
+        if (initiation.Outcome != WorkloadUpdateInitiationOutcome.Started)
+        {
+            target.Application.RecordConsent(recorded, clock.UtcNow);
+            await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+
         switch (initiation.Outcome)
         {
             case WorkloadUpdateInitiationOutcome.Started:
@@ -354,8 +364,6 @@ public sealed partial class WorkloadApplicationService(
                     initiation.RefusalMessage ?? $"The application could not be updated ({initiation.Outcome}).");
         }
 
-        target.Application.RecordConsent(profile, clock.UtcNow);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await auditWriter.WriteAsync(
             new AuditEntry(actorUserId, "application.update_started", "WorkloadApplication", id, new
             {
@@ -373,7 +381,9 @@ public sealed partial class WorkloadApplicationService(
     public async Task<ApplicationDto> SetEnabledAsync(
         Guid actorUserId, Guid id, bool enabled, CancellationToken cancellationToken)
     {
+        await using var admission = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         var application = await FindAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
+        await RefuseWhileUpdatingAsync(id, enabled ? "started" : "stopped", cancellationToken).ConfigureAwait(false);
         if (application.IsEnabled != enabled)
         {
             application.SetEnabled(enabled, clock.UtcNow);
@@ -392,7 +402,9 @@ public sealed partial class WorkloadApplicationService(
 
     public async Task RemoveAsync(Guid actorUserId, Guid id, bool purgeData, CancellationToken cancellationToken)
     {
+        await using var admission = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         var application = await FindAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
+        await RefuseWhileUpdatingAsync(id, "removed", cancellationToken).ConfigureAwait(false);
         var retention = purgeData ? WorkloadRetention.PurgeAll : WorkloadRetention.RetainAll;
         await lifecycle.BeginUninstallAsync(id, retention, cancellationToken).ConfigureAwait(false);
         var rows = await workloadInstances.ListByPluginInstanceAsync(id, cancellationToken).ConfigureAwait(false);
@@ -482,6 +494,22 @@ public sealed partial class WorkloadApplicationService(
         }
     }
 
+    private async Task<IClusterMutex> AdmitChangeAsync(Guid id, CancellationToken cancellationToken)
+        => await mutexes.TryAcquireAsync($"application-change:{id}", cancellationToken).ConfigureAwait(false)
+            ?? throw new ApplicationRefusedException(
+                ApplicationRefusedException.Busy,
+                "Another change to the application is in progress. Try again once it finishes.");
+
+    private async Task RefuseWhileUpdatingAsync(Guid id, string what, CancellationToken cancellationToken)
+    {
+        if (await activeIntents.GetActiveIntentIdAsync(id, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Busy,
+                $"The application is being updated, so it is not {what}. Wait for the update to finish, or abandon it, then try again.");
+        }
+    }
+
     private sealed record UpdateTarget(
         WorkloadApplication Application,
         ApplicationType Type,
@@ -500,11 +528,20 @@ public sealed partial class WorkloadApplicationService(
             ?? throw new ApplicationRefusedException(
                 ApplicationRefusedException.Invalid,
                 "Reeve has no record of the version the application's workloads run, so it cannot be updated. Remove it and deploy it again.");
-        if (string.Equals(fromVersion, type.Version, StringComparison.Ordinal))
+        if (string.Equals(fromVersion, type.Version, StringComparison.Ordinal)
+            || string.Equals(await RecordedDeploymentJsonAsync(type.TypeId, fromVersion, cancellationToken).ConfigureAwait(false),
+                type.DeploymentJson, StringComparison.Ordinal))
         {
             throw new ApplicationRefusedException(
                 ApplicationRefusedException.Invalid,
-                $"The application runs version {fromVersion} already, the one this build of Reeve has.");
+                $"The application runs the manifest this build of Reeve has already (version {fromVersion}); there is nothing to update.");
+        }
+
+        if (await hostBuilds.FindSplitAsync(cancellationToken).ConfigureAwait(false) is { } split)
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Held,
+                $"{split.Description} An application is updated only while every replica runs one build of Reeve; update it then.");
         }
 
         var rows = (await workloadInstances.ListByPluginInstanceAsync(id, cancellationToken).ConfigureAwait(false))
@@ -548,7 +585,13 @@ public sealed partial class WorkloadApplicationService(
         return values;
     }
 
-    private ConsentedDeploymentProfile WidenedConsent(
+    private async Task<string?> RecordedDeploymentJsonAsync(string typeId, string version, CancellationToken cancellationToken)
+        => await db.WorkloadApplicationReleases.AsNoTracking()
+            .Where(release => release.TypeId == typeId && release.Version == version)
+            .Select(release => release.DeploymentJson)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+
+    private ConsentedDeploymentProfile JoinedConsent(
         UpdateTarget target,
         ConsentedDeploymentProfile recorded,
         IReadOnlyDictionary<string, WorkloadPrivilegeRequirements> required,
@@ -574,9 +617,16 @@ public sealed partial class WorkloadApplicationService(
         var names = new Dictionary<string, IReadOnlyList<string>>(recorded.AttachmentNames, StringComparer.Ordinal);
         foreach (var (workloadId, desired) in required)
         {
-            if (!recorded.Workloads.TryGetValue(workloadId, out var consented) || !consented.Covers(desired, out _))
+            if (!recorded.Workloads.TryGetValue(workloadId, out var consented))
             {
                 workloads[workloadId] = desired;
+            }
+            else if (!consented.Covers(desired, out _))
+            {
+                workloads[workloadId] = TypeWorkloadRequirementsJoin.Join(consented, desired)
+                    ?? throw new ApplicationRefusedException(
+                        ApplicationRefusedException.Invalid,
+                        $"What version {target.Type.Version} requires of '{workloadId}' conflicts with what the application was allowed so far (its kind, network mode, node-local state, group or volumes), so the update cannot be consented to alongside it. Remove the application and deploy it again.");
             }
 
             if (derived.AttachmentNames.TryGetValue(workloadId, out var attachments))
@@ -651,7 +701,7 @@ public sealed partial class WorkloadApplicationService(
         WorkloadApplication application, string? version, string? deploymentJson, CancellationToken cancellationToken)
     {
         var rows = await workloadInstances.ListByPluginInstanceAsync(application.Id, cancellationToken).ConfigureAwait(false);
-        var available = catalog.Find(application.TypeId)?.Version;
+        var available = catalog.Find(application.TypeId);
         return new ApplicationDto
         {
             Id = application.Id,
@@ -661,9 +711,12 @@ public sealed partial class WorkloadApplicationService(
             CreatedAtUtc = application.CreatedAtUtc,
             Version = version,
             DeploymentJson = deploymentJson,
-            AvailableVersion = version is not null && available is not null && !string.Equals(version, available, StringComparison.Ordinal)
-                ? available
-                : null,
+            AvailableVersion = version is not null
+                && available is not null
+                && !string.Equals(version, available.Version, StringComparison.Ordinal)
+                && !string.Equals(deploymentJson, available.DeploymentJson, StringComparison.Ordinal)
+                    ? available.Version
+                    : null,
             UpdateIntentId = await activeIntents.GetActiveIntentIdAsync(application.Id, cancellationToken).ConfigureAwait(false),
             Workloads = [.. rows
                 .OrderBy(row => row.WorkloadId, StringComparer.Ordinal)

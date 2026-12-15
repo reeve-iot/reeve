@@ -23,6 +23,8 @@ export function useMatterBridgeApplication(enabled = true) {
     queryKey: queryKeys.applications.list,
     queryFn: ({ signal }) => apiClient.applications.list(signal),
     enabled,
+    refetchInterval: (query) =>
+      query.state.data?.some((application) => application.updateIntentId !== null) ? 3000 : false,
   })
   return {
     type: typesQuery.data?.find((type) => type.typeId === MATTER_BRIDGE_APPLICATION_TYPE) ?? null,

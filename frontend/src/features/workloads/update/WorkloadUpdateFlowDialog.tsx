@@ -40,6 +40,7 @@ export interface WorkloadUpdateFlowDialogProps {
   onClose: () => void
   observeOnly?: boolean
   observeIntentId?: string | null
+  gatedByPluginInstall?: boolean
 }
 
 const ROLLBACK_PHASES = new Set(['RollingBack', 'RolledBack', 'RollbackFailed'])
@@ -406,11 +407,12 @@ export default function WorkloadUpdateFlowDialog({
   onClose,
   observeOnly = false,
   observeIntentId = null,
+  gatedByPluginInstall = true,
 }: WorkloadUpdateFlowDialogProps) {
   const queryClient = useQueryClient()
   const permissions = usePermissions()
   const userHasApprove = permissions.includes(WORKLOADS_APPROVE)
-  const pluginInstallOn = useIsCapabilityOn('pluginInstall')
+  const pluginInstallOn = useIsCapabilityOn('pluginInstall') || !gatedByPluginInstall
 
   useWorkloadRealtimeSync()
 

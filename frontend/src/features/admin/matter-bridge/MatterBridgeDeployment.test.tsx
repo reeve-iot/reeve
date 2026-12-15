@@ -504,12 +504,14 @@ describe('Updating the Matter bridge', () => {
     expect(screen.getByTestId('matter-bridge-review-update')).toBeDisabled()
   })
 
-  it('says the bridge is being updated while its update runs', async () => {
+  it('says the bridge is being updated, and neither stops nor removes it, while its update runs', async () => {
     applications = [UPDATING]
     render(<MatterBridgeOverviewPage />)
 
     expect(await screen.findByTestId('matter-bridge-updating')).toHaveTextContent('version 1.5.0')
     expect(screen.queryByTestId('matter-bridge-review-update')).not.toBeInTheDocument()
+    expect(screen.getByTestId('matter-bridge-toggle')).toBeDisabled()
+    expect(screen.getByTestId('matter-bridge-remove')).toBeDisabled()
   })
 })
 

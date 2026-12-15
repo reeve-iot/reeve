@@ -70,28 +70,38 @@ application; its workloads have no owner and the orphaned-workload sweep removes
 ## Updating
 
 An application keeps the manifest it was deployed with until the operator updates it. When the running build has
-another version of the type, the application lists it as `availableVersion`, and an update moves the application's
+another version of the type whose manifest differs from the recorded one, the application lists it as
+`availableVersion`, and an update moves the application's
 workload group to it through the workload library's update walk, as a plugin update does: it applies each workload's
 new spec, waits for the health gate and goes back to the previous version when a workload does not become healthy.
 Nothing updates an application unattended.
 
 The update preview renders the consent of the new manifest for the values the application runs with, overridden by
 the ones given, on the provider its workloads are bound to. The update request is the operator's consent to it: for
-each workload whose recorded consent does not cover what the new version requires, the new requirement is recorded
-on the application once the update has started, together with the operator networks it attaches to. A version
+each workload whose recorded consent does not cover what the new version requires, the recorded consent is joined
+with the new requirement, so it covers the running version and the new one and a rolled-back update stays covered.
+The operator networks recorded for each workload the new version declares are the ones its new values attach it to.
+The joined consent is recorded before the update starts and put back when the library does not start it. A version
 recorded already keeps its record in `core.workload_application_releases`, and the build's version is recorded before
 the update starts.
 
+An update, a start or stop and a removal of one application are admitted one at a time across the cluster, and an
+application is neither started, stopped nor removed while an update of it runs: the request ends in `409 busy`.
+
 The update is a workload update: `api/workloads/updates` reads its progress by the application's id and abandons it,
-which, as for a plugin update, needs `workloads.approve` and the `PluginInstall` switch. The plugin roll stage of the
-walk passes at once for an application, which loads no plugin code.
+which needs `workloads.approve` and, unlike a plugin update, not the `PluginInstall` switch. The plugin roll stage of
+the walk passes at once for an application, which loads no plugin code; like that stage for a plugin, it is the
+update's point of no return.
 
 An update is refused, and starts nothing, when:
 
 | Refusal | Status and error code | What to do |
 | --- | --- | --- |
 | this build has no type of the application | `409 invalid` | run a build that has the type, or remove the application |
-| the application runs the build's version already, or its workload group records no version | `409 invalid` | nothing to update; with no version recorded, remove the application and deploy it again |
+| the application runs the build's version already, or a version whose recorded manifest is the build's, or its workload group records no version | `409 invalid` | nothing to update; with no version recorded, remove the application and deploy it again |
+| replicas run different builds of Reeve | `409 held` | update once every replica runs one build |
+| what the new version requires of a workload conflicts with its recorded consent (kind, network mode, node-local state, group or volumes) | `409 invalid` | remove the application and deploy it again |
+| another change to the application is in progress | `409 busy` | try again once it finishes |
 | the application is stopped | `409 invalid` | start it, then update it |
 | a workload provider switch is pending | `409 held` | update after the switch |
 | the requirements differ from the ones the update preview returned, or changed while the update was staged | `409 requirements_changed` | preview again and review |

@@ -138,10 +138,8 @@ public sealed class PluginRollStage(
     }
 
     public ValueTask<StageOutcome> DownAsync(WorkloadUpdateStageContext context, CancellationToken cancellationToken)
-        => ValueTask.FromResult(context is not null && RunsNoPlugin(context)
-            ? StageOutcome.Done
-            : StageOutcome.Failed(
-                $"{StageId} cannot be undone: the fleet may already run the new plugin version, and nothing unloads it."));
+        => ValueTask.FromResult(StageOutcome.Failed(
+            $"{StageId} cannot be undone: the fleet may already run the new plugin version, and nothing unloads it."));
 
     internal static bool RunsNoPlugin(WorkloadUpdateStageContext context)
         => string.Equals(context.SourceKey, Reeve.Infrastructure.Applications.ApplicationManifestSource.SourceKey, StringComparison.Ordinal);
