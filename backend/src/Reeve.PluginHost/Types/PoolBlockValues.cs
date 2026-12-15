@@ -1,5 +1,8 @@
 using System.Collections;
 using System.Text.Json;
+using Reeve.Contracts.Devices;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.Contracts.Household;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
@@ -8,9 +11,17 @@ namespace Reeve.PluginHost.Types;
 
 internal static class PoolBlockValues
 {
-    public static Dictionary<string, object?> ReadInputs(IWorkflowBlockFactory factory, IReadOnlyDictionary<string, JsonElement> inputs)
+    private const string DeviceSuffix = "Device";
+
+    public static Dictionary<string, object?> ReadInputs(
+        IWorkflowBlockFactory factory, IReadOnlyDictionary<string, JsonElement> inputs, IReadOnlyDictionary<string, string>? inputTypes)
     {
         var ports = new Dictionary<string, PortTerm>(StringComparer.Ordinal);
+        foreach (var (name, declaration) in inputTypes ?? new Dictionary<string, string>())
+        {
+            ports[name] = PortTerm.Parse(declaration, PortTermGrammar.Declaration);
+        }
+
         foreach (var port in factory.Inputs)
         {
             if (port.Type.IsDefault)
@@ -73,8 +84,27 @@ internal static class PoolBlockValues
                 return ReadInstant(port, term, value);
             case Atom.Json:
                 return value.Clone();
+            case Atom.Device:
+                return ReadReference<DeviceRef>(port, term, value);
+            case Atom.Room:
+                return ReadReference<RoomRef>(port, term, value);
+            case Atom.Scene:
+                return value.ValueKind == JsonValueKind.String && Guid.TryParseExact(value.GetString(), "D", out var scene) ? scene : throw Invalid(port, term);
             default:
                 return PoolJsonValues.ToClr(value);
+        }
+    }
+
+    private static T ReadReference<T>(string port, PortTerm term, JsonElement value)
+        where T : class
+    {
+        try
+        {
+            return value.Deserialize<T>() ?? throw Invalid(port, term);
+        }
+        catch (JsonException)
+        {
+            throw Invalid(port, term);
         }
     }
 
@@ -137,6 +167,9 @@ internal static class PoolBlockValues
                 Atom.Boolean => typeof(bool),
                 Atom.DateTime => typeof(DateTimeOffset),
                 Atom.Json => typeof(JsonElement),
+                Atom.Device => typeof(DeviceRef),
+                Atom.Room => typeof(RoomRef),
+                Atom.Scene => typeof(Guid),
                 _ => typeof(object),
             },
             PortTermKind.Constructor when term.IsCollection => typeof(List<>).MakeGenericType(ClrOf(term.Arguments[0])),
@@ -147,7 +180,7 @@ internal static class PoolBlockValues
     }
 
     private static Atom AtomOf(PortTerm term) =>
-        term.Name.ToUpperInvariant() switch
+        IsDeviceSubtype(term.Name) ? Atom.Device : term.Name.ToUpperInvariant() switch
         {
             "STRING" => Atom.String,
             "NUMBER" => Atom.Number,
@@ -155,8 +188,18 @@ internal static class PoolBlockValues
             "BOOLEAN" => Atom.Boolean,
             "DATETIME" => Atom.DateTime,
             "JSON" => Atom.Json,
+            "DEVICE" => Atom.Device,
+            "ROOM" => Atom.Room,
+            "SCENE" => Atom.Scene,
             _ => Atom.Host,
         };
+
+    private static bool IsDeviceSubtype(string name) =>
+        name.Length > DeviceSuffix.Length
+        && name.EndsWith(DeviceSuffix, StringComparison.Ordinal)
+        && name[..^DeviceSuffix.Length].All(char.IsLetter)
+        && Enum.TryParse<DeviceType>(name[..^DeviceSuffix.Length], out var type)
+        && type != DeviceType.Unknown;
 
     private static PoolCallException Invalid(string port, PortTerm term) =>
         new(PluginCallCodes.PluginArgumentInvalid, $"The input '{port}' does not hold a value of its declared type {term}.");
@@ -170,5 +213,8 @@ internal static class PoolBlockValues
         Boolean,
         DateTime,
         Json,
+        Device,
+        Room,
+        Scene,
     }
 }

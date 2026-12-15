@@ -658,13 +658,19 @@ its id, display name, description, category, input and output ports and configur
 privileged blocks). A port takes any registered type, a `Map<String,String>` port may carry `SecretValues`, and a
 collection or map port is still one value.
 
+A `Device` or `Room` input, a device subtype's included, arrives as the SDK's `DeviceRef` or `RoomRef`
+(`Reeve.Contracts.Devices`, `Reeve.Contracts.Household`), and a `Scene` input as a `Guid`. A native plugin's block may
+declare `HasDynamicPorts`: each node then lists its own ports with their types in the `InputPorts` and `OutputPorts`
+configuration, and its inputs arrive in the shape of those types.
+
 The host refuses a plugin block that declares any of these:
 
 | Declaration | What it would need |
 |---|---|
 | `SubCanvasNames`, `OnlyDrivesItsSubCanvases` | Running the engine's sub-canvases from inside the block |
 | `SupportsDeclaredOutputs`, `DeclaredOutputsCollect` | Ports the author declares per node and maps onto sub-canvases |
-| `HasDynamicPorts`, `TypeParameters` | Ports whose list or type is decided per node |
+| `TypeParameters` | Ports whose type is decided per node |
+| `HasDynamicPorts` in a WASM plugin | Ports whose list is decided per node, which only a native plugin's block may declare |
 | `PortsAreResolvedElsewhere`, `RunsWorkflowFrom` | Ports belonging to another workflow, which the block runs |
 | `CanSuspend` | Parking the run and being re-entered later |
 | An `Expression<T>` port (also inside a collection) or a port with `ScopeVariables` | Evaluating engine expressions while the block runs |

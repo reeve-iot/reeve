@@ -9,6 +9,10 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string blockTypeId, IReadOnlySet<string> sensitiveInputs) : IWorkflowBlockPlugin
 {
+    private const string DynamicOutputPortsKey = "OutputPorts";
+
+    public IReadOnlySet<string>? DynamicPortOutputs { get; init; }
+
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
@@ -18,6 +22,7 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
             throw new InvalidOperationException($"The pooled block '{blockTypeId}' executes only through the sandbox that the host builds for it.");
         }
 
+        RefuseInputsNamedAsOutputs(inputs);
         var written = WriteInputs(inputs, context);
         var forwarding = host.Scope.Runtime.Forwarding;
         return forwarding.DestinationOf(owner.PluginTypeId) is { } destination
@@ -41,7 +46,8 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
             var response = await forwarding.ExecuteAsync(
                 destination,
                 new BlockExecuteRequest(
-                    blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], reveal is null ? null : Guid.NewGuid()),
+                    blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], reveal is null ? null : Guid.NewGuid(),
+                    PooledInputTypes.Of(context.Types, written.Keys)),
                 Guid.NewGuid(),
                 reveal,
                 cancellationToken).ConfigureAwait(false);
@@ -84,7 +90,9 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
         {
             var response = await scope.CallAsync(
                 BlockTargets.Execute,
-                new BlockExecuteRequest(blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], reveal?.Handle),
+                new BlockExecuteRequest(
+                    blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], reveal?.Handle,
+                    PooledInputTypes.Of(context.Types, written.Keys)),
                 PoolPluginJson.Default.BlockExecuteRequest,
                 PoolPluginJson.Default.BlockExecuteResponse,
                 deadline: null,
@@ -103,6 +111,36 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
                 await runtime.Handles.CloseAsync(reveal.Binding, reveal.Handle).ConfigureAwait(false);
             }
         }
+    }
+
+    private void RefuseInputsNamedAsOutputs(IReadOnlyDictionary<string, object?> inputs)
+    {
+        if (DynamicPortOutputs is not { } declared)
+        {
+            return;
+        }
+
+        var outputs = new HashSet<string>(declared, StringComparer.Ordinal);
+        if (inputs.TryGetValue(DynamicOutputPortsKey, out var ports) && ports is string text)
+        {
+            outputs.UnionWith(DynamicOutputNames(text));
+        }
+
+        if (inputs.Keys.FirstOrDefault(outputs.Contains) is { } shared)
+        {
+            throw PooledBlockFailures.PortNameShared(blockTypeId, shared);
+        }
+    }
+
+    private static IEnumerable<string> DynamicOutputNames(string ports)
+    {
+        using var document = JsonDocument.Parse(ports);
+        return document.RootElement.ValueKind == JsonValueKind.Array
+            ? document.RootElement.EnumerateArray()
+                .Where(port => port.ValueKind == JsonValueKind.Object && port.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String)
+                .Select(port => port.GetProperty("name").GetString()!)
+                .ToArray()
+            : [];
     }
 
     private Dictionary<string, JsonElement> WriteInputs(IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context)

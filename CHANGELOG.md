@@ -57,8 +57,19 @@ Upgrading:
   - `security.readOnlyRootFilesystem` makes a workload's root filesystem read-only, and a manifest may declare
     bounded in-memory `scratch` directories for the places it writes.
 
+### Breaking changes for plugins
+
+- **Breaking:** a `Device` or `Room` input of a native plugin's workflow block, a device subtype's included, arrives in
+  the pool as the SDK's `DeviceRef` or `RoomRef`, and a `Scene` input as a `Guid`, where the block got the id string
+  before. A block that cast a `Device` or `Room` input to `string` or called `ToString()` on it reads `.Id` instead, and
+  one that parsed a `Scene` input reads the `Guid` as it is. An id that is not in
+  the canonical `D` form is refused.
+
 ### Added
 
+- A native plugin's workflow block may declare dynamic ports: the node lists them with their types, and every input
+  reaches the pool with its port type, a dynamic port's included. A node whose input and output share a name fails
+  with `plugin-block-port-name-shared`. A WASM block that declares dynamic ports is still refused.
 - **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
   and stop, removal that keeps the data by default, and boot-time enforcement. A type may be single per installation,
   and a plugin with an application type's id gets no instance ([applications](docs/architecture/applications.md)).

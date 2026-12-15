@@ -12,6 +12,7 @@ internal static class PooledBlockCodes
     public const string NotPoolHost = "plugin-not-pool-host";
     public const string InputNotCarried = "plugin-block-input-not-carried";
     public const string InputTooLarge = "plugin-block-input-too-large";
+    public const string PortNameShared = "plugin-block-port-name-shared";
     public const string OutputTooLarge = "block-output-too-large";
     public const string OutputTypeMismatch = "block-output-type-mismatch";
     public const string ForwardBuildMismatch = "plugin-block-forward-build-mismatch";
@@ -43,6 +44,11 @@ internal static class PooledBlockFailures
 
     public static PooledBlockCodedException InputNotCarried(string blockTypeId, string port) =>
         new(PooledBlockCodes.InputNotCarried, $"The input '{port}' of the block '{blockTypeId}' holds a type that cannot be carried to the pool as JSON.");
+
+    public static PooledBlockCodedException PortNameShared(string blockTypeId, string port) =>
+        new(
+            PooledBlockCodes.PortNameShared,
+            $"The node of the block '{blockTypeId}' has an input and an output both named '{port}', so the input cannot cross to the pool with its own type. Rename one of the node's dynamic ports.");
 
     public static PooledBlockCodedException OutputTypeMismatch(string blockTypeId, string output) =>
         new(PooledBlockCodes.OutputTypeMismatch, $"The output '{output}' of the block '{blockTypeId}' does not read as its declared port type.");
