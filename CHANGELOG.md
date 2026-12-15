@@ -255,9 +255,10 @@ Upgrading:
 - **Reeve SDK 1.9.0.** The host provides SDK 1.9.0, so a plugin whose manifest requires it installs. SDK 1.7.0 adds the
   `Appliance` device type and the sensor energy price; SDK 1.8.0 adds the `workflows.script-host` permission code,
   which the host parses; SDK 1.9.0 seals a secret a plugin sends to its adapter with X-Wing, the hybrid post-quantum
-  KEM that combines ML-KEM-768 with X25519, when the adapter is built against SDK 1.9.0, and still with X25519 to an
-  adapter built against SDK 1.8 or earlier. A plugin seals with the SDK the host provides, so build a plugin and its
-  adapter against the same SDK.
+  KEM that combines ML-KEM-768 with X25519, when the adapter is built against SDK 1.9.0 or later, and still with X25519
+  to an adapter built against SDK 1.8 or earlier. A plugin seals with the SDK the host provides, and a host older than
+  SDK 1.9.0 refuses the key of a newer adapter, so its secrets do not reach it; a plugin's host floor follows only its
+  `Reeve.PluginAbstractions` version, so build a plugin and its adapter against the same SDK.
 - **Appliances.** An `Appliance` device (a washer, dryer, dishwasher, oven, cooktop, microwave or refrigerator) reports
   its programme state, programme, phase, time left and error, and takes the write-only verbs `start`, `pause`,
   `resume` and `stop`. The web application shows it with the verbs its state accepts, its programme and power, and

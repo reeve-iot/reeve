@@ -415,9 +415,9 @@ Mitigation: run several bridge identities and expose to each only the devices it
 
 Most of Reeve's TLS already agrees on a hybrid key exchange that a future quantum computer cannot break
 ([key exchange](network-egress.md#key-exchange)), and its tokens, key ring and envelopes are symmetric with 256-bit
-keys. A secret a plugin seals to its adapter (`AdapterSecretEncryptor`) uses X-Wing, which combines ML-KEM-768 with
-X25519, when the adapter is built against SDK 1.9.0 or later. These parts still rest only on elliptic curves, which such a computer could break, so traffic recorded today
-could be read then, or a signature forged:
+keys. A secret a plugin seals to an adapter built against SDK 1.9.0 or later (`AdapterSecretEncryptor`) uses X-Wing,
+which combines ML-KEM-768 with X25519. The following parts still rest only on elliptic curves, which such a computer
+could break, so traffic recorded today could be read then, or a signature forged:
 
 - Camera WebRTC media. The media plane's DTLS (pion/dtls 3) has no ML-KEM.
 - Matter. The specification fixes P-256 for commissioning, sessions and fabric certificates.
@@ -427,7 +427,8 @@ could be read then, or a signature forged:
   which have no TLS 1.3.
 
 Mitigation: offer the hybrid at the edge and in `ssl_groups`
-([requirements](../../operations/requirements.md)).
+([requirements](../../operations/requirements.md)), and run plugins whose adapters are built against SDK 1.9.0 or
+later.
 
 ## Cameras
 
