@@ -61,7 +61,8 @@ Upgrading:
 
 - **Breaking:** a `Device` or `Room` input of a native plugin's workflow block, a device subtype's included, arrives in
   the pool as the SDK's `DeviceRef` or `RoomRef`, and a `Scene` input as a `Guid`, where the block got the id string
-  before. A block that cast the input to `string` or called `ToString()` on it reads `.Id` instead. An id that is not in
+  before. A block that cast a `Device` or `Room` input to `string` or called `ToString()` on it reads `.Id` instead, and
+  one that parsed a `Scene` input reads the `Guid` as it is. An id that is not in
   the canonical `D` form is refused.
 
 ### Added
