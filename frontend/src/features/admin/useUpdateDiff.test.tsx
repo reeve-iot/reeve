@@ -174,7 +174,7 @@ describe('useUpdateDiff', () => {
     await waitFor(() => expect(result.current.steps).toEqual(['consent', 'prerequisites', 'deploy']))
   })
 
-  it('rehydrates allHostsGranted but NOT allDeviceTypesGranted', async () => {
+  it('rehydrates allHostsGranted and allDeviceTypesGranted, so neither raises an ask', async () => {
     stubBoth(
       cleanPreview(),
       currentPermissions({ hostsGranted: [], allHostsGranted: true, allDeviceTypesGranted: true }),
@@ -184,8 +184,20 @@ describe('useUpdateDiff', () => {
     )
 
     await waitFor(() => expect(result.current.asks.hosts).toEqual([]))
-    expect(result.current.asks.deviceTypes).toEqual(['thermostat'])
-    expect(result.current.cleanUpdate).toBe(false)
+    expect(result.current.asks.deviceTypes).toEqual([])
+    expect(result.current.allDeviceTypesGranted).toBe(true)
+  })
+
+  it('reports an unreadable grant so the update can be blocked, and recovers on retry', async () => {
+    vi.spyOn(apiClient.workloads.updates, 'preview').mockResolvedValue(cleanPreview())
+    const get = vi.spyOn(apiClient.pluginPermissions, 'get').mockRejectedValueOnce(new Error('grant exploded'))
+    const { result } = renderDiff()
+
+    await waitFor(() => expect(result.current.grantUnreadable).toBe(true))
+
+    get.mockResolvedValue(currentPermissions() as never)
+    result.current.retryGrant()
+    await waitFor(() => expect(result.current.grantUnreadable).toBe(false))
   })
 
   it('keeps the full five-step install and fires neither query for a FRESH install', async () => {

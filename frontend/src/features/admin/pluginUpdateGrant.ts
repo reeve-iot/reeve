@@ -1,5 +1,7 @@
 import type { RequestedPermission } from '../../contracts/generated/plugins'
 
+const ANY_HOST = '*'
+
 export interface GrantSelection {
   grantedCodes: string[]
   grantedDeviceTypes: string[]
@@ -20,6 +22,7 @@ export function additionalUpdateAsks(
   currentGrantedDeviceTypes: string[],
   currentGrantedHosts: string[],
   installed: InstalledRequests,
+  allDeviceTypesGranted = false,
 ): { permissions: RequestedPermission[]; deviceTypes: string[]; hosts: string[] } {
   const grantedCodes = new Set(currentGrantedCodes)
   const grantedTypes = new Set(currentGrantedDeviceTypes)
@@ -27,14 +30,19 @@ export function additionalUpdateAsks(
   const installedCodes = new Set(installed.codes)
   const installedTypes = new Set(installed.deviceTypes)
   const installedHostsLower = new Set(installed.hosts.map((h) => h.toLowerCase()))
+  const allHostsGranted = currentGrantedHosts.includes(ANY_HOST)
   return {
     permissions: latestRequestedPermissions.filter(
       (p) => !grantedCodes.has(p.code) && (p.required || !installedCodes.has(p.code)),
     ),
-    deviceTypes: latestRequestedDeviceTypes.filter((t) => !grantedTypes.has(t) && !installedTypes.has(t)),
-    hosts: latestRequestedHosts.filter(
-      (h) => !grantedHostsLower.has(h.toLowerCase()) && !installedHostsLower.has(h.toLowerCase()),
-    ),
+    deviceTypes: allDeviceTypesGranted
+      ? []
+      : latestRequestedDeviceTypes.filter((t) => !grantedTypes.has(t) && !installedTypes.has(t)),
+    hosts: allHostsGranted
+      ? []
+      : latestRequestedHosts.filter(
+          (h) => !grantedHostsLower.has(h.toLowerCase()) && !installedHostsLower.has(h.toLowerCase()),
+        ),
   }
 }
 
@@ -58,12 +66,18 @@ export function mergeUpdateGrant(
   latestRequestedCodes?: string[],
   latestRequestedDeviceTypes?: string[],
   latestRequestedHosts?: string[],
+  allDeviceTypesGranted = false,
 ): GrantSelection {
   const mergedCodes = Array.from(new Set([...currentGrantedCodes, ...chosen.grantedCodes]))
-  const mergedTypes = Array.from(new Set([...currentGrantedDeviceTypes, ...chosen.grantedDeviceTypes]))
+  const mergedTypes = Array.from(new Set([
+    ...currentGrantedDeviceTypes,
+    ...chosen.grantedDeviceTypes,
+    ...(allDeviceTypesGranted ? (latestRequestedDeviceTypes ?? []) : []),
+  ]))
 
+  const coveredHosts = currentGrantedHosts.includes(ANY_HOST) ? (latestRequestedHosts ?? []) : []
   const mergedHostsLower = Array.from(
-    new Set([...currentGrantedHosts, ...chosen.grantedHosts].map((h) => h.toLowerCase())),
+    new Set([...currentGrantedHosts, ...chosen.grantedHosts, ...coveredHosts].map((h) => h.toLowerCase())),
   )
 
   const clampedCodes = latestRequestedCodes !== undefined

@@ -122,6 +122,20 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
     expect(installSpy.mock.calls[0]?.[1]).toMatchObject({ instanceId: newerId, displayName: 'Newer' })
   })
 
+  it('blocks the update and says so when the current grant could not be read', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
+    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockRejectedValue(new Error('permissions exploded'))
+    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install')
+      .mockResolvedValue({ requiresRestart: false } as never)
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+
+    expect(await screen.findByTestId('update-grant-unreadable', {}, { timeout: 15_000 })).toHaveTextContent(/could not be read/i)
+    expect(screen.getByTestId('user-update-btn')).toBeDisabled()
+    expect(installSpy).not.toHaveBeenCalled()
+  })
+
   it('shows an in-progress indicator while a non-deployment update runs', async () => {
     vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
     vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)

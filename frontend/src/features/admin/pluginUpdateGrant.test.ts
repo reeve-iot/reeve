@@ -97,7 +97,7 @@ describe('mergeUpdateGrant — host axis', () => {
 })
 
 describe('mergeUpdateGrant — clamping to latest requested set (FE-MERGE-CARRYFWD-NOCLAMP)', () => {
-  it('drops a carried-forward "*" when the latest manifest no longer requests "*"', () => {
+  it('replaces a carried-forward "*" by the named hosts the latest manifest requests', () => {
     const merged = mergeUpdateGrant(
       [], [], ['*'],
       { grantedCodes: [], grantedDeviceTypes: [], grantedHosts: [] },
@@ -106,7 +106,7 @@ describe('mergeUpdateGrant — clamping to latest requested set (FE-MERGE-CARRYF
       ['api.spotify.com'],
     )
     expect(merged.grantedHosts).not.toContain('*')
-    expect(merged.grantedHosts).toEqual([])
+    expect(merged.grantedHosts).toEqual(['api.spotify.com'])
   })
 
   it('keeps "*" when the latest manifest still requests "*"', () => {
@@ -222,5 +222,48 @@ describe('additionalUpdateAsks — allHostsGranted=true produces no new host ask
 
     const result = additionalUpdateAsks([], [], ['*'], [], [], currentGrantedHosts, nothingInstalled)
     expect(result.hosts).toEqual(['*'])
+  })
+})
+
+describe('a held all-hosts grant covers every named host', () => {
+  const nothing = { grantedCodes: [], grantedDeviceTypes: [], grantedHosts: [] }
+
+  it('raises no host ask for a named host while "*" is granted', () => {
+    const result = additionalUpdateAsks([], [], ['api.x.com'], [], [], ['*'], { codes: [], deviceTypes: [], hosts: ['*'] })
+    expect(result.hosts).toEqual([])
+  })
+
+  it('keeps every requested named host when the grant is "*" and the new version requests named hosts', () => {
+    const merged = mergeUpdateGrant([], [], ['*'], nothing, [], [], ['api.x.com', 'cdn.x.com'])
+    expect(merged.grantedHosts).toEqual(['api.x.com', 'cdn.x.com'])
+  })
+
+  it('keeps "*" when the new version still requests it', () => {
+    const merged = mergeUpdateGrant([], [], ['*'], nothing, [], [], ['*'])
+    expect(merged.grantedHosts).toEqual(['*'])
+  })
+
+  it('grants no host from a "*" grant when the new version requests none', () => {
+    const merged = mergeUpdateGrant([], [], ['*'], nothing, [], [], [])
+    expect(merged.grantedHosts).toEqual([])
+  })
+})
+
+describe('a held all-device-types grant covers every named type', () => {
+  const nothing = { grantedCodes: [], grantedDeviceTypes: [], grantedHosts: [] }
+
+  it('raises no device type ask while all types are granted', () => {
+    const result = additionalUpdateAsks([], ['thermostat'], [], [], [], [], nothingInstalled, true)
+    expect(result.deviceTypes).toEqual([])
+  })
+
+  it('still asks for a device type when only some types are granted', () => {
+    const result = additionalUpdateAsks([], ['thermostat'], [], [], ['light'], [], nothingInstalled, false)
+    expect(result.deviceTypes).toEqual(['thermostat'])
+  })
+
+  it('keeps every requested type after the clamp when all types were granted', () => {
+    const merged = mergeUpdateGrant([], [], [], nothing, [], ['thermostat', 'light'], [], true)
+    expect(merged.grantedDeviceTypes).toEqual(['thermostat', 'light'])
   })
 })

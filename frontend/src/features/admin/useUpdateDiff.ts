@@ -35,6 +35,9 @@ export interface UseUpdateDiffResult {
   cleanUpdate: boolean
   consentPreview: WorkloadUpdateDiffResponse | null
   diffPending: boolean
+  allDeviceTypesGranted: boolean
+  grantUnreadable: boolean
+  retryGrant: () => void
 }
 
 export function useUpdateDiff({
@@ -77,6 +80,8 @@ export function useUpdateDiff({
     ? ['*']
     : (permissionsQuery.data?.hostsGranted ?? [])
 
+  const allDeviceTypesGranted = permissionsQuery.data?.allDeviceTypesGranted === true
+
   const installed: InstalledRequests = {
     codes: (permissionsQuery.data?.permissions ?? []).filter((p) => p.requested).map((p) => p.code),
     deviceTypes: permissionsQuery.data?.deviceTypesRequested ?? [],
@@ -90,6 +95,7 @@ export function useUpdateDiff({
     currentGrantedTypes,
     currentGrantedHosts,
     installed,
+    allDeviceTypesGranted,
   )
   const declinedOptional = declinedOptionalPermissions(requested, currentGrantedCodes, installed.codes)
   const currentGrant: GrantSelection = {
@@ -131,5 +137,21 @@ export function useUpdateDiff({
   const diffPending =
     (previewEnabled && updatePreviewQuery.isPending) || (grantEnabled && permissionsQuery.isPending)
 
-  return { steps, asks, declinedOptional, currentGrant, cleanUpdate, consentPreview, diffPending }
+  const grantUnreadable = grantEnabled && permissionsQuery.isError
+  const retryGrant = () => {
+    void permissionsQuery.refetch()
+  }
+
+  return {
+    steps,
+    asks,
+    declinedOptional,
+    currentGrant,
+    cleanUpdate,
+    consentPreview,
+    diffPending,
+    allDeviceTypesGranted,
+    grantUnreadable,
+    retryGrant,
+  }
 }

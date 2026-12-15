@@ -353,6 +353,9 @@ export function WorkloadInstallWizard({
     cleanUpdate,
     consentPreview,
     diffPending,
+    allDeviceTypesGranted,
+    grantUnreadable,
+    retryGrant,
   } = useUpdateDiff({
     open,
     isUpdate,
@@ -492,6 +495,7 @@ export function WorkloadInstallWizard({
           requested.map((r) => r.code),
           requestedTypes,
           requestedHosts,
+          allDeviceTypesGranted,
         )
       : { grantedCodes, grantedDeviceTypes: grantedTypes, grantedHosts }
 
@@ -573,13 +577,13 @@ export function WorkloadInstallWizard({
   })
 
   function deploy(acknowledgedAnomalies?: string[]) {
-    if (!version || holdForConfigErrors()) return
+    if (!version || grantUnreadable || holdForConfigErrors()) return
     setInstanceFailureReason(null)
     installMutation.mutate({ seedKey, request: buildReq(acknowledgedAnomalies) })
   }
 
   function retryDeploy() {
-    if (!version) return
+    if (!version || grantUnreadable) return
     installMutation.reset()
     setInstanceFailureReason(null)
     installMutation.mutate({ seedKey, request: buildReq() })
@@ -594,7 +598,7 @@ export function WorkloadInstallWizard({
   const deployBusy = installMutation.isPending || createInstanceMutation.isPending
   const sendsConfig = installIdentity().includeConfig || createsFirstInstance
   const configHostInvalid = sendsConfig && Object.keys(configHostFieldErrors(requestedHosts, config)).length > 0
-  const canAdvance = stepValidity.canAdvance && !updateParamsGated && !diffPending && !deployBusy && !placement.blocked
+  const canAdvance = stepValidity.canAdvance && !updateParamsGated && !diffPending && !grantUnreadable && !deployBusy && !placement.blocked
 
   function holdForConfigErrors(): boolean {
     if (!configHostInvalid) return false
@@ -649,6 +653,19 @@ export function WorkloadInstallWizard({
             Loading the current configuration…
           </Typography>
         )}
+      </Stack>
+    )
+  }
+
+  function renderGrantUnreadable() {
+    return (
+      <Stack spacing={2} sx={{ py: 3 }} data-testid="update-grant-unreadable">
+        <Alert severity="error">
+          The plugin's current permissions could not be read, so this update cannot be confirmed without losing them. Retry.
+        </Alert>
+        <Box>
+          <Button variant="outlined" onClick={retryGrant}>Retry</Button>
+        </Box>
       </Stack>
     )
   }
@@ -845,7 +862,7 @@ export function WorkloadInstallWizard({
         <DialogTitle>{title ?? 'Install plugin from release'}</DialogTitle>
         <DialogContent>
           {sourceSwitchFrom && <SourceSwitchNotice fromSlug={sourceSwitchFrom} version={version} />}
-          {diffPending ? renderUpdateDiffGate() : (
+          {grantUnreadable ? renderGrantUnreadable() : diffPending ? renderUpdateDiffGate() : (
             <>
               {placement.applies && (placement.needsChoice || placement.placedPoolId !== null) && (
                 <Box sx={{ pt: 1, pb: 2 }}>

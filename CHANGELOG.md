@@ -543,7 +543,10 @@ Upgrading:
 - Updating a plugin keeps an optional permission the operator declined declined. The update listed every requested
   permission that was not granted as new and ticked it, so clicking through granted it. Only what the new version asks
   for and the installed one did not is listed as new, an optional ask starts unticked, and a declined optional
-  permission is named as staying off. Newly requested device types and hosts start unticked as well.
+  permission is named as staying off. Newly requested device types and hosts start unticked as well. A grant of all
+  hosts or all device types covers every named host or type the new version requests: it is no new ask and the update
+  keeps those entries granted. An update whose current grant could not be read is blocked with a retry, where it would
+  have replaced the grant by the required permissions alone.
 - The device pickers of the scene editor, the chart widget's series editor, the utility meter dialog and the audit log
   actor filter tell entries with the same name apart, and a filter lists only the matching ones. The scene editor's
   picker also shows each device's type and room. Same-named entries showed as repeated or wrong options, and picking
