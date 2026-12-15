@@ -15,4 +15,15 @@ internal static class PluginFailures
             ArgumentException => new PoolCallException(PluginCallCodes.PluginArgumentInvalid, PluginFailureText.Describe(exception)),
             _ => new PoolCallException(PluginCallCodes.PluginFailed, PluginFailureText.Describe(exception)),
         };
+
+    public static PoolCallException ToCommandException(Exception exception)
+    {
+        var data = new Dictionary<string, string> { [PluginCallData.ExceptionType] = exception.GetType().Name };
+        return exception switch
+        {
+            PoolCallException or NotSupportedException or PluginHolderUnavailableException => ToCallException(exception),
+            ArgumentException => new PoolCallException(PluginCallCodes.PluginArgumentInvalid, PluginFailureText.MessageOf(exception), data),
+            _ => new PoolCallException(PluginCallCodes.PluginFailed, PluginFailureText.MessageOf(exception), data),
+        };
+    }
 }

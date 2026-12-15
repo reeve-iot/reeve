@@ -537,6 +537,9 @@ Upgrading:
 - Moving a plugin type to a pool that no replica hosts is refused with `not_pool_host` and a text that says the pool is
   not connected and to start the pool's host with its token and try again. The text talked of replicas twice and named
   no next step.
+- A device command a plugin in a pool refuses reads "The command was not carried out: " and the plugin's message, where it
+  began the message with the plugin's exception class name. The class name stays in the backend log. The status stays 502
+  with `device.command.failed`, as a plugin's refusal is not told apart from other failures.
 
 ## [1.4.0-rc.2] - 2026-12-14
 

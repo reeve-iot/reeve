@@ -23,3 +23,8 @@ public static class PluginCallCodes
     public const string SessionUnknown = "session_unknown";
     public const string FilesUnavailable = "plugin_files_unavailable";
 }
+
+public static class PluginCallData
+{
+    public const string ExceptionType = "exceptionType";
+}
