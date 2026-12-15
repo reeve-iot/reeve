@@ -27,14 +27,17 @@ public sealed class WorkflowBlockRegistry : IWorkflowBlocks
         new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _writeLock = new();
     private readonly ILogger? _logger;
+    private readonly bool _scriptingOn;
     private long _generation;
 
     public WorkflowBlockRegistry(
         IEnumerable<IWorkflowBlockFactory> factories,
         IEnumerable<IWorkflowBlockRegistration> registrations,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        bool scriptingOn = true)
     {
         _logger = logger;
+        _scriptingOn = scriptingOn;
 
         foreach (var factory in factories)
         {
@@ -150,10 +153,31 @@ public sealed class WorkflowBlockRegistry : IWorkflowBlocks
         if (!WorkflowScriptingSwitch.IsScriptBlockId(factory.BlockTypeId))
             return false;
 
-        _logger?.LogWarning(
-            "Refusing plugin block '{BlockTypeId}' (owner '{Owner}'): that id is reserved for the built-in C# script block, whether or not the deployment registers it.",
-            factory.BlockTypeId, owner);
-        return true;
+        if (!string.Equals(owner, WorkflowScriptingSwitch.ScriptPluginTypeId, StringComparison.Ordinal))
+        {
+            _logger?.LogWarning(
+                "Refusing plugin block '{BlockTypeId}' (owner '{Owner}'): that id is reserved for the C# script block, which only the plugin type '{ScriptPluginTypeId}' or the built-in block may register.",
+                factory.BlockTypeId, owner, WorkflowScriptingSwitch.ScriptPluginTypeId);
+            return true;
+        }
+
+        if (!factory.IsPrivileged)
+        {
+            _logger?.LogWarning(
+                "Refusing plugin block '{BlockTypeId}' (owner '{Owner}'): the C# script block must declare itself privileged, so only an owner who may run scripts can use it.",
+                factory.BlockTypeId, owner);
+            return true;
+        }
+
+        if (!_scriptingOn)
+        {
+            _logger?.LogWarning(
+                "Refusing plugin block '{BlockTypeId}' (owner '{Owner}'): C# scripting is switched off on this deployment (Managed:Capabilities:CSharpScripting).",
+                factory.BlockTypeId, owner);
+            return true;
+        }
+
+        return false;
     }
 
     private bool RefusesShadow(IWorkflowBlockFactory factory, string owner, bool ownerMayOverwrite)

@@ -2541,8 +2541,8 @@ with that text. No new start of a workflow that holds one of the blocks is admit
 
 `plugin.block.execute` runs one execution of one block in a type scope and is answered by the block endpoints of
 `PoolEndpointSets.Types`. It carries a `BlockExecuteRequest`: the block type id, the inputs as JSON, the node id, the
-execution id, the user id, the outputs the node declares, an optional reveal handle, and the port type of each input
-written through one. It is answered with a
+execution id, the user id, the outputs the node declares, an optional reveal handle, the port type of each input
+written through one, and the backend's clock when it sent the call. It is answered with a
 `BlockExecuteResponse` of the outputs as JSON. Both print the names of their members and never a value. The call runs
 under the scope's binding and counts as one call of the scope, so a close waits for it. A cancelled call cancels the
 block's token and ends as any cancelled call does.
@@ -2757,6 +2757,55 @@ callback session, as every pool callback does: that reveal and every later revea
 `plugin-block-reveal-unavailable`, and the execute goes on and ends as the plugin decides. A reveal that a library refused
 does not end the session. Plaintext crosses only inside the sealed envelope of the relay ([secrets](security/secrets-and-audit.md#secret-headers-of-workflow-nodes)).
 
+### A script block of a pooled type reaches the host as the run's owner
+
+A native plugin of type `csharp-script` may register the block `CSharpScript`, the id of the built-in script block. The
+registry gives that id only to a block of the plugin type `csharp-script` (compared exactly) that declares itself
+privileged, and only while `Managed:Capabilities:CSharpScripting` is on; the built-in block keeps the id when both are
+present. Every other owner is refused the id.
+
+A script reads the backend through `IScriptHostServices`, which a block finds with `context.HostServices.TryGet<IScriptHostServices>()`.
+The pool offers it only when the scope's grant holds `workflows.script-host`, and builds one per execution
+(`PoolScriptHostServices`) from the execute request:
+
+- `OwnerUserId` and `ExecutionId` are the user id and the execution id of the request, and `CancellationToken` is the
+  execution's token.
+- `Time` is the backend's clock: `BlockExecuteRequest.HostTime`, the backend's `ISystemClock` when it sent the call,
+  plus the time that passed in the pool since the execution began.
+- `Logger` is the scope's logger.
+- `CreateHttpClient` builds a client of the plugin's pool egress (`IHttpEgress`), so it needs `http.outbound`, and only
+  `Timeout` of the options applies. `GuardEgress` has no effect in a pool: the pool's egress proxy is the guard.
+
+Every other member is one host target of `ScriptHostTargets` (`host.script.devices.control`, `.raw-properties`, `.get`,
+`.list`, `.many`, `.history`, `host.script.scenes.activate`, `.list`, `.get`, `host.script.workflows.list`, `.get`,
+`.trigger`, `host.script.helpers.get`, `.list`, `.set`, `.increment`, `host.script.notify`, `host.script.rooms.list` and
+`host.script.home.get`). Each request names the scope's subject; the records of the contract library travel as JSON
+through `PoolContractJson`, the requests and answers through the strict context `PoolScriptJson`, and no record prints a
+value. `ScriptHostEndpoints` serves them on the backend:
+
+- A target serves a type binding only. It refuses a binding whose grant lacks `workflows.script-host` with
+  `permission_denied`, and a binding that carries no run with `script_host_no_run_context`, which the pool raises as an
+  `InvalidOperationException`.
+- The run is pinned to the binding. The proxy of a block captures the run's owner, its execution id and the script
+  trigger chain from its context before it opens the run's scope, and the scope open passes them to the binding; nothing
+  is read from the pool, so the pool cannot name another user. A scope of a trigger, an alert subscriber or a flow
+  carries no run, and neither does the scope a backend opens for a forwarded execution: a script host call is not served
+  on a forwarded execution.
+- The handler builds the same `ScriptHostServices` the built-in block uses, as the binding's owner and execution, so
+  every operation authorizes as the owner exactly as the built-in block does.
+- `host.script.workflows.trigger` restores the binding's trigger chain before it starts the workflow, so a cycle and a
+  chain deeper than ten are refused as they are for the built-in block. It has no deadline and runs under the owner
+  `type:<id>/script-triggers`, and its token ends with the binding. It answers exactly one of the outputs, a refused start
+  (its reason, and for a refusal over a version's compilation the refused workflow, version and problems) or a parked
+  run, and the pool throws `WorkflowStartRefusedException`, `WorkflowVersionRefusedException` or
+  `WorkflowParkedException` as the built-in block does. An output that cannot be written as JSON fails with
+  `value_not_carried`.
+
+A workflow a script starts may run a block of the same type, and that block needs a place of `type:<id>/blocks` while
+the block that started it holds one. The backend counts the places it has taken under each work owner on each replica,
+and a block executing in a run that a script started is refused with `plugin-block-nested-places-taken` when all
+sixteen are taken, instead of queueing behind blocks that wait for it. Any other block queues as before.
+
 ### What proves the workflow blocks of a pooled type
 
 A contract that crosses the process boundary is proven with the real pool process, the real registrar, the real sandbox
@@ -2798,6 +2847,11 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | Execution holds no more than sixteen places per type, opens one scope per run and type, and is not cut by a deadline | `PooledWorkflowBlockPluginTests` |
 | The pool converts inputs by their port types and writes outputs as JSON | `PoolBlockValuesTests` |
 | The failure kinds, the secret reveal and the block's context are the ones in this section | `BlockTypeEndpointsTests`, `BlockHostEndpointsTests` |
+| Every script host target runs as the owner and execution of the run its binding carries, and refuses a binding without `workflows.script-host` or without a run | `ScriptHostEndpointsTests` |
+| A trigger answers its outputs, a refused start, a refused version or a parked run, and runs on the run's trigger chain, so a cycle and a chain past ten are refused | `ScriptHostEndpointsTests` |
+| The pool offers the script host only with the permission, keeps the backend's clock, and throws the same exceptions for each trigger answer | `PoolScriptHostServicesTests` |
+| A block's execution pins its run to the scope, carries the backend's clock, and a block of a run a script started is refused when the type's places are taken | `PooledBlockScriptRunTests` |
+| Only a privileged block of `csharp-script`, with scripting on, may register `CSharpScript` | `WorkflowBlockRegistryTests` |
 | A trigger arms, fires and stops in a type scope as [a workflow trigger runs in a type scope][trigger-scope] describes | `TriggerTypeEndpointsTests`, `TriggerWireTests` |
 | No workflow starts, resumes or recovers in safe mode | `ReeveWorkflowExecutionGateTests` |
 

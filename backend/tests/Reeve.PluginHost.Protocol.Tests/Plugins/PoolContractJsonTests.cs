@@ -219,10 +219,10 @@ public sealed class PoolContractJsonTests
     public void A_type_the_contract_does_not_carry_is_refused_with_its_name()
     {
         var write = () => PoolContractJson.ToElement(new Version(1, 2));
-        var read = () => PoolContractJson.FromElement<SceneDetail>(JsonElement.Parse("{}"));
+        var read = () => PoolContractJson.FromElement<Version>(JsonElement.Parse("{}"));
 
         write.Should().Throw<InvalidOperationException>().Where(error => error.Message.Contains(nameof(Version)));
-        read.Should().Throw<InvalidOperationException>().Where(error => error.Message.Contains(nameof(SceneDetail)));
+        read.Should().Throw<InvalidOperationException>().Where(error => error.Message.Contains(nameof(Version)));
     }
 
     [Fact]

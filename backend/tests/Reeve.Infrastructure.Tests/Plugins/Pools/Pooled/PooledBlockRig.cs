@@ -39,6 +39,7 @@ internal sealed class PooledBlockRig : IAsyncDisposable
             {
                 Interlocked.Increment(ref hostBuilds);
                 var facade = PoolHostFakes.Create(disposable: true).Host;
+                facade.GrantedPermissions.Returns(GrantedPermissions);
                 lock (facades)
                 {
                     facades.Add(facade);
@@ -54,13 +55,17 @@ internal sealed class PooledBlockRig : IAsyncDisposable
         services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options));
         services.AddSingleton(hostFactory);
         services.AddSingleton(systemUsers);
-        services.AddSingleton(new PooledBlockRuntime(scopes.Scopes, scopes.Bindings, scopes.Handles, forwarding ?? BlockForwardingDoubles.Never()));
+        services.AddSingleton(new PooledBlockRuntime(scopes.Scopes, scopes.Bindings, scopes.Handles, forwarding ?? BlockForwardingDoubles.Never(), Clock));
         services.AddSingleton<ReeveWorkflowBlockSandbox>();
         services.AddWorkflowBlockFacadeScope();
         provider = services.BuildServiceProvider();
     }
 
     public ScopeRig Scopes { get; }
+
+    public IReadOnlyCollection<string> GrantedPermissions { get; set; } = ["devices.read"];
+
+    public TestClock Clock { get; } = new(new DateTimeOffset(2026, 6, 1, 8, 0, 0, TimeSpan.Zero));
 
     public PooledPartsOwner Owner { get; }
 

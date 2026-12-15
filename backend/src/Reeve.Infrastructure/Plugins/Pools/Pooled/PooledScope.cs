@@ -12,12 +12,14 @@ internal sealed partial class PooledScope : IAsyncDisposable
     private readonly PooledBinding binding;
     private readonly PoolCalls calls;
     private readonly PooledBindings bindings;
+    private readonly PooledWorkPlaces places;
     private readonly ILogger logger;
     private readonly TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int disposed;
 
-    internal PooledScope(PooledBinding binding, string poolId, string assemblySha256, PoolCalls calls, PooledBindings bindings, ILogger logger)
+    internal PooledScope(PooledBinding binding, string poolId, string assemblySha256, PoolCalls calls, PooledBindings bindings, PooledWorkPlaces places, ILogger logger)
     {
+        this.places = places;
         this.binding = binding;
         PoolId = poolId;
         AssemblySha256 = assemblySha256;
@@ -49,13 +51,18 @@ internal sealed partial class PooledScope : IAsyncDisposable
         JsonTypeInfo<TResponse> responseInfo,
         TimeSpan? deadline,
         CancellationToken cancellationToken,
-        string? work = null)
+        string? work = null,
+        bool refuseWhenWorkPlacesTaken = false)
     {
         if (!IsRunning)
         {
             throw calls.Failures.PoolNotRunning(PoolId);
         }
 
+        var owner = work is null ? PoolOwners.Type(PluginTypeId) : PoolOwners.TypeWork(PluginTypeId, work);
+        using var place = work is null
+            ? null
+            : places.TryTake(ReplicaId, owner, refuseWhenWorkPlacesTaken) ?? throw new PooledWorkPlacesTakenException(owner);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Ended);
         try
         {
@@ -65,7 +72,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
                 request,
                 requestInfo,
                 responseInfo,
-                new PoolCallOptions(deadline, Owner: work is null ? PoolOwners.Type(PluginTypeId) : PoolOwners.TypeWork(PluginTypeId, work), Class: PoolCallClass.Normal, Binding: BindingId, Work: work),
+                new PoolCallOptions(deadline, Owner: owner, Class: PoolCallClass.Normal, Binding: BindingId, Work: work),
                 bound.Token).ConfigureAwait(false);
         }
         catch (PoolCallException exception)

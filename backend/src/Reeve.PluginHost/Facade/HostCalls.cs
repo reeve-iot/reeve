@@ -75,6 +75,19 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         return await SendAsync(target, request, requestInfo, responseInfo, OptionsFor(deadline, ordered: false, PoolCallClass.Normal), cancellationToken).ConfigureAwait(false);
     }
 
+    public Task<TResponse> UnboundedAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        string work,
+        CancellationToken cancellationToken)
+    {
+        ThrowIfClosed();
+        var options = new PoolCallOptions(null, null, PoolOwners.Work(identity.Owner, work), PoolCallClass.Normal, identity.BindingId, work);
+        return SendAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
+    }
+
     public TResponse Blocking<TRequest, TResponse>(
         string target,
         TRequest request,
@@ -104,7 +117,7 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
             HostFaultCodes.HostCancelled => new OperationCanceledException(exception.Message),
             HostFaultCodes.PeerFailed => new PeerInvokeException(exception.Message),
             HostFaultCodes.ArgumentInvalid or PluginCallCodes.ValueNotCarried => new ArgumentException(exception.Message),
-            HostFaultCodes.InvalidOperation => new InvalidOperationException(exception.Message),
+            HostFaultCodes.InvalidOperation or ScriptHostCodes.NoRunContext => new InvalidOperationException(exception.Message),
             HostFaultCodes.NotSupported => new NotSupportedException(exception.Message),
             HostFaultCodes.CryptographyFailed => new System.Security.Cryptography.CryptographicException(exception.Message),
             HostFaultCodes.LimitReached => new HostLimitReachedException(exception.Message),

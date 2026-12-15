@@ -398,7 +398,9 @@ Some clients reach an address only an administrator sets and are not guarded, be
 on the LAN or in the cluster: the S3 object-storage endpoint (from configuration or the storage administration
 page), a Vault or OpenBao address (from configuration), and the external gateway URL the workload gateway's upgrade
 probe dials. The GitHub repository client reaches GitHub's hosts only, through a host allowlist rather than the
-address check. A C# script block that sets `GuardEgress = false` on its client opts out of the guard on purpose.
+address check. A C# script block that sets `GuardEgress = false` on its client opts out of the guard on purpose. A script that runs in
+the pool of the plugin `csharp-script` gets a client of that plugin's egress, where `GuardEgress` has no effect and the
+egress proxy guards every request.
 
 ## Addresses supplied by other callers
 

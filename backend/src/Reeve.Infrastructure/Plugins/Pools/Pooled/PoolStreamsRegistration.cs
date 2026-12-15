@@ -31,6 +31,8 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<IKnownSecretRegistry>()));
         services.AddSingleton<BlockHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<BlockHostEndpoints>());
+        services.AddSingleton<ScriptHostEndpoints>();
+        services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<ScriptHostEndpoints>());
         services.AddSingleton<StorageHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<StorageHostEndpoints>());
         services.AddSingleton(sp => new FeedHostEndpoints(

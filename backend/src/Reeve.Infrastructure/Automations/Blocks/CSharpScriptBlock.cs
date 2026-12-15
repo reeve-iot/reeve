@@ -48,7 +48,7 @@ public sealed class CSharpScriptBlock : IWorkflowBlockPlugin
 
 public sealed class CSharpScriptBlockFactory : IWorkflowBlockFactory
 {
-    public string BlockTypeId => "CSharpScript";
+    public string BlockTypeId => WorkflowScriptingSwitch.ScriptBlockTypeId;
     public string DisplayName => "C# Script";
     public string Description => "Executes custom C# code with dynamic inputs and outputs.";
     public string Category => "Scripting";

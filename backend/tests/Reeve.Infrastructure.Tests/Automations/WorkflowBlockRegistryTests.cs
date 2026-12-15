@@ -430,6 +430,78 @@ public sealed class WorkflowBlockRegistryTests
         replaced.Held.Should().BeEquivalentTo(["acme.mine"]);
     }
 
+    private sealed class ScriptBlockFactory(bool privileged, string id = WorkflowScriptingSwitch.ScriptBlockTypeId) : IWorkflowBlockFactory
+    {
+        public string BlockTypeId { get; } = id;
+        public string DisplayName => BlockTypeId;
+        public string Description => string.Empty;
+        public string Category => "test";
+        public bool IsPrivileged => privileged;
+        public IReadOnlyCollection<BlockPortDefinition> Inputs => Array.Empty<BlockPortDefinition>();
+        public IReadOnlyCollection<BlockPortDefinition> Outputs => Array.Empty<BlockPortDefinition>();
+        public IWorkflowBlockPlugin Create() => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void The_script_plugin_type_registers_its_privileged_script_block()
+    {
+        var registry = Empty();
+        var script = new ScriptBlockFactory(privileged: true);
+
+        var replaced = registry.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [script]);
+
+        registry.Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeSameAs(script);
+        replaced.Held.Should().BeEquivalentTo([WorkflowScriptingSwitch.ScriptBlockTypeId]);
+        replaced.Refused.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_script_plugin_type_may_not_register_a_script_block_that_is_not_privileged()
+    {
+        var registry = Empty();
+
+        var replaced = registry.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [new ScriptBlockFactory(privileged: false)]);
+
+        registry.Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeNull();
+        replaced.Refused.Should().Contain(WorkflowScriptingSwitch.ScriptBlockTypeId);
+    }
+
+    [Theory]
+    [InlineData("CSharp-Script")]
+    [InlineData("acme.csharp-script")]
+    public void Only_the_exact_script_plugin_type_may_register_the_script_block(string owner)
+    {
+        var registry = Empty();
+
+        var replaced = registry.ReplaceOwnedBlocks(owner, [new ScriptBlockFactory(privileged: true)]);
+
+        registry.Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeNull();
+        replaced.Refused.Should().Contain(WorkflowScriptingSwitch.ScriptBlockTypeId);
+    }
+
+    [Fact]
+    public void The_script_plugin_type_may_not_register_the_script_block_while_scripting_is_switched_off()
+    {
+        var registry = new WorkflowBlockRegistry([], [], NullLogger.Instance, scriptingOn: false);
+
+        var replaced = registry.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [new ScriptBlockFactory(privileged: true)]);
+
+        registry.Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeNull();
+        replaced.Refused.Should().Contain(WorkflowScriptingSwitch.ScriptBlockTypeId);
+    }
+
+    [Fact]
+    public void The_built_in_script_block_keeps_its_id_against_the_script_plugin_type()
+    {
+        var builtIn = new ScriptBlockFactory(privileged: true);
+        var registry = new WorkflowBlockRegistry([builtIn], [], NullLogger.Instance);
+
+        var replaced = registry.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [new ScriptBlockFactory(privileged: true)]);
+
+        registry.Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeSameAs(builtIn);
+        replaced.Refused.Should().Contain(WorkflowScriptingSwitch.ScriptBlockTypeId);
+    }
+
     [Fact]
     public void A_replace_that_changes_nothing_leaves_the_generation_where_it_was()
     {

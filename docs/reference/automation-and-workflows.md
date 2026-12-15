@@ -699,6 +699,12 @@ sandboxing is not possible, so **the control is the privilege level.** Whoever c
 effectively has code execution on the backend host. Treat that permission as deploy access, and never feed untrusted
 input (webhook bodies, device payloads) into a script without strict validation.
 
+A native plugin of type `csharp-script` can provide the same block and run scripts in its pool, when the built-in block
+is not registered. A script there has the same `Host`, acting as the workflow owner, with three differences: it needs the
+plugin's grant of `workflows.script-host`, its `CreateHttpClient` goes through the plugin's outbound egress (which needs
+`http.outbound`, and `GuardEgress` has no effect there), and its `Host` refuses every call with an
+`InvalidOperationException` when the execution was forwarded from another backend.
+
 A compiled script is cached by the hash of its source (at most 128 scripts, least recently used evicted) only to skip
 recompiling, so a full cache never fails a run. Each compilation's code lives in a collectible load context that is
 released once nothing references it, so a rarely run script costs compile time, not permanent memory.

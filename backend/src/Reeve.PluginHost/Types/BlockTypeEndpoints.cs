@@ -29,7 +29,7 @@ internal sealed class BlockTypeEndpoints : IPoolTypeEndpoints
         var factory = known.FirstOrDefault(candidate => string.Equals(candidate.BlockTypeId, request.BlockTypeId, StringComparison.Ordinal))
             ?? throw BlockFailures.Unknown(request.BlockTypeId);
         var inputs = PoolBlockValues.ReadInputs(factory, request.Inputs, request.InputTypes);
-        var context = PoolBlockContext.Build(scope, request);
+        var context = PoolBlockContext.Build(scope, request, cancellationToken);
 
         IReadOnlyDictionary<string, object?> outputs;
         try

@@ -38,7 +38,8 @@ public sealed record BlockExecuteRequest(
     Guid UserId,
     IReadOnlyList<string> DeclaredOutputs,
     Guid? RevealHandle,
-    IReadOnlyDictionary<string, string>? InputTypes)
+    IReadOnlyDictionary<string, string>? InputTypes,
+    DateTimeOffset HostTime)
 {
     private bool PrintMembers(StringBuilder builder)
     {
@@ -49,7 +50,8 @@ public sealed record BlockExecuteRequest(
             .Append(", UserId = ").Append(UserId)
             .Append(", DeclaredOutputs = [").Append(string.Join(", ", DeclaredOutputs)).Append(']')
             .Append(", RevealHandle = ").Append(RevealHandle is null ? "null" : "***")
-            .Append(", InputTypes = [").Append(string.Join(", ", (InputTypes ?? new Dictionary<string, string>()).Select(type => $"{type.Key}: {type.Value}"))).Append(']');
+            .Append(", InputTypes = [").Append(string.Join(", ", (InputTypes ?? new Dictionary<string, string>()).Select(type => $"{type.Key}: {type.Value}"))).Append(']')
+            .Append(", HostTime = ").Append(HostTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
         return true;
     }
 }

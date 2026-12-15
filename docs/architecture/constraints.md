@@ -472,9 +472,13 @@ A call from a pool that a plugin awaits and that can run long, such as a peer ca
 catch-up, carries the owner and no lane, so it neither waits behind the binding's log entries and device events nor
 holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
 timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except the lease check with
-5 s and the holder calls with 45 s. Each owner, an instance or the code of one plugin type (`PoolOwners`), has at most
-16 outstanding calls in each direction, lease and holder calls included, so a long call cannot take the places of other
-owners. A call has one of three classes: ordinary, urgent (8 places) or reserved (4 places), and only
+5 s, the holder calls with 45 s, and `host.script.workflows.trigger`, which has no deadline because it waits for the
+workflow a script starts to end. That call runs under its own owner, the type's owner with the work `script-triggers`,
+so a waiting trigger never holds a place of the type's other host calls. Each owner, an instance or the code of one
+plugin type (`PoolOwners`), has at most 16 outstanding calls in each direction, lease and holder calls included, so a
+long call cannot take the places of other owners. A block of a run that a script started is refused with
+`plugin-block-nested-places-taken` when every one of the 16 block places of its type on that replica is taken, instead
+of queueing behind the blocks that wait for it. A call has one of three classes: ordinary, urgent (8 places) or reserved (4 places), and only
 `plugin.lease.lost`, `pool.shutdown` and `host.lease.check` are reserved, so the lease check and the loss notice never
 wait behind other traffic.
 
@@ -1144,7 +1148,7 @@ The backend (`Reeve.Api.csproj`) and the pool process (`Reeve.PluginHost.csproj`
 
 ### Scripting is unsandboxed and the permission is the control
 
-The workflow scripting block compiles and runs user code in process with full host privileges. It needs a dedicated permission held by administrators alone, checked at author time and again at execution against the workflow owner. In-process sandboxing is not achievable, so treat that permission as equivalent to deploy access to the host and never feed untrusted input into a script. `Managed:Capabilities:CSharpScripting` turns the block off. Any other user-authored expression surface (the tariff formula, for example) gets a hand-written parser, never a script host.
+The workflow scripting block compiles and runs user code with full privileges of the process that runs it. The built-in block runs it in the backend process. A native plugin of type `csharp-script` may register the same block id, `CSharpScript`, and run scripts in its pool, where a script reaches the backend only through the script host targets and acts as the workflow owner. Either way the block needs a dedicated permission held by administrators alone, checked at author time and again at execution against the workflow owner. Sandboxing inside a process is not achievable, so treat that permission as equivalent to deploy access to the process that runs the script and never feed untrusted input into a script. `Managed:Capabilities:CSharpScripting` turns the block off and refuses the plugin's registration of the id. The registry gives the id only to the built-in block or to a privileged block of the plugin type `csharp-script`, compared exactly. Any other user-authored expression surface (the tariff formula, for example) gets a hand-written parser, never a script host.
 
 ### Sign-in rules
 

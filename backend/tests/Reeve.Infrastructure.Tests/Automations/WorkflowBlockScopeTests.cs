@@ -40,7 +40,8 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles(
             new Microsoft.Extensions.Time.Testing.FakeTimeProvider(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>.Instance),
-        Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.BlockForwardingDoubles.Never());
+        Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.BlockForwardingDoubles.Never(),
+        new TestClock(DateTimeOffset.UnixEpoch));
 
     private static WorkflowBlockFacadeScope NewFacadeScope() =>
         new(NoPoolRuntime(), Microsoft.Extensions.Logging.Abstractions.NullLogger<WorkflowBlockFacadeScope>.Instance);

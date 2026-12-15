@@ -727,6 +727,23 @@ The blocks of a native plugin run in the pool, and the backend registers them fr
   blocks of the plugin out, while a block the block registry refuses, such as one that
   controls flow, or one whose input and output ports share a name, is refused alone.
 
+A block that runs C# scripts in its pool, the plugin type `csharp-script` with the block `CSharpScript`, gets the
+script host from `context.HostServices.TryGet<IScriptHostServices>()`:
+
+- The id `CSharpScript` is given only to a block of the type `csharp-script` that declares `IsPrivileged`, only while
+  C# scripting is switched on, and only when the built-in script block does not hold it.
+- The script host is there only when the operator granted `workflows.script-host`. Every call acts as the workflow
+  owner and in the run's execution; you cannot name another user.
+- `Time` reads the backend's clock, `Logger` is your scope's logger, and `CreateHttpClient` builds a client of your
+  outbound egress, so it needs `http.outbound`. `GuardEgress` changes nothing in a pool, where the egress proxy guards
+  every request.
+- `TriggerWorkflowAsync` waits for the workflow without a deadline and throws the same `WorkflowStartRefusedException`,
+  `WorkflowVersionRefusedException` and `WorkflowParkedException` as the built-in block, and refuses a cycle and a chain
+  deeper than ten. A block of your type in the started workflow fails with `plugin-block-nested-places-taken` when all
+  16 places of your type are taken.
+- A call fails with an `InvalidOperationException` when the execution was forwarded to the backend that hosts your
+  pool: the script host is served only on that backend's own executions.
+
 ### Triggers of a pooled type
 
 The triggers of a native plugin run in the pool: the backend registers their types from the `declared` section of its

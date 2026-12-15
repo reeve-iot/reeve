@@ -1,5 +1,4 @@
 using Reeve.Application.Configuration;
-using Reeve.Infrastructure.Automations.Blocks;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations;
@@ -7,6 +6,10 @@ namespace Reeve.Infrastructure.Automations;
 public static class WorkflowScriptingSwitch
 {
     public const string RefusedStartCode = "scripting-switched-off";
+
+    public const string ScriptBlockTypeId = "CSharpScript";
+
+    public const string ScriptPluginTypeId = "csharp-script";
 
     public static bool Holds(string? definitionJson) =>
         WorkflowDefinitionBlockTypes.Collect(definitionJson)
@@ -16,8 +19,6 @@ public static class WorkflowScriptingSwitch
         string.Equals(blockTypeId, ScriptBlockTypeId, StringComparison.OrdinalIgnoreCase);
 
     public static string MayHoldPattern { get; } = "%" + ScriptBlockTypeId + "%";
-
-    private static string ScriptBlockTypeId => new CSharpScriptBlockFactory().BlockTypeId;
 
     public static void Ensure(IDeploymentCapabilities capabilities, string? definitionJson, string what)
     {

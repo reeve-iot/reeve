@@ -433,8 +433,14 @@ created, updated, imported or installed from a blueprint, and again at execution
 see a curated typed facade authorized as the owner and never supply a user id. See
 [scripting is unsandboxed](constraints.md#scripting-is-unsandboxed-and-the-permission-is-the-control).
 
+A native plugin of type `csharp-script` may run the block in its pool instead: the registry gives it the id
+`CSharpScript` when its block declares itself privileged and the built-in block is not registered. Its scripts reach the
+backend through the script host targets, as the run's owner and in the run's execution, as
+[a script block of a pooled type reaches the host as the run's owner](plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)
+describes, and the permission checks are the same, because they key on the block id.
+
 `Managed:Capabilities:CSharpScripting`, read once at start, can switch the block off. It is then missing from the
-registry, the palette and the compile, and a plugin cannot register the id `CSharpScript`.
+registry, the palette and the compile, and no plugin, `csharp-script` included, can register the id `CSharpScript`.
 
 - Create, update, import, publish of a stored draft, rollback and blueprint install refuse a workflow holding the block
   with `409` and `capability_switched_off`.

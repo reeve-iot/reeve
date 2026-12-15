@@ -15,7 +15,10 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed record PooledScopeRequest(
     string PluginTypeId, string AssemblyPath, Guid SubjectId, IPluginHostServices HostServices,
-    PluginDeclaration Declared, string? Version);
+    PluginDeclaration Declared, string? Version)
+{
+    public PooledRunContext? Run { get; init; }
+}
 
 internal interface IPooledScopes
 {
@@ -43,6 +46,8 @@ internal sealed partial class PooledScopes(
 
     [SingleNodeState("The scopes this process holds open, by binding, once the pool answered the open. A peer replica holds its own, and a restarted process starts with none because its pools ended with it.")]
     private readonly ConcurrentDictionary<Guid, PooledScope> live = new();
+
+    private readonly PooledWorkPlaces places = new();
 
     public IReadOnlyCollection<string> OpenAssemblyPaths() =>
         [.. held.Values.Where(entry => !entry.Binding.Ended.IsCancellationRequested).Select(entry => entry.AssemblyPath)];
@@ -97,7 +102,7 @@ internal sealed partial class PooledScopes(
         await verification.EnsureAsync(
             replica, new PooledTypeSource(request.PluginTypeId, request.Version, request.AssemblyPath, hash, request.Declared), cancellationToken).ConfigureAwait(false);
         var offer = await offers.ForAsync(replica, request.PluginTypeId, request.AssemblyPath, cancellationToken).ConfigureAwait(false);
-        var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replica.ReplicaId, request.HostServices);
+        var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replica.ReplicaId, request.HostServices, request.Run);
         var settings = egress.Open(bound, replica.PoolId);
         ScopeGrant grant;
         try
@@ -157,7 +162,7 @@ internal sealed partial class PooledScopes(
             throw;
         }
 
-        var opened = new PooledScope(bound, replica.PoolId, hash, calls, bindings, logger);
+        var opened = new PooledScope(bound, replica.PoolId, hash, calls, bindings, places, logger);
         live[bound.BindingId] = opened;
         _ = bound.Ended.Register(() => live.TryRemove(bound.BindingId, out _));
         return opened;

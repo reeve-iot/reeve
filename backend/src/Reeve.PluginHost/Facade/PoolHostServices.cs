@@ -67,6 +67,8 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
     public T? TryGet<T>()
         where T : class => Facades.TryGet<T>();
 
+    internal TimeProvider TimeProvider => timeProvider;
+
     internal Task<TResponse> CallHostAsync<TRequest, TResponse>(
         string target,
         TRequest request,
@@ -82,6 +84,15 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
         JsonTypeInfo<TResponse> responseInfo,
         CancellationToken cancellationToken) =>
         calls.OrderedAsync(target, request, requestInfo, responseInfo, cancellationToken);
+
+    internal Task<TResponse> UnboundedHostAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        string work,
+        CancellationToken cancellationToken) =>
+        calls.UnboundedAsync(target, request, requestInfo, responseInfo, work, cancellationToken);
 
     public ValueTask DisposeAsync() => DisposeAsync(new TeardownClock(PoolDeadlines.Teardown, timeProvider));
 

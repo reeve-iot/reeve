@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
@@ -20,7 +21,9 @@ internal enum BindingKinds
     Any = Instance | Type,
 }
 
-internal sealed class PooledBinding(PooledBindingKind kind, string pluginTypeId, Guid subjectId, PoolReplicaId replicaId, IPluginHostServices hostServices)
+internal sealed record PooledRunContext(Guid OwnerUserId, Guid ExecutionId, ImmutableStack<Guid> TriggerChain);
+
+internal sealed class PooledBinding(PooledBindingKind kind, string pluginTypeId, Guid subjectId, PoolReplicaId replicaId, IPluginHostServices hostServices, PooledRunContext? run = null)
 {
     private const int Started = 0;
     private const int Starting = 1;
@@ -42,6 +45,8 @@ internal sealed class PooledBinding(PooledBindingKind kind, string pluginTypeId,
     public PoolReplicaId ReplicaId { get; } = replicaId;
 
     public IPluginHostServices HostServices { get; } = hostServices;
+
+    public PooledRunContext? Run { get; } = run;
 
     public CancellationToken Ended => ended.Token;
 

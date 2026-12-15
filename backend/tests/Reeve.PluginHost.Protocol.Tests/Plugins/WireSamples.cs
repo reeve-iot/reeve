@@ -20,6 +20,7 @@ internal static class WireSamples
             CameraWireSamples.Entries(),
             AdapterWireSamples.Entries(),
             DrainWireSamples.Entries(),
+            ScriptHostWireSamples.Entries(),
         })
         {
             foreach (var (key, entry) in source)

@@ -14,8 +14,11 @@ public static class PoolOwners
         return "type:" + pluginTypeId.ToLowerInvariant();
     }
 
-    public static string TypeWork(string pluginTypeId, string work)
+    public static string TypeWork(string pluginTypeId, string work) => Work(Type(pluginTypeId), work);
+
+    public static string Work(string owner, string work)
     {
+        ArgumentException.ThrowIfNullOrEmpty(owner);
         ArgumentException.ThrowIfNullOrEmpty(work);
         foreach (var letter in work)
         {
@@ -25,7 +28,7 @@ public static class PoolOwners
             }
         }
 
-        return Type(pluginTypeId) + "/" + work;
+        return owner + "/" + work;
     }
 
     public static string Lane(Guid bindingId) => bindingId.ToString("N", CultureInfo.InvariantCulture);
@@ -35,4 +38,5 @@ public static class PoolWork
 {
     public const string Blocks = "blocks";
     public const string Flow = "flow";
+    public const string ScriptTriggers = "script-triggers";
 }
