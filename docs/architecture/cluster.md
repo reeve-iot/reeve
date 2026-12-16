@@ -622,6 +622,39 @@ host ([the script host](plugins.md#a-script-block-of-a-pooled-type-reaches-the-h
 of the host's 64 inbound slots while it runs, as an instance forward does. Like the other pool forwards, `plugin.pool-type-forward`
 is an ungated Ask kind: a build without its handler answers `NotTaken`, and the sender ends `forward_not_taken`.
 
+### A workflow run starts at the host of its pools
+
+A run whose pooled blocks all belong to pools another backend hosts is started at that backend, so its block calls are
+local there instead of one `plugin.pool-type-forward` per block. Two starts are placed this way: the run of a trigger
+fire and a debug run. A workflow started by a script, a run started through the library's `/execute` endpoint, a run
+resumed after a restart and a sub-workflow (which runs in its parent's process) start where they are asked.
+
+- Where a run starts is decided before admission, from the workflow's current version and every workflow it calls,
+  followed through their current versions. Each block type that belongs to a pooled plugin type names the pool its type
+  is assigned to in the committed assignment. A run with no pooled block, or with a block of a pool this replica hosts,
+  or on a backend that is not clustered, starts here. Otherwise it goes whole to the owner of the host key of the first
+  of its pools in ordinal order, with the list of every pool it names. The sender cannot know whether those pools share
+  one host; the host can.
+- The placement is a forecast. Each block call still reads where its type is placed when it runs and forwards the call
+  when that is another backend ([the type forward](#a-call-for-a-type-of-a-pool-another-backend-hosts)). A type that moves
+  to another pool while the run is going, a run whose pools have several hosts and a run that started here because the
+  host did not take it all end correctly, through the per-block forward.
+- A fire start is the request kind `workflow.fire-start`, a debug start `workflow.debug-start`. Both go through
+  `IOwnerRouter` with an answer bound of 30 s, a take bound of 5 s and the host key's owner wait of 2 s. The host checks,
+  in order: that it can read the request (`unreadable`), that it is not fenced (`fenced`), that it publishes a live
+  session of every pool the request names (`not-host`) and, for a fire, that its trigger run lane has room
+  (`queue-full`). A request that fails a check is declined and nothing ran.
+- A fire start runs on the host's trigger run lane through the same start the host uses for a fire of its own, and the
+  host answers once admission has decided (admitted, queued, refused or failed). The sender holds the fire's admission
+  ordering ticket until that answer, so fires of one trigger keep their order across the move. A debug start re-reads
+  the caller as a forwarded flow start does, checks the automations permission and the session's owner at the host, and
+  answers with the response the host gave: status, body, content type and `Retry-After` are relayed unchanged.
+- A start the host declined or did not take (no owner within 2 s, not taken, too large) starts here. A start the host
+  took and did not answer is not started here, because it may have run at the host: a fire is logged at warning and a
+  debug start answers 504 with a text that says the run may have started. Nothing is retried.
+- Both kinds are ungated Ask kinds: a build without the handler answers `NotTaken`, and the sender starts the run itself.
+  The handlers are not behind the safe-mode fence of the HTTP pipeline; only a fenced replica declines them.
+
 ### A WebRTC session for a viewer at another backend
 
 A viewer's signalling socket lives at the backend the viewer reached, and the camera's plugin at the host of its pool. The

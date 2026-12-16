@@ -355,6 +355,16 @@ An `All` automation evaluates its siblings, and a leaf that cannot be evaluated 
 the mode itself runs the automation, because holding back every `Any` automation on a transient fault would silence the
 home. Wakes still go out on a held-back fire.
 
+### A run starts at the host of its pools
+
+In a cluster, the run of a fire and a debug run start at the backend that hosts the pools of the run's pooled blocks,
+blocks of the workflows it calls included, when another backend hosts all of them. The worker that took the run up
+sends the start there and holds the fire's ordering ticket until the host's admission has decided. A host that declines
+or does not take the start leaves the run here, and a host that took it without answering leaves nothing to start here.
+A workflow a script starts and a run through the library's `/execute` endpoint start where they are asked
+([the run start](cluster.md#a-workflow-run-starts-at-the-host-of-its-pools)). Each block call still goes to the pool's
+host by itself when that is another backend, so a run whose pools move while it runs completes.
+
 ### Run modes are budgeted per workflow, with three cluster gates
 
 One coordinator per workflow applies its mode (`Single`, `Restart`, `Queued`, `Parallel`), and the budget is per

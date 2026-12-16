@@ -11,7 +11,10 @@ using Reeve.Application.Bootstrap;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Workflows;
 using Reeve.Domain.Entities;
+using System.Text.Json;
+using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Placement;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
@@ -55,6 +58,8 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
     private IDisposable _waiters = null!;
     private readonly RecordingLogger<TriggerSyncRunner> _runnerLog = new();
     private readonly HidingOwnerDeviceView _owners = new();
+    private readonly SwitchablePlacement _placement = new();
+    private readonly ScriptedOwnerRouter _poolHost = new();
 
     public async ValueTask InitializeAsync()
     {
@@ -189,6 +194,53 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
 
         await WaitForRunsAsync(1);
         Calls().Should().Contain("waiters", "once the lookup answers, a device the owner may view fires");
+    }
+
+    [Fact]
+    public async Task A_fire_whose_run_the_pool_host_started_does_not_run_here_and_lets_the_next_fire_through()
+    {
+        _placement.At = new WorkflowRunPlacement.PoolHost(["pool-b"]);
+        _poolHost.Answer = new OwnerAnswer.Ran(JsonSerializer.Serialize(ForwardedStartAnswer.DecidedAs("Admitted"), FireStartJson.Default.ForwardedStartAnswer));
+
+        await PublishAsync(isOn: false).WaitAsync(Patience);
+        await PublishAsync(isOn: true).WaitAsync(Patience);
+        await PublishAsync(isOn: false).WaitAsync(Patience);
+        await PublishAsync(isOn: true).WaitAsync(Patience);
+        await Spin.UntilAsync(() => _poolHost.Asked.Count >= 2, Patience);
+        await _dispatcher.WhenIdleAsync(CancellationToken.None).WaitAsync(Patience);
+
+        var sent = JsonSerializer.Deserialize(_poolHost.Asked.First(), FireStartJson.Default.ForwardedFireStart)!;
+        sent.WorkflowId.Should().Be(_workflowId);
+        sent.TriggerId.Should().Be(_triggerId);
+        sent.Pools.Should().Equal(["pool-b"]);
+        await _engine.DidNotReceiveWithAnyArgs().ExecuteAsync(default, default, default, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task A_fire_the_pool_host_did_not_take_runs_here()
+    {
+        _placement.At = new WorkflowRunPlacement.PoolHost(["pool-b"]);
+        _poolHost.Answer = new OwnerAnswer.NotRun(OwnerNotRunReason.NotTaken);
+
+        await PublishAsync(isOn: false).WaitAsync(Patience);
+        await PublishAsync(isOn: true).WaitAsync(Patience);
+
+        await WaitForRunsAsync(1);
+        _poolHost.Asked.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_fire_the_pool_host_took_without_confirming_is_not_run_here()
+    {
+        _placement.At = new WorkflowRunPlacement.PoolHost(["pool-b"]);
+        _poolHost.Answer = new OwnerAnswer.Unconfirmed(OwnerUnconfirmedReason.NoAnswer);
+
+        await PublishAsync(isOn: false).WaitAsync(Patience);
+        await PublishAsync(isOn: true).WaitAsync(Patience);
+        await Spin.UntilAsync(() => _poolHost.Asked.Count >= 1, Patience);
+        await _dispatcher.WhenIdleAsync(CancellationToken.None).WaitAsync(Patience);
+
+        await _engine.DidNotReceiveWithAnyArgs().ExecuteAsync(default, default, default, default, default, default, default);
     }
 
     [Fact]
@@ -472,6 +524,30 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
         }
     }
 
+    private sealed class SwitchablePlacement : IWorkflowRunPlacement
+    {
+        public WorkflowRunPlacement At { get; set; } = WorkflowRunPlacement.Here;
+
+        public Task<WorkflowRunPlacement> ForWorkflowAsync(Guid workflowId, CancellationToken cancellationToken) => Task.FromResult(At);
+
+        public bool HostsAll(IReadOnlyList<string> pools) => false;
+    }
+
+    private sealed class ScriptedOwnerRouter : IOwnerRouter
+    {
+        public OwnerAnswer Answer { get; set; } = new OwnerAnswer.NotRun(OwnerNotRunReason.NoOwner);
+
+        public System.Collections.Concurrent.ConcurrentQueue<string> Asked { get; } = new();
+
+        public TimeSpan SendOverhead => TimeSpan.Zero;
+
+        public Task<OwnerAnswer> AskOwnerAsync(OwnerKey key, string kind, string payload, OwnerBudget budget, CancellationToken cancellationToken)
+        {
+            Asked.Enqueue(payload);
+            return Task.FromResult(Answer);
+        }
+    }
+
     private TriggerSyncRunner Runner(
         IWorkflowEngine engine, TriggerRunDispatcher dispatcher, ReplicaEligibility eligibility, IReplicaPhase phase,
         ITriggerPluginFactory? capturing, IWorkflowFireDedup? dedup = null) =>
@@ -491,7 +567,8 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
                 Reeve.Tests.Shared.TestTriggerSync.NoRemovedDevices, _owners, NullLogger<AutomationTriggerMatchGate>.Instance),
             fireDedup: dedup ?? _fireDedup,
             workflowOptions: Options.Create(new WorkflowOptions()), TimeProvider.System, eligibility,
-            Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), phase, TestTriggerSync.Lanes());
+            Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), phase, TestTriggerSync.Lanes(),
+            new FireStartForwarding(_placement, _poolHost, NullLogger<FireStartForwarding>.Instance));
 
     private static TriggerRunDispatcher NewDispatcher() =>
         new(Options.Create(new TriggerRunOptions { MaxConcurrent = RunSlots, QueueCapacity = 16 }),

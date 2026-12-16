@@ -2703,6 +2703,10 @@ the run beside it: the run's owner, its execution id and the script trigger chai
 with the port types of the run, at the forwarding backend, as for a local execute. Where no replica owns the pool's
 host key within 2 s, the execution fails with `plugin-not-pool-host` and nothing ran.
 
+A run whose pooled blocks all sit in pools another backend hosts is started at that backend in the first place, so
+its blocks run there without this forward ([the run start](cluster.md#a-workflow-run-starts-at-the-host-of-its-pools)).
+The forward stays the rule each execution follows: a block decides where to run when it runs, not when its run started.
+
 The host runs the operation as a whole with services it builds for that execute, and ends every one of them in a
 `finally`, after success, failure and cancellation: a dependency injection scope, the type's grant facade built as the
 workflow sandbox builds it, a type scope opened with the carried run pinned to its binding, called with

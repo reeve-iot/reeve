@@ -370,6 +370,8 @@ builder.Services.AddSignalR().AddReeveRedisBackplane();
 builder.Services.AddHostedService<Reeve.Api.Workloads.WorkloadReauthSweepService>();
 builder.Services.AddSingleton<Reeve.Api.Flows.FlowSubmitRouter>();
 builder.Services.AddHostedService<Reeve.Api.Flows.FlowSubmitRelayHandlers>();
+builder.Services.AddSingleton<Reeve.Api.Automations.WorkflowDebugStartRouter>();
+builder.Services.AddHostedService<Reeve.Api.Automations.WorkflowDebugStartRelayHandler>();
 builder.Services.AddSingleton<IUserIdProvider, NameIdentifierUserIdProvider>();
 builder.Services.AddSingleton<IUserConnectionRegistry, UserConnectionRegistry>();
 builder.Services.AddSingleton<Reeve.Api.Hubs.CredentialConnectionRegistry>();

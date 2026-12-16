@@ -186,6 +186,11 @@ Upgrading:
   that moved within the 2 to 4 s its key takes to follow, not one or two status intervals later, and a pool without a
   host answers `not_pool_host` after a 2 s wait instead of waiting for the reports to go stale. While PostgreSQL cannot be read
   such a call ends without running ([requests between replicas](docs/architecture/cluster.md#requests-between-replicas)).
+- On a clustered host, the run of a trigger fire and a debug run start at the replica that hosts the pools of their
+  pooled blocks, blocks of called workflows included, when another replica hosts all of them, so those blocks run
+  without a forward per execution. A host that declines or does not take the start leaves the run where it was asked;
+  each block call still goes to its pool's host by itself, so a type that moves while a run goes still completes
+  ([the run start](docs/architecture/cluster.md#a-workflow-run-starts-at-the-host-of-its-pools)).
 - The media plane's read timeout and hardware encoder are parameters of the deployed plane, which every replica reads,
   instead of backend settings; `Cameras:MediaPlane` keeps only `ViewerStunUrls`, `IngestAddress`, `PathReadyWait`,
   `IngestCandidateGrace` and `IngestCapacity` ([backend settings](docs/reference/media-plane.md#backend-settings)).

@@ -7,6 +7,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Workflows;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Placement;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices.MissingReferences;
@@ -27,6 +28,17 @@ internal static class TestTriggerSync
         bool clustered = false) =>
         new(new FixedCoordination(clustered), rule ?? FixedPoolHostRule.Never(), assignments ?? new FixedPoolAssignments(),
             declaredTriggerOwnerOf ?? (_ => null));
+
+    public static FireStartForwarding HereStarts() =>
+        new(new RunsHere(), Substitute.For<IOwnerRouter>(), NullLogger<FireStartForwarding>.Instance);
+
+    private sealed class RunsHere : IWorkflowRunPlacement
+    {
+        public Task<WorkflowRunPlacement> ForWorkflowAsync(Guid workflowId, CancellationToken cancellationToken) =>
+            Task.FromResult(WorkflowRunPlacement.Here);
+
+        public bool HostsAll(IReadOnlyList<string> pools) => false;
+    }
 
     private sealed class FixedCoordination(bool clustered) : IOwnershipCoordinationMode
     {

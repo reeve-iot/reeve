@@ -47,7 +47,8 @@ public sealed partial class TriggerSyncRunner(
     Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard generationGuard,
     ITriggerSyncSource syncSource,
     IReplicaPhase phase,
-    TriggerLanes lanes) : IArmedTriggerGrants
+    TriggerLanes lanes,
+    Placement.FireStartForwarding fireStarts) : IArmedTriggerGrants, Placement.IForwardedFireRuns
 {
     private static readonly TimeSpan TriggerStartTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan NotServingRetryPause = TimeSpan.FromMilliseconds(250);
@@ -774,7 +775,7 @@ public sealed partial class TriggerSyncRunner(
             if (fire.Dropped is not null)
             {
                 foreach (var run in woken.Distinct())
-                    await NoteDroppedKeysAsync(run, fire, "The trigger's payload handed to this run's wait came without", ct);
+                    await NoteDroppedKeysAsync(run, fire.TriggerId, fire.Dropped, "The trigger's payload handed to this run's wait came without", ct);
             }
         }
         catch (Exception resumeEx) when (!ct.IsCancellationRequested)
@@ -837,31 +838,57 @@ public sealed partial class TriggerSyncRunner(
         var run = await matchGate.AdmitRunAsync(fire.AutomationId, fire.TriggerId, fire.Identity, fire.LastKnownRun, ct);
         if (run is null) return;
 
+        var start = new Placement.FireRunStart(
+            fire.AutomationId, fire.TriggerId, run.WorkflowId, fire.Payload, run.InputParametersJson, run.IsDebugMode, fire.Dropped);
+        if (await fireStarts.StartAtPoolHostAsync(start, ct) is not Placement.ForwardedStart.RunHere)
+        {
+            admissionDecided();
+            return;
+        }
+
+        await StartHereAsync(start, _ => admissionDecided(), ct);
+    }
+
+    bool Placement.IForwardedFireRuns.TryEnqueue(Placement.FireRunStart start, Action<WorkflowAdmissionDecision?> decided) =>
+        runDispatcher.TryEnqueue(start.AutomationId, start.TriggerId, async ct =>
+        {
+            try
+            {
+                await StartHereAsync(start, decision => decided(decision), ct);
+            }
+            finally
+            {
+                decided(null);
+            }
+        });
+
+    private async Task StartHereAsync(Placement.FireRunStart start, Action<WorkflowAdmissionDecision> admissionDecided, CancellationToken ct)
+    {
         try
         {
-            var inputParameters = string.IsNullOrWhiteSpace(run.InputParametersJson)
+            var inputParameters = string.IsNullOrWhiteSpace(start.InputParametersJson)
                 ? null
-                : System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object?>>(run.InputParametersJson);
+                : System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object?>>(start.InputParametersJson);
 
             var ran = new WorkflowSubRunOutcome();
-            await _refusals.StartAsync(workflowEngine, logger, new WorkflowStart(run.WorkflowId)
+            await _refusals.StartAsync(workflowEngine, logger, new WorkflowStart(start.WorkflowId)
             {
                 Fire = new WorkflowFire
                 {
-                    AutomationId = fire.AutomationId,
-                    TriggerId = fire.TriggerId,
-                    Payload = fire.Payload ?? WorkflowFire.EmptyPayload,
+                    AutomationId = start.AutomationId,
+                    TriggerId = start.TriggerId,
+                    Payload = start.Payload ?? WorkflowFire.EmptyPayload,
                 },
                 Inputs = inputParameters,
                 Outcome = ran,
                 Observation = new WorkflowRunObservation
                 {
-                    RecordLogEntries = run.IsDebugMode,
-                    OnAdmissionDecided = _ => admissionDecided(),
+                    RecordLogEntries = start.RecordLogEntries,
+                    OnAdmissionDecided = admissionDecided,
                 },
             }, ct);
-            if (fire.Dropped is not null && ran.Reported)
-                await NoteDroppedKeysAsync(ran.ExecutionLogId, fire, "The trigger's payload reached this run without", ct);
+            if (start.DroppedKeys is { } dropped && ran.Reported)
+                await NoteDroppedKeysAsync(ran.ExecutionLogId, start.TriggerId, dropped, "The trigger's payload reached this run without", ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -870,20 +897,20 @@ public sealed partial class TriggerSyncRunner(
         catch (Exception ex) when (RemovedTargetRunFailure.Of(ex) is { } removed)
         {
             logger.LogWarning("Workflow {WorkflowId} for trigger {TriggerId} failed at node {NodeId}: {Reason} Re-point or remove the reference in the automation, or in the scene it activates.",
-                run.WorkflowId, fire.TriggerId, removed.NodeId, removed.Message);
+                start.WorkflowId, start.TriggerId, removed.NodeId, removed.Message);
         }
         catch (Exception ex) when (OfflineTargetRunFailure.Of(ex) is { } offline)
         {
             logger.LogWarning("Workflow {WorkflowId} for trigger {TriggerId} failed at node {NodeId}: {Reason}",
-                run.WorkflowId, fire.TriggerId, offline.NodeId, offline.Message);
+                start.WorkflowId, start.TriggerId, offline.NodeId, offline.Message);
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Error executing workflow {WorkflowId} for trigger {TriggerId}.", run.WorkflowId, fire.TriggerId);
+            logger.LogError(ex, "Error executing workflow {WorkflowId} for trigger {TriggerId}.", start.WorkflowId, start.TriggerId);
         }
     }
 
-    private async Task NoteDroppedKeysAsync(Guid executionLogId, QueuedFire fire, string lead, CancellationToken ct)
+    private async Task NoteDroppedKeysAsync(Guid executionLogId, Guid triggerId, string dropped, string lead, CancellationToken ct)
     {
         try
         {
@@ -892,14 +919,14 @@ public sealed partial class TriggerSyncRunner(
             journal.WorkflowExecutionLogEntries.Add(new ReeveWorkflow.Core.Model.WorkflowExecutionLogEntry(
                 Guid.NewGuid(), executionLogId, nodeId: string.Empty, blockTypeId: string.Empty,
                 ReeveWorkflow.Core.Model.LogEntryLevel.Warning,
-                $"{lead} {fire.Dropped}. {TriggerPayloadBounds.Rule}",
+                $"{lead} {dropped}. {TriggerPayloadBounds.Rule}",
                 dataJson: null, iterationIndex: null, callStackJson: null, DateTimeOffset.UtcNow));
             await journal.SaveChangesAsync(ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "The payload keys trigger {TriggerId} left out could not be noted in run {ExecutionLogId}.",
-                fire.TriggerId, executionLogId);
+                triggerId, executionLogId);
         }
     }
 

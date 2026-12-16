@@ -119,6 +119,17 @@ internal sealed class WorkflowVersionBlockWalk
         return new Reach(root.WorkflowId, matched);
     }
 
+    public async Task<IReadOnlySet<string>> CollectAsync(WorkflowDbContext workflowDb, Guid versionId, CancellationToken cancellationToken)
+    {
+        var collected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var root = await FactsOfAsync(workflowDb, versionId, cancellationToken).ConfigureAwait(false);
+        if (root is null) return collected;
+        collected.UnionWith(root.BlockTypeIds);
+        await foreach (var callee in CalleesOfAsync(workflowDb, root, cancellationToken).ConfigureAwait(false))
+            collected.UnionWith(callee.BlockTypeIds);
+        return collected;
+    }
+
     private async Task<VersionFacts?> FactsOfAsync(WorkflowDbContext workflowDb, Guid versionId, CancellationToken cancellationToken)
     {
         if (facts.TryGetValue(versionId, out var known)) return known;
@@ -139,6 +150,17 @@ internal sealed class WorkflowVersionBlockWalk
     private async Task<string?> CalleeMatchAsync(
         WorkflowDbContext workflowDb, VersionFacts root, Func<string, bool> matches, CancellationToken cancellationToken)
     {
+        await foreach (var callee in CalleesOfAsync(workflowDb, root, cancellationToken).ConfigureAwait(false))
+        {
+            if (callee.BlockTypeIds.FirstOrDefault(matches) is { } matched) return matched;
+        }
+
+        return null;
+    }
+
+    private async IAsyncEnumerable<VersionFacts> CalleesOfAsync(
+        WorkflowDbContext workflowDb, VersionFacts root, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         var seen = new HashSet<Guid> { root.WorkflowId };
         var pending = new Queue<Guid>(root.Callees);
         while (pending.TryDequeue(out var callee))
@@ -151,11 +173,9 @@ internal sealed class WorkflowVersionBlockWalk
             if (currentVersionId is not { } versionId) continue;
             var calleeFacts = await FactsOfAsync(workflowDb, versionId, cancellationToken).ConfigureAwait(false);
             if (calleeFacts is null) continue;
-            if (calleeFacts.BlockTypeIds.FirstOrDefault(matches) is { } matched) return matched;
+            yield return calleeFacts;
             foreach (var next in calleeFacts.Callees) pending.Enqueue(next);
         }
-
-        return null;
     }
 }
 
