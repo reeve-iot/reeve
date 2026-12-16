@@ -210,6 +210,9 @@ Upgrading:
 - A workflow expression's `${now}` and its fields read the backend's clock, in a run and in the expression preview,
   through ReeveWorkflow 1.4.0 (`@reeve-iot/workflow-*` 1.4.0 in the web app). They read the system clock, so the
   end-to-end test clock did not reach them.
+- After the host of a plugin pool moved on a clustered backend, a workload session held by the former host had its
+  device frames dropped and its devices stayed Offline. The former host now resolves the frames of the instance again
+  and asks its sessions to reconnect when the new host starts the instance.
 
 ## [1.5.0-rc.1] - 2026-12-16
 

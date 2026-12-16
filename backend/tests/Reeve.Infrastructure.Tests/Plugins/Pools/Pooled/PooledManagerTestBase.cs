@@ -29,8 +29,16 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
 
     private readonly string database = "pooled_manager_" + Guid.NewGuid().ToString("N");
 
+    protected Reeve.Infrastructure.Workloads.Gateway.IWorkloadDeviceIngestionResolver? WorkloadIngestion { get; set; }
+
+    protected Reeve.Application.Workloads.IWorkloadSessionResyncRequester? SessionResync { get; set; }
+
     protected override IServiceScopeFactory ScopeFactory(IServiceCollection services)
     {
+        if (WorkloadIngestion is not null)
+            services.AddSingleton(WorkloadIngestion);
+        if (SessionResync is not null)
+            services.AddScoped(_ => SessionResync);
         services.AddLogging();
         services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database).ConfigureWarnings(IgnoreTransactions));
         services.AddScoped(_ => _audit);

@@ -111,6 +111,8 @@ public sealed class WorkloadDeviceIngestionResolver : IWorkloadDeviceIngestionRe
             await lazy.Value.DisposeAsync().ConfigureAwait(false);
     }
 
+    public long LifecycleGenerationOf(Guid moduleInstanceId) => GetGeneration(moduleInstanceId);
+
     public ValueTask ActivatePluginInstanceAsync(Guid moduleInstanceId)
     {
         BumpGeneration(moduleInstanceId);

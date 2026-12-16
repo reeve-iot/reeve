@@ -3,6 +3,7 @@ using System.Text.Json;
 using Reeve.Adapters.Protocol;
 using Reeve.PluginAbstractions;
 using AwesomeAssertions;
+using Reeve.Domain.Entities;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -121,6 +122,40 @@ public sealed class PoolHostAdapterFramesAcrossReplicasTests(ClusterAcceptanceFa
             await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync(StateLine("dev-b")), PoolHostBounds.Settled, "the snapshot of the new session reaches the new copy");
             var lines = rig.Probe.Lines();
             lines.ToList().IndexOf(StateLine("dev-b")).Should().BeGreaterThan(lines.ToList().IndexOf($"started {second.ProcessId}"));
+        });
+    }
+
+    [Fact]
+    public async Task After_the_pool_moves_to_the_other_replica_a_session_held_by_the_former_host_reconnects_and_its_frames_reach_the_plugin()
+    {
+        await RunAsync("pool-host-move-former-host-session", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            var first = rig.StartProcess(rig.BridgeB, pool);
+            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, first, pool, PoolHostBounds.Admission));
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var instanceId = await rig.CreateInstanceAsync(enabled: true);
+            var deviceId = await rig.SeedDeviceAsync(instanceId);
+            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {first.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the first host");
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            var workload = await rig.SeedWorkloadAsync(rig.B, instanceId, PoolHostArrangement.PluginTypeId, WorkloadId);
+            using var session = await PoolHostArrangement.ConnectGatewayAsync(rig.B, workload);
+
+            await first.DisposeAsync();
+            var second = rig.StartProcess(rig.BridgeC, pool);
+            await rig.WaitAdmittedAsync(rig.C, second, pool, PoolHostBounds.AdmissionAfterLoss(rig.C.Services));
+            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {second.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the new host");
+            await session.WaitForCloseFrameAsync("reconnect for a fresh snapshot", PoolHostBounds.StatusView(rig.B.Services) + PoolHostBounds.PoolStart);
+            using var reconnected = await PoolHostArrangement.ConnectGatewayAsync(rig.B, workload);
+            await reconnected.SendSnapshotAsync([Discovered(PoolHostArrangement.DeviceSourceId)], [State(PoolHostArrangement.DeviceSourceId)], PoolHostBounds.Rest);
+
+            await PoolHostArrangement.Within(
+                rig.Probe.WaitForLineAsync(StateLine(PoolHostArrangement.DeviceSourceId)), PoolHostBounds.Settled, "the snapshot sent to the former host reaches the plugin at the new host");
+            await Waits.UntilAsync(
+                async () => await rig.SourceOfAsync(deviceId) is { Health: SourceHealth.Online, OfflineByHost: false, Availability: DeviceAvailability.Online },
+                "the device of the session at the former host is online",
+                PoolHostBounds.Settled);
         });
     }
 
