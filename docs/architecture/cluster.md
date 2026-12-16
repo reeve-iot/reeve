@@ -642,11 +642,16 @@ resumed after a restart and a sub-workflow (which runs in its parent's process) 
 - A fire start is the request kind `workflow.fire-start`, a debug start `workflow.debug-start`. Both go through
   `IOwnerRouter` with an answer bound of 30 s, a take bound of 5 s and the host key's owner wait of 2 s. The host checks,
   in order: that it can read the request (`unreadable`), that it is not fenced (`fenced`), that it publishes a live
-  session of every pool the request names (`not-host`) and, for a fire, that its trigger run lane has room
-  (`queue-full`). A request that fails a check is declined and nothing ran.
+  session of every pool the request names (`not-host`) and, for a fire, that one of its run workers is free to start
+  it now (`busy`). A host whose workers are all taken declines rather than queue the start, so two replicas whose runs
+  each start at the other never hold their workers waiting on each other, and the start then runs where it was asked.
+  A request that fails a check is declined and nothing ran.
 - A fire start runs on the host's trigger run lane through the same start the host uses for a fire of its own, and the
   host answers once admission has decided (admitted, queued, refused or failed). The sender holds the fire's admission
-  ordering ticket until that answer, so fires of one trigger keep their order across the move. A debug start re-reads
+  ordering ticket until that answer, so the order of one automation's fires stays best effort across the move, bounded
+  as on one replica by `AdmissionOrderWaitSeconds` ([the order](automation.md#a-fire-queues-its-run-and-never-runs-it-on-the-thread-that-fired)).
+  The host takes the start only onto a free worker, so it starts as soon after the sender's match check as a local start
+  does. A debug start re-reads
   the caller as a forwarded flow start does, checks the automations permission and the session's owner at the host, and
   answers with the response the host gave: status, body, content type and `Retry-After` are relayed unchanged.
 - A start the host declined or did not take (no owner within 2 s, not taken, too large) starts here. A start the host
@@ -654,6 +659,11 @@ resumed after a restart and a sub-workflow (which runs in its parent's process) 
   debug start answers 504 with a text that says the run may have started. Nothing is retried.
 - Both kinds are ungated Ask kinds: a build without the handler answers `NotTaken`, and the sender starts the run itself.
   The handlers are not behind the safe-mode fence of the HTTP pipeline; only a fenced replica declines them.
+- A failure to read the placement itself (the workflow's versions in PostgreSQL) ends the start without running it: a fire
+  is logged as a failed run, and a debug start answers 500. It is not started here on a guess.
+- The caller of a forwarded debug start is installed as the request's principal at the host for the length of the start,
+  so a personal access token's scope bounds every permission the start reads (automations, scripting) as it does for a
+  start at the replica the token reached.
 
 ### A WebRTC session for a viewer at another backend
 

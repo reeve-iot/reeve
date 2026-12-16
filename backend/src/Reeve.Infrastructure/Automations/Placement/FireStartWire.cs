@@ -75,7 +75,7 @@ public static class ForwardedStartDeclines
 
     public const string NotHost = "not-host";
 
-    public const string QueueFull = "queue-full";
+    public const string Busy = "busy";
 }
 
 internal static class ForwardedFirePayload

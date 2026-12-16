@@ -130,7 +130,7 @@ public sealed class WorkflowDebugStartRouterTests
         new(new FixedPlacement(placement), owners, NullLogger<WorkflowDebugStartRouter>.Instance);
 
     private static WorkflowDebugStartRelayHandler Handler(ReplicaEligibility eligibility) =>
-        new(Substitute.For<IReplicaRequestRelay>(), Substitute.For<IServiceScopeFactory>(), eligibility,
+        new(Substitute.For<IReplicaRequestRelay>(), Substitute.For<IServiceScopeFactory>(), new HttpContextAccessor(), eligibility,
             new FixedPlacement(WorkflowRunPlacement.Here), Options.Create(new JsonOptions()), NullLogger<WorkflowDebugStartRelayHandler>.Instance);
 
     private static async Task<HttpResponse> ExecuteAsync(ActionResult result)

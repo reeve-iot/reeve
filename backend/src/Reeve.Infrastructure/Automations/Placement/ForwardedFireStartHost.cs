@@ -40,7 +40,7 @@ internal sealed partial class ForwardedFireStartHost(
 
         var decided = new TaskCompletionSource<WorkflowAdmissionDecision?>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!runs.TryEnqueue(forwarded.ToStart(), decision => decided.TrySetResult(decision)))
-            return Declined(ForwardedStartDeclines.QueueFull);
+            return Declined(ForwardedStartDeclines.Busy);
 
         var decision = await decided.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         return JsonSerializer.Serialize(

@@ -63,12 +63,12 @@ public sealed class ForwardedFireStartHostTests
     }
 
     [Fact]
-    public async Task A_host_whose_run_lane_is_full_declines()
+    public async Task A_host_without_a_free_run_worker_declines_so_the_sender_starts_the_run()
     {
         runs.Full = true;
 
         Read(await Host().HandleAsync(Sent("pool-a"), CancellationToken.None))
-            .Should().Be(ForwardedStartAnswer.DeclinedBecause(ForwardedStartDeclines.QueueFull));
+            .Should().Be(ForwardedStartAnswer.DeclinedBecause(ForwardedStartDeclines.Busy));
     }
 
     [Theory]

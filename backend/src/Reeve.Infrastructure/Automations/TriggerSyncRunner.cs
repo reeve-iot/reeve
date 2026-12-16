@@ -850,7 +850,7 @@ public sealed partial class TriggerSyncRunner(
     }
 
     bool Placement.IForwardedFireRuns.TryEnqueue(Placement.FireRunStart start, Action<WorkflowAdmissionDecision?> decided) =>
-        runDispatcher.TryEnqueue(start.AutomationId, start.TriggerId, async ct =>
+        runDispatcher.TryEnqueueOnFreeWorker(start.AutomationId, start.TriggerId, async ct =>
         {
             try
             {

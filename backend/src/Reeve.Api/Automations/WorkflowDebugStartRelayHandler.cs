@@ -18,6 +18,7 @@ namespace Reeve.Api.Automations;
 public sealed partial class WorkflowDebugStartRelayHandler(
     IReplicaRequestRelay relay,
     IServiceScopeFactory scopeFactory,
+    IHttpContextAccessor httpContextAccessor,
     ReplicaEligibility eligibility,
     IWorkflowRunPlacement placement,
     IOptions<JsonOptions> mvcJsonOptions,
@@ -70,15 +71,20 @@ public sealed partial class WorkflowDebugStartRelayHandler(
         {
             return Write(await RenderAsync(scope.ServiceProvider, httpContext, ex, cancellationToken));
         }
+        finally
+        {
+            httpContextAccessor.HttpContext = null;
+        }
     }
 
-    private static async Task<ActionResult> StartHereAsync(
+    private async Task<ActionResult> StartHereAsync(
         IServiceProvider services, HttpContext httpContext, DebugStartEnvelope envelope, CancellationToken cancellationToken)
     {
         var caller = await FlowSubmitRelayHandlers.CallerAsync(services, envelope.UserId, envelope.PatTokenId, cancellationToken);
         if (caller is null)
             return Problem(StatusCodes.Status401Unauthorized, "The personal access token of this request is no longer valid.");
         httpContext.User = caller;
+        httpContextAccessor.HttpContext = httpContext;
 
         var permissions = await services.GetRequiredService<IAuthorizationService>().GetPermissionCodesAsync(envelope.UserId, cancellationToken);
         if (!permissions.Contains(PermissionCodes.AutomationsManage, StringComparer.Ordinal))

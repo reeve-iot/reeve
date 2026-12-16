@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Diagnostics;
@@ -35,6 +36,7 @@ public sealed class WorkflowDebugStartRelayHandlerTests : IAsyncLifetime
     private readonly IWorkflowDebugStarts starts = Substitute.For<IWorkflowDebugStarts>();
     private readonly IAuthorizationService authorization = Substitute.For<IAuthorizationService>();
     private readonly IPersonalAccessTokenService tokens = Substitute.For<IPersonalAccessTokenService>();
+    private readonly HttpContextAccessor accessor = new();
     private readonly Dictionary<string, Func<string, CancellationToken, Task<string>>> handlers = [];
     private WorkflowDebugStartRelayHandler hosted = null!;
 
@@ -55,7 +57,7 @@ public sealed class WorkflowDebugStartRelayHandlerTests : IAsyncLifetime
             .AddSingleton<IExceptionHandler, DomainExceptionHandler>()
             .BuildServiceProvider();
         hosted = new WorkflowDebugStartRelayHandler(
-            relay, services.GetRequiredService<IServiceScopeFactory>(), new ReplicaEligibility(), new HostingPoolA(),
+            relay, services.GetRequiredService<IServiceScopeFactory>(), accessor, new ReplicaEligibility(), new HostingPoolA(),
             Options.Create(new JsonOptions()), NullLogger<WorkflowDebugStartRelayHandler>.Instance);
         await hosted.StartAsync(CancellationToken.None);
         authorization.GetPermissionCodesAsync(userId, Arg.Any<CancellationToken>()).Returns([PermissionCodes.AutomationsManage]);
@@ -160,6 +162,28 @@ public sealed class WorkflowDebugStartRelayHandlerTests : IAsyncLifetime
         (await SendAsync(patTokenId: tokenId)).HttpStatus.Should().Be(StatusCodes.Status401Unauthorized);
         await NothingStartedAsync();
     }
+
+    [Fact]
+    public async Task A_start_under_a_token_without_the_automations_scope_is_refused_even_when_the_owners_role_grants_it()
+    {
+        var tokenId = Guid.NewGuid();
+        tokens.ResolveByIdAsync(tokenId, PatAuthenticationDefaults.SchemeName, Arg.Any<CancellationToken>())
+            .Returns(PatResolveResult.Success(tokenId, new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
+                new Claim(AuthenticationConstants.PermissionsClaim, PermissionCodes.IntegrationsManage),
+            ], PatAuthenticationDefaults.SchemeName))));
+        authorization.GetPermissionCodesAsync(userId, Arg.Any<CancellationToken>()).Returns(_ => PermissionsOfTheAmbientCaller());
+
+        (await SendAsync(patTokenId: tokenId)).HttpStatus.Should().Be(StatusCodes.Status403Forbidden);
+        await NothingStartedAsync();
+        accessor.HttpContext.Should().BeNull("the caller is not left behind for the next request");
+    }
+
+    private IReadOnlyCollection<string> PermissionsOfTheAmbientCaller() =>
+        accessor.HttpContext?.User is { Identity.AuthenticationType: PatAuthenticationDefaults.SchemeName } token
+            ? [.. token.FindAll(AuthenticationConstants.PermissionsClaim).Select(claim => claim.Value)]
+            : [PermissionCodes.AutomationsManage];
 
     private void SessionOwnedBy(Guid owner) =>
         sessions.GetAsync(sessionId, Arg.Any<CancellationToken>()).Returns(new WorkflowDebugSessionResponse(
