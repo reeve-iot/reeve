@@ -178,14 +178,16 @@ test.describe('Workflow editor host integrations', () => {
       expect(id).toBeTruthy()
       await connectFromWorkflowStart(page, 'workflow-node-TryCatch')
       await canvas.locator(`[data-subcanvas-entry="${id}:Try"]`).click()
-      await page.getByTestId('palette-category-Numeric').click()
+      await page.getByTestId('palette-category-Math').click()
       await page.getByTestId('workflow-block-Math').click()
       const math = canvas.getByTestId('workflow-node-Math')
       await connectFromWorkflowStart(page, 'workflow-node-Math')
       await math.locator('> rect').first().click({ force: true })
       const mathConfig = page.getByTestId('node-config-panel')
-      await mathConfig.getByTestId('port-value-input-A').fill('1')
-      await mathConfig.getByTestId('port-value-input-B').fill('0')
+      await mathConfig.getByTestId('mode-expression-A').click()
+      await mathConfig.getByLabel('A expression').fill('1')
+      await mathConfig.getByTestId('mode-expression-B').click()
+      await mathConfig.getByLabel('B expression').fill('0')
       await mathConfig.getByTestId('port-value-input-Op').selectOption('Div')
       await expect(mathConfig.getByTestId('port-value-input-Op')).toHaveValue('Div')
       await page.getByRole('button', { name: /main workflow/i }).click()
@@ -201,7 +203,8 @@ test.describe('Workflow editor host integrations', () => {
       const workflows = await rows.json() as WorkflowSummary[]
       const workflow = workflows.find(w => w.name === name)
       expect(workflow).toBeDefined()
-      const savedWorkflow = await json<{ definitionJson: string }>(await api.get(`/api/workflows/${workflow!.id}`), 'read saved try catch workflow')
+      await publishIfDraft(api, workflow!.id)
+      const savedWorkflow = await json<{ definitionJson: string }>(await api.get(`/api/workflows/${workflow!.id}`), 'read published try catch workflow')
       const savedDefinition = JSON.parse(savedWorkflow.definitionJson) as {
         nodes: Array<{
           blockTypeId: string
@@ -212,7 +215,6 @@ test.describe('Workflow editor host integrations', () => {
       const storedTryCatch = savedDefinition.nodes.find(n => n.blockTypeId === 'TryCatch')
       expect(storedTryCatch?.subCanvases?.Try?.nodes.find(n => n.blockTypeId === 'Math')?.configuration.Op).toBe('Div')
       expect(storedTryCatch?.subCanvases?.Catch?.nodes.some(n => n.blockTypeId === 'SetProperty')).toBe(true)
-      await publishIfDraft(api, workflow!.id)
       await patchVirtualState(virtual, sourceId, { on: 'INIT' })
       await expectVirtualDeviceState(virtual, sourceId, { on: 'INIT' })
       const run = await api.post(`/api/workflows/${workflow!.id}/execute`, { data: {} })

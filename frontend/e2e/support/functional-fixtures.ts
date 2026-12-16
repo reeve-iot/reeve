@@ -45,7 +45,11 @@ export async function seedDevice(api: APIRequestContext, deviceType: string, fri
   }
 }
 
-export async function seedComplexWorkflow(api: APIRequestContext, lightId: string, motionId: string) {
+export function utcHourWindowCondition(startHour: number) {
+  return `expr:(\${now.hour} + 24 - ${startHour}) % 24 < 2`
+}
+
+export async function seedComplexWorkflow(api: APIRequestContext, lightId: string, motionId: string, condition: string) {
   await ensureNotificationsPlugin(api)
 
   const workflow = await createdWorkflow(
@@ -59,7 +63,7 @@ export async function seedComplexWorkflow(api: APIRequestContext, lightId: strin
               id: 'if-late',
               blockTypeId: 'IfElse',
               position: { x: 300, y: 100 },
-              configuration: { Condition: 'expr:${now.hour} >= 22 || ${now.hour} < 6' },
+              configuration: { Condition: condition },
               subCanvases: {
                 Then: {
                   nodes: [
@@ -295,15 +299,6 @@ export async function startWebhookReceiver<TPayload = Record<string, unknown>>(
     clear,
     close: () => Promise.resolve(),
   }
-}
-
-export async function setTestClock(api: APIRequestContext, nowUtc: string) {
-  await expect(
-    await api.post('/api/test/clock', {
-      data: { nowUtc },
-    }),
-    `set test clock to ${nowUtc}`,
-  ).toBeOK()
 }
 
 function defaultState(deviceType: string) {
