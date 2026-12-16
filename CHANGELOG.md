@@ -213,6 +213,7 @@ Upgrading:
 - After the host of a plugin pool moved on a clustered backend, a workload session held by the former host had its
   device frames dropped and its devices stayed Offline. The former host now resolves the frames of the instance again
   when its own start ends not hosting the pool, and asks its sessions to reconnect when the new host starts the instance.
+- **Publishing an application's ports.** The workloads library is 1.9.1. A workload's reserved parameters (`network.externalService`, `network.loadBalancerIP`, `network.externalTrafficPolicy`, `network.serviceAnnotations`, `nodeSelector`, the resource overrides and host ports) were dropped before they were stored, so a media plane deployed with `network.externalService` got no external Service. They are stored and applied now.
 
 ## [1.5.0-rc.1] - 2026-12-16
 
