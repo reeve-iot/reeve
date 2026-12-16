@@ -176,7 +176,7 @@ refused as a shape error naming the provider. To declare a provider with no real
 | Key | Default | Effect |
 |---|---|---|
 | `Provider` | required | `docker`, `kubernetes` or `manual`. There is no automatic detection, and an empty value is refused |
-| `AllowUnpinnedImages` | `false` | Whether a workload image without a digest pin may run |
+| `AllowUnpinnedImages` | `true` | Whether a workload image without a digest pin may run. Reeve's own product images resolve to a tag, so with `false` an application of a Reeve type renders only once its `Workloads:ProductImages:Components:<component>:Digest` is set. An installation that saved `false` keeps it |
 | `Mirrors` | empty | A list of `MatchRegistry` and `MirrorRegistry` |
 
 ```json

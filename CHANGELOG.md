@@ -176,6 +176,12 @@ Upgrading:
 
 ### Changed
 
+- `AllowUnpinnedImages` is on when nothing is configured. Reeve's own images (`plugin-pool`, `media-plane`,
+  `matter-bridge`) resolve to the running version's tag without a digest, so with the former default of off a fresh
+  installation could not deploy its own applications. An installation that already saved the setting as off, in the
+  workload settings or in `Managed:WorkloadOrchestrator`, keeps it off. To require digest pins, set it to `false` and
+  pin each component with `Workloads:ProductImages:Components:<component>:Digest`
+  ([workloads configuration](docs/operations/workloads-configuration.md#selection)).
 - The editor's cheat sheet lists the script environment's globals, imports and assemblies, which the SDK defines
   (`Reeve.PluginAbstractions.CSharpScriptEnvironment`). A `Device` or `Room` port value is the SDK's `DeviceRef` or
   `RoomRef`, which a script can name; its JSON form is still the id string, and an id that is not in the canonical `D`
