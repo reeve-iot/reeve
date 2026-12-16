@@ -212,7 +212,7 @@ internal sealed class PoolHostArrangement
             new OwnerBudget(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), PoolHostKey.OwnerWait),
             CancellationToken.None);
 
-    public async Task WaitHostKeyAsync(FencedReplica from, FencedReplica host, HostedPool pool)
+    public static async Task WaitHostKeyAsync(FencedReplica from, FencedReplica host, HostedPool pool)
     {
         using var answering = AnswerHostKeyProbe(host);
         await Waits.UntilAsync(

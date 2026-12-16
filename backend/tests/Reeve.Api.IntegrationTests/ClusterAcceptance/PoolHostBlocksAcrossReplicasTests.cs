@@ -69,7 +69,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
             await Task.WhenAll(rig.InstallBlocksOnlyAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
             await rig.AssignAsync(rig.B, pool, PoolFixtureManifest.BlocksOnlyTypeId);
             await rig.WaitPlacedEverywhereAsync(pool, PoolFixtureManifest.BlocksOnlyTypeId);
-            await rig.WaitHostKeyAsync(rig.C, rig.B, pool);
+            await PoolHostArrangement.WaitHostKeyAsync(rig.C, rig.B, pool);
             var definition = Definition("blocks-only.counting", new { }, new { Count = new { type = "literal", literalValue = 21 } });
 
             var snapshot = await DebugRunAsync(rig, definition);
@@ -110,7 +110,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
         await rig.AssignAsync(rig.B, pool);
         await rig.WaitAssignedEverywhereAsync(pool);
-        await rig.WaitHostKeyAsync(rig.C, rig.B, pool);
+        await PoolHostArrangement.WaitHostKeyAsync(rig.C, rig.B, pool);
     }
 
     private static string Definition(string blockTypeId, object configuration, object mappings) => JsonSerializer.Serialize(new
