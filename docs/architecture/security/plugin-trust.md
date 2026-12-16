@@ -3,30 +3,28 @@
 Installing a plugin is a trust decision. This page states exactly what that decision buys you, and
 what it does not. How plugins are built, distributed and loaded is in [plugins](../plugins.md).
 
-## The two lanes
+## How a plugin runs
 
-| | Native lane | Sandboxed (WASM) lane |
-|---|---|---|
-| What runs | A .NET assembly in a pool process: a process the operator runs in a container of its own (the Helm chart runs it as a Deployment of its own, `docker-compose.yml` as a service) | A WebAssembly guest behind a host-function ABI |
-| Isolation | **None.** A [pool](../plugins.md#the-connection-of-a-pool) has the user, files and network its operator gives its container, none of which the backend decides (the image's default user is `app`); load contexts are for reload, not containment. What a pool shares with the backend is [stated below](#what-a-plugin-of-the-default-pool-shares-with-the-backend) | Real. A memory cap and a per-call time limit on every module |
-| Capabilities | Declared permissions are consent and an audit trail | Each capability is a host function callable only when granted |
-| Reach | What the pool process's operating-system user can read or connect to (what its operator gave its container, which in the backend's pod or network namespace includes the backend's loopback, and its vended client reaches the proxy only through the listener configured for pools), and every binding of the pool by name | Only what was granted |
-| Use for | Code from a publisher you would trust to run any program on your server | Community code |
-| Status | Stable | [Experimental](../plugins.md#the-wasm-lane-is-experimental): unproven in use, and a release may change or remove it |
+| | |
+|---|---|
+| What runs | A .NET assembly in a pool process: a process the operator runs in a container of its own (the Helm chart runs it as a Deployment of its own, `docker-compose.yml` as a service) |
+| Isolation | **None.** A [pool](../plugins.md#the-connection-of-a-pool) has the user, files and network its operator gives its container, none of which the backend decides (the image's default user is `app`); load contexts are for reload, not containment. What a pool shares with the backend is [stated below](#what-a-plugin-of-the-default-pool-shares-with-the-backend) |
+| Capabilities | Declared permissions are consent and an audit trail |
+| Reach | What the pool process's operating-system user can read or connect to (what its operator gave its container, which in the backend's pod or network namespace includes the backend's loopback, and its vended client reaches the proxy only through the listener configured for pools), and every binding of the pool by name |
+| Use for | Code from a publisher you would trust to run any program on your server |
 
 `Reeve.Application`, `Reeve.Infrastructure` and `Reeve.Domain` are deliberately absent from the shared-assembly list, so
-a native plugin cannot bind their types through the normal assembly resolution. Plugins are also never handed a raw
+a plugin cannot bind their types through the normal assembly resolution. Plugins are also never handed a raw
 cache connection, HTTP client factory, data-protection provider or service provider, and the facades they do get are
-built from their grant. For a native plugin all of that narrows accidental coupling and closes the obvious paths. **It
+built from their grant. All of that narrows accidental coupling and closes the obvious paths. **It
 is not a security boundary**: the pool process holds none of the backend's objects, but it runs with the user and
 network its operator gives its container (for a pool of the chart, the pod's), and code that wants more than its facades
-give it can reach it by files, sockets and the host calls of every binding in its pool. The facades are a real boundary
-only for the WASM lane. Neither is the SDK's `internal` surface: the published `Reeve.PluginAbstractions` grants
+give it can reach it by files, sockets and the host calls of every binding in its pool. Neither is the SDK's `internal` surface: the published `Reeve.PluginAbstractions` grants
 internal access to the host's assembly names, which any plugin assembly can take.
 
-Native plugins are not isolated from each other either.
+Plugins are not isolated from each other either.
 
-**For a native plugin, the permission model is consent and audit, not
+**The permission model is consent and audit, not
 containment** ([constraint](../constraints.md#a-native-plugin-is-trusted-code-not-a-sandbox)).
 
 ## What a plugin of the default pool shares with the backend
@@ -154,10 +152,10 @@ a signature requirement.
 - An installed release whose manifest carries an Ed25519 signature (top level or per build) is not judged by that
   verdict at all: one classifier reads the manifest text before any other reader parses it, and every reader (restore,
   boot reconciliation, catalogue, load, install) refuses it with `signature_retired`. The update check counts it as a
-  signed release, so a native candidate that is unsigned or unverified raises `signature_dropped`, whatever verdict is
-  stored (update anomaly rules do not cover WASM candidates).
+  signed release, so a candidate that is unsigned or unverified raises `signature_dropped`, whatever verdict is
+  stored.
 - A platform whose crypto provider has no ML-DSA-65 verifies nothing: the host refuses to start while
-  `Plugins:RequireSignature` or `Plugins:RequireSignatureWasm` is on, and otherwise records `ml_dsa_unsupported`.
+  `Plugins:RequireSignature` is on, and otherwise records `ml_dsa_unsupported`.
 - A repository with no key at all yields "unsigned", never "verified".
 - A key a publisher's index advertises is only a proposal: whoever can replace the index could replace the
   key, so only an operator trusts or pins one. A proposed key rotation waits for the operator rather than
@@ -168,14 +166,10 @@ a signature requirement.
   ([the official publisher key](../../reference/plugin-distribution.md#the-official-publisher-key-is-built-in)).
 
 Signature enforcement is off by default: an install proceeds and the verification status is recorded
-and badged. With `Plugins:RequireSignature` on, an unverified native install is refused whichever provider
+and badged. With `Plugins:RequireSignature` on, an unverified install is refused whichever provider
 it comes from (a GitHub release, a GitLab release or an OCI registry), before the host judges the
-declaration; the partial artefact is removed and no instance row is created. `Plugins:RequireSignatureWasm` is
-the same rule for the WASM lane, and it also applies when a replica re-pulls a WASM module, from the
-repository or from the cluster's stored copy, and every time the host registers a module at boot or after an
-install. At registration the keys come from the installation's repository pin and the trusted list, less the revoked
-keys, exactly as for a native plugin; a `publicKey` the module's own manifest names is never one of them, so revoking
-a key stops a module signed with it from loading on the next registration. A native signature covers every file of
+declaration; the partial artefact is removed and no instance row is created.
+A signature covers every file of
 its build, not only the entry assembly, so a dependency or native library swapped by whoever can publish to the
 repository fails verification. The digest an index names for an OCI artefact proves only that
 the bytes are the ones the index meant; it says nothing about who built them, so it never stands in for a
@@ -258,8 +252,8 @@ bind-mounts the host's root filesystem. That is root on the host, not a narrower
 
 **Who holds it.** Everything that runs in the backend process: the host itself. A pool, the
 default pool of the chart's Deployment and of the Compose service included, runs in a container of its own and holds the
-socket only where the operator mounted it, and so does every native plugin of it (see [the two lanes](#the-two-lanes)).
-A native plugin needs no permission to reach the socket; it opens the same file the provider does. A
+socket only where the operator mounted it, and so does every plugin of it (see [how a plugin runs](#how-a-plugin-runs)).
+A plugin needs no permission to reach the socket; it opens the same file the provider does. A
 remote-code-execution bug in the backend, or in any library it loads, is root on the host too.
 
 **A read-only mount restricts nothing.** `:ro` on the socket's bind mount stops the container from replacing
@@ -285,22 +279,19 @@ so it would admit them for any caller.
 
 ## Operator checklist
 
-1. **Know the publisher.** For the native lane this is the whole control. Would you run their other
+1. **Know the publisher.** This is the whole control. Would you run their other
    software on this host?
-2. **Prefer the sandboxed lane** for anything from the wider community. The lane is
-   [experimental](../plugins.md#the-wasm-lane-is-experimental): its sandbox is unproven in use, and a release may
-   stop loading a module you installed.
-3. **Turn on signature enforcement** once your trusted key list reflects the publishers you actually
+2. **Turn on signature enforcement** once your trusted key list reflects the publishers you actually
    use.
-4. **Pin a key on a repository** you want narrowed, and remember the pin is exclusive.
-5. **Read the permission request**, especially outbound hosts and any privileged
+3. **Pin a key on a repository** you want narrowed, and remember the pin is exclusive.
+4. **Read the permission request**, especially outbound hosts and any privileged
    workload.
-6. **Grant the narrowest device-type scope** the plugin needs.
-7. **Watch the blocked-egress log** after installing something new; see
+5. **Grant the narrowest device-type scope** the plugin needs.
+6. **Watch the blocked-egress log** after installing something new; see
    [network egress](network-egress.md).
-8. **Review parked updates** rather than approving them unread; a park means the release asked for
+7. **Review parked updates** rather than approving them unread; a park means the release asked for
    something the current grant does not give.
-9. **Leave the Docker socket out** unless you run workloads on Docker. With it, every native plugin is
+8. **Leave the Docker socket out** unless you run workloads on Docker. With it, every native plugin is
    root on the host; see [the Docker socket](#the-docker-socket).
 
 ## Why a park or a refusal happened

@@ -89,8 +89,6 @@ internal sealed class PluginInstanceStartAttempt(
             return unreadable;
 
         await ResolvePermissionsAsync().ConfigureAwait(false);
-        if (RefuseMissingRequiredFields() is { } missing)
-            return missing;
 
         using var ingestViewScope = owner.ScopeFactory.CreateScope();
         var ingestViewCache = ingestViewScope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>();
@@ -384,32 +382,6 @@ internal sealed class PluginInstanceStartAttempt(
         systemUserId = await owner.SystemUserResolver.GetSystemUserIdAsync(cancellationToken).ConfigureAwait(false);
         (repositoryId, requestedPermissions, provisional) = await owner.ResolveRequestedAsync(
             builtInRequested, pluginTypeId, logFailure: true, cancellationToken: cancellationToken).ConfigureAwait(false);
-
-        if (factory is Wasm.WasmPluginFactoryProxy)
-        {
-            config = PluginConfigRequiredFields.WithDeclaredDefaults(factory.ConfigurationSchema, config, blankIsMissing: true,
-                PluginConfigHostFields.ReadBy(builtInRequested.Hosts.Concat(requestedPermissions.Hosts)));
-        }
-    }
-
-    private PluginInstanceManager.CallExit? RefuseMissingRequiredFields()
-    {
-        if (factory is not Wasm.WasmPluginFactoryProxy
-            || PluginConfigRequiredFields.Missing(factory.ConfigurationSchema, config) is not { Count: > 0 } missingFields)
-            return null;
-
-        var missingReason = new PluginRequiredFieldsMissingException(missingFields).Message;
-        var missingLevel = missingReason == priorFaultMessage ? LogLevel.Debug : LogLevel.Warning;
-        if (Logger.IsEnabled(missingLevel))
-        {
-            Logger.Log(
-                missingLevel,
-                "Plugin instance {InstanceId} ({PluginTypeId}) was not started at {Version}: {Reason}",
-                instanceId, pluginTypeId, loadedVersion, missingReason);
-        }
-
-        owner.FaultedPlugins[instanceId] = new StandingFault(pluginTypeId, missingReason);
-        return owner.Faulted(instanceId, pluginTypeId, recordVersion: loadedVersion, occurrenceVersion: loadedVersion, missingReason);
     }
 
     private async Task CreateAndStartPluginAsync(DeviceIngestViewCache ingestViewCache, PluginIssueRegistry issueRegistry)
@@ -436,11 +408,7 @@ internal sealed class PluginInstanceStartAttempt(
             cancellationToken).ConfigureAwait(false);
 
         inPluginCode = true;
-        var guestWithheldFields = startConfig.Read.SensitiveFields(
-            PluginSensitiveFields.Union(factory!.ConfigurationSchema, startConfig.SensitiveFieldNamesJson));
-        plugin = factory is Wasm.WasmPluginFactoryProxy wasmFactory
-            ? wasmFactory.Create(instanceId, config, hostServices, guestWithheldFields)
-            : factory.Create(instanceId, config, hostServices);
+        plugin = factory!.Create(instanceId, config, hostServices);
 
         var startingPlugin = starting = plugin;
         await owner.LifecycleCalls.CallAsync(instanceId, nameof(IReevePlugin.StartAsync), owner.LifecycleCalls.Deadline(),

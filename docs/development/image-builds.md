@@ -127,8 +127,7 @@ OpenSSL 1.x string is in the shipped modules, or when the binary does not declar
 
 CI jobs and the released images install npm packages with `npm ci --ignore-scripts`, so no dependency's lifecycle
 script runs. No locked package needs one. A dependency that does gets its own step after the install (`npm rebuild
-<package>`), and a tool that fetches its own payload runs it by name, as the e2e job runs `playwright install`. The
-guest SDK toolchains for the WebAssembly lane are built from [the SDK repository](https://github.com/reeve-iot/reeve-sdk/tree/main/languages).
+<package>`), and a tool that fetches its own payload runs it by name, as the e2e job runs `playwright install`.
 
 ## Other images
 

@@ -3,8 +3,7 @@
 All notable changes to Reeve are documented in this file. The format follows [Keep a
 Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic
 Versioning](https://semver.org/spec/v2.0.0.html). The SDK a Reeve provides is what a plugin manifest's SDK floor is
-checked against. The WebAssembly plugin ABI carries its own version, see
-[wit/README.md](https://github.com/reeve-iot/reeve-sdk/blob/main/wit/README.md) in the SDK repository.
+checked against.
 
 ## [Unreleased]
 
@@ -122,7 +121,7 @@ Upgrading:
 
 - A native plugin's workflow block may declare dynamic ports: the node lists them with their types, and every input
   reaches the pool with its port type, a dynamic port's included. A node whose input and output share a name fails
-  with `plugin-block-port-name-shared`. A WASM block that declares dynamic ports is still refused.
+  with `plugin-block-port-name-shared`.
 - **C# scripts in a plugin pool.** A native plugin of type `csharp-script` may register the block `CSharpScript` when
   its block is privileged and C# scripting is on. Its scripts get the script host when the plugin holds
   `workflows.script-host`: every call acts as the workflow owner in the run's execution, `Time` reads the backend's
@@ -191,6 +190,13 @@ Upgrading:
   `IngestCandidateGrace` and `IngestCapacity` ([backend settings](docs/reference/media-plane.md#backend-settings)).
   The chart sets `IngestAddress` to each backend pod's own address and the Compose files to the backend service, so a
   camera the plane cannot dial is served without a separate ingest switch.
+
+### Removed
+
+- **Breaking:** the WebAssembly plugin lane. A plugin is a native .NET plugin that runs in a plugin pool; a manifest
+  without a `dllAssetName` is refused at install. The backend no longer bundles the Extism runtime, no longer reads
+  `Plugins:RequireSignatureWasm` and no longer exports the `Reeve.Wasm` meter, the chart no longer sets
+  `XDG_CACHE_HOME` on the backend, and the compilation sweep's report no longer has `wasmRegistered`.
 
 ### Fixed
 

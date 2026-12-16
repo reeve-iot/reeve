@@ -29,7 +29,6 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
     private const string PriorVersion = "1.0.0";
     private const string NewVersion = "2.0.0";
     private const string DllAssetName = "Reeve.Plugins.Zigbee2Mqtt.dll";
-    private const string ModuleAssetName = "zigbee2mqtt.wasm";
     private const string LayerDigest = "abc123def456abc123def456abc123def456abc123def456abc123def456abc1";
     private const string OciHost = "registry.example";
 
@@ -99,24 +98,6 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
         return output.ToArray();
     }
 
-    private void WritePriorWasmInstall(string pluginTypeIdOnDisk)
-    {
-        var dir = Path.Combine(pluginsRoot, repoId.ToString("D"), PriorVersion);
-        Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "reeve-plugin.json"), $$"""
-            {
-              "pluginTypeId": "{{pluginTypeIdOnDisk}}",
-              "version": "{{PriorVersion}}",
-              "displayName": "Zigbee2MQTT",
-              "loader": "wasm",
-              "moduleAssetName": "{{ModuleAssetName}}",
-              "abiVersion": "1.0.0",
-              "minSdkVersion": "1.0.0",
-              "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
-            }
-            """);
-    }
-
     private void SeedInstalledWithNoInstance(string installedTypeId)
     {
         db.PluginRepositories.Add(new PluginRepository(
@@ -159,7 +140,7 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
             ociClient,
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IWasmHotInstaller>(),
+            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
             Substitute.For<INativePluginTypeRegistrar>(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
@@ -201,20 +182,6 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
             new InstallPluginFromRepositoryRequest(NewVersion, "Zigbee2MQTT",
                 AcknowledgedAnomalies: new[] { PluginAnomalyCodes.UnsignedInstall }),
             cancellationToken: CancellationToken.None);
-
-    [Fact]
-    public async Task An_update_of_an_installed_type_with_no_instance_row_still_raises_the_loader_switch()
-    {
-        WritePriorWasmInstall(PluginTypeId);
-        SeedInstalledWithNoInstance(PluginTypeId);
-        (await db.PluginInstances.CountAsync()).Should().Be(0, "installed with zero instances is an ordinary state");
-
-        var act = async () => await InstallAsync();
-
-        var thrown = await act.Should().ThrowAsync<PluginInstallRequiresConfirmationException>(
-            "a wasm to native replacement is a trust-model change no operator has confirmed");
-        thrown.Which.Anomalies.Select(a => a.Code).Should().Contain(PluginAnomalyCodes.LoaderChanged);
-    }
 
     [Fact]
     public async Task A_first_install_with_nothing_on_disk_raises_no_prior_version_anomaly()

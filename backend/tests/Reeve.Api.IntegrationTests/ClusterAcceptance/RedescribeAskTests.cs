@@ -211,8 +211,7 @@ public sealed class RedescribeAskTests(ClusterAcceptanceFactory factory) : IDisp
             foreach (var host in hosts)
             {
                 var registry = host.GetRequiredService<PluginRegistry>();
-                registry.TryRegister(new Factory(plugin, ReplicaIdOf(host)), PluginFactoryOrigin.HotNativeInstall, null)
-                    .Should().BeTrue("the history's plugin type is new on every host");
+                registry.Register(new Factory(plugin, ReplicaIdOf(host)), null);
                 plugin.registries.Add(registry);
             }
 

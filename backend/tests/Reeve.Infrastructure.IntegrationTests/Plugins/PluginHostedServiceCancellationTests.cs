@@ -12,7 +12,6 @@ using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.IntegrationTests;
 using Xunit;
 
@@ -132,10 +131,8 @@ public sealed class PluginHostedServiceCancellationTests
         var pluginsOptions = Options.Create(new PluginsOptions { PluginsDirectory = root });
         var pluginRegistry = new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(),
             new DiscoveryMatcherIndex([]));
-        var wasm = new WasmBootRegistrationActivator(Substitute.For<IWasmRegistrar>(), pluginRegistry, pluginsOptions,
-            new RecordingLogger<WasmBootRegistrationActivator>(levels), scopes, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
         var startup = new PluginStartupState();
-        var service = new PluginHostedService(Substitute.For<IPluginInstanceManager>(), pluginRegistry, wasm,
+        var service = new PluginHostedService(Substitute.For<IPluginInstanceManager>(), pluginRegistry,
             new PluginArtifactBootReconciler(scopes, rePull, new RecordingLogger<PluginArtifactBootReconciler>(levels)),
             new PluginOrphanArtifactBootReporter(new EfPluginInstallationRecords(scopes), pluginsOptions,
                 new RecordingLogger<PluginOrphanArtifactBootReporter>(levels)),
@@ -147,20 +144,12 @@ public sealed class PluginHostedServiceCancellationTests
     [Fact]
     public async Task Orphan_report_own_token_cancellation_stops_boot_without_warning_or_error()
     {
-        var levels = await StartWithBootCancellationAsync(BootStage.OrphanReport);
+        var levels = await StartWithBootCancellationAsync();
 
         levels.Should().NotContain(level => level == LogLevel.Error || level == LogLevel.Warning);
     }
 
-    [Fact]
-    public async Task Wasm_activation_own_token_cancellation_stops_boot_without_warning_or_error()
-    {
-        var levels = await StartWithBootCancellationAsync(BootStage.WasmActivation);
-
-        levels.Should().NotContain(level => level == LogLevel.Error || level == LogLevel.Warning);
-    }
-
-    private static async Task<List<LogLevel>> StartWithBootCancellationAsync(BootStage stage)
+    private static async Task<List<LogLevel>> StartWithBootCancellationAsync()
     {
         using var cancellation = new CancellationTokenSource();
         var levels = new List<LogLevel>();
@@ -192,29 +181,16 @@ public sealed class PluginHostedServiceCancellationTests
                 PluginsDirectory = bundledRoot,
                 CustomPluginsDirectory = installRoot,
             });
-            if (stage == BootStage.WasmActivation)
-            {
-                var wasmDir = Path.Combine(bundledRoot, "wasm", "1.0.0");
-                Directory.CreateDirectory(wasmDir);
-                await File.WriteAllTextAsync(Path.Combine(wasmDir, InstalledPluginManifest.FileName),
-                    """{"pluginTypeId":"test.wasm","loader":"wasm","minSdkVersion":"1.0.0","moduleAssetName":"test.wasm","version":"1.0.0"}""");
-            }
-
-            var registrar = Substitute.For<IWasmRegistrar>();
-            registrar.RegisterOrReplaceAsync(Arg.Any<InstalledPluginManifest>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-                .Returns(call => CancelWasmRegistration(cancellation, call.Arg<CancellationToken>()));
             var pluginRegistry = new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(),
                 new DiscoveryMatcherIndex([]));
-            var wasm = new WasmBootRegistrationActivator(registrar, pluginRegistry, pluginsOptions, new RecordingLogger<WasmBootRegistrationActivator>(levels), scopes, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
             var artifactReconciler = new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(),
                 new RecordingLogger<PluginArtifactBootReconciler>(levels));
             var orphanReporter = new PluginOrphanArtifactBootReporter(new EfPluginInstallationRecords(scopes), pluginsOptions,
                 new RecordingLogger<PluginOrphanArtifactBootReporter>(levels));
-            var service = new PluginHostedService(Substitute.For<IPluginInstanceManager>(), pluginRegistry, wasm, artifactReconciler,
+            var service = new PluginHostedService(Substitute.For<IPluginInstanceManager>(), pluginRegistry, artifactReconciler,
                 orphanReporter, scopes, new TablePluginInstanceRowStore(scopes), new SafeModeState(false, null), new PluginStartupState(), new ServingReplicaPhase(), TimeProvider.System, new RecordingLogger<PluginHostedService>(levels));
 
-            if (stage == BootStage.OrphanReport)
-                cancellation.Cancel();
+            cancellation.Cancel();
             await service.StartAsync(cancellation.Token);
             return levels;
         }
@@ -222,19 +198,6 @@ public sealed class PluginHostedServiceCancellationTests
         {
             Directory.Delete(root, recursive: true);
         }
-    }
-
-    private enum BootStage
-    {
-        OrphanReport,
-        WasmActivation,
-    }
-
-    private static Task<WasmRegisterOutcome> CancelWasmRegistration(
-        CancellationTokenSource cancellation, CancellationToken token)
-    {
-        cancellation.Cancel();
-        return Task.FromException<WasmRegisterOutcome>(new OperationCanceledException(token));
     }
 
     [Fact]
@@ -295,14 +258,12 @@ public sealed class PluginHostedServiceCancellationTests
         var pluginRegistry = new PluginRegistry(
             new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(),
             new DiscoveryMatcherIndex([]));
-        var registrar = Substitute.For<IWasmRegistrar>();
-        var wasm = new WasmBootRegistrationActivator(registrar, pluginRegistry, pluginOptions, Microsoft.Extensions.Logging.Abstractions.NullLogger<WasmBootRegistrationActivator>.Instance, scopes, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
         var logger = new RecordingLogger<PluginHostedService>();
         var artifactReconciler = new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginArtifactBootReconciler>.Instance);
         var orphanReporter = new PluginOrphanArtifactBootReporter(new EfPluginInstallationRecords(scopes), pluginOptions,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginOrphanArtifactBootReporter>.Instance);
-        var service = new PluginHostedService(instanceManager, pluginRegistry, wasm, artifactReconciler, orphanReporter, scopes,
+        var service = new PluginHostedService(instanceManager, pluginRegistry, artifactReconciler, orphanReporter, scopes,
             new TablePluginInstanceRowStore(scopes), new SafeModeState(false, null), startup, new ServingReplicaPhase(), TimeProvider.System, logger);
 
         await service.StartAsync(CancellationToken.None);

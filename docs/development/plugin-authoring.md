@@ -1,8 +1,8 @@
 # Plugin authoring guide
 
-How to write a Reeve plugin. Read [plugins](../reference/plugins.md) first for the model: the lanes, the trust position, isolation and the multi-replica rules this guide assumes.
+How to write a Reeve plugin. Read [plugins](../reference/plugins.md) first for the model: the trust position, isolation and the multi-replica rules this guide assumes.
 
-What a plugin compiles against and the tools around it are in [the SDK repository](https://github.com/reeve-iot/reeve-sdk): the packages and their contract rules, the `reeve-plugindev` tool ([reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md)), the `dotnet new reeve-plugin` template, the test kit ([reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md)), the WebAssembly ABI (`wit/`) and the Rust, Go and Python guest SDKs. This guide is what the platform adds: the manifest the host reads, what the host enforces at install and at load, and how a plugin behaves across replicas.
+What a plugin compiles against and the tools around it are in [the SDK repository](https://github.com/reeve-iot/reeve-sdk): the packages and their contract rules, the `reeve-plugindev` tool ([reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md)), the `dotnet new reeve-plugin` template and the test kit ([reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md)). This guide is what the platform adds: the manifest the host reads, what the host enforces at install and at load, and how a plugin behaves across replicas.
 
 ## Common mistakes
 
@@ -17,7 +17,7 @@ These mistakes compile and fail silently or break the protocol.
 | Causing an effect from an observation observer | Where observation replication is on and a copy runs beside the owner's, the observer runs on every replica but the owner, so a device event or reply it emits happens once per replica, on top of the owner's. A native plugin has one copy on a cluster and is never observed there. | Apply state only and leave effects to the ingestor. See [adapter frames and observation](#adapter-frames-and-observation). |
 | Opening a long-lived connection without a lease | A native plugin has one copy, but while a pool is replaced or a type moves to another pool, the instance can run in two processes for up to the grace of the session, and a frozen pool for a moment after it; each opens its own socket to the same device. | Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. |
 | Reading a `null` lease as final | The replica is not serving yet or is fenced, or a peer owns the resource. The connection never opens, or opens only at the next discovery scan. | Retry the acquire on a bounded interval and after `Lost` or an eviction. See [connection ownership](#connection-ownership). |
-| Timestamping a broadcast reading with the process's clock | Where more than one process hears one message (a WASM plugin runs on every replica, and an unshared subscription reaches every process that holds it), each passes a different time, so each stores its own telemetry row and a DeltaUsage meter bills it once per process. | Pass the device's clock, or the receipt time only where one process hears each message. Otherwise leave it null. |
+| Timestamping a broadcast reading with the process's clock | Where more than one process hears one message (an unshared subscription reaches every process that holds it), each passes a different time, so each stores its own telemetry row and a DeltaUsage meter bills it once per process. | Pass the device's clock, or the receipt time only where one process hears each message. Otherwise leave it null. |
 | Returning the `Faulted` health status | Faulted is host-set and means "threw during start". Returning it destroys the only signal that separates a crash from "not started yet". | Return degraded or unhealthy with a message. |
 | Throwing on a missing capability | An existing installation does not gain a newly requested permission on upgrade. | Check for the capability and degrade to an actionable unhealthy state. |
 | A device credential in a fixture | Tests assert on shape, so a real secret produces a green suite and no signal. | Keep credentials out of source, test constants, example configuration, published artifacts and diagnostics exports. |
@@ -40,10 +40,7 @@ Reference only the published packages: the plugin abstractions, the contracts, t
 | `pluginTypeId` | yes | Stable identity. It must equal the plugin type id the assembly exports: an assembly that exports no plugin of that id is refused `type_not_found` at the first use of the type. It is lower case: install rejects an upper-case letter (`non_canonical_plugin_type_id`) and leading or trailing whitespace (`padded_plugin_type_id`), an id containing `:` and the ids `.` and `..` (`reserved_storage_namespace`, because the id is the plugin's object-storage namespace). The id `system` and the `api/plugins` route segments (`types`, `instances`, `repositories`, `marketplace`, `config-flow`, `oauth`, `diagnostics`) are reserved (`reserved_plugin_type_id`). `reeve-plugindev validate` refuses all of these too, except an upper-case letter, which only install refuses. |
 | `version` | yes | Strict three-part semantic version. |
 | `displayName` | yes | Shown to operators. |
-| `loader` | no | `native` (default) or `wasm`. The `wasm` lane is [experimental](../architecture/plugins.md#the-wasm-lane-is-experimental). |
-| `dllAssetName` | yes (native) | The entry assembly filename: a plain filename matching a strict pattern, with no path separators. |
-| `moduleAssetName` | yes (wasm) | The module filename, ending in `.wasm`. A native manifest must not set it. |
-| `abiVersion` | yes (wasm) | The WASM ABI the module targets. The host accepts major version 1 only. A native manifest must not set it. |
+| `dllAssetName` | yes | The entry assembly filename: a plain filename matching a strict pattern, with no path separators. |
 | `capabilities` | no | Strings naming what the plugin provides: `input`, `output`, `notification`, `trigger` or `block`. `reeve-plugindev validate` refuses a declared `input`, `output` or `notification` the factory's plugin type does not implement, and the marketplace filters on the list. |
 | `sha256` | yes, unless `builds` | Lowercase hex digest of the artifact. |
 | `builds` | no | One entry per target framework, written by `reeve-plugindev pack`. See [publishing builds](#publishing-builds-for-several-runtimes-reeve-plugindev-pack). |
@@ -53,7 +50,7 @@ Reference only the published packages: the plugin abstractions, the contracts, t
 | `minSdkVersion` | yes | The lowest Reeve SDK the build runs on. You commit it in the source manifest, and `pack` writes it in each build as the higher of that and the SDK the build resolved. Enforced, see [compatibility](#compatibility-is-enforced). A value that is not a version, or a manifest that also declares `minBackendVersion` or a `compatibility` block, is refused at install. A build without it is a build from before the SDK split and is refused as `sdk_floor_missing`. |
 | `deployment` | no | Sidecar workloads. See [sidecar workloads](../reference/adapter-microservice-pattern.md). |
 | `discoveryMatchers` | no | Prefill rules for discovery candidates. |
-| `declared` | yes (native) | What the backend reads from a native plugin's code, generated by `reeve-plugindev`. Never written by hand: see [the declaration](#the-declaration). A WASM manifest must not carry it. |
+| `declared` | yes | What the backend reads from a plugin's code, generated by `reeve-plugindev`. Never written by hand: see [the declaration](#the-declaration). |
 
 ### Permissions
 
@@ -94,7 +91,7 @@ using var request = new HttpRequestMessage(HttpMethod.Post, webhookUrl);
 request.Options.Set(PluginHttpRequestOptions.PathTemplate, "/api/webhooks/{id}/{token}");
 ```
 
-Name the variable segments and never interpolate a value into the template (a template that repeats a long segment of the real path is discarded for the fingerprint). `pack` stamps the `minSdkVersion` that this option needs, so do not lower it by hand. WASM plugins cannot name a template, and their calls are always fingerprinted.
+Name the variable segments and never interpolate a value into the template (a template that repeats a long segment of the real path is discarded for the fingerprint). `pack` stamps the `minSdkVersion` that this option needs, so do not lower it by hand.
 
 ### Hosts the owner types: `config:` tokens
 
@@ -157,7 +154,7 @@ Every client that `IHttpEgress.CreateHttpClient` vends runs the same guarded, al
 The host has no MQTT client and Reeve ships no broker. A plugin that talks to an MQTT broker ships its own client
 library, such as MQTTnet, and connects to the broker the owner types into its config. It needs no permission for
 that connection: like any raw socket it passes neither the host list nor the address check. A manifest that requests
-`mqtt.outbound` is refused as an unknown code. The WASM lane has no MQTT, so such a plugin is a native plugin.
+`mqtt.outbound` is refused as an unknown code.
 
 The client carries what the host does not: a client id unique per replica (build it from `IPluginHostServices.ReplicaId`,
 the instance id and the connection's role; for a native plugin, which has one copy, `ReplicaId` is the id of the backend
@@ -230,7 +227,7 @@ release is published.
 An install, an update and a sync refuse a native release without the section (`declaration_missing`) and one whose
 section cannot be read or fails the checks the backend runs on a factory (`invalid_declaration`); an install also
 refuses a section that declares no factory and no part (`nothing_declared`) and one with a block the host refuses
-(`block_declaration_refused`). A WASM manifest declares nothing and is refused when it carries the section.
+(`block_declaration_refused`).
 
 ### Publishing builds for several runtimes: `reeve-plugindev pack`
 
@@ -482,11 +479,10 @@ The framework stamps every write with its own clock, so you do not have to order
 - Pass the device's own clock when the producer sends one.
 - Pass the receipt time only for single-delivery ingest, where exactly one replica hears each message (a lease-gated subscription, a connection only the lease holder opens, a shared subscription). A relayed reading, such as a BLE advertisement a proxy forwards, is timed when the host received the relay, never when the peripheral broadcast, so it needs that same guarantee.
 - Never stamp a replica's clock on a broadcast path. Each replica would pass a different time for the same message and store its own row. Leave it null there, and the host claims the copy across replicas.
-- A WASM plugin that reports devices sets `lastUpdateUtc` only from the device's own clock. Omit it otherwise, and the key is built from the canonical values, so what the plugin emits must depend on the inbound request alone.
 
 **Ordering.** State updates are buffered and availability is written immediately, so an availability verdict can reach the database before the state update it accompanied. Both land, and the order is unspecified.
 
-**Reported keys.** `CanonicalDevice.ReportedKeys` (init-only) carries the canonical capability keys the arriving message carried, as opposed to values your driver re-sends from its cache (a merged device's other topics, a connect dump, a heartbeat). It decides one thing: a metric a DeltaUsage meter sums is stored even when equal to the last one, but only when the message reported it. Leave it null and every series is change-only, so equal consecutive deltas are one row. It is ingest metadata, never saved and never sent to a client. A broker replay reports nothing: `MqttInboundMessage.Retain` is true for a retained delivery, and the initial state a source dumps on connect or reconnect is the same re-sent cache, so name no keys for either. The WASM `device-emit-state` import carries no reported keys, so every summed series a WASM plugin reports stays change-only.
+**Reported keys.** `CanonicalDevice.ReportedKeys` (init-only) carries the canonical capability keys the arriving message carried, as opposed to values your driver re-sends from its cache (a merged device's other topics, a connect dump, a heartbeat). It decides one thing: a metric a DeltaUsage meter sums is stored even when equal to the last one, but only when the message reported it. Leave it null and every series is change-only, so equal consecutive deltas are one row. It is ingest metadata, never saved and never sent to a client. A broker replay reports nothing: `MqttInboundMessage.Retain` is true for a retained delivery, and the initial state a source dumps on connect or reconnect is the same re-sent cache, so name no keys for either.
 
 **Availability.** A state update already implies online. If a device is reachable but has nothing new to say, publish state and leave availability alone. Report offline only when the source cannot be reached.
 
@@ -670,15 +666,14 @@ The host refuses a plugin block that declares any of these:
 | `SubCanvasNames`, `OnlyDrivesItsSubCanvases` | Running the engine's sub-canvases from inside the block |
 | `SupportsDeclaredOutputs`, `DeclaredOutputsCollect` | Ports the author declares per node and maps onto sub-canvases |
 | `TypeParameters` | Ports whose type is decided per node |
-| `HasDynamicPorts` in a WASM plugin | Ports whose list is decided per node, which only a native plugin's block may declare |
+| `HasDynamicPorts` | Ports whose list is decided per node |
 | `PortsAreResolvedElsewhere`, `RunsWorkflowFrom` | Ports belonging to another workflow, which the block runs |
 | `CanSuspend` | Parking the run and being re-entered later |
 | An `Expression<T>` port (also inside a collection) or a port with `ScopeVariables` | Evaluating engine expressions while the block runs |
 
 The refusal covers that block alone. The plugin installs and loads, and its other blocks and plugin types register as
 usual. The refused block is absent from the palette and from every run, the replica logs an Error naming the block and
-every rule it breaks, and a live update's outcome lists it (`blocks swapped live, except …`). The same rule covers a
-WASM block descriptor.
+every rule it breaks, and a live update's outcome lists it (`blocks swapped live, except …`).
 
 `ExecuteAsync` receives the inputs as values and returns the outputs. `context.HostServices` is the facade built from
 the plugin's grant, as for an instance. `context.Services` resolves nothing, `context.SubCanvasExecutor` is absent, and
@@ -756,8 +751,7 @@ The triggers of a native plugin run in the pool: the backend registers their typ
 
 - The `CancellationToken` your `StartAsync` receives lives until the trigger is stopped or its scope closes; it is
   cancelled before `StopAsync` is called.
-- Your `ILogger` is the only host service of the scope: there is no facade, no egress gate and no other capability, as
-  in a WASM trigger, and its category is `WorkflowTrigger.<plugin type id>`. A client your trigger builds itself reaches
+- Your `ILogger` is the only host service of the scope: there is no facade, no egress gate and no other capability, and its category is `WorkflowTrigger.<plugin type id>`. A client your trigger builds itself reaches
   the network from the pool process, with the backend's network.
 - The runner gives your `StartAsync` its usual 5 s, and they also cover the opening of your scope, so the
   first arm of your type on a new pool process, which verifies your assembly there and loads it, can run out of them and
@@ -779,7 +773,7 @@ The triggers of a native plugin run in the pool: the backend registers their typ
 - A fire made after a start of the backend starts a run that is skipped, not queued, until the backend has finished
   registering the blocks, trigger types and alert subscribers of every pooled plugin, not only yours. A pooled plugin
   whose description failed is registered later and is not waited for.
-- A trigger type id must be your plugin's own: an id that a built-in or WASM type or another plugin holds
+- A trigger type id must be your plugin's own: an id that a built-in type or another plugin holds
   is refused for your plugin alone and its other trigger types are registered.
 - An update of your plugin restarts its armed triggers on the new version at the next sync, without a restart of the
   backend, and an uninstall stops them.
@@ -1008,7 +1002,7 @@ runs once, in your pool. Reach a connection that another process holds the way y
 One call per instance carries all of its sources in that removal. `RemainingSourceIds` is every source the instance
 still has, read after the commit.
 
-The host does not call it when the source went away because your plugin reported it (`IDeviceEventSink.DeviceRemovedAsync`), a merge or a detach moved it, or the removal was refused or rolled back. A source removed together with its plugin instance is not announced either. WASM plugins do not get the hook.
+The host does not call it when the source went away because your plugin reported it (`IDeviceEventSink.DeviceRemovedAsync`), a merge or a detach moved it, or the removal was refused or rolled back. A source removed together with its plugin instance is not announced either.
 
 The call is best-effort and happens once. The host does not wait for the call, bounds it to 30 seconds, logs a failure and never retries. A replica that stops between the commit and the call loses the notice. Make the handler idempotent and treat a failure as "the device stays on the vendor side": log it, and let the source reappearing, if your plugin reports it again, be the operator's cue to retry. There is no persisted queue.
 
@@ -1073,7 +1067,7 @@ new PluginConfigField("nodeId", "Device", PluginConfigFieldType.Select, Required
 }
 ```
 
-Options are sent for `Select` fields only. The automation editor does not render trigger configuration from the field list, so a trigger field declared `Select` gets no select there. The companion app renders no config forms, so it needs nothing. WASM descriptors cannot declare options yet.
+Options are sent for `Select` fields only. The automation editor does not render trigger configuration from the field list, so a trigger field declared `Select` gets no select there. The companion app renders no config forms, so it needs nothing.
 
 ### Client-gated flows and client-value steps
 

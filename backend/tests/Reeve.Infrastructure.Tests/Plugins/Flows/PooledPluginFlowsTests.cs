@@ -1006,7 +1006,7 @@ public sealed class PooledPluginFlowsTests
             var replicas = Substitute.For<IPoolReplicas>();
             Type = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), scope.Time, assignments: scope.Assignments)
                 .Create(TypeId, "1.0.0", Path, PooledFactories.MinimalDeclaration);
-            Registry.TryRegister(Type, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
+            Registry.Register(Type, "1.0.0");
             Pooled = new PooledPluginFlows(scope.Scopes, Instances, Registry, scope.Time, NullLogger<PooledPluginFlows>.Instance);
         }
 

@@ -108,7 +108,7 @@ public sealed class PluginInstanceGrantSweepTests : PluginInstanceManagerExitTes
         GrantOf(manager, _instanceId).Grant.Effective.Codes.Should().BeEmpty();
         failResolution = false;
         var reconciler = new PluginGrantReconciler(
-            (IRunningPluginGrants)manager, new NoArmedTriggers(),
+            (IRunningPluginGrants)manager,
             Reeve.Infrastructure.Tests.Plugins.NoAlertSubscriberGrants.Instance,
             NullLogger<PluginGrantReconciler>.Instance);
 
@@ -176,7 +176,7 @@ public sealed class PluginInstanceGrantSweepTests : PluginInstanceManagerExitTes
         await manager.StartInstanceAsync(_instanceId, CancellationToken.None);
 
         var reconciler = new PluginGrantReconciler(
-            (IRunningPluginGrants)manager, new NoArmedTriggers(),
+            (IRunningPluginGrants)manager,
             Reeve.Infrastructure.Tests.Plugins.NoAlertSubscriberGrants.Instance,
             NullLogger<PluginGrantReconciler>.Instance);
 
@@ -190,15 +190,6 @@ public sealed class PluginInstanceGrantSweepTests : PluginInstanceManagerExitTes
         starts.Should().Be(2, "the pass brings the instance onto the row");
         GrantOf(manager, _instanceId).Grant.Effective.Codes.Should()
             .BeEquivalentTo([PluginPermissions.HttpOutbound]);
-    }
-
-    private sealed class NoArmedTriggers : IArmedTriggerGrants
-    {
-        public IReadOnlyList<ArmedTriggerGrant> ArmedGrants() => [];
-
-        public void RequestRearm(ArmedTriggerGrant seen)
-        {
-        }
     }
 
     private sealed class MutableGrantStore : IPluginGrantStore

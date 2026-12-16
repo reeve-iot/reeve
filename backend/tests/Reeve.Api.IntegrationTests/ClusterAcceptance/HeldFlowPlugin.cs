@@ -63,7 +63,7 @@ internal sealed class HeldFlowPlugin : IDisposable
     {
         var copy = new Copy(this, host.GetRequiredService<IReplicaRequestRelay>().Local);
         var registry = host.GetRequiredService<PluginRegistry>();
-        registry.TryRegister(copy, PluginFactoryOrigin.HotNativeInstall, null).Should().BeTrue("the history's plugin type is new on every host");
+        registry.Register(copy, null);
         copies.Add((host, registry, copy));
     }
 

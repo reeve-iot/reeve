@@ -232,7 +232,7 @@ public sealed class FlowTypeCatchUpApiTests : IAsyncLifetime
             started.TrySetResult();
             await arrives.WaitAsync(cancellationToken);
             if (registers())
-                registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, null);
+                registry.Register(factory, null);
             return ActivationOutcome.Ran(installEvent.Version, [], null, stopping: false);
         }
     }

@@ -35,9 +35,8 @@ While the operator allowlist holds a `Host` entry, the URL check also rejects ev
 
 With `HTTP_PROXY`/`HTTPS_PROXY` set, core egress (webhooks, workflow HTTP, OIDC, blueprints, error reporting)
 is checked against the proxy's address, not the target; the proxy then decides what is reachable, including
-link-local metadata. Plugin egress ignores that proxy: a native plugin's egress goes to the backend's own proxy
-([egress of a pooled plugin](#egress-of-a-pooled-plugin)), and a WASM plugin's client dials the checked address
-from the backend.
+link-local metadata. Plugin egress ignores that proxy: a plugin's egress goes to the backend's own proxy
+([egress of a pooled plugin](#egress-of-a-pooled-plugin)).
 
 The OIDC back-channel (the discovery document, the signing keys and the token endpoint) is a guarded client
 attributed as `core:oidc`, so a `jwks_uri` or `token_endpoint` that the provider's discovery document names is
@@ -131,9 +130,8 @@ must stay out of plugins' reach needs its own authentication or a network policy
 fixed manifest names off the LAN; it does not narrow a `"*"` grant.
 
 The vended HTTP client of a plugin ignores the system proxy (`HTTP_PROXY`, `HTTPS_PROXY`), so the check always sees
-the address that is actually dialled. A native plugin's client uses only the backend's proxy, which dials the address
-it checked; a WASM plugin's client is built in the backend and dials the checked address itself. Neither
-negotiates HTTP/3; a plugin request for HTTP/3 is sent over HTTP/2 or HTTP/1.1.
+the address that is actually dialled. A plugin's client uses only the backend's proxy, which dials the address
+it checked. It does not negotiate HTTP/3; a plugin request for HTTP/3 is sent over HTTP/2 or HTTP/1.1.
 
 The host has no MQTT client. A plugin that talks to a broker opens its own socket, which neither the host list nor
 the address rule covers, like any raw socket.
@@ -537,7 +535,7 @@ another's rejection. A pooled plugin's reports have a subsystem of their own, de
 neither blocked nor recorded. Containing it is an infrastructure concern (a Kubernetes network policy or an egress
 firewall; a plugin in a pool is no exception, because its own sockets do not pass the proxy), and
 interception in the application layer is deliberately not attempted, because a half-scoped version would create false
-confidence. The hard boundary for untrusted code is the sandboxed plugin lane; see [plugin trust](plugin-trust.md) and
+confidence. See [plugin trust](plugin-trust.md) and
 [the constraint](../constraints.md#only-the-vended-http-client-is-gated).
 
 ## Rules for contributors

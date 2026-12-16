@@ -34,9 +34,6 @@ public sealed class AutoUpdateHostGateTests
     private static string Flat(string version, string floor, bool declared = true) =>
         $$"""{"pluginTypeId":"matter","displayName":"Matter","version":"{{version}}","dllAssetName":"Reeve.Plugins.Matter.dll","sha256":"{{Hash}}","minSdkVersion":"{{floor}}"{{DeclaredMember(declared)}}}""";
 
-    private static string Wasm(string version) =>
-        $$"""{"pluginTypeId":"matter","displayName":"Matter","version":"{{version}}","loader":"wasm","moduleAssetName":"matter.wasm","abiVersion":"1.0.0","sha256":"{{Hash}}","minSdkVersion":"1.0.0"}""";
-
     private static PluginRepositoryRelease Release(string version, string manifest) => new(
         Guid.NewGuid(), Guid.NewGuid(), version, DateTimeOffset.UnixEpoch, manifest, $"oci://x:{version}", Hash,
         isYanked: false, DateTimeOffset.UnixEpoch);
@@ -128,14 +125,6 @@ public sealed class AutoUpdateHostGateTests
         var pick = Pick(CompatibilityEnforcementMode.Enforce, Release("7.17.0", DualBuild("7.17.0", "1.3.0", declared: false)));
 
         pick.Should().Be(AutoUpdateHostPick.Nothing);
-    }
-
-    [Fact]
-    public void A_wasm_release_has_no_declaration_to_miss()
-    {
-        var pick = Pick(CompatibilityEnforcementMode.Enforce, Release("7.17.0", Wasm("7.17.0")));
-
-        pick.Should().Be(new AutoUpdateHostPick("7.17.0", null, null));
     }
 
     [Fact]

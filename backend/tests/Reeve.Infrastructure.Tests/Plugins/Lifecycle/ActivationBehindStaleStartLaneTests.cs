@@ -12,7 +12,6 @@ using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Tests.Plugins.Runtime;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.PluginAbstractions;
@@ -60,7 +59,7 @@ public sealed class ActivationBehindStaleStartLaneTests : PluginInstanceManagerE
         var activationJoined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var activation = Installer(manager, new FixedFactory(targetPlugin), activationJoined, id)
             .EnsureLocalAndActivateAsync(
-                new PluginInstallEvent(_repositoryId.ToString("D"), TypeId, Target, "Native", "replica-b"), CancellationToken.None);
+                new PluginInstallEvent(_repositoryId.ToString("D"), TypeId, Target, "replica-b"), CancellationToken.None);
         await activationJoined.Task.WaitAsync(ScriptedRowStore.Guard);
         previousPlugin.ReleaseStart.TrySetResult();
         (await staleStart.WaitAsync(ScriptedRowStore.Guard)).Should().Be(new CallResult.Ok(Previous));
@@ -73,13 +72,13 @@ public sealed class ActivationBehindStaleStartLaneTests : PluginInstanceManagerE
         previousPlugin.Stops.Should().Be(1);
     }
 
-    private WasmHotInstaller Installer(
+    private PluginInstallActivator Installer(
         PluginInstanceManager manager, IPluginFactory targetFactory, TaskCompletionSource activationJoined, Guid instanceId)
     {
         var dir = Path.Combine(_root, "artifact", Target);
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName),
-            $$"""{"pluginTypeId":"{{TypeId}}","loader":"native","minSdkVersion":"1.0.0","dllAssetName":"plugin.dll","version":"{{Target}}"}""");
+            $$"""{"pluginTypeId":"{{TypeId}}","minSdkVersion":"1.0.0","dllAssetName":"plugin.dll","version":"{{Target}}"}""");
         var rePull = Substitute.For<IPluginArtifactRePull>();
         rePull.EnsureArtifactPresentAsync(_repositoryId, Target, Arg.Any<CancellationToken>()).Returns(dir);
 
@@ -87,7 +86,7 @@ public sealed class ActivationBehindStaleStartLaneTests : PluginInstanceManagerE
         nativeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<RegistryCommit>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                Registry.TryRegister(targetFactory, PluginFactoryOrigin.HotNativeInstall, Target).Should().BeTrue();
+                Registry.Register(targetFactory, Target);
                 return new NativeRegisterOutcome(true, TypeId, null) { Result = new CallResult.Ok(Target) };
             });
 
@@ -104,17 +103,14 @@ public sealed class ActivationBehindStaleStartLaneTests : PluginInstanceManagerE
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
         scopeFactory.CreateScope().Returns(scope);
 
-        return new WasmHotInstaller(
-            Substitute.For<IWasmRegistrar>(),
+        return new PluginInstallActivator(
             SignallingInstances.Wrap(manager, activationJoined),
-            Substitute.For<IAutomationTriggerReloader>(),
             enabled,
             rePull,
             nativeRegistrar,
             Registry,
             scopeFactory,
-            Substitute.For<IPluginRollFenceCheck>(),
-            NullLogger<WasmHotInstaller>.Instance,
+            NullLogger<PluginInstallActivator>.Instance,
             _records);
     }
 

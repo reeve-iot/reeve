@@ -15,7 +15,7 @@ public sealed class TriggerLanesTests
         { TriggerLaneRig.PooledTypeId, TriggerLaneRig.PooledOwnerId, PoolIds.Default, TriggerLaneRig.PoolId, TriggerLane.Leader },
         { "StateChange", TriggerLaneRig.PooledOwnerId, TriggerLaneRig.PoolId, TriggerLaneRig.PoolId, TriggerLane.Feed },
         { "Cron", null, TriggerLaneRig.PoolId, TriggerLaneRig.PoolId, TriggerLane.Leader },
-        { "wasm.trigger", null, TriggerLaneRig.PoolId, TriggerLaneRig.PoolId, TriggerLane.Leader },
+        { "plugin.trigger", null, TriggerLaneRig.PoolId, TriggerLaneRig.PoolId, TriggerLane.Leader },
     };
 
     [Theory]

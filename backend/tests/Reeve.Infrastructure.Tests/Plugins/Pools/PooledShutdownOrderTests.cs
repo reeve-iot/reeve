@@ -12,7 +12,6 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Reeve.Infrastructure.Tests.Plugins.Pools.External;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -167,8 +166,6 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         services.AddSingleton(Substitute.For<IPoolAssignments>());
         services.AddSingleton(_records);
         services.AddSingleton(Registry);
-        services.AddSingleton(new WasmBootRegistrationActivator(
-            Substitute.For<IWasmRegistrar>(), Registry, options, NullLogger<WasmBootRegistrationActivator>.Instance, scopes, _records));
         services.AddSingleton(new PluginArtifactBootReconciler(
             scopes, Substitute.For<IPluginArtifactRePull>(), NullLogger<PluginArtifactBootReconciler>.Instance));
         services.AddSingleton(new PluginOrphanArtifactBootReporter(

@@ -33,7 +33,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
         var registry = PooledFactories.EmptyRegistry(TimeProvider.System);
         var registered = PooledFactories.FactoriesOver(replicas, Calls(), new PooledBindings(), TimeProvider.System)
             .Create("pool-fixture", "3.0.0", assemblyPath, PooledFactories.MinimalDeclaration);
-        registry.TryRegister(registered, PluginFactoryOrigin.HotNativeInstall, "3.0.0").Should().BeTrue();
+        registry.Register(registered, "3.0.0");
 
         var selection = Types(registry).FactoryAt("pool-fixture", assemblyPath);
 

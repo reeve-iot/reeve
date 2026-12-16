@@ -134,7 +134,6 @@ public sealed class NativeRegistrarCommitTests : IDisposable
               "pluginTypeId": "{{pluginTypeId}}",
               "version": "{{Version}}",
               "displayName": "{{pluginTypeId}}",
-              "loader": "native",
               "minSdkVersion": "1.0.0",
               "dllAssetName": "{{entryDll}}"
             }

@@ -650,22 +650,6 @@ public sealed class NativePluginCatalogueTests : IDisposable
     }
 
     [Fact]
-    public void A_wasm_install_is_neither_an_entry_nor_a_refusal()
-    {
-        var directory = Path.Combine(_root, "wasmy", "1.0.0");
-        Directory.CreateDirectory(directory);
-        File.WriteAllText(
-            Path.Combine(directory, InstalledPluginManifest.FileName),
-            """{"pluginTypeId":"wasmy","version":"1.0.0","loader":"wasm","moduleAssetName":"wasmy.wasm","abiVersion":"1.0.0"}""");
-        File.WriteAllBytes(Path.Combine(directory, "wasmy.wasm"), [0x00, 0x61, 0x73, 0x6D]);
-
-        var scan = Catalogue().Scan(new Dictionary<string, string?> { ["wasmy"] = "1.0.0" });
-
-        scan.Entries.Should().BeEmpty();
-        scan.Refusals.Should().BeEmpty();
-    }
-
-    [Fact]
     public void An_assembly_below_a_manifest_install_is_not_reported_as_an_assembly_without_a_manifest()
     {
         var directory = Path.Combine(_root, "repo", "1.0.0");

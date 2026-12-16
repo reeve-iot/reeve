@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -216,109 +215,6 @@ public sealed class PluginConfigHostTokenTests
         FactoryValidation.Faults(Factory(["api.example.com"]), [token]).Select(f => f.Code)
             .Should().Equal(faults, "a native manifest's hosts are checked against the loaded factory's schema");
         FactoryValidation.Validate(Factory(["api.example.com"]), manifestHosts: [token]).Should().HaveCount(faults.Length);
-    }
-
-    [Theory]
-    [InlineData("config:OnvifHost:host", true)]
-    [InlineData("config:Missing:host", false)]
-    public async Task The_wasm_gate_checks_manifest_tokens_against_the_described_schema(string token, bool accepted)
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "ConfigHostGate_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            File.WriteAllText(Path.Combine(dir, "reeve-plugin.json"), $$"""
-                {
-                  "pluginTypeId": "wasm-camera",
-                  "version": "1.0.0",
-                  "displayName": "Wasm",
-                  "loader": "wasm",
-                  "minSdkVersion": "1.0.0",
-                  "moduleAssetName": "camera.wasm",
-                  "abiVersion": "1.0.0",
-                  "permissions": ["http.outbound"],
-                  "hosts": ["{{token}}"],
-                  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-                }
-                """);
-            File.WriteAllBytes(Path.Combine(dir, "camera.wasm"), [0x00, 0x61, 0x73, 0x6D]);
-            var runtime = Substitute.For<IWasmRuntime>();
-            var module = Substitute.For<IWasmModule>();
-            runtime.LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>()).Returns(module);
-            runtime.DescribeAsync(module, Arg.Any<CancellationToken>()).Returns(Task.FromResult(
-                new WasmPluginDescriptor("1.0.0", [], WasmPluginKind.NotificationSink, ConfigSchema: Schema,
-                    RequestedPermissions: ["http.outbound"])));
-
-            var gate = await WasmManifestGate.EvaluateAsync(
-                InstalledPluginManifest.TryRead(dir)!, Reeve.Application.Versioning.HostRuntimeVersion.Current, runtime, requireSignature: false, NullLogger.Instance, CancellationToken.None);
-
-            gate.Passed.Should().Be(accepted);
-            gate.DeclineReason.Should().Be(accepted ? null : "invalid_manifest");
-        }
-        finally
-        {
-            Directory.Delete(dir, recursive: true);
-        }
-    }
-
-    [Theory]
-    [InlineData("config:Addr:host", PluginConfigHostTokenFault.None)]
-    [InlineData("config:addr:url", PluginConfigHostTokenFault.None)]
-    [InlineData("config:Secret:url", PluginConfigHostTokenFault.None)]
-    [InlineData("config:Choice:host", PluginConfigHostTokenFault.UnsupportedFieldType)]
-    [InlineData("config:Count:host", PluginConfigHostTokenFault.UnsupportedFieldType)]
-    [InlineData("config:Dup:host", PluginConfigHostTokenFault.AmbiguousField)]
-    [InlineData("config:Missing:host", PluginConfigHostTokenFault.UndeclaredField)]
-    public async Task A_described_wasm_schema_admits_only_a_single_text_or_password_field(string token, PluginConfigHostTokenFault expected)
-    {
-        var descriptor = WasmDescriptorJson.Parse("""
-            {
-              "schemaVersion": "1.0.0",
-              "kind": "notificationsink",
-              "configSchema": [
-                { "name": "Addr", "type": "text" },
-                { "name": "Secret", "type": "secret", "sensitive": true },
-                { "name": "Choice", "type": "select" },
-                { "name": "Count", "type": "integer" },
-                { "name": "Dup" },
-                { "name": "DUP" }
-              ]
-            }
-            """);
-        var runtime = Substitute.For<IWasmRuntime>();
-        var module = Substitute.For<IWasmModule>();
-        runtime.LoadModule("staged/camera.wasm", Arg.Any<WasmModuleOptions>()).Returns(module);
-        runtime.DescribeAsync(module, Arg.Any<CancellationToken>()).Returns(Task.FromResult(descriptor));
-
-        var faults = await WasmManifestGate.DescribeConfigHostFaultsAsync(
-            runtime, "staged/camera.wasm", [token], NullLogger.Instance, CancellationToken.None);
-
-        PluginConfigHostTokenFault[] expectedFaults = expected == PluginConfigHostTokenFault.None ? [] : [expected];
-        faults.Select(f => f.Code).Should().Equal(expectedFaults);
-        runtime.Received(1).Evict(module);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_wasm_module_that_cannot_be_described_is_refused_rather_than_skipped(bool describeThrows)
-    {
-        var runtime = Substitute.For<IWasmRuntime>();
-        var module = Substitute.For<IWasmModule>();
-        runtime.LoadModule("staged/camera.wasm", Arg.Any<WasmModuleOptions>()).Returns(module);
-        if (describeThrows)
-            runtime.DescribeAsync(module, Arg.Any<CancellationToken>())
-                .Returns(Task.FromException<WasmPluginDescriptor>(new InvalidOperationException("trap")));
-        else
-            runtime.DescribeAsync(module, Arg.Any<CancellationToken>()).Returns(Task.FromResult(
-                new WasmPluginDescriptor("1.0.0", [], WasmPluginKind.NotificationSink, ConfigSchema: Schema)));
-
-        var faults = await WasmManifestGate.DescribeConfigHostFaultsAsync(
-            runtime, "staged/camera.wasm", ["config:OnvifHost:host"], NullLogger.Instance, CancellationToken.None);
-
-        faults.Select(f => f.Code).Should().Equal(
-            describeThrows ? [PluginConfigHostTokenFault.Uninspectable] : Array.Empty<PluginConfigHostTokenFault>());
-        runtime.Received(1).Evict(module);
     }
 
     [Theory]

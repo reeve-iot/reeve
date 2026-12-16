@@ -68,7 +68,6 @@ public sealed partial class PluginManagementService(
     IDeploymentCapabilities capabilities,
     Reeve.Infrastructure.Plugins.Flows.IPluginFlows flows,
     Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals poolHostRefusals,
-    Reeve.Infrastructure.Plugins.Wasm.IWasmRegistryReconciler? wasmRegistryReconciler = null,
     IPluginInstalledArtifactDeleter? artifactDeleter = null,
     ILogger<PluginManagementService>? logger = null,
     Reeve.Workloads.Abstractions.IWorkloadLifecycleService? workloadLifecycle = null,
@@ -1194,14 +1193,10 @@ public sealed partial class PluginManagementService(
         {
             artifactDeleter?.TryDeleteInstalledArtifact(pluginTypeId);
 
-            var evictedWasm = wasmRegistryReconciler?.Evict(pluginTypeId) ?? false;
-            if (!evictedWasm)
-            {
-                pluginRegistry.Unregister(pluginTypeId);
-                pluginRegistry.ClearInstanceless(pluginTypeId);
-                pooledTypeRelease?.Release(pluginTypeId);
-                retirement = blockRetirements?.Begin(pluginTypeId);
-            }
+            pluginRegistry.Unregister(pluginTypeId);
+            pluginRegistry.ClearInstanceless(pluginTypeId);
+            pooledTypeRelease?.Release(pluginTypeId);
+            retirement = blockRetirements?.Begin(pluginTypeId);
 
             runtimeRecords.ForgetPartSwaps(pluginTypeId);
             if (alertSubscribers is not null)

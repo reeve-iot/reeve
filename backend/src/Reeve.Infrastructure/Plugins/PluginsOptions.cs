@@ -32,8 +32,6 @@ public sealed class PluginsOptions
 
     public bool RequireSignature { get; set; } = false;
 
-    public bool RequireSignatureWasm { get; set; } = false;
-
     public string[] VerifiedPublicKeys { get; set; } = Array.Empty<string>();
 
     public int InstallLockWaitSeconds { get; set; } = 120;
@@ -54,11 +52,11 @@ internal sealed class PluginsOptionsValidator(Func<bool>? mlDsaSupported = null)
 
     public ValidateOptionsResult Validate(string? name, PluginsOptions options)
     {
-        if ((options.RequireSignature || options.RequireSignatureWasm)
+        if (options.RequireSignature
             && !(mlDsaSupported ?? (() => Reeve.PluginPackaging.PluginSignatureVerifier.IsSupported))())
         {
             return ValidateOptionsResult.Fail(
-                "Plugins:RequireSignature or Plugins:RequireSignatureWasm is on, but this platform's crypto provider has no "
+                "Plugins:RequireSignature is on, but this platform's crypto provider has no "
                 + "ML-DSA-65, so no plugin signature can be verified. Run the published Reeve image, or turn the enforcement off.");
         }
 

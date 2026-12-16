@@ -15,9 +15,6 @@ export interface PluginManifest {
   version: string
   displayName: string
   dllAssetName?: string
-  loader?: 'native' | 'wasm'
-  moduleAssetName?: string
-  abiVersion?: string
   sha256: string
   signature?: string
   capabilities?: string[]

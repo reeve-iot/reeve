@@ -95,7 +95,7 @@ public sealed class PluginRollLocalTurnQueueTests : IDisposable
     {
         var queue = Build();
 
-        queue.TryEnqueue(new PluginInstallEvent(Repo, Type, Target, "Native", Me, Me, IntentId: null)).Should().BeFalse();
+        queue.TryEnqueue(new PluginInstallEvent(Repo, Type, Target, Me, Me, IntentId: null)).Should().BeFalse();
 
         await _activator.DidNotReceiveWithAnyArgs().EnsureLocalAndActivateAsync(default!, default);
     }
@@ -269,7 +269,7 @@ public sealed class PluginRollLocalTurnQueueTests : IDisposable
 
     private static ActivationOutcome Succeeded() => new(Target, ActivationVerdict.Succeeded, null, [], "activated");
 
-    private static PluginInstallEvent TurnFor(string type, Guid intentId) => new(Repo, type, Target, "Native", Me, Me, intentId);
+    private static PluginInstallEvent TurnFor(string type, Guid intentId) => new(Repo, type, Target, Me, Me, intentId);
 
     private void ActivateWith(Func<PluginInstallEvent, Task<ActivationOutcome>> activate) =>
         _activator.EnsureLocalAndActivateAsync(Arg.Any<PluginInstallEvent>(), Arg.Any<CancellationToken>())
@@ -310,7 +310,7 @@ public sealed class PluginRollLocalTurnQueueTests : IDisposable
     {
         var factory = Substitute.For<IPluginFactory>();
         factory.PluginTypeId.Returns(Type);
-        _registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, version).Should().BeTrue();
+        _registry.Register(factory, version);
         records.SetFinal(Guid.NewGuid(), Type, version, InstanceStatus.Running);
     }
 

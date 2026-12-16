@@ -10,41 +10,19 @@ cross-cutting plugin rules live in [constraints](constraints.md#plugins) and are
   [plugin distribution](../reference/plugin-distribution.md).
 - Writing one: [plugin authoring](../development/plugin-authoring.md).
 
-## Two lanes, two trust levels
+## A plugin is trusted code
 
-A manifest declares one of two loaders. Both produce the same factory contract and share one manifest,
-permission, consent and install pipeline.
+A plugin is a .NET assembly in a collectible assembly load context in the pool process of its type (the pool the type is
+placed in, a process that connects to the backend). There is no boundary: it has full trust, as the pool process's
+operating-system user, its operator's. That suits arbitrary .NET libraries, native SDKs and raw sockets.
 
-| Lane | Runtime | Boundary | For |
-|---|---|---|---|
-| `native` | A .NET assembly in a collectible assembly load context in the pool process of its type (the pool the type is placed in, a process that connects to the backend) | None: full trust, as the pool process's operating-system user, its operator's | Arbitrary .NET libraries, native SDKs, raw sockets |
-| `wasm` | A WebAssembly module in an embedded runtime (Extism over Wasmtime) | A capability sandbox | Community and less-trusted code |
-
-The backend loads no plugin assembly: it builds a native plugin's types, blocks, triggers and alert subscribers from
+The backend loads no plugin assembly: it builds a plugin's types, blocks, triggers and alert subscribers from
 the `declared` section of the plugin's manifest, and the pool process runs the code
 ([constraints](constraints.md#the-backend-loads-no-plugin-assembly-and-the-manifests-section-is-the-only-source)). The
-load context of a native plugin keeps plugin and host from coupling by accident and lets a plugin
+load context of a plugin keeps plugin and host from coupling by accident and lets a plugin
 unload; it is not a security boundary, and the grant facades only prevent accidents
 ([constraints](constraints.md#a-native-plugin-is-trusted-code-not-a-sandbox)). Network-level controls are the
-only real containment for a native plugin. The WASM lane caps memory and wall-clock time, links every
-host import always and gates each one on the grant, gives the guest no access to sensitive configuration,
-and runs SSRF guarding on every fetch regardless of grant. An ungranted capability there is a host import
-that returns a wire-level denial.
-
-### A WASM module with another ABI major version is skipped, not loaded
-
-A WASM manifest declares its ABI version, and the host loads only modules with its own ABI major version (1).
-A module with any other major version is skipped cleanly at install and at boot with a message naming the
-version, instead of failing later on a missing or reshaped import.
-
-### The WASM lane is experimental
-
-No production plugin is built on the WASM lane, so its sandbox, its ABI and its guest SDKs are unproven in use.
-Any release may add kinds and capabilities to it, replace the ABI with a new major version, or remove the lane.
-A host loads its own ABI major only, so a module built for an earlier one stops loading at that release. The
-boundary is the one described above, and a guest that gets past a denial is a vulnerability
-([constraints](constraints.md#a-native-plugin-is-trusted-code-not-a-sandbox)). What is missing is evidence from
-use, so an operator weighs the sandbox as a design and not as proven containment.
+only real containment for a plugin.
 
 ## Type, installation and instance
 
@@ -53,8 +31,8 @@ A plugin type is three things that can disagree:
 - Registered: loaded in this replica's plugin registry. Per replica.
 - Installed: the installation record in PostgreSQL, cluster-wide and durable. It survives having zero
   instances.
-- Instances: the configured instance rows, zero or more per type. A native instance runs in the pool its type is
-  assigned to, at the host of that pool only; a WASM instance runs on every replica.
+- Instances: the configured instance rows, zero or more per type. An instance runs in the pool its type is
+  assigned to, at the host of that pool only.
 
 Installing a type creates no instance. The install adds the artifact, the installation record and the
 permission grant; instances are added afterwards, and the install dialogs create the first one as a second
@@ -112,7 +90,7 @@ plugin cannot start without it.
 
 ### A provisional grant fails closed
 
-When the repository identity of a grant cannot be resolved while arming a WASM trigger or starting a running
+When the repository identity of a grant cannot be resolved while starting a running
 instance, the component receives an empty grant until resolution succeeds; falling back to the manifest's set
 during an outage could exceed a narrowed or revoked grant. The `plugin_grant` convergence retries provisional
 triggers and instances and re-arms or reloads them on the resolved grant. A configuration or repair flow that
@@ -126,9 +104,8 @@ A facade links its capabilities once, at instance start, so a grant change is ap
 would have changed. The serving replica writes the row; the `plugin_grant` generation reaches every replica,
 and each reloads its own instances of that type whose facade holds a grant that no longer resolves to the
 row. The comparison (resolve the row again, compare with what the facade holds) is the whole mechanism and is
-the same on the writer and on a peer, so a no-op change reloads nothing. An armed WASM trigger and a plugin
-alert subscriber carry the grant their facade was built from and are compared the same way: the trigger's
-re-arm is asked of the leader lane that holds the arm, the subscriber is rebuilt by the pass itself, and a rebuilt
+the same on the writer and on a peer, so a no-op change reloads nothing. A plugin
+alert subscriber carries the grant its facade was built from and is compared the same way: the subscriber is rebuilt by the pass itself, and a rebuilt
 slot of a pooled type gets a new pooled subscriber on the new facade, whose scope opens at its next alert. The
 convergence passes again at doubling intervals until one finds every facade, trigger and subscriber agreeing,
 so a refused or failed reload is issued again; while the grant row cannot be read, no pass reloads anything.
@@ -233,7 +210,7 @@ it beside the application version.
 
 A build with floor `M` runs on a host that provides SDK `H` when `H.Major == M.Major` and `H >= M`. The SDK's
 `SdkCompatibility.Judge` decides it, and every place that judges a floor calls it: the install, the reload, the load,
-the auto-update gate and the WASM gate. Otherwise the build is refused with one of three reasons:
+and the auto-update gate. Otherwise the build is refused with one of three reasons:
 
 | Reason | When | Does upgrading Reeve cure it |
 |---|---|---|
@@ -337,22 +314,20 @@ replica judges the same runs. At zero it removes the plugin's block ids, owner-c
 the type's activation gate, and the ledger stops counting the blocks against the restart verdict. Otherwise the
 blocks stay until the restart, the refusal stays with them, and the runs still going are reported. The wait runs
 outside the sweep's locks and the type's gate, which it takes only for the removal, so a peer's sweep does not hold
-them for the wait. A second uninstall of the type during the wait joins it and gets the same outcome. A native
-reinstall ends the retirement and its refusal when its native registration starts, and forgets the uninstall's
-outcome; that activation then decides about the blocks as any update does. A WASM install of the same type id does
-not, so the refusal stays until the restart. Each replica keeps its outcome in its runtime records
+them for the wait. A second uninstall of the type during the wait joins it and gets the same outcome. A
+reinstall ends the retirement and its refusal when its registration starts, and forgets the uninstall's
+outcome; that activation then decides about the blocks as any update does. Each replica keeps its outcome in its runtime records
 (`blocks retiring`, `blocks removed`, `blocks kept until restart`) and publishes it in its state report, which a
 type with a block outcome gets even without instances or after its uninstall; the report carries the result, the
 count of runs still going and the reason, not the runs. The serving replica answers the uninstall with its own outcome
 to a caller that asks for it (`Prefer: return=representation`, allowed by the CORS policy): `none` when the type had
-no native blocks (a WASM type included), `removed`, `kept` with each run's id, workflow and status (and a reason when
+no blocks, `removed`, `kept` with each run's id, workflow and status (and a reason when
 the runs could not be counted), or `ended` with its reason when a reinstall or the replica's stop ended the wait first;
 any other caller gets `204`, the plain acknowledgement. The web dialog stays open on
 the answer: a success note for `none` and `removed`, a warning for `kept` that lists the runs with links, says new
 starts are refused until the restart and links to every live run of the plugin, and a note with the reason for
 `ended`. The audit row `plugin.type.uninstalled` commits in the uninstall's own save, so a caller that goes away
-during the wait loses only the answer; the retirement goes on without the request. A WASM type's blocks
-are still unregistered at once by its eviction. A start admitted on a peer that has not begun retiring yet is
+during the wait loses only the answer; the retirement goes on without the request. A start admitted on a peer that has not begun retiring yet is
 counted by the others' wait; one that slips past a replica's zero reading fails at the block or is abandoned on
 resume, as such a run is after a restart.
 
@@ -391,17 +366,17 @@ is possible, because the artifact is the layer blob and cannot be rebuilt from i
 
 An install that leaves the committed version inactive on the serving replica reports exactly one of three outcomes:
 *Requires restart*, *Backend too old* or *Rejected*. One classifier reads the activation of the replica that served the
-install, which both lanes build from the results of their calls, and it decides in the order of this table. The first
+install, which is built from the results of the activation's calls, and it decides in the order of this table. The first
 row that matches is the answer.
 
 | The activation | The install reads | The instance's badge | Where the cause is named |
 |---|---|---|---|
 | A call failed with a reason that begins `sdk_too_old` (the backend provides an older SDK than the build's floor), carries a major mismatch that a newer Reeve cures, or begins `target_framework_unsupported` (the build targets a .NET major the backend does not support) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
 | A registration, start or reload was refused and the refusal repeats on boot | *Rejected* | The refusal's text | The response (`artifactRejectedReason`), the badge and the replica's log |
-| The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version or that waits for a pool, such as a failure in the plugin's own code, a saved secret that cannot be decrypted, a required field that a WASM configuration lacks, a type id that differs from the manifest's, the pool's refusal of the instance id (`previous_copy_running`, `instance_exists`), a native assembly that is missing, a start or reload refused for a missing egress proxy address (`egress_proxy_not_configured`), a start or reload that met no pool, or whose pool's session ended during the call, or whose describe overran its budget (the pool comes back without a restart of the backend, and the replica retries the start) | No outcome | None; the badge is cleared | The instance's health and the replica's log; for a reload refused for the address, whose running copy keeps its status and is not marked faulted, the instance's occurrence at the target version and the replica's Information line |
-| It succeeded, and a part answered after restart (alert subscribers; a native type only) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
+| The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version or that waits for a pool, such as a failure in the plugin's own code, a saved secret that cannot be decrypted, a type id that differs from the manifest's, the pool's refusal of the instance id (`previous_copy_running`, `instance_exists`), a native assembly that is missing, a start or reload refused for a missing egress proxy address (`egress_proxy_not_configured`), a start or reload that met no pool, or whose pool's session ended during the call, or whose describe overran its budget (the pool comes back without a restart of the backend, and the replica retries the start) | No outcome | None; the badge is cleared | The instance's health and the replica's log; for a reload refused for the address, whose running copy keeps its status and is not marked faulted, the instance's occurrence at the target version and the replica's Information line |
+| It succeeded, and a part answered after restart (alert subscribers) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
 | It succeeded otherwise | None | None; the badge is cleared | Nothing to name |
-| Anything else: a call failed for another reason (a refusal that does not repeat on boot, such as `manifest_missing`; a WASM host step), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log, and a WASM instance's badge; the response carries only `requiresRestart` |
+| Anything else: a call failed for another reason (a refusal that does not repeat on boot, such as `manifest_missing`), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." | The replica's log; the response carries only `requiresRestart` |
 
 The table is the road without a workload. An update of a type with a workload is answered 201 with an intent and no
 outcome, and the pool judges the release when the roll's first turn reloads an instance; a refusal of the build there
@@ -423,19 +398,18 @@ the type again: the answer depends on that verification, and it is *Rejected* wi
 the verdict. A failure that carries no version is not a failure at the target
 version. A failure that carries a pool, because the start or reload met no connected pool, the pool's
 session ended during the call or the describe overran, is taken as succeeded and the verdict asked again, so it alone
-asks for no restart and the instance's health names the pool and the cause. A WASM call its caller cancels is a
-cancellation, decided from the call's token, because the runtime reports a cancel with the text its own timeout uses.
+asks for no restart and the instance's health names the pool and the cause.
 The classifier reads the call results, not the activation verdict: once the replica is stopping the verdict turns every
 non-ok result into an interruption, so a floor or a repeating refusal would read as a restart that could help.
 
 The pool describes the workflow blocks, workflow triggers and alert subscribers of a native type and the backend
 registers them from the declaration, so of the parts only the alert subscribers' replacement can answer after restart.
 
-The table is the serving replica's. A native type is classified once per instance: each instance's badge is its own
+The table is the serving replica's. A type is classified once per instance: each instance's badge is its own
 row, and the install response reads the most severe of them (*Backend too old*, then *Rejected*, then *Requires
-restart*). A WASM install is classified once and writes a badge only for the instance it was made for. A plugin
+restart*). A plugin
 without instances has no badge: the response and each replica's log carry the outcome. A replica applying the install
-from a peer builds its own activation, which can carry a host failure for a native type too. Rolling the
+from a peer builds its own activation, which can carry a host failure too. Rolling the
 deployment converges the replicas.
 
 At most one of `RequiresRestart`, `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install response and
@@ -567,7 +541,7 @@ refuses a declaration that differs from the build and the builds the pool judges
 once, on the type and in the `plugin.load.rejected` audit entry. A verification that cannot reach the pool (the pool is
 not running, a deadline passes, the pool is busy) is not a verdict: the reload goes on, stops the running instance and
 lets the start verify again. A target with no installed path keeps the registry's factory, and only its version floor is
-judged beforehand; a factory a host registers itself and a WebAssembly type are reloaded without the selection and the
+judged beforehand; a factory a host registers itself is reloaded without the selection and the
 verification. The metadata checks that need no pool, the manifest's capabilities against the code and the factory's type
 id against the manifest, belong to `reeve-plugindev validate`.
 
@@ -576,7 +550,7 @@ id against the manifest, belong to `reeve-plugindev validate`.
 ### A running plugin is dispatched to only if the committed row admits it
 
 Instance and grant rows reach every replica as the `plugin_instance` and `plugin_grant` generations; the cluster bus
-carries no enable, configuration or grant message. A component (an instance start or reload, a WASM trigger arm, an
+carries no enable, configuration or grant message. A component (an instance start or reload, an
 alert-subscriber build) takes its row and the grant state of its type from the generation it began against, never from
 the table, and the replica that writes a change does not start, restart, reload or re-arm inline in the request
 ([constraints](constraints.md#a-component-is-built-from-the-generation-it-begins-against)). A start registers only
@@ -676,7 +650,7 @@ fleet Degraded.
 
 ### Plugins keep no device state and lease before connecting
 
-A native plugin has one copy, at the host of its pool, and a WASM plugin runs on every replica. A pool process is
+A plugin has one copy, at the host of its pool. A pool process is
 replaced or moved, and its old process can outlive the grace of its session, so a plugin holds no device state in memory
 and takes the connection-ownership lease before opening a long-lived connection
 ([constraints](constraints.md#plugins-hold-no-device-state-and-lease-before-connecting)). How plugin-derived state
@@ -702,8 +676,7 @@ plugin never sees the `HttpContext`, an endpoint or the host's request services:
 path below the prefix, the query, an allow-list of headers without credentials and the body into a request record,
 and writes the record the plugin returns, keeping only content and caching headers and adding a sandboxing content
 security policy. No plugin type, delegate or metadata enters the host's routing, so routing keeps nothing from a
-plugin's load context, and the instance is resolved through the checked accessor on every request. The same
-contract serves native and WebAssembly plugins.
+plugin's load context, and the instance is resolved through the checked accessor on every request.
 
 ### Peer calls between plugins are opaque strings
 
@@ -722,7 +695,7 @@ nothing reaches the caller as "not available", and one that may have run as a fa
 A plugin's workflow block has fixed ports and runs once from inputs to outputs with the facade its grant builds. It
 declares no sub-canvas, declared or dynamic outputs, generic ports, ports resolved through another workflow,
 suspension, or expression-typed port, and inside a run its sub-canvas executor and expression evaluator refuse. The
-block registry applies the rule to every plugin block, native or WASM, at boot and on every swap, and refuses the
+block registry applies the rule to every plugin block at boot and on every swap, and refuses the
 offending block alone: the plugin, its other blocks and its types load as usual. Keeping a plugin block to
 one call from inputs to outputs is what lets that call run in a pool process. Branches, loops,
 Try/Catch, waits and sub-workflows are the host's and the workflow library's own blocks. The author-facing rules are
@@ -741,16 +714,14 @@ row for a plugin that no longer raises it would stay open with nothing to clear 
 
 ### A plugin call's path is redacted by default
 
-The host records every call through the vended HTTP client without any text from its path: in the log line, and for a
-call made in the backend process (a WASM plugin's) in the trace span's `url.full`, the path becomes a per-process keyed
+The host records every call through the vended HTTP client without any text from its path: in the log line, the path becomes a per-process keyed
 fingerprint (the pool process exports no span), unless the request names a path template
 (`PluginHttpRequestOptions.PathTemplate`), which is recorded instead, reduced to path characters and without its query.
 Credentials travel in paths (webhook tokens, bot tokens, bridge application keys), so no rule about which segments to
 keep is safe, and an opt-in "sensitive" marker would leave every plugin already published leaking until rebuilt. The
 fingerprint key is random per process, because an unkeyed hash of a short secret can be reversed by enumeration, so
 fingerprints correlate only within one process. A template that repeats a long segment of the real path is taken for a
-mistaken interpolation and replaced by the fingerprint; a short secret put in a template still leaks. WASM plugins
-cannot name a template, as their fetch call has no field for one. Workflow HTTP blocks and scripts keep their paths in
+mistaken interpolation and replaced by the fingerprint; a short secret put in a template still leaks. Workflow HTTP blocks and scripts keep their paths in
 the run log but not on the span, and the HTTP client factory's own request logging still writes workflow URLs to the
 backend log at Information.
 
@@ -760,8 +731,7 @@ Every pool is a Reeve application of the type `plugin-pool` whose workload dials
 connection of a pool](#the-connection-of-a-pool), [the operator's guide](../operations/plugin-pools.md),
 [applications](applications.md#plugin-pools)): Reeve deploys it through the workload provider from the Pools tab. A native plugin type runs
 in a pool only when a row places it there ([pools and the assignment of a type](#pools-and-the-assignment-of-a-type));
-`default` is an ordinary pool id, and its pool has a row like every other. The backend loads no native plugin assembly.
-A WASM type runs as the rest of this page describes. A pool has one session at a time, held by one replica of the
+`default` is an ordinary pool id, and its pool has a row like every other. The backend loads no plugin assembly. A pool has one session at a time, held by one replica of the
 backend ([one session per pool, the slot and the grace](#one-session-per-pool-the-slot-and-the-grace)).
 
 The replica a pool publishes is held by the pool replica directory, which answers `IPoolReplicas` (the lookup by pool
@@ -1648,8 +1618,7 @@ when an instance starts, it loads no plugin assembly to do so. A native manifest
 instances fault with that text and its registration occurrence carries it.
 
 `ParseManifest` and `InstalledPluginManifest.TryRead` read the member and never refuse the manifest because of it. The
-manifest carries either `Declared` or, beside every other member read in full, `DeclaredProblem`: for a WASM
-manifest ("A WASM plugin declares nothing in its manifest."), for the problem `PluginDeclarations.Read` reports (a
+manifest carries either `Declared` or, beside every other member read in full, `DeclaredProblem`: for the problem `PluginDeclarations.Read` reports (a
 member that is absent, null or of the wrong type, a text longer than 2048 characters, more than 256 blocks, 64 triggers,
 64 alert subscribers or 256 entries of any other list), and, for a declaration with a factory section, for the first
 error `PluginFactoryRules.ValidateDeclared` finds. That check runs the checks of `Validate` on the described
@@ -1850,9 +1819,8 @@ with `plugin_type_unplaced`, whose text the instance's health shows (`Faulted`),
 back-off, as for a missing pool. An install of a native type with no row writes the row in the save that records the
 installation, into the pool the request names or else the default pool, and refuses with `install_pool_required` when
 it names none and no pool is the default; an update of a placed type writes nothing, so a type keeps its pool whatever the
-default becomes. With no pool row at all every install and update from a repository is refused with `no_plugin_pool`;
-a WASM install ignores the pool choice and releases a placement of the type, with the audit entry
-`plugin.pool.assigned` and no new placement. The reader of `PoolOf` is the `plugin_pool_assignment` generation, as the generation guard
+default becomes. With no pool row at all every install and update from a repository is refused with `no_plugin_pool`.
+The reader of `PoolOf` is the `plugin_pool_assignment` generation, as the generation guard
 reads the grants, so a replica answers from the assignments it has applied; when a generation places a type that the
 previous generation had none for, the assignment convergence asks the instance manager to start that type's waiting
 instances, with no restart. The assignment is captured for the cluster by its type id. A pool row is captured too, as the
@@ -1987,10 +1955,9 @@ pools ([the host facade](../development/plugin-authoring.md#using-the-host-facad
 
 One rule decides where a type runs, for an instance start, a flow, a scope and a trigger arm: the registry's factory is
 a `PooledPluginFactory` and the type runs in the pool, or it is not and the backend calls it in place. Boot and a hot
-install register a `PooledPluginFactory` for every native type whose manifest declares a plugin factory. No option, no
-list and no path test decides it. A WASM type is registered with its `WasmPluginFactoryProxy`, starts from the registry
-with no native path and runs its flows in `InProcessPluginFlows`, and a factory a host registers itself is called in
-place as well; that is a production path, and neither needs an assembly on disk. Only a `PooledPluginFactory` whose
+install register a `PooledPluginFactory` for every type whose manifest declares a plugin factory. No option, no
+list and no path test decides it. A factory a host registers itself is called in
+place; that is a production path, and it needs no assembly on disk. Only a `PooledPluginFactory` whose
 assembly is gone is refused.
 
 The backend resolves the installed assembly from the manifest persisted beside it, for the version the install record
@@ -2017,7 +1984,7 @@ refused framework, `no_factory_declared` for a manifest that declares parts only
 `signature_rejected`, `signing_info_unavailable`) fails the start with its problem text and records the occurrence; it
 is logged at Error when it is new and below Error when the recovery sweep repeats it. The backend never falls back to
 the registry's factory for an installed assembly. A start with no native path runs the registry's factory in place when
-it is not a `PooledPluginFactory` (a WASM type, or a factory a host registered itself), refuses a `PooledPluginFactory`
+it is not a `PooledPluginFactory` (a factory a host registered itself), refuses a `PooledPluginFactory`
 whose assembly is gone with `assembly_missing`, and for a type with no factory at all answers with the problem text of
 the latest registration occurrence of the type, or "is not loaded" when it has none. Creating the pooled plugin starts
 the pool part. A start does not wait for the pool: with no live replica of the pool it fails at once with the code
@@ -2034,7 +2001,7 @@ running, is due by its recovery back-off, runs in a pool and whose type is assig
 pool, the default pool included. It resets no back-off, so an instance that failed for a reason of its own starts when
 its back-off ends and not at the publication, and a plugin that ends its pool in its own create, start or describe is
 not started again at every restart of the pool. "Runs in a pool" is the start path's own choice: an installed assembly,
-or a registered `PooledPluginFactory`; a type that starts in place (a WASM type, or a factory a host registered itself)
+or a registered `PooledPluginFactory`; a type that starts in place (a factory a host registered itself)
 is left to the sweep. The publication requests each start from the instance's lane, so a start already pending is joined
 and not doubled; a publication that arrives before the boot has finished waits for it and starts its instances when the
 boot finishes (a publication whose replica is lost by then starts nothing and writes no line), and in safe mode nothing
@@ -2481,8 +2448,7 @@ because a native type's parts take effect without one.
    assembly the catalogue chose. `Refused`, `Missing` or another path refuses all parts of the owner, with an Error log
    that names the owner and the outcome: an open of another build retires the type's current context in the pool, so
    two callers with two paths would retire each other's context at every call. Only an install root edited by hand, or
-   an install record the resolver could not read at start, reaches this. The boot scan, the resolver, the WASM boot
-   registration and the workload manifest source choose among the directories of a type through one function,
+   an install record the resolver could not read at start, reaches this. The boot scan, the resolver and the workload manifest source choose among the directories of a type through one function,
    `InstalledManifestSelection`, so they cannot disagree about the pinned version. With a pin, the directory named
    for the pinned version wins, and among several the directory of the installation the install record names comes
    first. With no pin, an install-root directory that has no install record is left out before the pick: boot
@@ -2937,10 +2903,9 @@ type id it registered and to sync, so the arms move to the new assembly and a bo
 backstop.
 
 The trigger registry knows the owner of a trigger type id. A pooled owner's id that is registered without an owner (a
-built-in or a WASM type) or by another owner is refused alone, logged at Error naming the id and who
+built-in type) or by another owner is refused alone, logged at Error naming the id and who
 holds it, and the owner's other trigger types are registered. A plain registration of an id that an owner holds is
-refused with an `InvalidOperationException` naming the id and the holder, and the owner keeps the id. A WASM install
-whose trigger type id a pooled owner takes between the check for a holder and the registration fails with that error. A
+refused with an `InvalidOperationException` naming the id and the holder, and the owner keeps the id. A
 trigger type id of a plugin must therefore be its own: two plugins that describe the same id refuse the second.
 
 A text of a declared trigger (its own, and those of its configuration fields, their options and its fire payload
@@ -3144,7 +3109,7 @@ names it after 30 s and two passes.
 An armed trigger holds one type scope of its plugin type, opened with the owner's assembly path and the trigger's id as
 the scope's subject (the `__triggerId` of the configuration the lane passes). The scope's host services hold a logger
 only, with the category `WorkflowTrigger.<plugin type id>`: no facade and no egress gate, and every other member answers
-as the host services of a WASM trigger do, with a message that names a workflow trigger. A client the trigger builds
+with a message that names a workflow trigger. A client the trigger builds
 itself reaches the network from the pool process, with its pool's network (the network its operator gives it). The
 plugin records the arm (the binding and the lane's `TriggerContext`) before it sends anything, because a trigger may
 fire before its arm call returns, and then sends `plugin.trigger.arm` with the decrypted configuration, the owner's user
@@ -3336,7 +3301,7 @@ blank or longer than 512 characters, with `malformed_request`. The limit stops a
 bounded at each hop by the gate of the side that sends it: the pool's gate keeps at most 16 outstanding
 `host.peers.invoke` calls for the calling instance as owner, each with a 30 s deadline, and the backend's gate keeps at
 most 16 outstanding `plugin.peer.call` calls for the target instance as owner, each with the 30 s of
-`PoolDeadlines.Call`. A target that runs in the backend's process or as a WebAssembly module has no backend deadline.
+`PoolDeadlines.Call`. A target that runs in the backend's process has no backend deadline.
 What the backend takes on trust from the depth and the deadline a pool sends is listed in [what the backend takes on
 trust from a pool](security/plugin-trust.md#what-the-backend-takes-on-trust-from-a-pool). A handler in the pool that
 throws `PeerInvokeException` reaches the caller as a `PeerInvokeException` with its message, cut to the error message
@@ -4230,8 +4195,7 @@ clustered host runs its pools with Kubernetes or the Manual provider.
   the next recovery sweep, at most 60 s. The rule reads the type's placement, not this replica's registry: a type placed
   in a pool that another replica hosts is held elsewhere on every other replica even when that replica did not load the
   type, so its sweep leaves the instance out and no local fault hides the cause, while the host, which holds no such
-  exemption, still tries the start and records the outage when it fails. WASM and in-process types are never skipped, and
-  no WASM type is placed. The host of a pool is read from
+  exemption, still tries the start and records the outage when it fails. In-process types are never skipped. The host of a pool is read from
   `IPoolHostTable`, one or two status intervals behind the host's session ([which replica hosts a
   pool](#which-replica-hosts-a-pool)).
 - **`not_pool_host`.** The entry points that need the pool's session, or a type-level call, on a replica that does not
@@ -4516,8 +4480,8 @@ exchange, the timeouts, the audit and the flow's state.
 
 A member keyed by a plugin type (configuration start, submit and ended, repair start and submit) goes to the pool when
 the registry's factory of the type is a `PooledPluginFactory`, the rule that decides every lane
-([a pooled type starts through the pool](#a-pooled-type-starts-through-the-pool)); a WASM type, or a factory a host
-registers itself, runs in the backend. The router reads the registry and nothing else: the assembly path, the version
+([a pooled type starts through the pool](#a-pooled-type-starts-through-the-pool)); a factory a host
+registers itself runs in the backend. The router reads the registry and nothing else: the assembly path, the version
 and the declaration of the scope come from that factory. A member keyed by an instance (the action list, and the
 start, submit and ended calls of an action flow) goes to the pool when the instance's plugin is a pooled plugin. An
 action submit for an instance that is not running answers `NotRunning` without opening a scope, and one whose type has

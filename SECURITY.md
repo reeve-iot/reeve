@@ -105,12 +105,7 @@ process. Its declared permissions, device-type scope and host allowlist are **co
 trail, not containment**: in-process code can reach the process's database connection, cache and
 data-protection key ring by ordinary reflection, and can bypass the egress guard by constructing its
 own HTTP client. The isolated load context exists for hot-reload, not isolation. Install a native
-plugin only from a publisher you would trust to run any other program on your server. The WASM lane
-exists so plugins can be written in languages other than C#, and it is also a real sandbox: a module
-reaches the host only through host functions, each of which refuses unless its capability was granted.
-Every module the host loads, whether to read its `describe` at install, to run a workflow block or for a
-plugin instance, runs with its memory capped at 32 MiB and each call stopped once it has run 30 seconds and
-control is back in guest code.
+plugin only from a publisher you would trust to run any other program on your server.
 
 **Workflow C# scripting is unsandboxed on purpose.** The scripting block compiles and executes
 arbitrary C# in-process with full host privileges. Reflection defeats any in-process allowlist, so a
@@ -148,9 +143,8 @@ Postgres-native tooling described in [backup and restore](docs/operations/backup
 - Terminate TLS in front of the application and set HSTS at that edge. The application emits its own
   security response headers, but only the TLS terminator can speak for the whole origin.
 - Grant the workflow scripting permission to administrators only.
-- Prefer a WASM plugin for community code where one exists; treat a native plugin install as a
-  code-deployment decision. The WASM lane is experimental: its sandbox is unproven in production use, and a
-  release may change or remove the lane.
+- Treat a plugin install as a code-deployment decision: install plugins only from publishers you would trust to run
+  any other program on your server.
 - Review the blocked-egress log when an integration appears to do nothing.
 - Keep plugin workloads away from Redis: it holds the session store, and whoever can read or write it can take or
   mint a signed-in session. The Compose stack and the Helm chart's built-in Redis require a password by default

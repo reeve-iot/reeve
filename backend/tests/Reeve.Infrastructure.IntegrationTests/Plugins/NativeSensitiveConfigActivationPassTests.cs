@@ -17,7 +17,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared.Fakes;
 using Xunit;
@@ -44,14 +43,11 @@ public sealed class NativeSensitiveConfigActivationPassTests
         {
             var registry = Registry();
             var options = Options.Create(new PluginsOptions { PluginsDirectory = root });
-            var registrar = Substitute.For<IWasmRegistrar>();
-            var wasm = new WasmBootRegistrationActivator(registrar, registry, options,
-                NullLogger<WasmBootRegistrationActivator>.Instance, provider.GetRequiredService<IServiceScopeFactory>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
             var instances = Substitute.For<IPluginInstanceManager>();
             var logger = NullLogger<PluginHostedService>.Instance;
             var startup = new PluginStartupState();
             var scopes = provider.GetRequiredService<IServiceScopeFactory>();
-            var service = new PluginHostedService(instances, registry, wasm,
+            var service = new PluginHostedService(instances, registry,
                 new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(),
                     NullLogger<PluginArtifactBootReconciler>.Instance),
                 new PluginOrphanArtifactBootReporter(new EfPluginInstallationRecords(scopes), options,
@@ -85,7 +81,7 @@ public sealed class NativeSensitiveConfigActivationPassTests
         try
         {
             await File.WriteAllTextAsync(Path.Combine(artifact, InstalledPluginManifest.FileName),
-                $$"""{"pluginTypeId":"{{PluginTypeId}}","loader":"native","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","dllAssetName":"native.dll","version":"{{version}}"}""");
+                $$"""{"pluginTypeId":"{{PluginTypeId}}","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","dllAssetName":"native.dll","version":"{{version}}"}""");
             var manager = Substitute.For<IPluginInstanceManager>();
             manager.GetRunningInstanceIds(PluginTypeId).Returns([instanceId]);
             manager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
@@ -99,14 +95,13 @@ public sealed class NativeSensitiveConfigActivationPassTests
                 {
                     Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(version),
                 });
-            var installer = new WasmHotInstaller(Substitute.For<IWasmRegistrar>(), manager,
-                Substitute.For<IAutomationTriggerReloader>(), new FakeEnabledPluginInstanceIds(), rePull,
+            var installer = new PluginInstallActivator(manager,
+                new FakeEnabledPluginInstanceIds(), rePull,
                 nativeRegistrar, Registry(), provider.GetRequiredService<IServiceScopeFactory>(),
-                Substitute.For<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollFenceCheck>(),
-                NullLogger<WasmHotInstaller>.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+                NullLogger<PluginInstallActivator>.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
 
             var outcome = await installer.EnsureLocalAndActivateAsync(
-                new PluginInstallEvent(repoId.ToString("D"), PluginTypeId, version, "Native", "origin"),
+                new PluginInstallEvent(repoId.ToString("D"), PluginTypeId, version, "origin"),
                 CancellationToken.None);
 
             outcome.Verdict.Should().Be(ActivationVerdict.Succeeded);

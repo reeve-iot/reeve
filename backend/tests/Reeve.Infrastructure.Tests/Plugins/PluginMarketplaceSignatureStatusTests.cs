@@ -131,28 +131,6 @@ public sealed class PluginMarketplaceSignatureStatusTests : IDisposable
         detail!.SignatureStatus.Should().Be("Signed");
     }
 
-    [Fact]
-    public async Task A_signed_wasm_release_reports_Signed_although_it_declares_no_entry_dll()
-    {
-        var repoId = Guid.NewGuid();
-        var repo = new PluginRepository(repoId, "registry.example/reeve-plugin-wasmy", "wasmy", null, true,
-            PluginRepositoryProvider.Oci, actorId, DateTimeOffset.UnixEpoch);
-        repo.SetSigningKey(PublicKey, "reeve");
-        db.PluginRepositories.Add(repo);
-        var manifest = "{\"pluginTypeId\":\"wasmy\",\"displayName\":\"wasmy\",\"loader\":\"wasm\","
-            + "\"moduleAssetName\":\"wasmy.wasm\",\"abiVersion\":\"1.0.0\",\"capabilities\":[\"input\"],"
-            + $"\"signature\":\"{Signature}\",\"signedBy\":\"reeve\"}}";
-        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), repoId, "1.0.1",
-            DateTimeOffset.UnixEpoch, manifest, "https://example.com/a.wasm", new string('a', 64),
-            isYanked: false, DateTimeOffset.UnixEpoch));
-        await db.SaveChangesAsync();
-
-        var result = await Service().SearchAsync(actorId, null, Array.Empty<string>(),
-            null, PluginMarketplaceSort.Name, 1, 30, default);
-
-        result.Items.Should().ContainSingle().Subject.SignatureStatus.Should().Be("Signed");
-    }
-
     [Theory]
     [InlineData(true, true, "Signed")]
     [InlineData(true, false, "Unverified")]

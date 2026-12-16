@@ -88,8 +88,8 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
         var admin = await AdministratorAsync("plugin-type-request");
         var typeId = $"acme-agent-{Guid.NewGuid():N}";
         foreach (var services in peers.Select(peer => peer.Services).Append(factory.Services))
-            services.GetRequiredService<PluginRegistry>().TryRegister(
-                new StubInstalledPluginFactory(typeId, []), PluginFactoryOrigin.HotNativeInstall, "1.0.0").Should().BeTrue();
+            services.GetRequiredService<PluginRegistry>().Register(
+                new StubInstalledPluginFactory(typeId, []), "1.0.0");
         await PluginUninstallTypeApiTests.SeedInstallationAsync(factory, typeId, admin);
         await factory.AwaitAppliedAsync();
         var peer = peers[0];

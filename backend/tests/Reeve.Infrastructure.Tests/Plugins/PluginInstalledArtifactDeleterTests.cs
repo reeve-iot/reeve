@@ -5,7 +5,6 @@ using NSubstitute;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 using Xunit;
 using ReeveWorkflow.Abstractions;
@@ -17,12 +16,12 @@ public sealed class PluginInstalledArtifactDeleterTests
     private const string EvictedTypeId = "acme.uninstalled-block";
     private const string SurvivingTypeId = "acme.still-installed";
 
-    private static string CreateWasmInstallRoot(params string[] pluginTypeIds)
+    private static string CreateNativeInstallRoot(params string[] pluginTypeIds)
     {
         var root = CreateEmptyRoot();
         foreach (var id in pluginTypeIds)
         {
-            AddWasmInstall(root, id);
+            AddNativeInstall(root, id);
         }
         return root;
     }
@@ -34,7 +33,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         return root;
     }
 
-    private static string AddWasmInstall(string root, string pluginTypeId)
+    private static string AddNativeInstall(string root, string pluginTypeId)
     {
         var dir = Path.Combine(root, Guid.NewGuid().ToString("D"), "1.0.0");
         Directory.CreateDirectory(dir);
@@ -42,40 +41,20 @@ public sealed class PluginInstalledArtifactDeleterTests
             {
               "pluginTypeId": "{{pluginTypeId}}",
               "version": "1.0.0",
-              "displayName": "Wasm",
-              "loader": "wasm",
-              "moduleAssetName": "plugin.wasm",
-              "abiVersion": "1.0.0",
+              "displayName": "Native",
+              "minSdkVersion": "1.0.0",
+              "dllAssetName": "plugin.dll",
               "permissions": []
             }
             """);
-        File.WriteAllBytes(Path.Combine(dir, "plugin.wasm"), [0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00]);
+        File.WriteAllBytes(Path.Combine(dir, "plugin.dll"), [0x4D, 0x5A]);
         return dir;
     }
-
-    private static PluginRegistry EmptyPluginRegistry() =>
-        new(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-            new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()));
-
-    private static WorkflowBlockRegistry EmptyBlockRegistry() =>
-        new(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>(), true);
-
-    private static TriggerPluginRegistry EmptyTriggerRegistry() =>
-        new(Array.Empty<ITriggerPluginFactory>(), Array.Empty<ITriggerPluginRegistration>());
-
-    private static WasmBootRegistrationActivator BuildActivator(IWasmRegistrar registrar, string root) =>
-        new(
-            registrar,
-            EmptyPluginRegistry(),
-            Options.Create(new PluginsOptions { PluginsDirectory = root }),
-            NullLogger<WasmBootRegistrationActivator>.Instance,
-            Reeve.Infrastructure.Tests.Plugins.EmptyInstallRecords.Scopes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
 
     [Fact]
     public void TryDelete_removes_only_the_matching_types_artifact_directory()
     {
-        var root = CreateWasmInstallRoot(EvictedTypeId, SurvivingTypeId);
+        var root = CreateNativeInstallRoot(EvictedTypeId, SurvivingTypeId);
         try
         {
             var options = new PluginsOptions { PluginsDirectory = root };
@@ -102,8 +81,8 @@ public sealed class PluginInstalledArtifactDeleterTests
         var bundledRoot = CreateEmptyRoot();
         try
         {
-            var newerDirectory = AddWasmInstall(root, EvictedTypeId);
-            var olderDirectory = AddWasmInstall(root, SurvivingTypeId);
+            var newerDirectory = AddNativeInstall(root, EvictedTypeId);
+            var olderDirectory = AddNativeInstall(root, SurvivingTypeId);
             var firstStrikeUtc = DateTimeOffset.UtcNow;
             Directory.SetLastWriteTimeUtc(newerDirectory, firstStrikeUtc.AddSeconds(1).UtcDateTime);
             Directory.SetLastWriteTimeUtc(olderDirectory, firstStrikeUtc.AddSeconds(-2).UtcDateTime);
@@ -137,7 +116,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         var bundledRoot = CreateEmptyRoot();
         try
         {
-            var directory = AddWasmInstall(root, EvictedTypeId);
+            var directory = AddNativeInstall(root, EvictedTypeId);
             var uninstalledUtc = DateTimeOffset.UtcNow;
             var installedUtc = uninstalledUtc.AddSeconds(-30);
             Directory.SetLastWriteTimeUtc(directory, installedUtc.UtcDateTime);
@@ -163,7 +142,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         var bundledRoot = CreateEmptyRoot();
         try
         {
-            var directory = AddWasmInstall(root, EvictedTypeId);
+            var directory = AddNativeInstall(root, EvictedTypeId);
             var cutoff = DateTimeOffset.UtcNow;
             var manifest = Path.Combine(directory, InstalledPluginManifest.FileName);
             Directory.SetLastWriteTimeUtc(directory, cutoff.AddSeconds(-2).UtcDateTime);
@@ -190,7 +169,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         Directory.CreateDirectory(bundledRoot);
         try
         {
-            var bundledDirectory = AddWasmInstall(bundledRoot, EvictedTypeId);
+            var bundledDirectory = AddNativeInstall(bundledRoot, EvictedTypeId);
             var options = new PluginsOptions { PluginsDirectory = bundledRoot, CustomPluginsDirectory = installRoot };
 
             var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsBefore(
@@ -208,7 +187,7 @@ public sealed class PluginInstalledArtifactDeleterTests
     [Fact]
     public void TryDelete_removes_the_artifact_when_the_requested_id_is_cased_differently_and_padded()
     {
-        var root = CreateWasmInstallRoot(EvictedTypeId, SurvivingTypeId);
+        var root = CreateNativeInstallRoot(EvictedTypeId, SurvivingTypeId);
         try
         {
             var options = new PluginsOptions { PluginsDirectory = root };
@@ -232,7 +211,7 @@ public sealed class PluginInstalledArtifactDeleterTests
     [Fact]
     public void TryDelete_removes_the_artifact_when_the_stored_manifest_id_is_cased_differently_and_padded()
     {
-        var root = CreateWasmInstallRoot("  " + EvictedTypeId.ToUpperInvariant() + "  ", SurvivingTypeId);
+        var root = CreateNativeInstallRoot("  " + EvictedTypeId.ToUpperInvariant() + "  ", SurvivingTypeId);
         try
         {
             var options = new PluginsOptions { PluginsDirectory = root };
@@ -254,43 +233,9 @@ public sealed class PluginInstalledArtifactDeleterTests
     }
 
     [Fact]
-    public async Task After_artifact_delete_a_reconcile_does_NOT_re_register_the_uninstalled_type()
-    {
-        var root = CreateWasmInstallRoot(EvictedTypeId, SurvivingTypeId);
-        try
-        {
-            var options = new PluginsOptions { PluginsDirectory = root };
-
-            PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(options, EvictedTypeId, onResult: null);
-
-            var registrar = Substitute.For<IWasmRegistrar>();
-            registrar.RegisterOrReplaceAsync(Arg.Any<InstalledPluginManifest>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-                .Returns(ci =>
-                {
-                    var manifest = ci.Arg<InstalledPluginManifest>();
-                    return Task.FromResult(new WasmRegisterOutcome(true, WasmPluginKind.Block, manifest.PluginTypeId, null));
-                });
-
-            var activator = BuildActivator(registrar, root);
-
-            var healed = await activator.ReconcileMissingAsync(CancellationToken.None);
-
-            healed.Should().Be(1);
-            await registrar.Received(1).RegisterOrReplaceAsync(
-                Arg.Is<InstalledPluginManifest>(m => m.PluginTypeId == SurvivingTypeId), Arg.Any<string?>(), Arg.Any<CancellationToken>());
-            await registrar.DidNotReceive().RegisterOrReplaceAsync(
-                Arg.Is<InstalledPluginManifest>(m => m.PluginTypeId == EvictedTypeId), Arg.Any<string?>(), Arg.Any<CancellationToken>());
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
     public void TryDelete_swallows_io_failures_and_reports_them_so_the_db_delete_is_never_a_500()
     {
-        var root = CreateWasmInstallRoot(SurvivingTypeId);
+        var root = CreateNativeInstallRoot(SurvivingTypeId);
         try
         {
             var options = new PluginsOptions { PluginsDirectory = root };
@@ -316,8 +261,8 @@ public sealed class PluginInstalledArtifactDeleterTests
         var installRoot = CreateEmptyRoot();
         try
         {
-            var bundledDir = AddWasmInstall(bundledRoot, EvictedTypeId);
-            AddWasmInstall(installRoot, EvictedTypeId);
+            var bundledDir = AddNativeInstall(bundledRoot, EvictedTypeId);
+            AddNativeInstall(installRoot, EvictedTypeId);
             var options = new PluginsOptions { PluginsDirectory = bundledRoot, CustomPluginsDirectory = installRoot };
 
             var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(options, EvictedTypeId, onResult: null);
@@ -336,7 +281,7 @@ public sealed class PluginInstalledArtifactDeleterTests
     [Fact]
     public void TryDelete_still_deletes_when_one_directory_serves_as_both_roots()
     {
-        var root = CreateWasmInstallRoot(EvictedTypeId, SurvivingTypeId);
+        var root = CreateNativeInstallRoot(EvictedTypeId, SurvivingTypeId);
         try
         {
             var options = new PluginsOptions { PluginsDirectory = root, CustomPluginsDirectory = null };

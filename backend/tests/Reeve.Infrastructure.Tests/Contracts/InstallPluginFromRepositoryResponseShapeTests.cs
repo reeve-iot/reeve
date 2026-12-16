@@ -10,7 +10,7 @@ public sealed class InstallPluginFromRepositoryResponseShapeTests
     public void Construction_without_RequiresRestart_defaults_to_false()
     {
         var response = new InstallPluginFromRepositoryResponse(
-            "acme.endpoint", "1.0.0", "/plugins/x/plugin.wasm");
+            "acme.endpoint", "1.0.0", "/plugins/x/plugin.dll");
 
         response.RequiresRestart.Should().BeFalse(
             "an install that hot-registered must not falsely tell the operator to restart");
@@ -20,7 +20,7 @@ public sealed class InstallPluginFromRepositoryResponseShapeTests
     public void HostUpgradeReason_is_absent_by_default_and_never_implies_a_restart()
     {
         var clean = new InstallPluginFromRepositoryResponse(
-            "acme.endpoint", "1.0.0", "/plugins/x/plugin.wasm");
+            "acme.endpoint", "1.0.0", "/plugins/x/plugin.dll");
         clean.HostUpgradeReason.Should().BeNull();
 
         var blocked = new InstallPluginFromRepositoryResponse(

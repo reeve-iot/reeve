@@ -40,10 +40,8 @@ internal sealed partial class PluginArtifactRePuller(
             ?? throw new PluginInstallFailedException("release_not_found", $"Release '{version}' not found for repository '{repo.Slug}'.");
 
         var manifest = PluginReleaseManifest.ParseManifest(release.ManifestJson, logger);
-        var isWasm = manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Wasm;
-        var entryAssetName = isWasm ? manifest.ModuleAssetName! : manifest.DllAssetName!;
         var targetDir = Path.Combine(PluginInstalledArtifacts.ResolveInstallRoot(options), repositoryId.ToString("D"), version);
-        var targetPath = manifest.Builds is null ? signatureRevalidation.EntryPathIn(release.ManifestJson, targetDir, entryAssetName) : targetDir;
+        var targetPath = manifest.Builds is null ? signatureRevalidation.EntryPathIn(release.ManifestJson, targetDir) : targetDir;
 
         if (IsPresentOnDisk(manifest, targetDir, targetPath, installation?.ArtifactSha256, installation?.ArtifactManifestJson))
             return targetDir;
@@ -57,14 +55,6 @@ internal sealed partial class PluginArtifactRePuller(
 
         var candidates = PluginSigningKeyResolver.ResolveForRepository(repo, await trustedKeysSource.ReadAsync(cancellationToken));
         PluginArtifactVerification.VerifyStagedArtifact(manifest, release.ManifestJson, staging.Directory, stagedPath, candidates);
-        VerifyRePulledSignatureOrThrow(
-            stagedPath,
-            isWasm,
-            release.ManifestJson,
-            Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(release.ManifestJson).Signature,
-            manifest.SignedBy,
-            candidates,
-            options.RequireSignatureWasm);
 
         await File.WriteAllTextAsync(
             Path.Combine(staging.Directory, InstalledPluginManifest.FileName), release.ManifestJson, cancellationToken);
@@ -149,10 +139,8 @@ internal sealed partial class PluginArtifactRePuller(
             return null;
         }
 
-        var isWasm = manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Wasm;
-        var entryAssetName = isWasm ? manifest.ModuleAssetName! : manifest.DllAssetName!;
         var targetDir = Path.Combine(PluginInstalledArtifacts.ResolveInstallRoot(options), repositoryId.ToString("D"), version);
-        var targetPath = manifest.Builds is null ? signatureRevalidation.EntryPathIn(installation.ArtifactManifestJson, targetDir, entryAssetName) : targetDir;
+        var targetPath = manifest.Builds is null ? signatureRevalidation.EntryPathIn(installation.ArtifactManifestJson, targetDir) : targetDir;
 
         if (IsPresentOnDisk(manifest, targetDir, targetPath, installation.ArtifactSha256, installation.ArtifactManifestJson))
             return targetDir;
@@ -203,22 +191,6 @@ internal sealed partial class PluginArtifactRePuller(
             return null;
         }
 
-        if (repo is not null)
-        {
-            VerifyRePulledSignatureOrThrow(
-                stagedPath,
-                isWasm,
-                installation.ArtifactManifestJson,
-                Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(installation.ArtifactManifestJson).Signature,
-                manifest.SignedBy,
-                candidates,
-                options.RequireSignatureWasm);
-        }
-        else
-        {
-            VerifyStoredArtifactVerdictOrThrow(stagedPath, isWasm, installation.SignatureStatus, options.RequireSignatureWasm, logger);
-        }
-
         await File.WriteAllTextAsync(
             Path.Combine(staging.Directory, InstalledPluginManifest.FileName), installation.ArtifactManifestJson, cancellationToken);
         await PluginArtifactDigestMarker.WriteAsync(staging.Directory, installation.ArtifactSha256, cancellationToken);
@@ -250,21 +222,6 @@ internal sealed partial class PluginArtifactRePuller(
         }
     }
 
-    internal static void VerifyStoredArtifactVerdictOrThrow(
-        string targetPath, bool isWasm, SignatureStatus recordedStatus, bool requireSignatureWasm, ILogger? logger = null)
-    {
-        if (!isWasm || !requireSignatureWasm || recordedStatus == SignatureStatus.Verified)
-            return;
-
-        PluginInstalledArtifacts.TryDelete(targetPath, logger ?? NullLogger.Instance);
-        throw new PluginInstallFailedException(
-            recordedStatus == SignatureStatus.VerificationFailed
-                ? PluginRepositoryService.SignatureRequiredCode
-                : "signature_" + PluginSignatureVerifier.KeyNotConfigured,
-            $"The stored WASM artifact was recorded as {recordedStatus} when it was installed, and its repository no longer exists, "
-            + "so no signing key can be resolved to verify it now. Plugins:RequireSignatureWasm is enabled.");
-    }
-
     private async Task TryRepopulateStoredArtifactAsync(
         PluginRepositoryRelease release, string targetPath, byte[]? ociLayerBlob, CancellationToken cancellationToken)
     {
@@ -278,35 +235,6 @@ internal sealed partial class PluginArtifactRePuller(
                 ex,
                 "Plugin artifact store: could not re-populate the cluster's copy of release {Version} ({Digest}); this replica keeps the artifact it re-pulled, and the next one re-pulls too.",
                 release.Version, release.Sha256);
-        }
-    }
-
-    internal static void VerifyRePulledSignatureOrThrow(
-        string targetPath,
-        bool isWasm,
-        string manifestJson,
-        string? manifestSignature,
-        string? manifestSignedBy,
-        IReadOnlyList<SigningKeyCandidate> candidates,
-        bool requireSignatureWasm)
-    {
-        if (!isWasm || !requireSignatureWasm)
-            return;
-
-        var sigResult = PluginSignatureVerifier.Verify(
-            targetPath,
-            manifestJson,
-            manifestSignature,
-            manifestSignedBy,
-            candidates);
-
-        if (sigResult.Status != SignatureStatus.Verified)
-        {
-            PluginInstalledArtifacts.TryDelete(targetPath, NullLogger.Instance);
-            var reason = sigResult.Reason ?? PluginRepositoryService.SignatureRequiredCode;
-            throw new PluginInstallFailedException(
-                PluginSignatureVerifier.JudgesArtifact(sigResult.Reason) ? PluginRepositoryService.SignatureRequiredCode : $"signature_{sigResult.Reason}",
-                $"Re-pulled WASM artifact signature verification failed ({reason}). Plugins:RequireSignatureWasm is enabled.");
         }
     }
 
@@ -380,7 +308,7 @@ internal sealed partial class PluginArtifactRePuller(
         }
 
         var versionDirectory = Path.Combine(PluginInstalledArtifacts.ResolveInstallRoot(options), repositoryId.ToString("D"), version);
-        if (!signatureRevalidation.TryEntryPathIn(manifestJson, versionDirectory, manifest.ModuleAssetName ?? string.Empty, out var path))
+        if (!signatureRevalidation.TryEntryPathIn(manifestJson, versionDirectory, out var path))
             return null;
 
         byte[] content;
@@ -433,7 +361,7 @@ internal sealed partial class PluginArtifactRePuller(
             Directory.CreateDirectory(stagingDir);
             var entryPath = stagingDir;
             if (manifest.Builds is null
-                && !signatureRevalidation.TryEntryPathIn(manifestJson, stagingDir, manifest.ModuleAssetName ?? string.Empty, out entryPath))
+                && !signatureRevalidation.TryEntryPathIn(manifestJson, stagingDir, out entryPath))
                 return null;
             var token = repo.CredentialId is Guid credentialId
                 ? await credentialStore.GetTokenAsync(credentialId, cancellationToken)

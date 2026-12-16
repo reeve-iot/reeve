@@ -53,7 +53,7 @@ internal sealed class TriggerLaneRig
             TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), Time, new ReplicaEligibility(),
-            PermissivePluginGenerationGuard.Instance, source, TestTriggerSync.Serving(),
+            source, TestTriggerSync.Serving(),
             TestTriggerSync.Lanes(Rule, Assignments, DeclaredOwnerOf, clustered));
     }
 

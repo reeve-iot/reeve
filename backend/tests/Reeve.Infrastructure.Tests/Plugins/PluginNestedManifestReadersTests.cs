@@ -9,13 +9,13 @@ public sealed class PluginNestedManifestReadersTests : IDisposable
     private const string NativeType = "native.type";
     private readonly string _root = Path.Combine(Path.GetTempPath(), "reeve-nested-" + Guid.NewGuid().ToString("N"));
     private string RealDir => Path.Combine(_root, "repo", "1.0.0");
-    private string WasmLayerDir => Path.Combine(_root, "repo", "2.1.0");
-    private string PlantedDir => Path.Combine(WasmLayerDir, "2.1.0");
+    private string OtherLayerDir => Path.Combine(_root, "repo", "2.1.0");
+    private string PlantedDir => Path.Combine(OtherLayerDir, "2.1.0");
 
     public PluginNestedManifestReadersTests()
     {
         Write(RealDir, NativeManifest("1.0.0"));
-        Write(WasmLayerDir, "{\"pluginTypeId\":\"wasm.type\",\"version\":\"2.1.0\",\"loader\":\"wasm\",\"moduleAssetName\":\"m.wasm\"}");
+        Write(OtherLayerDir, "{\"pluginTypeId\":\"other.type\",\"version\":\"2.1.0\",\"dllAssetName\":\"Reeve.Plugins.Other.dll\"}");
         Write(PlantedDir, NativeManifest("2.1.0"));
     }
 
@@ -38,7 +38,7 @@ public sealed class PluginNestedManifestReadersTests : IDisposable
     {
         var found = InstalledPluginManifest.ScanInstallRoot(_root);
 
-        found.Select(m => m.DirectoryPath).Should().BeEquivalentTo(RealDir, WasmLayerDir);
+        found.Select(m => m.DirectoryPath).Should().BeEquivalentTo(RealDir, OtherLayerDir);
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class PluginNestedManifestReadersTests : IDisposable
     {
         var cache = new InstalledPluginManifestCache();
 
-        cache.ScanInstallRoot(_root).Select(m => m.DirectoryPath).Should().BeEquivalentTo(RealDir, WasmLayerDir);
+        cache.ScanInstallRoot(_root).Select(m => m.DirectoryPath).Should().BeEquivalentTo(RealDir, OtherLayerDir);
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed class PluginNestedManifestReadersTests : IDisposable
 
         deleted.Should().Be(1);
         Directory.Exists(RealDir).Should().BeFalse();
-        Directory.Exists(WasmLayerDir).Should().BeTrue("the wasm plugin's layer is not the native type's artifact");
+        Directory.Exists(OtherLayerDir).Should().BeTrue("another type's layer is not this type's artifact");
         Directory.Exists(PlantedDir).Should().BeTrue();
     }
 

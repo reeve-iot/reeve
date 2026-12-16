@@ -161,7 +161,7 @@ internal sealed partial class PluginTypeCatchUp(
 
         var replaced = PluginVersionRetention.ReplacedVersion(() => runtimeRecords.Read(entry.TypeId), entry.InstalledVersion!);
         var installEvent = new PluginInstallEvent(
-            entry.RepositoryId!.Value.ToString("D"), entry.TypeId, entry.InstalledVersion!, Kind: string.Empty, replicaIdentity.ReplicaId);
+            entry.RepositoryId!.Value.ToString("D"), entry.TypeId, entry.InstalledVersion!, replicaIdentity.ReplicaId);
 
         using var timeout = new CancellationTokenSource(DeferredWorkRetry.Grown(options.Value.TypeCatchUpTimeout, options.Value, attempt), timeProvider);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping, timeout.Token);

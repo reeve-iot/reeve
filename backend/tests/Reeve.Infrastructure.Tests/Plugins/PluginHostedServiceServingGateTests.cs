@@ -10,7 +10,6 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Reeve.PluginAbstractions;
 using Xunit;
@@ -138,8 +137,6 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
         var options = Options.Create(new PluginsOptions { PluginsDirectory = _root });
         return new PluginHostedService(
             _manager, registry,
-            new WasmBootRegistrationActivator(Substitute.For<IWasmRegistrar>(), registry, options,
-                NullLogger<WasmBootRegistrationActivator>.Instance, scopes, Records(registry)),
             new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(), NullLogger<PluginArtifactBootReconciler>.Instance),
             new PluginOrphanArtifactBootReporter(
                 new Reeve.Tests.Shared.Fakes.FakePluginInstallationRecords(), options, NullLogger<PluginOrphanArtifactBootReporter>.Instance),

@@ -194,13 +194,11 @@ public sealed class PluginSignatureVerifierMlDsaTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, true)]
-    public void Enforcement_refuses_to_start_on_a_platform_without_ml_dsa_and_only_then(bool requireNative, bool requireWasm, bool startsAnyway)
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Enforcement_refuses_to_start_on_a_platform_without_ml_dsa_and_only_then(bool requireSignature, bool startsAnyway)
     {
-        var options = new PluginsOptions { RequireSignature = requireNative, RequireSignatureWasm = requireWasm };
+        var options = new PluginsOptions { RequireSignature = requireSignature };
 
         var withoutMlDsa = new PluginsOptionsValidator(() => false).Validate(null, options);
         var withMlDsa = new PluginsOptionsValidator(() => true).Validate(null, options);
@@ -212,16 +210,16 @@ public sealed class PluginSignatureVerifierMlDsaTests : IDisposable
     [Fact]
     public void A_single_file_artefact_is_verified_over_the_file_hash_and_its_manifest()
     {
-        var path = Path.Combine(layer, "module.wasm");
-        File.WriteAllText(path, "wasm");
-        var manifest = "{\"pluginTypeId\":\"w\",\"loader\":\"wasm\",\"version\":\"1.0.0\"}";
+        var path = Path.Combine(layer, "Plugin.dll");
+        File.WriteAllText(path, "payload");
+        var manifest = "{\"pluginTypeId\":\"w\",\"version\":\"1.0.0\"}";
         var signature = key.SignSingleFile(manifest, path);
 
         PluginSignatureVerifier.Verify(path, manifest, signature, null, [key.Candidate()]).Status.Should().Be(SignatureStatus.Verified);
         PluginSignatureVerifier.Verify(path, manifest.Replace("1.0.0", "2.0.0"), signature, null, [key.Candidate()])
             .Status.Should().Be(SignatureStatus.VerificationFailed);
 
-        File.WriteAllText(path, "wasm!");
+        File.WriteAllText(path, "payload!");
         PluginSignatureVerifier.Verify(path, manifest, signature, null, [key.Candidate()]).Status.Should().Be(SignatureStatus.VerificationFailed);
     }
 

@@ -134,7 +134,7 @@ public sealed class TriggerRunModeDispatchTests : IAsyncLifetime
             TestTriggerSync.Reloader(), new SafeModeState(false, null),
             NullLogger<TriggerSyncRunner>.Instance, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
         await runner.RunCycleAsync(CancellationToken.None);
 
         captured.Should().NotBeNull("the runner must have armed the trigger");

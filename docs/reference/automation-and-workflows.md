@@ -162,13 +162,13 @@ A script-started run that parks on a wait before reaching an ending (`WaitForTri
 Each trigger type is a plugin registered under a string id. Triggers run off the request thread.
 
 A plugin's trigger type id must be its own. A plugin that runs in a pool describes its trigger types, and the backend
-registers them from that description: an id that is already registered by a built-in or WASM type, or by
+registers them from that description: an id that is already registered by a built-in type, or by
 another plugin, is refused for that plugin alone, logged, and the plugin's other trigger types are registered. A
 plugin's types follow its installed version and are removed when it is uninstalled. The trigger types of a pooled
 plugin are available once the pool described the plugin, at once when its description is stored, and its triggers
 wait for no restart after an install or an update: an update re-arms them on the new version at the next sync.
 
-**Where they run.** `Cron`, `Sun`, `Webhook` and every third-party or WASM trigger type run on **one** replica, the
+**Where they run.** `Cron`, `Sun`, `Webhook` and every third-party trigger type run on **one** replica, the
 one that holds the `trigger-host` role. When that replica drains or loses the role, its triggers stop firing. The other
 types (`StateChange`, `DeviceEvent`, the geofence and camera types) are armed on **every** replica, so the replica that
 received a broadcast can fire on it, and fire de-duplication collapses the fan-out to one run. State such a trigger
@@ -190,7 +190,7 @@ A replica's trigger sees only what that replica ingested, so the key is built on
 occurrence carries identically, never from a replica's clock. Sources with an observed-at (Zigbee2MQTT `last_seen`,
 plugins setting `LastUpdateUtc`, helper change times, location fixes, geofence crossings, events with an observed-at)
 get a key that names the occurrence. Sources without one (Zigbee2MQTT without `last_seen`, Home Assistant discovery,
-virtual devices, a WASM plugin's `device_emit_state`) get a key from a hash of the payload, which names only the
+virtual devices) get a key from a hash of the payload, which names only the
 payload.
 
 A state snapshot with no observed-at, no raw payload and no canonical values has no key. The trigger refuses it with a
@@ -214,12 +214,11 @@ inputs, debug mode) are read when a run is taken up. Every automation, trigger a
 and wakes their trigger lanes, with a 30 s sync as the backstop. A cycle rebuilds only a trigger whose identity differs
 from its row. Until a replica has rebuilt it, a run from the old plugin is refused and its fire wakes no parked run,
 so a stale plugin never answers an event the new configuration ignores. Editing the workflow, inputs or debug mode
-rebuilds nothing, and the next run on any replica uses the new values, including one already queued. A changed plugin
-grant re-arms an armed WASM trigger.
+rebuilds nothing, and the next run on any replica uses the new values, including one already queued.
 
 Each trigger's `StartAsync` gets 5 s. A start that throws or times out writes an in-memory failed-to-arm record (reason
 `TimedOut`, or `Faulted` with the exception message, and the UTC time), cleared when the trigger arms. An abandoned
-start is never armed and cannot fire an automation. A start that never finishes leaves a built-in or WASM trigger
+start is never armed and cannot fire an automation. A start that never finishes leaves a built-in trigger
 unarmed until the process restarts, and System status shows `automation.trigger_unarmed` (see [Traps](#traps)).
 
 A trigger of a plugin that runs in a pool is armed again after its pool restarted. The restart ends the trigger's scope
@@ -315,9 +314,6 @@ camera whose plugin reports no motion at all (an RTSP-only camera) can only use 
 A `DeviceEvent` trigger with no event type on a camera whose plugin reports motion also fires on each motion edge. Set
 its event type, or use `CameraMotion`.
 
-**WASM plugins cannot supply a fire payload.** A sandboxed trigger fires with an envelope holding just `id` and
-`firedAt`, so `${trigger.<field>}` is empty for it.
-
 ### How a fire becomes a run
 
 **What a fire payload may carry.** The host drops, with a warning naming the key and the rule (never the value), in the
@@ -362,7 +358,7 @@ outside below 10" fires whichever threshold crosses last: inside crossing while 
 outside crossing later finds inside satisfied and runs. One physical situation starts exactly one run.
 
 Only `StateChange` (a device canonical capability or a helper value) can answer "satisfied now?". `DeviceEvent`,
-`Webhook`, `Cron`, `Sun`, `Camera*`, `Geofence*` and every third-party or WASM type cannot, because an event has no
+`Webhook`, `Cron`, `Sun`, `Camera*`, `Geofence*` and every third-party type cannot, because an event has no
 value outside its own instant. A sibling bound to a device the workflow's owner may not view counts as not satisfied,
 and its state is not read, so the run cannot leak the device state one bit per fire. A failed lookup counts those
 siblings as not satisfied.
@@ -380,7 +376,7 @@ siblings as not satisfied.
 Time-of-day and sun windows are not available as `All` leaves: a window that opens needs a scheduled wake at its
 boundary, or "inside below 20 and after sunset" would go silent when sunset arrives after the temperature crossed.
 
-**Host-reserved configuration key.** Every trigger plugin, including a sandboxed one that never declared it, receives
+**Host-reserved configuration key.** Every trigger plugin receives
 `__triggerId` in its configuration: the trigger row's id as a GUID string, and the only stable identity a trigger has
 (`TriggerContext.OwnerId` is the automation author's user id). A stored value for that key is overwritten.
 
@@ -650,7 +646,7 @@ its body up to a hundred million times.
 over everything below. A `retryCount` or `retryBackoffSeconds` stored without it is ignored. With the node silent,
 `Workflow:Engine:RetryOnlyIdempotentBlocks` decides. It defaults to **true**: a block that declares itself idempotent
 is retried and any other runs once. The editor shows this as **Default: the block decides**. A plugin block forwards
-what its plugin declares, and a WASM descriptor that omits the field counts as `false`. With the key `false`, a silent
+what its plugin declares. With the key `false`, a silent
 node is retried whatever its block says.
 
 A retry covers a fixed list of exception types: a timeout, an `HttpRequestException`, and a `TaskCanceledException` the

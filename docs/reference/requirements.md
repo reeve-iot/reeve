@@ -358,7 +358,7 @@ edit applies from the next run, including one already queued.
 what the trigger type declares. Read it as `${trigger.<field>}` in expressions. A wait-for-trigger block returns the
 payload of the fire that released it, and the payload survives a wait. It is not visible inside a sub-canvas. A value
 that breaks the payload limits loses its own key, not the run. `Cron`, `Sun`, `Webhook`, `StateChange` and the two
-geofence triggers carry only `id` and `firedAt`, and so does any trigger from a WASM plugin.
+geofence triggers carry only `id` and `firedAt`.
 
 **Camera triggers** bind to the canonical `Camera` type, so any camera plugin can drive them.
 
@@ -489,11 +489,10 @@ same way you recover from total loss.
 Integrations are plugins. The pages [Plugins](plugins.md), [Plugin distribution](plugin-distribution.md) and
 [Integrations](integrations.md) hold the detail. This section lists what an operator can rely on.
 
-### Two lanes, one pipeline
+### One manifest, one pipeline
 
-A plugin uses one of two loaders: native (a .NET assembly in its own load context in a pool process) or WebAssembly (a
-capability sandbox). Both share one manifest, one permission and consent model and one install pipeline. What each lane
-guarantees is in [plugin trust](../architecture/security/plugin-trust.md).
+A plugin is a .NET assembly in its own load context in a pool process. It has one manifest, one permission and consent
+model and one install pipeline. What that guarantees is in [plugin trust](../architecture/security/plugin-trust.md).
 
 A plugin ships no frontend code. It declares a configuration schema and server-driven views, which the web
 application renders generically. Text supplied by a plugin author is shown quarantined and attributed. A plugin
@@ -523,7 +522,7 @@ that asks for a code outside the set is refused at install and not loaded.
   entered in field *label*". Each instance may then reach only the host its own configuration holds in that field.
   A value that does not parse is refused on save. See [config host tokens](plugins.md#config-host-tokens).
 - Deleting the last instance keeps the grant and consent. Uninstalling the type removes them.
-- A change to the grant reaches running instances, armed WASM triggers and alert subscribers on every replica. A
+- A change to the grant reaches running instances and alert subscribers on every replica. A
   replica dispatches to a plugin only after it has applied the new grant.
 
 A required configuration field that the create request leaves out is filled with the default the plugin's factory
@@ -785,7 +784,7 @@ removed while the workload had not been `Healthy` since its last deploy, it is n
 ### Updates
 
 An update changes the plugin type's version and applies configuration and workload parameters to the selected
-instance. Without an instance id it targets the oldest one. Native reload and WASM activation cover all running
+instance. Without an instance id it targets the oldest one. A reload covers all running
 and enabled instances of the type, and siblings stay enabled.
 
 When several instances of a type have managed workloads, the update plans and health-gates all of them in one
@@ -840,8 +839,7 @@ Several backend replicas can run behind a load balancer with no session affinity
   while a replica outside its build window holds a lease. The migration job does the same.
 - Admin hub membership is rechecked when an access change is applied and every 5 seconds, so a revoked user
   leaves the broadcast group within one interval.
-- Any replica serves a request for an installed plugin type. A WASM instance runs on every replica, and a native
-  instance runs at the host of its pool.
+- Any replica serves a request for an installed plugin type. An instance runs at the host of its pool.
   Enabling, disabling, editing or deleting an instance, or changing its grant, takes effect on every replica once
   the write is acknowledged. For a moment the instance can read "not running", and the plugins page refetches
   while an enabled instance starts. A disabled instance's workloads run only after it is enabled and consent

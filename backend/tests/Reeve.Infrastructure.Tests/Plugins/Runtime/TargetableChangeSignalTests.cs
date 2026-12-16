@@ -44,7 +44,7 @@ public sealed class TargetableChangeSignalTests
         _signals.Should().Be(1);
     }
 
-    private static PluginInstallEvent Install() => new(Guid.NewGuid().ToString("D"), "acme", "1.0.0", "Native", "this-replica");
+    private static PluginInstallEvent Install() => new(Guid.NewGuid().ToString("D"), "acme", "1.0.0", "this-replica");
 
     private PluginInstallBroadcaster Broadcaster()
     {
@@ -60,7 +60,6 @@ public sealed class TargetableChangeSignalTests
             identity, locks, activator, NullLogger<PluginInstallBroadcaster>.Instance,
             new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(),
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            reconciler: Substitute.For<Reeve.Infrastructure.Plugins.Wasm.IWasmRegistryReconciler>(),
             runtimeRecords: _records,
             installGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight());
     }

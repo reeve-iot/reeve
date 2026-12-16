@@ -289,7 +289,7 @@ describe('PluginsPage', () => {
       { ...pluginTypeFixture, poolId: 'garage', runsInPool: true },
       { ...secondPluginType, poolId: 'default', runsInPool: true },
       { ...configFlowPluginType, poolId: null, runsInPool: true },
-      { ...secondPluginType, pluginTypeId: 'acme/wasm-widget', displayName: 'Wasm widget', poolId: null, runsInPool: false },
+      { ...secondPluginType, pluginTypeId: 'acme/local-widget', displayName: 'Local widget', poolId: null, runsInPool: false },
     ])
     vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([])
 

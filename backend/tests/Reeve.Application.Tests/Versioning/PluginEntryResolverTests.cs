@@ -147,29 +147,14 @@ public sealed class PluginEntryResolverTests
     }
 
     [Fact]
-    public void A_wasm_manifest_has_no_native_entry_and_is_never_refused_for_it()
+    public void A_manifest_without_a_dll_asset_is_refused_as_invalid_whatever_else_it_carries()
     {
-        var json = """{"loader":"wasm","moduleAssetName":"m.wasm","sha256":"digest","signature":"sig"}""";
+        var json = """{"sha256":"digest","signature":"sig"}""";
 
         var result = PluginEntryResolver.Resolve(json, Path.GetTempPath(), HostRuntimeVersion.Current);
 
-        result.Entry.Should().Be(new PluginEntry.NotNative());
+        result.Entry.Should().BeOfType<PluginEntry.Refused>().Which.Reason.Should().Be("invalid_manifest");
         result.Release.Should().Be(new PluginReleaseFacts("digest", "sig", new CompatibilityRange(null, null)));
-    }
-
-    [Fact]
-    public void The_wasm_floor_is_judged_on_its_own_and_not_by_the_native_resolution()
-    {
-        var sdk = LoadedSdkVersion.Current;
-        string Wasm(string? floor) =>
-            $$"""{"loader":"wasm","moduleAssetName":"m.wasm"{{(floor is null ? "" : $",\"minSdkVersion\":\"{floor}\"")}}}""";
-
-        PluginEntryResolver.JudgeWasmFloor(Wasm($"{sdk.Major}.0.0"), HostRuntimeVersion.Current).Should().BeNull();
-        PluginEntryResolver.JudgeWasmFloor(Wasm(null), HostRuntimeVersion.Current)!.Reason.Should().Be("sdk_floor_missing");
-        PluginEntryResolver.JudgeWasmFloor(Wasm($"{sdk.Major + 1}.0.0"), HostRuntimeVersion.Current)!.Reason.Should().Be("sdk_major_mismatch");
-        PluginEntryResolver.JudgeWasmFloor(Wasm($"{sdk.Major}.{sdk.Minor + 1}.0"), HostRuntimeVersion.Current)!.Reason.Should().Be("sdk_too_old");
-        PluginEntryResolver.JudgeWasmFloor(Wasm($"{sdk.Major}.{sdk.Minor + 1}.0"), new HostRuntimeVersion(10, WarnOnFloor: true)).Should().BeNull();
-        PluginEntryResolver.ResolveManifest(Wasm(null), HostRuntimeVersion.Current).Entry.Should().Be(new PluginEntry.NotNative());
     }
 
     [Fact]

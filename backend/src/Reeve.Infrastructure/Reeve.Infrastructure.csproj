@@ -58,7 +58,6 @@
     <PackageReference Include="Fido2" />
     <PackageReference Include="Fido2.Models" />
     <PackageReference Include="Fido2.AspNet" />
-    <PackageReference Include="Extism.Sdk" />
     <PackageReference Include="NSec.Cryptography" />
     <PackageReference Include="StackExchange.Redis" />
     <PackageReference Include="OpenTelemetry" />
@@ -117,6 +116,4 @@
       <_Parameter1>Reeve.PluginDev.IntegrationTests</_Parameter1>
     </AssemblyAttribute>
   </ItemGroup>
-
-  <Import Project="ExtismRuntime.targets" />
 </Project>

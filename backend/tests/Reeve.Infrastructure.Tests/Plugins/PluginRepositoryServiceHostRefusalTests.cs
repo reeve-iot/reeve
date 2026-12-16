@@ -75,21 +75,10 @@ public sealed class PluginRepositoryServiceHostRefusalTests
             new HostRuntimeVersion(10), unattended: false);
 
     [Fact]
-    public void A_wasm_release_is_judged_by_its_sdk_floor_at_install()
-    {
-        string Wasm(string? floor) =>
-            $$"""{"pluginTypeId":"p","loader":"wasm","moduleAssetName":"p.wasm"{{(floor is null ? "" : $",\"minSdkVersion\":\"{floor}\"")}}}""";
-
-        Refusal(Wasm(null), runtime: 10)!.Value.Reason.Should().Be("sdk_floor_missing");
-        Refusal(Wasm(FloorOtherMajor), runtime: 10)!.Value.Reason.Should().Be("sdk_major_mismatch");
-        Refusal(Wasm(FloorMet), runtime: 10).Should().BeNull();
-    }
-
-    [Fact]
-    public void An_attended_install_in_warn_mode_admits_a_too_old_wasm_floor_and_an_unattended_one_refuses_it()
+    public void An_attended_install_in_warn_mode_admits_a_too_old_floor_and_an_unattended_one_refuses_it()
     {
         var manifest =
-            $$"""{"pluginTypeId":"p","loader":"wasm","moduleAssetName":"p.wasm","minSdkVersion":"{{FloorTooNew}}"}""";
+            $$"""{"pluginTypeId":"p","dllAssetName":"P.dll","minSdkVersion":"{{FloorTooNew}}"}""";
         var warn = new HostRuntimeVersion(10, WarnOnFloor: true);
 
         PluginReleaseManifest.HostRefusal(manifest, "p", "1.0.0", warn, unattended: false)

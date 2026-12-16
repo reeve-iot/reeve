@@ -337,7 +337,7 @@ public sealed class WorkloadFacadeTests
         var inProcess = Substitute.For<IPluginFactory>();
         inProcess.PluginTypeId.Returns(PooledRig.FixtureTypeId);
         var registry = PooledFactories.EmptyRegistry(TimeProvider.System);
-        registry.TryRegister(inProcess, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
+        registry.Register(inProcess, "1.0.0");
         await using var rig = await PooledRig.StartAsync(poolHostRule: RuleOf(clustered: true, new FixedPoolAssignments()), registry: registry);
 
         (await OwnershipSeenAsync(rig, WorkloadSessionOwnership.Remote)).Should().Be(WorkloadSessionOwnership.Remote);

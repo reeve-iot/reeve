@@ -18,7 +18,6 @@ using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.PluginAbstractions;
 using Xunit;
@@ -32,7 +31,6 @@ public sealed class PluginInstallBroadcasterTests
         IPluginInstallActivator? activator = null,
         IReplicaIdentity? identity = null,
         IClusterMutexProvider? lockProvider = null,
-        IWasmRegistryReconciler? reconciler = null,
         IPluginInstalledArtifactDeleter? artifactDeleter = null,
         IServiceScopeFactory? scopeFactory = null,
         ILogger<PluginInstallBroadcaster>? logger = null,
@@ -57,7 +55,6 @@ public sealed class PluginInstallBroadcasterTests
             activationGate: activationGate ?? new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             clusterBus: clusterBus ?? new FakeClusterBus(),
             installGate: installGate ?? new PluginInstallInFlight(),
-            reconciler: reconciler,
             artifactDeleter: artifactDeleter,
             scopeFactory: scopeFactory,
             runtimeRecords: runtimeRecords ?? Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
@@ -157,7 +154,7 @@ public sealed class PluginInstallBroadcasterTests
         var broadcaster = Build(activator: activator, identity: identity);
 
         await broadcaster.ProcessMessageAsync(
-            new PluginInstallEvent("repo", "type", "1.0.0", "Block", "replica-A"),
+            new PluginInstallEvent("repo", "type", "1.0.0", "replica-A"),
             CancellationToken.None);
 
         await activator.DidNotReceiveWithAnyArgs().EnsureLocalAndActivateAsync(default!, default);
@@ -171,7 +168,7 @@ public sealed class PluginInstallBroadcasterTests
         var broadcaster = Build(activator: activator, lockProvider: lockProvider);
 
         await broadcaster.ProcessMessageAsync(
-            new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "DeviceDriver", "replica-B"),
+            new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "replica-B"),
             CancellationToken.None);
 
         await activator.DidNotReceiveWithAnyArgs().EnsureLocalAndActivateAsync(default!, default);
@@ -192,7 +189,7 @@ public sealed class PluginInstallBroadcasterTests
         var activator = Substitute.For<IPluginInstallActivator>();
         var broadcaster = Build(activator: activator, identity: identity, lockProvider: lockProvider);
 
-        var evt = new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "DeviceDriver", "replica-B");
+        var evt = new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "replica-B");
         await broadcaster.ApplyInstallAsync(evt, CancellationToken.None);
 
         await lockProvider.Received(1).TryAcquireAsync(
@@ -211,7 +208,7 @@ public sealed class PluginInstallBroadcasterTests
         var broadcaster = Build(activator: activator, lockProvider: lockProvider);
 
         var outcome = await broadcaster.ApplyInstallAsync(
-            new PluginInstallEvent("repo", "type", "1.0.0", "Trigger", "replica-B"), CancellationToken.None);
+            new PluginInstallEvent("repo", "type", "1.0.0", "replica-B"), CancellationToken.None);
 
         outcome.DidNotRun.Should().Be(DidNotRunReason.Busy);
         await activator.DidNotReceiveWithAnyArgs().EnsureLocalAndActivateAsync(default!, default);
@@ -228,7 +225,7 @@ public sealed class PluginInstallBroadcasterTests
         var broadcaster = Build(activator: activator, lockProvider: lockProvider);
 
         var outcome = await broadcaster.ApplyInstallAsync(
-            new PluginInstallEvent("repo", "type", "1.0.0", "Trigger", "replica-B"), CancellationToken.None);
+            new PluginInstallEvent("repo", "type", "1.0.0", "replica-B"), CancellationToken.None);
 
         outcome.DidNotRun.Should().Be(DidNotRunReason.Busy, "a caller retries a busy answer once the replica serves");
         await activator.DidNotReceiveWithAnyArgs().EnsureLocalAndActivateAsync(default!, default);
@@ -267,7 +264,7 @@ public sealed class PluginInstallBroadcasterTests
         var replicaB = Build(activator: activatorB, identity: identityB, lockProvider: globalLock);
         var replicaC = Build(activator: activatorC, identity: identityC, lockProvider: globalLock);
 
-        var evt = new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "DeviceDriver", "replica-A");
+        var evt = new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "replica-A");
 
         await replicaB.ApplyInstallAsync(evt, CancellationToken.None);
         await replicaC.ApplyInstallAsync(evt, CancellationToken.None);
@@ -291,7 +288,7 @@ public sealed class PluginInstallBroadcasterTests
             scopeFactory: ScopeFactoryWithInstallations(Installation("com.example.other", "1.0.0")));
 
         var outcome = await broadcaster.ApplyInstallAsync(
-            new PluginInstallEvent("repo-1", "com.example.driver", "1.0.0", "DeviceDriver", "replica-B"),
+            new PluginInstallEvent("repo-1", "com.example.driver", "1.0.0", "replica-B"),
             CancellationToken.None);
 
         outcome.DidNotRun.Should().Be(DidNotRunReason.Declined);
@@ -308,7 +305,7 @@ public sealed class PluginInstallBroadcasterTests
             scopeFactory: ScopeFactoryWithInstallations(Installation("com.example.driver", "2.0.0")));
 
         var outcome = await broadcaster.ApplyInstallAsync(
-            new PluginInstallEvent("repo-1", "com.example.driver", "1.0.0", "DeviceDriver", "replica-B"),
+            new PluginInstallEvent("repo-1", "com.example.driver", "1.0.0", "replica-B"),
             CancellationToken.None);
 
         outcome.DidNotRun.Should().Be(DidNotRunReason.Declined);
@@ -324,7 +321,7 @@ public sealed class PluginInstallBroadcasterTests
             lockProvider: GrantingLockProvider(),
             scopeFactory: ScopeFactoryWithInstallations(Installation("com.example.driver", "2.0.0")));
 
-        var evt = new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "DeviceDriver", "replica-B");
+        var evt = new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "replica-B");
         await broadcaster.ApplyInstallAsync(evt, CancellationToken.None);
 
         await activator.Received(1).EnsureLocalAndActivateAsync(evt, Arg.Any<CancellationToken>());
@@ -340,7 +337,7 @@ public sealed class PluginInstallBroadcasterTests
             scopeFactory: ScopeFactoryWithInstallations(Installation("com.example.driver", "2.0.0")));
         RegistryCommit commit = write => false;
 
-        var evt = new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "DeviceDriver", "replica-B");
+        var evt = new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "replica-B");
         await ((IPluginTypeApplier)broadcaster).ApplyInstallAsync(evt, commit, CancellationToken.None);
 
         await activator.Received(1).EnsureLocalAndActivateAsync(evt, commit, Arg.Any<CancellationToken>());
@@ -357,7 +354,7 @@ public sealed class PluginInstallBroadcasterTests
             runtimeRecords: UnbootedRecords());
 
         var outcome = await broadcaster.ApplyInstallAsync(
-            new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "DeviceDriver", "replica-B"),
+            new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "replica-B"),
             new CancellationToken(canceled: true));
 
         outcome.Calls.Should().BeEmpty();
@@ -387,10 +384,10 @@ public sealed class PluginInstallBroadcasterTests
         var broadcaster = Build(activator: activator, lockProvider: lockProvider);
 
         var first = broadcaster.ApplyInstallAsync(
-            new PluginInstallEvent("repo-1", "com.example.driver", "1.0.0", "DeviceDriver", "replica-B"), CancellationToken.None);
+            new PluginInstallEvent("repo-1", "com.example.driver", "1.0.0", "replica-B"), CancellationToken.None);
         await firstEntered.Task;
         var second = broadcaster.ApplyInstallAsync(
-            new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "DeviceDriver", "replica-B"), CancellationToken.None);
+            new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "replica-B"), CancellationToken.None);
 
         second.IsCompleted.Should().BeFalse("the second waits on the type's activation gate");
         gateOpen.SetResult();
@@ -400,28 +397,27 @@ public sealed class PluginInstallBroadcasterTests
     }
 
     [Fact]
-    public async Task A_confirmed_uninstalled_install_root_type_deletes_its_artifact_before_evicting()
+    public async Task A_confirmed_uninstalled_install_root_type_deletes_its_artifact_before_forgetting_the_type()
     {
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader("orphan-driver");
-        var wasm = Substitute.For<IWasmRegistryReconciler>();
-        wasm.IsRegisteredFromDirectory("orphan-driver", root.TypeDirectory).Returns(true);
-        wasm.Evict("orphan-driver").Returns(true);
+        var registry = LoadedType("orphan-driver");
         var scopeFactory = ScopeFactoryWithTombstoneReader(state);
+        var registeredWhenDeleted = false;
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
-        var broadcaster = Build(reconciler: wasm, scopeFactory: scopeFactory,
+        deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(_ =>
+        {
+            registeredWhenDeleted = registry.IsInstanceless("orphan-driver");
+            return 1;
+        });
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: scopeFactory,
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options);
 
         await Sweep(broadcaster, state);
 
         deleter.Received(1).TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>());
-        wasm.Received(1).Evict("orphan-driver");
-        Received.InOrder(() =>
-        {
-            deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>());
-            wasm.Evict("orphan-driver");
-        });
+        registeredWhenDeleted.Should().BeTrue();
+        registry.IsInstanceless("orphan-driver").Should().BeFalse();
     }
 
     [Fact]
@@ -429,15 +425,14 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader("orphan-driver");
-        var wasm = Substitute.For<IWasmRegistryReconciler>();
-        wasm.IsRegisteredFromDirectory("orphan-driver", root.TypeDirectory).Returns(true);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
         var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
         records.RecordBlocks("orphan-driver", BlockSwapOutcome.Live("1.0.0"));
         records.RecordAlertSubscribers("orphan-driver", AlertSubscriberSwapOutcome.Live("1.0.0"));
         var slots = new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots { Holding = { "orphan-driver" } };
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options, runtimeRecords: records,
             alertSubscribers: slots);
 
@@ -453,8 +448,7 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader("orphan-driver");
-        var wasm = Substitute.For<IWasmRegistryReconciler>();
-        wasm.IsRegisteredFromDirectory("orphan-driver", root.TypeDirectory).Returns(true);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
         var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
@@ -468,7 +462,7 @@ public sealed class PluginInstallBroadcasterTests
             if (records.Read(typeId).Retirement?.Result == BlockRetirementResult.Removed)
                 removed.TrySetResult();
         };
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options, runtimeRecords: records,
             activationGate: activationGate, blockRetirements: retirements);
 
@@ -491,8 +485,7 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader("orphan-driver");
-        var wasm = Substitute.For<IWasmRegistryReconciler>();
-        wasm.IsRegisteredFromDirectory("orphan-driver", root.TypeDirectory).Returns(true);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
         var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
@@ -507,7 +500,7 @@ public sealed class PluginInstallBroadcasterTests
         var release = rig.Release(
             scopes,
             rig.Registrar(), NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>.Instance);
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options, runtimeRecords: records,
             activationGate: activationGate, blockRetirements: retirements, pooledTypeRelease: release);
 
@@ -555,14 +548,13 @@ public sealed class PluginInstallBroadcasterTests
         Reeve.Infrastructure.Plugins.NativeBlockRetirements retirements,
         Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar registrar)
     {
-        var wasm = Substitute.For<IWasmRegistryReconciler>();
-        wasm.IsRegisteredFromDirectory("orphan-driver", root.TypeDirectory).Returns(true);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
         var release = rig.Release(
             new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingScopes(), registrar,
             NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>.Instance);
-        return Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        return Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options, runtimeRecords: records,
             activationGate: rig.Gate, blockRetirements: retirements, pooledTypeRelease: release);
     }
@@ -572,20 +564,20 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader("orphan-driver");
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         var lostHandle = LostLockHandle();
         var lockProvider = Substitute.For<IClusterMutexProvider>();
         lockProvider.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IClusterMutex?>(lostHandle));
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: lockProvider, artifactDeleter: deleter, pluginsOptions: root.Options);
 
         var retry = await Sweep(broadcaster, state);
 
         retry.Should().BeTrue("the type is still registered and the next sweep decides again");
         deleter.DidNotReceive().TryDeleteInstalledArtifactsBefore(Arg.Any<string>(), Arg.Any<DateTimeOffset>());
-        wasm.DidNotReceive().Evict(Arg.Any<string>());
+        registry.IsInstanceless(TypeUnderSweep).Should().BeTrue();
     }
 
     [Fact]
@@ -593,15 +585,15 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader("orphan-driver");
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options);
 
         await Sweep(broadcaster, state, stillUninstalled: _ => false);
 
         deleter.DidNotReceive().TryDeleteInstalledArtifactsBefore(Arg.Any<string>(), Arg.Any<DateTimeOffset>());
-        wasm.DidNotReceive().Evict(Arg.Any<string>());
+        registry.IsInstanceless(TypeUnderSweep).Should().BeTrue();
     }
 
     [Fact]
@@ -618,7 +610,7 @@ public sealed class PluginInstallBroadcasterTests
             },
             clock);
         var state = new TestTombstoneReader();
-        var broadcaster = Build(reconciler: LoadedWasm("orphan-driver", root.TypeDirectory),
+        var broadcaster = Build(pluginRegistry: LoadedType("orphan-driver"),
             scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: Substitute.For<IPluginInstalledArtifactDeleter>(),
             pluginsOptions: root.Options, manifestCache: cache);
@@ -643,13 +635,11 @@ public sealed class PluginInstallBroadcasterTests
         var cache = new InstalledPluginManifestCache(InstalledPluginManifest.TryRead, clock);
         var lateDirectory = Path.Combine(
             Path.GetDirectoryName(Path.GetDirectoryName(root.TypeDirectory))!, "other-repo", "1.0.0");
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
-        wasm.IsRegisteredFromDirectory("late-driver", lateDirectory).Returns(true);
-        wasm.Evict("late-driver").Returns(true);
+        var registry = LoadedType("late-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         deleter.TryDeleteInstalledArtifactsBefore("late-driver", Arg.Any<DateTimeOffset>()).Returns(1);
         var state = new TestTombstoneReader("late-driver");
-        var broadcaster = Build(reconciler: wasm,
+        var broadcaster = Build(pluginRegistry: registry,
             scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options,
             manifestCache: cache);
@@ -665,7 +655,7 @@ public sealed class PluginInstallBroadcasterTests
         await Sweep(broadcaster, state);
 
         deleter.Received(1).TryDeleteInstalledArtifactsBefore("late-driver", Arg.Any<DateTimeOffset>());
-        wasm.Received(1).Evict("late-driver");
+        registry.IsInstanceless("late-driver").Should().BeFalse();
     }
 
     [Fact]
@@ -675,9 +665,9 @@ public sealed class PluginInstallBroadcasterTests
         var clock = new AdvanceableClock(DateTimeOffset.UnixEpoch);
         var cache = new InstalledPluginManifestCache(InstalledPluginManifest.TryRead, clock);
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var state = new TestTombstoneReader();
-        var broadcaster = Build(reconciler: wasm,
+        var broadcaster = Build(pluginRegistry: registry,
             scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options,
             manifestCache: cache);
@@ -689,24 +679,24 @@ public sealed class PluginInstallBroadcasterTests
         await Sweep(broadcaster, state);
 
         deleter.DidNotReceive().TryDeleteInstalledArtifactsBefore(Arg.Any<string>(), Arg.Any<DateTimeOffset>());
-        wasm.DidNotReceive().Evict(Arg.Any<string>());
+        registry.IsInstanceless(TypeUnderSweep).Should().BeTrue();
     }
 
     [Fact]
     public async Task A_newer_artifact_blocks_the_eviction_and_is_not_retried()
     {
         using var root = new InstallRootFixture("orphan-driver");
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(-1);
         var state = new TestTombstoneReader("orphan-driver");
-        var broadcaster = Build(reconciler: wasm,
+        var broadcaster = Build(pluginRegistry: registry,
             scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options);
 
         var retry = await Sweep(broadcaster, state);
 
-        wasm.DidNotReceive().Evict(Arg.Any<string>());
+        registry.IsInstanceless(TypeUnderSweep).Should().BeTrue();
         retry.Should().BeFalse("a directory's time never moves back, so a later pass finds the same");
     }
 
@@ -718,7 +708,7 @@ public sealed class PluginInstallBroadcasterTests
         deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(-1);
         var state = new TestTombstoneReader("orphan-driver");
         var logger = new CapturingLogger();
-        var broadcaster = Build(reconciler: LoadedWasm("orphan-driver", root.TypeDirectory), logger: logger,
+        var broadcaster = Build(pluginRegistry: LoadedType("orphan-driver"), logger: logger,
             scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options);
 
@@ -732,11 +722,11 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader("orphan-driver");
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         var busy = Substitute.For<IClusterMutexProvider>();
         busy.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IClusterMutex?>(null));
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: busy, artifactDeleter: deleter, pluginsOptions: root.Options);
 
         var retry = await Sweep(broadcaster, state);
@@ -750,11 +740,11 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader("orphan-driver");
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
         var installGate = new PluginInstallInFlight();
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options, installGate: installGate);
 
         bool first;
@@ -764,7 +754,7 @@ public sealed class PluginInstallBroadcasterTests
 
         first.Should().BeTrue();
         second.Should().BeFalse();
-        wasm.Received(1).Evict("orphan-driver");
+        registry.IsInstanceless("orphan-driver").Should().BeFalse();
     }
 
     [Fact]
@@ -772,10 +762,10 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader("orphan-driver") { Fault = new InvalidOperationException("database unavailable") };
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options);
 
         var first = await Sweep(broadcaster, state);
@@ -784,7 +774,7 @@ public sealed class PluginInstallBroadcasterTests
 
         first.Should().BeTrue();
         second.Should().BeFalse();
-        wasm.Received(1).Evict("orphan-driver");
+        registry.IsInstanceless("orphan-driver").Should().BeFalse();
     }
 
     [Fact]
@@ -831,16 +821,16 @@ public sealed class PluginInstallBroadcasterTests
         using var root = new InstallRootFixture("orphan-driver");
         var uninstalledUtc = DateTimeOffset.UtcNow.AddSeconds(-5);
         var state = new TestTombstoneReader("orphan-driver") { UninstalledUtc = uninstalledUtc };
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options);
 
         await Sweep(broadcaster, state);
 
         deleter.Received(1).TryDeleteInstalledArtifactsBefore("orphan-driver", uninstalledUtc);
-        wasm.Received(1).Evict("orphan-driver");
+        registry.IsInstanceless("orphan-driver").Should().BeFalse();
     }
 
     [Fact]
@@ -851,15 +841,15 @@ public sealed class PluginInstallBroadcasterTests
         {
             FindOverride = (_, _) => Task.FromResult<DateTimeOffset?>(null),
         };
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options);
 
         await Sweep(broadcaster, state);
 
         deleter.DidNotReceive().TryDeleteInstalledArtifactsBefore(Arg.Any<string>(), Arg.Any<DateTimeOffset>());
-        wasm.DidNotReceive().Evict(Arg.Any<string>());
+        registry.IsInstanceless(TypeUnderSweep).Should().BeTrue();
     }
 
     [Fact]
@@ -869,15 +859,15 @@ public sealed class PluginInstallBroadcasterTests
         var firstUninstall = DateTimeOffset.UtcNow.AddHours(-1);
         var state = new TestTombstoneReader("orphan-driver") { UninstalledUtc = firstUninstall };
         state.FindOverride = (_, _) => Task.FromResult<DateTimeOffset?>(firstUninstall.AddSeconds(1));
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options);
 
         await Sweep(broadcaster, state);
 
         deleter.DidNotReceive().TryDeleteInstalledArtifactsBefore(Arg.Any<string>(), Arg.Any<DateTimeOffset>());
-        wasm.DidNotReceive().Evict(Arg.Any<string>());
+        registry.IsInstanceless(TypeUnderSweep).Should().BeTrue();
     }
 
     [Fact]
@@ -893,10 +883,10 @@ public sealed class PluginInstallBroadcasterTests
                 installMarker ??= await gate.EnterAsync("orphan-driver", CancellationToken.None);
                 return (IClusterMutex?)Substitute.For<IClusterMutex>();
             });
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         var state = new TestTombstoneReader("orphan-driver");
-        var broadcaster = Build(reconciler: wasm,
+        var broadcaster = Build(pluginRegistry: registry,
             scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: lockProvider, artifactDeleter: deleter, pluginsOptions: root.Options, installGate: gate);
 
@@ -904,7 +894,7 @@ public sealed class PluginInstallBroadcasterTests
         {
             await Sweep(broadcaster, state);
             deleter.DidNotReceive().TryDeleteInstalledArtifactsBefore(Arg.Any<string>(), Arg.Any<DateTimeOffset>());
-            wasm.DidNotReceive().Evict(Arg.Any<string>());
+            registry.IsInstanceless(TypeUnderSweep).Should().BeTrue();
         }
         finally
         {
@@ -918,7 +908,7 @@ public sealed class PluginInstallBroadcasterTests
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader();
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        var broadcaster = Build(reconciler: LoadedWasm("orphan-driver", root.TypeDirectory),
+        var broadcaster = Build(pluginRegistry: LoadedType("orphan-driver"),
             scopeFactory: ScopeFactoryWithTombstoneReader(state), lockProvider: GrantingLockProvider(),
             artifactDeleter: deleter, pluginsOptions: root.Options);
 
@@ -936,8 +926,8 @@ public sealed class PluginInstallBroadcasterTests
             Fault = new InvalidOperationException("database unavailable"),
         };
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
-        var broadcaster = Build(reconciler: wasm,
+        var registry = LoadedType("orphan-driver");
+        var broadcaster = Build(pluginRegistry: registry,
             scopeFactory: ScopeFactoryWithTombstoneReader(state), lockProvider: GrantingLockProvider(),
             artifactDeleter: deleter, pluginsOptions: root.Options);
 
@@ -945,7 +935,7 @@ public sealed class PluginInstallBroadcasterTests
 
         await act.Should().NotThrowAsync();
         deleter.DidNotReceive().TryDeleteInstalledArtifactsBefore(Arg.Any<string>(), Arg.Any<DateTimeOffset>());
-        wasm.DidNotReceive().Evict(Arg.Any<string>());
+        registry.IsInstanceless(TypeUnderSweep).Should().BeTrue();
     }
 
     [Fact]
@@ -953,17 +943,17 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader("orphan-driver");
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>())
             .Returns(_ => throw new IOException("disk on fire"));
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options);
 
         var act = () => Sweep(broadcaster, state);
 
         await act.Should().NotThrowAsync();
-        wasm.DidNotReceive().Evict(Arg.Any<string>());
+        registry.IsInstanceless(TypeUnderSweep).Should().BeTrue();
     }
 
     [Fact]
@@ -972,7 +962,7 @@ public sealed class PluginInstallBroadcasterTests
         using var root = new InstallRootFixture("orphan-driver", sameRoots: true);
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         var state = new TestTombstoneReader("orphan-driver");
-        var broadcaster = Build(reconciler: LoadedWasm("orphan-driver", root.TypeDirectory),
+        var broadcaster = Build(pluginRegistry: LoadedType("orphan-driver"),
             scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options);
 
@@ -986,17 +976,17 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture(Reeve.Infrastructure.Persistence.SeedData.SeedIds.SystemPluginTypeId);
         var typeId = Reeve.Infrastructure.Persistence.SeedData.SeedIds.SystemPluginTypeId;
-        var wasm = LoadedWasm(typeId, root.TypeDirectory);
+        var registry = LoadedType(typeId);
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         var state = new TestTombstoneReader(typeId);
-        var broadcaster = Build(reconciler: wasm,
+        var broadcaster = Build(pluginRegistry: registry,
             scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options);
 
         await Sweep(broadcaster, state);
 
         deleter.DidNotReceive().TryDeleteInstalledArtifactsBefore(Arg.Any<string>(), Arg.Any<DateTimeOffset>());
-        wasm.DidNotReceive().Evict(Arg.Any<string>());
+        registry.IsInstanceless(typeId).Should().BeTrue();
     }
 
     [Fact]
@@ -1004,10 +994,10 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader("orphan-driver");
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         var installGate = new PluginInstallInFlight();
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options,
             installGate: installGate);
 
@@ -1017,7 +1007,7 @@ public sealed class PluginInstallBroadcasterTests
         }
 
         deleter.DidNotReceive().TryDeleteInstalledArtifactsBefore(Arg.Any<string>(), Arg.Any<DateTimeOffset>());
-        wasm.DidNotReceive().Evict(Arg.Any<string>());
+        registry.IsInstanceless(TypeUnderSweep).Should().BeTrue();
     }
 
     [Fact]
@@ -1025,11 +1015,11 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver");
         var state = new TestTombstoneReader("orphan-driver");
-        var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
+        var registry = LoadedType("orphan-driver");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
         var activationGate = new PluginTypeActivationGate();
-        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+        var broadcaster = Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options,
             activationGate: activationGate);
 
@@ -1081,12 +1071,13 @@ public sealed class PluginInstallBroadcasterTests
         PluginInstallBroadcaster broadcaster, TestTombstoneReader state, Func<string, bool>? stillUninstalled = null) =>
         broadcaster.ReconcileOrphanedTypesAsync(state.Confirmed(), stillUninstalled ?? (_ => true), CancellationToken.None);
 
-    private static IWasmRegistryReconciler LoadedWasm(string typeId, string directory)
+    private const string TypeUnderSweep = "orphan-driver";
+
+    private static PluginRegistry LoadedType(string typeId)
     {
-        var reconciler = Substitute.For<IWasmRegistryReconciler>();
-        reconciler.IsRegisteredFromDirectory(typeId, directory).Returns(true);
-        reconciler.Evict(typeId).Returns(true);
-        return reconciler;
+        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
+        registry.MarkInstanceless(typeId);
+        return registry;
     }
 
     private static IServiceScopeFactory ScopeFactoryWithTombstoneReader(TestTombstoneReader reader)

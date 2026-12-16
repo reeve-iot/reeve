@@ -217,7 +217,7 @@ public sealed class PluginRepositoryServiceInstallRefusalAuditTests : IDisposabl
             Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>(),
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IWasmHotInstaller>(),
+            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
             Substitute.For<INativePluginTypeRegistrar>(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), NullLogger.Instance),
             Substitute.For<IClusterBus>(),

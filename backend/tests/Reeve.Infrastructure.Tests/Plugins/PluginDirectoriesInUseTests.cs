@@ -64,7 +64,7 @@ public sealed class PluginDirectoriesInUseTests : IDisposable
         var registry = PooledFactories.EmptyRegistry(TimeProvider.System);
         var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System)
             .Create("pool-fixture", "2.0.0", DllIn(registered), PooledFactories.MinimalDeclaration);
-        registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, "2.0.0").Should().BeTrue();
+        registry.Register(factory, "2.0.0");
         var inUse = Over(partsRig.Registrar(), registry);
 
         Holds(inUse, registered).Should().BeTrue();

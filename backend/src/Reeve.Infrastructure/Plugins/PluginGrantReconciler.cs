@@ -7,7 +7,6 @@ namespace Reeve.Infrastructure.Plugins;
 
 internal sealed partial class PluginGrantReconciler(
     IRunningPluginGrants instances,
-    IArmedTriggerGrants armedTriggers,
     IAlertSubscriberGrants alertSubscribers,
     ILogger<PluginGrantReconciler> logger)
 {
@@ -24,7 +23,6 @@ internal sealed partial class PluginGrantReconciler(
         try
         {
             var state = new PassState();
-            await ReconcileArmedTriggersAsync(state, store, cancellationToken).ConfigureAwait(false);
             await ReconcileAlertSubscribersAsync(state, store, cancellationToken).ConfigureAwait(false);
             await ReconcileRunningInstancesAsync(state, store, cancellationToken).ConfigureAwait(false);
 
@@ -50,7 +48,6 @@ internal sealed partial class PluginGrantReconciler(
     private async Task<PluginGrantSnapshot?> ResolveProvisionalGrantAsync(
         PluginGrantSnapshot grant,
         PassState state,
-        bool armedTrigger,
         CancellationToken cancellationToken)
     {
         if (!grant.IsProvisional)
@@ -67,12 +64,7 @@ internal sealed partial class PluginGrantReconciler(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 if (unresolvedProvisionalTypes.Add(grant.PluginTypeId))
-                {
-                    if (armedTrigger)
-                        logger.LogWarning(ex, "Could not resolve provisional WASM trigger grant for '{PluginTypeId}'; its plugin_grant generation's next pass retries.", grant.PluginTypeId);
-                    else
-                        logger.LogWarning(ex, "Could not resolve provisional instance grant for '{PluginTypeId}'; its plugin_grant generation's next pass retries.", grant.PluginTypeId);
-                }
+                    logger.LogWarning(ex, "Could not resolve provisional instance grant for '{PluginTypeId}'; its plugin_grant generation's next pass retries.", grant.PluginTypeId);
                 state.Unsettled = true;
                 resolution = null;
             }
@@ -85,35 +77,6 @@ internal sealed partial class PluginGrantReconciler(
         }
 
         return null;
-    }
-
-    private async Task ReconcileArmedTriggersAsync(PassState state, IPluginGrantStore store, CancellationToken cancellationToken)
-    {
-        foreach (var armed in armedTriggers.ArmedGrants())
-        {
-            var grant = armed.Grant;
-            var resolvedGrant = await ResolveProvisionalGrantAsync(grant, state, true, cancellationToken).ConfigureAwait(false);
-            var resolvedProvisional = resolvedGrant is not null;
-            if (resolvedGrant is { } replaced)
-            {
-                grant = replaced;
-            }
-
-            if (!resolvedProvisional)
-            {
-                var row = await CurrentGrantAsync(grant, state.Rows, store, cancellationToken).ConfigureAwait(false);
-                var current = PluginEffectiveGrant.Resolve(grant.RepositoryId, grant.Requested, row);
-                if (grant.Effective.Matches(current))
-                {
-                    continue;
-                }
-            }
-
-            armedTriggers.RequestRearm(armed);
-            state.Reloaded++;
-            state.Unsettled = true;
-            LogRearmingWasmTrigger(logger, armed.TriggerId, armed.Grant.PluginTypeId);
-        }
     }
 
     private async Task ReconcileAlertSubscribersAsync(PassState state, IPluginGrantStore store, CancellationToken cancellationToken)
@@ -151,7 +114,7 @@ internal sealed partial class PluginGrantReconciler(
         foreach (var running in instances.RunningGrants())
         {
             var grant = running.Grant;
-            var resolvedGrant = await ResolveProvisionalGrantAsync(grant, state, false, cancellationToken).ConfigureAwait(false);
+            var resolvedGrant = await ResolveProvisionalGrantAsync(grant, state, cancellationToken).ConfigureAwait(false);
             var resolvedProvisional = resolvedGrant is not null;
             if (resolvedGrant is { } replaced)
             {
@@ -238,9 +201,6 @@ internal sealed partial class PluginGrantReconciler(
                 running.InstanceId, running.Grant.PluginTypeId, result);
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Re-arming WASM trigger {TriggerId} of '{PluginTypeId}' on its current permission grant.")]
-    private static partial void LogRearmingWasmTrigger(ILogger logger, Guid triggerId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Rebuilt plugin alert subscriber '{SubscriberType}' of '{PluginTypeId}' on its current permission grant.")]
     private static partial void LogAlertSubscriberRebuilt(ILogger logger, string subscriberType, string pluginTypeId);

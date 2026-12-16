@@ -61,11 +61,10 @@ public abstract class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLi
                 {
                     var registry = PooledFactories.EmptyRegistry(TimeProvider.System);
                     var path = PoolFixtureAssemblies.PathOf("PluginForPool");
-                    registry.TryRegister(
+                    registry.Register(
                         provider.GetRequiredService<PooledPluginFactories>().Create(
                             FixtureTypeId, null, path,
-                            PluginDeclarations.Of(new PluginTypeDescriber().Describe(path, FixtureTypeId))),
-                        PluginFactoryOrigin.HotNativeInstall, null).Should().BeTrue();
+                            PluginDeclarations.Of(new PluginTypeDescriber().Describe(path, FixtureTypeId))), null);
                     return registry;
                 });
                 services.RemoveAll<IPluginInstanceManager>();

@@ -113,7 +113,7 @@ public sealed class PluginInstallApplyTests
     private PluginInstallation Record(string version) => records.Add(TypeId, version);
 
     private static PluginInstallEvent Event(PluginInstallation installation) =>
-        new(installation.RepositoryId.ToString("D"), installation.PluginTypeId, installation.InstalledVersion, "Native", "this-replica");
+        new(installation.RepositoryId.ToString("D"), installation.PluginTypeId, installation.InstalledVersion, "this-replica");
 
     private PluginInstallBroadcaster Build(IClusterMutexProvider? locks = null)
     {

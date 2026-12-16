@@ -87,12 +87,11 @@ settings form changes the pool's parameters, and the pool restarts with them.
 
 In the install dialog of a native plugin a pool picker offers the pools with the default preselected; with no default
 pool it has no selection and the install button waits for a choice. The update of a type that is placed shows its pool
-read-only, and one of a type that is in no pool asks for the pool. A WASM plugin shows no picker. With no pool,
+read-only, and one of a type that is in no pool asks for the pool. With no pool,
 installing or updating a plugin from a repository, by hand or automatically, is refused with `no_plugin_pool`, and
 the marketplace and repository pages show the reason and offer no install or update; while the pool list cannot be
 read they do the same. Uninstalling, the instances and the Pools tab keep working. With pools and no default, a native
-install must name its pool and is refused with `install_pool_required` otherwise; an install of a WASM plugin needs no
-pool choice. A pool that still holds an installed plugin type cannot be deleted: move the types to another pool or
+install must name its pool and is refused with `install_pool_required` otherwise. A pool that still holds an installed plugin type cannot be deleted: move the types to another pool or
 uninstall them first (`pool_has_types`). The default pool can be deleted, and then no pool is the default. Deleting a
 pool tears down its workload, its files volume included, and then removes the row.
 
@@ -516,7 +515,7 @@ session ended may be admitted by another replica, which then is the host.
   to the host for you, and end the same way only where no host is known. Send the others to the host, or send the
   request again: another replica of the load balancer may be the host. A start that joins a start still pending on a
   replica that skips it is answered "not started" and waits for the next recovery sweep, at most 60 seconds. A plugin
-  that is not a native one (a WASM or an in-process plugin) starts on every replica.
+  An in-process plugin starts on every replica.
 - **A block or an alert of a pool another replica hosts.** A workflow block of a type whose pool another replica hosts
   runs in the pool at the host, for a workflow that any replica runs. The run waits for it for at most five minutes
   and then fails the node with `plugin-block-forward-timeout`: the block may have run. A block that was refused before it

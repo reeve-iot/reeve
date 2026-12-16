@@ -203,7 +203,7 @@ compressed when **all** of these hold:
 1. the method is GET or HEAD: every endpoint that mints or echoes a secret (sign-in, second-factor
    enrolment, step-up, token creation and rotation, pairing-window opening, plugin flows) is a write and is
    excluded without being marked;
-2. the endpoint is a host controller action: plugin-registered routes, the WASM plugin proxy, the workflow
+2. the endpoint is a host controller action: plugin-registered routes, the workflow
    library's minimal APIs, SignalR hubs and unmatched requests are excluded;
 3. the path is not under `/api/auth`;
 4. neither the action nor its controller carries `[NoResponseCompression]`;

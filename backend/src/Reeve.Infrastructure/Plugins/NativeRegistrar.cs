@@ -135,9 +135,6 @@ internal sealed partial class NativeRegistrar(
             return Declined(manifest.PluginTypeId, "reserved_plugin_type_id", version: null, repeatsOnBoot: true);
         }
 
-        if (manifest.LoaderKind != Reeve.PluginAbstractions.PluginLoaderKind.Native)
-            return Declined(manifest.PluginTypeId, "not_native", version, repeatsOnBoot: true);
-
         var reading = catalogue.Read(manifest);
         if (reading is NativeEntryReading.Refused refused)
         {
@@ -179,27 +176,15 @@ internal sealed partial class NativeRegistrar(
         }
 
         var factory = pooledFactories.Create(entry);
-        var registered = false;
         if (!commit(() =>
             {
                 verification.Forget(manifest.PluginTypeId);
-                registered = pluginRegistry.TryRegister(
-                    factory, PluginFactoryOrigin.HotNativeInstall, version,
-                    DiscoveryMatcher.From(entry.PluginTypeId, descriptor.DiscoveryMatchers));
-
-                if (registered)
-                    pluginRegistry.ClearInstanceless(manifest.PluginTypeId);
+                pluginRegistry.Register(
+                    factory, version, DiscoveryMatcher.From(entry.PluginTypeId, descriptor.DiscoveryMatchers));
+                pluginRegistry.ClearInstanceless(manifest.PluginTypeId);
             }))
         {
             return Superseded(manifest.PluginTypeId);
-        }
-
-        if (!registered)
-        {
-            logger.LogWarning(
-                "Native hot-registration: the registry refused plugin type '{PluginTypeId}'; it will only become visible after a restart.",
-                manifest.PluginTypeId);
-            return Declined(manifest.PluginTypeId, "registry_refused", version: null, repeatsOnBoot: false);
         }
 
         LogHotRegisteredNativePluginType(

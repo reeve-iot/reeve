@@ -161,14 +161,6 @@ async function openPoolChoices() {
   return screen.findAllByRole('option')
 }
 
-const WASM_MANIFEST = JSON.stringify({
-  pluginTypeId: 'acme/wasm-widget',
-  version: '1.0.0',
-  displayName: 'Acme Widget',
-  loader: 'wasm',
-  permissions: [],
-})
-
 describe('PluginInstallDialog — non-deployment plugin keeps the single-stage form', () => {
   it('renders the single-stage form (no stepper) and installs with NO workload fields', async () => {
     const bodies = captureInstall()
@@ -316,21 +308,6 @@ describe('PluginInstallDialog — the pool a native plugin runs in', () => {
     expect(submit).toBeDisabled()
     expect(submit).toHaveAttribute('title', expect.stringContaining('plugin pools could not be read'))
     expect(within(picker).queryByText('Choose the pool this plugin type runs in.')).not.toBeInTheDocument()
-  })
-
-  it('aWasmInstallShowsNoPickerAndSendsNoPool', async () => {
-    listPools([poolFixture('main', true)])
-    const bodies = captureInstall()
-
-    wrap(<PluginInstallDialog {...baseProps} manifestJson={WASM_MANIFEST} />)
-
-    const submit = await screen.findByTestId('install-submit')
-    await waitFor(() => expect(submit).toBeEnabled())
-    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
-    await userEvent.click(submit)
-
-    await waitFor(() => expect(bodies).toHaveLength(1))
-    expect(bodies[0]).not.toHaveProperty('poolId')
   })
 
   it('aDeploymentInstallAsksForThePoolAndSendsIt', async () => {

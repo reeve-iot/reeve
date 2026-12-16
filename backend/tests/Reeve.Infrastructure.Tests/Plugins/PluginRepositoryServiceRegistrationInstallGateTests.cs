@@ -37,7 +37,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     private readonly List<Reeve.Application.Auditing.AuditEntry> _audits = [];
     private readonly Reeve.Application.Repositories.IOciArtifactClient _oci =
         Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
-    private readonly IWasmHotInstaller _wasmHotInstaller = Substitute.For<IWasmHotInstaller>();
+    private readonly IPluginSensitiveConfigMigrationRunner _sensitiveConfigMigration = Substitute.For<IPluginSensitiveConfigMigrationRunner>();
     private readonly Guid _actorId = Guid.NewGuid();
     private readonly Guid _repoId = Guid.NewGuid();
     private readonly string _pluginsRoot =
@@ -47,7 +47,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         Reeve.Application.Versioning.HostRuntimeVersion.Current;
     private byte[] _entryBytes = [];
     private bool _requireSignature;
-    private bool _requireSignatureWasm;
     private string _buildDirectory = "";
 
     public PluginRepositoryServiceRegistrationInstallGateTests()
@@ -338,42 +337,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     }
 
     [Theory]
-    [InlineData(true, ReleaseSignature.None, "plugin.signature.unsigned", true)]
-    [InlineData(true, ReleaseSignature.Tampered, "plugin.signature.rejected", true)]
-    [InlineData(true, ReleaseSignature.Valid, "plugin.signature.verified", false)]
-    [InlineData(false, ReleaseSignature.None, "plugin.signature.unsigned", false)]
-    [InlineData(false, ReleaseSignature.Tampered, "plugin.signature.rejected", false)]
-    public async Task RequireSignatureWasm_judges_an_oci_wasm_release(
-        bool requireSignatureWasm, ReleaseSignature signature, string auditAction, bool refused)
-    {
-        _requireSignatureWasm = requireSignatureWasm;
-        StageLayerFromBytes([0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00], "module.wasm");
-        SeedRelease("wasm-module", "module.wasm", signature, loader: "wasm");
-
-        Exception? caught = null;
-        try
-        {
-            await CreateService().InstallAsync(_actorId, _repoId, Request(), cancellationToken: CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            caught = ex;
-        }
-
-        await _auditWriter.Received(1).WriteAsync(
-            Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == auditAction), Arg.Any<CancellationToken>());
-        if (refused)
-        {
-            caught.Should().BeOfType<PluginInstallFailedException>().Which.Reason.Should().Be("signature_required");
-            (await _db.PluginInstallations.CountAsync()).Should().Be(0);
-        }
-        else
-        {
-            (caught as PluginInstallFailedException)?.Reason.Should().NotBe("signature_required");
-        }
-    }
-
-    [Theory]
     [InlineData("config:host:host", false)]
     [InlineData("config:HOST:url", false)]
     [InlineData("config:Missing:host", true)]
@@ -429,35 +392,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_wasm_release_is_refused_before_anything_is_written_when_its_described_schema_lacks_the_host_field(bool faulted)
-    {
-        StageLayerFromBytes([0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00], "module.wasm");
-        SeedRelease("wasm-module", "module.wasm", loader: "wasm", hostToken: "config:Missing:host");
-        _wasmHotInstaller.ConfigHostFaultsAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<PluginConfigHostFault>>(
-                faulted ? [PluginConfigHostFault.Of("config:Missing:host", PluginConfigHostTokenFault.UndeclaredField)] : []));
-
-        var caught = await CatchInstallAsync();
-
-        await _wasmHotInstaller.Received(1).ConfigHostFaultsAsync(
-            Arg.Is<string>(path => path.EndsWith("module.wasm")),
-            Arg.Is<IReadOnlyCollection<string>>(hosts => hosts.Contains("config:Missing:host")),
-            Arg.Any<CancellationToken>());
-        if (faulted)
-        {
-            caught.Should().BeOfType<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_manifest");
-            (await _db.PluginInstallations.CountAsync()).Should().Be(0);
-            (await _db.PluginGrants.CountAsync()).Should().Be(0);
-        }
-        else
-        {
-            (caught as PluginInstallFailedException)?.Reason.Should().NotBe("invalid_manifest");
-        }
-    }
-
-    [Theory]
     [InlineData("PluginWithBareFactory", null, "bare-factory", null)]
     [InlineData("PluginWithRefusedBlock", null, "refused-block", null)]
     [InlineData("PluginWithConfigSchema", "Reeve.Plugins.ConfigSchemaFixture", "config-schema-fixture", "config:Missing:host")]
@@ -492,13 +426,11 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         new(Version, "Fixture Plugin", AcknowledgedAnomalies: [PluginAnomalyCodes.UnsignedInstall]);
 
     private void SeedRelease(
-        string pluginTypeId, string assetName, ReleaseSignature signature = ReleaseSignature.None, string loader = "native",
+        string pluginTypeId, string assetName, ReleaseSignature signature = ReleaseSignature.None,
         string? hostToken = null, System.Text.Json.Nodes.JsonNode? declared = null, bool buildsList = false)
     {
         using var key = new MlDsaTestKey();
-        var assetField = loader == "wasm"
-            ? $"\"moduleAssetName\": \"{assetName}\",\n  \"abiVersion\": \"{Reeve.PluginPackaging.PluginWasmAbi.CurrentAbiVersion}\""
-            : $"\"dllAssetName\": \"{assetName}\"";
+        var assetField = $"\"dllAssetName\": \"{assetName}\"";
         var hostsField = hostToken is null ? "" : $",\n  \"permissions\": [\"http.outbound\"],\n  \"hosts\": [\"{hostToken}\"]";
         var declaredField = declared is null ? "" : $",\n  \"declared\": {declared.ToJsonString()}";
         var shaField = buildsList
@@ -509,7 +441,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
           "pluginTypeId": "{{pluginTypeId}}",
           "version": "{{Version}}",
           "displayName": "{{pluginTypeId}}",
-          "loader": "{{loader}}",
           {{assetField}},
           {{shaField}}{{hostsField}}{{declaredField}}
         }
@@ -611,7 +542,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         {
             PluginsDirectory = _pluginsRoot,
             RequireSignature = _requireSignature,
-            RequireSignatureWasm = _requireSignatureWasm,
         });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
         {
@@ -639,7 +569,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             _oci,
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            _wasmHotInstaller,
+            _sensitiveConfigMigration,
             Substitute.For<INativePluginTypeRegistrar>(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),

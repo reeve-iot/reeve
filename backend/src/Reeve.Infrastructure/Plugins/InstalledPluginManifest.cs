@@ -10,13 +10,10 @@ public sealed partial record InstalledPluginManifest(
     string PluginTypeId,
     string? DllAssetName,
     string DirectoryPath,
-    PluginLoaderKind LoaderKind = PluginLoaderKind.Native,
-    string? ModuleAssetName = null,
     string? ManifestSignature = null,
     string? ManifestSignedBy = null,
     string? ManifestPublicKey = null,
     PluginManifestPermissions? ManifestPermissions = null,
-    string? AbiVersion = null,
     string? Version = null,
     Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? Deployment = null,
     IReadOnlyList<string>? DeploymentErrors = null,
@@ -32,16 +29,12 @@ public sealed partial record InstalledPluginManifest(
         Reeve.Application.Versioning.PluginEntryResolver.Resolve(
             RawManifestJson ?? JsonSerializer.Serialize(new
             {
-                loader = LoaderKind == PluginLoaderKind.Wasm ? "wasm" : "native",
                 dllAssetName = DllAssetName,
             }),
             DirectoryPath, host);
 
     [GeneratedRegex(@"^[A-Za-z0-9._-]+\.dll$")]
     private static partial Regex DllAssetNameRegex { get; }
-
-    [GeneratedRegex(@"^[A-Za-z0-9._-]+\.wasm$")]
-    private static partial Regex ModuleAssetNameRegex { get; }
 
     public static InstalledPluginManifest? TryReadOwning(string assemblyPath, IEnumerable<string> roots)
     {
@@ -100,11 +93,6 @@ public sealed partial record InstalledPluginManifest(
             if (string.IsNullOrWhiteSpace(pluginTypeId))
                 return null;
 
-            var loaderKind = ReadLoaderKind(root);
-
-            var moduleAssetName = ReadString(root, "moduleAssetName");
-            var abiVersion = ReadString(root, "abiVersion");
-
             var version = ReadString(root, "version");
 
             var manifestSignature = ReadString(root, "signature");
@@ -112,17 +100,17 @@ public sealed partial record InstalledPluginManifest(
             var manifestPublicKey = ReadString(root, "publicKey");
 
             var dllAssetName = ReadString(root, "dllAssetName");
-            if (!HasValidAssetName(loaderKind, dllAssetName, moduleAssetName))
+            if (string.IsNullOrWhiteSpace(dllAssetName) || !DllAssetNameRegex.IsMatch(dllAssetName))
                 return null;
 
             var (deployment, deploymentErrors) = ReadDeployment(root);
 
-            var declaration = ManifestDeclarationReader.Read(root, loaderKind == PluginLoaderKind.Native, pluginTypeId);
+            var declaration = ManifestDeclarationReader.Read(root, native: true, pluginTypeId);
 
             return new InstalledPluginManifest(
-                pluginTypeId, dllAssetName, directory, loaderKind, moduleAssetName,
+                pluginTypeId, dllAssetName, directory,
                 manifestSignature, manifestSignedBy, manifestPublicKey,
-                ParsePermissions(root), abiVersion, version, deployment, deploymentErrors, rawManifestJson,
+                ParsePermissions(root), version, deployment, deploymentErrors, rawManifestJson,
                 declaration.Declaration, declaration.Problem);
         }
         catch (Exception)
@@ -135,33 +123,6 @@ public sealed partial record InstalledPluginManifest(
         root.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String
             ? el.GetString()
             : null;
-
-    private static PluginLoaderKind ReadLoaderKind(JsonElement root)
-    {
-        var rawLoader = ReadString(root, "loader");
-        if (rawLoader is null)
-            return PluginLoaderKind.Native;
-        return rawLoader.Trim().ToLowerInvariant() switch
-        {
-            "native" => PluginLoaderKind.Native,
-            "wasm"   => PluginLoaderKind.Wasm,
-            _        => PluginLoaderKind.Native,
-        };
-    }
-
-    private static bool HasValidAssetName(PluginLoaderKind loaderKind, string? dllAssetName, string? moduleAssetName)
-    {
-        if (loaderKind == PluginLoaderKind.Native)
-        {
-            if (string.IsNullOrWhiteSpace(dllAssetName))
-                return false;
-            return DllAssetNameRegex.IsMatch(dllAssetName);
-        }
-
-        if (string.IsNullOrWhiteSpace(moduleAssetName))
-            return false;
-        return ModuleAssetNameRegex.IsMatch(moduleAssetName);
-    }
 
     private static (Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? Deployment, IReadOnlyList<string>? Errors) ReadDeployment(JsonElement root)
     {

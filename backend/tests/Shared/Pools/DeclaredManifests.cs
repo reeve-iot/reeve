@@ -37,7 +37,6 @@ internal static class DeclaredManifests
             ["pluginTypeId"] = pluginTypeId,
             ["displayName"] = pluginTypeId,
             ["version"] = version,
-            ["loader"] = "native",
             ["dllAssetName"] = Path.GetFileName(assemblyPath),
             ["minSdkVersion"] = DeclaredManifests.MinSdkVersion,
             ["sha256"] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assemblyPath))).ToLowerInvariant(),

@@ -15,17 +15,15 @@ public sealed class PluginUpdateAnomalyDetectorTests
         string? verifyingKey = "KEY_A",
         IReadOnlyList<string>? capabilities = null,
         string version = "1.0.0",
-        string sha256 = "deadbeef",
-        PluginLoaderKind loader = PluginLoaderKind.Native) =>
+        string sha256 = "deadbeef") =>
         new(pluginTypeId, dllAssetName, signedBy, status, verifyingKey,
-            capabilities ?? new[] { "lights" }, version, sha256, loader);
+            capabilities ?? new[] { "lights" }, version, sha256);
 
     private static PluginSnapshot SnapV(
         string version, string sha256,
         SignatureStatus status = SignatureStatus.Verified,
-        string? verifyingKey = "KEY_A",
-        PluginLoaderKind loader = PluginLoaderKind.Native) =>
-        new("acme-foo", "AcmeFoo.dll", "acme", status, verifyingKey, new[] { "lights" }, version, sha256, loader);
+        string? verifyingKey = "KEY_A") =>
+        new("acme-foo", "AcmeFoo.dll", "acme", status, verifyingKey, new[] { "lights" }, version, sha256);
 
     private static IReadOnlyList<string> Codes(IReadOnlyList<PluginUpdateAnomaly> a) =>
         a.Select(x => x.Code).OrderBy(c => c).ToList();
@@ -178,8 +176,8 @@ public sealed class PluginUpdateAnomalyDetectorTests
     public void Native_same_version_different_sha256_still_yields_code_changed_same_version()
     {
         var anomalies = PluginUpdateAnomalyDetector.Detect(
-            SnapV("1.0.0", "aaaa", loader: PluginLoaderKind.Native),
-            SnapV("1.0.0", "bbbb", loader: PluginLoaderKind.Native));
+            SnapV("1.0.0", "aaaa"),
+            SnapV("1.0.0", "bbbb"));
         anomalies.Select(a => a.Code).Should().Contain(PluginAnomalyCodes.CodeChangedSameVersion);
     }
 
@@ -187,68 +185,8 @@ public sealed class PluginUpdateAnomalyDetectorTests
     public void Native_verified_to_unsigned_still_yields_signature_dropped()
     {
         var anomalies = PluginUpdateAnomalyDetector.Detect(
-            Snap(status: SignatureStatus.Verified, loader: PluginLoaderKind.Native),
-            Snap(status: SignatureStatus.Unsigned, verifyingKey: null, loader: PluginLoaderKind.Native));
+            Snap(status: SignatureStatus.Verified),
+            Snap(status: SignatureStatus.Unsigned, verifyingKey: null));
         anomalies.Select(a => a.Code).Should().Contain(PluginAnomalyCodes.SignatureDropped);
-    }
-
-    [Fact]
-    public void Wasm_same_version_different_sha256_does_NOT_yield_code_changed_same_version()
-    {
-        var anomalies = PluginUpdateAnomalyDetector.Detect(
-            SnapV("1.0.0", "aaaa", loader: PluginLoaderKind.Wasm),
-            SnapV("1.0.0", "bbbb", loader: PluginLoaderKind.Wasm));
-        anomalies.Select(a => a.Code).Should().NotContain(PluginAnomalyCodes.CodeChangedSameVersion);
-    }
-
-    [Fact]
-    public void Wasm_verified_to_unsigned_does_NOT_yield_signature_dropped()
-    {
-        var anomalies = PluginUpdateAnomalyDetector.Detect(
-            Snap(status: SignatureStatus.Verified, loader: PluginLoaderKind.Wasm),
-            Snap(status: SignatureStatus.Unsigned, verifyingKey: null, loader: PluginLoaderKind.Wasm));
-        anomalies.Select(a => a.Code).Should().NotContain(PluginAnomalyCodes.SignatureDropped);
-    }
-
-    [Fact]
-    public void Native_to_wasm_yields_loader_changed_critical()
-    {
-        var anomalies = PluginUpdateAnomalyDetector.Detect(
-            Snap(loader: PluginLoaderKind.Native),
-            Snap(loader: PluginLoaderKind.Wasm));
-        anomalies.Should().ContainSingle(a =>
-            a.Code == PluginAnomalyCodes.LoaderChanged
-            && a.Severity == PluginAnomalySeverity.Critical
-            && a.Previous == nameof(PluginLoaderKind.Native)
-            && a.Candidate == nameof(PluginLoaderKind.Wasm));
-    }
-
-    [Fact]
-    public void Wasm_to_native_yields_loader_changed_critical()
-    {
-        var anomalies = PluginUpdateAnomalyDetector.Detect(
-            Snap(loader: PluginLoaderKind.Wasm),
-            Snap(loader: PluginLoaderKind.Native));
-        anomalies.Should().ContainSingle(a =>
-            a.Code == PluginAnomalyCodes.LoaderChanged
-            && a.Severity == PluginAnomalySeverity.Critical);
-    }
-
-    [Fact]
-    public void Same_loader_native_does_NOT_yield_loader_changed()
-    {
-        var anomalies = PluginUpdateAnomalyDetector.Detect(
-            Snap(loader: PluginLoaderKind.Native),
-            Snap(loader: PluginLoaderKind.Native));
-        anomalies.Select(a => a.Code).Should().NotContain(PluginAnomalyCodes.LoaderChanged);
-    }
-
-    [Fact]
-    public void Same_loader_wasm_does_NOT_yield_loader_changed()
-    {
-        var anomalies = PluginUpdateAnomalyDetector.Detect(
-            Snap(loader: PluginLoaderKind.Wasm),
-            Snap(loader: PluginLoaderKind.Wasm));
-        anomalies.Select(a => a.Code).Should().NotContain(PluginAnomalyCodes.LoaderChanged);
     }
 }

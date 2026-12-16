@@ -84,8 +84,8 @@ public sealed class WorkloadClusterBusWireKeyFreezeTests
         {
             ClusterChannels.PluginInstall,
             new Reeve.Infrastructure.Plugins.PluginInstallEvent(
-                "repo", "com.example.sink", "1.4.0", "NotificationSink", "replica-A", "replica-B", Instance),
-            ["repositoryId", "pluginTypeId", "version", "kind", "originReplicaId", "targetReplicaId", "intentId"]
+                "repo", "com.example.sink", "1.4.0", "replica-A", "replica-B", Instance),
+            ["repositoryId", "pluginTypeId", "version", "originReplicaId", "targetReplicaId", "intentId"]
         },
     };
 

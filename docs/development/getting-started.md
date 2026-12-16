@@ -80,8 +80,8 @@ dotnet run --project backend/src/Reeve.Api
 ```
 
 The `http` and `https` launch profiles of `Reeve.Api` listen on loopback and set the `Plugins:Pools:EgressProxy`
-section on loopback with a port the system chooses. That serves the plugins that need no pool, WASM plugins among them;
-no pool container reaches a loopback address. To run native plugins with `dotnet run`, a pool that the Docker provider
+section on loopback with a port the system chooses. No pool container reaches a loopback address. To run plugins
+with `dotnet run`, a pool that the Docker provider
 deploys has to reach the backend:
 
 - Run the backend without its launch profile, whose values would override the environment, and bind it to loopback

@@ -28,7 +28,6 @@ public sealed class InstalledPluginWithoutDeclarationTests : IDisposable
       "pluginTypeId": "{{Type}}",
       "version": "{{version}}",
       "displayName": "Acme",
-      "loader": "native",
       "dllAssetName": "AcmeFoo.dll",
       "sha256": "{{new string('a', 64)}}",
       "permissions": ["devices.read", "http.outbound"],

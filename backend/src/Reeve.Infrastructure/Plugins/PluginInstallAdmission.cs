@@ -158,11 +158,6 @@ internal sealed class PluginInstallAdmission(
                 cancellationToken);
         }
 
-        if (attempt.IsWasm)
-        {
-            return;
-        }
-
         var typeId = attempt.Manifest.PluginTypeId;
         var current = await db.PluginPoolAssignments.AsNoTracking()
             .Where(assignment => assignment.PluginTypeId == typeId)
@@ -228,13 +223,12 @@ internal sealed class PluginInstallAdmission(
     private async Task RefuseEntryAssetAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
         var entryAssetName = attempt.EntryAssetName;
-        var entryAssetRegex = attempt.IsWasm ? PluginReleaseManifest.ModuleAssetNameRegex : PluginReleaseManifest.DllAssetNameRegex;
-        if (!string.IsNullOrEmpty(entryAssetName) && entryAssetRegex.IsMatch(entryAssetName))
+        if (!string.IsNullOrEmpty(entryAssetName) && PluginReleaseManifest.DllAssetNameRegex.IsMatch(entryAssetName))
             return;
 
         var reason = "invalid_asset_name";
         await auditWriter.WriteAsync(attempt.Failed(attempt.Refusal(reason)), cancellationToken);
-        throw new PluginInstallFailedException(reason, $"entry asset name '{entryAssetName}' does not match the required pattern for loader '{attempt.Manifest.Loader}'.");
+        throw new PluginInstallFailedException(reason, $"entry asset name '{entryAssetName}' does not match the required pattern.");
     }
 
     private async Task RefusePluginTypeIdAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
@@ -536,7 +530,7 @@ internal sealed class PluginInstallAdmission(
         if (attempt.IsList)
             return;
 
-        if (!signatureRevalidation.TryEntryPathIn(release.ManifestJson, targetDir, attempt.EntryAssetName, out var targetPath))
+        if (!signatureRevalidation.TryEntryPathIn(release.ManifestJson, targetDir, out var targetPath))
         {
             await auditWriter.WriteAsync(
                 attempt.Failed(new { repo.Slug, release.Version, reason = PluginRepositoryService.InvalidManifestCode }),

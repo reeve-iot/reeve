@@ -57,7 +57,6 @@ public sealed class PluginManagementServiceTests
     private (PluginManagementService Service, ReeveDbContext DbContext) CreateService(
         string testName,
         IReadOnlyDictionary<string, IPluginFactory>? factories = null,
-        Reeve.Infrastructure.Plugins.Wasm.IWasmRegistryReconciler? wasmRegistryReconciler = null,
         IPluginInstalledArtifactDeleter? artifactDeleter = null,
         IReadOnlySet<string>? instancelessPluginTypeIds = null,
         IClusterMutexProvider? locks = null,
@@ -92,7 +91,6 @@ public sealed class PluginManagementServiceTests
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(dbContext),
             Reeve.Workloads.Testing.HostModuleStore.InstanceRepository(dbContext),
             Reeve.Workloads.Testing.HostModuleStore.Context(dbContext),
-            wasmRegistryReconciler: wasmRegistryReconciler,
             artifactDeleter: artifactDeleter,
             distributedLockProvider: locks ?? new InMemoryLocks(),
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
@@ -1329,7 +1327,6 @@ public sealed class PluginManagementServiceTests
     [Fact]
     public async Task Deleting_the_last_instance_leaves_the_installation_and_the_artifact_alone()
     {
-        var reconciler = Substitute.For<Reeve.Infrastructure.Plugins.Wasm.IWasmRegistryReconciler>();
         var artifactDirectory = Directory.CreateTempSubdirectory("plugin-artifact-alone-").FullName;
         try
         {
@@ -1337,7 +1334,7 @@ public sealed class PluginManagementServiceTests
             var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = CreateFactory("plugin.test") };
             var (service, dbContext) = CreateService(
                 nameof(Deleting_the_last_instance_leaves_the_installation_and_the_artifact_alone),
-                factories, reconciler, deleter,
+                factories, deleter,
                 instancelessPluginTypeIds: new HashSet<string> { "plugin.test" });
             var instance = new PluginInstance(Guid.NewGuid(), "plugin.test", "Only", true, DateTimeOffset.UnixEpoch);
             dbContext.PluginInstances.Add(instance);
@@ -1351,7 +1348,6 @@ public sealed class PluginManagementServiceTests
                 "deleting the last instance is not an uninstall");
             Directory.Exists(artifactDirectory).Should().BeTrue(
                 "the on-disk artifact must survive a last-instance delete until a real uninstall exists");
-            reconciler.DidNotReceive().Evict(Arg.Any<string>());
         }
         finally
         {
@@ -1754,14 +1750,14 @@ public sealed class PluginManagementServiceTests
         await dbContext.SaveAllAsync();
 
         pluginInstanceManager.GetRequiresRestart(instanceId)
-            .Returns("WASM register declined: unsupported ABI 0.5.0");
+            .Returns("native register declined: unsupported SDK 0.5.0");
 
         var result = await service.GetInstancesAsync(actorUserId, CancellationToken.None);
 
         var mapped = result.Should().ContainSingle(i => i.Id == instanceId).Subject;
         mapped.RequiresRestart.Should().BeTrue(
             "a non-null manager reason means the instance is not hot-usable");
-        mapped.RestartReason.Should().Be("WASM register declined: unsupported ABI 0.5.0");
+        mapped.RestartReason.Should().Be("native register declined: unsupported SDK 0.5.0");
     }
 
     [Fact]

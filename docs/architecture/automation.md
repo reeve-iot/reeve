@@ -13,7 +13,7 @@ catalogue, trigger fields, endpoints and traps are in
 |---|---|
 | Workflow | A versioned JSON graph of typed nodes. The engine, graph model and editor come from the workflow library (ReeveWorkflow on the backend, `@reeve-iot/workflow-*` on the frontend), and the backend hosts the engine. |
 | Automation | Binds one workflow to one or more triggers, with run parameters (input bindings, debug mode) and a match mode, `Any` or `All`. |
-| Trigger | A plugin registered under a string id: device state change, schedule, sun, device event, webhook, geofence, the camera triggers, and third-party or WASM types. |
+| Trigger | A plugin registered under a string id: device state change, schedule, sun, device event, webhook, geofence, the camera triggers, and third-party types. |
 | Helper | Named, persistent automation state (boolean, number, counter, expression-derived), standalone or attached to a logical device. |
 | Scene | A stored set of device actions dispatched together. |
 | Blueprint | A parameterised workflow template fetched from a checksummed repository. |
@@ -168,7 +168,7 @@ describe a state, not a transition. Time windows are not `All` siblings.
 |---|---|---|
 | Feed | `StateChange`, `DeviceEvent`, geofence enter and leave, the camera triggers | Every replica, because the replica that ingested an event is the only one that can fire on it |
 | Host | A trigger type declared by a pooled plugin, on a clustered backend | The replica that holds the pool's session, whichever replica holds the `trigger-host` unit kind |
-| Leader | `Cron`, `Sun`, `Webhook`, every WASM type, and every pooled type on an unclustered backend | The replica holding the `trigger-host` unit kind |
+| Leader | `Cron`, `Sun`, `Webhook`, and every pooled type on an unclustered backend | The replica holding the `trigger-host` unit kind |
 
 The lane is a function of the trigger type id alone. A feed id is in the feed lane. A type id that a pooled plugin
 declares in its manifest is in the host lane when the plugin's assigned pool has one session for the whole cluster. Every
@@ -267,7 +267,7 @@ the device reported nothing).
 - `id` and `firedAt` are written last by the host, and a plugin value for either is dropped. `id` is the trigger's own
   id and does not tell two runs apart.
 - A key breaking the payload bounds is dropped on its own and recorded in the run history by name and rule, never by
-  value. The namespace is empty inside a sub-canvas and for a WASM trigger.
+  value. The namespace is empty inside a sub-canvas.
 
 ### Fire de-duplication
 

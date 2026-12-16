@@ -35,7 +35,7 @@ public sealed class LaneWritesFromARequestTests : IAsyncLifetime
         TestAuthHandler.UserId = await factory.CreateUserAsync(
             $"lane-writes-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
         factory.Services.GetRequiredService<PluginRegistry>()
-            .TryRegister(probe, PluginFactoryOrigin.HotNativeInstall, "1.0.0").Should().BeTrue();
+            .Register(probe, "1.0.0");
     }
 
     public ValueTask DisposeAsync()

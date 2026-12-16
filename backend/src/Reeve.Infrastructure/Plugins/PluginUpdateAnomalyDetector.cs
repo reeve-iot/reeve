@@ -17,7 +17,6 @@ public static class PluginAnomalyCodes
 
     public const string CodeChangedSameVersion = "code_changed_same_version";
 
-    public const string LoaderChanged = "loader_changed";
 
     public const string SourceRepositoryChanged = "source_repository_changed";
 
@@ -42,8 +41,7 @@ public sealed record PluginSnapshot(
     string? VerifyingPublicKeyMlDsa65,
     IReadOnlyList<string> Capabilities,
     string Version,
-    string Sha256,
-    PluginLoaderKind Loader = PluginLoaderKind.Native)
+    string Sha256)
 {
     public bool SignedUnderRetiredAlgorithm { get; init; }
 }
@@ -54,7 +52,6 @@ public static class PluginUpdateAnomalyDetector
     {
         var result = new List<PluginUpdateAnomaly>();
         var candidateVerified = candidate.SignatureStatus == SignatureStatus.Verified;
-        var candidateIsWasm = candidate.Loader == PluginLoaderKind.Wasm;
 
         if (previous is null)
         {
@@ -66,26 +63,22 @@ public static class PluginUpdateAnomalyDetector
         var previousVerified = previous.SignatureStatus == SignatureStatus.Verified;
         var previousSigned = previousVerified || previous.SignedUnderRetiredAlgorithm;
 
-        AddIdentityAnomalies(result, previous, candidate, previousVerified, previousSigned, candidateVerified, candidateIsWasm);
-        AddContentAnomalies(result, previous, candidate, previousVerified, previousSigned, candidateVerified, candidateIsWasm);
+        AddIdentityAnomalies(result, previous, candidate, previousVerified, previousSigned, candidateVerified);
+        AddContentAnomalies(result, previous, candidate, previousVerified, previousSigned, candidateVerified);
 
         return result;
     }
 
     private static void AddIdentityAnomalies(
         List<PluginUpdateAnomaly> result, PluginSnapshot previous, PluginSnapshot candidate,
-        bool previousVerified, bool previousSigned, bool candidateVerified, bool candidateIsWasm)
+        bool previousVerified, bool previousSigned, bool candidateVerified)
     {
-        if (previous.Loader != candidate.Loader)
-            result.Add(new(PluginAnomalyCodes.LoaderChanged, PluginAnomalySeverity.Critical,
-                previous.Loader.ToString(), candidate.Loader.ToString()));
-
         if (previousVerified && candidateVerified
             && !string.Equals(previous.VerifyingPublicKeyMlDsa65, candidate.VerifyingPublicKeyMlDsa65, StringComparison.Ordinal))
             result.Add(new(PluginAnomalyCodes.SigningKeyChanged, PluginAnomalySeverity.Critical,
                 previous.VerifyingPublicKeyMlDsa65, candidate.VerifyingPublicKeyMlDsa65));
 
-        if (!candidateIsWasm && previousSigned && !candidateVerified)
+        if (previousSigned && !candidateVerified)
             result.Add(new(PluginAnomalyCodes.SignatureDropped, PluginAnomalySeverity.Critical,
                 previous.SignatureStatus.ToString(), candidate.SignatureStatus.ToString()));
 
@@ -96,7 +89,7 @@ public static class PluginUpdateAnomalyDetector
 
     private static void AddContentAnomalies(
         List<PluginUpdateAnomaly> result, PluginSnapshot previous, PluginSnapshot candidate,
-        bool previousVerified, bool previousSigned, bool candidateVerified, bool candidateIsWasm)
+        bool previousVerified, bool previousSigned, bool candidateVerified)
     {
         if (previousVerified && candidateVerified
             && !string.Equals(previous.SignedBy, candidate.SignedBy, StringComparison.Ordinal))
@@ -118,8 +111,7 @@ public static class PluginUpdateAnomalyDetector
             result.Add(new(PluginAnomalyCodes.CapabilityBroadened, PluginAnomalySeverity.Warning,
                 string.Join(",", previous.Capabilities), string.Join(",", candidate.Capabilities)));
 
-        if (!candidateIsWasm
-            && string.Equals(previous.Version, candidate.Version, StringComparison.Ordinal)
+        if (string.Equals(previous.Version, candidate.Version, StringComparison.Ordinal)
             && !string.Equals(previous.Sha256, candidate.Sha256, StringComparison.Ordinal))
             result.Add(new(PluginAnomalyCodes.CodeChangedSameVersion, PluginAnomalySeverity.Critical,
                 previous.Sha256, candidate.Sha256));

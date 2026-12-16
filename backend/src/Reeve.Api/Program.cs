@@ -757,7 +757,7 @@ catch (Exception ex)
     throw;
 }
 
-app.MapWasmEndpointPlugins();
+app.MapEndpointPlugins();
 
 app.MapHub<DeviceUpdatesHub>(DeviceUpdatesHub.Route, options => options.Transports = HttpTransportType.WebSockets)
     .DisableRateLimiting();

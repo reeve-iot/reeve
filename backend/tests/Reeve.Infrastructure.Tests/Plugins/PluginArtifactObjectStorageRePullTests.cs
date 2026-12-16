@@ -38,16 +38,15 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
     private const string PluginTypeId = "zigbee2mqtt";
     private const string Version = "1.1.0";
     private const string LaterVersion = "2.0.0";
-    private const string ModuleAssetName = "plugin.wasm";
-    private const string AbiVersion = "1.0.0";
+    private const string ModuleAssetName = "plugin.dll";
     private const string OciHost = "registry.example";
     private const string GitHubSlug = "acme/zigbee2mqtt";
     private const string GitHubAssetUrl =
         "https://github.com/acme/zigbee2mqtt/releases/download/v1.1.0/" + ModuleAssetName;
 
-    private static readonly byte[] Module = WasmModule(0x11);
+    private static readonly byte[] Module = NativeModule(0x11);
 
-    private static readonly byte[] LaterModule = WasmModule(0x22);
+    private static readonly byte[] LaterModule = NativeModule(0x22);
 
     private static readonly byte[] LayerBlob = TarWith(ModuleAssetName, Module);
 
@@ -116,7 +115,7 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         var directory = await CreateService().EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
 
         (await ReadModuleAsync(directory)).Should().Equal(Module);
-        ReadInstalledManifest(directory).GetProperty("moduleAssetName").GetString().Should().Be(ModuleAssetName);
+        ReadInstalledManifest(directory).GetProperty("dllAssetName").GetString().Should().Be(ModuleAssetName);
     }
 
     [Fact]
@@ -171,35 +170,6 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
     }
 
     [Fact]
-    public async Task An_oci_repull_faces_the_wasm_signature_gate()
-    {
-        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
-        SeedRelease(Version, ManifestJson(Version, ModuleDigest), OciReference(), LayerBlobDigest);
-        SeedInstallation(Version, LayerBlobDigest, ManifestJson(Version, ModuleDigest));
-
-        var act = async () => await CreateService(requireSignatureWasm: true)
-            .EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
-
-        (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be("signature_key_not_configured");
-        File.Exists(ModulePath(TargetDirectory(Version))).Should().BeFalse("a refused artifact is never left behind");
-    }
-
-    [Fact]
-    public async Task A_stored_oci_artifact_faces_the_wasm_signature_gate()
-    {
-        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
-        SeedRelease(Version, ManifestJson(Version, ModuleDigest), OciReference(), LayerBlobDigest);
-        SeedInstallation(Version, LayerBlobDigest, ManifestJson(Version, ModuleDigest), SignatureStatus.Verified);
-        await StoreAsync(LayerBlobDigest, LayerBlob);
-
-        var act = async () => await CreateService(requireSignatureWasm: true)
-            .EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
-
-        (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be("signature_key_not_configured");
-        File.Exists(ModulePath(TargetDirectory(Version))).Should().BeFalse("a refused artifact is never left behind");
-    }
-
-    [Fact]
     public async Task A_store_timeout_while_repopulating_does_not_fail_the_repull()
     {
         SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
@@ -241,72 +211,6 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
     }
 
     [Fact]
-    public async Task The_stored_artifact_still_faces_the_real_gate_while_the_repository_exists()
-    {
-        SeedRepository(PluginRepositoryProvider.GitHub, GitHubSlug);
-        SeedRelease(Version, ManifestJson(Version, ModuleDigest), GitHubAssetUrl, ModuleDigest);
-        SeedInstallation(Version, ModuleDigest, ManifestJson(Version, ModuleDigest), SignatureStatus.Verified);
-        await StoreAsync(ModuleDigest, Module);
-
-        var act = async () => await CreateService(requireSignatureWasm: true)
-            .EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
-
-        (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be("signature_key_not_configured");
-        File.Exists(ModulePath(TargetDirectory(Version))).Should().BeFalse("a refused artifact is never left behind");
-    }
-
-    [Fact]
-    public async Task The_recorded_verdict_stands_in_only_once_no_key_can_be_resolved()
-    {
-        SeedRepository(PluginRepositoryProvider.GitHub, GitHubSlug);
-        SeedRelease(Version, ManifestJson(Version, ModuleDigest), GitHubAssetUrl, ModuleDigest);
-        SeedInstallation(Version, ModuleDigest, ManifestJson(Version, ModuleDigest), SignatureStatus.Verified);
-        await StoreAsync(ModuleDigest, Module);
-        await RemoveRepositoryAndReleasesAsync();
-
-        var directory = await CreateService(requireSignatureWasm: true)
-            .EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
-
-        (await ReadModuleAsync(directory)).Should().Equal(Module);
-    }
-
-    [Theory]
-    [InlineData(SignatureStatus.Unsigned, "signature_key_not_configured")]
-    [InlineData(SignatureStatus.Unknown, "signature_key_not_configured")]
-    [InlineData(SignatureStatus.VerificationFailed, "signature_required")]
-    public async Task A_recorded_verdict_short_of_verified_refuses_the_stored_artifact(SignatureStatus recorded, string code)
-    {
-        SeedRepository(PluginRepositoryProvider.GitHub, GitHubSlug);
-        SeedRelease(Version, ManifestJson(Version, ModuleDigest), GitHubAssetUrl, ModuleDigest);
-        SeedInstallation(Version, ModuleDigest, ManifestJson(Version, ModuleDigest), recorded);
-        await StoreAsync(ModuleDigest, Module);
-        await RemoveRepositoryAndReleasesAsync();
-
-        var act = async () => await CreateService(requireSignatureWasm: true)
-            .EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
-
-        (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be(code);
-        File.Exists(ModulePath(TargetDirectory(Version))).Should().BeFalse("a refused artifact is never left behind");
-    }
-
-    [Fact]
-    public async Task A_repull_takes_its_candidates_from_the_trusted_keys_source()
-    {
-        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
-        SeedRelease(Version, ManifestJson(Version, ModuleDigest), OciReference(), LayerBlobDigest);
-        SeedInstallation(Version, LayerBlobDigest, ManifestJson(Version, ModuleDigest));
-        var source = new CountingTrustedKeysSource(new TrustedKeysConfig(
-            [new TrustedKeyEntry(Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray()), "reeve", null)], []));
-
-        var act = async () => await CreateService(requireSignatureWasm: true, trustedKeys: source)
-            .EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
-
-        (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be("signature_required",
-            "the trusted key the source answers with was a candidate, so the refusal is about the missing signature and not about a missing key");
-        source.Reads.Should().BeGreaterThan(0, "the restore asked the source for its candidates");
-    }
-
-    [Fact]
     public async Task Reuses_the_local_copy_whose_digest_marker_matches_the_installation()
     {
         SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
@@ -315,11 +219,11 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         await StoreAsync(LayerBlobDigest, LayerBlob);
         var service = CreateService();
         var directory = await service.EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
-        await File.WriteAllBytesAsync(ModulePath(directory), WasmModule(0x33));
+        await File.WriteAllBytesAsync(ModulePath(directory), NativeModule(0x33));
 
         await service.EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
 
-        (await ReadModuleAsync(directory)).Should().Equal(WasmModule(0x33), "the marker matches, so the copy on disk is kept");
+        (await ReadModuleAsync(directory)).Should().Equal(NativeModule(0x33), "the marker matches, so the copy on disk is kept");
     }
 
     [Fact]
@@ -352,7 +256,7 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         await StoreAsync(LayerBlobDigest, LayerBlob);
         var directory = TargetDirectory(Version);
         Directory.CreateDirectory(directory);
-        await File.WriteAllBytesAsync(ModulePath(directory), WasmModule(0x44));
+        await File.WriteAllBytesAsync(ModulePath(directory), NativeModule(0x44));
         await File.WriteAllTextAsync(Path.Combine(directory, InstalledPluginManifest.FileName), ManifestJson(Version, LaterModuleDigest));
 
         await CreateService().EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
@@ -368,12 +272,12 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         SeedInstallation(Version, LayerBlobDigest, ManifestJson(Version, ModuleDigest));
         var directory = TargetDirectory(Version);
         Directory.CreateDirectory(directory);
-        await File.WriteAllBytesAsync(ModulePath(directory), WasmModule(0x44));
+        await File.WriteAllBytesAsync(ModulePath(directory), NativeModule(0x44));
         await File.WriteAllTextAsync(Path.Combine(directory, InstalledPluginManifest.FileName), ManifestJson(Version, ModuleDigest));
 
         await CreateService().EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
 
-        (await ReadModuleAsync(directory)).Should().Equal(WasmModule(0x44), "a pre-marker copy of the installed manifest is kept, not fetched again");
+        (await ReadModuleAsync(directory)).Should().Equal(NativeModule(0x44), "a pre-marker copy of the installed manifest is kept, not fetched again");
         (await File.ReadAllTextAsync(Path.Combine(directory, ".artifact-sha256"))).Should().Be(LayerBlobDigest);
         await ociClient.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
     }
@@ -381,7 +285,7 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
     [Fact]
     public async Task A_replica_restores_an_installed_version_whose_declaration_has_a_problem()
     {
-        var manifest = ManifestJson(Version, ModuleDigest).Replace("\"loader\"", "\"declared\": { \"schemaVersion\": 1 }, \"loader\"", StringComparison.Ordinal);
+        var manifest = ManifestJson(Version, ModuleDigest).Replace("\"dllAssetName\"", "\"declared\": { \"schemaVersion\": 1 }, \"dllAssetName\"", StringComparison.Ordinal);
         SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
         SeedRelease(Version, manifest, OciReference(), LayerBlobDigest);
         SeedInstallation(Version, LayerBlobDigest, manifest);
@@ -407,7 +311,6 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
           "pluginTypeId": "{{PluginTypeId}}",
           "version": "{{Version}}",
           "displayName": "Installed",
-          "loader": "native",
           "dllAssetName": "Installed.dll",
           "minSdkVersion": "1.0.0",
           "sha256": "{{Sha256Hex(assembly)}}"
@@ -429,7 +332,7 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
     }
 
     private static string PreSplit(string manifest) =>
-        manifest.Replace("\"loader\"", $"\"signature\": \"{Convert.ToBase64String(new byte[64])}\", \"loader\"", StringComparison.Ordinal);
+        manifest.Replace("\"dllAssetName\"", $"\"signature\": \"{Convert.ToBase64String(new byte[64])}\", \"dllAssetName\"", StringComparison.Ordinal);
 
     [Fact]
     public async Task A_pre_split_install_is_refused_with_the_named_reason_when_a_replica_holds_no_files_for_it()
@@ -502,9 +405,6 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         previous!.SignedUnderRetiredAlgorithm.Should().BeTrue();
         previous.Version.Should().Be(Version);
         PluginUpdateAnomalyDetector.Detect(previous, new PluginSnapshot(
-                PluginTypeId, ModuleAssetName, null, SignatureStatus.Unsigned, null, [], LaterVersion, new string('a', 64), Reeve.PluginAbstractions.PluginLoaderKind.Wasm))
-            .Should().BeEmpty("a WASM candidate is not judged by signature_dropped, and nothing else differs");
-        PluginUpdateAnomalyDetector.Detect(previous, new PluginSnapshot(
                 PluginTypeId, "x.dll", null, SignatureStatus.Unsigned, null, [], LaterVersion, new string('a', 64)))
             .Should().Contain(a => a.Code == PluginAnomalyCodes.SignatureDropped);
     }
@@ -520,17 +420,6 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         var previous = await CreateService().BuildPreviousSnapshotAsync(repoId, PluginTypeId, LaterVersion, CancellationToken.None);
 
         previous.Should().BeNull();
-    }
-
-    private sealed class CountingTrustedKeysSource(TrustedKeysConfig config) : ITrustedKeysSource
-    {
-        public int Reads { get; private set; }
-
-        public Task<TrustedKeysConfig> ReadAsync(CancellationToken cancellationToken = default)
-        {
-            Reads++;
-            return Task.FromResult(config);
-        }
     }
 
     private static string OciSlug() => $"{OciHost}/reeve-common-plugins/{PluginTypeId}";
@@ -589,12 +478,12 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
     private static string Sha256Hex(byte[] content)
         => Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
 
-    private static byte[] WasmModule(byte filler)
+    private static byte[] NativeModule(byte filler)
     {
-        var module = new byte[72];
-        module[0] = 0x00; module[1] = 0x61; module[2] = 0x73; module[3] = 0x6D;
-        module[4] = 0x01; module[5] = 0x00; module[6] = 0x00; module[7] = 0x00;
-        Array.Fill(module, filler, 8, module.Length - 8);
+        var assembly = File.ReadAllBytes(Reeve.Tests.Shared.PluginFixtureEntry.FilePath);
+        var module = new byte[assembly.Length + 64];
+        assembly.CopyTo(module, 0);
+        Array.Fill(module, filler, assembly.Length, 64);
         return module;
     }
 
@@ -617,20 +506,17 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
       "pluginTypeId": "{{PluginTypeId}}",
       "version": "{{version}}",
       "displayName": "Zigbee2MQTT",
-      "loader": "wasm",
-      "moduleAssetName": "{{ModuleAssetName}}",
-      "abiVersion": "{{AbiVersion}}",
+      "dllAssetName": "{{ModuleAssetName}}",
       "minSdkVersion": "1.0.0",
       "sha256": "{{sha256}}"
     }
     """;
 
-    private PluginRepositoryService CreateService(bool requireSignatureWasm = false, ITrustedKeysSource? trustedKeys = null)
+    private PluginRepositoryService CreateService(ITrustedKeysSource? trustedKeys = null)
     {
         var pluginsOptions = Options.Create(new PluginsOptions
         {
             CustomPluginsDirectory = pluginsRoot,
-            RequireSignatureWasm = requireSignatureWasm,
         });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
         {
@@ -659,7 +545,7 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
             ociClient,
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IWasmHotInstaller>(),
+            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
             Substitute.For<INativePluginTypeRegistrar>(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),

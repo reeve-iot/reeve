@@ -61,7 +61,7 @@ public sealed class AlertSubscriberGrantRebuildBoundTests : PluginInstanceManage
         _records.MarkBootFinished();
 
         var reconciler = new PluginGrantReconciler(
-            (IRunningPluginGrants)manager, new NoArmedTriggers(), bus,
+            (IRunningPluginGrants)manager, bus,
             NullLogger<PluginGrantReconciler>.Instance);
 
         await bus.PublishAsync(Alert("before-first-pass"));
@@ -116,15 +116,6 @@ public sealed class AlertSubscriberGrantRebuildBoundTests : PluginInstanceManage
             subFacadeWiring: wiring,
             replicaIdentity: new ReplicaIdentity(envReplicaId: "replica-A", configuredReplicaId: null),
             knownSecretRegistry: new Reeve.Infrastructure.Observability.KnownSecretRegistry());
-    }
-
-    private sealed class NoArmedTriggers : IArmedTriggerGrants
-    {
-        public IReadOnlyList<ArmedTriggerGrant> ArmedGrants() => [];
-
-        public void RequestRearm(ArmedTriggerGrant seen)
-        {
-        }
     }
 
     private sealed class MutableGrantStore : IPluginGrantStore

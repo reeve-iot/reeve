@@ -368,9 +368,8 @@ public sealed class PluginPoolsApiTests : IDisposable
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Egress fixture", "A fixture", PluginCategory.InputOutput, [], [], [PluginPermissions.HttpOutbound], [], [], false),
             new PluginPartsDescriptor([], [], []));
-        factory.Services.GetRequiredService<PluginRegistry>().TryRegister(
-            factory.Services.GetRequiredService<PooledPluginFactories>().Create(typeId, "1.0.0", "egress-fixture.dll", declaration),
-            PluginFactoryOrigin.HotNativeInstall, "1.0.0").Should().BeTrue();
+        factory.Services.GetRequiredService<PluginRegistry>().Register(
+            factory.Services.GetRequiredService<PooledPluginFactories>().Create(typeId, "1.0.0", "egress-fixture.dll", declaration), "1.0.0");
 
         using var response = await client.PutAsync($"/api/plugins/pools/{poolId}/types/{typeId}", null);
 

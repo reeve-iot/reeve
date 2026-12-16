@@ -51,7 +51,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager instanceManager = Substitute.For<IPluginInstanceManager>();
     private readonly INativePluginTypeRegistrar nativeTypeRegistrar = Substitute.For<INativePluginTypeRegistrar>();
-    private readonly IWasmHotInstaller hotInstaller = Substitute.For<IWasmHotInstaller>();
+    private readonly IPluginSensitiveConfigMigrationRunner hotInstaller = Substitute.For<IPluginSensitiveConfigMigrationRunner>();
     private readonly IAuditWriter auditWriter = Substitute.For<IAuditWriter>();
     private readonly Reeve.Application.Repositories.IOciArtifactClient ociClient =
         Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();

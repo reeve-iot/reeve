@@ -174,27 +174,4 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
 
         result.Should().BeOfType<PluginInstalledAssemblyResolution.Missing>();
     }
-
-    [Fact]
-    public void Resolver_returns_null_for_a_wasm_type_regardless_of_target_version()
-    {
-        var installDir = Path.Combine(_root, Guid.NewGuid().ToString("D"), "1.0.0");
-        Directory.CreateDirectory(installDir);
-        File.WriteAllText(Path.Combine(installDir, "reeve-plugin.json"), """
-            {
-              "pluginTypeId": "acme.wasm",
-              "version": "1.0.0",
-              "loader": "wasm",
-              "moduleAssetName": "plugin.wasm",
-              "minSdkVersion": "1.0.0"
-            }
-            """);
-
-        PluginInstanceManager.ResolveInstalledAssemblyPath(
-                new[] { _root }, "acme.wasm", targetVersion: "1.0.0", NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current)
-            .Should().BeOfType<PluginInstalledAssemblyResolution.Missing>("wasm types have no managed entry DLL even with a pin");
-        PluginInstanceManager.ResolveInstalledAssemblyPath(
-                new[] { _root }, "acme.wasm", targetVersion: null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current)
-            .Should().BeOfType<PluginInstalledAssemblyResolution.Missing>("wasm types have no managed entry DLL without a pin");
-    }
 }

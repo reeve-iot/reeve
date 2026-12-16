@@ -254,7 +254,6 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
 | `Reeve.Infrastructure.Plugins` | Lost sessions of pools (`reeve_pool_restarts_total`) |
-| `Reeve.Wasm` | The embedded WASM runtime: compiled modules held in its cache |
 | `Reeve.Cluster` | The cluster library (membership, ownership, fencing, change log, request admission), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
 | `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin is collected from its pool process |
 
@@ -391,7 +390,6 @@ data, use `tools/sql-plan-compare`.
 | `reeve_helper_evaluation_dropped_total` | counter | — |
 | `reeve_helper_dependencies_registered` | up-down counter | — |
 | `reeve_helper_evaluation_queue_depth` | observable gauge | — |
-| `reeve_wasm_cached_modules` | observable gauge | Compiled WASM modules in the runtime cache (native memory); one per live WASM block plugin |
 | `reeve_known_secret_oversized_registrations_total` | counter | Observed secret values skipped by the masking registry for size ([secret masking](#secret-masking)) |
 | `reeve_pool_restarts_total` | counter | `pool_id`: each session of a pool that ended without the backend's request. Not counted: a stop with the backend, and a session the backend closed (a rotation or a deletion) |
 | `reeve.analytics.routing` | counter | `source` (`raw \| hourly`) |
@@ -539,7 +537,7 @@ that contains a match causes the span to be dropped before export.
 |---|---|---|
 | Configured secrets | Start-up configuration values whose keys identify passwords, secrets, tokens or signing keys, including the passwords parsed from database and Redis connection strings | Process lifetime; never evicted |
 | Source-keyed current values | Integration, trigger, plugin OAuth, repository credential, config-flow and sensitive runtime-settings stores; resolved secret references keyed by their full reference string | Kept while current for their source key; on rotation the previous value stays for `Observability:KnownSecrets:RotationRetention` (24 hours). A reference is registered after successful resolution and refresh; a failed resolution registers nothing |
-| Observed values | Plugin Data Protection protect and unprotect, unkeyed trigger and config-flow observations, the WASM `protect` host function | LRU pool bounded by `Observability:KnownSecrets:MaximumValues` (20 000) and an estimated `MaximumMemoryBytes` (32 MiB); each value is capped at the smaller of `MaximumObservedValueBytes` (16 KiB) and one sixty-fourth of the pool budget. Oversized values are skipped and counted in `reeve_known_secret_oversized_registrations_total` |
+| Observed values | Plugin Data Protection protect and unprotect, unkeyed trigger and config-flow observations | LRU pool bounded by `Observability:KnownSecrets:MaximumValues` (20 000) and an estimated `MaximumMemoryBytes` (32 MiB); each value is capped at the smaller of `MaximumObservedValueBytes` (16 KiB) and one sixty-fourth of the pool budget. Oversized values are skipped and counted in `reeve_known_secret_oversized_registrations_total` |
 
 `MinimumLength` defaults to eight characters. Matching covers percent-encoded, form-encoded, JSON-escaped and
 base64/base64url substrings. Every new pattern rebuilds the matcher under a lock, so masking runs on an immutable

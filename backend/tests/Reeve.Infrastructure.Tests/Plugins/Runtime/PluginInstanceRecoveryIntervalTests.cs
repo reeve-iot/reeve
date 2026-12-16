@@ -90,17 +90,6 @@ public sealed class PluginInstanceRecoveryIntervalTests : PluginInstanceManagerE
         return service;
     }
 
-    private sealed class NoArmedTriggers : IArmedTriggerGrants
-    {
-        public static readonly NoArmedTriggers Instance = new();
-
-        public IReadOnlyList<ArmedTriggerGrant> ArmedGrants() => [];
-
-        public void RequestRearm(ArmedTriggerGrant seen)
-        {
-        }
-    }
-
     private sealed class ThrowingScopeFactory : IServiceScopeFactory
     {
         public IServiceScope CreateScope() =>

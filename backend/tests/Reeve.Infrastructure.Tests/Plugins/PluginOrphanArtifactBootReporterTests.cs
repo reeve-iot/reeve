@@ -33,13 +33,12 @@ public sealed class PluginOrphanArtifactBootReporterTests : IDisposable
               "pluginTypeId": "{{pluginTypeId}}",
               "version": "{{version}}",
               "displayName": "Test",
-              "loader": "wasm",
-              "moduleAssetName": "plugin.wasm",
-              "abiVersion": "1.0.0",
+              "minSdkVersion": "1.0.0",
+              "dllAssetName": "plugin.dll",
               "permissions": []
             }
             """);
-        File.WriteAllBytes(Path.Combine(dir, "plugin.wasm"), [0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00]);
+        File.WriteAllBytes(Path.Combine(dir, "plugin.dll"), [0x4D, 0x5A]);
         return dir;
     }
 

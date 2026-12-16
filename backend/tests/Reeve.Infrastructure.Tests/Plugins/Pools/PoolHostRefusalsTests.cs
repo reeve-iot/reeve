@@ -97,7 +97,7 @@ public sealed class PoolHostRefusalsTests : IAsyncLifetime
     {
         rule.HostedElsewhere(PoolIds.Default, Garage);
 
-        var refusal = await Refusals().ForInstanceAsync(instanceId, "wasm-type", CancellationToken.None).WaitAsync(HangGuard);
+        var refusal = await Refusals().ForInstanceAsync(instanceId, "local-type", CancellationToken.None).WaitAsync(HangGuard);
 
         refusal.Should().BeNull();
         await table.DidNotReceiveWithAnyArgs().ReadAsync(default);

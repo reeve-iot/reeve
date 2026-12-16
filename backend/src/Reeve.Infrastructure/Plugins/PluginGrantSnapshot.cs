@@ -52,22 +52,6 @@ internal interface IRunningPluginGrants
     }
 }
 
-internal interface IGrantScopedPlugin
-{
-    PluginGrantSnapshot? GrantSnapshot { get; }
-
-    void BuildOn(Reeve.Cluster.IGeneration? builtOn);
-}
-
-internal readonly record struct ArmedTriggerGrant(Guid TriggerId, PluginGrantSnapshot Grant);
-
-internal interface IArmedTriggerGrants
-{
-    IReadOnlyList<ArmedTriggerGrant> ArmedGrants();
-
-    void RequestRearm(ArmedTriggerGrant seen);
-}
-
 internal readonly record struct AlertSubscriberGrant(string SubscriberType, PluginGrantSnapshot Grant, bool Withdrawn);
 
 internal enum AlertSubscriberRebuild

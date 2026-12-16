@@ -265,18 +265,15 @@ harness compares against are in `frontend/e2e/visual/mockups/`. Runs are bounded
 ## Host roll harness
 
 `tools/roll-harness/roll.py` rolls the three-replica stack (`deploy/docker-compose.yml`, `docker-compose.multi.yml`
-and `docker-compose.roll.yml`) from an old release to the candidate, one replica at a time, and runs six checks on
-every step. Before the checks it creates the pool row `roll` on the old release, because a plugin install is refused
-while no pool exists. No pool process runs, so no check covers a native plugin type. No CI job runs it. A contributor
-starts it by hand before changing anything that has to survive a rolling upgrade. It takes about 35 minutes forwards
+and `docker-compose.roll.yml`) from an old release to the candidate, one replica at a time, and runs three checks on
+every step. No pool process runs and no plugin is installed, so no check covers a plugin. No CI job runs it. A
+contributor starts it by hand before changing anything that has to survive a rolling upgrade. It takes about 35 minutes forwards
 only and 55 as a round trip.
 
-**Running it.** It needs Docker with Compose and Buildx, `oras`, a full clone with the release tags, and the WASM
-fixtures under `backend/tests/Fixtures/wasm/`. `BACKEND_IMAGE` is the registry path of the
+**Running it.** It needs Docker with Compose and Buildx and a full clone with the release tags. `BACKEND_IMAGE` is the registry path of the
 backend image without a tag, `ghcr.io/reeve-iot/reeve-backend` for the published releases. The old side is pulled as
 `BACKEND_IMAGE:<version>`, the release's version without the `v`, and `--check-image` refuses when that reference is not
-in the registry. The harness reads Redis inside the Redis container with the password of the stack's secret, never from
-a command line of the host.
+in the registry.
 
 ```bash
 export BACKEND_IMAGE=ghcr.io/reeve-iot/reeve-backend
@@ -310,21 +307,11 @@ polls for an absence.
 | # | Check | Observer |
 |---|---|---|
 | 1 | sign-in and configuration write | a cookie issued by one replica is accepted by the others. A room, a helper and an automation written through a replica of each build answer 201 and are read back once on the other replicas |
-| 2 | an event fires once | a StateChange trigger on the switch endpoint's switch. Per step the fire claim keys are cleared, OFF then ON is posted to the endpoint, and exactly one run and one `holder-claim:fire:*` key are expected. The stack widens `Workflow:Engine:FireDedupWindowSeconds` to 120 s so the key outlives the wait for the run |
-| 3 | one owner per unit kind | the candidate's `unit:` capabilities contain every baseline one except the kinds the harness lists as removed (`REMOVED_UNIT_KINDS`). Each `reeve_cluster.owned` row of a baseline kind has a live owner holding its capability; a row of a listed kind is not judged |
-| 4 | plugin update | on a mixed step an update of a deployment-bearing plugin answers 409 `host_builds_mixed` on a replica of each build. After the leg's last replacement the same call is accepted |
-| 5 | parameter encryption | a fresh sentinel written to a workload parameter is absent from the stored rows and `enc:v1:` is present (a direct read) |
-| 6 | outsider refused | a candidate process started with `--roll-from-for-testing 99.0.0` exits 76 and records a `[window] ` reason with no consecutive failure and no member row. `/api/system/status` shows the replica as `Refused` with its `refusalReason` |
+| 2 | one owner per unit kind | the candidate's `unit:` capabilities contain every baseline one except the kinds the harness lists as removed (`REMOVED_UNIT_KINDS`). Each `reeve_cluster.owned` row of a baseline kind has a live owner holding its capability; a row of a listed kind is not judged |
+| 3 | outsider refused | a candidate process started with `--roll-from-for-testing 99.0.0` exits 76 and records a `[window] ` reason with no consecutive failure and no member row. `/api/system/status` shows the replica as `Refused` with its `refusalReason` |
 
 The driver exits 1 when a check fails and 2 on an infrastructure fault or an incomplete step. A check that did not run
 is a failure.
-
-The WASM fixtures are offline. A `registry:2` service serves WASM plugins: a switch endpoint (`switch-endpoint.wasm`) and
-three copies of the peer-service module that declare a deployment. Two copies are updated by check 4, and the third
-is never updated, so check 5's parameter write is not refused by a pending update. The only simulated input is a
-`POST` of `ON` or `OFF` to the switch endpoint, which reports the switch through `device-emit-*`. The
-deployment copies run peer-service because its `describe()` echoes no permissions, so a manifest declaring
-`workloads.deploy` is not refused by the echo cross-check.
 
 ## Test-only endpoints
 

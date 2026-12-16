@@ -33,9 +33,7 @@ internal sealed class PluginInstallAttempt(
 
     public CancellationToken InstallLockLost => installLockLost;
 
-    public bool IsWasm => manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Wasm;
-
-    public string EntryAssetName => (IsWasm ? manifest.ModuleAssetName : manifest.DllAssetName) ?? string.Empty;
+    public string EntryAssetName => manifest.DllAssetName ?? string.Empty;
 
     public bool IsList => manifest.Builds is not null;
 

@@ -193,7 +193,7 @@ public sealed class TriggerArmAlertsTests
             TestTriggerRunDispatcher.Unstarted(), TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), _time, new ReplicaEligibility(),
-            PermissivePluginGenerationGuard.Instance, source, TestTriggerSync.Serving(), TestTriggerSync.Lanes());
+            source, TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         var stop = new CancellationTokenSource();
         var loop = Task.Run(() => runner.RunSyncLoopAsync(TriggerLoop.Leader, TimeSpan.FromHours(1), stop.Token));

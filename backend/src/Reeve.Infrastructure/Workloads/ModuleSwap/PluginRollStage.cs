@@ -413,7 +413,7 @@ public sealed class PluginRollStage(
         WorkloadUpdateStageContext context, string pluginTypeId, string head, CancellationToken cancellationToken)
     {
         var turn = new PluginInstallEvent(
-            context.SourceKey, pluginTypeId, context.ToVersion, PluginLoaderKind.Native.ToString(), identity.ReplicaId,
+            context.SourceKey, pluginTypeId, context.ToVersion, identity.ReplicaId,
             TargetReplicaId: head, IntentId: context.IntentId);
         if (string.Equals(head, identity.ReplicaId, StringComparison.Ordinal))
         {

@@ -245,14 +245,12 @@ internal sealed partial class PluginRepositorySynchronizer(
         if (await FetchProviderManifestAsync(repo, provider, token, release, cancellationToken) is not var (manifestJson, manifest))
             return false;
 
-        var entryAssetName = manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Wasm
-            ? manifest.ModuleAssetName
-            : manifest.DllAssetName;
+        var entryAssetName = manifest.DllAssetName;
         if (string.IsNullOrEmpty(entryAssetName))
         {
             logger.LogWarning(
-                "Plugin sync: repo {Slug} release {Version} loader '{Loader}' has no entry asset name; skipping.",
-                repo.Slug, version, manifest.Loader);
+                "Plugin sync: repo {Slug} release {Version} has no entry asset name; skipping.",
+                repo.Slug, version);
             return false;
         }
 

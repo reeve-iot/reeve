@@ -275,7 +275,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
 
         rig.TriggerTypes.Find("pool-fixture.taken").Should().BeSameAs(builtIn);
         rig.TriggerTypes.Find("pool-fixture.free").Should().BeOfType<PooledTriggerFactory>();
-        rig.Log.At(LogLevel.Error).Should().ContainSingle().Which.Should().Contain("pool-fixture.taken").And.Contain("without an owner");
+        rig.Log.At(LogLevel.Error).Should().ContainSingle().Which.Should().Contain("pool-fixture.taken").And.Contain("belongs to a built-in trigger");
         rig.Reloader.DrainTypeRestarts(_ => true).Should().Equal("pool-fixture.free");
     }
 

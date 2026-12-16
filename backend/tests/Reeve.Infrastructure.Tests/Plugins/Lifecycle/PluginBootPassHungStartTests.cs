@@ -17,7 +17,6 @@ using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Reeve.Infrastructure.Tests.Plugins.Runtime;
@@ -265,8 +264,6 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
         var options = Options.Create(new PluginsOptions { PluginsDirectory = _root });
         return new PluginHostedService(
             manager, Registry,
-            new WasmBootRegistrationActivator(Substitute.For<IWasmRegistrar>(), Registry, options,
-                NullLogger<WasmBootRegistrationActivator>.Instance, scopes, _records),
             new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(), NullLogger<PluginArtifactBootReconciler>.Instance),
             new PluginOrphanArtifactBootReporter(
                 new Reeve.Tests.Shared.Fakes.FakePluginInstallationRecords(), options, NullLogger<PluginOrphanArtifactBootReporter>.Instance),

@@ -461,7 +461,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             new GitLabPluginProvider(httpFactory, hostPolicy, pluginOptions, NullLogger<GitLabPluginProvider>.Instance),
             ociClient ?? Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>(),
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(), hostPolicy,
-            Substitute.For<IWasmHotInstaller>(), Substitute.For<INativePluginTypeRegistrar>(),
+            Substitute.For<IPluginSensitiveConfigMigrationRunner>(), Substitute.For<INativePluginTypeRegistrar>(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(), initiator, rows ?? Substitute.For<IWorkloadInstanceRepository>(),
             new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("test")),

@@ -18,9 +18,6 @@ internal sealed record ManifestDocument(
     string? Signature,
     string? SignedBy,
     Reeve.PluginAbstractions.PluginManifestPermissions Permissions,
-    Reeve.PluginAbstractions.PluginLoaderKind Loader = Reeve.PluginAbstractions.PluginLoaderKind.Native,
-    string? ModuleAssetName = null,
-    string? AbiVersion = null,
     Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? Deployment = null,
 
     bool PluginTypeIdWasPadded = false,
@@ -35,9 +32,6 @@ internal static partial class PluginReleaseManifest
 {
     [GeneratedRegex(@"^[A-Za-z0-9._-]+\.dll$")]
     internal static partial Regex DllAssetNameRegex { get; }
-
-    [GeneratedRegex(@"^[A-Za-z0-9._-]+\.wasm$")]
-    internal static partial Regex ModuleAssetNameRegex { get; }
 
     private static readonly HashSet<string> ReservedRouteSegments =
         new(StringComparer.OrdinalIgnoreCase) { "types", "instances", "repositories", "marketplace", "config-flow", "oauth", "diagnostics", Persistence.SeedData.SeedIds.SystemPluginTypeId };
@@ -62,10 +56,7 @@ internal static partial class PluginReleaseManifest
         var judgedBy = unattended && hostRuntime.WarnOnFloor
             ? new Reeve.Application.Versioning.HostRuntimeVersion(hostRuntime.Major, hostRuntime.HostVersion) { SdkVersion = hostRuntime.SdkVersion }
             : hostRuntime;
-        var resolved = Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, judgedBy);
-        var entry = resolved.Entry is Reeve.Application.Versioning.PluginEntry.NotNative
-            ? (Reeve.Application.Versioning.PluginEntry?)Reeve.Application.Versioning.PluginEntryResolver.JudgeWasmFloor(manifestJson, judgedBy)
-            : resolved.Entry;
+        var entry = Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, judgedBy).Entry;
         return entry is Reeve.Application.Versioning.PluginEntry.Refused refusal
             && (refusal.Code == Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible || refusal.UpgradeHostCures)
                 ? (refusal.Reason, $"Plugin '{pluginTypeId}' v{version}: {DescribeEntryRefusal(refusal, hostRuntime)}", refusal.UpgradeHostCures)
@@ -131,30 +122,17 @@ internal static partial class PluginReleaseManifest
     {
         if (manifest.DeclaredProblem is { } problem)
             throw new PluginInstallFailedException(Reeve.PluginPackaging.PluginManifestReasons.InvalidDeclaration, problem);
-        if (manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Native && manifest.Declared is null)
+        if (manifest.Declared is null)
             throw new PluginInstallFailedException(
                 Reeve.PluginPackaging.PluginManifestReasons.DeclarationMissing,
                 Reeve.PluginPackaging.PluginManifestReasons.DeclarationMissingProblem(manifest.PluginTypeId, manifest.Version));
-    }
-
-    internal static bool IsWasm(string manifestJson)
-    {
-        try
-        {
-            return ParseManifest(manifestJson).Loader == Reeve.PluginAbstractions.PluginLoaderKind.Wasm;
-        }
-        catch (PluginInstallFailedException)
-        {
-            return false;
-        }
     }
 
     internal static bool IsUndeclaredNative(string manifestJson)
     {
         try
         {
-            var manifest = ParseManifest(manifestJson);
-            return manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Native && manifest.Declared is null;
+            return ParseManifest(manifestJson).Declared is null;
         }
         catch (PluginInstallFailedException)
         {
@@ -184,9 +162,6 @@ internal static partial class PluginReleaseManifest
             document.Signature,
             document.SignedBy,
             document.Permissions,
-            document.Loader,
-            document.ModuleAssetName,
-            document.AbiVersion,
             deployment,
             document.PluginTypeIdWasPadded,
             document.Builds,

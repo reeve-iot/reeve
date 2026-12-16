@@ -81,17 +81,6 @@ public sealed class PluginManifestEraTests
     }
 
     [Fact]
-    public void A_wasm_manifest_with_a_retired_signature_is_refused_with_the_named_reason()
-    {
-        var wasm = "{\"pluginTypeId\":\"p\",\"loader\":\"wasm\",\"moduleAssetName\":\"p.wasm\",\"signature\":\"" + Retired + "\",\"minSdkVersion\":\"1.0.0\"}";
-
-        PluginEntryResolver.JudgeWasm(wasm, HostRuntimeVersion.Current).Refusal!.Reason
-            .Should().Be(PluginManifestEra.SignatureRetiredCode);
-        PluginEntryResolver.ResolveManifest(wasm, HostRuntimeVersion.Current).Entry
-            .Should().BeOfType<PluginEntry.NotNative>();
-    }
-
-    [Fact]
     public void A_floorless_manifest_without_a_retired_signature_keeps_the_floor_reason()
     {
         var resolution = PluginEntryResolver.ResolveManifest(Flat(null, floor: false), HostRuntimeVersion.Current);

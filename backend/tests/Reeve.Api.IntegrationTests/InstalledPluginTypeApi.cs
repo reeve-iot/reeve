@@ -18,7 +18,7 @@ internal static class InstalledPluginTypeApi
         IReadOnlyCollection<PluginConfigField>? configurationSchema = null)
     {
         factory.Services.GetRequiredService<PluginRegistry>()
-            .TryRegister(new StubInstalledPluginFactory(pluginTypeId, configurationSchema ?? []), PluginFactoryOrigin.HotNativeInstall, null);
+            .Register(new StubInstalledPluginFactory(pluginTypeId, configurationSchema ?? []), null);
 
         return factory.CreateClient().PostAsJsonAsync(
             "/api/plugins/instances",

@@ -77,12 +77,12 @@ platform is .NET 11 on Clean Architecture, with a React 19 SPA and a .NET MAUI A
 
 ### Pillar 2 — Open & extensible
 
-**What it means.** MIT-licensed. Extend it with native .NET plugins (trusted,
-in-process) or sandboxed WebAssembly plugins. Deploy it on Kubernetes. Manage it with GitOps. The
+**What it means.** MIT-licensed. Extend it with native .NET plugins
+(trusted code). Deploy it on Kubernetes. Manage it with GitOps. The
 operator stays in control of code, data, and deployment. No black box, no vendor lock-in,
 no mandatory SaaS.
 
-- **We DO say:** "Native .NET plugins, or sandboxed WebAssembly plugins." "MIT-licensed,
+- **We DO say:** "Native .NET plugins." "MIT-licensed,
   self-hosted, your data stays yours." "Helm chart, GitOps-friendly."
 - **We DON'T say:** "Cloud-connected for your convenience." "Premium tier." Anything that
   smells like a phone-home or a lock-in. If a feature requires our servers, we don't have
@@ -167,7 +167,7 @@ on its own merits, not as a replacement for any one product.
 > Access control is operator-grade: role-based access control with per-device and
 > time-windowed overrides, OIDC federation against Keycloak, Authentik, Auth0 or Entra,
 > local PBKDF2 auth, scoped personal access tokens, and TOTP. You extend it with native
-> .NET plugins (trusted, in-process) or sandboxed WebAssembly plugins, and you deploy it Kubernetes-native: a Helm
+> .NET plugins (trusted code), and you deploy it Kubernetes-native: a Helm
 > chart, multiple replicas behind a Redis SignalR backplane, advisory-lock leader election,
 > OpenTelemetry throughout.
 >
@@ -182,7 +182,7 @@ on its own merits, not as a replacement for any one product.
 | Audience | One-liner |
 | --- | --- |
 | **Self-hoster / homelab** | Self-hosted home automation that runs like production — RBAC, audit log, Helm chart, your data stays on your hardware. |
-| **.NET developer** | Extend your home automation in C#: native or sandboxed WebAssembly plugins, typed workflows, Clean Architecture, .NET 11. |
+| **.NET developer** | Extend your home automation in C#: native .NET plugins, typed workflows, Clean Architecture, .NET 11. |
 | **Kubernetes operator** | Kubernetes-native home automation: multi-replica, Redis SignalR backplane, advisory-lock leader election, OpenTelemetry. |
 
 ### Social bios

@@ -32,8 +32,7 @@ has no list.
 
 No backend project references a plugin project or package (`REEVE0003`). Plugins live in separate repositories
 and reach the host only through their manifest and the pool. The factory, the workflow blocks, the trigger types and
-the alert subscribers of a native plugin are read from the `declared` section of its manifest, those of a WASM plugin
-from its module, and the workflow engine dispatches by block-type string and references no device, room or scene type.
+the alert subscribers of a plugin are read from the `declared` section of its manifest, and the workflow engine dispatches by block-type string and references no device, room or scene type.
 
 ### The plugin reference set
 
@@ -91,8 +90,7 @@ vendor identity.
 ### A native plugin is trusted code, not a sandbox
 
 For a native plugin the permission model is consent, least privilege and an audit trail, not containment. It can
-reach past its grants by reflection or its own socket. Only the WebAssembly lane is a capability sandbox, where
-an ungranted capability is a host import that returns a denial. A native plugin escaping its grants is not a vulnerability in itself, but the sandboxed lane leaking past a denial is.
+reach past its grants by reflection or its own socket. A plugin escaping its grants is not a vulnerability in itself.
 
 ### The backend loads no plugin assembly, and the manifest's section is the only source
 
@@ -108,7 +106,7 @@ the assembly does not step in for it: no code path falls back to loading the plu
 manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement, the
 update gates, the pruner and the restore of a replica's files) read it whatever its declaration says; the points that
 admit code refuse. The lane of a factory is decided by its type alone: a `PooledPluginFactory` runs in the pool, and a
-WASM proxy or a factory a host registers itself is called in place.
+factory a host registers itself is called in place.
 
 ### A facade built from a grant is re-checked against the grant row
 
@@ -153,7 +151,7 @@ hold on every path that reaches a plugin.
 
 ### A component is built from the generation it begins against
 
-An instance start or reload, a WebAssembly trigger arm and an alert-subscriber build read the `plugin_instance`
+An instance start or reload, a trigger arm and an alert-subscriber build read the `plugin_instance`
 row, its configuration revision and the type's `plugin_grant` state from the generation recorded by
 `IPluginGenerationGuard.BeginBuild`, not from PostgreSQL. A request that writes one of those rows does not start,
 restart or re-arm a component itself. The generation that carries the write does, on every replica. A component
@@ -175,7 +173,7 @@ host abandons the call and faults the instance.
 
 ### Plugins hold no device state and lease before connecting
 
-A native plugin's code runs in one pool, at the pool's host, and a WASM plugin runs on every replica. A pool process is
+A plugin's code runs in one pool, at the pool's host. A pool process is
 replaced or moved, and its old process can outlive the grace of its session, so a plugin keeps no device state in
 memory. It takes the connection-ownership lease before opening a long-lived connection, polls it, and self-fences when
 it is lost. A probe failure counts as lease loss. A pooled plugin gets the same lease through the backend, with the
@@ -380,7 +378,7 @@ delivery 30 s plus 10 s, and a health refresh and the loss notice of a connectio
 deadline of its own is the execution of a workflow block, which the node's timeout cancels, and the end of a workflow
 run starts the close of its pool scopes without waiting for them. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()`
 in the backend waits for one, and no lock is held across a pool call. The one serialized pass a pool call runs in is the
-trigger sync lane, which holds its pass lock across the arm and the stop of every trigger, built-in, WASM or pooled.
+trigger sync lane, which holds its pass lock across the arm and the stop of every trigger, built-in or pooled.
 A pooled arm is bounded there by the lane's 5 s start
 bound and a stop and a close by its 30 s lifecycle budget, and an arm never waits for a pool: with no replica published
 it fails at once, and a waiter asks for a sync when one is published. No host call a trigger scope can make takes that
@@ -974,15 +972,13 @@ A request that writes configuration is answered after every serving replica has 
 
 ### Plugin type registry writes happen inside the swap, under the type's gate
 
-A registry write made by a generation's deferred work happens only inside `TryActivate`, through the `RegistryCommit` it was given. Everything that can fail or wait (the pull, the manifest gate, the module build) is prepared before. Every activation of a type takes `PluginTypeActivationGate` first, then its replica-local database lock, then the shared install gate. Nothing under `WasmRegistrar`'s write lock or a lane gate calls the generation store. A native plugin's workflow block write goes through the activation's `RegistryCommit` after the instance starts, so new block code never runs against the old instance.
-
-A WebAssembly install is hot-registered on peers through the cluster bus, and an uninstall deletes the replica's copy on disk so the boot scan cannot bring it back.
+A registry write made by a generation's deferred work happens only inside `TryActivate`, through the `RegistryCommit` it was given. Everything that can fail or wait (the pull, the manifest gate, the module build) is prepared before. Every activation of a type takes `PluginTypeActivationGate` first, then its replica-local database lock, then the shared install gate. Nothing under a lane gate calls the generation store. A plugin's workflow block write goes through the activation's `RegistryCommit` after the instance starts, so new block code never runs against the old instance.
 
 ### The plugin roll
 
 `stage.host.plugin-roll` keeps its id, its placement after the library's version commit with ordinal 0, its reversibility (irreversible once entered) and its failing `Down`. Change its `Up`, never these. The library journals an update by stage id and reads that journal on whichever build leads next, so a build that does not register the id an update stands at cannot continue it.
 
-Inside a plugin-roll turn, the reload guard and the WebAssembly installer ask `IPluginRollFenceCheck` before they raise a registration fence or replace the registry. The check refuses when the claim's renewal came too late (later than the lease minus one renewal interval), and a refusal ends the turn. The claim keeps two replicas from fencing at once.
+Inside a plugin-roll turn, the reload guard asks `IPluginRollFenceCheck` before they raise a registration fence or replace the registry. The check refuses when the claim's renewal came too late (later than the lease minus one renewal interval), and a refusal ends the turn. The claim keeps two replicas from fencing at once.
 
 ### Redis is mandatory on every deployment
 

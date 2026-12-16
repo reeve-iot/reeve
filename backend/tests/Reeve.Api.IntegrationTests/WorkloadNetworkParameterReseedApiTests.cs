@@ -32,7 +32,6 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
     private const string AttachmentName = "iot-macvlan";
     private const string SecondAttachmentName = "iot-macvlan-b";
     private const string UserNamespaceParameter = "security.userNamespace";
-    private const string WasmAssetName = "workflow-block-hello.wasm";
 
     private const string DeclaredParameter = "logLevel";
 
@@ -405,45 +404,15 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Targeted_wasm_update_keeps_an_enabled_sibling_enabled()
+    public async Task Targeted_update_keeps_an_enabled_sibling_enabled()
     {
-        TestAuthHandler.UserId = await factory.CreateUserAsync($"wasm-update-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId);
-        var wasmPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Fixtures", "wasm", WasmAssetName));
-        var wasmBytes = await File.ReadAllBytesAsync(wasmPath);
-        var sha = Convert.ToHexString(SHA256.HashData(wasmBytes)).ToLowerInvariant();
-        var repoId = Guid.NewGuid();
-        var slug = $"octocat/{pluginTypeId}";
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var now = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow;
-            db.PluginRepositories.Add(new PluginRepository(repoId, slug, "WASM update", null, true,
-                PluginRepositoryProvider.GitHub, TestAuthHandler.UserId, now));
-            db.PluginRepositoryReleases.AddRange(
-                WasmRelease(repoId, slug, sha, "1.0.0", now),
-                WasmRelease(repoId, slug, sha, "1.1.0", now));
-            await db.SaveAllAsync();
-        }
-        ConfigureAssetDownload(wasmBytes);
+        var repoId = await SeedReleaseAsync("octocat/targeted-sibling");
+        await ArrangeInstalledInstanceAsync(repoId, Parameters("a-level", AttachmentName, "false"), enabled: true);
+        var a = await FindInstanceAsync("Reseed Instance");
+        var b = await CreateSecondInstanceAsync(Parameters("b-level", SecondAttachmentName, "false"));
 
-        var installed = await PostUpdateAsync(repoId, new InstallPluginFromRepositoryRequest("1.0.0", "WASM",
-            AcknowledgedAnomalies: new[] { "unsigned_install" }));
-        installed.IsSuccessStatusCode.Should().BeTrue(await installed.Content.ReadAsStringAsync());
+        var updated = await PostUpdateAsync(repoId, UpdateRequest("1.0.0", "b-updated-level", b));
 
-        var a = Guid.NewGuid();
-        var b = Guid.NewGuid();
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var now = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow;
-            db.PluginInstances.AddRange(
-                new PluginInstance(a, pluginTypeId, "Enabled WASM sibling", true, now),
-                new PluginInstance(b, pluginTypeId, "Disabled update target", false, now.AddSeconds(1)));
-            await db.SaveAllAsync();
-        }
-
-        var updated = await PostUpdateAsync(repoId, new InstallPluginFromRepositoryRequest("1.1.0", "WASM",
-            AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: b));
         updated.IsSuccessStatusCode.Should().BeTrue(await updated.Content.ReadAsStringAsync());
         using var verify = factory.Services.CreateScope();
         var enabled = await verify.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginInstances
@@ -560,16 +529,6 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
             $"https://github.com/octocat/targeted/releases/download/v1.1.0/{HelloWorldManifest.DllAssetName}",
             sha, isYanked: false, DateTimeOffset.UtcNow));
         await db.SaveChangesAsync();
-    }
-
-    private PluginRepositoryRelease WasmRelease(Guid repoId, string slug, string sha, string version, DateTimeOffset now)
-    {
-        var manifest = $$"""
-        {"pluginTypeId":"{{pluginTypeId}}","version":"{{version}}","displayName":"WASM update",
-         "loader":"wasm","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","moduleAssetName":"{{WasmAssetName}}","abiVersion":"1.0.0","sha256":"{{sha}}","capabilities":[]}
-        """;
-        return new PluginRepositoryRelease(Guid.NewGuid(), repoId, version, now, manifest,
-            $"https://github.com/{slug}/releases/download/v{version}/{WasmAssetName}", sha, isYanked: false, now);
     }
 
     private async Task SetInstanceOrderAsync(Guid oldestId, Guid newestId)

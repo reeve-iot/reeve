@@ -262,7 +262,7 @@ every build has passed does it push the images to ghcr.io (tags `X.Y.Z`, `X.Y`, 
 gets only `X.Y.Z-rc.N`) and the chart to `oci://ghcr.io/reeve-iot/charts/reeve`. The GitHub Release, with the CHANGELOG
 section as notes and the APK attached, is created last. A tag with a hyphen (`v1.1.0-rc.1`) makes a prerelease with no
 `latest` image. The platform publishes no NuGet or npm package: the plugin SDK, its packages, the `reeve-plugindev` tool
-and the WebAssembly package are released from [the SDK repository](https://github.com/reeve-iot/reeve-sdk/blob/main/CONTRIBUTING.md#releasing),
+are released from [the SDK repository](https://github.com/reeve-iot/reeve-sdk/blob/main/CONTRIBUTING.md#releasing),
 and a platform release that adopts a new SDK raises `ReeveSdkVersion` in `Directory.Packages.props` first.
 
 `latest` moves to the stable tag pushed last. Releasing a patch for an older line moves `latest` to that patch.

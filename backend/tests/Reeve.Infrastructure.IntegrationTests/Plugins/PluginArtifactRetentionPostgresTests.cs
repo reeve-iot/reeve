@@ -253,34 +253,28 @@ public sealed class PluginArtifactRetentionPostgresTests
     }
 
     [Fact]
-    public async Task A_cancelled_request_does_not_skip_the_eviction_the_tombstone_or_the_reclaim()
+    public async Task A_cancelled_request_does_not_skip_the_tombstone_or_the_reclaim()
     {
-        await using var db = await TestDbContextFactory.CreateAsync(nameof(A_cancelled_request_does_not_skip_the_eviction_the_tombstone_or_the_reclaim));
+        await using var db = await TestDbContextFactory.CreateAsync(nameof(A_cancelled_request_does_not_skip_the_tombstone_or_the_reclaim));
         db.PluginInstallations.Add(NewInstallation(PluginTypeId, SharedDigest));
         await db.SaveChangesAsync();
 
         var store = await StoreHolding((SharedDigest, LongSettled));
-        var reconciler = Substitute.For<Reeve.Infrastructure.Plugins.Wasm.IWasmRegistryReconciler>();
-        reconciler.Evict(Arg.Any<string>()).Returns(true);
 
         using var request = new CancellationTokenSource();
-        var evictedWhenWaitBegan = false;
         var tombstonedWhenWaitBegan = false;
         var recordGoneWhenWaitBegan = false;
         var locks = new StubLockProvider(deny: 1, onAcquire: async () =>
         {
-            evictedWhenWaitBegan |= reconciler.ReceivedCalls().Any();
             tombstonedWhenWaitBegan |= await db.PluginUninstallTombstones.AsNoTracking().AnyAsync(t => t.TypeId == PluginTypeId);
             recordGoneWhenWaitBegan |= !await db.PluginInstallations.AsNoTracking().AnyAsync(i => i.PluginTypeId == PluginTypeId);
             request.Cancel();
         });
         var service = CreateService(
-            db, store, locks, now: Now, options: new PluginsOptions { RetentionLockWaitSeconds = 30 },
-            wasmRegistryReconciler: reconciler);
+            db, store, locks, now: Now, options: new PluginsOptions { RetentionLockWaitSeconds = 30 });
 
         await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, request.Token);
 
-        evictedWhenWaitBegan.Should().BeTrue("the wait comes after the eviction");
         recordGoneWhenWaitBegan.Should().BeTrue("the record is what a peer's generation reads, committed before the wait");
         tombstonedWhenWaitBegan.Should().BeTrue("the tombstone tells a peer the type is uninstalled, committed before the wait");
         (await store.GetAsync(SharedDigest, CancellationToken.None)).Should().BeNull(
@@ -387,8 +381,7 @@ public sealed class PluginArtifactRetentionPostgresTests
         DateTimeOffset? now = null,
         IAuditWriter? auditWriter = null,
         PluginsOptions? options = null,
-        ILogger<PluginManagementService>? logger = null,
-        Reeve.Infrastructure.Plugins.Wasm.IWasmRegistryReconciler? wasmRegistryReconciler = null)
+        ILogger<PluginManagementService>? logger = null)
     {
         var systemClock = Substitute.For<ISystemClock>();
         systemClock.UtcNow.Returns(now ?? DateTimeOffset.UtcNow.AddHours(1));
@@ -413,7 +406,6 @@ public sealed class PluginArtifactRetentionPostgresTests
             HostModuleStore.Context(db),
             artifactStore: store,
             logger: logger,
-            wasmRegistryReconciler: wasmRegistryReconciler,
             distributedLockProvider: lockProvider ?? new StubLockProvider(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),

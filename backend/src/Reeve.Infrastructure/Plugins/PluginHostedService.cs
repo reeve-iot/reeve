@@ -11,7 +11,6 @@ namespace Reeve.Infrastructure.Plugins;
 internal sealed partial class PluginHostedService(
     IPluginInstanceManager pluginInstanceManager,
     PluginRegistry pluginRegistry,
-    Reeve.Infrastructure.Plugins.Wasm.WasmBootRegistrationActivator wasmBootActivator,
     PluginArtifactBootReconciler artifactBootReconciler,
     PluginOrphanArtifactBootReporter orphanArtifactReporter,
     IServiceScopeFactory serviceScopeFactory,
@@ -55,30 +54,16 @@ internal sealed partial class PluginHostedService(
             logger.LogError(ex, "Plugin orphan-artifact report failed; continuing boot with whatever artifacts are on disk.");
         }
 
-        var wasmScan = new Reeve.Infrastructure.Plugins.Wasm.WasmBootScan();
-        try
-        {
-            wasmScan = await wasmBootActivator.ActivateAsync(cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (Exception ex) when (ex is not PluginRecordsUnreadableException)
-        {
-            logger.LogError(ex, "WASM boot registration failed; continuing with native plugins only.");
-        }
-
-        foreach (var factory in pluginRegistry.GetAll().Where(factory => factory is not Reeve.Infrastructure.Plugins.Wasm.WasmPluginFactoryProxy))
+        foreach (var factory in pluginRegistry.GetAll())
         {
             await PluginSensitiveConfigMigrationPass.RunFactoryBestEffortAsync(
                 factory, serviceScopeFactory, logger, cancellationToken).ConfigureAwait(false);
         }
 
-        _bootStart = Task.Run(() => StartInstancesOnceServingAsync(wasmScan, _stopping.Token), CancellationToken.None);
+        _bootStart = Task.Run(() => StartInstancesOnceServingAsync(_stopping.Token), CancellationToken.None);
     }
 
-    private async Task RestoreArtifactsAsync(Reeve.Infrastructure.Plugins.Wasm.WasmBootScan wasmScan, CancellationToken stopping)
+    private async Task RestoreArtifactsAsync(CancellationToken stopping)
     {
         try
         {
@@ -94,26 +79,13 @@ internal sealed partial class PluginHostedService(
         {
             logger.LogError(ex, "Plugin self-heal pass failed; continuing boot with whatever artifacts are already on disk.");
         }
-
-        try
-        {
-            await wasmBootActivator.RegisterAfterRestoreAsync(wasmScan, stopping).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "WASM registration after the artifact restore failed; the types it missed stay unloaded.");
-        }
     }
 
-    private async Task StartInstancesOnceServingAsync(Reeve.Infrastructure.Plugins.Wasm.WasmBootScan wasmScan, CancellationToken stopping)
+    private async Task StartInstancesOnceServingAsync(CancellationToken stopping)
     {
         try
         {
-            await RestoreArtifactsAsync(wasmScan, stopping).ConfigureAwait(false);
+            await RestoreArtifactsAsync(stopping).ConfigureAwait(false);
 
             if (replicaPhase.Current != ReplicaPhase.Serving)
                 logger.LogInformation("Plugin instances start once this replica serves; none has started yet.");

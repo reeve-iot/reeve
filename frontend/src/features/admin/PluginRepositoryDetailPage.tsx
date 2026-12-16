@@ -186,7 +186,7 @@ export function PluginRepositoryDetailPage() {
                     </TableCell>
                     <TableCell><Timestamp value={release.releasedAtUtc} /></TableCell>
                     <TableCell>
-                      <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>{manifest?.moduleAssetName ?? manifest?.dllAssetName ?? '—'}</Typography>
+                      <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>{manifest?.dllAssetName ?? '—'}</Typography>
                     </TableCell>
                     <TableCell align="right">
                       <Button
