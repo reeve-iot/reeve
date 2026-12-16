@@ -81,7 +81,10 @@ public sealed partial class MediaPlaneCameraMediaOriginResolver(
         return new CameraMediaOrigin(
             configured.RemuxAddress!,
             SnapshotPath: $"/api/frame.jpeg?src={reference}",
-            MseStreamPath: $"/api/stream.mp4?src={reference}");
+            MseStreamPath: $"/api/stream.mp4?src={reference}",
+            Headers: configured.AuthenticationHeader() is { } authorization
+                ? new Dictionary<string, string>(StringComparer.Ordinal) { ["Authorization"] = authorization.ToString() }
+                : null);
     }
 
     private static bool Playable(string? codec) =>

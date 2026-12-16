@@ -55,7 +55,7 @@ Upgrading:
   service, no profile, no `docker-compose.media-plane-secrets.yml` or `docker-compose.multi.profile-secrets.yml`, no
   `deploy/mediamtx/` and no `CAMERAS_MEDIA_PLANE_*` variables; viewer STUN servers are `CAMERAS_VIEWER_STUN_URL_0` and
   `_1`. The backend refuses to start while `Cameras:MediaPlane:Enabled`, `ControlAddress`, `SignallingAddress`,
-  `RemuxAddress`, `RtspAddress`, `Username`, `Password`, `IngestSecret` (either as `_FILE`), `PlaneReadTimeout`,
+  `RemuxAddress`, `RtspAddress`, `Username`, `Password`, `IngestSecret` (each also as `_FILE` or `_REF`), `PlaneReadTimeout`,
   `IngestBudget`, `WhepWait` or `EncoderHardware` is set, naming each. Until the application is deployed, cameras play
   through their plugins. Deploy it, carry the old values over as its parameters, publish port 8189 with
   `network.externalService` and point `lanHost`, `publicHost`, the router's forward and the firewall at the new

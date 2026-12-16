@@ -57,7 +57,11 @@ public sealed partial class MediaPlaneLocation(
             return null;
         }
 
-        var secrets = await credentials.EnsureAsync(cancellationToken).ConfigureAwait(false);
+        if (await credentials.ReadAsync(cancellationToken).ConfigureAwait(false) is not { } secrets)
+        {
+            return null;
+        }
+
         var host = await HostAsync(scope.ServiceProvider, row, cancellationToken).ConfigureAwait(false);
         var parameters = row.GetResolvedParameters();
         return new MediaPlaneEndpoint(

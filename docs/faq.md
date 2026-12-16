@@ -316,11 +316,11 @@ warning. See [Network policy](operations/deployment.md#network-policy).
 ### The media plane's container ends with exit code 64
 
 Cause: the plane's entrypoint refused its settings before starting MediaMTX and go2rtc. The last line of the
-workload's log starts with `media-plane:` and names the cause, most often `encoder` set to `vaapi` with no render
-device in the container.
+workload's log starts with `media-plane:` and names the cause, such as a timeout that is not a whole number of
+seconds, an `encoder` other than `none` or `vaapi`, or a password Reeve did not generate.
 
-Fix: give the plane its GPU (`gpu` on Docker, `gpuResource` on Kubernetes) or set `encoder` to `none`; see
-[hardware transcoding](operations/media-plane.md#hardware-transcoding).
+Fix: correct the parameter the line names, or remove the plane and deploy it again from Reeve so that it gets a
+password Reeve generated; see [the media plane](operations/media-plane.md).
 
 ## Matter bridge
 

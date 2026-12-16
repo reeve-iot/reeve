@@ -245,7 +245,8 @@ plane is configured on the backend any more. What is gone:
 - Compose's `media-plane` and `media-remux` services and the `media-plane` profile, `docker-compose.media-plane-secrets.yml`,
   `docker-compose.multi.profile-secrets.yml`, `deploy/mediamtx/` and the `CAMERAS_MEDIA_PLANE_*` variables;
 - the backend settings `Cameras:MediaPlane:Enabled`, `ControlAddress`, `SignallingAddress`, `RemuxAddress`,
-  `RtspAddress`, `Username`, `Password` (and `Password_FILE`), `IngestSecret` (and `IngestSecret_FILE`),
+  `RtspAddress`, `Username`, `Password` (and `Password_FILE` and `Password_REF`), `IngestSecret` (and
+  `IngestSecret_FILE` and `IngestSecret_REF`),
   `PlaneReadTimeout`, `IngestBudget`, `WhepWait` and `EncoderHardware`.
 
 What refuses, and how to fix it:

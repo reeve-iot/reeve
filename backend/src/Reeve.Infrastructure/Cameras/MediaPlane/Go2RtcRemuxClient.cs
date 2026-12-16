@@ -13,7 +13,8 @@ public sealed class Go2RtcRemuxClient(
 {
     public async Task<bool> EnsureStreamAsync(string name, string source, CancellationToken cancellationToken)
     {
-        var remux = mediaPlane.Current.RemuxAddress;
+        var settings = mediaPlane.Current;
+        var remux = settings.RemuxAddress;
         if (remux is null)
         {
             return false;
@@ -25,6 +26,7 @@ public sealed class Go2RtcRemuxClient(
                 remux,
                 $"api/streams?name={Uri.EscapeDataString(name)}&src={Uri.EscapeDataString(source)}");
             using var request = new HttpRequestMessage(HttpMethod.Put, write);
+            request.Headers.Authorization = settings.AuthenticationHeader();
             using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
             {
@@ -142,7 +144,8 @@ public sealed class Go2RtcRemuxClient(
 
     private async Task<JsonDocument?> ReadAsync(string route, CancellationToken cancellationToken)
     {
-        var remux = mediaPlane.Current.RemuxAddress;
+        var settings = mediaPlane.Current;
+        var remux = settings.RemuxAddress;
         if (remux is null)
         {
             return null;
@@ -151,6 +154,7 @@ public sealed class Go2RtcRemuxClient(
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(remux, route));
+            request.Headers.Authorization = settings.AuthenticationHeader();
             using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {

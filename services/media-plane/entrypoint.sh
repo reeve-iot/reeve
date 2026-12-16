@@ -13,6 +13,9 @@ seconds() {
 }
 
 [ -n "${MTX_AUTHINTERNALUSERS_0_PASS:-}" ] || fail "MTX_AUTHINTERNALUSERS_0_PASS is empty; Reeve provisions the plane's password when it deploys the plane."
+case "$MTX_AUTHINTERNALUSERS_0_PASS" in
+    *[!A-Za-z0-9_-]*) fail "MTX_AUTHINTERNALUSERS_0_PASS holds a character other than A-Z, a-z, 0-9, '-' and '_'; Reeve generates the password, so deploy the plane from Reeve." ;;
+esac
 
 read_timeout="${MEDIA_PLANE_READ_TIMEOUT_SECONDS:-14}"
 seconds MEDIA_PLANE_READ_TIMEOUT_SECONDS "$read_timeout"
@@ -55,8 +58,13 @@ case "$encoder" in
                 [ -c "$candidate" ] && device="$candidate" && break
             done
         fi
-        [ -n "$device" ] || fail "MEDIA_PLANE_ENCODER is vaapi but the container has no /dev/dri/renderD* device; give the plane a GPU or set the encoder to none."
-        [ -c "$device" ] || fail "MEDIA_PLANE_ENCODER is vaapi but $device is not a character device in the container; give the plane the GPU or set the encoder to none."
+        if [ -z "$device" ]; then
+            echo "media-plane: MEDIA_PLANE_ENCODER is vaapi but the container has no /dev/dri/renderD* device, so the remux encodes in software; give the plane a GPU." >&2
+            encoder=none
+        elif [ ! -c "$device" ]; then
+            echo "media-plane: MEDIA_PLANE_ENCODER is vaapi but $device is not a character device in the container, so the remux encodes in software; give the plane the GPU." >&2
+            encoder=none
+        fi
         ;;
     *) fail "MEDIA_PLANE_ENCODER must be none or vaapi, not '$encoder'." ;;
 esac
@@ -66,6 +74,10 @@ remux_config=/config/go2rtc.yaml
 cat > "$remux_config" <<CONFIG
 api:
   listen: ":1984"
+  username: "reeve"
+  password: "$MTX_AUTHINTERNALUSERS_0_PASS"
+  local_auth: true
+  allow_paths: [/api/streams, /api/frame.jpeg, /api/stream.mp4, /api/ffmpeg/hardware]
 rtsp:
   listen: "127.0.0.1:8654"
 webrtc:
@@ -82,6 +94,8 @@ ffmpeg:
 CONFIG
 fi
 
+chmod 0400 "$remux_config"
+
 plane=""
 remux=""
 stopping=0
@@ -92,13 +106,24 @@ trap 'stopping=1; stop' TERM INT
 
 /usr/local/bin/mediamtx /etc/media-plane/mediamtx.yml &
 plane=$!
-env -u MTX_AUTHINTERNALUSERS_0_PASS go2rtc -config "$remux_config" &
+go2rtc -config "$remux_config" &
 remux=$!
 
+while kill -0 "$plane" 2>/dev/null && kill -0 "$remux" 2>/dev/null; do
+    sleep 1 &
+    wait $! || true
+done
+
 status=0
-wait -n || status=$?
 if [ "$stopping" = 0 ]; then
-    echo "media-plane: one of MediaMTX and go2rtc ended (status $status), so the plane stops." >&2
+    if kill -0 "$plane" 2>/dev/null; then
+        ended=go2rtc
+        wait "$remux" || status=$?
+    else
+        ended=MediaMTX
+        wait "$plane" || status=$?
+    fi
+    echo "media-plane: $ended ended (status $status), so the plane stops." >&2
     [ "$status" != 0 ] || status=1
 fi
 stop

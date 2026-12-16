@@ -1698,10 +1698,10 @@ Kubernetes Secret / external secret store without inline values.
 {{- if hasKey (.Values.cameras | default dict) "mediaPlane" -}}
 {{- fail "cameras.mediaPlane values are not accepted: the chart no longer runs the media plane. Remove the cameras.mediaPlane block from your values (viewer STUN URLs move to cameras.viewerStunUrls) and deploy the media plane in Integrations > Media Plane, where Reeve runs it as an application through the Kubernetes workload provider; docs/operations/upgrading.md says what to expect." -}}
 {{- end -}}
-{{- $refused := list "Enabled" "ControlAddress" "SignallingAddress" "RemuxAddress" "RtspAddress" "Username" "Password" "Password_FILE" "IngestSecret" "IngestSecret_FILE" "PlaneReadTimeout" "IngestBudget" "WhepWait" "EncoderHardware" -}}
+{{- $refused := list "enabled" "controladdress" "signallingaddress" "remuxaddress" "rtspaddress" "username" "password" "password_file" "password_ref" "ingestsecret" "ingestsecret_file" "ingestsecret_ref" "planereadtimeout" "ingestbudget" "whepwait" "encoderhardware" -}}
 {{- range $i, $entry := .Values.backend.extraEnv -}}
 {{- $name := toString (default "" $entry.name) -}}
-{{- if and (hasPrefix "Cameras__MediaPlane__" $name) (has (trimPrefix "Cameras__MediaPlane__" $name) $refused) -}}
+{{- if and (hasPrefix "cameras__mediaplane__" (lower $name)) (has (trimPrefix "cameras__mediaplane__" (lower $name)) $refused) -}}
 {{- fail (printf "backend.extraEnv[%d] sets %s, which Reeve now derives from the deployed media plane application, and the backend refuses to start while it is set. Remove it and deploy the media plane in Integrations > Media Plane." $i $name) -}}
 {{- end -}}
 {{- end -}}

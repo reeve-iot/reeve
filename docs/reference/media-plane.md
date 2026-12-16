@@ -51,8 +51,9 @@ The entrypoint turns the variables into MediaMTX's own: `readTimeout` into `MTX_
 `MTX_WEBRTCTRACKGATHERTIMEOUT`; `lanHost` and `publicHost` into `MTX_WEBRTCADDITIONALHOSTS`; each `stunUrls` entry
 into `MTX_WEBRTCICESERVERS2_<n>_URL` and `stunGatherTimeout` into `MTX_WEBRTCSTUNGATHERTIMEOUT`; `logLevel` into
 `MTX_LOGLEVEL`. It refuses a timeout that is not a whole number of seconds, an `encoder` other than `none` or `vaapi`,
-`vaapi` with no render device in the container, an unwritable `/config` and an empty password, each with a line
-starting `media-plane:` and exit code 64.
+an unwritable `/config`, and an empty password or one with a character outside base64url, each with a line starting
+`media-plane:` and exit code 64. `vaapi` with no render device in the container, or a `gpu` that is not a character
+device there, starts with software encoding and logs why.
 
 ### Ports
 
@@ -86,9 +87,15 @@ override the keys they name.
 | `authInternalUsers` | `reeve` with publish, read and API, its password from `MTX_AUTHINTERNALUSERS_0_PASS`; `any` from `127.0.0.1/32` read-only | The backend's account, and the remux's read access |
 | `paths` | `{}` | The backend registers paths at runtime |
 
-The entrypoint writes the remux's `/config/go2rtc.yaml` at every start: the API on `:1984`, RTSP on `127.0.0.1:8654`,
-WebRTC, SRTP and HLS off, and, with `encoder` `vaapi`, one `ffmpeg` entry `h264/vaapi` naming the render device. It has
-no `streams` key, and go2rtc starts without the plane's password in its environment.
+The entrypoint writes the remux's `/config/go2rtc.yaml` at every start, readable only by the plane's user: the API on
+`:1984` behind the account `reeve` and the plane's password, asked of loopback callers too, and serving only
+`/api/streams`, `/api/frame.jpeg`, `/api/stream.mp4` and `/api/ffmpeg/hardware`; RTSP on `127.0.0.1:8654`; WebRTC,
+SRTP and HLS off; and, with `encoder` `vaapi`, one `ffmpeg` entry `h264/vaapi` naming the render device. It has no
+`streams` key. The backend sends the account with every remux call, and the camera proxy sends it with every snapshot
+and fMP4 read through the remux.
+
+When MediaMTX or go2rtc ends, for any reason and with any status, the entrypoint stops the other and the container
+ends with a non-zero status, so the provider restarts the whole plane.
 
 ## Credentials
 
@@ -136,8 +143,8 @@ deploy the media plane in Integrations, Media Plane.
 |---|---|
 | `Enabled` | The plane is used while its application is deployed and enabled |
 | `ControlAddress`, `SignallingAddress`, `RemuxAddress`, `RtspAddress` | Derived from the workload's name and the fixed ports |
-| `Username`, `Password`, `Password_FILE` | The account is `reeve`; Reeve generates the password |
-| `IngestSecret`, `IngestSecret_FILE` | Reeve generates the ingest secret |
+| `Username`, `Password`, `Password_FILE`, `Password_REF` | The account is `reeve`; Reeve generates the password |
+| `IngestSecret`, `IngestSecret_FILE`, `IngestSecret_REF` | Reeve generates the ingest secret |
 | `PlaneReadTimeout`, `IngestBudget`, `WhepWait` | `readTimeout` on the application; the two budgets are derived from it |
 | `EncoderHardware` | `encoder` on the application |
 

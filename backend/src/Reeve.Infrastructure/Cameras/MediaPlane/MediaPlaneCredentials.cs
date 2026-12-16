@@ -20,6 +20,8 @@ public sealed class MediaPlaneCredentialsUnreadableException(Exception inner)
 public interface IMediaPlaneCredentials
 {
     Task<MediaPlaneSecrets> EnsureAsync(CancellationToken cancellationToken);
+
+    Task<MediaPlaneSecrets?> ReadAsync(CancellationToken cancellationToken);
 }
 
 public sealed class MediaPlaneCredentials(

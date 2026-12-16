@@ -12,4 +12,7 @@ internal sealed class FixedMediaPlaneCredentials(string password = "plane-passwo
         Calls++;
         return Task.FromResult(new MediaPlaneSecrets(password, ingestSecret));
     }
+
+    public Task<MediaPlaneSecrets?> ReadAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<MediaPlaneSecrets?>(new MediaPlaneSecrets(password, ingestSecret));
 }

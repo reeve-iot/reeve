@@ -171,7 +171,7 @@
     },
     "mediaPlane": {
       "title": "Camera media-plane switches",
-      "description": "The rungs this household offers through the camera media plane. When this section is present the switches come from here only; the stored switches are ignored, the panel shows them read-only and PUT api/admin/media-plane/switches answers 409. A switch is effective only while the chart deploys the part of the media plane it needs. A change applies without a restart.",
+      "description": "The rungs this household offers through the camera media plane. When this section is present the switches come from here only; the stored switches are ignored, the panel shows them read-only and PUT api/admin/media-plane/switches answers 409. A switch is effective only while the media plane application is deployed. A change applies without a restart.",
       "type": "object",
       "properties": {
         "WebRtc": { "description": "Offer WebRTC. Needs the media plane.", "type": "boolean", "default": true },

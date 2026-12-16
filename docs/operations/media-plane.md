@@ -82,7 +82,7 @@ changes. Nothing about the plane's address, account or password is configured on
 | 8189 | UDP and TCP | Viewers and cameras | Media. Every session multiplexes onto this one port, so a firewall names it once whatever the number of cameras and viewers. TCP is the last rung for a network that blocks UDP, and ICE picks it on its own |
 | 8889 | TCP | The backend only | WHIP and WHEP signalling |
 | 9997 | TCP | The backend only | MediaMTX's control API, where the backend registers camera paths |
-| 1984 | TCP | The backend only | The remux's API, which takes no credential |
+| 1984 | TCP | The backend only | The remux's API, behind the same account and password as the control API, serving only the routes the backend uses |
 | 8554, 8654 | TCP | Nothing outside the container | RTSP on `127.0.0.1`: MediaMTX's listener, read by the remux, and the remux's own, which a transcoding source publishes back through |
 
 Only 8189 is marked external, so only 8189 can be published outside. The backend reaches the other three on the
@@ -260,9 +260,9 @@ On Docker, when the node inventory has not seen the device, the preflight warns 
 group: encodes then fall back to software. NVIDIA (`--gpus`) is not supported.
 
 With `vaapi`, the plane uses the device named in `gpu`, or else the first `/dev/dri/renderD*` in the container. With no
-render device at all it refuses to start and logs
-`media-plane: MEDIA_PLANE_ENCODER is vaapi but the container has no /dev/dri/renderD* device`, so the container ends
-with exit code 64: give it a GPU or set `encoder` back to `none`. Integrations, Media Plane, Transcoding shows which
+render device at all, or with a `gpu` that is not a character device in the container, it starts with software
+encoding and logs `media-plane: MEDIA_PLANE_ENCODER is vaapi but … so the remux encodes in software`: give it the
+GPU. Integrations, Media Plane, Transcoding shows which
 encoders the remux could actually reach.
 
 ## Credentials
@@ -313,7 +313,7 @@ nothing else: a viewer reconnects and the camera's path is registered again on i
 | Live view negotiates and then shows nothing, with no error anywhere | Viewers cannot reach 8189 at the announced address: it is not published, the announced host is the container's own, or something rewrites the port | Set `network.externalService` for the provider, name the address viewers dial in `lanHost` (and `publicHost`), and check that every hop keeps 8189 |
 | The deployment reports `feature-degraded:network.externalService` or `feature-degraded:network.hostPort` | The chosen exposure is not one the provider has (`host` on Kubernetes, `loadBalancer` or `nodePort` on Docker, anything on Manual) | Choose the value for the provider in [publishing the media port](#publishing-the-media-port) |
 | The `-external` Service has no address | The cluster has no load balancer implementation | Install one (MetalLB, a cloud controller, ServiceLB), or use the host network or an operator network |
-| The plane's container keeps ending with exit code 64 | The entrypoint refused its settings; its last log line starts with `media-plane:` and says which, most often `vaapi` with no render device | Give it the GPU or set `encoder` to `none` |
+| The plane's container keeps ending with exit code 64 | The entrypoint refused its settings; its last log line starts with `media-plane:` and says which, such as a timeout that is not a whole number of seconds or a password Reeve did not generate | Correct the parameter it names, or deploy the plane from Reeve |
 | The plane's container keeps restarting and logs `one of MediaMTX and go2rtc ended` | One of the two processes stopped, so the plane stopped with it | Read the lines before it in the workload's log for the process's own reason |
 | The backend says the plane's credentials cannot be read with this installation's data protection keys | The key ring that protected them is not this installation's | Remove the media plane with its data and deploy it again |
 | A camera says its transports were switched off | Someone turned the plane's WebRTC or fMP4 rung off for the whole household, or the plane does not provide that rung | Integrations, Media Plane, Overview. The switch that is off is named there; a rung the deployment silenced reads as on and disabled, with the reason under it. Changing one takes `cameras.media.manage` |

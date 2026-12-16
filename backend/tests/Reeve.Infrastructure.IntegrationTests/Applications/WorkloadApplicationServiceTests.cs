@@ -714,6 +714,26 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
+    public async Task An_update_and_its_preview_refuse_a_value_the_type_does_not_accept_before_anything_starts()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_and_its_preview_refuse_a_value_the_type_does_not_accept_before_anything_starts));
+        var application = await SeedRunningAsync(db, RunningVersion);
+        var values = new Dictionary<string, string?> { ["workload.replicas"] = "2" };
+
+        var previewing = () => Service(db).PreviewUpdateAsync(
+            application.Id, new ApplicationUpdatePreviewRequest { Parameters = values }, CancellationToken.None);
+        var updating = () => Service(db).UpdateAsync(
+            ActorId, application.Id, new ApplicationUpdateRequest { RequirementsFingerprint = Fingerprint, Parameters = values },
+            CancellationToken.None);
+
+        (await previewing.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Invalid);
+        (await updating.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Invalid);
+        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task An_update_starts_a_workload_update_to_the_builds_version_and_records_its_manifest()
     {
         await using var db = TestDbContextFactory.Create(nameof(An_update_starts_a_workload_update_to_the_builds_version_and_records_its_manifest));

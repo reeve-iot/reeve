@@ -76,6 +76,7 @@ public class CameraMediaPlaneOptionsValidatorTests
     [InlineData("Cameras:MediaPlane:ControlAddress", "http://plane.invalid:9997/")]
     [InlineData("Cameras:MediaPlane:Password", "a-password")]
     [InlineData("Cameras:MediaPlane:Password_FILE", "/run/secrets/plane")]
+    [InlineData("Cameras:MediaPlane:IngestSecret_REF", "vault:reeve/plane-ingest")]
     [InlineData("Cameras:MediaPlane:IngestSecret", "a-secret")]
     [InlineData("Cameras:MediaPlane:PlaneReadTimeout", "00:00:12")]
     [InlineData("Cameras:MediaPlane:WhepWait", "00:00:16")]

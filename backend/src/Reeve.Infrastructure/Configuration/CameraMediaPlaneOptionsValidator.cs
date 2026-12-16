@@ -10,7 +10,7 @@ public sealed class CameraMediaPlaneOptionsValidator(
     internal static readonly IReadOnlyList<string> LeftoverKeys =
     [
         "Enabled", "ControlAddress", "SignallingAddress", "RemuxAddress", "RtspAddress", "Username", "Password",
-        "Password_FILE", "IngestSecret", "IngestSecret_FILE", "PlaneReadTimeout", "IngestBudget", "WhepWait",
+        "Password_FILE", "Password_REF", "IngestSecret", "IngestSecret_FILE", "IngestSecret_REF", "PlaneReadTimeout", "IngestBudget", "WhepWait",
         "EncoderHardware",
     ];
 

@@ -303,6 +303,7 @@ public sealed partial class WorkloadApplicationService(
         ArgumentNullException.ThrowIfNull(request);
         await RefuseAPluginPoolAsync(id, cancellationToken).ConfigureAwait(false);
         var target = await RequireUpdateTargetAsync(id, tracked: false, cancellationToken).ConfigureAwait(false);
+        RefuseInvalidParameters(target.Type, request.Parameters ?? NoValues);
         var consent = await preview.GetDeploymentConsentPreviewAsync(
                 target.Type.Deployment, target.Type.TypeId, target.Type.Version,
                 CandidateParameters(target.Rows, request.Parameters), target.Provider, cancellationToken)
@@ -336,6 +337,7 @@ public sealed partial class WorkloadApplicationService(
         await RefuseAPluginPoolAsync(id, cancellationToken).ConfigureAwait(false);
         await using var admission = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         var target = await RequireUpdateTargetAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
+        RefuseInvalidParameters(target.Type, request.Parameters ?? NoValues);
         if (!target.Application.IsEnabled)
         {
             throw new ApplicationRefusedException(

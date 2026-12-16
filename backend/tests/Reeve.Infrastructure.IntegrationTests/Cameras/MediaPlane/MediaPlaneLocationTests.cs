@@ -44,12 +44,12 @@ public sealed class MediaPlaneLocationTests
             [MediaPlaneApplication.ReadTimeoutParameter] = "12",
             [MediaPlaneApplication.EncoderParameter] = "vaapi",
         });
-        var (location, credentials) = Location(name, new CameraMediaPlaneOptions { IngestAddress = new Uri("http://reeve.invalid:8080/") });
+        var (location, credentials) = await LocationAsync(name, new CameraMediaPlaneOptions { IngestAddress = new Uri("http://reeve.invalid:8080/") });
 
         await location.RefreshAsync(CancellationToken.None);
 
         var settings = location.Current;
-        var secrets = await credentials.EnsureAsync(CancellationToken.None);
+        var secrets = await credentials.ReadAsync(CancellationToken.None);
         settings.IsConfigured.Should().BeTrue();
         settings.IsRemuxConfigured.Should().BeTrue();
         settings.ServesIngest.Should().BeTrue();
@@ -59,7 +59,7 @@ public sealed class MediaPlaneLocationTests
         settings.RemuxAddress.Port.Should().Be(MediaPlaneApplication.RemuxPort);
         settings.RtspAddress.Should().Be(MediaPlaneApplication.RtspAddress);
         settings.Username.Should().Be(MediaPlaneApplication.Username);
-        settings.Password.Should().Be(secrets.Password);
+        settings.Password.Should().Be(secrets!.Password);
         settings.IngestSecret.Should().Be(secrets.IngestSecret).And.NotBe(secrets.Password);
         settings.PlaneReadTimeout.Should().Be(TimeSpan.FromSeconds(12));
         settings.EncoderHardware.Should().Be("vaapi");
@@ -71,7 +71,7 @@ public sealed class MediaPlaneLocationTests
         var name = nameof(A_plane_on_kubernetes_is_reached_through_the_namespace_its_workloads_run_in);
         var application = await DeployedAsync(name);
         var row = Row(application.Id, new Dictionary<string, string>());
-        var (location, _) = Location(name);
+        var (location, _) = await LocationAsync(name);
 
         row.SetProvider(KubernetesProvider.Id, Now);
         await location.RefreshAsync(CancellationToken.None);
@@ -90,12 +90,26 @@ public sealed class MediaPlaneLocationTests
         var name = nameof(A_plane_deployed_with_no_encoder_and_the_default_timeout_reads_as_such);
         var application = await DeployedAsync(name);
         Row(application.Id, new Dictionary<string, string> { [MediaPlaneApplication.EncoderParameter] = "none" });
-        var (location, _) = Location(name);
+        var (location, _) = await LocationAsync(name);
 
         await location.RefreshAsync(CancellationToken.None);
 
         location.Current.EncoderHardware.Should().BeNull();
         location.Current.PlaneReadTimeout.Should().Be(MediaPlaneSettings.DefaultReadTimeout);
+    }
+
+    [Fact]
+    public async Task A_plane_whose_credentials_were_never_provisioned_is_not_reached_and_none_are_created()
+    {
+        var name = nameof(A_plane_whose_credentials_were_never_provisioned_is_not_reached_and_none_are_created);
+        var application = await DeployedAsync(name);
+        Row(application.Id, new Dictionary<string, string>());
+        var (location, credentials) = await LocationAsync(name, provisioned: false);
+
+        await location.RefreshAsync(CancellationToken.None);
+
+        location.Current.IsConfigured.Should().BeFalse();
+        (await credentials.ReadAsync(CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
@@ -106,7 +120,7 @@ public sealed class MediaPlaneLocationTests
         {
         }
 
-        var (location, _) = Location(name, new CameraMediaPlaneOptions { IngestCapacity = 5, ViewerStunUrls = ["stun:stun.example.test:3478"] });
+        var (location, _) = await LocationAsync(name, new CameraMediaPlaneOptions { IngestCapacity = 5, ViewerStunUrls = ["stun:stun.example.test:3478"] });
 
         await location.RefreshAsync(CancellationToken.None);
 
@@ -121,7 +135,7 @@ public sealed class MediaPlaneLocationTests
         var name = nameof(A_stopped_application_or_a_workload_being_torn_down_is_no_longer_reached);
         var application = await DeployedAsync(name);
         var row = Row(application.Id, new Dictionary<string, string>());
-        var (location, _) = Location(name);
+        var (location, _) = await LocationAsync(name);
         await location.RefreshAsync(CancellationToken.None);
         location.Current.IsConfigured.Should().BeTrue();
 
@@ -157,7 +171,6 @@ public sealed class MediaPlaneLocationTests
 
         concurrent[0].Should().Be(concurrent[1]);
         afterRestart.Should().Be(concurrent[0]);
-        afterRestart.Password.Should().HaveLength(43);
         await using var db = TestDbContextFactory.Create(name, ensureFresh: false);
         db.IntegrationSettings.Single().ValueJson.Should().NotContain(afterRestart.Password).And.NotContain(afterRestart.IngestSecret);
     }
@@ -220,10 +233,15 @@ public sealed class MediaPlaneLocationTests
     private static MediaPlaneCredentials Credentials(string name, IDataProtectionProvider keys) =>
         new(Scopes(name), keys, TimeProvider.System);
 
-    private (MediaPlaneLocation Location, MediaPlaneCredentials Credentials) Location(
-        string name, CameraMediaPlaneOptions? options = null)
+    private async Task<(MediaPlaneLocation Location, MediaPlaneCredentials Credentials)> LocationAsync(
+        string name, CameraMediaPlaneOptions? options = null, bool provisioned = true)
     {
         var credentials = Credentials(name, new EphemeralDataProtectionProvider());
+        if (provisioned)
+        {
+            await credentials.EnsureAsync(CancellationToken.None);
+        }
+
         var location = new MediaPlaneLocation(
             Scopes(name, rows, gatewaySettings), credentials, Options.Create(options ?? new CameraMediaPlaneOptions()),
             NullLogger<MediaPlaneLocation>.Instance);

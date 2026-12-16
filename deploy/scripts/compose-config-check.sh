@@ -26,7 +26,8 @@ import json, sys
 label = sys.argv[1]
 refused = {"cameras__mediaplane__" + key.casefold() for key in (
     "Enabled", "ControlAddress", "SignallingAddress", "RemuxAddress", "RtspAddress", "Username", "Password",
-    "Password_FILE", "IngestSecret", "IngestSecret_FILE", "PlaneReadTimeout", "IngestBudget", "WhepWait",
+    "Password_FILE", "Password_REF", "IngestSecret", "IngestSecret_FILE", "IngestSecret_REF", "PlaneReadTimeout",
+    "IngestBudget", "WhepWait",
     "EncoderHardware")}
 config = json.load(sys.stdin)
 for name, service in sorted(config["services"].items()):

@@ -2209,6 +2209,8 @@ refuses "(mp-3) backend.extraEnv with Cameras__MediaPlane__Password is refused" 
   "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Cameras__MediaPlane__Password","value":"placeholder"}]'
 refuses "(mp-3) backend.extraEnv with a _FILE variant is refused" "sets Cameras__MediaPlane__IngestSecret_FILE, $MP_ENV_REFUSAL" \
   "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"TZ","value":"UTC"},{"name":"Cameras__MediaPlane__IngestSecret_FILE","value":"/operator/ingest"}]'
+refuses "(mp-3) backend.extraEnv with a _REF variant in another case is refused" "sets CAMERAS__MEDIAPLANE__PASSWORD_REF, $MP_ENV_REFUSAL" \
+  "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"CAMERAS__MEDIAPLANE__PASSWORD_REF","value":"vault:reeve/plane"}]'
 refuses "(mp-3) backend.extraEnv with a plane address is refused on a clustered backend too" "sets Cameras__MediaPlane__ControlAddress, $MP_ENV_REFUSAL" \
   "${SETS[@]}" --set replicaCount=2 --set-json 'backend.extraEnv=[{"name":"Cameras__MediaPlane__ControlAddress","value":"http://plane.example.com/"}]'
 if helm template rel "$CHART" "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Cameras__MediaPlane__PathReadyWait","value":"00:00:20"}]' >/dev/null 2>"$TMP"/mp-kept.txt; then
