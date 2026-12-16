@@ -136,7 +136,7 @@ public sealed class ScriptingSwitchTests
 
         decision.IsAdmitted.Should().BeFalse();
         decision.Code.Should().Be(WorkflowScriptingSwitch.PluginMissingStartCode);
-        decision.Message.Should().Contain(workflowId.ToString()).And.Contain("'csharp-script'").And.Contain("plugin catalogue");
+        decision.Message.Should().Contain(workflowId.ToString()).And.Contain("csharp-script plugin").And.Contain("plugin catalogue");
     }
 
     [Fact]

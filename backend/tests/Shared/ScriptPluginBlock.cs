@@ -50,12 +50,15 @@ internal sealed class ScriptPluginBlockFactory(
 
     public static Registration RegisterIn(WorkflowBlockRegistry registry)
     {
-        registry.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [new ScriptPluginBlockFactory()]);
-        return new Registration(registry);
+        var factory = new ScriptPluginBlockFactory();
+        registry.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [factory]);
+        return new Registration(registry, factory);
     }
 
-    internal sealed class Registration(WorkflowBlockRegistry registry) : IDisposable
+    internal sealed class Registration(WorkflowBlockRegistry registry, ScriptPluginBlockFactory factory) : IDisposable
     {
+        public int Runs => factory.Runs;
+
         public void Dispose() => registry.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, []);
     }
 

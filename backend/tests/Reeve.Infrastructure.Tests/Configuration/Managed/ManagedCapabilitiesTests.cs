@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Configuration.Managed;
+using Reeve.Infrastructure.DependencyInjection;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Configuration.Managed;
@@ -140,12 +141,12 @@ public sealed class ManagedCapabilitiesTests
     [InlineData("true", true)]
     public void The_script_plugin_registers_its_block_only_when_the_deployment_declared_scripting_on(string value, bool scriptBlockExpected)
     {
-        var services = new ServiceCollection().AddSingleton(TimeProvider.System)
-            .AddDeploymentCapabilities(Config(("Managed:Capabilities:CSharpScripting", value)));
+        var services = new ServiceCollection().AddSingleton(TimeProvider.System).AddLogging()
+            .AddSingleton<ReeveWorkflow.Abstractions.IWorkflowBlockRegistration, Reeve.Infrastructure.Automations.BuiltInWorkflowBlocks>()
+            .AddDeploymentCapabilities(Config(("Managed:Capabilities:CSharpScripting", value)))
+            .AddWorkflowBlockRegistry();
         using var provider = services.BuildServiceProvider();
-        var registry = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry(
-            [], [new Reeve.Infrastructure.Automations.BuiltInWorkflowBlocks()],
-            provider.GetRequiredService<IDeploymentCapabilities>().IsOn(CapabilitySwitches.CSharpScripting));
+        var registry = provider.GetRequiredService<Reeve.Infrastructure.Automations.WorkflowBlockRegistry>();
 
         var replaced = registry.ReplaceOwnedBlocks(
             Reeve.Infrastructure.Automations.WorkflowScriptingSwitch.ScriptPluginTypeId, [new ScriptPluginBlockFactory()]);

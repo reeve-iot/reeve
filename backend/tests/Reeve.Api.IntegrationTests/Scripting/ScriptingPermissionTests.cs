@@ -111,6 +111,20 @@ public sealed class ScriptingPermissionTests : IDisposable
         return userId;
     }
 
+    private async Task SetScriptingAsync(Guid userId, bool granted)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var roleId = await db.UserRoles.Where(ur => ur.UserId == userId).Select(ur => ur.RoleId).SingleAsync();
+        var permissionId = await db.Permissions.Where(p => p.Code == PermissionCodes.WorkflowsScripting).Select(p => p.Id).SingleAsync();
+        var existing = await db.RolePermissions.Where(rp => rp.RoleId == roleId && rp.PermissionId == permissionId).ToListAsync();
+        if (granted && existing.Count == 0)
+            db.RolePermissions.Add(new Reeve.Domain.Entities.RolePermission(roleId, permissionId));
+        else if (!granted)
+            db.RolePermissions.RemoveRange(existing);
+        await db.SaveChangesAsync();
+    }
+
     private async Task<Guid> SeedAdminAsync()
     {
         using var scope = factory.Services.CreateScope();
@@ -240,35 +254,31 @@ public sealed class ScriptingPermissionTests : IDisposable
     }
 
     [Fact]
-    public async Task Execute_PreExistingScriptWorkflow_AsMgmtUser_IsDenied_AndSentinelAbsent()
+    public async Task Execute_PreExistingScriptWorkflow_AfterOwnerLosesScripting_Returns403_AndBlockDoesNotRun()
     {
-        var adminId = await SeedAdminAsync();
-        TestAuthHandler.UserId = adminId;
+        var ownerId = await SeedAutomationsManagerAsync();
+        await SetScriptingAsync(ownerId, granted: true);
+        TestAuthHandler.UserId = ownerId;
         TestAuthHandler.ExcludedPermissions.Clear();
 
-        var createRequest = new CreateWorkflowRequest(
+        var createResponse = await client.PostAsJsonAsync("/api/workflows", new CreateWorkflowRequest(
             Name: $"zzScripting_exec_preexist_{Guid.NewGuid():N}",
             Description: "existing script workflow",
             DefinitionJson: ScriptingDefinitionJson,
             InputParametersJson: null,
-            OutputParametersJson: null);
-
-        var createResponse = await client.PostAsJsonAsync("/api/workflows", createRequest);
+            OutputParametersJson: null));
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var workflow = await createResponse.Content.ReadCreatedWorkflowAsync();
 
-        var autoUserId = await SeedAutomationsManagerAsync();
-        TestAuthHandler.UserId = autoUserId;
+        await SetScriptingAsync(ownerId, granted: false);
         TestAuthHandler.ExcludedPermissions.Add(PermissionCodes.WorkflowsScripting);
 
         var executeResponse = await client.PostAsJsonAsync($"/api/workflows/{workflow!.Id}/execute", new { });
 
-        executeResponse.StatusCode.Should().NotBe(HttpStatusCode.InternalServerError,
-            "execution must not 500 — it may succeed or fail, but must be handled");
-
+        executeResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         var body = await executeResponse.Content.ReadAsStringAsync();
-        body.Should().NotContain(SentinelValue,
-            "sentinel must not appear in any response body");
+        body.Should().NotContain(SentinelValue);
+        scriptPlugin.Runs.Should().Be(0, "a denied start never reaches the block");
     }
 
     [Fact]
@@ -428,7 +438,7 @@ public sealed class ScriptingPermissionTests : IDisposable
         executeResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         using var problem = JsonDocument.Parse(await executeResponse.Content.ReadAsStringAsync());
         problem.RootElement.GetProperty(ReeveWorkflow.Core.Execution.WorkflowStartRefusedException.ProblemExtension).GetString().Should().Be(WorkflowScriptingSwitch.PluginMissingStartCode);
-        problem.RootElement.GetProperty("detail").GetString().Should().Contain("'csharp-script'").And.Contain("plugin catalogue");
+        problem.RootElement.GetProperty("detail").GetString().Should().Contain("csharp-script plugin").And.Contain("plugin catalogue");
         (await ExecutedNodesAsync(workflow.Id)).Should().BeEmpty();
     }
 

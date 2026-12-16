@@ -1007,8 +1007,8 @@ coordinates: while the home has no location (`latitude` and `longitude` are `nul
 for the wrong place, and it plans again as soon as the home settings change; System status shows `home.location_missing`
 meanwhile.
 
-`workflows.scripting` compiles and runs arbitrary code in-process with full host privileges and is granted to
-administrators alone. **Treat it as equivalent to deploy access on the host.** In-process sandboxing is not possible;
+`workflows.scripting` compiles and runs arbitrary code in the `csharp-script` plugin's pool, with the plugin's own
+grants and the workflow owner's permissions through the script host, and is granted to administrators alone. **Treat it as equivalent to deploy access on the host.** In-process sandboxing is not possible;
 the privilege level is the control. The automation model is in
 [automation](../architecture/automation.md) and the blocks in
 [automation and workflows](../reference/automation-and-workflows.md).

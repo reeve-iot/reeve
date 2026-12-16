@@ -414,7 +414,7 @@ public sealed class DomainExceptionHandlerTests
     [Fact]
     public async Task A_start_refused_because_no_plugin_provides_the_script_block_answers_409_with_its_code_and_the_plugin_named()
     {
-        var detail = "Workflow 'x' holds a C# script block: the C# Script block is provided by the plugin 'csharp-script', which is not installed. Install it from the plugin catalogue.";
+        var detail = "Workflow 'x' holds a C# script block: the C# Script block is not available: install the csharp-script plugin from the plugin catalogue, or check that its pool is running.";
         var refusal = new WorkflowStartRefusedException(Guid.NewGuid(), "script-plugin-missing", detail);
 
         var (context, body) = await HandleRawAsync(refusal);

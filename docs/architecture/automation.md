@@ -55,7 +55,7 @@ answers as a refusal, not as a run with empty outputs. Admission also refuses, a
 | Code | When |
 |---|---|
 | `scripting-switched-off` | The version holds the C# script block while scripting is switched off. |
-| `script-plugin-missing` | The version holds the C# script block while scripting is on and no plugin has registered it (the plugin `csharp-script` is not installed or not yet described). The message names the plugin. |
+| `script-plugin-missing` | The version holds the C# script block while scripting is on and no plugin has registered it (the plugin `csharp-script` is not installed, its pool is starting or has crashed, or its registration was refused). The message says the block is not available and names the plugin to install or its pool to check. |
 | `plugin-uninstalled` | The version holds a block of a native plugin this replica is retiring after an uninstall (`Manual` and `Trigger` starts only; see [plugins](plugins.md#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)). |
 
 The library's execute endpoint answers these with `403` and the code, a debug-session start with `409`. A trigger start
@@ -443,6 +443,11 @@ While the block is not registered, a start of a version that holds it, including
 `script-plugin-missing`, naming the plugin. The per-minute alert reconciliation raises the condition alert
 `workflow.script_plugin_missing` with the number of workflows whose current version holds the block while scripting is
 on and no `csharp-script` installation exists, and clears it once one does or no such workflow is left.
+
+A resume is not admitted again. A run parked ahead of a `CSharpScript` node that wakes while the block is not
+registered, because the plugin is not installed, its pool is starting or has crashed, or its registration was refused,
+finds its pinned version failing to compile with `block-type-unknown`; the resumer abandons the run with the reason
+`pinned_version_uncompilable`. A run that wakes after the block is registered again resumes.
 
 `Managed:Capabilities:CSharpScripting`, read once at start, can switch the block off. It is then missing from the
 registry, the palette and the compile, and no plugin, `csharp-script` included, can register the id `CSharpScript`.

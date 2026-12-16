@@ -261,13 +261,22 @@ The backend no longer ships the C# Script block. The block `CSharpScript` is pro
 its block, no workflow that holds the block runs:
 
 - A start of such a workflow, or of one that calls it as a sub-workflow, is refused with the code
-  `script-plugin-missing` (`403` on the execute endpoint, `409` on a debug-session start), and the message names the
-  plugin. A trigger start is logged as refused.
+  `script-plugin-missing` (`403` on the execute endpoint, `409` on a debug-session start). The message says the block is
+  not available and tells you to install the `csharp-script` plugin or check that its pool is running, since the block
+  is also missing while the pool starts, after it crashed and when the registration was refused. A trigger start is
+  logged as refused.
 - While scripting is on and no `csharp-script` plugin is installed, the System status shows the Warning
   `workflow.script_plugin_missing` with the number of workflows whose current version holds the block, linking to the
   plugin catalogue. It clears once the plugin is installed.
 - The editor marks the node with the `block-type-unknown` diagnostic. Saving a workflow that holds the block still needs
   `workflows.scripting`.
+- A workflow import or a blueprint install that holds the block is refused with `400` and the message "missing block
+  types: CSharpScript". A workflow bundle import is refused the same way.
+- A run that was in flight or parked (`WaitForTrigger`, a wait) under 1.4.x ahead of a `CSharpScript` node is abandoned
+  when it wakes while the block is not registered. A resume is not admitted again, so the pinned version fails to
+  compile with `block-type-unknown` and the resumer abandons the run with the reason `pinned_version_uncompilable`. The
+  same holds after any later period in which the block is not registered, such as a crashed pool. Install the plugin
+  right after the upgrade, before such runs wake.
 
 Grant the plugin `workflows.script-host` so scripts reach the home through `Host`, and `http.outbound` if a script calls
 `CreateHttpClient`. Scripts that ran on the built-in block may need changes, listed in the changelog: inputs and

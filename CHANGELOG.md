@@ -81,6 +81,9 @@ Upgrading:
   condition alert `workflow.script_plugin_missing` counts the workflows whose current version holds the block itself
   ([upgrading](docs/operations/upgrading.md#the-c-script-block-is-a-plugin)). A host block can no longer take the id,
   the id needs `workflows.scripting` whether or not the plugin is installed, and the demo content holds no script.
+  While the block is not registered, a workflow import, a bundle import or a blueprint install that holds it is
+  refused with `400` and the message "missing block types: CSharpScript", and a run parked ahead of the block that wakes
+  then is abandoned.
 - **Breaking:** a `Device` or `Room` input arrives as a `DeviceRef` or `RoomRef`, read through its typed `.Id`, and a
   `Scene` input as a `Guid`.
 - **Breaking:** an output port declared without a type comes back as a JSON value.
@@ -99,12 +102,12 @@ Upgrading:
   reaches the pool with its port type, a dynamic port's included. A node whose input and output share a name fails
   with `plugin-block-port-name-shared`. A WASM block that declares dynamic ports is still refused.
 - **C# scripts in a plugin pool.** A native plugin of type `csharp-script` may register the block `CSharpScript` when
-  its block is privileged, C# scripting is on and the built-in block is not registered. Its scripts get the script host
-  when the plugin holds `workflows.script-host`: every call acts as the workflow owner in the run's execution, `Time`
-  reads the backend's clock, `TriggerWorkflowAsync` waits without a deadline of its own (an execution forwarded to the
-  backend that hosts the pool ends with the forward's five-minute budget) and throws the same refusals as the
-  built-in block, and a block of the type in a workflow a script started fails with `plugin-block-nested-places-taken`
-  when all 16 places of the type, or all 32 block places the types share, are taken. An execution forwarded to the
+  its block is privileged and C# scripting is on. Its scripts get the script host when the plugin holds
+  `workflows.script-host`: every call acts as the workflow owner in the run's execution, `Time` reads the backend's
+  clock, `TriggerWorkflowAsync` waits without a deadline of its own (an execution forwarded to the backend that hosts
+  the pool ends with the forward's five-minute budget), and a block of the type in a workflow a script started fails
+  with `plugin-block-nested-places-taken` when all 16 places of the type, or all 32 block places the types share, are
+  taken. An execution forwarded to the
   backend that hosts the pool carries its run, so the script host serves it there as the same owner, and a workflow it
   triggers starts there ([plugins](docs/architecture/plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)).
 - **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
@@ -136,11 +139,10 @@ Upgrading:
 
 ### Changed
 
-- C# Script blocks compile against the SDK's script environment (`Reeve.PluginAbstractions.CSharpScriptEnvironment`),
-  and the editor's cheat sheet lists its globals, imports and assemblies. A script now also imports
-  `Microsoft.Extensions.Logging` and `ReeveWorkflow.Abstractions`, so `Logger.LogInformation(...)` compiles, and no
-  longer sees the backend's REST DTOs. A `Device` or `Room` port value is the SDK's `DeviceRef` or `RoomRef`, which a
-  script can name; its JSON form is still the id string, and an id that is not in the canonical `D` form is refused.
+- The editor's cheat sheet lists the script environment's globals, imports and assemblies, which the SDK defines
+  (`Reeve.PluginAbstractions.CSharpScriptEnvironment`). A `Device` or `Room` port value is the SDK's `DeviceRef` or
+  `RoomRef`, which a script can name; its JSON form is still the id string, and an id that is not in the canonical `D`
+  form is refused.
 
 ### Fixed
 
