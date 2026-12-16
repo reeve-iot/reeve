@@ -9,4 +9,5 @@ COPY tools/roll-harness/plugins tools/roll-harness/plugins
 RUN sh tools/roll-harness/plugins/build.sh /out
 
 FROM scratch
+USER 65534:65534
 COPY --from=fixtures /out /

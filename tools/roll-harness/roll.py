@@ -34,10 +34,13 @@ SWITCH_KEY = "switch.channels[1].isOn"
 SWITCH_PLUGIN = "roll.switch-endpoint"
 SWITCH_SOURCE = "endpoint-switch-1"
 SWITCH_REPOSITORY = "roll/switch"
-ECHO_PLUGINS = {"roll/p1": "roll.echo-1", "roll/p2": "roll.echo-2", "roll/p3": "roll.echo-3"}
-UPDATED_REPOSITORIES = {"forward": "roll/p1", "back": "roll/p2"}
+FORWARD_REPOSITORY = "roll/p1"
+BACK_REPOSITORY = "roll/p2"
 ENCRYPTED_REPOSITORY = "roll/p3"
-FIXTURE_FOLDERS = {SWITCH_REPOSITORY: "switch", "roll/p1": "echo-1", "roll/p2": "echo-2", "roll/p3": "echo-3"}
+ECHO_PLUGINS = {FORWARD_REPOSITORY: "roll.echo-1", BACK_REPOSITORY: "roll.echo-2", ENCRYPTED_REPOSITORY: "roll.echo-3"}
+UPDATED_REPOSITORIES = {"forward": FORWARD_REPOSITORY, "back": BACK_REPOSITORY}
+FIXTURE_FOLDERS = {SWITCH_REPOSITORY: "switch", FORWARD_REPOSITORY: "echo-1", BACK_REPOSITORY: "echo-2", ENCRYPTED_REPOSITORY: "echo-3"}
+MANIFEST_FILE = "reeve-plugin.json"
 DEVICES_PATH = "/api/devices"
 UNUSED_WORKDIR = "/nonexistent"
 COMPOSE_FILES = ["deploy/docker-compose.yml", "deploy/docker-compose.multi.yml", "deploy/docker-compose.roll.yml"]
@@ -154,14 +157,18 @@ def tar_layer(name: str, data: bytes) -> bytes:
 
 
 def fixture_release(fixtures: str, folder: str, version: str) -> tuple[str, str, bytes]:
-    with open(os.path.join(fixtures, folder, "reeve-plugin.json")) as handle:
+    directory = os.path.join(fixtures, folder)
+    with open(os.path.join(directory, MANIFEST_FILE)) as handle:
         manifest = json.load(handle)
     if "declared" not in manifest:
         raise Fault(f"the fixture {folder} has no declared section: build-candidate.sh did not declare it")
+    assemblies = sorted(name for name in os.listdir(directory) if name.endswith(".dll"))
+    if len(assemblies) != 1 or assemblies[0] != manifest.get("dllAssetName"):
+        raise Fault(f"the fixture {folder} holds the assemblies {assemblies} but its manifest names {manifest.get('dllAssetName')!r}")
     manifest["version"] = version
-    with open(os.path.join(fixtures, folder, manifest["dllAssetName"]), "rb") as handle:
+    with open(os.path.join(directory, assemblies[0]), "rb") as handle:
         dll = handle.read()
-    return json.dumps(manifest, indent=2), manifest["dllAssetName"], dll
+    return json.dumps(manifest, indent=2), assemblies[0], dll
 
 
 def push_fixture(fixtures: str, workdir: str, repo: str, version: str) -> None:
@@ -170,10 +177,10 @@ def push_fixture(fixtures: str, workdir: str, repo: str, version: str) -> None:
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "layer.tar"), "wb") as handle:
         handle.write(tar_layer(dll_name, dll))
-    with open(os.path.join(folder, "reeve-plugin.json"), "w") as handle:
+    with open(os.path.join(folder, MANIFEST_FILE), "w") as handle:
         handle.write(manifest)
     result = subprocess.run(["oras", "push", "--plain-http", f"registry:5000/{repo}:{version}",
-                             "--config", "reeve-plugin.json:application/vnd.reeve.plugin.config.v1+json",
+                             "--config", f"{MANIFEST_FILE}:application/vnd.reeve.plugin.config.v1+json",
                              "layer.tar:application/vnd.reeve.plugin.layer.v1.tar"], cwd=folder, capture_output=True, text=True, timeout=120)
     if result.returncode != 0:
         raise Fault(f"oras push of {repo}:{version} failed ({result.returncode}): {result.stderr.strip()[-400:]}")
@@ -919,28 +926,34 @@ def self_test_pool_follows_the_build(failures: list[str]) -> None:
 
 def self_test_fixture_release(failures: list[str]) -> None:
     work = tempfile.mkdtemp()
+    assembly = "Roll.Switch.dll"
+
+    def write_manifest(**fields) -> None:
+        with open(os.path.join(folder, MANIFEST_FILE), "w") as handle:
+            json.dump({"pluginTypeId": SWITCH_PLUGIN, "version": "1.0.0", **fields}, handle)
+
     try:
         folder = os.path.join(work, "switch")
         os.makedirs(folder)
-        with open(os.path.join(folder, "Roll.Switch.dll"), "wb") as handle:
+        with open(os.path.join(folder, assembly), "wb") as handle:
             handle.write(b"MZ-fixture")
-        with open(os.path.join(folder, "reeve-plugin.json"), "w") as handle:
-            json.dump({"pluginTypeId": "roll.switch-endpoint", "version": "1.0.0", "dllAssetName": "Roll.Switch.dll",
-                       "declared": {"schemaVersion": 1}}, handle)
+        write_manifest(dllAssetName=assembly, declared={"schemaVersion": 1})
         manifest, name, data = fixture_release(work, "switch", "2.0.0")
         released = json.loads(manifest)
         if released.get("version") != "2.0.0" or released.get("declared") != {"schemaVersion": 1}:
             failures.append(f"the released manifest does not carry the release's version and the declaration: {manifest}")
         archive = tarfile.open(fileobj=io.BytesIO(tar_layer(name, data)))
-        if archive.getnames() != ["Roll.Switch.dll"] or archive.extractfile("Roll.Switch.dll").read() != b"MZ-fixture":
+        if archive.getnames() != [assembly] or archive.extractfile(assembly).read() != b"MZ-fixture":
             failures.append("the plugin layer does not hold the fixture's assembly")
-        with open(os.path.join(folder, "reeve-plugin.json"), "w") as handle:
-            json.dump({"pluginTypeId": "roll.switch-endpoint", "version": "1.0.0", "dllAssetName": "Roll.Switch.dll"}, handle)
-        try:
-            fixture_release(work, "switch", "1.0.0")
-            failures.append("a fixture without a declared section was released")
-        except Fault:
-            pass
+        for case, fields in (("without a declared section", {"dllAssetName": assembly}),
+                             ("naming another assembly", {"dllAssetName": "Other.dll", "declared": {}}),
+                             ("naming an assembly outside its folder", {"dllAssetName": f"../switch/{assembly}", "declared": {}})):
+            write_manifest(**fields)
+            try:
+                fixture_release(work, "switch", "1.0.0")
+                failures.append(f"a fixture {case} was released")
+            except Fault:
+                pass
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
