@@ -84,6 +84,7 @@ public sealed class FireStartForwardingTests
             ["whole"] = 42,
             ["fraction"] = 0.5,
             ["flag"] = true,
+            ["off"] = false,
             ["none"] = null,
             ["id"] = guid,
             ["nested"] = nested,
@@ -95,9 +96,23 @@ public sealed class FireStartForwardingTests
         read["whole"].Should().Be(42L);
         read["fraction"].Should().Be(0.5);
         read["flag"].Should().Be(true);
+        read["off"].Should().Be(false);
         read["none"].Should().BeNull();
         read["id"].Should().Be(guid.ToString());
         read["nested"].Should().BeOfType<JsonElement>().Subject.GetRawText().Should().Be(nested.GetRawText());
+    }
+
+    [Fact]
+    public void A_start_printed_in_a_log_or_a_failure_shows_its_ids_and_never_its_payload_or_inputs()
+    {
+        var secret = new FireRunStart(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, object?> { ["code"] = "4711" }, "{\"pin\":\"0000\"}", false, null);
+
+        foreach (var printed in new[] { secret.ToString(), ForwardedFireStart.Of(["pool-a"], secret).ToString() })
+        {
+            printed.Should().Contain(secret.WorkflowId.ToString()).And.Contain(secret.TriggerId.ToString());
+            printed.Should().NotContain("4711").And.NotContain("0000");
+        }
     }
 
     private static readonly WorkflowRunPlacement Host = new WorkflowRunPlacement.PoolHost(["pool-a"]);

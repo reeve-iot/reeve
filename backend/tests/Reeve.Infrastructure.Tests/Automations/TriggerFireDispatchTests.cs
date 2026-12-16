@@ -244,6 +244,39 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_start_forwarded_from_another_replica_runs_on_this_replicas_run_lane_and_reports_its_admission_first()
+    {
+        var decisions = new System.Collections.Concurrent.ConcurrentQueue<WorkflowAdmissionDecisionKind?>();
+        var start = new FireRunStart(Guid.NewGuid(), _triggerId, _workflowId, new Dictionary<string, object?> { ["level"] = 3L }, null, false, null);
+
+        ((IForwardedFireRuns)_runner).TryEnqueue(start, decision => decisions.Enqueue(decision?.Kind)).Should().BeTrue();
+
+        await WaitForRunsAsync(1);
+        decisions.First().Should().Be(WorkflowAdmissionDecisionKind.Admitted);
+        await _engine.Received(1).ExecuteAsync(
+            _workflowId,
+            Arg.Is<WorkflowFire?>(fire => fire!.TriggerId == _triggerId && Equals(fire.Payload["level"], 3L)),
+            Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<Guid?>(), Arg.Any<int?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_forwarded_start_that_fails_before_admission_still_answers_the_sender_and_is_logged()
+    {
+        _engine.ExecuteAsync(
+                Arg.Any<Guid>(), Arg.Any<WorkflowFire?>(), Arg.Any<IReadOnlyDictionary<string, object?>?>(),
+                Arg.Any<Guid?>(), Arg.Any<int?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IReadOnlyDictionary<string, object?>>>(_ => throw new InvalidOperationException("the engine broke"));
+        var answered = new TaskCompletionSource<WorkflowAdmissionDecision?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var start = new FireRunStart(Guid.NewGuid(), _triggerId, _workflowId, null, null, false, null);
+
+        ((IForwardedFireRuns)_runner).TryEnqueue(start, decision => answered.TrySetResult(decision)).Should().BeTrue();
+
+        (await answered.Task.WaitAsync(Patience)).Should().BeNull("the run ended without an admission decision, and the sender must not wait out its budget");
+        await _dispatcher.WhenIdleAsync(CancellationToken.None).WaitAsync(Patience);
+        _runnerLog.At(LogLevel.Error).Should().ContainSingle().Which.Should().Contain(_workflowId.ToString());
+    }
+
+    [Fact]
     public async Task Fenced_replica_does_not_claim_a_feed_driven_fire()
     {
         _eligibility.Fence();

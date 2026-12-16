@@ -1,6 +1,8 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Automations.Placement;
 using Reeve.Infrastructure.Cluster;
 using ReeveWorkflow.Abstractions;
@@ -77,6 +79,24 @@ public sealed class ForwardedFireStartHostTests
         Read(await Host().HandleAsync(payload, CancellationToken.None))
             .Should().Be(ForwardedStartAnswer.DeclinedBecause(ForwardedStartDeclines.Unreadable));
         runs.Queued.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_host_serves_forwarded_fire_starts_under_their_relay_kind()
+    {
+        var relay = Substitute.For<IReplicaRequestRelay>();
+        Func<string, CancellationToken, Task<string>>? served = null;
+        relay.Handle(FireStartForwarding.Kind, Arg.Any<Func<string, CancellationToken, Task<string>>>())
+            .Returns(call =>
+            {
+                served = call.ArgAt<Func<string, CancellationToken, Task<string>>>(1);
+                return Substitute.For<IDisposable>();
+            });
+        using var handler = new ForwardedFireStartRelayHandler(relay, Host());
+        await handler.StartAsync(CancellationToken.None);
+
+        Read(await served!(Sent("pool-c"), CancellationToken.None))
+            .Should().Be(ForwardedStartAnswer.DeclinedBecause(ForwardedStartDeclines.NotHost));
     }
 
     private ForwardedFireStartHost Host() => new(eligibility, placement, runs, NullLogger<ForwardedFireStartHost>.Instance);

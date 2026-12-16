@@ -84,6 +84,24 @@ public sealed class WorkflowDebugStartRouterTests
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(WorkflowDebugStartRouter.MayHaveStartedText);
     }
 
+    [Fact]
+    public async Task A_debug_run_the_host_ran_and_answered_unreadably_is_a_504_that_says_it_may_have_started()
+    {
+        var result = await Router(Host, new ScriptedOwners(new OwnerAnswer.Ran("not json"))).StartAtPoolHostAsync(WorkflowId, UserId, null, SessionId, null, CancellationToken.None);
+
+        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status504GatewayTimeout);
+    }
+
+    [Fact]
+    public void A_debug_start_printed_in_a_log_or_a_failure_shows_no_inputs_and_no_response_body()
+    {
+        var envelope = new DebugStartEnvelope(["pool-a"], UserId, null, SessionId, "{\"pin\":\"0000\"}");
+        var reply = new DebugStartReply(DebugStartReply.Answered, null, 202, "{\"token\":\"4711\"}", "application/json", null);
+
+        envelope.ToString().Should().Contain(SessionId.ToString()).And.NotContain("0000");
+        reply.ToString().Should().Contain("202").And.NotContain("4711");
+    }
+
     [Theory]
     [InlineData("not json", ForwardedStartDeclines.Unreadable)]
     [InlineData("{\"pools\":[\"pool-a\"],\"userId\":\"00000000-0000-0000-0000-000000000001\",\"sessionId\":\"00000000-0000-0000-0000-000000000002\"}", ForwardedStartDeclines.NotHost)]
