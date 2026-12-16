@@ -22,9 +22,12 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = PermissionCodes.AutomationsManage)]
 public sealed class WorkflowDebugController(
     IWorkflowDebugSessionService debugSessionService,
-    IWorkflowDebugStarts debugStarts) : ReeveControllerBase
+    IWorkflowDebugStarts debugStarts,
+    Reeve.Api.Automations.WorkflowDebugStartRouter debugStartRouter) : ReeveControllerBase
 {
-    private const string DebugSessionNotFoundMessage = "Debug session not found";
+    internal const string DebugSessionNotFoundMessage = "Debug session not found";
+
+    internal const string InputsNotAnObjectText = "inputParametersJson must be a JSON object.";
 
     private readonly IWorkflowDebugSessionService _debugSessionService = debugSessionService;
 
@@ -62,6 +65,7 @@ public sealed class WorkflowDebugController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
     public async Task<ActionResult<WorkflowDebugSessionResponse>> ExecuteDebugSession(
         Guid sessionId,
         [FromBody] ExecuteDebugSessionRequest? request,
@@ -77,29 +81,48 @@ public sealed class WorkflowDebugController(
         if (session.OwnerUserId != userId)
             return Forbid();
 
-        Dictionary<string, object?>? inputs;
-        try
-        {
-            inputs = string.IsNullOrWhiteSpace(request?.InputParametersJson)
-                ? null
-                : JsonSerializer.Deserialize<Dictionary<string, object?>>(request.InputParametersJson);
-        }
-        catch (JsonException)
-        {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "inputParametersJson must be a JSON object."));
-        }
+        if (!TryReadInputs(request?.InputParametersJson, out var inputs))
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, InputsNotAnObjectText));
 
-        var admission = await debugStarts.StartAsync(sessionId, session.WorkflowId, inputs, cancellationToken);
+        var forwarded = await debugStartRouter.StartAtPoolHostAsync(
+            session.WorkflowId, userId, Reeve.Api.Flows.FlowSubmitRouter.PatTokenIdOf(User), sessionId, request?.InputParametersJson, cancellationToken);
+        return forwarded ?? await ExecuteHereAsync(_debugSessionService, debugStarts, session, inputs, cancellationToken);
+    }
+
+    internal static async Task<ActionResult> ExecuteHereAsync(
+        IWorkflowDebugSessionService sessions,
+        IWorkflowDebugStarts starts,
+        WorkflowDebugSessionResponse session,
+        IReadOnlyDictionary<string, object?>? inputs,
+        CancellationToken cancellationToken)
+    {
+        var admission = await starts.StartAsync(session.Id, session.WorkflowId, inputs, cancellationToken);
         if (admission.Kind is WorkflowAdmissionDecisionKind.Failed or WorkflowAdmissionDecisionKind.Refused)
         {
             if (admission.Exception is { } refusal)
                 ExceptionDispatchInfo.Capture(refusal).Throw();
-            return Conflict(CreateProblem(StatusCodes.Status409Conflict,
+            return new ConflictObjectResult(CreateProblem(StatusCodes.Status409Conflict,
                 $"The run was not started: {admission.Outcome} ({admission.Reason})."));
         }
 
-        var refreshed = await _debugSessionService.GetAsync(sessionId, cancellationToken) ?? session;
-        return Accepted(refreshed);
+        var refreshed = await sessions.GetAsync(session.Id, cancellationToken) ?? session;
+        return new AcceptedResult(location: null, refreshed);
+    }
+
+    internal static bool TryReadInputs(string? inputParametersJson, out Dictionary<string, object?>? inputs)
+    {
+        try
+        {
+            inputs = string.IsNullOrWhiteSpace(inputParametersJson)
+                ? null
+                : JsonSerializer.Deserialize<Dictionary<string, object?>>(inputParametersJson);
+            return true;
+        }
+        catch (JsonException)
+        {
+            inputs = null;
+            return false;
+        }
     }
 
     /// <summary>Return the current state of a debug session.</summary>

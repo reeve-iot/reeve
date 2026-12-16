@@ -42,6 +42,7 @@ public sealed partial class TriggerRunDispatcher : IHostedService, IDisposable
     private TaskCompletionSource _idle = CompletedIdle();
     private volatile bool _closed;
     private int _pending;
+    private int _busyRuns;
     private long _finished;
     private long _dropped;
     private long _unorderedFullLane;
@@ -93,6 +94,9 @@ public sealed partial class TriggerRunDispatcher : IHostedService, IDisposable
             _runs,
             new WorkItem(automationId, triggerId, null, null, (_, ct) => run(ct), Activity.Current?.Context, null),
             DomainMetrics.TriggerRunDropReason.QueueFull);
+
+    public bool TryEnqueueOnFreeWorker(Guid automationId, Guid triggerId, Func<CancellationToken, Task> run) =>
+        Volatile.Read(ref _busyRuns) + _runs.Reader.Count < _maxConcurrent && TryEnqueue(automationId, triggerId, run);
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -296,6 +300,7 @@ public sealed partial class TriggerRunDispatcher : IHostedService, IDisposable
     {
         var requeued = false;
         var laneWasFull = false;
+        Interlocked.Increment(ref _busyRuns);
         try
         {
             var gate = await WaitForPredecessorAsync(item);
@@ -344,6 +349,7 @@ public sealed partial class TriggerRunDispatcher : IHostedService, IDisposable
         }
         finally
         {
+            Interlocked.Decrement(ref _busyRuns);
             if (!requeued)
             {
                 ReleaseTicket(item);

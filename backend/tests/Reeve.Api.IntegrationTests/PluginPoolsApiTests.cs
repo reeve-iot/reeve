@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts;
 using Reeve.Contracts.Applications;
+using Reeve.Contracts.Workloads;
 using Reeve.Domain.Applications;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Applications;
@@ -24,6 +25,7 @@ using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Workloads.Abstractions;
+using Reeve.Workloads.Testing;
 using Xunit;
 using static Reeve.Api.IntegrationTests.PoolDial;
 
@@ -288,6 +290,54 @@ public sealed class PluginPoolsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task The_env_artifact_revealed_for_a_pool_on_the_manual_provider_holds_its_pool_token()
+    {
+        await ArrangeAdministratorAsync();
+        await UseTheManualProviderAsync();
+        var poolId = NewPoolId();
+        (await DeployPoolAsync(poolId, "Garage")).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var artifact = await RevealAsync(await PoolWorkloadAsync(poolId), "env");
+
+        artifact.TokenRevealed.Should().BeTrue();
+        artifact.Workloads.Should().ContainSingle().Which.PrimaryContent.Split('\n')
+            .Should().Contain($"{PluginPoolApplication.PoolTokenEnv}={await TokenAsync(poolId)}")
+            .And.Contain($"{PluginPoolApplication.PoolIdEnv}={poolId}");
+    }
+
+    [Theory]
+    [InlineData("compose")]
+    [InlineData("helm-values")]
+    public async Task The_inlining_artifacts_revealed_for_a_pool_on_the_manual_provider_hold_its_pool_token(string format)
+    {
+        await ArrangeAdministratorAsync();
+        await UseTheManualProviderAsync();
+        var poolId = NewPoolId();
+        (await DeployPoolAsync(poolId, "Garage")).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var artifact = await RevealAsync(await PoolWorkloadAsync(poolId), format);
+
+        artifact.Workloads.Should().ContainSingle().Which.PrimaryContent
+            .Should().Contain(PluginPoolApplication.PoolTokenEnv).And.Contain(await TokenAsync(poolId));
+    }
+
+    [Fact]
+    public async Task The_kubernetes_artifact_of_a_pool_reads_its_pool_token_from_the_secret_its_one_liner_creates()
+    {
+        await ArrangeAdministratorAsync();
+        await UseTheManualProviderAsync();
+        var poolId = NewPoolId();
+        (await DeployPoolAsync(poolId, "Garage")).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var artifact = await RevealAsync(await PoolWorkloadAsync(poolId), "kubernetes");
+
+        var rendered = artifact.Workloads.Should().ContainSingle().Subject;
+        var token = await TokenAsync(poolId);
+        rendered.PrimaryContent.Should().Contain($"key: {PluginPoolApplication.PoolTokenEnv}").And.NotContain(token);
+        rendered.SecretOneLiner.Should().Contain($"{PluginPoolApplication.PoolTokenEnv}={token}");
+    }
+
+    [Fact]
     public async Task A_pool_row_that_Reeve_did_not_deploy_is_refused_at_the_gateway()
     {
         await ArrangeAdministratorAsync();
@@ -527,6 +577,36 @@ public sealed class PluginPoolsApiTests : IDisposable
         await client.PostAsJsonAsync(
             "/api/plugins/pools",
             new PluginPoolDeployRequest { Id = poolId, Name = name, RequirementsFingerprint = await FingerprintAsync() });
+
+    private async Task UseTheManualProviderAsync()
+    {
+        using var manual = await client.PutAsync(
+            "/api/integrations/workload-orchestrator/providers/manual",
+            new StringContent("""{"externalGatewayUrl":"wss://reeve.example"}""", Encoding.UTF8, "application/json"));
+        manual.StatusCode.Should().Be(HttpStatusCode.OK, await manual.Content.ReadAsStringAsync());
+        using var selection = await client.PutAsync(
+            "/api/integrations/workload-orchestrator/selection",
+            new StringContent("""{"provider":"manual","allowUnpinnedImages":true,"mirrors":[]}""", Encoding.UTF8, "application/json"));
+        selection.StatusCode.Should().Be(HttpStatusCode.OK, await selection.Content.ReadAsStringAsync());
+    }
+
+    private async Task<Guid> PoolWorkloadAsync(string poolId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var applicationId = await db.PluginPools.AsNoTracking()
+            .Where(pool => pool.Id == poolId).Select(pool => pool.ApplicationId).SingleAsync();
+        return await db.Workloads().WorkloadInstances.AsNoTracking()
+            .Where(instance => instance.GroupInstanceId == applicationId!.Value)
+            .Select(instance => instance.Id).SingleAsync();
+    }
+
+    private async Task<WorkloadArtifactResponse> RevealAsync(Guid workloadId, string format)
+    {
+        using var response = await client.PostAsync($"/api/workloads/{workloadId}/artifacts/reveal?format={format}", null);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<WorkloadArtifactResponse>())!;
+    }
 
     private async Task<string> TokenHashAsync(string poolId)
     {

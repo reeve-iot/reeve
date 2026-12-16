@@ -97,7 +97,7 @@ public sealed class WebhookTriggerTests : IDisposable
                 TestTriggerSync.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
-            TestTriggerSync.FixedSource(), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
+            TestTriggerSync.FixedSource(), TestTriggerSync.Serving(), TestTriggerSync.Lanes(), TestTriggerSync.HereStarts());
         _serviceProvider.GetService(typeof(TriggerSyncRunner)).Returns(runner);
     }
 
