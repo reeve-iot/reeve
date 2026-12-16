@@ -45,7 +45,6 @@ public sealed class WaitTemplateEndToEndTests : IDisposable
     private async Task<Guid> CreateWaitTemplateWorkflowAsync(string expression, int timeoutSeconds = 30, int? pollOverride = null)
     {
         await _factory.SeedHouseholdMemberAsync();
-        await _factory.GrantWorkflowsScriptingAsync();
 
         var config = new Dictionary<string, object>
         {
@@ -75,28 +74,23 @@ public sealed class WaitTemplateEndToEndTests : IDisposable
                 },
                 new
                 {
-                    id = "log1",
-                    blockTypeId = "CSharpScript",
-                    configuration = new
-                    {
-                        Code = "Output[\"result\"] = Input[\"outcome\"];",
-                        InputPorts = """[{"name":"outcome","type":"String"}]""",
-                        OutputPorts = """[{"name":"result","type":"String"}]"""
-                    },
+                    id = "out1",
+                    blockTypeId = "WorkflowOutput",
+                    configuration = new { },
                     position = new { x = 400, y = 100 }
                 }
             },
             edges = new object[]
             {
                 new { id = "c0", sourceNodeId = "in1", targetNodeId = "wait1", mappings = Array.Empty<object>() },
-                new { id = "c1", sourceNodeId = "wait1", targetNodeId = "log1",
-                    mappings = new[] { new { sourceOutput = "Outcome", targetInput = "outcome" } } }
+                new { id = "c1", sourceNodeId = "wait1", targetNodeId = "out1",
+                    mappings = new[] { new { sourceOutput = "Outcome", targetInput = "result" } } }
             }
 
         });
 
         var response = await _client.PostAsJsonAsync("api/workflows",
-            new CreateWorkflowRequest("WaitTemplate E2E", null, SeededWorkflow.WellFormed(definition), null, null));
+            new CreateWorkflowRequest("WaitTemplate E2E", null, SeededWorkflow.WellFormed(definition), null, """[{"name":"result","type":"String"}]"""));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var wf = await response.Content.ReadCreatedWorkflowAsync();
         return wf!.Id;

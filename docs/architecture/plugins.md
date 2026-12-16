@@ -2764,10 +2764,10 @@ does not end the session. Plaintext crosses only inside the sealed envelope of t
 
 ### A script block of a pooled type reaches the host as the run's owner
 
-A native plugin of type `csharp-script` may register the block `CSharpScript`, the id of the built-in script block. The
+The C# script block `CSharpScript` is provided by a native plugin of type `csharp-script`; the host ships none. The
 registry gives that id only to a block of the plugin type `csharp-script` (compared exactly) that declares itself
-privileged, and only while `Managed:Capabilities:CSharpScripting` is on; the built-in block keeps the id when both are
-present. Every other owner is refused the id.
+privileged, and only while `Managed:Capabilities:CSharpScripting` is on. Every other plugin owner is refused the id, and
+a host block that claims it stops the start.
 
 A script reads the backend through `IScriptHostServices`, which a block finds with `context.HostServices.TryGet<IScriptHostServices>()`.
 The pool offers it only when the scope's grant holds `workflows.script-host`, and builds one per execution
@@ -2800,15 +2800,15 @@ value. `ScriptHostEndpoints` serves them on the backend:
   the backend that hosts the pool pins it to the scope it opens for that execution, so a script host call is served
   there, on the host, as the run's owner and in its execution, and a workflow the script triggers starts on the host. A
   scope of a trigger, an alert subscriber or a flow carries no run.
-- The handler builds the same `ScriptHostServices` the built-in block uses, as the binding's owner and execution, so
-  every operation authorizes as the owner exactly as the built-in block does.
+- The handler builds `ScriptHostServices` as the binding's owner and execution, so every operation authorizes as the
+  owner.
 - `host.script.workflows.trigger` restores the binding's trigger chain before it starts the workflow, so a cycle and a
-  chain deeper than ten are refused as they are for the built-in block. It has no deadline and runs under the owner
+  chain deeper than ten are refused. It has no deadline and runs under the owner
   `type:<id>/script-triggers`, and its token ends with the binding, so on a forwarded execution the forward's budget of
   five minutes ends it with the scope. It answers exactly one of the outputs, a refused start
   (its reason, and for a refusal over a version's compilation the refused workflow, version and problems) or a parked
   run, and the pool throws `WorkflowStartRefusedException`, `WorkflowVersionRefusedException` or
-  `WorkflowParkedException` as the built-in block does. An output that cannot be written as JSON fails with
+  `WorkflowParkedException`. An output that cannot be written as JSON fails with
   `value_not_carried`.
 
 A workflow a script starts may run a block of the same type, and that block needs a place of `type:<id>/blocks` while

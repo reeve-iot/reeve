@@ -5,10 +5,6 @@ import { isBootstrapAdmin, rememberAdminPassword, resetRememberedAdminPassword, 
 
 export type JsonObject = Record<string, unknown>
 
-export function portList(ports: Record<string, string>): string {
-  return JSON.stringify(Object.entries(ports).map(([name, type]) => ({ name, type })))
-}
-
 export async function newApiContext(baseRequest?: { newContext: (options: Record<string, unknown>) => Promise<APIRequestContext> }) {
   const factory = (baseRequest && typeof baseRequest.newContext === 'function') ? baseRequest : playwrightRequest
   const context = await factory.newContext({
@@ -386,27 +382,17 @@ export async function createdWorkflow(response: APIResponse, label: string) {
   return answer.workflow
 }
 
-export const WORKFLOW_OUTPUT_NODE_ID = '__workflow_output__'
-
-export async function createExecutableScriptWorkflow(api: APIRequestContext, name: string) {
+export async function createExecutableWorkflow(api: APIRequestContext, name: string) {
   const definition = {
     nodes: [
       {
-        id: 'script',
-        blockTypeId: 'CSharpScript',
+        id: 'add',
+        blockTypeId: 'Math',
         position: { x: 100, y: 100 },
-        configuration: { Code: 'Output["triggered"] = true;', OutputPorts: portList({ triggered: 'Boolean' }) },
-      },
-      { id: WORKFLOW_OUTPUT_NODE_ID, blockTypeId: 'WorkflowOutput', position: { x: 300, y: 100 }, configuration: {} },
-    ],
-    edges: [
-      {
-        id: 'e_script_output',
-        sourceNodeId: 'script',
-        targetNodeId: WORKFLOW_OUTPUT_NODE_ID,
-        mappings: { triggered: { type: 'direct', sourceOutputName: 'triggered' } },
+        configuration: { A: 1, B: 2, Op: 'Add' },
       },
     ],
+    edges: [],
   }
 
   return createdWorkflow(
@@ -416,7 +402,7 @@ export async function createExecutableScriptWorkflow(api: APIRequestContext, nam
         description: 'Executable workflow seeded for Playwright UI automation tests',
         definitionJson: JSON.stringify(normalizeWorkflowDefinition(definition)),
         inputParametersJson: null,
-        outputParametersJson: JSON.stringify([{ name: 'triggered', type: 'Boolean' }]),
+        outputParametersJson: null,
       },
     }),
     `create executable workflow ${name}`,

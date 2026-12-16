@@ -95,7 +95,7 @@ test.describe('Blueprints', () => {
     }
   })
 
-  test('Community blueprint approval workflow requires explicit script approval', async ({ page, request: baseRequest }, testInfo) => {
+  test('Community blueprint with a script block needs approval, then is refused naming the missing block', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-blueprint-approval`
     const server = await startBlueprintServer(
@@ -114,19 +114,22 @@ test.describe('Blueprints', () => {
     try {
       await resetDatabase(api)
       const repo = await addAndSyncRepository(api, server, `Approval Repo ${suffix}`, 'Community')
+      const installPath = `/api/blueprints/${repo.id}/e2e-blueprint-${suffix}/install-with-inputs`
 
-      const blocked = await api.post(`/api/blueprints/${repo.id}/e2e-blueprint-${suffix}/install-with-inputs`, {
-        data: { version: '', newName: `Blocked Script Workflow ${suffix}` },
+      const unapproved = await api.post(installPath, {
+        data: { version: '', newName: `Unapproved Script Workflow ${suffix}` },
       })
-      expect(blocked.status()).toBe(403)
+      await expectStatus(unapproved, 403, 'install community script blueprint without approval')
+      expect(await unapproved.json()).toMatchObject({ errorCode: 'script_approval_required', scriptNodeIds: ['script-node'] })
 
-      const approved = await json<{ workflowName: string }>(
-        await api.post(`/api/blueprints/${repo.id}/e2e-blueprint-${suffix}/install-with-inputs`, {
-          data: { version: '', newName: `Approved Script Workflow ${suffix}`, approveScripts: true },
-        }),
-        'install script blueprint with approval',
-      )
-      expect(approved.workflowName).toBe(`Approved Script Workflow ${suffix}`)
+      const approved = await api.post(installPath, {
+        data: { version: '', newName: `Approved Script Workflow ${suffix}`, approveScripts: true },
+      })
+      await expectStatus(approved, 400, 'install community script blueprint with approval but no script block installed')
+      expect(await approved.text()).toContain('missing block types: CSharpScript')
+
+      const workflows = await json<Array<{ name: string }>>(await api.get('/api/workflows'), 'list workflows')
+      expect(workflows.filter(workflow => workflow.name.includes(suffix))).toEqual([])
 
       await loginThroughUi(page)
       await switchToAdvancedView(page)

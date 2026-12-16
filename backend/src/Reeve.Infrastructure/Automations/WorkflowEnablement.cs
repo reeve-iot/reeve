@@ -58,10 +58,18 @@ internal sealed class ReeveWorkflowStartAdmission(
     {
         if (!await gate.IsEnabledAsync(request.WorkflowId, cancellationToken).ConfigureAwait(false))
             return WorkflowStartDecision.Refuse(SwitchedOffCode, $"Workflow '{request.WorkflowId}' is switched off.");
-        if (await scripting.HoldsSwitchedOffBlockAsync(request.VersionId, cancellationToken).ConfigureAwait(false))
-            return WorkflowStartDecision.Refuse(
-                WorkflowScriptingSwitch.RefusedStartCode,
-                WorkflowScriptingSwitch.Refusal($"Workflow '{request.WorkflowId}' holds a C# script block, or calls a workflow that does, and was not started.").Message);
+        switch (await scripting.JudgeAsync(request.VersionId, cancellationToken).ConfigureAwait(false))
+        {
+            case ScriptBlockStart.SwitchedOff:
+                return WorkflowStartDecision.Refuse(
+                    WorkflowScriptingSwitch.RefusedStartCode,
+                    WorkflowScriptingSwitch.Refusal($"Workflow '{request.WorkflowId}' holds a C# script block, or calls a workflow that does, and was not started.").Message);
+            case ScriptBlockStart.PluginMissing:
+                return WorkflowStartDecision.Refuse(
+                    WorkflowScriptingSwitch.PluginMissingStartCode,
+                    WorkflowScriptingSwitch.PluginMissing($"Workflow '{request.WorkflowId}' holds a C# script block, or calls a workflow that does, and was not started"));
+        }
+
         if (request.Kind is WorkflowStartKind.Manual or WorkflowStartKind.Trigger
             && await retiring.RetiringPluginReachedAsync(request.VersionId, cancellationToken).ConfigureAwait(false) is { } pluginTypeId)
             return WorkflowStartDecision.Refuse(
@@ -151,14 +159,22 @@ internal sealed class WorkflowVersionBlockWalk
     }
 }
 
+internal enum ScriptBlockStart
+{
+    Runs,
+    SwitchedOff,
+    PluginMissing,
+}
+
 internal interface IWorkflowScriptingStartGate
 {
-    Task<bool> HoldsSwitchedOffBlockAsync(Guid versionId, CancellationToken cancellationToken);
+    Task<ScriptBlockStart> JudgeAsync(Guid versionId, CancellationToken cancellationToken);
 }
 
 internal sealed class WorkflowScriptingStartGate(
     IServiceScopeFactory scopes,
     IDeploymentCapabilities capabilities,
+    WorkflowBlockRegistry blocks,
     ISystemClock clock,
     ILogger<WorkflowScriptingStartGate> logger) : IWorkflowScriptingStartGate
 {
@@ -168,21 +184,22 @@ internal sealed class WorkflowScriptingStartGate(
 
     private readonly ConcurrentDictionary<Guid, bool> announced = new();
 
-    public async Task<bool> HoldsSwitchedOffBlockAsync(Guid versionId, CancellationToken cancellationToken)
+    public async Task<ScriptBlockStart> JudgeAsync(Guid versionId, CancellationToken cancellationToken)
     {
-        if (capabilities.IsOn(CapabilitySwitches.CSharpScripting)) return false;
+        var switchedOff = !capabilities.IsOn(CapabilitySwitches.CSharpScripting);
+        if (!switchedOff && blocks.Find(WorkflowScriptingSwitch.ScriptBlockTypeId) is not null) return ScriptBlockStart.Runs;
         await using var scope = scopes.CreateAsyncScope();
         var workflowDb = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
         var reach = await walk.FindAsync(workflowDb, versionId, WorkflowScriptingSwitch.IsScriptBlockId, cancellationToken).ConfigureAwait(false);
-        if (reach is null) return false;
-        var found = reach.MatchedBlockTypeId is not null;
-        if (found && announced.TryAdd(versionId, true))
+        if (reach?.MatchedBlockTypeId is null) return ScriptBlockStart.Runs;
+        if (!switchedOff) return ScriptBlockStart.PluginMissing;
+        if (announced.TryAdd(versionId, true))
         {
             if (announced.Count >= MaxRemembered) announced.Clear();
             await RaiseAsync(scope.ServiceProvider, workflowDb, versionId, reach.WorkflowId, cancellationToken).ConfigureAwait(false);
         }
 
-        return found;
+        return ScriptBlockStart.SwitchedOff;
     }
 
     private async Task RaiseAsync(IServiceProvider services, WorkflowDbContext workflowDb, Guid versionId, Guid workflowId, CancellationToken cancellationToken)

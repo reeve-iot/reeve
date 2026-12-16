@@ -211,9 +211,8 @@ public sealed class BlueprintRerenderSecretsTests
             var repo = await Updates.SeedRepositoryAsync(db);
             var entry = await Updates.SeedCacheEntryAsync(db, provider, repo.Id, "secret-bp", "1.0.0", Content("1.0.0", "http://one.invalid/", header: null));
             var audit = Substitute.For<IAuditWriter>();
-            var blocks = new WorkflowBlockRegistry(
-                [new MathBlockFactory(), new CSharpScriptBlockFactory(), new SsrfGuardedHttpRequestBlockFactory()], [], true);
-            var compilerBlocks = compilerLacksHttp ? new WorkflowBlockRegistry([new MathBlockFactory(), new CSharpScriptBlockFactory()], [], true) : null;
+            var blocks = ScriptPluginBlockFactory.RegistryWith(new MathBlockFactory(), new SsrfGuardedHttpRequestBlockFactory());
+            var compilerBlocks = compilerLacksHttp ? ScriptPluginBlockFactory.RegistryWith(new MathBlockFactory()) : null;
             var service = Updates.BuildService(db, provider, audit, blocks: blocks, codec: new TestCodec(mayBind), compilerBlocks: compilerBlocks);
 
             var installed = await service.InstallBlueprintAsync(

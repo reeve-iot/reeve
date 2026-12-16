@@ -67,7 +67,7 @@ public sealed class RetiredPluginStartAdmissionTests
         var enabled = Substitute.For<IWorkflowEnabledGate>();
         enabled.IsEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
         var scripting = Substitute.For<IWorkflowScriptingStartGate>();
-        scripting.HoldsSwitchedOffBlockAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(false);
+        scripting.JudgeAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(ScriptBlockStart.Runs);
         _retiring.RetiringPluginReachedAsync(Arg.Is<Guid>(id => id != _versionId), Arg.Any<CancellationToken>()).Returns((string?)null);
         return new ReeveWorkflowStartAdmission(enabled, scripting, _retiring);
     }

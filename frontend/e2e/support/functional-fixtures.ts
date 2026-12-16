@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
-import { createdWorkflow, json, portList, setPropertyLiterals, setPropertyNode, saveWorkloadProviderEntry, saveWorkloadSelection, setWorkloadGatewayUrls, waitFor, login as apiLogin, resetDatabase as apiResetDatabase, newApiContext as apiNewApiContext, newVirtualDevicesContext } from './api'
+import { createdWorkflow, json, setPropertyLiterals, setPropertyNode, saveWorkloadProviderEntry, saveWorkloadSelection, setWorkloadGatewayUrls, waitFor, login as apiLogin, resetDatabase as apiResetDatabase, newApiContext as apiNewApiContext, newVirtualDevicesContext } from './api'
 import { ADMIN_USERNAME, ADMIN_PASSWORD, VIRTUAL_DEVICES_BASE_URL } from './env'
 import { loginThroughUi } from './ui'
 import { createVirtualDevice, ensureVirtualDevicesPlugin, patchVirtualState, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId } from './virtual-devices'
@@ -45,7 +45,11 @@ export async function seedDevice(api: APIRequestContext, deviceType: string, fri
   }
 }
 
-export async function seedComplexWorkflow(api: APIRequestContext, lightId: string, motionId: string) {
+export function utcHourWindowCondition(startHour: number) {
+  return `expr:(\${now.hour} + 24 - ${startHour}) % 24 < 2`
+}
+
+export async function seedComplexWorkflow(api: APIRequestContext, lightId: string, motionId: string, condition: string) {
   await ensureNotificationsPlugin(api)
 
   const workflow = await createdWorkflow(
@@ -56,22 +60,10 @@ export async function seedComplexWorkflow(api: APIRequestContext, lightId: strin
           nodes: [
             { id: '__workflow_input__', blockTypeId: 'WorkflowInput', position: { x: 0, y: 100 }, configuration: {} },
             {
-              id: 'check-time',
-              blockTypeId: 'CSharpScript',
-              position: { x: 100, y: 100 },
-              configuration: {
-                Code: [
-                  'var hour = Host.Time.GetUtcNow().Hour;',
-                  'Output["Condition"] = hour >= 22 || hour < 6;'
-                ].join('\n'),
-                OutputPorts: portList({ Condition: 'Boolean' })
-              }
-            },
-            {
               id: 'if-late',
               blockTypeId: 'IfElse',
               position: { x: 300, y: 100 },
-              configuration: {},
+              configuration: { Condition: condition },
               subCanvases: {
                 Then: {
                   nodes: [
@@ -124,8 +116,7 @@ export async function seedComplexWorkflow(api: APIRequestContext, lightId: strin
             },
           ],
           edges: [
-            { id: 'e___workflow_input___check-time', sourceNodeId: '__workflow_input__', targetNodeId: 'check-time', mappings: {} },
-            { id: 'e_check-time_if-late', sourceNodeId: 'check-time', targetNodeId: 'if-late', mappings: { Condition: { type: 'direct', sourceOutputName: 'Condition' } } }
+            { id: 'e___workflow_input___if-late', sourceNodeId: '__workflow_input__', targetNodeId: 'if-late', mappings: {} }
           ],
         }),
       },
@@ -308,15 +299,6 @@ export async function startWebhookReceiver<TPayload = Record<string, unknown>>(
     clear,
     close: () => Promise.resolve(),
   }
-}
-
-export async function setTestClock(api: APIRequestContext, nowUtc: string) {
-  await expect(
-    await api.post('/api/test/clock', {
-      data: { nowUtc },
-    }),
-    `set test clock to ${nowUtc}`,
-  ).toBeOK()
 }
 
 function defaultState(deviceType: string) {

@@ -11,6 +11,11 @@ public static class WorkflowScriptingSwitch
 
     public const string ScriptPluginTypeId = "csharp-script";
 
+    public const string PluginMissingStartCode = "script-plugin-missing";
+
+    public static string PluginMissing(string what) =>
+        $"{what}: the C# Script block is not available: install the {ScriptPluginTypeId} plugin from the plugin catalogue, or check that its pool is running.";
+
     public static bool Holds(string? definitionJson) =>
         WorkflowDefinitionBlockTypes.Collect(definitionJson)
             .Any(IsScriptBlockId);

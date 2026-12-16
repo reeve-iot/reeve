@@ -5,17 +5,15 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.Automations.Triggers;
-using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Configuration;
-using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.PluginAbstractions;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations;
 
-public sealed class BuiltInWorkflowBlocks(IDeploymentCapabilities capabilities) : IWorkflowBlockRegistration
+public sealed class BuiltInWorkflowBlocks : IWorkflowBlockRegistration
 {
-    public IReadOnlyCollection<IWorkflowBlockFactory> GetWorkflowBlockFactories() => new IWorkflowBlockFactory?[]
+    public IReadOnlyCollection<IWorkflowBlockFactory> GetWorkflowBlockFactories() => new IWorkflowBlockFactory[]
     {
         new GetDevicesBlockFactory(),
         new GetRoomsBlockFactory(),
@@ -23,7 +21,6 @@ public sealed class BuiltInWorkflowBlocks(IDeploymentCapabilities capabilities) 
         new GetPropertyBlockFactory(),
         new WaitForPropertyBlockFactory(),
         new SendNotificationBlockFactory(),
-        capabilities.IsOn(CapabilitySwitches.CSharpScripting) ? new CSharpScriptBlockFactory() : null,
         new GetRawDevicePropertyBlockFactory(),
         new SetRawDevicePropertyBlockFactory(),
 
@@ -34,7 +31,7 @@ public sealed class BuiltInWorkflowBlocks(IDeploymentCapabilities capabilities) 
         new WaitForTriggerBlockFactory(),
         new WaitTemplateBlockFactory(),
         new ActivateSceneBlockFactory(),
-    }.OfType<IWorkflowBlockFactory>().ToArray();
+    };
 }
 
 public sealed class BuiltInAutomationPlugins(

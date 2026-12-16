@@ -20,7 +20,7 @@ public sealed class WorkflowEnabledStartTests
         var scopes = new ServiceCollection().AddScoped(_ => _states).BuildServiceProvider()
             .GetRequiredService<IServiceScopeFactory>();
         var scripting = Substitute.For<IWorkflowScriptingStartGate>();
-        scripting.HoldsSwitchedOffBlockAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(false);
+        scripting.JudgeAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(ScriptBlockStart.Runs);
         var retiring = Substitute.For<IRetiringBlocksStartGate>();
         retiring.RetiringPluginReachedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((string?)null);
         _admission = new ReeveWorkflowStartAdmission(new WorkflowEnabledGate(scopes, NullLogger<WorkflowEnabledGate>.Instance), scripting, retiring);

@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
@@ -62,6 +63,31 @@ public sealed class PoolInstanceTests
         presenceWhileDeferred.Should().Be(PoolInstanceSlot.SlotPresence.Ending);
         presenceWhileDraining.Should().Be(PoolInstanceSlot.SlotPresence.Ending);
         slot.Presence.Should().Be(PoolInstanceSlot.SlotPresence.Gone);
+    }
+
+    [Fact]
+    public async Task A_menu_getter_that_hangs_is_entered_once_whoever_asks()
+    {
+        var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-menu-test");
+        var plugin = new HangingViewsPlugin();
+        var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
+        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(slot.InstanceId), slot, _ => { }, new InstanceCapabilities([InstanceContracts.Views], new InstanceFacts(null, null, null, null, null, null)));
+        using var first = new CancellationTokenSource();
+        using var second = new CancellationTokenSource();
+
+        var firstRead = instance.MenuAsync(first.Token);
+        await plugin.Entered.WaitAsync(HangGuard);
+        var secondRead = instance.MenuAsync(second.Token);
+        await first.CancelAsync();
+        await second.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstRead).WaitAsync(HangGuard);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => secondRead).WaitAsync(HangGuard);
+        var lateRead = instance.MenuAsync(CancellationToken.None);
+        plugin.Release();
+        var menu = await lateRead.WaitAsync(HangGuard);
+
+        plugin.Entries.Should().Be(1);
+        menu.Views.Should().ContainSingle().Which.ViewId.Should().Be("status");
     }
 
     [Fact]
@@ -131,6 +157,44 @@ public sealed class PoolInstanceTests
 
     private sealed class StubPlugin : IReevePlugin
     {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public PluginHealthReport GetHealth() => new(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class HangingViewsPlugin : IReevePlugin, IPluginViewProvider
+    {
+        private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int entries;
+
+        public Task Entered => entered.Task;
+
+        public int Entries => Volatile.Read(ref entries);
+
+        public IReadOnlyCollection<PluginViewDescriptor> Views
+        {
+            get
+            {
+                Interlocked.Increment(ref entries);
+                entered.TrySetResult();
+                if (!released.Task.Wait(HangGuard))
+                {
+                    throw new TimeoutException("The views getter was not released.");
+                }
+
+                return [new PluginViewDescriptor("status", "Status")];
+            }
+        }
+
+        public void Release() => released.TrySetResult();
+
+        public Task<PluginViewContent?> BuildViewAsync(string viewId, CancellationToken ct) => Task.FromResult<PluginViewContent?>(null);
+
         public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

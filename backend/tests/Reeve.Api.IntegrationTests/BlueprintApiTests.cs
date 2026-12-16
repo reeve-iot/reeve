@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Abstractions;
@@ -531,6 +532,7 @@ public sealed class BlueprintApiTests : IDisposable
     {
         await factory.SeedHouseholdMemberAsync();
         await factory.GrantWorkflowsScriptingAsync();
+        using var scriptPlugin = ScriptPluginBlockFactory.RegisterIn(factory.Services.GetRequiredService<WorkflowBlockRegistry>());
         var (repoId, _) = await SeedRepositoryAndCacheEntryAsync(
             "csharp-approved-bp", "1.0.0",
             contentJson: BuildWorkflowJsonWithCSharpNode(),

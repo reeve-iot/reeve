@@ -55,6 +55,7 @@ answers as a refusal, not as a run with empty outputs. Admission also refuses, a
 | Code | When |
 |---|---|
 | `scripting-switched-off` | The version holds the C# script block while scripting is switched off. |
+| `script-plugin-missing` | The version holds the C# script block while scripting is on and no plugin has registered it (the plugin `csharp-script` is not installed, its pool is starting or has crashed, or its registration was refused). The message says the block is not available and names the plugin to install or its pool to check. |
 | `plugin-uninstalled` | The version holds a block of a native plugin this replica is retiring after an uninstall (`Manual` and `Trigger` starts only; see [plugins](plugins.md#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)). |
 
 The library's execute endpoint answers these with `403` and the code, a debug-session start with `409`. A trigger start
@@ -425,19 +426,28 @@ the run paused until the orphan timeout (300 s by default) kills it.
 
 ## Blocks the host provides
 
-### Scripts run with full trust behind `workflows.scripting`
+### Scripts run in the `csharp-script` plugin behind `workflows.scripting`
 
-The scripting block compiles and runs C# in process with full host privileges. It is gated by `workflows.scripting`,
-which administrators hold and which is not part of `automations.manage`. The permission is checked when a workflow is
-created, updated, imported or installed from a blueprint, and again at execution against the workflow's owner. Scripts
-see a curated typed facade authorized as the owner and never supply a user id. See
+The host ships no script block. The id `CSharpScript` belongs to the native plugin type `csharp-script`: the registry
+gives it to that plugin's block only when the block declares itself privileged and scripting is on, and refuses it to
+a host block at start. Its scripts run in the plugin's pool and reach the backend through the script host targets, as
+the run's owner and in the run's execution, as
+[a script block of a pooled type reaches the host as the run's owner](plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)
+describes. The id counts as privileged whether or not it is registered, so `workflows.scripting`, which administrators
+hold and which is not part of `automations.manage`, is checked when a workflow holding it is created, updated, imported
+or installed from a blueprint, and again at execution against the workflow's owner, before the plugin is installed as
+much as after. See
 [scripting is unsandboxed](constraints.md#scripting-is-unsandboxed-and-the-permission-is-the-control).
 
-A native plugin of type `csharp-script` may run the block in its pool instead: the registry gives it the id
-`CSharpScript` when its block declares itself privileged and the built-in block is not registered. Its scripts reach the
-backend through the script host targets, as the run's owner and in the run's execution, as
-[a script block of a pooled type reaches the host as the run's owner](plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)
-describes, and the permission checks are the same, because they key on the block id.
+While the block is not registered, a start of a version that holds it, including via a sub-workflow, is refused with
+`script-plugin-missing`, naming the plugin. The per-minute alert reconciliation raises the condition alert
+`workflow.script_plugin_missing` with the number of workflows whose current version holds the block while scripting is
+on and no `csharp-script` installation exists, and clears it once one does or no such workflow is left.
+
+A resume is not admitted again. A run parked ahead of a `CSharpScript` node that wakes while the block is not
+registered, because the plugin is not installed, its pool is starting or has crashed, or its registration was refused,
+finds its pinned version failing to compile with `block-type-unknown`; the resumer abandons the run with the reason
+`pinned_version_uncompilable`. A run that wakes after the block is registered again resumes.
 
 `Managed:Capabilities:CSharpScripting`, read once at start, can switch the block off. It is then missing from the
 registry, the palette and the compile, and no plugin, `csharp-script` included, can register the id `CSharpScript`.
@@ -451,8 +461,7 @@ registry, the palette and the compile, and no plugin, `csharp-script` included, 
   the current version (`publishedHolderIds`) or in the draft (`draftHolderIds`). A workflow that only calls a holder is
   not listed, although its start is refused too.
 
-`#r` is refused, a workflow chain that triggers itself (A triggers B triggers A) is refused, and script blocks are
-non-idempotent.
+A workflow chain that triggers itself (A triggers B triggers A) is refused, and script blocks are non-idempotent.
 
 ### Other block rules
 

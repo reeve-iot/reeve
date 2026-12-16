@@ -1,5 +1,5 @@
 import type { APIRequestContext } from '@playwright/test'
-import { createAutomation, createExecutableScriptWorkflow } from '../../support/api'
+import { createAutomation, createExecutableWorkflow } from '../../support/api'
 
 const AUTOMATIONS: Array<[string, string]> = [
   ['Hallway light on motion', 'Turns the hallway switch on when the motion sensor fires after dark'],
@@ -11,7 +11,7 @@ const AUTOMATIONS: Array<[string, string]> = [
 
 export async function createAutomationFixture(api: APIRequestContext): Promise<void> {
   for (const [name, description] of AUTOMATIONS) {
-    const workflow = await createExecutableScriptWorkflow(api, name)
+    const workflow = await createExecutableWorkflow(api, name)
     await createAutomation(api, name, description, workflow.id, [])
   }
 }

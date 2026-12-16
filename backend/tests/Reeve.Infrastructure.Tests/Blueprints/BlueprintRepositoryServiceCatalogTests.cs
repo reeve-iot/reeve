@@ -65,7 +65,7 @@ public sealed class BlueprintRepositoryServiceCatalogTests : IDisposable
         blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
         scopeFactory: null!, changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(),
         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
-        capabilities: DeploymentCapabilities.All, blockRegistry: new WorkflowBlockRegistry([new CSharpScriptBlockFactory()], [], true),
+        capabilities: DeploymentCapabilities.All, blockRegistry: ScriptPluginBlockFactory.RegistryWith(),
         syncLocks: Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
         marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()),
         logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BlueprintRepositoryService>.Instance);
@@ -184,7 +184,7 @@ public sealed class BlueprintRepositoryServiceCatalogTests : IDisposable
     {
         const string content =
             """{"name":"x","definitionJson":"{\"nodes\":[{\"id\":\"n1\",\"type\":\"csharp-script\"}],\"connections\":[]}","inputs":[{"name":"threshold","label":"Threshold","required":true,"selector":{"type":"number"}}]}""";
-        var scriptBlock = new CSharpScriptBlockFactory().BlockTypeId;
+        var scriptBlock = WorkflowScriptingSwitch.ScriptBlockTypeId;
         await SeedEntryAsync(verified, "lights", Manifest("lights", "Lights", "Turns lights on", "Lighting"),
             content.Replace("csharp-script", scriptBlock, StringComparison.Ordinal));
         await SeedInstallationAsync(verified, "lights", "1.0.0", userId, DateTimeOffset.UnixEpoch);
