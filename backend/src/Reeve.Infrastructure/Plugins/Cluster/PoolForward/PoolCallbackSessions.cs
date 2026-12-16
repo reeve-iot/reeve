@@ -19,7 +19,7 @@ internal sealed partial class PoolCallbackSessions(
 
     public ReplicaProcess Local => relay.Local;
 
-    public void Hold(Guid sessionId, Guid hostProcessId, string poolId, IPoolCallbackReceiver receiver, TimeSpan? bound = null)
+    public void Hold(Guid sessionId, Guid? hostProcessId, string poolId, IPoolCallbackReceiver receiver, TimeSpan? bound = null)
     {
         lock (gate)
         {
@@ -75,7 +75,7 @@ internal sealed partial class PoolCallbackSessions(
     }
 
     private static bool NamesHost(RemoteRefresh refresh, Held held) =>
-        refresh.PoolHostProcesses.TryGetValue(held.PoolId, out var host) && host == held.HostProcessId;
+        held.HostProcessId is null || (refresh.PoolHostProcesses.TryGetValue(held.PoolId, out var host) && host == held.HostProcessId);
 
     private (Held? Held, string? Refusal) Claim(PoolCallbackRequest request)
     {
@@ -193,11 +193,11 @@ internal sealed partial class PoolCallbackSessions(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The receiver of a pool callback session failed to end it.")]
     private static partial void LogEndFailed(ILogger logger, Exception exception);
 
-    private sealed class Held(Guid sessionId, Guid hostProcessId, string poolId, IPoolCallbackReceiver receiver, TimeSpan bound)
+    private sealed class Held(Guid sessionId, Guid? hostProcessId, string poolId, IPoolCallbackReceiver receiver, TimeSpan bound)
     {
         public Guid SessionId { get; } = sessionId;
 
-        public Guid HostProcessId { get; } = hostProcessId;
+        public Guid? HostProcessId { get; } = hostProcessId;
 
         public string PoolId { get; } = poolId;
 

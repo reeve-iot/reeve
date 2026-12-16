@@ -83,27 +83,16 @@ internal sealed class RecordingPoolTypeForward : IPoolTypeForward
 
 internal static class BlockForwardingDoubles
 {
-    public static readonly ReplicaProcess Host = new("reeve-b", Guid.NewGuid());
-
-    public static readonly Guid PoolReplica = Guid.NewGuid();
-
-    public static PooledBlockForwarding Never() => Over(new FixedHeldPool(null), new FakeRemotePlugins(), new RecordingPoolTypeForward());
+    public static PooledBlockForwarding Never() => Over(new FixedHeldPool(null), new RecordingPoolTypeForward());
 
     public static PooledBlockForwarding Over(
-        IPoolHostRule rule, FakeRemotePlugins remote, IPoolTypeForward forward, PoolCallbackSessions? callbacks = null) =>
-        new(rule, () => remote, () => forward, () => callbacks ?? Sessions(Substitute.For<IReplicaRequestRelay>()));
+        IPoolHostRule rule, IPoolTypeForward forward, PoolCallbackSessions? callbacks = null) =>
+        new(rule, () => forward, () => callbacks ?? Sessions(Substitute.For<IReplicaRequestRelay>()));
 
     public static PoolCallbackSessions Sessions(IReplicaRequestRelay relay, TimeProvider? time = null)
     {
         relay.SendOverhead.Returns(TimeSpan.FromSeconds(4));
         relay.MaxPayloadBytes.Returns(1024 * 1024);
         return new PoolCallbackSessions(relay, new ReplicaEligibility(), time ?? TimeProvider.System, NullLogger<PoolCallbackSessions>.Instance);
-    }
-
-    public static FakeRemotePlugins HostedBy(string poolId)
-    {
-        var remote = new FakeRemotePlugins();
-        remote.Hosts[poolId] = (Host, PoolReplica);
-        return remote;
     }
 }

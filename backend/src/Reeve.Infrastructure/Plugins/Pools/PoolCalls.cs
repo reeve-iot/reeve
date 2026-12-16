@@ -25,6 +25,8 @@ internal sealed class PoolCalls(Func<IPoolReplicas> resolve)
 
     public bool IsPublished(PoolReplicaId replicaId) => Published(replicaId) is not null;
 
+    public bool PublishesPool(string poolId) => replicas.Value.TryGetLocal(poolId) is { } replica && !replica.Lost.IsCancellationRequested;
+
     public CancellationToken? LostOf(PoolReplicaId replicaId) => Published(replicaId)?.Lost;
 
     public void Abandon(PoolReplicaId replicaId, string reason) => replicas.Value.Abandon(replicaId, reason);

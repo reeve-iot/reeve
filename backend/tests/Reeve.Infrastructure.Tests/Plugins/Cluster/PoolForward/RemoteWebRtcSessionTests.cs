@@ -196,9 +196,9 @@ public sealed class RemoteWebRtcSessionTests
         await using var rig = await RemoteCameraRig.StartAsync();
         var viewer = new RecordingSignalSink();
         var opening = await rig.OpenAsync("plain", viewer);
-        rig.ForwardOverride = (target, _, _) => Task.FromResult<ReplicaRelayOutcome?>(target == CameraTargets.Send
-            ? new ReplicaRelayOutcome.Answered(PoolForwardWire.Of(code))
-            : new ReplicaRelayOutcome.NotTaken());
+        rig.ForwardOverride = (target, _, _) => Task.FromResult<OwnerAnswer?>(target == CameraTargets.Send
+            ? new OwnerAnswer.Ran(PoolForwardWire.Of(code))
+            : new OwnerAnswer.NotRun(OwnerNotRunReason.NotTaken));
 
         var send = async () => await opening.Session!.SendAsync(new CameraSignal(CameraSignalKind.Candidate, Candidate: "x"));
 
@@ -208,26 +208,12 @@ public sealed class RemoteWebRtcSessionTests
     }
 
     [Fact]
-    public async Task A_send_the_relay_reports_target_gone_for_ends_the_viewer()
-    {
-        await using var rig = await RemoteCameraRig.StartAsync();
-        var viewer = new RecordingSignalSink();
-        var opening = await rig.OpenAsync("plain", viewer);
-        rig.ForwardOverride = (_, _, _) => Task.FromResult<ReplicaRelayOutcome?>(new ReplicaRelayOutcome.TargetGone());
-
-        await opening.Session!.SendAsync(new CameraSignal(CameraSignalKind.Candidate, Candidate: "x")).AsTask().GuardedAsync("the send");
-        await viewer.WaitForAsync(1);
-
-        viewer.Raised.Should().Equal(End());
-    }
-
-    [Fact]
     public async Task A_send_that_ends_unconfirmed_is_thrown_to_the_caller_and_does_not_end_the_viewer()
     {
         await using var rig = await RemoteCameraRig.StartAsync();
         var viewer = new RecordingSignalSink();
         var opening = await rig.OpenAsync("plain", viewer);
-        rig.ForwardOverride = (_, _, _) => Task.FromResult<ReplicaRelayOutcome?>(new ReplicaRelayOutcome.NoAnswer());
+        rig.ForwardOverride = (_, _, _) => Task.FromResult<OwnerAnswer?>(new OwnerAnswer.Unconfirmed(OwnerUnconfirmedReason.NoAnswer));
 
         var send = async () => await opening.Session!.SendAsync(new CameraSignal(CameraSignalKind.Candidate, Candidate: "x"));
 
@@ -247,7 +233,7 @@ public sealed class RemoteWebRtcSessionTests
             }
 
             await rig.HostHandleAsync(payload, cancellationToken);
-            return new ReplicaRelayOutcome.NoAnswer();
+            return new OwnerAnswer.Unconfirmed(OwnerUnconfirmedReason.NoAnswer);
         };
 
         var open = async () => await rig.Source.OpenWebRtcSessionAsync("plain", new CameraWebRtcSessionOptions(), new RecordingSignalSink());
@@ -261,15 +247,15 @@ public sealed class RemoteWebRtcSessionTests
     [Theory]
     [InlineData("not-host")]
     [InlineData("forward_not_taken")]
-    [InlineData("gone")]
+    [InlineData("no-owner")]
     public async Task An_open_the_host_did_not_run_is_not_followed_by_a_close(string outcome)
     {
         await using var rig = await RemoteCameraRig.StartAsync();
-        rig.ForwardOverride = (_, _, _) => Task.FromResult<ReplicaRelayOutcome?>(outcome switch
+        rig.ForwardOverride = (_, _, _) => Task.FromResult<OwnerAnswer?>(outcome switch
         {
-            "not-host" => new ReplicaRelayOutcome.Answered(PoolForwardWire.Of(PoolForwardCodes.NotHost)),
-            "gone" => new ReplicaRelayOutcome.TargetGone(),
-            _ => new ReplicaRelayOutcome.NotTaken(),
+            "not-host" => new OwnerAnswer.Ran(PoolForwardWire.Of(PoolForwardCodes.NotHost)),
+            "no-owner" => new OwnerAnswer.NotRun(OwnerNotRunReason.NoOwner),
+            _ => new OwnerAnswer.NotRun(OwnerNotRunReason.NotTaken),
         });
 
         var open = async () => await rig.Source.OpenWebRtcSessionAsync("plain", new CameraWebRtcSessionOptions(), new RecordingSignalSink());
@@ -322,7 +308,7 @@ public sealed class RemoteWebRtcSessionTests
         (await rig.Source.CanNegotiateAsync("cam-1", CancellationToken.None).AsTask().GuardedAsync("the answer")).Should().BeTrue();
 
         rig.Forwarded.Should().Equal(CameraTargets.CanNegotiate);
-        rig.ForwardOverride = (_, _, _) => Task.FromResult<ReplicaRelayOutcome?>(new ReplicaRelayOutcome.NotTaken());
+        rig.ForwardOverride = (_, _, _) => Task.FromResult<OwnerAnswer?>(new OwnerAnswer.NotRun(OwnerNotRunReason.NotTaken));
         var refused = async () => await rig.Source.CanNegotiateAsync("cam-1", CancellationToken.None);
         (await refused.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PoolForwardCodes.NotTaken);
     }

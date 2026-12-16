@@ -82,8 +82,8 @@ public sealed class BabyMonitorPictureProbeTests
     public async Task A_remote_camera_whose_read_the_host_never_ran_is_not_a_pass_and_answers_as_a_plugin_that_is_not_running_here()
     {
         var camera = new Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward.RemotePluginRig(Reeve.PluginHost.Protocol.Plugins.InstanceContracts.CameraMedia);
-        camera.Forward.SenderRelay.SendWithoutRosterAsync(default!, default!, default!, default, default, default)
-            .ReturnsForAnyArgs(Task.FromResult<Reeve.Application.Abstractions.ReplicaRelayOutcome>(new Reeve.Application.Abstractions.ReplicaRelayOutcome.NotTaken()));
+        camera.Forward.SenderRouter.AskOwnerAsync(default!, default!, default!, default!, default)
+            .ReturnsForAnyArgs(Task.FromResult<Reeve.Application.Abstractions.OwnerAnswer>(new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NotTaken)));
         var rig = new Rig(camera.Plugin);
         rig.Origins.ResolveAsync(rig.Instance, rig.Route.ExternalId, Arg.Any<CancellationToken>()).Returns((CameraMediaOrigin?)null);
 
@@ -119,10 +119,10 @@ public sealed class BabyMonitorPictureProbeTests
         }
         else
         {
-            camera.Forward.SenderRelay.SendWithoutRosterAsync(default!, default!, default!, default, default, default)
-                .ReturnsForAnyArgs(Task.FromResult<Reeve.Application.Abstractions.ReplicaRelayOutcome>(failure == "unconfirmed"
-                    ? new Reeve.Application.Abstractions.ReplicaRelayOutcome.NoAnswer()
-                    : new Reeve.Application.Abstractions.ReplicaRelayOutcome.Failed()));
+            camera.Forward.SenderRouter.AskOwnerAsync(default!, default!, default!, default!, default)
+                .ReturnsForAnyArgs(Task.FromResult<Reeve.Application.Abstractions.OwnerAnswer>(failure == "unconfirmed"
+                    ? new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.NoAnswer)
+                    : new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.Fault)));
         }
 
         var rig = new Rig(camera.Plugin);

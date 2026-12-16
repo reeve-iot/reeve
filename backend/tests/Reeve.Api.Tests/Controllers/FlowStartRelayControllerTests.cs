@@ -26,20 +26,22 @@ namespace Reeve.Api.Tests.Controllers;
 public sealed class FlowStartRelayControllerTests
 {
     private static readonly Guid UserId = Guid.Parse("a1a1a1a1-1111-4111-8111-111111111111");
-    private static readonly ReplicaProcess Host = new("host", Guid.NewGuid());
+    private const string Pool = "garage";
     private static readonly TimeSpan CatchUp = TimeSpan.FromSeconds(20);
     private static readonly DateTimeOffset Now = new(2026, 10, 9, 12, 0, 0, TimeSpan.Zero);
 
     private readonly IReplicaRequestRelay relay = Substitute.For<IReplicaRequestRelay>();
-    private readonly PlacesAt placement = new(new FlowStartPlacement.Host(Host));
+    private readonly IOwnerRouter owners = Substitute.For<IOwnerRouter>();
+    private readonly PlacesAt placement = new(new FlowStartPlacement.PoolHost(Pool));
     private readonly IConfigFlowOrchestrator configFlows = Substitute.For<IConfigFlowOrchestrator>();
     private string? kind;
+    private OwnerKey? key;
     private TimeSpan answerBudget;
 
     public FlowStartRelayControllerTests()
     {
-        relay.SendAsync(Host, Arg.Do<string>(k => kind = k), Arg.Any<string>(), Arg.Do<TimeSpan>(b => answerBudget = b), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(new ReplicaRelayOutcome.NoAnswer());
+        owners.AskOwnerAsync(Arg.Do<OwnerKey>(k => key = k), Arg.Do<string>(k => kind = k), Arg.Any<string>(), Arg.Do<OwnerBudget>(b => answerBudget = b.Answer), Arg.Any<CancellationToken>())
+            .Returns(new OwnerAnswer.Unconfirmed(OwnerUnconfirmedReason.NoAnswer));
     }
 
     [Fact]
@@ -89,6 +91,7 @@ public sealed class FlowStartRelayControllerTests
     {
         placement.Asked.Should().Equal(expectedPlacement);
         kind.Should().Be(expectedKind);
+        key.Should().Be(PoolHostKey.Of(Pool));
         answerBudget.Should().Be(expectedWait + FlowSubmitRouter.ForwardingSlack);
         var problem = result.Should().BeAssignableTo<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(StatusCodes.Status504GatewayTimeout);
@@ -96,7 +99,7 @@ public sealed class FlowStartRelayControllerTests
     }
 
     private FlowSubmitRouter Router() =>
-        new(relay, new ReplicaEligibility(), Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()), NullLogger<FlowSubmitRouter>.Instance);
+        new(relay, owners, new ReplicaEligibility(), Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()), NullLogger<FlowSubmitRouter>.Instance);
 
     private static IInstalledPluginTypeResolver Resolver()
     {

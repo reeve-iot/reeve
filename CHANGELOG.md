@@ -143,6 +143,10 @@ Upgrading:
   (`Reeve.PluginAbstractions.CSharpScriptEnvironment`). A `Device` or `Room` port value is the SDK's `DeviceRef` or
   `RoomRef`, which a script can name; its JSON form is still the id string, and an id that is not in the canonical `D`
   form is refused.
+- On a clustered host, a call for a pool another replica hosts (a device command, a block, an alert, an assignment, a
+  flow start) finds the host by the pool's host key in PostgreSQL instead of the status reports, so it reaches a pool
+  that just moved at once and a pool without a host answers `not_pool_host` within 2 s. While PostgreSQL cannot be read
+  such a call ends without running ([requests between replicas](docs/architecture/cluster.md#requests-between-replicas)).
 
 ### Fixed
 

@@ -323,6 +323,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay>(
             sp, new Lazy<Reeve.Cluster.IClusterAsk>(() => sp.GetRequiredService<Reeve.Cluster.IClusterAsk>()), TimeProvider.System));
         services.AddSingleton<IReplicaRequestRelay>(sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay>());
+        services.AddSingleton<IOwnerRouter>(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Cluster.ClusterOwnerRouter>(
+            sp, new Lazy<Reeve.Cluster.IClusterAsk>(() => sp.GetRequiredService<Reeve.Cluster.IClusterAsk>())));
 
         services.AddSingleton<Reeve.Infrastructure.Cluster.ReplicaEligibility>();
 
@@ -1711,10 +1713,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IConfigFlowOrchestrator, ConfigFlowOrchestrator>();
         services.AddScoped<Reeve.Application.Abstractions.IFlowStartPlacement>(sp => new Reeve.Infrastructure.Plugins.Flows.FlowStartPlacementService(
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>(),
-            sp.GetRequiredService<Reeve.Application.ReplicaStatus.IPoolHostTable>,
             sp.GetRequiredService<Reeve.Cluster.IClusterGenerations>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Cluster.ReplicaProcessIdentity>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePoolInstances>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstanceManager>(),
             sp.GetRequiredService<Reeve.Application.Alerts.IAlertLookup>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.ConfigFlow.ConfigFlowEndHookRunner>();
@@ -2093,8 +2092,6 @@ public static class ServiceCollectionExtensions
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>);
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolAssignmentForward>(sp => new Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolAssignmentForward(
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>(),
-            sp.GetRequiredService<Func<Reeve.Application.ReplicaStatus.IPoolHostTable>>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Cluster.ReplicaProcessIdentity>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolTypeForward>));
         services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.IPoolAssignmentForward>>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignmentForward>);

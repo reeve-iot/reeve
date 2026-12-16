@@ -43,12 +43,13 @@ internal sealed class PoolForwardRig
         Host = new PoolForwardHost(
             HostRelay, new PoolCalls(() => Replicas), Eligibility, new Lazy<IPluginInstanceManager>(Plugins),
             [HostTargets], Time, NullLogger<PoolForwardHost>.Instance);
-        Sender = new PoolForwardSender(SenderRelay);
+        SenderRouter.SendOverhead.Returns(TimeSpan.FromSeconds(4));
+        Sender = new PoolForwardSender(SenderRouter);
         Destination = new PoolForwardDestination(HostRelay.Local, PoolId, ReplicaId.Value, InstanceId, Incarnation);
-        SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(async call => (ReplicaRelayOutcome)new ReplicaRelayOutcome.Answered(
-                await Host.HandleAsync(call.ArgAt<string>(2), call.ArgAt<CancellationToken>(5))));
+        SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
+            .Returns(async call => (OwnerAnswer)new OwnerAnswer.Ran(
+                await Host.HandleAsync(call.ArgAt<string>(2), call.ArgAt<CancellationToken>(4))));
     }
 
     public const long Incarnation = 7;
@@ -61,6 +62,8 @@ internal sealed class PoolForwardRig
     public IReplicaRequestRelay HostRelay { get; } = Substitute.For<IReplicaRequestRelay>();
 
     public IReplicaRequestRelay SenderRelay { get; } = Substitute.For<IReplicaRequestRelay>();
+
+    public IOwnerRouter SenderRouter { get; } = Substitute.For<IOwnerRouter>();
 
     public IPoolReplicas Replicas { get; } = Substitute.For<IPoolReplicas>();
 
@@ -108,6 +111,14 @@ internal sealed class PoolForwardRig
                 Arg.Any<string>(), Arg.Any<JsonElement>(), Arg.Any<JsonTypeInfo<JsonElement>>(), Arg.Any<JsonTypeInfo<JsonElement>>(),
                 Arg.Any<PoolCallOptions>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<JsonElement>(exception));
+
+    public IEnumerable<NSubstitute.Core.ICall> Asks() =>
+        SenderRouter.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IOwnerRouter.AskOwnerAsync));
+
+    public void RouterAnswers(OwnerAnswer answer) =>
+        SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(answer));
 
     public IEnumerable<NSubstitute.Core.ICall> PoolCalls() =>
         Caller.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IPoolCaller.CallAsync));

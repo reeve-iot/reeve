@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
-internal sealed class PoolForwardSender(IReplicaRequestRelay relay) : IPoolForward
+internal sealed class PoolForwardSender(IOwnerRouter router) : IPoolForward
 {
     public async Task<JsonElement> ForwardAsync(
         PoolForwardDestination destination, string target, JsonElement body, TimeSpan deadline, CancellationToken cancellationToken)
@@ -16,13 +16,16 @@ internal sealed class PoolForwardSender(IReplicaRequestRelay relay) : IPoolForwa
         var payload = PoolForwardWire.WriteRequest(new PoolForwardRequest(
             PoolBuild.Current, destination.PoolId, destination.PoolReplicaId, destination.InstanceId, destination.Incarnation,
             target, body, PoolForwardBudget.Carried(deadline)));
-        if (relay.RequestSize(PoolForwardWire.Kind, payload, processAddressed: true) > relay.MaxPayloadBytes)
-            throw PoolForwardFailures.Of(PoolForwardCodes.TooLarge, destination);
-
-        var answer = PoolForwardBudget.Answer(deadline, relay.SendOverhead);
-        var outcome = await relay.SendWithoutRosterAsync(
-            destination.Host, PoolForwardWire.Kind, payload, answer, PoolForwardBudget.Take(answer), cancellationToken).ConfigureAwait(false);
+        var outcome = await router.AskOwnerAsync(
+            PoolHostKey.Of(destination.PoolId),
+            PoolForwardWire.Kind,
+            payload,
+            PoolForwardBudget.Of(deadline, router.SendOverhead),
+            cancellationToken).ConfigureAwait(false);
         return PoolForwardOutcomes.Result(
-            outcome, code => PoolForwardFailures.Of(code, destination), () => PoolForwardFailures.Unconfirmed(destination));
+            outcome,
+            code => PoolForwardFailures.Of(code, destination),
+            reason => PoolForwardFailures.NotRun(reason, destination),
+            () => PoolForwardFailures.Unconfirmed(destination));
     }
 }

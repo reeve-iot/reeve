@@ -55,11 +55,11 @@ public sealed class BlockRevealForwardTests : IAsyncLifetime
         var operation = new ForwardedBlockExecution(host.ScopeFactory, typeId => typeId == ScopeRig.TypeId ? host.Owner : null, hostRelay, NullLoggerFactory.Instance, hostSecrets);
         loopback.Answer = (destination, name, body, callId, run, token) => operation.RunAsync(
             new PoolTypeForwardRequest(
-                Reeve.PluginHost.Protocol.PoolBuild.Current, destination.PoolId, destination.PoolReplicaId, destination.PluginTypeId, name, body, 300_000,
+                Reeve.PluginHost.Protocol.PoolBuild.Current, destination.PoolId, Guid.Empty, destination.PluginTypeId, name, body, 300_000,
                 forwarderRelay.Local, callId!.Value, run),
             token);
         forwarder = await PooledBlockRig.StartAsync(
-            forwarding: BlockForwardingDoubles.Over(new FixedHeldPool(Pool), BlockForwardingDoubles.HostedBy(Pool), loopback, sessions));
+            forwarding: BlockForwardingDoubles.Over(new FixedHeldPool(Pool), loopback, sessions));
     }
 
     public async ValueTask DisposeAsync()

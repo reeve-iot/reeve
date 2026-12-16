@@ -134,7 +134,7 @@ internal static class PoolTypeForwardWire
         var request = JsonSerializer.Deserialize(payload, PoolTypeForwardJsonContext.Default.PoolTypeForwardRequest)
             ?? throw new JsonException("A pool type forward carried no request.");
         return string.IsNullOrEmpty(request.Build) || string.IsNullOrEmpty(request.PoolId) || string.IsNullOrEmpty(request.PluginTypeId)
-            || string.IsNullOrEmpty(request.Operation) || request.PoolReplicaId == Guid.Empty || request.DeadlineMilliseconds <= 0
+            || string.IsNullOrEmpty(request.Operation) || request.DeadlineMilliseconds <= 0
             ? throw new JsonException("A pool type forward does not name its pool, plugin type, operation and deadline.")
             : request;
     }

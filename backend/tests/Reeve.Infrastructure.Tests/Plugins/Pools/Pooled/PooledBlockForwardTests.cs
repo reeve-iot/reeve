@@ -16,12 +16,11 @@ public sealed class PooledBlockForwardTests
 
     private static readonly TimeSpan HangGuard = PooledBlockRig.HangGuard;
 
-    private static async Task<(PooledBlockRig Rig, RecordingPoolTypeForward Forward)> StartAsync(bool hostKnown = true, string? held = Pool)
+    private static async Task<(PooledBlockRig Rig, RecordingPoolTypeForward Forward)> StartAsync(string? held = Pool)
     {
         var forward = new RecordingPoolTypeForward();
         forward.AnswersWith(PooledWorkflowBlockPluginTests.Outputs(("Result", "from-host"), ("Count", 3)));
-        var remote = hostKnown ? BlockForwardingDoubles.HostedBy(Pool) : new Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward.FakeRemotePlugins();
-        var rig = await PooledBlockRig.StartAsync(forwarding: BlockForwardingDoubles.Over(new FixedHeldPool(held), remote, forward));
+        var rig = await PooledBlockRig.StartAsync(forwarding: BlockForwardingDoubles.Over(new FixedHeldPool(held), forward));
         return (rig, forward);
     }
 
@@ -48,7 +47,7 @@ public sealed class PooledBlockForwardTests
 
         var sent = forward.Sent.Should().ContainSingle().Which;
         sent.Operation.Should().Be(PoolTypeForwardOperations.BlockExecute);
-        sent.Destination.Should().Be(new PoolTypeForwardDestination(BlockForwardingDoubles.Host, Pool, BlockForwardingDoubles.PoolReplica, ScopeRig.TypeId));
+        sent.Destination.Should().Be(new PoolTypeForwardDestination(Pool, ScopeRig.TypeId));
         var request = sent.Body.Deserialize(PoolPluginJson.Default.BlockExecuteRequest)!;
         request.BlockTypeId.Should().Be(PooledBlockRig.EchoId);
         request.Inputs["Text"].GetString().Should().Be("hello");
@@ -112,18 +111,6 @@ public sealed class PooledBlockForwardTests
         await using var local = await PooledBlockRig.StartAsync();
         await RunAsync(local);
         local.Scopes.Calls.CountOf(Reeve.PluginHost.Protocol.Plugins.BlockTargets.Execute).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task A_pool_the_rule_holds_with_no_known_host_runs_the_local_path_and_its_refusal()
-    {
-        var (rig, forward) = await StartAsync(hostKnown: false);
-        await using var _ = rig;
-
-        await RunAsync(rig);
-
-        forward.Sent.Should().BeEmpty();
-        rig.Scopes.Opened.Should().ContainSingle();
     }
 
     [Fact]

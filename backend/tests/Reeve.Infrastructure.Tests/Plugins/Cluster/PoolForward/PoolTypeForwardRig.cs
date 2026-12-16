@@ -31,15 +31,16 @@ internal sealed class PoolTypeForwardRig
             relay.AnswerSize(Arg.Any<string>()).Returns(call => Envelope.SealedAnswerSize(call.ArgAt<string>(0)));
         }
 
-        Replicas.Find(ReplicaId).Returns(new PoolReplica(PoolId, ReplicaId, 1, Caller, CancellationToken.None));
+        Replicas.TryGetLocal(PoolId).Returns(new PoolReplica(PoolId, ReplicaId, 1, Caller, CancellationToken.None));
         Operations = operations;
         Host = new PoolTypeForwardHost(HostRelay, new PoolCalls(() => Replicas), Eligibility, operations, Time, NullLogger<PoolTypeForwardHost>.Instance);
-        Sender = new PoolTypeForwardSender(SenderRelay, new PoolCalls(() => Replicas));
-        Destination = new PoolTypeForwardDestination(HostRelay.Local, PoolId, ReplicaId.Value, PluginTypeId);
-        SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(async call => (ReplicaRelayOutcome)new ReplicaRelayOutcome.Answered(
-                await Host.HandleAsync(call.ArgAt<string>(2), call.ArgAt<CancellationToken>(5))));
+        SenderRouter.SendOverhead.Returns(TimeSpan.FromSeconds(4));
+        Sender = new PoolTypeForwardSender(SenderRouter, SenderRelay, new PoolCalls(() => Replicas));
+        Destination = new PoolTypeForwardDestination(PoolId, PluginTypeId);
+        SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
+            .Returns(async call => (OwnerAnswer)new OwnerAnswer.Ran(
+                await Host.HandleAsync(call.ArgAt<string>(2), call.ArgAt<CancellationToken>(4))));
     }
 
     public IReadOnlyList<IPoolTypeOperation> Operations { get; }
@@ -49,6 +50,8 @@ internal sealed class PoolTypeForwardRig
     public IReplicaRequestRelay HostRelay { get; } = Substitute.For<IReplicaRequestRelay>();
 
     public IReplicaRequestRelay SenderRelay { get; } = Substitute.For<IReplicaRequestRelay>();
+
+    public IOwnerRouter SenderRouter { get; } = Substitute.For<IOwnerRouter>();
 
     public IPoolReplicas Replicas { get; } = Substitute.For<IPoolReplicas>();
 
@@ -74,7 +77,12 @@ internal sealed class PoolTypeForwardRig
         Host.HandleAsync(PoolTypeForwardWire.WriteRequest(request), cancellationToken);
 
     public IEnumerable<NSubstitute.Core.ICall> Sends() =>
-        SenderRelay.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IReplicaRequestRelay.SendWithoutRosterAsync));
+        SenderRouter.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IOwnerRouter.AskOwnerAsync));
+
+    public void RouterAnswers(OwnerAnswer answer) =>
+        SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(answer));
 }
 
 internal sealed class FakePoolTypeOperation(string name, Func<PoolTypeForwardRequest, CancellationToken, Task<JsonElement>> run) : IPoolTypeOperation

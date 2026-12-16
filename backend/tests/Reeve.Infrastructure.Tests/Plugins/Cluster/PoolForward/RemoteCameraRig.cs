@@ -48,6 +48,8 @@ internal sealed class RemoteCameraRig : IAsyncDisposable
 
     public IReplicaRequestRelay ForwarderRelay { get; } = Substitute.For<IReplicaRequestRelay>();
 
+    public IOwnerRouter ForwarderRouter { get; } = Substitute.For<IOwnerRouter>();
+
     public IReplicaRequestRelay HostRelay { get; } = Substitute.For<IReplicaRequestRelay>();
 
     public ReplicaEligibility ForwarderEligibility { get; } = new();
@@ -58,7 +60,7 @@ internal sealed class RemoteCameraRig : IAsyncDisposable
 
     public PooledRemotePlugin Remote { get; private set; } = null!;
 
-    public Func<string, string, CancellationToken, Task<ReplicaRelayOutcome?>>? ForwardOverride { get; set; }
+    public Func<string, string, CancellationToken, Task<OwnerAnswer?>>? ForwardOverride { get; set; }
 
     public Func<string, CancellationToken, Task<ReplicaRelayOutcome>>? CallbackOverride { get; set; }
 
@@ -102,15 +104,16 @@ internal sealed class RemoteCameraRig : IAsyncDisposable
             HostRelay, new PoolCalls(() => Pool.Replicas), new ReplicaEligibility(), new Lazy<IPluginInstanceManager>(manager),
             [HostSessions], Time, NullLogger<PoolForwardHost>.Instance);
         Callbacks = new PoolCallbackSessions(ForwarderRelay, ForwarderEligibility, Time, NullLogger<PoolCallbackSessions>.Instance);
-        ForwarderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+        ForwarderRouter.SendOverhead.Returns(TimeSpan.FromSeconds(4));
+        ForwarderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
                 var payload = call.ArgAt<string>(2);
                 var target = PoolForwardWire.ReadRequest(payload).Target;
                 forwarded.Enqueue(target);
-                var overridden = ForwardOverride is { } over ? await over(target, payload, call.ArgAt<CancellationToken>(5)) : null;
-                var outcome = overridden ?? new ReplicaRelayOutcome.Answered(await host.HandleAsync(payload, call.ArgAt<CancellationToken>(5)));
+                var overridden = ForwardOverride is { } over ? await over(target, payload, call.ArgAt<CancellationToken>(4)) : null;
+                var outcome = overridden ?? new OwnerAnswer.Ran(await host.HandleAsync(payload, call.ArgAt<CancellationToken>(4)));
                 Completed(target);
                 return outcome;
             });
@@ -133,7 +136,7 @@ internal sealed class RemoteCameraRig : IAsyncDisposable
             null,
             null,
             false);
-        Remote = remoteRig.Factory.CreateRemote(entry, new PoolForwardSender(ForwarderRelay), remoteRig.Forgotten.Add, RemotePluginRig.Interval, Callbacks);
+        Remote = remoteRig.Factory.CreateRemote(entry, new PoolForwardSender(ForwarderRouter), remoteRig.Forgotten.Add, RemotePluginRig.Interval, Callbacks);
         Entry = entry;
     }
 

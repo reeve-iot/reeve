@@ -6,16 +6,13 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class PooledBlockForwarding(
     IPoolHostRule rule,
-    Func<IRemotePlugins> remote,
     Func<IPoolTypeForward> forward,
     Func<PoolCallbackSessions> callbacks)
 {
     public static readonly TimeSpan ForwardedBlockBudget = TimeSpan.FromMinutes(5);
 
     public PoolTypeForwardDestination? DestinationOf(string pluginTypeId) =>
-        rule.HeldPoolOf(pluginTypeId) is { } poolId && remote().HostOf(poolId) is { } host
-            ? new PoolTypeForwardDestination(host.Host, poolId, host.PoolReplicaId, pluginTypeId)
-            : null;
+        rule.HeldPoolOf(pluginTypeId) is { } poolId ? new PoolTypeForwardDestination(poolId, pluginTypeId) : null;
 
     public async Task<BlockExecuteResponse> ExecuteAsync(
         PoolTypeForwardDestination destination,
@@ -50,7 +47,7 @@ internal sealed class PooledBlockForwarding(
         var sessions = callbacks();
         sessions.Hold(
             callId,
-            destination.Host.ProcessId,
+            hostProcessId: null,
             destination.PoolId,
             new RevealCallbackReceiver(reveal, sessions.AnswerFits),
             PoolCallbackBudget.RevealCallbackBudget);

@@ -40,7 +40,7 @@ internal sealed class PoolTypeForwardHost(
             return PoolForwardWire.Of(PoolForwardCodes.BuildMismatch);
         if (!operationsByName.ContainsKey(request.Operation))
             return PoolForwardWire.Of(PoolForwardWire.Refused);
-        if (!calls.IsPublished(new PoolReplicaId(request.PoolReplicaId)))
+        if (!calls.PublishesPool(request.PoolId))
             return PoolForwardWire.Of(PoolForwardCodes.NotHost);
         return eligibility.IsEligible ? null : PoolForwardWire.Of(PoolForwardCodes.HostFenced);
     }

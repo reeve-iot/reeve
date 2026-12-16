@@ -23,8 +23,8 @@ public static class PoolAssignmentRefusals
         code is PoolForwardCodes.NotHost or PoolForwardCodes.HostFenced or PoolForwardCodes.BuildMismatch
             or PoolForwardCodes.NotTaken or PoolForwardCodes.Refused or ForwardRequestTooLargeCode;
 
-    public static PoolAssignmentRefusedException Unconfirmed(string pluginTypeId, string poolId, string hostReplicaId) =>
-        new(AssignmentUnconfirmedCode, $"The assignment of the plugin type '{pluginTypeId}' to the pool '{poolId}' by replica '{hostReplicaId}', which hosts the pool, was not confirmed. It may have been assigned; read the pool list before you try again.");
+    public static PoolAssignmentRefusedException Unconfirmed(string pluginTypeId, string poolId) =>
+        new(AssignmentUnconfirmedCode, $"The assignment of the plugin type '{pluginTypeId}' to the pool '{poolId}' by the replica that hosts the pool was not confirmed. It may have been assigned; read the pool list before you try again.");
 
     public static PoolAssignmentRefusedException TypeNotOffered(string pluginTypeId, string installedVersion) =>
         new(TypeNotOfferedCode, $"The plugin type '{pluginTypeId}' is installed at version {installedVersion}, but this host does not offer that release. The type's registration record and its instances say why.");

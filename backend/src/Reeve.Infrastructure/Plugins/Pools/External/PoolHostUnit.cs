@@ -6,7 +6,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.External;
 
 internal sealed partial class PoolHostUnit(IPoolReplicas replicas, ILogger<PoolHostUnit> logger) : IOwnedUnit
 {
-    public const string Kind = "plugin-pool-host";
+    public const string Kind = Reeve.Application.Abstractions.PoolHostKey.Kind;
 
     [SingleNodeState("The host keys this process holds a tenure of. The key's owner is its row in reeve_cluster.owned; a restarted process holds none and creates them again for the pools it hosts.")]
     private readonly Dictionary<string, OwnedContext> tenures = new(StringComparer.Ordinal);

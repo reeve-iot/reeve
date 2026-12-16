@@ -1,5 +1,12 @@
 using System.Text;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Cluster;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Cluster.Ask;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
@@ -24,12 +31,27 @@ public sealed class ForwardedFrameSizeTests
         {
             return false;
         }
+        catch (PooledPluginCallException exception) when (exception.Code == PoolForwardCodes.NoHost)
+        {
+            return true;
+        }
+    }
+
+    private static void RouteThroughTheClusterRouter(PoolForwardRig forward)
+    {
+        var ask = Substitute.For<IClusterAsk>();
+        ask.AskBoundedAsync(default!, default!, default, default, default, default, default)
+            .ReturnsForAnyArgs(Task.FromResult(AskResult.NoOwner));
+        var router = new ClusterOwnerRouter(new ReplicaRelayEnvelope(new EphemeralDataProtectionProvider()), new Lazy<IClusterAsk>(ask), NullLogger<ClusterOwnerRouter>.Instance);
+        forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
+            .Returns(call => router.AskOwnerAsync(call.ArgAt<OwnerKey>(0), call.ArgAt<string>(1), call.ArgAt<string>(2), call.ArgAt<OwnerBudget>(3), call.ArgAt<CancellationToken>(4)));
     }
 
     private static async Task<int> LargestForwardedAsync(Func<int, string> payloadOfLength)
     {
         var rig = new RemotePluginRig(InstanceContracts.AdapterDataFrames);
-        rig.Forward.PoolAnswers("{}");
+        RouteThroughTheClusterRouter(rig.Forward);
         var ingestor = rig.Plugin.TryGetCapability<IAdapterDataFrameIngestor>()!;
         var low = 0;
         var high = InboundMessageLimit;

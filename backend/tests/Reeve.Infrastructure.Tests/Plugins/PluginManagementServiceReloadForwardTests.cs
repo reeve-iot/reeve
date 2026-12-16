@@ -61,13 +61,13 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         rig.Forward.HostTargets.RunAsync(Arg.Any<PoolForwardRequest>(), Arg.Any<CancellationToken>())
             .Returns(call => (call.Arg<PoolForwardRequest>().Target == PoolForwardTargets.ReloadPreviewRead ? (IForwardHostTargets)previewTarget : hostTarget)
                 .RunAsync(call.Arg<PoolForwardRequest>(), call.Arg<CancellationToken>()));
-        rig.Forward.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+        rig.Forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
                 relayTargets.Add(PoolForwardWire.ReadRequest(call.ArgAt<string>(2)).Target);
-                return (ReplicaRelayOutcome)new ReplicaRelayOutcome.Answered(
-                    await rig.Forward.Host.HandleAsync(call.ArgAt<string>(2), call.ArgAt<CancellationToken>(5)));
+                return (Reeve.Application.Abstractions.OwnerAnswer)new Reeve.Application.Abstractions.OwnerAnswer.Ran(
+                    await rig.Forward.Host.HandleAsync(call.ArgAt<string>(2), call.ArgAt<CancellationToken>(4)));
             });
     }
 
@@ -77,9 +77,9 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         host.Dispose();
     }
 
-    private void RelayOutcome(ReplicaRelayOutcome outcome) =>
-        rig.Forward.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+    private void RelayOutcome(Reeve.Application.Abstractions.OwnerAnswer outcome) =>
+        rig.Forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
             .Returns(outcome);
 
     private Task<PluginReloadResponse> ReloadAtSenderAsync(CancellationToken cancellationToken = default) =>
@@ -122,12 +122,12 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     public async Task The_forward_carries_the_reload_bound_as_its_deadline()
     {
         string? payload = null;
-        rig.Forward.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+        rig.Forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 payload = call.ArgAt<string>(2);
-                return Task.FromResult<ReplicaRelayOutcome>(new ReplicaRelayOutcome.NotTaken());
+                return Task.FromResult<Reeve.Application.Abstractions.OwnerAnswer>(new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NotTaken));
             });
 
         await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<PluginInstanceForwardRefusedException>();
@@ -285,7 +285,7 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     [InlineData(InstanceReloadCodes.Refused, typeof(InvalidOperationException))]
     public async Task Each_code_the_host_answers_is_thrown_at_the_sender_as_the_exception_a_local_reload_throws(string code, Type expected)
     {
-        RelayOutcome(new ReplicaRelayOutcome.Answered(PoolForwardWire.WriteAnswer(new PoolForwardAnswer(PoolForwardWire.Failed, null, code, "the text", null))));
+        RelayOutcome(new Reeve.Application.Abstractions.OwnerAnswer.Ran(PoolForwardWire.WriteAnswer(new PoolForwardAnswer(PoolForwardWire.Failed, null, code, "the text", null))));
 
         var thrown = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<Exception>();
 
@@ -313,7 +313,7 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     [InlineData(PoolForwardCodes.TooLarge)]
     public async Task An_answer_of_the_host_that_ran_nothing_is_a_forward_refusal_with_that_code_and_nothing_is_audited(string status)
     {
-        RelayOutcome(new ReplicaRelayOutcome.Answered(PoolForwardWire.Of(status)));
+        RelayOutcome(new Reeve.Application.Abstractions.OwnerAnswer.Ran(PoolForwardWire.Of(status)));
 
         var thrown = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<PluginInstanceForwardRefusedException>();
 
@@ -334,11 +334,11 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     }
 
     [Theory]
-    [InlineData(nameof(ReplicaRelayOutcome.TargetGone), PoolForwardCodes.Gone)]
-    [InlineData(nameof(ReplicaRelayOutcome.NotTaken), PoolForwardCodes.NotTaken)]
-    public async Task A_relay_outcome_that_ran_nothing_is_a_forward_refusal_with_its_code(string outcome, string code)
+    [InlineData("NoOwner", PoolForwardCodes.NoHost)]
+    [InlineData("NotTaken", PoolForwardCodes.NotTaken)]
+    public async Task A_router_outcome_that_ran_nothing_is_a_forward_refusal_with_its_code(string outcome, string code)
     {
-        RelayOutcome(outcome == nameof(ReplicaRelayOutcome.TargetGone) ? new ReplicaRelayOutcome.TargetGone() : new ReplicaRelayOutcome.NotTaken());
+        RelayOutcome(outcome == "NoOwner" ? new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NoOwner) : new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NotTaken));
 
         var thrown = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<PluginInstanceForwardRefusedException>();
 
@@ -348,7 +348,7 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     [Fact]
     public async Task A_forward_nobody_answered_is_the_unconfirmed_timeout_and_not_a_refusal()
     {
-        RelayOutcome(new ReplicaRelayOutcome.NoAnswer());
+        RelayOutcome(new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.NoAnswer));
 
         var thrown = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<TimeoutException>();
 
@@ -358,7 +358,7 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     [Fact]
     public async Task A_relay_that_failed_is_forward_failed_and_not_a_refusal()
     {
-        RelayOutcome(new ReplicaRelayOutcome.Failed());
+        RelayOutcome(new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.Fault));
 
         var thrown = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<PooledPluginCallException>();
 
@@ -384,17 +384,17 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         using var askEnded = new CancellationTokenSource();
         Task<string>? hostHandling = null;
         TimeSpan? waited = null;
-        rig.Forward.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+        rig.Forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                waited = call.ArgAt<TimeSpan>(3);
+                waited = call.ArgAt<Reeve.Application.Abstractions.OwnerBudget>(3).Answer;
                 hostHandling = rig.Forward.Host.HandleAsync(call.ArgAt<string>(2), askEnded.Token);
-                return Task.FromResult<ReplicaRelayOutcome>(new ReplicaRelayOutcome.NoAnswer());
+                return Task.FromResult<Reeve.Application.Abstractions.OwnerAnswer>(new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.NoAnswer));
             });
 
         await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<TimeoutException>();
-        waited.Should().Be(PoolForwardBudget.Reload + rig.Forward.SenderRelay.SendOverhead);
+        waited.Should().Be(PoolForwardBudget.Reload + rig.Forward.SenderRouter.SendOverhead);
         await started.Task.WaitAsync(Guard);
         await askEnded.CancelAsync();
         rig.Forward.Time.Advance(PoolForwardBudget.Reload + TimeSpan.FromSeconds(1));
@@ -558,10 +558,10 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     }
 
     [Theory]
-    [InlineData(nameof(ReplicaRelayOutcome.TargetGone))]
-    [InlineData(nameof(ReplicaRelayOutcome.NotTaken))]
-    [InlineData(nameof(ReplicaRelayOutcome.NoAnswer))]
-    [InlineData(nameof(ReplicaRelayOutcome.Failed))]
+    [InlineData("NoOwner")]
+    [InlineData("NotTaken")]
+    [InlineData("NoAnswer")]
+    [InlineData("Failed")]
     [InlineData(PoolForwardCodes.Gone)]
     [InlineData(PoolForwardCodes.NotHost)]
     [InlineData(PoolForwardCodes.HostFenced)]
@@ -573,11 +573,11 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         HostHoldsBuild("aaa", "bbb");
         RelayOutcome(outcome switch
         {
-            nameof(ReplicaRelayOutcome.TargetGone) => new ReplicaRelayOutcome.TargetGone(),
-            nameof(ReplicaRelayOutcome.NotTaken) => new ReplicaRelayOutcome.NotTaken(),
-            nameof(ReplicaRelayOutcome.NoAnswer) => new ReplicaRelayOutcome.NoAnswer(),
-            nameof(ReplicaRelayOutcome.Failed) => new ReplicaRelayOutcome.Failed(),
-            _ => new ReplicaRelayOutcome.Answered(PoolForwardWire.Of(outcome)),
+            "NoOwner" => new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NoOwner),
+            "NotTaken" => new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NotTaken),
+            "NoAnswer" => new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.NoAnswer),
+            "Failed" => new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.Fault),
+            _ => new Reeve.Application.Abstractions.OwnerAnswer.Ran(PoolForwardWire.Of(outcome)),
         });
 
         var preview = await PreviewAtSenderAsync();
@@ -617,12 +617,12 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     public async Task The_cancellation_of_the_caller_is_not_an_unknown_build()
     {
         using var stop = new CancellationTokenSource();
-        rig.Forward.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+        rig.Forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 stop.Cancel();
-                return Task.FromCanceled<ReplicaRelayOutcome>(call.ArgAt<CancellationToken>(5));
+                return Task.FromCanceled<Reeve.Application.Abstractions.OwnerAnswer>(call.ArgAt<CancellationToken>(4));
             });
 
         await FluentActions.Awaiting(() => sender.Service.GetReloadPreviewAsync(actor, instanceId, stop.Token).WaitAsync(Guard)).Should().ThrowAsync<OperationCanceledException>();

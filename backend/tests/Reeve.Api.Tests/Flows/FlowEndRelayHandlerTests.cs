@@ -48,7 +48,7 @@ public sealed class FlowEndRelayHandlerTests
         var notifier = Substitute.For<IConfigFlowEndNotifier>();
         var services = new ServiceCollection().BuildServiceProvider();
         var eligibility = new Reeve.Infrastructure.Cluster.ReplicaEligibility();
-        var router = new FlowSubmitRouter(relay, eligibility, Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()),
+        var router = new FlowSubmitRouter(relay, Substitute.For<IOwnerRouter>(), eligibility, Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()),
             Substitute.For<Microsoft.Extensions.Logging.ILogger<FlowSubmitRouter>>());
         var hosted = new FlowSubmitRelayHandlers(
             relay, services.GetRequiredService<IServiceScopeFactory>(), new HttpContextAccessor(), router, notifier);

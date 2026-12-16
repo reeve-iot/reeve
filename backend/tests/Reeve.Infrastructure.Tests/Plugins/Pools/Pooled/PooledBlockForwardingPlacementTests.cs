@@ -21,7 +21,7 @@ public sealed class PooledBlockForwardingPlacementTests
         var forwarding = ForwardingOf(clustered: true, placedIn: Pool);
 
         forwarding.DestinationOf(BlocksOnlyType).Should().Be(
-            new PoolTypeForwardDestination(BlockForwardingDoubles.Host, Pool, BlockForwardingDoubles.PoolReplica, BlocksOnlyType));
+            new PoolTypeForwardDestination(Pool, BlocksOnlyType));
     }
 
     [Fact]
@@ -47,6 +47,6 @@ public sealed class PooledBlockForwardingPlacementTests
         }
 
         var rule = new PoolHostRule(coordination, new ControllableReplicas(), assignments);
-        return BlockForwardingDoubles.Over(rule, BlockForwardingDoubles.HostedBy(Pool), new RecordingPoolTypeForward());
+        return BlockForwardingDoubles.Over(rule, new RecordingPoolTypeForward());
     }
 }

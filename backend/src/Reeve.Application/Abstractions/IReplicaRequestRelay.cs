@@ -50,8 +50,5 @@ public interface IReplicaRequestRelay
     Task<ReplicaRelayOutcome> SendToReplicaAsync(
         string replicaId, string kind, string payload, TimeSpan answerBudget, TimeSpan takeBudget, CancellationToken cancellationToken);
 
-    Task<ReplicaRelayOutcome> SendToOwnerAsync(
-        string ownedKind, string key, string kind, string payload, TimeSpan answerBudget, CancellationToken cancellationToken);
-
     IDisposable Handle(string kind, Func<string, CancellationToken, Task<string>> handler);
 }

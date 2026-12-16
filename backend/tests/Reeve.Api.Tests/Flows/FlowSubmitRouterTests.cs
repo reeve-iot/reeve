@@ -300,7 +300,7 @@ public sealed class FlowSubmitRouterTests
             CancellationToken.None);
 
     private FlowSubmitRouter Router() =>
-        new(relay, eligibility, Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()), NullLogger<FlowSubmitRouter>.Instance);
+        new(relay, Substitute.For<IOwnerRouter>(), eligibility, Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()), NullLogger<FlowSubmitRouter>.Instance);
 
     private static async Task<Response> ExecuteAsync(IActionResult result)
     {

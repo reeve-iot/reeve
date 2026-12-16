@@ -335,19 +335,33 @@ ask ([constraint](constraints.md#a-request-to-another-replica-goes-through-the-r
 
 | Call | Addresses | Used for |
 |---|---|---|
-| `SendAsync` | A process | Flow starts and submits, the flow end hook |
-| `SendWithoutRosterAsync` | A process, no roster read | Pool forwards |
+| `SendAsync` | A process | Flow submits, the flow end hook |
+| `SendWithoutRosterAsync` | A process, no roster read | Callbacks to the process that forwarded a pool call |
 | `SendToReplicaAsync` | A replica id, no process check | Replica logs, the recovery restart, the redescribe walk, a plugin's holder call |
 | `ListLivePeersAsync` | The running peers | Peer lookups |
-| `SendToOwnerAsync` | The owner of a keyed resource's key, over the library's keyed ask | Requests for a pool's host (`plugin-pool-host`, [the pool's host key](plugins.md#which-replica-hosts-a-pool)) |
 
 A request for a unit kind's holder (the Matter link's verbs and its holder question) goes over the library's keyed ask to
 the `matter-bridge-link` unit instead.
 
-`SendToOwnerAsync` seals the request as the other sends do, with no process, and the owner's member dispatcher answers
-it: the dispatcher is registered as the ask handler of every keyed kind the relay sends to. The library resolves the
-owner from its owned row and redelivers to the new owner when the one it asked declines, so an ask during a move waits
-for the next owner up to the library's failover bound. A key no owner holds ends as not taken.
+A request for whoever owns a keyed resource's key goes through `IOwnerRouter` and not the relay. The pool forwards and
+the flow starts of a pooled type use it, keyed by [the pool's host key](plugins.md#which-replica-hosts-a-pool)
+(`plugin-pool-host`, the pool id). The router seals the request as the relay does, with no process, refuses one that
+does not fit before it sends it, and asks the library's keyed ask with three bounds: the answer budget plus its 2 s
+ask share, a take bound and an owner wait. The owner's member dispatcher answers it: the dispatcher is registered as the
+ask handler of every keyed kind the router sends to. The library resolves the owner from its owned row in PostgreSQL,
+not from status reports, and asks again once when the owner it asked declines because its tenure ended. The owner wait
+counts the polls for an owner, so a key no replica holds ends after it and not at the failover bound.
+
+The router answers one of three results, and every caller maps them in one place:
+
+| Result | Meaning | From |
+|---|---|---|
+| `Ran` | The owner ran the request; the answer is its reply | An answer that opened with `ok` |
+| `NotRun` | Nothing ran, safe to send again: `NoOwner` (no replica owns the key within the owner wait), `NotTaken` (nobody took it within the take bound, or the owner was stopping or had no handler for the kind) or `TooLarge` (the sealed request does not fit) | The library's `NoOwner` and `NotTaken`, a `busy` or `gone` answer, the size check |
+| `Unconfirmed` | It may have run: `NoAnswer` (taken and not answered in time, or the owner lost the key after it took it) or `Fault` (an answer that carries a transport error, does not open or names another status) | The library's `TakenUnanswered` and `OwnerLost`, a faulted answer |
+
+The router retries nothing. A forward that cannot read the owner's row because PostgreSQL is unreachable ends as the
+library ends it, never from a report.
 
 **Sealed.** Every request and answer is a format byte followed by JSON sealed with ASP.NET Data Protection (purpose
 `Reeve.ReplicaRequestRelay`, one sub-purpose per direction) on the key ring the replicas share. The library keeps both
@@ -404,10 +418,10 @@ action) or `repairflow.start` (repair), and runs there through the same code the
 flow's owner is the host process, so every later submit, the end and the expiry already route to it, and the
 hosting replica needs no forward in its pool calls.
 
-- Where a start runs is decided before it runs: here, at a process, or nowhere. A configuration, options or repair start
-  is placed by the host table of the type's pool. An action start is placed by the remote entry of the running instance.
-  A table that is not known, a host with no process, a host that names this replica while it does not hold the pool, and
-  a pool with no host all place nowhere, and the start answers 503 `not_pool_host`.
+- Where a start runs is decided before it runs: here, or at the owner of the pool's host key. A start of a type
+  assigned to a pool this replica does not hold, and an action start of an instance that does not run here, goes to the
+  owner of the host key of the type's pool through `IOwnerRouter`. A pool whose key no replica owns within 2 s answers
+  503 `not_pool_host`.
 - The caller is rebuilt as a submit's is, the permission set is read again from the database or the token, and the
   integrations permission (configuration, options, action) or the right to act on the alert's kind (repair) is checked at
   the host. The sender has already checked both. A fenced host answers `FLOW_OWNER_BUSY`, and a host never relays a start
@@ -417,7 +431,7 @@ hosting replica needs no forward in its pool calls.
 - A host that did not take the start answers 503 `FLOW_OWNER_BUSY`. A host that took it and did not answer in time gives
   504 `FLOW_OWNER_NO_ANSWER`: the flow may have been started, and a configuration, options or action flow then holds one
   of the user's active flow slots until it expires, while a repair flow ends by itself 15 minutes after its last use. A
-  host that failed answers 500, and a host that is gone answers 503 `not_pool_host`. A relayed answer is the host's
+  host that failed answers 500. A relayed answer is the host's
   answer unchanged, except that a 503 for a type that is not loaded carries no `Retry-After` header. Nothing is retried.
 - The five flow kinds (`configflow.start`, `configflow.submit`, `configflow.end`, `repairflow.start`, `repairflow.submit`) are
   ungated Ask kinds: a build without the handler answers `NotTaken`, so the sender answers 503 `FLOW_OWNER_BUSY`. The
@@ -463,9 +477,11 @@ ask share. The take budget is at most 5 s of that. An action budget below 3 s is
 
 ### A call for a pooled instance goes to the host of its pool
 
-A replica that does not host a pool sends a call for a running instance of that pool to the host as the member request kind
-`plugin.pool-forward`, process-addressed and sent without a roster read: the sender's own table of pool hosts has already
-named the process, so a forward costs the library's one member-row read and no registry read as well. The request carries
+A replica that does not host a pool sends a call for a running instance of that pool to the host as the request kind
+`plugin.pool-forward`, through `IOwnerRouter` to the owner of the pool's host key. The sender knows the instance, its
+pool, the pool replica and the incarnation from the status reports ([remote instances](plugins.md#the-instances-of-a-pool-another-backend-hosts)),
+and the key's owner in PostgreSQL decides where the call goes. The host's checks of the pool replica and the incarnation
+refuse a call built from a report older than the pool's current session. The request carries
 the sender's build, the pool, the pool replica, the instance, its incarnation, the target, the body and the caller's
 deadline at send time, rounded up to whole milliseconds. A call without a positive, finite deadline is refused at the
 sender. The host answers in this order, and the first that applies ends the check:
@@ -520,13 +536,14 @@ dialog's one-second poll. A host that loses the pool while it reloads answers `g
 `failed` audit entries. A Redis outage, a lost optimistic race or a data error at the host ends as a 500 for a forwarded
 reload, where a local reload answers 503, 409 or 400/422.
 
-The relay's outcomes end the call at the sender as follows. `TargetGone` or `gone` ends `gone`. A request nobody took ends
-`forward_not_taken`: nothing ran, because the host could not read the request, is stopping, runs another build without
-the handler, has its 64 inbound slots full, or the roster could not be read. A request taken and never answered ends in a `TimeoutException`, "forward
-unconfirmed": the call may have run. A request the host could not answer ends `forward_failed`. The forward retries nothing.
+The router's results end the call at the sender as follows. A pool whose host key no replica owns within 2 s ends
+`not_pool_host`, which counts as nothing ran. A request nobody took ends `forward_not_taken`: nothing ran, because the
+host could not read the request, is stopping, runs another build without the handler, or has its 64 inbound slots full.
+A request taken and never answered ends in a `TimeoutException`, "forward unconfirmed": the call may have run. A request
+the host could not answer ends `forward_failed`. The forward retries nothing.
 
-The answer budget is the call's own deadline plus the relay's send overhead (4 s), and the host's take bound is the
-smaller of that and 5 s. A forwarded call costs more time than the same call on the host, so a caller's own timeout, such as alert
+The answer budget is the call's own deadline plus the router's 2 s ask share, the host's take bound is the smaller of
+that and 5 s, and the wait for the key's owner is 2 s. A forwarded call costs more time than the same call on the host, so a caller's own timeout, such as alert
 delivery's 30 s, fires earlier than it would locally. The host's 64 inbound slots are shared by every request kind: a forward
 that stays open (a commission, an endpoint request, a view build) holds one, and while all are held the flow submits, holder
 calls, redescribes, recovery restarts and replica logs sent to that host end as not taken. A forwarded reload of an instance
@@ -562,18 +579,19 @@ for a call on the host ([the rule](constraints.md#a-configuration-write-is-answe
 
 ### A call for a type of a pool another backend hosts
 
-A call that belongs to a plugin type and not to a running instance goes to the host of the type's pool as the member request
-kind `plugin.pool-type-forward`, process-addressed and sent without a roster read. The sender names the host from the pool's
-entry of the same cached roster read that serves the instance forward (`IRemotePlugins.HostOf`), which holds the host's
-process and the pool replica id of its session and applies the same staleness rule: a pool whose host the read does not
-name, or whose read is older than 45 s, has no host for the sender, and a call that finds none ends as `not_pool_host`. The request carries the sender's build, the pool, the pool replica, the plugin type, the operation, the body,
+A call that belongs to a plugin type and not to a running instance goes to the host of the type's pool as the request
+kind `plugin.pool-type-forward`, through `IOwnerRouter` to the owner of the pool's host key. The sender needs nothing
+but the pool the type is assigned to, which it reads from the committed assignment, so no status report is involved:
+right after a pool moves the call reaches the new host. A pool whose key no replica owns within 2 s ends as
+`not_pool_host`. The request carries the sender's build, the pool, the pool replica, the plugin type, the operation, the body,
 the caller's deadline at send time and, for a block, the forwarding process, a call id and the run the block executes in:
 the run's owner, its execution id and the script trigger chain, outermost workflow last. The host trusts the run as it
 trusts the actor of `pool.assign`, because the forward is a channel between peer backends of one build; it refuses a
 block forward without a run as `malformed_request`. It is the answer of the instance
 forward that comes back, with the statuses `ok`, `failed`, `refused`, `not-host`, `host_fenced`, `build_mismatch`,
 `forward_too_large` and `unreadable`. The host answers in this order, and the first that applies ends the check:
-`build_mismatch`; `refused` for an operation outside its table; `not-host` when it does not publish that pool replica;
+`build_mismatch`; `refused` for an operation outside its table; `not-host` when it does not publish a live session of
+that pool (the pool replica field is written empty and not read);
 `host_fenced`; then it runs the operation and answers `ok` with the body, or `failed` with the code, message and data of
 the failure. The operations are `block.execute`, `alert.deliver` and `pool.assign`. The body of `pool.assign` is the acting user's id
 and the caller (`Actor` or `System`) and its answer is an empty object; the host runs the assignment of the type to its
@@ -582,12 +600,12 @@ does. A `failed` answer is turned back into the failure the pool call would have
 call.
 
 The type forward changes nothing of the instance forward: its payloads, its target table and its statuses stay as they are.
-It uses the instance forward's parts: the writer, the exact size of a request and of an answer, the send without a roster
-read, the budget arithmetic (the call's deadline plus the relay's send overhead, the host's take bound the smaller of that
-and 5 s) and the switch over the relay's outcomes. A request nobody took ends `forward_not_taken`, a request taken and never
+It uses the instance forward's parts: the writer, the exact size of an answer, the router, the budget arithmetic (the
+call's deadline plus the router's ask share, the host's take bound the smaller of that and 5 s, an owner wait of 2 s)
+and the switch over the router's results. A request nobody took ends `forward_not_taken`, a request taken and never
 answered ends in "forward unconfirmed" and may have run, a request or an answer that does not fit the relay ends as too
-large, and the text says which of the two it was. Nothing is retried. The texts of a type forward name the pool and the
-host, never an instance.
+large, and the text says which of the two it was. Nothing is retried. The texts of a type forward name the pool, never an instance
+or a replica.
 
 The call runs at the host as a whole, with services the host builds. Nothing of a type scope is split between two backends,
 and the only thing that crosses back during a call is the reveal of a block's secret input, which rides
@@ -631,8 +649,7 @@ A session ends on either side by one of these, and a session that ended is held 
   session on its own (any case above but an `End` signal of the plugin, delivered or not, which includes the binding's end), it sends
   the forwarder one `End` through the same kind, once, without a retry; a forwarder that cannot take it is logged at warning
   level. A forwarder that answers `fenced` ends its own session, so its viewer gets the `End`.
-- Forwarder side: a gap, a late delivery or a failing sink, a send the host answers `gone` or `not-host` (or the relay
-  reports `TargetGone`), and a refresh that names another host process for the pool or none. The viewer's sink is sent an
+- Forwarder side: a gap, a late delivery or a failing sink, a send the host answers `gone` or `not-host`, and a refresh that names another host process for the pool or none. The viewer's sink is sent an
   `End`, the session is dropped from the table, so later callbacks for it answer `unknown-session`, and a close is forwarded
   to the host in the background; a close that fails is logged at warning level, because one of the instance's 48 session slots
   then stays held at the host until the plugin's binding ends. A table that is only too old to be known ends nothing.

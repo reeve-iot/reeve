@@ -25,7 +25,7 @@ internal sealed class StartsHere : IFlowStartPlacement
 internal static class FlowRouters
 {
     public static FlowSubmitRouter Plain() =>
-        new(Substitute.For<IReplicaRequestRelay>(), new ReplicaEligibility(), Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()), NullLogger<FlowSubmitRouter>.Instance);
+        new(Substitute.For<IReplicaRequestRelay>(), Substitute.For<IOwnerRouter>(), new ReplicaEligibility(), Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()), NullLogger<FlowSubmitRouter>.Instance);
 }
 
 internal sealed class PlacesAt(FlowStartPlacement answer) : IFlowStartPlacement

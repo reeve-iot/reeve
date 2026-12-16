@@ -18,16 +18,13 @@ public sealed class PoolTypeForwardSenderTests
     private readonly PoolTypeForwardRig rig = new(operations: FakePoolTypeOperation.Answering(PoolTypeForwardOperations.AlertDeliver, "{\"n\":42}"));
 
     private Task<JsonElement> Forward(
-        TimeSpan? deadline = null, JsonElement? body = null, Guid? callId = null, CancellationToken cancellationToken = default, PoolTypeForwardRig? on = null, PoolTypeForwardRun? run = null) =>
-        (on ?? rig).Sender.ForwardAsync(
-            (on ?? rig).Destination, PoolTypeForwardOperations.AlertDeliver, body ?? PoolForwardRig.Json("{}"), deadline ?? TimeSpan.FromSeconds(30), callId, run, cancellationToken);
+        TimeSpan? deadline = null, JsonElement? body = null, Guid? callId = null, CancellationToken cancellationToken = default, PoolTypeForwardRun? run = null) =>
+        rig.Sender.ForwardAsync(
+            rig.Destination, PoolTypeForwardOperations.AlertDeliver, body ?? PoolForwardRig.Json("{}"), deadline ?? TimeSpan.FromSeconds(30), callId, run, cancellationToken);
 
-    private void RelayAnswers(ReplicaRelayOutcome outcome) =>
-        rig.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(outcome);
+    private void RouterAnswers(OwnerAnswer answer) => rig.RouterAnswers(answer);
 
-    private void HostAnswers(string status) => RelayAnswers(new ReplicaRelayOutcome.Answered(PoolForwardWire.Of(status)));
+    private void HostAnswers(string status) => RouterAnswers(new OwnerAnswer.Ran(PoolForwardWire.Of(status)));
 
     private async Task<PooledPluginCallException> Refused() =>
         (await Forward().Awaiting(f => f.WaitAsync(Guard)).Should().ThrowAsync<PooledPluginCallException>()).Which;
@@ -41,14 +38,14 @@ public sealed class PoolTypeForwardSenderTests
     }
 
     [Fact]
-    public async Task The_request_carries_the_build_the_pool_the_replica_the_type_the_operation_the_body_and_the_deadline()
+    public async Task The_request_carries_the_build_the_pool_the_type_the_operation_the_body_and_the_deadline()
     {
         await Forward(TimeSpan.FromSeconds(9), PoolForwardRig.Json("{\"q\":1}"));
 
         var payload = (string)rig.Sends().Single().GetArguments()[2]!;
         var request = PoolTypeForwardWire.ReadRequest(payload);
-        (request.Build, request.PoolId, request.PoolReplicaId, request.PluginTypeId, request.Operation, request.DeadlineMilliseconds).Should().Be((
-            Reeve.PluginHost.Protocol.PoolBuild.Current, PoolTypeForwardRig.PoolId, rig.ReplicaId.Value, PoolTypeForwardRig.PluginTypeId,
+        (request.Build, request.PoolId, request.PluginTypeId, request.Operation, request.DeadlineMilliseconds).Should().Be((
+            Reeve.PluginHost.Protocol.PoolBuild.Current, PoolTypeForwardRig.PoolId, PoolTypeForwardRig.PluginTypeId,
             PoolTypeForwardOperations.AlertDeliver, 9000L));
         request.Body.GetRawText().Should().Be("{\"q\":1}");
         (request.Forwarder, request.CallId).Should().Be((null, Guid.Empty));
@@ -86,13 +83,24 @@ public sealed class PoolTypeForwardSenderTests
     }
 
     [Fact]
-    public async Task The_request_is_addressed_to_the_host_process_of_the_destination_in_the_type_forward_kind()
+    public async Task The_request_asks_the_owner_of_the_pool_host_key_with_the_type_forward_kind()
     {
         await Forward();
 
         var arguments = rig.Sends().Single().GetArguments();
-        arguments[0].Should().Be(rig.Destination.Host);
+        arguments[0].Should().Be(PoolHostKey.Of(PoolTypeForwardRig.PoolId));
         arguments[1].Should().Be(PoolTypeForwardWire.Kind);
+    }
+
+    [Fact]
+    public async Task A_pool_with_no_owner_ends_in_not_pool_host_and_says_nothing_ran()
+    {
+        RouterAnswers(new OwnerAnswer.NotRun(OwnerNotRunReason.NoOwner));
+
+        var thrown = await Refused();
+
+        thrown.Code.Should().Be(PoolForwardCodes.NoHost);
+        thrown.Message.Should().Contain(PoolTypeForwardRig.PoolId).And.Contain("Nothing ran");
     }
 
     [Fact]
@@ -101,22 +109,22 @@ public sealed class PoolTypeForwardSenderTests
         await Forward(TimeSpan.FromSeconds(30));
         await Forward(TimeSpan.FromMilliseconds(500));
 
-        var sends = rig.Sends().Select(call => (Answer: (TimeSpan)call.GetArguments()[3]!, Take: (TimeSpan)call.GetArguments()[4]!)).ToList();
-        sends[0].Should().Be((TimeSpan.FromSeconds(34), PluginHolderCallBudget.TakeBound));
-        sends[1].Should().Be((TimeSpan.FromMilliseconds(4500), TimeSpan.FromMilliseconds(4500)));
+        var budgets = rig.Sends().Select(call => (OwnerBudget)call.GetArguments()[3]!).ToList();
+        budgets[0].Should().Be(new OwnerBudget(TimeSpan.FromSeconds(34), PluginHolderCallBudget.TakeBound, PoolHostKey.OwnerWait));
+        budgets[1].Should().Be(new OwnerBudget(TimeSpan.FromMilliseconds(4500), TimeSpan.FromMilliseconds(4500), PoolHostKey.OwnerWait));
     }
 
     [Fact]
-    public async Task A_cancellation_of_the_caller_is_passed_to_the_relay_send()
+    public async Task A_cancellation_of_the_caller_is_passed_to_the_router()
     {
         using var cancellation = new CancellationTokenSource();
-        rig.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(call => Task.FromCanceled<ReplicaRelayOutcome>(call.ArgAt<CancellationToken>(5)));
+        rig.SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromCanceled<OwnerAnswer>(call.ArgAt<CancellationToken>(4)));
         await cancellation.CancelAsync();
 
         await Forward(cancellationToken: cancellation.Token).Awaiting(f => f.WaitAsync(Guard)).Should().ThrowAsync<OperationCanceledException>();
-        rig.Sends().Single().GetArguments()[5].Should().Be(cancellation.Token);
+        rig.Sends().Single().GetArguments()[4].Should().Be(cancellation.Token);
     }
 
     [Fact]
@@ -152,17 +160,9 @@ public sealed class PoolTypeForwardSenderTests
     }
 
     [Fact]
-    public async Task A_relay_that_finds_the_target_gone_ends_as_no_longer_the_host()
+    public async Task A_router_that_did_not_take_the_request_ends_in_forward_not_taken_and_names_no_instance()
     {
-        RelayAnswers(new ReplicaRelayOutcome.TargetGone());
-
-        (await Refused()).Code.Should().Be(PoolForwardCodes.NotHost);
-    }
-
-    [Fact]
-    public async Task A_relay_that_did_not_take_the_request_ends_in_forward_not_taken_and_names_no_instance()
-    {
-        RelayAnswers(new ReplicaRelayOutcome.NotTaken());
+        RouterAnswers(new OwnerAnswer.NotRun(OwnerNotRunReason.NotTaken));
 
         var thrown = await Refused();
 
@@ -172,9 +172,9 @@ public sealed class PoolTypeForwardSenderTests
     }
 
     [Fact]
-    public async Task A_relay_without_an_answer_is_a_timeout_that_says_the_forward_is_unconfirmed()
+    public async Task A_router_without_an_answer_is_a_timeout_that_says_the_forward_is_unconfirmed()
     {
-        RelayAnswers(new ReplicaRelayOutcome.NoAnswer());
+        RouterAnswers(new OwnerAnswer.Unconfirmed(OwnerUnconfirmedReason.NoAnswer));
 
         var thrown = await Forward().Awaiting(f => f.WaitAsync(Guard)).Should().ThrowAsync<TimeoutException>();
 
@@ -182,14 +182,14 @@ public sealed class PoolTypeForwardSenderTests
     }
 
     [Fact]
-    public async Task A_relay_failure_and_an_answer_that_does_not_read_are_forward_failed_and_may_have_run()
+    public async Task A_router_fault_and_an_answer_that_does_not_read_are_forward_failed_and_may_have_run()
     {
-        RelayAnswers(new ReplicaRelayOutcome.Failed());
+        RouterAnswers(new OwnerAnswer.Unconfirmed(OwnerUnconfirmedReason.Fault));
         var failed = await Refused();
         failed.Code.Should().Be(PoolForwardCodes.Failed);
         failed.Message.Should().Contain("may have run");
 
-        RelayAnswers(new ReplicaRelayOutcome.Answered("not json"));
+        RouterAnswers(new OwnerAnswer.Ran("not json"));
         (await Refused()).Code.Should().Be(PoolForwardCodes.Failed);
     }
 
@@ -197,7 +197,7 @@ public sealed class PoolTypeForwardSenderTests
     public async Task A_failure_the_host_answers_comes_back_as_a_pooled_plugin_call_exception_with_the_same_code_message_and_data()
     {
         var data = new Dictionary<string, string> { ["field"] = "value" };
-        RelayAnswers(new ReplicaRelayOutcome.Answered(PoolForwardAnswers.Failed(new PoolCallException("block_failed", "it threw", data))));
+        RouterAnswers(new OwnerAnswer.Ran(PoolForwardAnswers.Failed(new PoolCallException("block_failed", "it threw", data))));
 
         var thrown = await Refused();
 
@@ -209,27 +209,25 @@ public sealed class PoolTypeForwardSenderTests
     [Fact]
     public async Task A_deadline_failure_the_host_answers_is_a_timeout_and_a_lost_pool_is_a_pool_not_running_failure()
     {
-        RelayAnswers(new ReplicaRelayOutcome.Answered(PoolForwardAnswers.Failed(new PoolCallException(PoolCallCodes.DeadlineExceeded, "late"))));
+        RouterAnswers(new OwnerAnswer.Ran(PoolForwardAnswers.Failed(new PoolCallException(PoolCallCodes.DeadlineExceeded, "late"))));
         await Forward().Awaiting(f => f.WaitAsync(Guard)).Should().ThrowAsync<TimeoutException>();
 
-        RelayAnswers(new ReplicaRelayOutcome.Answered(PoolForwardAnswers.Failed(new PoolCallException(PoolCallCodes.SessionEnded, "gone"))));
+        RouterAnswers(new OwnerAnswer.Ran(PoolForwardAnswers.Failed(new PoolCallException(PoolCallCodes.SessionEnded, "gone"))));
         (await Refused()).Code.Should().Be(PoolCallCodes.SessionEnded);
 
-        RelayAnswers(new ReplicaRelayOutcome.Answered(PoolForwardAnswers.Failed(new PoolCallException(PluginCallCodes.PluginNotSupported, "no"))));
+        RouterAnswers(new OwnerAnswer.Ran(PoolForwardAnswers.Failed(new PoolCallException(PluginCallCodes.PluginNotSupported, "no"))));
         await Forward().Awaiting(f => f.WaitAsync(Guard)).Should().ThrowAsync<NotSupportedException>();
     }
 
     [Fact]
-    public async Task A_request_over_the_relay_limit_is_refused_before_anything_is_sent_and_says_the_request_was_too_large()
+    public async Task A_request_the_router_finds_too_large_says_the_request_was_too_large()
     {
-        var small = new PoolTypeForwardRig(maxPayloadBytes: 400);
+        RouterAnswers(new OwnerAnswer.NotRun(OwnerNotRunReason.TooLarge));
 
-        var thrown = await Forward(body: PoolForwardRig.Json("\"" + new string('z', 1000) + "\""), on: small)
-            .Awaiting(f => f.WaitAsync(Guard)).Should().ThrowAsync<PooledPluginCallException>();
+        var thrown = await Refused();
 
-        thrown.Which.Code.Should().Be(PoolTypeForwardCodes.RequestTooLarge);
-        thrown.Which.Message.Should().Contain("relay").And.Contain("request");
-        small.Sends().Should().BeEmpty();
+        thrown.Code.Should().Be(PoolTypeForwardCodes.RequestTooLarge);
+        thrown.Message.Should().Contain("relay").And.Contain("request");
     }
 
     [Fact]
@@ -241,24 +239,6 @@ public sealed class PoolTypeForwardSenderTests
 
         thrown.Code.Should().Be(PoolTypeForwardCodes.ResponseTooLarge);
         thrown.Message.Should().Contain("relay").And.Contain("response");
-    }
-
-    [Fact]
-    public async Task A_request_exactly_at_the_limit_is_sent_and_one_byte_over_is_not()
-    {
-        var body = PoolForwardRig.Json("\"" + new string('q', 200) + "\"");
-        var probe = new PoolTypeForwardRig();
-        var payload = PoolTypeForwardWire.WriteRequest(new PoolTypeForwardRequest(
-            Reeve.PluginHost.Protocol.PoolBuild.Current, PoolTypeForwardRig.PoolId, probe.ReplicaId.Value, PoolTypeForwardRig.PluginTypeId,
-            PoolTypeForwardOperations.AlertDeliver, body, 1000));
-        var exact = probe.Envelope.SealedRequestSize(PoolTypeForwardWire.Kind, payload, true);
-
-        var fits = new PoolTypeForwardRig(exact, FakePoolTypeOperation.Answering(PoolTypeForwardOperations.AlertDeliver, "{}"));
-        var over = new PoolTypeForwardRig(exact - 1);
-
-        await Forward(TimeSpan.FromSeconds(1), body, on: fits);
-        (await Forward(TimeSpan.FromSeconds(1), body, on: over).Awaiting(f => f.WaitAsync(Guard)).Should().ThrowAsync<PooledPluginCallException>())
-            .Which.Code.Should().Be(PoolTypeForwardCodes.RequestTooLarge);
     }
 
     [Fact]
@@ -276,7 +256,7 @@ public sealed class PoolTypeForwardSenderTests
     [Fact]
     public async Task Nothing_is_retried_when_the_relay_does_not_take_the_request()
     {
-        RelayAnswers(new ReplicaRelayOutcome.NotTaken());
+        RouterAnswers(new OwnerAnswer.NotRun(OwnerNotRunReason.NotTaken));
 
         await Refused();
 

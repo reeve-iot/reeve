@@ -449,27 +449,27 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
         auditWriter.Events.Should().BeEmpty();
     }
 
-    public enum ForwardOutcome { NoAnswer, NotTaken, TargetGone, Failed, NotAdmitted }
+    public enum ForwardOutcome { NoAnswer, NotTaken, NoOwner, Failed, NotAdmitted }
 
     [Theory]
     [InlineData(ForwardOutcome.NoAnswer)]
     [InlineData(ForwardOutcome.NotTaken)]
-    [InlineData(ForwardOutcome.TargetGone)]
+    [InlineData(ForwardOutcome.NoOwner)]
     [InlineData(ForwardOutcome.Failed)]
     [InlineData(ForwardOutcome.NotAdmitted)]
     public async Task A_forward_that_fails_moves_no_reauthorisation_count(ForwardOutcome outcome)
     {
         var instanceId = await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4), localContext: false);
         var forward = new RemotePluginRig();
-        forward.Forward.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<ReplicaRelayOutcome>(outcome switch
+        forward.Forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Reeve.Application.Abstractions.OwnerAnswer>(outcome switch
             {
-                ForwardOutcome.NoAnswer => new ReplicaRelayOutcome.NoAnswer(),
-                ForwardOutcome.NotTaken => new ReplicaRelayOutcome.NotTaken(),
-                ForwardOutcome.TargetGone => new ReplicaRelayOutcome.TargetGone(),
-                ForwardOutcome.NotAdmitted => new ReplicaRelayOutcome.Answered(PoolForwardWire.Of(PoolForwardCodes.NotAdmitted)),
-                _ => new ReplicaRelayOutcome.Failed(),
+                ForwardOutcome.NoAnswer => new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.NoAnswer),
+                ForwardOutcome.NotTaken => new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NotTaken),
+                ForwardOutcome.NoOwner => new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NoOwner),
+                ForwardOutcome.NotAdmitted => new Reeve.Application.Abstractions.OwnerAnswer.Ran(PoolForwardWire.Of(PoolForwardCodes.NotAdmitted)),
+                _ => new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.Fault),
             }));
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.GetPlugin(instanceId).Returns(forward.Plugin);
@@ -486,9 +486,9 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
             await runner.RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
         requests.Should().Be(0);
 
-        forward.Forward.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<ReplicaRelayOutcome>(new ReplicaRelayOutcome.Answered(PoolForwardWire.WriteAnswer(new PoolForwardAnswer(
+        forward.Forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Reeve.Application.Abstractions.OwnerAnswer>(new Reeve.Application.Abstractions.OwnerAnswer.Ran(PoolForwardWire.WriteAnswer(new PoolForwardAnswer(
                 PoolForwardWire.Ok,
                 System.Text.Json.JsonSerializer.SerializeToElement(
                     new OAuthRefreshContextAnswer(new OAuthRefreshContext(TestTokenEndpoint, TestClientId, TestClientSecret)),
