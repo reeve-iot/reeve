@@ -695,7 +695,7 @@ reason. `TimedOut` is the engine cancelling its own timeout.
 
 The `CSharpScript` block is provided by the native plugin `csharp-script`, installed from the plugin catalogue. The
 host ships no script block of its own and no host block may take the id. Scripts run in the plugin's pool and reach
-the host through the script host (`Host`), acting as the workflow owner. A script runs arbitrary code with the access
+the host through the script host (`Host`), whose calls act as the workflow owner. A script runs arbitrary code with the access
 the plugin's grants and the owner's permissions give it, so the control is the privilege level: the block id needs
 the `workflows.scripting` permission (administrators only) on create, update, import, live analysis and blueprint
 install, whether or not the plugin is installed. Treat that permission as deploy access, and never feed untrusted
@@ -703,8 +703,18 @@ input (webhook bodies, device payloads) into a script without strict validation.
 
 A script needs the plugin's grant of `workflows.script-host`. Its `CreateHttpClient` goes through the plugin's outbound
 egress, which needs `http.outbound`; the operator's egress configuration decides what it reaches and `GuardEgress` has
-no effect. The `Reeve.Api.Contracts` types are not available to a script. A failed facade call, such as a device that
-does not exist, arrives as `HostCallFailedException`.
+no effect. The `Reeve.Api.Contracts` types are not available to a script.
+
+A failed `Host` call arrives in the script as one of these exceptions:
+
+| Failure | Exception |
+|---|---|
+| The plugin lacks `workflows.script-host` | `PluginPermissionDeniedException` |
+| An argument the host refuses, or a value that cannot cross as JSON | `ArgumentException` |
+| An operation the host refuses, such as `TriggerWorkflowAsync` on a workflow that does not exist or belongs to another owner, or a call outside a run | `InvalidOperationException` |
+| A call that outlived its deadline | `TimeoutException` |
+| A start of `TriggerWorkflowAsync` the gate refuses | `WorkflowStartRefusedException`, `WorkflowVersionRefusedException` or `WorkflowParkedException` |
+| Any other facade failure, such as a device that does not exist | `HostCallFailedException` |
 
 A script reads its inputs from `Input` and writes its results to `Output`, both keyed by port name. A `Device` or
 `Room` port, a device subtype port included, carries a `DeviceRef` or a `RoomRef` whose `Id` is the device's or room's

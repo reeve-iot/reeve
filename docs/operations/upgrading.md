@@ -257,8 +257,8 @@ The migration adds a nullable column to the workload instances, which a build on
 ### The C# Script block is a plugin
 
 The backend no longer ships the C# Script block. The block `CSharpScript` is provided by the native plugin C# Script
-(`csharp-script`), which you install from the plugin catalogue. Until it is installed, and until its pool has
-described it, no workflow that holds the block runs:
+(`csharp-script`), which you install from the plugin catalogue. Until it is installed and the backend has registered
+its block, no workflow that holds the block runs:
 
 - A start of such a workflow, or of one that calls it as a sub-workflow, is refused with the code
   `script-plugin-missing` (`403` on the execute endpoint, `409` on a debug-session start), and the message names the

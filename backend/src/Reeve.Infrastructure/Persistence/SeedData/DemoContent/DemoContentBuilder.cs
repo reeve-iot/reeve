@@ -894,14 +894,15 @@ public sealed partial class DemoContentBuilder(
             enabled: true,
             new[] { (StateChangeTrigger, StateChangeCfg(D.SmokeCo, "smokecodetector.smokeDetected", "true")) });
 
-        var leakScene = DemoWorkflowBuilders.ActivateSceneNode("n1", 360);
-        var leakValve = DemoWorkflowBuilders.SetPropertyNode("n2", PropertyTargets.BooleanTerm, 720);
-        var leakSiren = DemoWorkflowBuilders.SetPropertyNode("n3", PropertyTargets.BooleanTerm, 1080);
+        var leakValve = DemoWorkflowBuilders.SetPropertyNode("n2", PropertyTargets.BooleanTerm, 360);
+        var leakSiren = DemoWorkflowBuilders.SetPropertyNode("n3", PropertyTargets.BooleanTerm, 720);
+        var leakScene = DemoWorkflowBuilders.ActivateSceneNode("n1", 1080);
         var leakNotify = DemoWorkflowBuilders.NotifyNode("n4", "Water leak",
             "Water leak detected: Away Mode is on, the water main is shut and the siren is sounding.", "error", 1440);
         var wLeakResponse = CreateWorkflow(seed, "Emergency response (water leak)",
-            "An emergency response for a water leak: it activates the scene, shuts the water-main valve, sounds the " +
-            "siren and sends a notification. Scene, valve and siren flow in as inputs.",
+            "An emergency response for a water leak: it shuts the water-main valve and sounds the siren first, so a " +
+            "scene that cannot be delivered never keeps the water running, then activates the scene and sends a " +
+            "notification. Scene, valve and siren flow in as inputs.",
             DemoWorkflowBuilders.Definition(
                 new[] { leakScene, leakValve, leakSiren, leakNotify },
                 new[]
@@ -913,15 +914,15 @@ public sealed partial class DemoContentBuilder(
                     DemoWorkflowBuilders.Edge(B, "n3",
                         (TargetField, DemoWorkflowBuilders.FromInput(SirenField)),
                         (ValueField, DemoWorkflowBuilders.Literal(true))),
-                    DemoWorkflowBuilders.Edge("n1", "n2"),
                     DemoWorkflowBuilders.Edge("n2", "n3"),
-                    DemoWorkflowBuilders.Edge("n3", "n4"),
+                    DemoWorkflowBuilders.Edge("n3", "n1"),
+                    DemoWorkflowBuilders.Edge("n1", "n4"),
                 }),
             DemoWorkflowBuilders.InputParams((SceneField, SceneField), (ValveField, BooleanTarget), (SirenField, BooleanTarget)));
 
         Bind(seed, "Water leak protection",
-            "When a leak is detected in the kitchen or bathroom, runs the emergency response: activates Away Mode, " +
-            "shuts the water-main valve, sounds the siren and notifies the household.",
+            "When a leak is detected in the kitchen or bathroom, runs the emergency response: shuts the water-main " +
+            "valve, sounds the siren, activates Away Mode and notifies the household.",
             wLeakResponse,
             Binding(
                 (SceneField, sceneIds[AwayModeScene].ToString()),

@@ -889,6 +889,44 @@ public sealed partial class DemoContentBuilderTests
     }
 
     [Fact]
+    public async Task SeededWaterLeakWorkflow_shuts_valve_and_sounds_siren_when_the_scene_cannot_be_delivered()
+    {
+        using var dbContext = TestDbContextFactory.Create(
+            nameof(SeededWaterLeakWorkflow_shuts_valve_and_sounds_siren_when_the_scene_cannot_be_delivered), ensureCreated: false);
+        await TestDbContextFactory.MigrateEveryChainAsync(dbContext);
+        var (target, inventory, rooms) = await SeedInventoryAsync(dbContext);
+
+        await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
+
+        var leakSceneService = Substitute.For<Reeve.Application.Scenes.ISceneService>();
+        leakSceneService.ActivateSceneAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new SceneActivationResult(0,
+                [new SkippedSceneAction(Guid.NewGuid(), "light.isOn", SkippedSceneActionReason.ValidationRejected, null)]));
+        var notifications = Substitute.For<IAutomationNotificationService>();
+        var harness = new RecordingDeviceHarness(dbContext);
+        var engine = BuildEngine(dbContext, harness, leakSceneService, notifications);
+
+        await harness.GrantDeviceControlAsync(target.WorkflowOwnerUserId);
+
+        var valve = harness.AddControllableValve();
+        var siren = harness.AddControllableSiren();
+
+        var run = () => RunSeededWorkflowByNameAsync(dbContext, engine, "Emergency response (water leak)",
+            new Dictionary<string, object?>
+            {
+                ["Scene"] = Guid.NewGuid(),
+                ["Valve"] = new PropertyRef(valve.DeviceId, "valve.isOpen"),
+                ["Siren"] = new PropertyRef(siren.DeviceId, "siren.isOn"),
+            });
+        await run.Should().ThrowAsync<Exception>();
+
+        valve.Plugin.ReceivedCommands.Should().ContainSingle("the valve shuts before the scene is attempted")
+            .Which.Command.Values[0].BoolValue.Should().Be(false);
+        siren.Plugin.ReceivedCommands.Should().ContainSingle("the siren sounds before the scene is attempted")
+            .Which.Command.Values[0].BoolValue.Should().Be(true);
+    }
+
+    [Fact]
     public async Task SeededSmartWateringWorkflow_when_soil_below_threshold_opens_then_closes_the_forwarded_valve_across_the_wait()
     {
         using var dbContext = TestDbContextFactory.Create(

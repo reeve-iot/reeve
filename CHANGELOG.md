@@ -78,7 +78,7 @@ Upgrading:
 - **Breaking:** the backend no longer ships the C# Script block. The block `CSharpScript` is provided by the native
   plugin C# Script (`csharp-script`), installed from the plugin catalogue. Until it is installed, a start of a workflow
   that holds the block, or calls one that does, is refused with the code `script-plugin-missing`, and the
-  condition alert `workflow.script_plugin_missing` counts those workflows
+  condition alert `workflow.script_plugin_missing` counts the workflows whose current version holds the block itself
   ([upgrading](docs/operations/upgrading.md#the-c-script-block-is-a-plugin)). A host block can no longer take the id,
   the id needs `workflows.scripting` whether or not the plugin is installed, and the demo content holds no script.
 - **Breaking:** a `Device` or `Room` input arrives as a `DeviceRef` or `RoomRef`, read through its typed `.Id`, and a
