@@ -3,13 +3,9 @@ using Reeve.Infrastructure.Configuration.Managed;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Scripting;
-using Microsoft.CodeAnalysis.Scripting;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -21,67 +17,8 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests;
 
-public sealed class CSharpScriptEnvironmentTests
+public sealed class WorkflowScriptingMetadataTests
 {
-    [Fact]
-    public async Task Compiler_uses_environment_references_and_imports_to_compile_a_Host_script()
-    {
-        using var compiler = new CSharpScriptCompiler();
-        const string code = """
-            var devices = await Host.ListDevicesAsync(CancellationToken);
-            DeviceSummary? first = devices.FirstOrDefault();
-            Output["count"] = devices.Count;
-            """;
-
-        var result = await compiler.CompileAsync(code);
-
-        result.Success.Should().BeTrue("the script uses Host (PluginAbstractions) + Contracts DTOs + LINQ, "
-            + "all of which come from CSharpScriptEnvironment's references/imports");
-    }
-
-    [Fact]
-    public async Task Compiler_compiles_every_global_example_of_the_SDK_environment()
-    {
-        using var compiler = new CSharpScriptCompiler();
-
-        foreach (var global in CSharpScriptEnvironment.Globals.Where(g => g.Example is not null))
-        {
-            var result = await compiler.CompileAsync(global.Example!);
-
-            result.Success.Should().BeTrue($"the cheat-sheet example of {global.Name} is what an author copies");
-        }
-    }
-
-    [Fact]
-    public async Task A_script_reads_device_and_room_references_from_its_inputs()
-    {
-        using var compiler = new CSharpScriptCompiler();
-        const string code = """
-            var device = (DeviceRef)Input["device"]!;
-            var room = Input["room"] as RoomRef;
-            Logger.LogInformation("Device {Device} in {Room}", device.Id, room?.Id);
-            Output["device"] = device;
-            Output["room"] = room?.Id;
-            """;
-        var compilation = await compiler.CompileAsync(code);
-        var device = new Reeve.Contracts.Devices.DeviceRef(Guid.NewGuid());
-        var room = new Reeve.Contracts.Household.RoomRef(Guid.NewGuid());
-        var output = new Dictionary<string, object?>();
-        var context = new CSharpScriptContext
-        {
-            Input = new Dictionary<string, object?> { ["device"] = device, ["room"] = room },
-            Output = output,
-            Logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
-            Host = Substitute.For<IScriptHostServices>(),
-            CancellationToken = CancellationToken.None,
-        };
-
-        await CSharpScriptCompiler.ExecuteAsync(compilation, context);
-
-        output["device"].Should().Be(device);
-        output["room"].Should().Be(room.Id);
-    }
-
     [Fact]
     public void Host_surface_lists_every_public_member_of_IScriptHostServices()
     {

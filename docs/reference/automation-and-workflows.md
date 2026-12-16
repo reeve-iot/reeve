@@ -441,7 +441,7 @@ belongs to the running workflow's owner.
 | `ActivateScene` | in `Scene*`. Runs the scene as the workflow owner. An owner who may not access the scene fails the node. Each action uses the owner's device access, or none when the scene bypasses executor permissions. If the scene had actions and none reached a device (all skipped: offline, timed out, refused, removed, unparseable), the node fails with `scene.nothing-delivered` naming the skip reasons. Under the default `FailWorkflow` policy later steps do not run. A partial delivery succeeds with a warning. A disabled or empty scene succeeds. |
 | `SubWorkflow` | in `WorkflowId*` (literal only) plus the referenced workflow's parameters as dynamic ports |
 | `WaitForDuration`, `WaitForTrigger`, `WaitTemplate` | See [wait blocks](#wait-blocks) |
-| `CSharpScript` | Author-declared dynamic ports; config `Code`, `InputPorts`, `OutputPorts` |
+| `CSharpScript` | Provided by the plugin `csharp-script` (see [C# scripting](#c-scripting)). Author-declared dynamic ports; config `Code`, `InputPorts`, `OutputPorts` |
 
 **`SendNotification`** reaches a connected client only: a toast in the browser, and an operating-system notification
 in the Android app only while it is open. A phone whose owner declined the notification permission is told nothing.
@@ -693,31 +693,46 @@ reason. `TimedOut` is the engine cancelling its own timeout.
 
 ## C# scripting
 
-The scripting block compiles and runs user C# **in-process with full host privileges**. It is gated by a dedicated
-scripting permission held by administrators only, checked on create, update, import and blueprint install. In-process
-sandboxing is not possible, so **the control is the privilege level.** Whoever can save a workflow containing a script
-effectively has code execution on the backend host. Treat that permission as deploy access, and never feed untrusted
+The `CSharpScript` block is provided by the native plugin `csharp-script`, installed from the plugin catalogue. The
+host ships no script block of its own and no host block may take the id. Scripts run in the plugin's pool and reach
+the host through the script host (`Host`), whose calls act as the workflow owner. A script runs arbitrary code with the access
+the plugin's grants and the owner's permissions give it, so the control is the privilege level: the block id needs
+the `workflows.scripting` permission (administrators only) on create, update, import, live analysis and blueprint
+install, whether or not the plugin is installed. Treat that permission as deploy access, and never feed untrusted
 input (webhook bodies, device payloads) into a script without strict validation.
 
-A native plugin of type `csharp-script` can provide the same block and run scripts in its pool, when the built-in block
-is not registered. A script there has the same `Host`, acting as the workflow owner, with two differences: it needs the
-plugin's grant of `workflows.script-host`, and its `CreateHttpClient` goes through the plugin's outbound egress (which
-needs `http.outbound`, and `GuardEgress` has no effect there). The outputs `TriggerWorkflowAsync` returns cross as JSON: a whole number arrives as a
-`long`, any other number as a `double`, text, a date or an id as a `string`, a list or an object as a `JsonElement`, so
-a script reads `(long)outputs["Count"]` where a built-in script read the output's own type.
+A script needs the plugin's grant of `workflows.script-host`. Its `CreateHttpClient` goes through the plugin's outbound
+egress, which needs `http.outbound`; the operator's egress configuration decides what it reaches and `GuardEgress` has
+no effect. The `Reeve.Api.Contracts` types are not available to a script.
 
-A compiled script is cached by the hash of its source (at most 128 scripts, least recently used evicted) only to skip
-recompiling, so a full cache never fails a run. Each compilation's code lives in a collectible load context that is
-released once nothing references it, so a rarely run script costs compile time, not permanent memory.
+A failed `Host` call arrives in the script as one of these exceptions:
 
-`#r` is refused at compile time. A script can use only the assemblies in
-the SDK's `Reeve.PluginAbstractions.CSharpScriptEnvironment` (the editor's
-cheatsheet lists them) and the host assemblies those depend on.
+| Failure | Exception |
+|---|---|
+| The plugin lacks `workflows.script-host` | `PluginPermissionDeniedException` |
+| An argument the host refuses, or a value that cannot cross as JSON | `ArgumentException` |
+| An operation the host refuses, such as `TriggerWorkflowAsync` on a workflow that does not exist or belongs to another owner, or a call outside a run | `InvalidOperationException` |
+| A call that outlived its deadline | `TimeoutException` |
+| A start of `TriggerWorkflowAsync` the gate refuses | `WorkflowStartRefusedException`, `WorkflowVersionRefusedException` or `WorkflowParkedException` |
+| Any other facade failure, such as a device that does not exist | `HostCallFailedException` |
 
 A script reads its inputs from `Input` and writes its results to `Output`, both keyed by port name. A `Device` or
-`Room` port, a device subtype port included, carries a `DeviceRef` (`Reeve.Contracts.Devices`) or a `RoomRef`
-(`Reeve.Contracts.Household`), both imported, whose `Id` is the device's or room's id:
-`var lamp = (DeviceRef)Input["Lamp"]!;` and then `await Host.GetDeviceAsync(lamp.Id)`.
+`Room` port, a device subtype port included, carries a `DeviceRef` or a `RoomRef` whose `Id` is the device's or room's
+id: `var lamp = (DeviceRef)Input["Lamp"]!;` and then `await Host.GetDeviceAsync(lamp.Id)`. A `Scene` port carries the
+scene's `Guid`. An output port declared without a type comes back as a JSON value.
+
+The inputs and outputs of `Host.TriggerWorkflowAsync` cross as JSON values: a whole number arrives as a `long`, any
+other number as a `double`, text, a date or an id as a `string`, a list or an object as a `JsonElement`, so a script
+reads `(long)outputs["Count"]`. In a forwarded block execution the triggered workflow runs within the 5-minute forward
+budget.
+
+A workflow that holds the block, or calls a workflow that does, does not start while no plugin has registered the
+block (the plugin is not installed, or its pool has not described it yet): the start is refused with
+`code: "script-plugin-missing"` and a message naming the plugin. While scripting is on and no `csharp-script` plugin
+is installed, the condition alert `workflow.script_plugin_missing` counts the workflows whose current version holds
+the block. The editor reports the library's `block-type-unknown` diagnostic for such a node. The editor's script
+cheatsheet comes from `GET /api/workflow-scripting-metadata`, which describes the SDK's
+`Reeve.PluginAbstractions.CSharpScriptEnvironment`.
 
 ## Concurrency
 
@@ -766,6 +781,7 @@ does not start a run immediately (skipped, restarted, queued, dropped) writes no
 | Unknown workflow (`404`), or definition or inputs failed validation (`400`) | `404` / `400` | Problem details |
 | Overflow set to `Error` and the budget is exhausted | `409` | `{ workflowId, mode, outcome, message }` |
 | The version, or a sub-workflow it calls, holds the C# script block and the deployment turned scripting off | `403` | Problem details with `code: "scripting-switched-off"` |
+| The version, or a sub-workflow it calls, holds the C# script block and the plugin `csharp-script` is not installed | `403` | Problem details with `code: "script-plugin-missing"`, naming the plugin |
 | The version, or a sub-workflow it calls, holds a block of a native plugin whose uninstall this replica is retiring | `403` | Problem details with `code: "plugin-uninstalled"`, naming the plugin |
 | A newer restart-mode trigger claimed the single permit (host shutdown and client disconnect are not mapped to `499`) | `499` | Empty |
 
@@ -970,8 +986,9 @@ as 400 with `diagnostics`
 when the version does not compile or the start refuses the inputs (a missing required parameter included), 503 with
 `Retry-After` when that could not be answered, 400 for no published version or unresolved import references, 403 when
 the owner may not run the scripts the workflow holds, 404 when the workflow is gone, and 409 when the run mode or a full
-queue refuses it, scripting is switched off (`errorCode` `capability_switched_off`) or a retiring plugin's block is in
-the version (`code` `plugin-uninstalled`). A session no run binds after a 202 ends `Cancelled` too.
+queue refuses it, scripting is switched off (`errorCode` `capability_switched_off`), a retiring plugin's block is in
+the version (`code` `plugin-uninstalled`) or the version holds a script block no plugin provides (`code`
+`script-plugin-missing`). A session no run binds after a 202 ends `Cancelled` too.
 
 The realtime hub is `/hubs/workflow-debug`, gated on automation management, with per-method checks requiring session
 ownership or household management. Server events: `Paused`, `Resumed`, `Completed`, `SnapshotCaptured`. Client

@@ -350,79 +350,39 @@ public sealed class WorkflowEngineTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_runs_CSharpScriptBlock_with_config_successfully()
+    public async Task ExecuteAsync_refuses_the_script_plugins_block_to_an_owner_who_may_not_script()
     {
-        var db = TestDbContextFactory.Create(nameof(ExecuteAsync_runs_CSharpScriptBlock_with_config_successfully));
+        var db = TestDbContextFactory.Create(nameof(ExecuteAsync_refuses_the_script_plugins_block_to_an_owner_who_may_not_script));
         WorkflowContextForTests.ServedBy(_serviceProvider, db);
 
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
 
-        var compiler = new CSharpScriptCompiler();
-        _serviceProvider.GetService(typeof(CSharpScriptCompiler)).Returns(compiler);
-
-        var scriptServices = new ServiceCollection();
-        scriptServices.AddScoped<Reeve.Application.Devices.IDeviceService>(_ => Substitute.For<Reeve.Application.Devices.IDeviceService>());
-        scriptServices.AddSingleton(Substitute.For<System.Net.Http.IHttpClientFactory>());
-        var scriptProvider = scriptServices.BuildServiceProvider();
-        var hostFactory = new ScriptHostServicesFactory(
-            scriptProvider.GetRequiredService<IServiceScopeFactory>(),
-            scriptProvider.GetRequiredService<System.Net.Http.IHttpClientFactory>());
-        _serviceProvider.GetService(typeof(IScriptHostServicesFactory)).Returns(hostFactory);
-
-        var script = "Output[\"result\"] = (double)Input[\"val\"] * 2;";
         var workflow = SeededWorkflow.New(Guid.NewGuid(), "Test", null,
             JsonSerializer.Serialize(new
             {
-                nodes = new object[] {
+                nodes = new object[]
+                {
                     new { id = "inputNode", blockTypeId = "WorkflowInput" },
-                    new {
-                        id = "node1",
-                        blockTypeId = "CSharpScript",
-                        configuration = new Dictionary<string, object>
-                        {
-                            ["Code"] = script,
-                            ["InputPorts"] = """[{"name":"val","type":"Number"}]""",
-                            ["OutputPorts"] = """[{"name":"result","type":"Number"}]"""
-                        }
-                    },
-                    new { id = "wfout", blockTypeId = "WorkflowOutput" }
+                    new { id = "node1", blockTypeId = "CSharpScript", configuration = new Dictionary<string, object> { ["Code"] = "return;" } },
                 },
-                edges = new[] {
-                    new {
-                        id = "conn1",
-                        sourceNodeId = "inputNode",
-                        targetNodeId = "node1",
-                        mappings = new[] {
-                            new { sourceOutput = "val", targetInput = "val" }
-                        }
-                    },
-                    new {
-                        id = "c_out",
-                        sourceNodeId = "node1",
-                        targetNodeId = "wfout",
-                        mappings = new[] {
-                            new { sourceOutput = "result", targetInput = "final" }
-                        }
-                    }
-                }
-            }), Params(("val", "Number")), Outputs(("final", "Number")), true, userId, DateTimeOffset.UtcNow);
+                edges = new[] { new { id = "conn1", sourceNodeId = "inputNode", targetNodeId = "node1" } },
+            }), null, null, true, userId, DateTimeOffset.UtcNow);
         await db.SeedWorkflowAsync(workflow);
 
         var authService = Substitute.For<Reeve.Application.Authorization.IAuthorizationService>();
         authService.GetPermissionCodesAsync(userId, Arg.Any<CancellationToken>())
-            .Returns((IReadOnlyCollection<string>)[Reeve.Domain.Permissions.PermissionCodes.WorkflowsScripting]);
+            .Returns((IReadOnlyCollection<string>)[]);
         _serviceProvider.GetService(typeof(Reeve.Application.Authorization.IAuthorizationService)).Returns(authService);
 
-        var factory = new CSharpScriptBlockFactory();
+        var factory = new ScriptPluginBlockFactory();
         var registry = new WorkflowBlockRegistry([factory], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
-        var result = await engine.ExecuteAsync(workflow.Id, null,
-            new Dictionary<string, object?> { ["val"] = 21d });
 
-        result.Should().ContainKey("final").WhoseValue.Should().Be(42d);
-        var log = db.WorkflowStore().WorkflowExecutionLogs.Single();
-        log.Status.Should().Be(WorkflowExecutionStatus.Succeeded);
+        var run = () => engine.ExecuteAsync(workflow.Id, null, new Dictionary<string, object?>());
+
+        await run.Should().ThrowAsync<WorkflowScriptingPermissionException>();
+        factory.Runs.Should().Be(0);
     }
 
     [Fact]

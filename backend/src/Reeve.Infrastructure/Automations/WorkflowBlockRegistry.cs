@@ -61,6 +61,9 @@ public sealed class WorkflowBlockRegistry : IWorkflowBlocks
                 return;
 
             var owner = factory is IPluginScopedBlockFactory scoped ? scoped.OwnerPluginTypeId : null;
+            if (owner is null && WorkflowScriptingSwitch.IsScriptBlockId(factory.BlockTypeId))
+                throw new InvalidOperationException(
+                    $"The block id '{factory.BlockTypeId}' is reserved for the plugin type '{WorkflowScriptingSwitch.ScriptPluginTypeId}'; a host block cannot take it.");
             if (owner is not null
                 && (IsNotAnActionBlock(factory, owner) || IsReservedForScript(factory, owner) || RefusesShadow(factory, owner, ownerMayOverwrite: false)))
                 return;
@@ -156,7 +159,7 @@ public sealed class WorkflowBlockRegistry : IWorkflowBlocks
         if (!string.Equals(owner, WorkflowScriptingSwitch.ScriptPluginTypeId, StringComparison.Ordinal))
         {
             _logger?.LogWarning(
-                "Refusing plugin block '{BlockTypeId}' (owner '{Owner}'): that id is reserved for the C# script block, which only the plugin type '{ScriptPluginTypeId}' or the built-in block may register.",
+                "Refusing plugin block '{BlockTypeId}' (owner '{Owner}'): that id is reserved for the C# script block, which only the plugin type '{ScriptPluginTypeId}' may register.",
                 factory.BlockTypeId, owner, WorkflowScriptingSwitch.ScriptPluginTypeId);
             return true;
         }
@@ -251,10 +254,13 @@ public sealed class WorkflowBlockRegistry : IWorkflowBlocks
 
     public bool ContainsPrivilegedBlock(string? definitionJson) =>
         WorkflowDefinitionBlockTypes.Collect(definitionJson)
-            .Any(id => Find(id)?.IsPrivileged == true);
+            .Any(IsPrivileged);
 
     public IReadOnlySet<string> FindPrivilegedBlockTypeIds(string? definitionJson) =>
         WorkflowDefinitionBlockTypes.Collect(definitionJson)
-            .Where(id => Find(id)?.IsPrivileged == true)
+            .Where(IsPrivileged)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private bool IsPrivileged(string blockTypeId) =>
+        WorkflowScriptingSwitch.IsScriptBlockId(blockTypeId) || Find(blockTypeId)?.IsPrivileged == true;
 }

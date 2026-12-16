@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { linearWorkflowDefinition } from '../support/workflow-build'
 import type { APIRequestContext } from '@playwright/test'
 import { RUN_ID } from '../support/env'
-import { createdWorkflow, json, newApiContext, portList } from '../support/api'
+import { createdWorkflow, json, newApiContext } from '../support/api'
 import { loginAsAdmin } from '../support/functional-fixtures'
 import { resetDatabase } from '../support/seed'
 import { skipWithoutAdminPassword } from '../support/prerequisites'
@@ -18,8 +18,8 @@ async function seedSimpleWorkflow(api: APIRequestContext, suffix: string) {
   const definitionJson = linearWorkflowDefinition([
       {
         id: 'root',
-        blockTypeId: 'CSharpScript',
-        configuration: { Code: 'Output["result"] = "ok";', InputPorts: '[]', OutputPorts: portList({ result: 'String' }) },
+        blockTypeId: 'Math',
+        configuration: { A: 1, B: 2, Op: 'Add' },
         position: { x: 0, y: 0 },
       },
     ])

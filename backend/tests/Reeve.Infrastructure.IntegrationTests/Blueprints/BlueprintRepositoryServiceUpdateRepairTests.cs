@@ -1365,7 +1365,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         var credentialStore = Substitute.For<IRepositoryCredentialStore>();
         var ssrfGuard = new SsrfGuard(Options.Create(new SsrfGuardOptions()), NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
 
-        var blockRegistry = blocks ?? new WorkflowBlockRegistry([new MathBlockFactory(), new CSharpScriptBlockFactory()], [], true);
+        var blockRegistry = blocks ?? ScriptPluginBlockFactory.RegistryWith(new MathBlockFactory());
         var workflowService = BuildWorkflowService(db, clock, blockRegistry, codec);
 
         return new BlueprintRepositoryService(

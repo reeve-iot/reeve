@@ -167,7 +167,7 @@ IPv6 stay inside the baseline.
 
 ### Turning the script block off
 
-`Managed:Capabilities:CSharpScripting: false` removes the C# script block. The workflow editor's palette does not list
+`Managed:Capabilities:CSharpScripting: false` removes the C# script block, which the plugin `csharp-script` provides. The workflow editor's palette does not list
 it, and the `workflows.scripting` permission opens nothing. The switch is read at start, so restart every replica. A replica that still runs the
 old setting keeps offering the block.
 

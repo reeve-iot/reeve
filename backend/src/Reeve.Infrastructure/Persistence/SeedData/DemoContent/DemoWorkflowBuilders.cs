@@ -138,18 +138,6 @@ internal static class DemoWorkflowBuilders
             outputPorts: outputPorts,
             x: x);
 
-    internal static Dictionary<string, object?> CSharpNode(string id, string code, object[] inPorts, object[] outPorts, int x) =>
-        NodeDict(
-            id,
-            "CSharpScript",
-            configuration: new Dictionary<string, object?>
-            {
-                ["Code"] = code,
-                ["InputPorts"] = JsonSerializer.Serialize(inPorts, JsonOptions),
-                ["OutputPorts"] = JsonSerializer.Serialize(outPorts, JsonOptions),
-            },
-            x: x);
-
     internal static Dictionary<string, object?> SubWorkflowNode(string id, Guid childWorkflowId, int x) =>
         NodeDict(
             id,

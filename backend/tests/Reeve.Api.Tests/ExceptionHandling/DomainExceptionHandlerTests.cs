@@ -411,6 +411,20 @@ public sealed class DomainExceptionHandlerTests
         body.GetProperty(WorkflowStartRefusedException.ProblemExtension).GetString().Should().Be("scripting-switched-off");
     }
 
+    [Fact]
+    public async Task A_start_refused_because_no_plugin_provides_the_script_block_answers_409_with_its_code_and_the_plugin_named()
+    {
+        var detail = "Workflow 'x' holds a C# script block: the C# Script block is not available: install the csharp-script plugin from the plugin catalogue, or check that its pool is running.";
+        var refusal = new WorkflowStartRefusedException(Guid.NewGuid(), "script-plugin-missing", detail);
+
+        var (context, body) = await HandleRawAsync(refusal);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        body.GetProperty("detail").GetString().Should().Be(detail);
+        body.GetProperty(WorkflowStartRefusedException.ProblemExtension).GetString().Should().Be("script-plugin-missing");
+        body.TryGetProperty("errorCode", out _).Should().BeFalse("the switch is on; only the plugin is missing");
+    }
+
     public static TheoryData<Exception> RedisOutages() => new()
     {
         new StackExchange.Redis.RedisConnectionException(StackExchange.Redis.ConnectionFailureType.UnableToConnect, StackExchange.Redis.CommandFlags.None, $"No connection is active to {InternalHost}", null, StackExchange.Redis.CommandStatus.Unknown),

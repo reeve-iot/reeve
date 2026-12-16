@@ -154,12 +154,12 @@ test.describe('Workflow editor host integrations', () => {
     }
   })
 
-  test('CSharpScript entered in TryCatch Try routes a throw to Catch', async ({ page, request }) => {
+  test('a failing block in TryCatch Try routes the failure to Catch', async ({ page, request }) => {
     const api = await newApiContext(request)
     const virtual = await newVirtualDevicesContext(request)
-    const name = `Script catch ${RUN_ID}`
-    const sourceId = `script-catch-${RUN_ID}`
-    const lightName = `Script catch light ${RUN_ID}`
+    const name = `Try catch ${RUN_ID}`
+    const sourceId = `try-catch-${RUN_ID}`
+    const lightName = `Try catch light ${RUN_ID}`
     try {
       await resetVirtualDevices(virtual)
       await createVirtualLight(virtual, sourceId, lightName)
@@ -178,18 +178,18 @@ test.describe('Workflow editor host integrations', () => {
       expect(id).toBeTruthy()
       await connectFromWorkflowStart(page, 'workflow-node-TryCatch')
       await canvas.locator(`[data-subcanvas-entry="${id}:Try"]`).click()
-      await page.getByTestId('palette-category-Scripting').click()
-      await page.getByTestId('workflow-block-CSharpScript').click()
-      const script = canvas.getByTestId('workflow-node-CSharpScript')
-      await connectFromWorkflowStart(page, 'workflow-node-CSharpScript')
-      await script.locator('> rect').first().click({ force: true })
-      const editor = page.getByTestId('node-config-panel').locator('.cm-content')
-      await expect(editor).toBeVisible()
-      await editor.click()
-      await page.keyboard.press('ControlOrMeta+A')
-      await page.keyboard.press('Delete')
-      await page.keyboard.insertText('throw new System.Exception("boom");')
-      await expect(editor).toContainText('throw')
+      await page.getByTestId('palette-category-Math').click()
+      await page.getByTestId('workflow-block-Math').click()
+      const math = canvas.getByTestId('workflow-node-Math')
+      await connectFromWorkflowStart(page, 'workflow-node-Math')
+      await math.locator('> rect').first().click({ force: true })
+      const mathConfig = page.getByTestId('node-config-panel')
+      await mathConfig.getByTestId('mode-expression-A').click()
+      await mathConfig.getByLabel('A expression').fill('1')
+      await mathConfig.getByTestId('mode-expression-B').click()
+      await mathConfig.getByLabel('B expression').fill('0')
+      await mathConfig.getByTestId('port-value-input-Op').selectOption('Div')
+      await expect(mathConfig.getByTestId('port-value-input-Op')).toHaveValue('Div')
       await page.getByRole('button', { name: /main workflow/i }).click()
       await canvas.locator(`[data-subcanvas-entry="${id}:Catch"]`).click()
       await addSetPropertyTurningOn(page, lightName)
@@ -203,18 +203,18 @@ test.describe('Workflow editor host integrations', () => {
       const workflows = await rows.json() as WorkflowSummary[]
       const workflow = workflows.find(w => w.name === name)
       expect(workflow).toBeDefined()
-      const savedWorkflow = await json<{ definitionJson: string }>(await api.get(`/api/workflows/${workflow!.id}`), 'read saved script workflow')
+      await publishIfDraft(api, workflow!.id)
+      const savedWorkflow = await json<{ definitionJson: string }>(await api.get(`/api/workflows/${workflow!.id}`), 'read published try catch workflow')
       const savedDefinition = JSON.parse(savedWorkflow.definitionJson) as {
         nodes: Array<{
           blockTypeId: string
-          configuration: { Code?: string }
-          subCanvases?: Record<string, { nodes: Array<{ blockTypeId: string; configuration: { Code?: string } }> }>
+          configuration: { Op?: string }
+          subCanvases?: Record<string, { nodes: Array<{ blockTypeId: string; configuration: { Op?: string } }> }>
         }>
       }
       const storedTryCatch = savedDefinition.nodes.find(n => n.blockTypeId === 'TryCatch')
-      expect(storedTryCatch?.subCanvases?.Try?.nodes.find(n => n.blockTypeId === 'CSharpScript')?.configuration.Code).toBe('throw new System.Exception("boom");')
+      expect(storedTryCatch?.subCanvases?.Try?.nodes.find(n => n.blockTypeId === 'Math')?.configuration.Op).toBe('Div')
       expect(storedTryCatch?.subCanvases?.Catch?.nodes.some(n => n.blockTypeId === 'SetProperty')).toBe(true)
-      await publishIfDraft(api, workflow!.id)
       await patchVirtualState(virtual, sourceId, { on: 'INIT' })
       await expectVirtualDeviceState(virtual, sourceId, { on: 'INIT' })
       const run = await api.post(`/api/workflows/${workflow!.id}/execute`, { data: {} })
@@ -231,11 +231,11 @@ test.describe('Workflow editor host integrations', () => {
       }).toBeTruthy()
       expect(executionId).toBeTruthy()
       const execution = await json<{ steps: Array<{ nodeType: string; status: string; errorMessage?: string; outputsJson?: string }> }>(
-        await api.get(`/api/workflows/${workflow!.id}/executions/${executionId!}`), 'read script execution steps',
+        await api.get(`/api/workflows/${workflow!.id}/executions/${executionId!}`), 'read try catch execution steps',
       )
-      const failedScript = execution.steps.find(step => step.nodeType === 'CSharpScript')
-      expect(failedScript?.status).toBe('Failed')
-      expect(failedScript?.errorMessage).toContain('boom')
+      const failedMath = execution.steps.find(step => step.nodeType === 'Math')
+      expect(failedMath?.status).toBe('Failed')
+      expect(failedMath?.errorMessage).toContain('Division by zero')
     } finally {
       await virtual.dispose()
       await api.dispose()

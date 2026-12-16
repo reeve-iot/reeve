@@ -140,7 +140,7 @@ describe('seeded demo workflow definitions render clean in the editor', () => {
     })
   })
 
-  describe('"Emergency response (script)"', () => {
+  describe('"Emergency response (water leak)"', () => {
     const load = () => loadSeededWorkflow(LEAK_RESPONSE_DEFINITION_JSON, LEAK_RESPONSE_INPUT_PARAMS_JSON)
 
     it('has no blocking finding with the root canvas open', () => {
@@ -245,7 +245,7 @@ describe('seeded demo workflows survive the real first-mount load order', () => 
   describe.each([
     ['"Climate guard (radiator)"', RADIATOR_THRESHOLD_DEFINITION_JSON, RADIATOR_THRESHOLD_INPUT_PARAMS_JSON],
     ['"Emergency response (visual)"', NIGHT_ESCAPE_DEFINITION_JSON, NIGHT_ESCAPE_INPUT_PARAMS_JSON],
-    ['"Emergency response (script)"', LEAK_RESPONSE_DEFINITION_JSON, LEAK_RESPONSE_INPUT_PARAMS_JSON],
+    ['"Emergency response (water leak)"', LEAK_RESPONSE_DEFINITION_JSON, LEAK_RESPONSE_INPUT_PARAMS_JSON],
     ['"Evening routine"', EVENING_ROUTINE_DEFINITION_JSON, EVENING_ROUTINE_INPUT_PARAMS_JSON],
   ])('%s', (_name, definitionJson, inputParamsJson) => {
     it('keeps the WorkflowInput node and its outgoing edges after a load-then-set-params mount', () => {
