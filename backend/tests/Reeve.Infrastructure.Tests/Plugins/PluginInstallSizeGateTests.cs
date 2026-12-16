@@ -163,7 +163,7 @@ public sealed class PluginInstallSizeGateTests : IDisposable
             ociClient,
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IWasmHotInstaller>(),
+            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
             nativeTypeRegistrar,
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),

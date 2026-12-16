@@ -9,7 +9,6 @@ internal enum InstalledManifestOutcome
     NoInstalledVersion,
     OnlyUnrecorded,
     PinnedVersionMissing,
-    NotNative,
     EntryRefused,
     EntryDllMissing,
     NotManagedAssembly,
@@ -79,8 +78,6 @@ internal static class InstalledManifestSelection
         var entry = resolveEntry(winner).Entry;
         switch (entry)
         {
-            case PluginEntry.NotNative:
-                return new InstalledManifestChoice(InstalledManifestOutcome.NotNative, pick, entry, null);
             case PluginEntry.Refused:
                 return new InstalledManifestChoice(InstalledManifestOutcome.EntryRefused, pick, entry, null);
             case PluginEntry.Resolved resolved:

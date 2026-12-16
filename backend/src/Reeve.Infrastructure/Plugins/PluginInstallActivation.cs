@@ -9,7 +9,7 @@ namespace Reeve.Infrastructure.Plugins;
 internal sealed partial class PluginInstallActivation(
     IAuditWriter auditWriter,
     IPluginInstanceManager pluginInstanceManager,
-    IWasmHotInstaller wasmHotInstaller,
+    IPluginSensitiveConfigMigrationRunner sensitiveConfigMigration,
     INativePluginTypeRegistrar nativePluginTypeRegistrar,
     Reeve.Workloads.Abstractions.IWorkloadInstanceRepository workloadInstanceRepository,
     ILogger<PluginRepositoryService> logger,
@@ -26,9 +26,7 @@ internal sealed partial class PluginInstallActivation(
 
         await EnforceModuleConsentAsync(attempt);
 
-        return attempt.IsWasm
-            ? await HotLoadWasmAsync(attempt, cancellationToken)
-            : await HotLoadNativeAsync(attempt, cancellationToken);
+        return await HotLoadNativeAsync(attempt, cancellationToken);
     }
 
     private async Task MaterializeAsync(
@@ -99,38 +97,13 @@ internal sealed partial class PluginInstallActivation(
         }
     }
 
-    private async Task<NativeHotLoadResult> HotLoadWasmAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
-    {
-        WasmHotActivation? activation = null;
-        string? hostFailure = null;
-        try
-        {
-            activation = await wasmHotInstaller.RegisterAndActivateFromDirectoryAsync(attempt.TargetDir, attempt.Release.Version, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            hostFailure = "the activation was cancelled";
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex,
-                "Plugin install: WASM hot-registration failed for {PluginTypeId}; a restart is required.",
-                attempt.Manifest.PluginTypeId);
-            hostFailure = ex.Message;
-        }
-
-        return PluginHotActivation.JudgeWasmInstall(
-            pluginInstanceManager, attempt.TargetInstance?.Id, attempt.Release.Version, activation, hostFailure,
-            stopping: runtimeRecords.IsStopping, logger);
-    }
-
     private async Task<NativeHotLoadResult> HotLoadNativeAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
         var pluginTypeId = attempt.Manifest.PluginTypeId;
         var (registration, preparedParts) = await RegisterNativeAsync(attempt, cancellationToken);
 
         if (registration is { Result: Runtime.CallResult.Ok })
-            await wasmHotInstaller.MigrateSensitiveConfigurationBestEffortAsync(
+            await sensitiveConfigMigration.MigrateSensitiveConfigurationBestEffortAsync(
                 pluginTypeId, cancellationToken);
 
         var typeInstances = attempt.TypeInstances;

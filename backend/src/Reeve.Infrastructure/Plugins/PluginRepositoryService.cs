@@ -86,7 +86,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         Reeve.Application.Repositories.IOciArtifactClient ociClient,
         Reeve.Application.Repositories.IRepositoryCredentialStore credentialStore,
         Reeve.Infrastructure.Repositories.RepositoryHostPolicy hostPolicy,
-        IWasmHotInstaller wasmHotInstaller,
+        IPluginSensitiveConfigMigrationRunner sensitiveConfigMigration,
         INativePluginTypeRegistrar nativePluginTypeRegistrar,
         Pools.Pooled.PooledPartsDescriber partsDescriber,
         IClusterBus clusterBus,
@@ -149,7 +149,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
             new PluginInstallAdmission(
                 db, authorizationService, auditWriter, hostPolicy, secretProviderRegistry, workloadInstanceRepository, workloadParameterSecretCodec, hostRuntime, providerSwitchGate, capabilities, secretReferenceOptions, logger, options, signatureRevalidation, downloader, workloadGates),
             new PluginArtifactStaging(
-                trustedKeysSource, auditWriter, credentialStore, wasmHotInstaller, partsDescriber, hostRuntime, options, downloader, snapshots),
+                trustedKeysSource, auditWriter, credentialStore, partsDescriber, hostRuntime, options, downloader, snapshots),
             new PluginInstanceConfigMerge(
                 db, authorizationService, auditWriter, rawSettingsReader, rawSettingsWriter, secretProviderRegistry, clock, configWriteCoordinator, pluginRegistry, secretReferenceOptions),
             new PluginInstallGrantCommit(
@@ -157,7 +157,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
             new PluginInstallWorkloadUpdate(
                 db, auditWriter, activeUpdates, logger, workloadGates, stager, installCounts),
             new PluginInstallActivation(
-                auditWriter, pluginInstanceManager, wasmHotInstaller, nativePluginTypeRegistrar, workloadInstanceRepository, logger, consentEnforcer, runtimeRecords, safeModeState, workloadLifecycle, workloadGates),
+                auditWriter, pluginInstanceManager, sensitiveConfigMigration, nativePluginTypeRegistrar, workloadInstanceRepository, logger, consentEnforcer, runtimeRecords, safeModeState, workloadLifecycle, workloadGates),
             installCounts);
         autoUpdates = new PluginAutoUpdateProcessor(
             db, auditWriter, clock, logger, hostBuilds, rollFleet, activeUpdates, hostRuntime, options, installer, snapshots, stager);

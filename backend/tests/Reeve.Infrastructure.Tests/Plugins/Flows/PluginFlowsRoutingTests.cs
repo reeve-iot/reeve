@@ -54,7 +54,7 @@ public sealed class PluginFlowsRoutingTests
             new PluginPartsDescriptor([], [], []));
         var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System)
             .Create(TypeId, version, InstalledPath, declared);
-        registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, version).Should().BeTrue();
+        registry.Register(factory, version);
         return factory;
     }
 
@@ -80,7 +80,7 @@ public sealed class PluginFlowsRoutingTests
         var factory = Substitute.For<IPluginFactory, IConfigFlowFactory>();
         factory.PluginTypeId.Returns(TypeId);
         ((IConfigFlowFactory)factory).StartStep.Returns(ConfigFlowStep.InfoMessage("in-process", "In process"));
-        registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, "1.0.0").Should().BeTrue();
+        registry.Register(factory, "1.0.0");
 
         var answer = await Build().ConfigStartAsync(TypeId, factory, Guid.NewGuid(), CancellationToken.None);
 

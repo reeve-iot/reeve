@@ -97,7 +97,7 @@ public sealed class TriggerPluginRegistryTests
 
         registry.TryRegisterOwned("acme", new FakeTriggerFactory("acme.builtin"), out var refusal).Should().BeFalse();
 
-        refusal.Should().Contain("acme.builtin").And.Contain("without an owner");
+        refusal.Should().Contain("acme.builtin").And.Contain("belongs to a built-in trigger");
         registry.Find("acme.builtin").Should().BeSameAs(builtIn);
     }
 

@@ -122,7 +122,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
 
     [Theory]
     [InlineData(PluginAnomalyCodes.SourceRepositoryChanged)]
-    [InlineData(PluginAnomalyCodes.LoaderChanged)]
+    [InlineData(PluginAnomalyCodes.SigningKeyChanged)]
     public async Task A_committed_source_switch_retargets_the_subscription_and_clears_its_park(string parkedFor)
     {
         var from = Guid.NewGuid();
@@ -140,7 +140,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
     public async Task An_install_from_the_same_repository_keeps_a_park_the_new_baseline_still_permits()
     {
         var repositoryId = Guid.NewGuid();
-        var subscription = await SubscribedWithParkAsync(repositoryId, PluginAnomalyCodes.LoaderChanged);
+        var subscription = await SubscribedWithParkAsync(repositoryId, PluginAnomalyCodes.SigningKeyChanged);
 
         await PluginInstallationWriter.UpsertAsync(db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now.AddMinutes(1), default);
         await db.SaveChangesAsync();

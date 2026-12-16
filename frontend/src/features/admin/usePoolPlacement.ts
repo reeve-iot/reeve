@@ -23,12 +23,8 @@ export interface PoolPlacement {
   blockedTitle: string | undefined
 }
 
-export function isNativeManifest(manifest: PluginManifest | null): boolean {
-  return manifest !== null && manifest.loader !== 'wasm'
-}
-
 export function usePoolPlacement(manifest: PluginManifest | null, open: boolean, installed: boolean): PoolPlacement {
-  const applies = isNativeManifest(manifest)
+  const applies = manifest !== null
   const active = applies && open
   const [chosen, setChosen] = useState<string | null>(null)
   if (!open && chosen !== null) setChosen(null)

@@ -47,7 +47,7 @@ public sealed class PluginInstallBroadcastManifestCacheTests : IDisposable
 
         await Broadcaster(cache, records).ApplyInstallAsync(
             new PluginInstallEvent(
-                Guid.NewGuid().ToString("D"), PluginTypeId, "1.0.0", "Native", PeerReplica),
+                Guid.NewGuid().ToString("D"), PluginTypeId, "1.0.0", PeerReplica),
             CancellationToken.None);
 
         cache.ScanInstallRoot(root);
@@ -63,7 +63,7 @@ public sealed class PluginInstallBroadcastManifestCacheTests : IDisposable
 
         await Broadcaster(cache, records).ProcessMessageAsync(
             new PluginInstallEvent(
-                Guid.NewGuid().ToString("D"), PluginTypeId, "1.0.0", "Native", ThisReplica),
+                Guid.NewGuid().ToString("D"), PluginTypeId, "1.0.0", ThisReplica),
             CancellationToken.None);
 
         cache.ScanInstallRoot(root);
@@ -79,7 +79,7 @@ public sealed class PluginInstallBroadcastManifestCacheTests : IDisposable
 
         await Broadcaster(cache, records).ApplyInstallAsync(
             new PluginInstallEvent(
-                Guid.NewGuid().ToString("D"), PluginTypeId, "1.0.0", "Native", PeerReplica),
+                Guid.NewGuid().ToString("D"), PluginTypeId, "1.0.0", PeerReplica),
             CancellationToken.None);
 
         cache.ScanInstallRoot(root);

@@ -4,7 +4,6 @@ using OpenTelemetry.Metrics;
 using Reeve.Application.Telemetry;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Helpers;
-using Reeve.Infrastructure.Plugins.Wasm;
 
 namespace Reeve.Api.Telemetry;
 
@@ -54,7 +53,6 @@ public static class ReeveMetricStreams
             .AddMeter(ObservationMetrics.MeterName)
             .AddMeter(HelperMetrics.MeterName)
             .AddMeter(Reeve.Infrastructure.Observability.KnownSecretRegistry.MeterName)
-            .AddMeter(ExtismWasmRuntime.MeterName)
             .AddMeter(Reeve.Infrastructure.Plugins.Pools.PoolMeters.MeterName)
             .AddMeter(ClusterDiagnostics.Name)
             .AddMeter(PluginTelemetry.MeterNameWildcard);

@@ -13,7 +13,6 @@ using Reeve.Infrastructure.IntegrationTests;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -81,13 +80,9 @@ public sealed class PluginHostedServiceRealManagerCancellationTests
 
         var pluginOptions = Options.Create(new PluginsOptions());
         var triggerRegistry = new TriggerPluginRegistry([], []);
-        var wasmActivator = new WasmBootRegistrationActivator(
-            Substitute.For<IWasmRegistrar>(), registry,
-            pluginOptions, loggerFactory.CreateLogger<WasmBootRegistrationActivator>(), scopeFactory, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
         var service = new PluginHostedService(
             manager,
             registry,
-            wasmActivator,
             new PluginArtifactBootReconciler(scopeFactory, Substitute.For<IPluginArtifactRePull>(),
                 loggerFactory.CreateLogger<PluginArtifactBootReconciler>()),
             new PluginOrphanArtifactBootReporter(new EfPluginInstallationRecords(scopeFactory), pluginOptions,

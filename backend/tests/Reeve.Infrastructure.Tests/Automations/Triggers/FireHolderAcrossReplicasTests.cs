@@ -39,12 +39,12 @@ public sealed class FireHolderAcrossReplicasTests
     public async Task A_canonical_state_with_no_raw_payload_or_observed_at_seen_by_two_replicas_runs_once()
     {
         var (a, b) = (await StateReplicaAsync("A"), await StateReplicaAsync("B"));
-        await BroadcastAsync([a, b], WasmMotion(false));
+        await BroadcastAsync([a, b], DriverMotion(false));
 
-        await BroadcastAsync([a, b], WasmMotion(true));
+        await BroadcastAsync([a, b], DriverMotion(true));
         _time.Advance(Seconds(2));
-        await BroadcastAsync([b, a], WasmMotion(false));
-        await BroadcastAsync([b, a], WasmMotion(true));
+        await BroadcastAsync([b, a], DriverMotion(false));
+        await BroadcastAsync([b, a], DriverMotion(true));
 
         _claims.Runs.Should().Be(2, "each edge runs once across the replicas, and an identical later edge still runs");
         _claims.Keys.Should().NotBeEmpty().And.OnlyContain(key => !string.IsNullOrEmpty(key), "an unkeyed fire would run on every replica");
@@ -243,8 +243,8 @@ public sealed class FireHolderAcrossReplicasTests
             CanonicalState = new Dictionary<string, string?> { ["motion.detected"] = detected ? "true" : "false" },
         };
 
-    private DeviceStateSnapshot WasmMotion(bool detected) =>
-        new(Device, "wasm/hallway-motion", string.Empty, _time.GetUtcNow())
+    private DeviceStateSnapshot DriverMotion(bool detected) =>
+        new(Device, "driver/hallway-motion", string.Empty, _time.GetUtcNow())
         {
             CanonicalState = new Dictionary<string, string?> { ["motion.detected"] = detected ? "true" : "false" },
         };

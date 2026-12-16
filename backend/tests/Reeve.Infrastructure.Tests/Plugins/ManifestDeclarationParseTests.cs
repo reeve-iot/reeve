@@ -36,7 +36,6 @@ public sealed class ManifestDeclarationParseTests
             ["pluginTypeId"] = "acme-foo",
             ["displayName"] = "Acme Foo",
             ["version"] = "1.0.0",
-            ["loader"] = "native",
             ["dllAssetName"] = "AcmeFoo.dll",
             ["sha256"] = new string('a', 64),
             ["permissions"] = new JsonArray("http.outbound"),
@@ -104,21 +103,9 @@ public sealed class ManifestDeclarationParseTests
     }
 
     [Fact]
-    public void The_gate_admits_a_declared_native_manifest_and_a_wasm_manifest_without_one()
+    public void The_gate_admits_a_declared_native_manifest()
     {
-        var wasm = new JsonObject
-        {
-            ["pluginTypeId"] = "acme-wasm",
-            ["displayName"] = "Acme Wasm",
-            ["version"] = "1.0.0",
-            ["loader"] = "wasm",
-            ["moduleAssetName"] = "plugin.wasm",
-            ["abiVersion"] = "1.0.0",
-            ["sha256"] = new string('a', 64),
-        };
-
         PluginReleaseManifest.RefuseDeclarationProblem(Parse(Native(Declaration(Factory()))));
-        PluginReleaseManifest.RefuseDeclarationProblem(Parse(wasm));
     }
 
     [Theory]
@@ -182,28 +169,6 @@ public sealed class ManifestDeclarationParseTests
 
         parsed.Declared.Should().BeNull();
         parsed.DeclaredProblem.Should().Contain("unknown permission code");
-    }
-
-    [Fact]
-    public void A_wasm_manifest_with_a_declaration_carries_a_problem()
-    {
-        var manifest = new JsonObject
-        {
-            ["pluginTypeId"] = "acme-wasm",
-            ["displayName"] = "Acme Wasm",
-            ["version"] = "1.0.0",
-            ["loader"] = "wasm",
-            ["moduleAssetName"] = "plugin.wasm",
-            ["abiVersion"] = "1.0.0",
-            ["sha256"] = new string('a', 64),
-            [PluginDeclarationSchema.Member] = PluginDeclarations.ToNode(Declaration(Factory())),
-        };
-
-        var parsed = Parse(manifest);
-
-        parsed.Declared.Should().BeNull();
-        parsed.DeclaredProblem.Should().Be("A WASM plugin declares nothing in its manifest.");
-        parsed.PluginTypeId.Should().Be("acme-wasm");
     }
 
     [Fact]

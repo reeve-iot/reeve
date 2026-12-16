@@ -47,40 +47,6 @@ internal sealed class PluginArtifactDownloader(
             ? oci.Registry
             : RepoBaseUrl(provider, slug);
 
-    internal static bool IsWasmModule(string path, out string reason)
-    {
-        reason = string.Empty;
-        try
-        {
-            using var fs = File.OpenRead(path);
-            Span<byte> header = stackalloc byte[8];
-            var read = fs.ReadAtLeast(header, 8, throwOnEndOfStream: false);
-            if (read < 8)
-            {
-                reason = "file is smaller than the 8-byte WASM preamble";
-                return false;
-            }
-
-            if (header[0] != 0x00 || header[1] != 0x61 || header[2] != 0x73 || header[3] != 0x6D)
-            {
-                reason = "missing \\0asm magic header";
-                return false;
-            }
-            if (header[4] != 0x01 || header[5] != 0x00 || header[6] != 0x00 || header[7] != 0x00)
-            {
-                reason = "unsupported WASM binary version";
-                return false;
-            }
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            reason = ex.Message;
-            return false;
-        }
-    }
-
     internal async Task PutInstalledArtifactAsync(
         PluginRepositoryRelease release, string targetPath, byte[]? ociLayerBlob, CancellationToken cancellationToken)
     {

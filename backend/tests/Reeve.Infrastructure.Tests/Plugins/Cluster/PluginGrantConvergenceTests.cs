@@ -45,7 +45,7 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         var reconciler = new PluginGrantReconciler(
-            _running, new NoArmedTriggers(), subscribers ?? Plugins.NoAlertSubscriberGrants.Instance,
+            _running, subscribers ?? Plugins.NoAlertSubscriberGrants.Instance,
             NullLogger<PluginGrantReconciler>.Instance);
         return new PluginGrantConvergence(
             reconciler, _records, new SafeModeState(safeMode, safeMode ? "test" : null), Options.Create(new PluginsOptions()), _time,
@@ -328,15 +328,6 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         await Verified(run);
 
         _running.Reloads.Should().Equal(t.InstanceId);
-    }
-
-    private sealed class NoArmedTriggers : IArmedTriggerGrants
-    {
-        public IReadOnlyList<ArmedTriggerGrant> ArmedGrants() => [];
-
-        public void RequestRearm(ArmedTriggerGrant seen)
-        {
-        }
     }
 
     private sealed class FakeRunningGrants : IRunningPluginGrants

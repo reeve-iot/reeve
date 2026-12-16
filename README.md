@@ -185,7 +185,7 @@ Every integration is a plugin, and every plugin lives in a repository outside th
 [nuget.org](https://www.nuget.org/packages/Reeve.PluginAbstractions). There is no plugin source in this tree. The
 [contribution kit](docs/development/plugin-contribution-kit.md) walks from template to published release. The SDK
 repository, [reeve-iot/reeve-sdk](https://github.com/reeve-iot/reeve-sdk), holds the packages, the `reeve-plugindev`
-tool, the template, the test kit, the WebAssembly ABI, the guest SDKs and a minimal example plugin, and documents the
+tool, the template, the test kit and a minimal example plugin, and documents the
 [tool](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md) and the
 [test kit](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md). A plugin names the SDK it was
 built on (`minSdkVersion`), and the backend refuses one built on an SDK it does not provide
@@ -258,7 +258,7 @@ The full index is [docs/README.md](docs/README.md).
 
 ## Platforms and licence
 
-Official images are published for linux/amd64 and linux/arm64, and WebAssembly plugins run on both. The mobile
+Official images are published for linux/amd64 and linux/arm64. The mobile
 companion is Android.
 
 Reeve is MIT-licensed but needs TimescaleDB Community edition: it uses compression, retention policies and continuous

@@ -33,21 +33,6 @@ ships another version. Swagger UI's licence, notice and bundled-module notices c
 that `Swashbuckle.AspNetCore.SwaggerUI` embeds, and the licence texts of the DOMPurify release bundled into it from that
 DOMPurify release.
 
-The Rust crates linked into the Extism runtime's `libextism.so` (the linux-x64 and linux-arm64 builds, one list for both) are listed by
-[tools/third-party-notices/extism-runtime/generate.sh](tools/third-party-notices/extism-runtime/generate.sh). The script
-pins its inputs: the Extism tag and the commit it must point at, the release build time, the Rust toolchain (the rustc
-version the shipped `libextism.so` names in its `.comment` section, whose standard library it lists), the nightly
-toolchain that resolves the lockfile, and the cargo-about version, which it installs itself. Run without arguments where
-`rustup` is installed, it checks out that commit, fetches the crates of the committed `Cargo.lock` with `--locked` and
-regenerates the list, so a rerun reproduces the committed file; the list is the union of the crates for `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`; the list is written to a temporary file and moved into
-place only when cargo-about succeeds. After an Extism runtime bump, update the pins, run it as `generate.sh resolve` to
-resolve a new `Cargo.lock` from the crate versions published before the release build (cargo offers that only as the
-unstable `--publish-time` option, hence the pinned nightly), and check that the crate versions named in the new
-`libextism.so` of both architectures are the ones in the lockfile. The runtime itself is not a package: it is the pinned download per architecture in
-`backend/src/Reeve.Infrastructure/ExtismRuntime.targets`, whose hashes move together with these pins, and its version,
-`ReeveExtismRuntimeVersion` in `Directory.Build.props`, also names the work and its crate list, so a bump without a new
-crate list fails the build.
-
 The backend, frontend and Matter bridge images also list every operating system package they contain, the base image's
 included, with its licence texts and a written offer for the source code of the GPL and LGPL ones, in
 `/usr/share/doc/reeve/OS-PACKAGES.md`; each image carries the Reeve `LICENSE` in `/usr/share/licenses/reeve/` and the
@@ -62,7 +47,6 @@ This file covers the third-party works copied into this repository itself:
 |---|---|---|
 | [Open Sans](https://fonts.google.com/specimen/Open+Sans) 1.10 | `mobile/Reeve.Mobile/Resources/Fonts/OpenSans-*.ttf` | Apache-2.0 |
 | [Leaflet](https://github.com/Leaflet/Leaflet) 1.9.4 | `mobile/Reeve.Mobile/Resources/Raw/map/leaflet.{js,css}` | BSD-2-Clause |
-| [CPython](https://github.com/python/cpython), frozen into the module by `extism-py` | `backend/tests/Fixtures/wasm/python-cache-probe.wasm` (test fixture only, not shipped) | PSF-2.0 |
 
 Open Sans is a trademark of Google and may be registered in certain jurisdictions.
 

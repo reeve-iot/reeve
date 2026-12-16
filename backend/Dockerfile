@@ -27,7 +27,6 @@ COPY ["backend/src/Reeve.Application/Reeve.Application.csproj", "backend/src/Ree
 COPY ["backend/src/Reeve.Domain/Reeve.Domain.csproj", "backend/src/Reeve.Domain/"]
 COPY ["backend/src/Reeve.Egress/Reeve.Egress.csproj", "backend/src/Reeve.Egress/"]
 COPY ["backend/src/Reeve.Infrastructure/Reeve.Infrastructure.csproj", "backend/src/Reeve.Infrastructure/"]
-COPY ["backend/src/Reeve.Infrastructure/ExtismRuntime.targets", "backend/src/Reeve.Infrastructure/"]
 COPY ["backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj", "backend/src/Reeve.PluginHost/"]
 COPY ["backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj", "backend/src/Reeve.PluginHost.Protocol/"]
 COPY ["services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj", "services/adapter-protocol/Reeve.MatterBridge.Protocol/"]
@@ -51,7 +50,7 @@ RUN set --; \
     if [ -n "$FILE_VERSION" ]; then set -- "$@" "-p:FileVersion=$FILE_VERSION"; fi; \
     if [ -n "$REEVE_ROLL_FROM" ]; then set -- "$@" "-p:ReeveRollFrom=$REEVE_ROLL_FROM"; fi; \
     dotnet publish "Reeve.Api.csproj" -c Release -r "$(cat /src/.rid)" \
-      -p:ReeveExtismRuntimeRid="$(cat /src/.rid)" --no-self-contained \
+      --no-self-contained \
       -p:PublishReadyToRun=true -o /app/publish "$@"
 
 RUN mkdir -p /app/plugins
@@ -62,7 +61,7 @@ RUN set --; \
     if [ -n "$FILE_VERSION" ]; then set -- "$@" "-p:FileVersion=$FILE_VERSION"; fi; \
     if [ -n "$REEVE_ROLL_FROM" ]; then set -- "$@" "-p:ReeveRollFrom=$REEVE_ROLL_FROM"; fi; \
     dotnet publish "/src/backend/src/Reeve.Api.E2E/Reeve.Api.E2E.csproj" -c Release -r "$(cat /src/.rid)" \
-      -p:ReeveExtismRuntimeRid="$(cat /src/.rid)" --no-self-contained \
+      --no-self-contained \
       -o /app/e2e "$@"
 
 FROM runtime-base AS final

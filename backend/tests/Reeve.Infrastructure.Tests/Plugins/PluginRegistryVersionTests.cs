@@ -1,9 +1,7 @@
 using AwesomeAssertions;
 using System.Runtime.Loader;
-using NSubstitute;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -13,12 +11,6 @@ public sealed class PluginRegistryVersionTests
 {
     private static PluginRegistry EmptyRegistry() =>
         new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
-
-    private static WasmPluginFactoryProxy WasmProxy(string id) =>
-        new(id, "/tmp/x.wasm",
-            new WasmPluginDescriptor("1.0.0", [], WasmPluginKind.NotificationSink, DisplayName: id),
-            PluginManifestPermissions.Empty,
-            Substitute.For<IWasmRuntime>());
 
     private sealed class NativeFactory(string id) : IPluginFactory
     {
@@ -36,7 +28,7 @@ public sealed class PluginRegistryVersionTests
     {
         var registry = EmptyRegistry();
 
-        registry.TryRegister(WasmProxy("acme.sink"), PluginFactoryOrigin.HotWasm, "2.0.0").Should().BeTrue();
+        registry.Register(new NativeFactory("acme.sink"), "2.0.0");
 
         registry.FindRegistered("acme.sink")?.Version.Should().Be("2.0.0");
         registry.FindRegistered("ACME.SINK")?.Version.Should().Be("2.0.0", "type ids compare without case");
@@ -46,9 +38,9 @@ public sealed class PluginRegistryVersionTests
     public void Replacing_a_factory_replaces_its_version()
     {
         var registry = EmptyRegistry();
-        registry.TryRegister(WasmProxy("acme.sink"), PluginFactoryOrigin.HotWasm, "1.0.0");
+        registry.Register(new NativeFactory("acme.sink"), "1.0.0");
 
-        registry.TryRegister(WasmProxy("acme.sink"), PluginFactoryOrigin.HotWasm, "2.0.0").Should().BeTrue();
+        registry.Register(new NativeFactory("acme.sink"), "2.0.0");
 
         registry.FindRegistered("acme.sink")?.Version.Should().Be("2.0.0");
     }
@@ -57,9 +49,9 @@ public sealed class PluginRegistryVersionTests
     public void A_registration_at_no_version_replaces_a_versioned_one_with_none()
     {
         var registry = EmptyRegistry();
-        registry.TryRegister(WasmProxy("acme.sink"), PluginFactoryOrigin.HotWasm, "1.0.0");
+        registry.Register(new NativeFactory("acme.sink"), "1.0.0");
 
-        registry.TryRegister(WasmProxy("acme.sink"), PluginFactoryOrigin.HotWasm, null);
+        registry.Register(new NativeFactory("acme.sink"), null);
 
         registry.FindRegistered("acme.sink")?.Version.Should().BeNull();
         registry.IsLoaded("acme.sink").Should().BeTrue();
@@ -91,25 +83,12 @@ public sealed class PluginRegistryVersionTests
     public void Unregister_removes_the_version_with_the_factory()
     {
         var registry = EmptyRegistry();
-        registry.TryRegister(WasmProxy("acme.sink"), PluginFactoryOrigin.HotWasm, "1.0.0");
+        registry.Register(new NativeFactory("acme.sink"), "1.0.0");
 
         registry.Unregister("acme.sink").Should().BeTrue();
 
         registry.FindRegistered("acme.sink")?.Version.Should().BeNull();
         registry.IsLoaded("acme.sink").Should().BeFalse();
-    }
-
-    [Fact]
-    public void A_refused_replacement_keeps_the_incumbent_and_its_version()
-    {
-        var registry = EmptyRegistry();
-        var native = new NativeFactory("acme.sink");
-        registry.TryRegister(native, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
-
-        registry.TryRegister(WasmProxy("acme.sink"), PluginFactoryOrigin.HotWasm, "2.0.0").Should().BeFalse();
-
-        registry.Find("acme.sink").Should().BeSameAs(native);
-        registry.FindRegistered("acme.sink")?.Version.Should().Be("1.0.0");
     }
 
     [Fact]
@@ -126,17 +105,17 @@ public sealed class PluginRegistryVersionTests
     }
 
     [Fact]
-    public void Every_change_of_an_entry_is_announced_and_a_refusal_is_not()
+    public void Every_change_of_an_entry_is_announced_and_removing_an_absent_one_is_not()
     {
         var registry = EmptyRegistry();
         var changed = new List<string>();
         registry.Changed += changed.Add;
 
-        registry.TryRegister(new NativeFactory("acme.sink"), PluginFactoryOrigin.HotNativeInstall, "1.0.0");
-        registry.TryRegister(WasmProxy("acme.sink"), PluginFactoryOrigin.HotWasm, "2.0.0");
+        registry.Register(new NativeFactory("acme.sink"), "1.0.0");
+        registry.Register(new NativeFactory("acme.sink"), "2.0.0");
         registry.Unregister("acme.sink");
         registry.Unregister("acme.sink");
 
-        changed.Should().Equal("acme.sink", "acme.sink");
+        changed.Should().Equal("acme.sink", "acme.sink", "acme.sink");
     }
 }

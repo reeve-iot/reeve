@@ -1,7 +1,7 @@
 # Multi-replica cluster
 
-Reeve runs active-active. Every backend replica serves requests and answers for every installed type; a native plugin
-instance runs at the host of its pool and a WASM instance on every replica. One PostgreSQL database decides ownership,
+Reeve runs active-active. Every backend replica serves requests and answers for every installed type; a plugin
+instance runs at the host of its pool. One PostgreSQL database decides ownership,
 liveness and held slots. One Redis carries hints and short-lived coordination that is safe to lose. A single replica is
 a fleet of one and runs the same code paths.
 
@@ -909,8 +909,7 @@ WebSocket upgrades gets no realtime, and nothing falls back to long polling or s
 not from the serving replica's registry. A replica asked to create an instance of an installed type it has not loaded
 yet applies the install itself and answers once the type registers. After `Plugins:TypeCatchUpTimeout` it answers 503.
 Starting, resuming and submitting a flow resolve the type the same way and answer `503 PLUGIN_TYPE_NOT_LOADED`, leaving
-the flow as it was. Every replica applies every enabled instance: a WASM instance runs on each, and a native instance
-runs at the host of its pool and is a remote object on the others ([the instances of a pool another backend
+the flow as it was. Every replica applies every enabled instance: an instance runs at the host of its pool and is a remote object on the others ([the instances of a pool another backend
 hosts](plugins.md#the-instances-of-a-pool-another-backend-hosts)). Creates, deletes, enables and disables reach each
 replica through the `plugin_instance` generation. See [plugins](plugins.md).
 

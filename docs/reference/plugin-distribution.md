@@ -7,7 +7,7 @@ what the operator is actually deciding when they do.
 
 Installing a native plugin means running someone else's code in a pool process, as that process's operating-system user,
 with full trust. There is no sandbox, and the permission grants are **consent and audit, not containment** — see
-[nothing sandboxes a native plugin](plugins.md#nothing-sandboxes-a-native-plugin). Everything on this page therefore
+[nothing sandboxes a plugin](plugins.md#nothing-sandboxes-a-plugin). Everything on this page therefore
 answers one question: *is this artifact the one the publisher I already decided to trust actually shipped?* It answers
 nothing about what the code does.
 
@@ -141,7 +141,7 @@ A manifest may carry a base64 ML-DSA-65 `signature` (FIPS 204, pure mode, empty 
   one without it, and a signature that covers the `.pdb` reads `VerificationFailed`. `reeve-plugindev pack` deletes
   the `.pdb` files a publish writes before it signs and writes the layer.
   `reeve-plugindev pack` produces the signature ([the tool's reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md#signing-is-not-optional)).
-- **A single file** (a WASM module, or a build that is its entry assembly and nothing else, as a GitHub or GitLab
+- **A single file** (a build that is its entry assembly and nothing else, as a GitHub or GitLab
   release is) is signed over the UTF-8 bytes of `reeve-file-v2:`, the lowercase hex SHA-256 of the file, a colon and the manifest digest.
 
 The manifest digest is the lowercase hex SHA-256 of the RFC 8785 canonical JSON of `reeve-plugin.json` without any
@@ -170,7 +170,7 @@ Verification always runs and is always recorded on the instance:
 | `Unsigned` | No signature in the manifest, or no key available for that repository. |
 | `VerificationFailed` | A signature is present and does not verify. |
 
-Whether a non-verified install is refused is a policy setting (`Plugins:RequireSignature`, and `Plugins:RequireSignatureWasm` for WASM modules).
+Whether a non-verified install is refused is a policy setting (`Plugins:RequireSignature`).
 
 ### One signature per build
 
@@ -245,7 +245,7 @@ It is an ordinary row of the trusted key list, created with the database schema.
 - It earns the Verified badge. The plugin types list counts the built-in key alongside
   `Plugins:VerifiedPublicKeys`, so a first-party plugin that verified against it shows the badge with nothing
   configured, and loses it when the key is revoked and the installation is no longer verified.
-- It changes no enforcement default. `Plugins:RequireSignature` and `Plugins:RequireSignatureWasm` stay off;
+- It changes no enforcement default. `Plugins:RequireSignature` stays off;
   the built-in key decides only what a release verifies against.
 
 ### An index proposes; only an operator pins
@@ -352,8 +352,8 @@ makes the move below a rename, and every reader of the install root (manifest sc
 is still being judged. All three arms then run the same checks: the entry of every build exists and is a
 managed assembly (a flat manifest is a list of one), its `TargetFrameworkAttribute` equals the declared
 framework, its SHA-256 equals the declared `sha256`,
-and its signature verifies to the same status and key as every other build; a WASM module must be one. A
-`reeve-plugin.json` anywhere below the layer's top is refused, for a WASM layer as for a native one; and no
+and its signature verifies to the same status and key as every other build. A
+`reeve-plugin.json` anywhere below the layer's top is refused; and no
 reader of the install root offers a manifest that lies inside another manifest's directory, so one planted
 in a plugin's own subtree is never a second plugin the boot pin could pick. Any mismatch refuses the whole release. A refusal deletes the staging directory and never touches the version
 directory, so a refused same-version reinstall leaves the live files unchanged. Only a layer that passed every check (and, for an
@@ -589,11 +589,11 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `sdk_major_mismatch` | The release was built for another SDK major than this Reeve provides. Upgrading Reeve cures it only when the release's major is the higher one; otherwise install a release built for the SDK this Reeve provides. The compatibility warning mode does not admit it. |
 | `sdk_floor_below_build` | The release's verified signature covers a `deps.json` that names a `Reeve.PluginAbstractions` above the declared `minSdkVersion`, or in another major. The publisher repacks it. |
 | `signature_retired` | The manifest carries an Ed25519 signature (top level or on a build): the release was signed before the SDK split with an algorithm Reeve no longer accepts. Update the plugin to a release signed with ML-DSA-65. |
-| `invalid_build` | A `builds` list is malformed or one of its builds fails verification. Malformed: declared beside a top-level `sha256`, `signature`, `minSdkVersion`, `minBackendVersion` or `compatibility`; empty; a framework that is not `netN.0` (N below 1000); two builds of one framework; some builds signed and others not; an unknown or malformed build field; on a WASM, GitHub or GitLab release. Failing: a missing build directory or entry, a non-managed entry, a framework attribute that differs from the declared framework, a SHA-256 that differs from the claim, builds that verify to different statuses or keys, or a `reeve-plugin.json` below the layer's top. The detail names the build; the whole install is refused and nothing reaches the version directory (422). A flat manifest's entry hash mismatch uses the same reason. |
+| `invalid_build` | A `builds` list is malformed or one of its builds fails verification. Malformed: declared beside a top-level `sha256`, `signature`, `minSdkVersion`, `minBackendVersion` or `compatibility`; empty; a framework that is not `netN.0` (N below 1000); two builds of one framework; some builds signed and others not; an unknown or malformed build field; on a GitHub or GitLab release. Failing: a missing build directory or entry, a non-managed entry, a framework attribute that differs from the declared framework, a SHA-256 that differs from the claim, builds that verify to different statuses or keys, or a `reeve-plugin.json` below the layer's top. The detail names the build; the whole install is refused and nothing reaches the version directory (422). A flat manifest's entry hash mismatch uses the same reason. |
 | `target_framework_unsupported` | The native entry assembly targets a .NET major newer than the host's runtime, or, for a list, no build targets a major the runtime can run. The extracted file is deleted, `plugin.install.failed` is audited and the request answers 422; the compatibility warning mode does not admit it. A host upgrade is the remedy. |
 | `padded_plugin_type_id` | `pluginTypeId` was declared with leading or trailing whitespace. Storage trims it, so admitting it would file the plugin under a different identity. Readers still parse such a manifest — only the install refuses. |
 | `non_canonical_plugin_type_id` | `pluginTypeId` has an upper-case letter. A plugin type id is lower case, and the host compares it exactly everywhere; the detail names the lower-case form to declare. |
-| `reserved_storage_namespace` | `pluginTypeId` contains `:` or is `.` or `..`. The type id is the plugin's object-storage namespace, and `:` belongs to the host's `core:` namespaces; WASM registration refuses such an id as well. |
+| `reserved_storage_namespace` | `pluginTypeId` contains `:` or is `.` or `..`. The type id is the plugin's object-storage namespace, and `:` belongs to the host's `core:` namespaces |
 | `invalid_asset_name` | The entry assembly name has path separators or fails the filename pattern. |
 | `invalid_sha256` | The hash field is not 64 lowercase hex characters. |
 | `declaration_missing` | A native manifest has no `declared` section: the plugin was packed before the declaration existed. The detail says to update it to a release packed with Reeve.PluginDev 1.3.0 or later. The install is refused and audited (422); a sync skips the release and an auto-update never picks it. |
@@ -608,10 +608,10 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `artifact_not_stored` | The cluster's copy was written and did not read back. The install is refused rather than recorded. |
 | `artifact_store_migrating` | An object-storage backend migration is blocking writes. The only transient reason in this table: it answers 503, and the same request succeeds once the migration finishes. |
 | `manifest_too_large` | The manifest exceeds one megabyte (1 MiB of UTF-8). The install and update gate and the syncs check it before they parse; a sync skips such a release and an OCI sync stops reading the config blob at the cap. |
-| `invalid_declaration` | The manifest's `declared` section cannot be read or fails the checks the backend runs on a plugin factory: it is not valid for this build's schema, a list or text is over its bound, the plugin is a WASM plugin, or a described value is refused (an unknown permission, a duplicate configuration field, hosts without the host-scoped permission). A trigger type or alert subscriber the backend refuses (a text over its bound, a name declared twice) is refused under the same reason. The detail names the member or the check that failed (for a trigger type or alert subscriber: the part and the check, never a declared value). The install is refused and audited (422); a sync skips the release. |
+| `invalid_declaration` | The manifest's `declared` section cannot be read or fails the checks the backend runs on a plugin factory: it is not valid for this build's schema, a list or text is over its bound, or a described value is refused (an unknown permission, a duplicate configuration field, hosts without the host-scoped permission). A trigger type or alert subscriber the backend refuses (a text over its bound, a name declared twice) is refused under the same reason. The detail names the member or the check that failed (for a trigger type or alert subscriber: the part and the check, never a declared value). The install is refused and audited (422); a sync skips the release. |
 | `signature_required` | Signatures are required and the artifact is unsigned or failed verification. |
 | `rate_limited` | The upstream provider returned a rate-limit response outside the retry budget. |
-| `no_plugin_pool` | No plugin pool exists. Every install and update, a WASM plugin's included, is refused until a pool exists. |
+| `no_plugin_pool` | No plugin pool exists. Every install and update is refused until a pool exists. |
 | `install_pool_required` | A native type with no placement was installed while no pool is the default and the request named none. |
 | `install_pool_differs` | The request named a pool other than the one the native type already runs in. |
 | `install_pool_unknown` | The pool the request named does not exist. |
@@ -631,7 +631,6 @@ The reason also sets the HTTP status of an install. `release_not_found` and `rep
 | An auto-updating plugin is stuck on an old version | The subscription parked on an anomaly | Approve or reject from the instance page or the marketplace |
 | A plugin refuses to load after a host upgrade | Its `minSdkVersion` is in another SDK major than this Reeve provides, or it has none (`sdk_major_mismatch`, `sdk_floor_missing`), or its manifest carries an Ed25519 signature (`signature_retired`) | For the SDK codes the audit names the SDK this Reeve provides (and the floor, when the plugin has one), and `signature_retired` says the release carries a signature Reeve no longer accepts; the publisher ships a release built on that SDK, and switching enforcement to warn does not admit it |
 | A newly published plugin refuses to install, with a message that it needs a newer Reeve SDK | It was built against a newer SDK package than this Reeve provides (`sdk_too_old`) | Upgrade Reeve to a release that provides the SDK, or ask the publisher for a release built against an older SDK |
-| A WASM module is skipped at install or boot | Its declared ABI major version is not the host's (1) | Rebuild against a supported SDK |
 | A repository sync fails with a rate-limit reason | The anonymous upstream quota is exhausted | Configure a token for that provider, or wait |
 | An "update available" badge that will not clear | It compares the on-disk artifact hash against the loaded one | It clears after a successful reload; for a sidecar-bearing update it also clears when the update reaches its terminal phase |
 | A plugin's sidecar is never created and the workload awaits consent | The grant does not carry the deployment permission | Re-grant it, or the publisher must declare it |

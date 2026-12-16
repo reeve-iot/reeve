@@ -308,7 +308,7 @@ endpoints.
 | `host_builds_mixed` | 409 | A workload update was requested while live replicas report different host builds | Wait for the host rollout to finish, then install again |
 | `fleet_size_unset` | 409 | A workload update was requested on a clustered host where `Workloads:PluginRoll:FleetSize` is not set; nothing was installed, pinned or adopted | Set `Workloads:PluginRoll:FleetSize` to the replica count on every replica, restart them, then install again |
 | `host_membership_unconfirmed` | 503 | Live membership does not contain this replica, so install safety cannot be confirmed | Check cluster membership and retry after this replica appears |
-| `no_plugin_pool` | 409 | No plugin pool exists, so no plugin can be installed or updated, a WASM plugin included | Deploy a pool in Settings > Plugins > Pools and make it the default, then install again |
+| `no_plugin_pool` | 409 | No plugin pool exists, so no plugin can be installed or updated | Deploy a pool in Settings > Plugins > Pools and make it the default, then install again |
 | `install_pool_required` | 409 | A native type with no placement was installed and no pool is the default, and the request names none | Name a pool in `poolId`, or make a pool the default in Settings > Plugins > Pools |
 | `install_pool_differs` | 409 | The request names a pool other than the one the native type already runs in | Leave `poolId` out: an update keeps the pool of the type. Move the type in Settings > Plugins > Pools |
 | `install_pool_unknown` | 422 | The pool the request names does not exist | Name an existing pool, or create it first |
@@ -318,8 +318,8 @@ For plugin code calling `IObjectStorage`, `ObjectStorageMigrationInProgressExcep
 clears when the switch finishes, and storage availability can recover when pool capacity returns.
 The pool refusals above (`no_plugin_pool`, `install_pool_required`, `install_pool_differs`, `install_pool_unknown`) apply to
 an install and to an update, manual or automatic, and are decided before anything is installed. The request's optional
-`poolId` names the pool a native type is placed in when it has no placement; without it the default pool takes the type.
-A type that already runs in a pool keeps it, and a WASM plugin ignores `poolId`. The artifact-installation errors above are separate from workload update refusals: `host_builds_mixed`,
+`poolId` names the pool a type is placed in when it has no placement; without it the default pool takes the type.
+A type that already runs in a pool keeps it. The artifact-installation errors above are separate from workload update refusals: `host_builds_mixed`,
 `fleet_size_unset` and `host_membership_unconfirmed` refuse before installation begins because the host state is
 uncertain or unconfigured.
 
@@ -498,7 +498,7 @@ a roll, hot install or catch-up of that instance's own type still joins the runn
 
 Installed artifacts live on per-replica storage, so a fresh replica starts empty. Boot self-heal
 restores every installed artifact at the head of the boot pass, after the hosted services have started and
-before any instance starts; a WASM artifact it restored is registered then. The WASM scan at start leaves a type whose
+before any instance starts; the scan at start leaves a type whose
 pinned version is not on disk yet to that pass, which records the type as not loaded only when the restore did not
 bring the pinned version (or the records cannot be read again). That pass looks only at those types and at types the
 scan did not find on disk, so a type the scan already judged is not judged twice. It reads the cluster's stored copy first and falls
@@ -506,7 +506,7 @@ back to the plugin's repository only when there is no usable object — no objec
 bytes, bytes that do not hash to the key they were asked for, a copy that does not yield the declared
 entry asset, or a record naming no digest or no usable manifest. A repository fall-back re-populates
 the object on its way out, so the next replica does not pay the same download. A peer receiving an
-install applied from the plugin_type generation takes the same path, for native and WASM alike. If neither source can produce the
+install applied from the plugin_type generation takes the same path. If neither source can produce the
 artifact, that plugin stays absent (fail-open) until one of them can.
 
 Removing a repository does not strand what it installed. Deleting a repository removes its release rows and leaves
@@ -515,12 +515,11 @@ afterwards rebuilds the plugin from the stored object and the manifest on the re
 describing what to load.
 
 Reading a stored copy does not skip verification. Every read re-hashes the bytes against the digest
-the record names, and a WASM artifact is re-checked for being a real module; either failing sends the
+the record names; a mismatch sends the
 replica back to the repository. While the repository row exists the same signature gate runs as on any
 re-pull, resolved against the same key set — it is the repository row that decides which keys may
 verify, so nothing about the object path relaxes it. With the repository gone, no key set can be
-resolved at all and no signature can be checked now: the artifact is admitted only if it is not WASM,
-or `Plugins:RequireSignatureWasm` is off, or the verdict this cluster recorded for those exact bytes at
+resolved at all and no signature can be checked now: the artifact is admitted only if the verdict this cluster recorded for those exact bytes at
 install time was `Verified`; otherwise the file just written is deleted and the load is refused with
 `signature_required`. That stand-in reads a recorded verdict rather than re-verifying, so a signing key
 revoked since the install is not reflected in it.
@@ -531,7 +530,7 @@ is still fanned out to peers; a peer applies the instance row it reads, not the 
 installed type yet applies the install there first and answers 503 if the
 type is still not registered after `Plugins:TypeCatchUpTimeout`, or 404 at once when that activation
 finished without registering it. The 404 classification uses a registry mark keyed by the installed
-version. Boot-seeded and hot registration-only native types, plus WASM block or trigger types, carry
+version. Boot-seeded and hot registration-only types carry
 the version they were observed at. A mark from an older version cannot make a newly installed version
 look absent, so a replica that declined the new native registration reports the type as not runnable
 here instead. A native decline leaves the existing mark alone; a successful factory registration
@@ -550,7 +549,7 @@ The type catalog and the permissions panel use the serving request's pinned `plu
 hidden and its permissions GET and PUT answer not found. An installed type this replica has not loaded is hidden from
 the catalog; a new instance request for it follows the catch-up behavior above. Creating an instance of a type the
 pinned state records as uninstalled is refused with the same not-found answer (404), before any catch-up is tried. An
-uninstall unregisters the trigger types of a native or WebAssembly type, and the trigger host stops every trigger of
+uninstall unregisters the trigger types of a type, and the trigger host stops every trigger of
 them that is still armed at its next sync, at most 30 seconds later. An uninstall drops the type's discovery matchers on
 each replica as it unregisters the type, and withdraws its alert subscribers: no new alert reaches them, and each
 replaced facade is disposed once the deliveries in progress end, waited for at most 30 seconds.
@@ -574,7 +573,7 @@ verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-fir
 refusal at the instance's reload or start is refused with the refusal's text, and the running copy keeps serving when
 the judgement refused the reload before it stopped the instance. What the install reads is in [the table of an install's
 outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
-A native or WASM start or reload that fails at the installed version can leave no install marker (see
+A start or reload that fails at the installed version can leave no install marker (see
 [the table of an install's
 outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)).
 The instance's health reads *Faulted* with the failure's reason, and the replica's recovery sweep re-attempts the start
@@ -584,15 +583,14 @@ that ran did not succeed; one that never ran only logs.
 
 A type with no installation record is refused and its files are removed. When `Plugins:CustomPluginsDirectory`
 separates the install root from the image's own directory, the boot scan loads nothing for a type that has directories
-in the install root and no installation record, native or WASM, and the native boot deletes those directories. The
+in the install root and no installation record, and the boot deletes those directories. The
 boot never falls back to the highest version on disk for such a type. This clears an uninstall that a replica
 missed, a crash between an install's files and its record, and a hand-copied development drop:
 install a development build through the repository path, or keep it in the image directory. Nothing else writes this
 replica's root while it boots, so the record read the boot already took decides, and the boot waits for no lock. Four things stop it:
 
 - the record table could not be read when the boot starts: the boot fails, like an unreadable database, and loads
-  nothing. The native loader's read fails it while the plugin registry is built; the WASM boot's read fails it too (the
-  hosted service rethrows the typed failure);
+  nothing. The loader's read fails it while the plugin registry is built;
 - the directory is not at `<root>/<repositoryId>/<version>`: it stays and is not loaded, and the orphan report names it;
 - a bundled plugin, which ships in the image directory and carries no record by design, is never judged this way;
 - when the install root is the image directory itself, nothing says which copy is bundled, so nothing is refused.
@@ -614,8 +612,7 @@ close to PostgreSQL through NTP; if a filesystem clock runs ahead, a recently in
 operator review rather than removed. A copied development drop is judged by its mtimes: tools that preserve old
 timestamps can make a post-uninstall copy look older than the tombstone and eligible for removal.
 
-The sweep evicts factory-bearing native types, native registration-only types (found by their instanceless marker) and all
-WASM kinds, including triggers and blocks. A removal that meets a local install or a busy lock is retried, as is one that
+The sweep evicts factory-bearing types and registration-only types (found by their instanceless marker). A removal that meets a local install or a busy lock is retried, as is one that
 fails. Two cases are not retried and log a warning: a directory newer than the uninstall (a re-pull that began before it and
 landed after it, or a clock ahead of PostgreSQL), and a replica whose install root is missing or is the bundled root. For
 both, remove the artifact directory by hand and restart the replica.

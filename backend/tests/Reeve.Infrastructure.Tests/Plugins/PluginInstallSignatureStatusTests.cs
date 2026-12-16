@@ -22,7 +22,8 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
         _publicKeyBase64 = _key.PublicKeyBase64;
         _buildDir = Path.Combine(Path.GetTempPath(), $"reeve-install-sig-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_buildDir);
-        _dllPath = Path.Combine(_buildDir, "Reeve.Plugins.Fixture.dll");
+        Directory.CreateDirectory(Path.Combine(_buildDir, "entry"));
+        _dllPath = Path.Combine(_buildDir, "entry", "Reeve.Plugins.Fixture.dll");
         File.WriteAllBytes(_dllPath, DllBytes);
     }
 
@@ -45,13 +46,11 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
         bool requireSignature = false) =>
         PluginArtifactVerification.ResolveInstallSignature(
             _dllPath,
-            isWasm: true,
             manifestJson: Manifest,
             manifestSignature: signature,
             manifestSignedBy: null,
             candidates: publicKey is null ? [] : [new SigningKeyCandidate(publicKey, null)],
-            requireSignature: false,
-            requireSignatureWasm: requireSignature);
+            requireSignature: requireSignature);
 
     [Fact]
     public void A_valid_signature_is_recorded_as_Verified()
@@ -113,10 +112,10 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
     private static (SignatureVerificationResult Result, bool Blocks) ResolveNative(
         string dllPath, string? signature, string? publicKey, bool requireSignature = true) =>
         PluginArtifactVerification.ResolveInstallSignature(
-            dllPath, isWasm: false, manifestJson: Manifest,
+            dllPath, manifestJson: Manifest,
             manifestSignature: signature, manifestSignedBy: null,
             candidates: publicKey is null ? [] : [new SigningKeyCandidate(publicKey, null)],
-            requireSignature: requireSignature, requireSignatureWasm: false);
+            requireSignature: requireSignature);
 
     private string StageSingleFileNative(params string[] otherFiles)
     {
@@ -174,27 +173,6 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
         native.Result.Status.Should().Be(SignatureStatus.VerificationFailed);
         native.Result.Reason.Should().Be(PluginSignatureVerifier.FlatLayerNotSingleFile);
         native.Blocks.Should().BeTrue();
-    }
-
-    [Fact]
-    public void The_wasm_lane_is_gated_by_its_own_flag_not_the_native_one()
-    {
-        var badSignature = Sign(Encoding.UTF8.GetBytes("other"));
-
-        var nativeFlagOnly = PluginArtifactVerification.ResolveInstallSignature(
-            _dllPath, isWasm: true, manifestJson: Manifest,
-            manifestSignature: badSignature, manifestSignedBy: null,
-            candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
-            requireSignature: true, requireSignatureWasm: false);
-
-        var wasmFlag = PluginArtifactVerification.ResolveInstallSignature(
-            _dllPath, isWasm: true, manifestJson: Manifest,
-            manifestSignature: badSignature, manifestSignedBy: null,
-            candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
-            requireSignature: false, requireSignatureWasm: true);
-
-        nativeFlagOnly.Blocks.Should().BeFalse("RequireSignature is the native lane's flag");
-        wasmFlag.Blocks.Should().BeTrue("RequireSignatureWasm is the wasm lane's flag");
     }
 
     [Fact]

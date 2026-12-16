@@ -2,17 +2,9 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence.SeedData;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins;
-
-public enum PluginFactoryOrigin
-{
-    HotWasm,
-
-    HotNativeInstall,
-}
 
 public sealed partial class PluginRegistry
 {
@@ -81,20 +73,19 @@ public sealed partial class PluginRegistry
     }
 
 
-    public bool TryRegister(IPluginFactory factory, PluginFactoryOrigin origin, string? version) =>
-        TryRegister(factory, origin, version, []);
+    public void Register(IPluginFactory factory, string? version) =>
+        Register(factory, version, []);
 
-    public bool TryRegister(
-        IPluginFactory factory, PluginFactoryOrigin origin, string? version, IReadOnlyList<DiscoveryMatcher> matchers)
+    public void Register(IPluginFactory factory, string? version, IReadOnlyList<DiscoveryMatcher> matchers)
     {
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(matchers);
         var id = factory.PluginTypeId;
         lock (_writeLock)
         {
-            if (_factories.TryGetValue(id, out var incumbent) && !MayReplaceIncumbent(incumbent.Factory, origin, id))
+            if (_factories.ContainsKey(id) && _logger is not null)
             {
-                return false;
+                LogNativeFactoryReplaced(_logger, id);
             }
 
             _factories[id] = new RegisteredFactory(factory, version);
@@ -102,49 +93,6 @@ public sealed partial class PluginRegistry
         }
 
         Changed?.Invoke(id);
-        return true;
-    }
-
-    private bool MayReplaceIncumbent(IPluginFactory incumbent, PluginFactoryOrigin origin, string id)
-    {
-        switch (origin)
-        {
-            case PluginFactoryOrigin.HotWasm:
-                if (incumbent is WasmPluginFactoryProxy)
-                {
-                    return true;
-                }
-
-                _logger?.LogWarning(
-                    "Refusing to register plugin factory '{PluginTypeId}': a non-WASM (native/built-in) factory with that id is already registered; not shadowing it.",
-                    id);
-                return false;
-
-            case PluginFactoryOrigin.HotNativeInstall:
-                if (incumbent is WasmPluginFactoryProxy)
-                {
-                    _logger?.LogWarning(
-                        "Native plugin install for '{PluginTypeId}' is replacing a WASM registration of the same id. " +
-                        "Boot resolves this collision the same way (installed native manifests seed the registry before the WASM activator runs), " +
-                        "so refusing here would only leave the registry disagreeing with the database until the next restart.",
-                        id);
-                }
-                else
-                {
-                    if (_logger is not null)
-                    {
-                        LogNativeFactoryReplaced(_logger, id);
-                    }
-                }
-
-                return true;
-
-            default:
-                _logger?.LogWarning(
-                    "Refusing to register plugin factory '{PluginTypeId}': unrecognized registration origin {Origin} has no replacement rule.",
-                    id, origin);
-                return false;
-        }
     }
 
     public bool Unregister(string pluginTypeId)

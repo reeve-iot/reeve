@@ -4,8 +4,8 @@ import { pluginInstanceResponseSchema } from './generated/plugins'
 describe('pluginInstanceSchema requiresRestart', () => {
   const base = {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-    pluginTypeId: 'wasm.demo',
-    pluginDisplayName: 'WASM Demo',
+    pluginTypeId: 'acme.demo',
+    pluginDisplayName: 'Demo',
     displayName: 'Demo',
     isEnabled: true,
     healthStatus: 'Faulted',

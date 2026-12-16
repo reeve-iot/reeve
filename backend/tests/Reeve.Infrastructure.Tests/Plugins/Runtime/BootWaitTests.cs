@@ -10,7 +10,6 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared.Fakes;
@@ -30,7 +29,6 @@ public sealed class BootWaitTests : IDisposable
         new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
     private readonly IClusterMutexProvider _locks = Substitute.For<IClusterMutexProvider>();
     private readonly IPluginInstallActivator _activator = Substitute.For<IPluginInstallActivator>();
-    private readonly IWasmRegistryReconciler _reconciler = Substitute.For<IWasmRegistryReconciler>();
     private readonly PluginRuntimeRecords _records;
     private static readonly ActivationOutcome Activated = ActivationOutcome.Ran(Version, [], null, stopping: false);
 
@@ -138,7 +136,7 @@ public sealed class BootWaitTests : IDisposable
         var resolve = Resolver(Substitute.For<IPluginInstallApplier>(), new FakePluginInstallationRecords())
             .ResolveAsync(TypeId, CancellationToken.None);
         await BootWaitParkedAsync();
-        _registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, Version).Should().BeTrue();
+        _registry.Register(factory, Version);
 
         _records.MarkBootFinished();
 
@@ -225,13 +223,12 @@ public sealed class BootWaitTests : IDisposable
             identity, _locks, _activator, NullLogger<PluginInstallBroadcaster>.Instance,
             new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(),
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            reconciler: _reconciler,
             runtimeRecords: _records,
             installGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight());
     }
 
     private static PluginInstallEvent InstallEvent() =>
-        new(Guid.NewGuid().ToString("D"), TypeId, Version, "Native", "peer");
+        new(Guid.NewGuid().ToString("D"), TypeId, Version, "peer");
 
     private InstalledPluginTypeResolver Resolver(IPluginInstallApplier applier, IPluginInstallationRecords records)
     {

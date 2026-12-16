@@ -229,32 +229,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_wasm_manifest_is_declined_as_not_native_and_repeats_on_boot()
-    {
-        var dir = NewDir();
-        File.WriteAllText(Path.Combine(dir, "module.wasm"), "\0asm-not-really");
-        File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), $$"""
-            {
-              "pluginTypeId": "wasm-thing",
-              "version": "{{Version}}",
-              "displayName": "Wasm thing",
-              "loader": "wasm",
-              "moduleAssetName": "module.wasm",
-              "abiVersion": "1.0.0",
-              "minSdkVersion": "1.0.0",
-              "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-            }
-            """);
-
-        var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-
-        outcome.Registered.Should().BeFalse();
-        outcome.DeclineReason.Should().Be("not_native");
-        outcome.Result.Should().Be(new CallResult.Failed("not_native", Version) { RepeatsOnBoot = true });
-        _registry.IsLoaded("wasm-thing").Should().BeFalse();
-    }
-
-    [Fact]
     public async Task A_missing_entry_dll_fails_at_no_version()
     {
         var dir = NewDir();
@@ -555,9 +529,8 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     {
         var previous = Substitute.For<IPluginFactory>();
         previous.PluginTypeId.Returns(pluginTypeId);
-        _registry.TryRegister(previous, PluginFactoryOrigin.HotNativeInstall, "1.0.0",
-            [new DiscoveryMatcher(pluginTypeId, "mdns", new Dictionary<string, string> { ["service"] = "_previous._tcp" }, null)])
-            .Should().BeTrue();
+        _registry.Register(previous, "1.0.0",
+            [new DiscoveryMatcher(pluginTypeId, "mdns", new Dictionary<string, string> { ["service"] = "_previous._tcp" }, null)]);
     }
 
     private void WriteManifest(
@@ -571,7 +544,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
               "pluginTypeId": "{{pluginTypeId}}",
               "version": "{{Version}}",
               "displayName": "{{pluginTypeId}}",
-              "loader": "native",
               "minSdkVersion": "1.0.0",
               "dllAssetName": "{{entryDll}}"{{permissions}}
             }

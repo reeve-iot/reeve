@@ -13,7 +13,7 @@ afterEach(() => {
 
 const instanceFixture: PluginMarketplaceInstance = {
   pluginInstanceId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-  displayName: 'WASM Demo Instance',
+  displayName: 'Demo Instance',
   isEnabled: true,
   currentVersion: '1.0.0',
 }
@@ -32,7 +32,7 @@ const PluginMarketplaceDetailHarness = {
       <InstalledInstanceRow
         repositoryId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
         instance={instanceFixture}
-        pluginTypeId="wasm.demo"
+        pluginTypeId="acme.demo"
         autoUpdateMode="None"
         installedVersion="1.0.0"
         canManage
@@ -51,9 +51,9 @@ const PluginMarketplaceDetailHarness = {
 describe('PluginMarketplaceDetailPage install requires-restart', () => {
   it('shows a restart Snackbar when the install response RequiresRestart is true', async () => {
     vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
-      pluginTypeId: 'wasm.demo',
+      pluginTypeId: 'acme.demo',
       version: '1.0.0',
-      assemblyPath: '/var/lib/reeve/plugins/wasm.demo/plugin.wasm',
+      assemblyPath: '/var/lib/reeve/plugins/acme.demo/Acme.Demo.dll',
       requiresRestart: true,
       artifactRejectedReason: null,
     })
@@ -71,9 +71,9 @@ describe('PluginMarketplaceDetailPage install requires-restart', () => {
 
   it('does not show the restart Snackbar when RequiresRestart is false', async () => {
     vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
-      pluginTypeId: 'wasm.demo',
+      pluginTypeId: 'acme.demo',
       version: '1.0.0',
-      assemblyPath: '/var/lib/reeve/plugins/wasm.demo/plugin.wasm',
+      assemblyPath: '/var/lib/reeve/plugins/acme.demo/Acme.Demo.dll',
       requiresRestart: false,
       artifactRejectedReason: null,
     })

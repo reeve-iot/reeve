@@ -64,22 +64,6 @@ public sealed class PluginStagedArtifactVerificationTests : IDisposable
     }
 
     [Fact]
-    public void A_wasm_module_is_admitted_only_when_it_is_one_and_carries_no_builds()
-    {
-        const string wasm = "{\"pluginTypeId\":\"p\",\"version\":\"1.0.0\",\"displayName\":\"P\",\"loader\":\"wasm\",\"moduleAssetName\":\"m.wasm\",\"abiVersion\":\"1.0.0\",\"sha256\":\"" +
-            "0000000000000000000000000000000000000000000000000000000000000000\"}";
-        var path = Path.Combine(_staging, "m.wasm");
-        File.WriteAllBytes(path, [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-        var manifest = Parse(wasm);
-
-        PluginArtifactVerification.VerifyStagedArtifact(manifest, wasm, _staging, path, []).Should().BeNull();
-
-        File.WriteAllText(path, "text");
-        var refused = () => PluginArtifactVerification.VerifyStagedArtifact(manifest, wasm, _staging, path, []);
-        refused.Should().Throw<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_module");
-    }
-
-    [Fact]
     public void The_anomaly_digest_is_the_normalized_layer_digest_for_a_list_and_the_entry_hash_for_a_flat_manifest()
     {
         var layerDigest = new string('b', 64);
@@ -90,30 +74,29 @@ public sealed class PluginStagedArtifactVerificationTests : IDisposable
         PluginReleaseManifest.AnomalyDigest(flat, layerDigest).Should().Be(new string('a', 64));
     }
 
-    private const string Wasm = "{\"pluginTypeId\":\"p\",\"version\":\"1.0.0\",\"displayName\":\"P\",\"loader\":\"wasm\",\"moduleAssetName\":\"m.wasm\",\"abiVersion\":\"1.0.0\",\"sha256\":\"" +
-        "0000000000000000000000000000000000000000000000000000000000000000\"}";
-
     [Fact]
-    public void A_wasm_layer_carrying_a_manifest_below_its_top_is_refused_as_a_native_one_is()
+    public void A_flat_layer_carrying_a_manifest_below_its_top_is_refused()
     {
-        var path = Path.Combine(_staging, "m.wasm");
-        File.WriteAllBytes(path, [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+        var dll = Assembly();
+        var path = Path.Combine(_staging, Entry);
+        File.WriteAllBytes(path, dll);
         Directory.CreateDirectory(Path.Combine(_staging, "2.1.0"));
         File.WriteAllText(Path.Combine(_staging, "2.1.0", "reeve-plugin.json"), "{}");
 
-        var refused = () => PluginArtifactVerification.VerifyStagedArtifact(Parse(Wasm), Wasm, _staging, path, []);
+        var refused = () => PluginArtifactVerification.VerifyStagedArtifact(Parse(Flat(Hex(dll))), Flat(Hex(dll)), _staging, path, []);
 
         refused.Should().Throw<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_build");
     }
 
     [Fact]
-    public void A_wasm_layer_whose_only_manifest_is_at_its_top_is_admitted()
+    public void A_flat_layer_whose_only_manifest_is_at_its_top_is_admitted()
     {
-        var path = Path.Combine(_staging, "m.wasm");
-        File.WriteAllBytes(path, [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+        var dll = Assembly();
+        var path = Path.Combine(_staging, Entry);
+        File.WriteAllBytes(path, dll);
         File.WriteAllText(Path.Combine(_staging, "reeve-plugin.json"), "{}");
 
-        PluginArtifactVerification.VerifyStagedArtifact(Parse(Wasm), Wasm, _staging, path, []).Should().BeNull();
+        PluginArtifactVerification.VerifyStagedArtifact(Parse(Flat(Hex(dll))), Flat(Hex(dll)), _staging, path, []).Should().NotBeNull();
     }
 
     [Theory]

@@ -48,9 +48,8 @@ public sealed class PooledReinstallStartTests : IDisposable
             foreach (var _ in Enumerable.Range(0, StaleInstallations))
             {
                 var stalePath = PackedInstalls.Stage(root, Guid.NewGuid(), Version, "PluginForPool", "PluginForPool.dll", TypeId);
-                registry.TryRegister(
-                    factories.Create(TypeId, Version, stalePath, PooledFactories.MinimalDeclaration),
-                    PluginFactoryOrigin.HotNativeInstall, Version).Should().BeTrue();
+                registry.Register(
+                    factories.Create(TypeId, Version, stalePath, PooledFactories.MinimalDeclaration), Version);
             }
         }
 
@@ -59,7 +58,7 @@ public sealed class PooledReinstallStartTests : IDisposable
         Stale();
         if (!reinstalledDirectoryCreatedFirst)
             PackedInstalls.Stage(root, reinstalledId, Version, "PluginForPool", "PluginForPool.dll", TypeId);
-        registry.TryRegister(reinstalled, PluginFactoryOrigin.HotNativeInstall, Version).Should().BeTrue();
+        registry.Register(reinstalled, Version);
 
         var resolved = new InstalledAssemblyPaths(
             Options.Create(options), EmptyInstallRecords.Scopes(TypeId, Version, reinstalledId), Reeve.Application.Versioning.HostRuntimeVersion.Current,
@@ -117,7 +116,7 @@ public sealed class PooledReinstallStartTests : IDisposable
         var booted = NativeCatalogues.Over(options, records)
             .Scan(new Dictionary<string, string?> { [TypeId] = Version }, new Dictionary<string, Guid> { [TypeId] = recorded })
             .Entries.Should().ContainSingle().Subject;
-        registry.TryRegister(factories.Create(booted), PluginFactoryOrigin.HotNativeInstall, Version).Should().BeTrue();
+        registry.Register(factories.Create(booted), Version);
 
         var resolved = new InstalledAssemblyPaths(
             Options.Create(options), records, Reeve.Application.Versioning.HostRuntimeVersion.Current,

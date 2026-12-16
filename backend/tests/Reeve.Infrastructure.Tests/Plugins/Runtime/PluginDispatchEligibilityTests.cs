@@ -102,8 +102,7 @@ public sealed class PluginDispatchEligibilityTests : PluginInstanceManagerExitTe
         const string otherTypeId = "another-package";
         var other = Guid.NewGuid();
         var manager = NewManager(new DispatchablePluginFactory());
-        Registry.TryRegister(new DispatchablePluginFactory(otherTypeId), PluginFactoryOrigin.HotNativeInstall, Registered)
-            .Should().BeTrue();
+        Registry.Register(new DispatchablePluginFactory(otherTypeId), Registered);
         AddInstanceRow();
         AddInstanceRow(other, otherTypeId);
         await manager.StartInstanceAsync(_instanceId, default);

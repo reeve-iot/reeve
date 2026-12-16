@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Plugins.Wasm;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
@@ -29,9 +28,6 @@ internal static class CompilationSweepCommand
 
         await RegisterNativeTypesAsync(host.Services);
 
-        var wasmRegistered = await host.Services.GetRequiredService<IWasmRegistryReconciler>()
-            .ReconcileMissingAsync(CancellationToken.None);
-
         await using var scope = host.Services.CreateAsyncScope();
         var workflowDb = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
 #pragma warning disable CS8602 // Both navigations are null-checked by the listing, which EF loads as written.
@@ -52,7 +48,6 @@ internal static class CompilationSweepCommand
         await output.WriteLineAsync(JsonSerializer.Serialize(new
         {
             ran = true,
-            wasmRegistered,
             catalogue,
             current = report.Current,
             invalid = report.Invalid.Select(v => new { v.WorkflowVersionId, v.Diagnostics, v.BlockSources }),

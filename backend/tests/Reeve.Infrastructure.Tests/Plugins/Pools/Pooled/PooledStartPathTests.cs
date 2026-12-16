@@ -16,7 +16,6 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Flows;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginHost.Protocol;
@@ -1053,7 +1052,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var registry = PooledFactories.EmptyRegistry(rig.Time);
         var newer = PooledFactories.FactoriesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time)
             .Create(FixtureTypeId, "2.0.0", Path.Combine(_root, "repo", "2.0.0", "PluginForPool.dll"), rig.Factory.Declared);
-        registry.TryRegister(newer, PluginFactoryOrigin.HotNativeInstall, "2.0.0").Should().BeTrue();
+        registry.Register(newer, "2.0.0");
         var types = PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, registry, new PluginsOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: types);
 
@@ -1065,32 +1064,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
         types.FactoryAt(FixtureTypeId, Path.Combine(_root, "repo", "1.0.0", "PluginForPool.dll"))
             .Should().BeOfType<PooledTypeSelection.Selected>().Which.Factory.Should().NotBeSameAs(newer);
-    }
-
-    [Fact]
-    public async Task A_wasm_type_starts_in_place_with_no_native_path()
-    {
-        SetConfig();
-        using (var db = NewDb())
-        {
-            db.PluginInstances.Add(new PluginInstance(_instanceId, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow));
-            db.SaveChanges();
-        }
-
-        var runtime = Substitute.For<IWasmRuntime>();
-        runtime.LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>()).Returns(Substitute.For<IWasmModule>());
-        var wasm = new WasmPluginFactoryProxy(
-            FixtureTypeId, "/installed/wasm/plugin.wasm",
-            new WasmPluginDescriptor("1.0.0", [], WasmPluginKind.NotificationSink, "Wasm", "A wasm type.", "notification", [], [], []),
-            PluginManifestPermissions.Empty, runtime);
-        manager = NewManager(registryFactory: wasm, pooledTypes: new ScriptedPooledTypes((_, _) => throw new InvalidOperationException("a wasm type asks no pool type")), registryTypeId: FixtureTypeId);
-
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
-
-        RequireOk(result);
-        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
-        manager.GetLoadedPlugin(_instanceId).Should().BeOfType<WasmNotificationSinkProxy>();
-        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
     }
 
     [Fact]

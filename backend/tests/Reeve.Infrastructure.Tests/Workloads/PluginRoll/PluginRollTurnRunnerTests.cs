@@ -101,7 +101,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
     public async Task A_targeted_event_without_an_intent_is_dropped()
     {
         await _broadcaster.ProcessMessageAsync(
-            new PluginInstallEvent(Repo, Type, Target, "Native", "leader", Me, IntentId: null), default);
+            new PluginInstallEvent(Repo, Type, Target, "leader", Me, IntentId: null), default);
 
         _locks.Requested.Should().BeEmpty();
         _log.Should().BeEmpty();
@@ -451,7 +451,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
 
         var turn = _broadcaster.ProcessMessageAsync(TurnFor(Me), default);
         await _time.WaitForTimerAsync(TimeSpan.FromSeconds(10));
-        var plain = _broadcaster.ApplyInstallAsync(new PluginInstallEvent(Repo, Type, Target, "Native", "leader"), default);
+        var plain = _broadcaster.ApplyInstallAsync(new PluginInstallEvent(Repo, Type, Target, "leader"), default);
 
         plain.IsCompleted.Should().BeFalse("two activations of one type never run together");
         activation.SetResult(Succeeded());
@@ -511,7 +511,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
         Directory.CreateDirectory(dir);
         _cleanup.Add(dir);
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName),
-            $$"""{"pluginTypeId":"{{Type}}","loader":"native","dllAssetName":"plugin.dll","version":"{{Target}}"}""");
+            $$"""{"pluginTypeId":"{{Type}}","dllAssetName":"plugin.dll","version":"{{Target}}"}""");
         var rePull = Substitute.For<IPluginArtifactRePull>();
         rePull.EnsureArtifactPresentAsync(Guid.Parse(Repo), Target, Arg.Any<CancellationToken>()).Returns(Task.FromResult(dir));
 
@@ -544,13 +544,12 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
             });
         _state.Read(Type).Returns(_ => _records.Read(Type));
 
-        fixture.Installer = new WasmHotInstaller(
-            Substitute.For<Reeve.Infrastructure.Plugins.Wasm.IWasmRegistrar>(), instances,
-            Substitute.For<Reeve.Application.Automations.IAutomationTriggerReloader>(),
+        fixture.Installer = new PluginInstallActivator(
+            instances,
             new Reeve.Tests.Shared.Fakes.FakeEnabledPluginInstanceIds(), rePull, native,
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
-            Substitute.For<IServiceScopeFactory>(), Substitute.For<IPluginRollFenceCheck>(),
-            NullLogger<WasmHotInstaller>.Instance, _records);
+            Substitute.For<IServiceScopeFactory>(),
+            NullLogger<PluginInstallActivator>.Instance, _records);
         return fixture;
     }
 
@@ -563,7 +562,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
         public ReeveWorkflow.Abstractions.IWorkflowBlockFactory Booted { get; } = booted;
         public ReeveWorkflow.Abstractions.IWorkflowBlockFactory Incoming { get; } = incoming;
         public ReeveWorkflow.Abstractions.IWorkflowBlockFactory? AtReload { get; set; }
-        public WasmHotInstaller Installer { get; set; } = null!;
+        public PluginInstallActivator Installer { get; set; } = null!;
     }
 
     private static TypeRuntimeState State(ReplicaTypeState state, string? version) =>
@@ -572,7 +571,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
     private static ActivationOutcome Succeeded() =>
         new(Target, ActivationVerdict.Succeeded, null, [], "activated");
 
-    private PluginInstallEvent TurnFor(string replicaId) => new(Repo, Type, Target, "Native", "leader", replicaId, _intent);
+    private PluginInstallEvent TurnFor(string replicaId) => new(Repo, Type, Target, "leader", replicaId, _intent);
 
     private void Note(string entry)
     {
@@ -607,7 +606,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
     {
         var factory = Substitute.For<IPluginFactory>();
         factory.PluginTypeId.Returns(Type);
-        _registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, version).Should().BeTrue();
+        _registry.Register(factory, version);
     }
 
     private PluginRuntimeRecords NewRecords()

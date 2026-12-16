@@ -357,7 +357,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             ociClient,
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IWasmHotInstaller>(),
+            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
             registrar,
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),

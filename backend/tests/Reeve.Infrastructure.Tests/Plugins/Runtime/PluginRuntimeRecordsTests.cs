@@ -49,7 +49,7 @@ public sealed class PluginRuntimeRecordsTests
     public void Read_returns_booting_until_boot_has_finished()
     {
         var records = NewRecords();
-        _registry.TryRegister(Factory(Type), PluginFactoryOrigin.HotNativeInstall, "2.0.0");
+        _registry.Register(Factory(Type), "2.0.0");
 
         records.Read(Type).State.Should().Be(ReplicaTypeState.Booting);
 
@@ -64,7 +64,7 @@ public sealed class PluginRuntimeRecordsTests
     {
         var records = NewRecords();
         records.MarkBootFinished();
-        _registry.TryRegister(Factory(Type), PluginFactoryOrigin.HotNativeInstall, "2.0.0");
+        _registry.Register(Factory(Type), "2.0.0");
         records.SetFinal(Guid.NewGuid(), Type, "2.0.0", InstanceStatus.Running);
 
         records.Read(Type).Should().Match<TypeRuntimeState>(s => s.State == ReplicaTypeState.LoadedAt && s.Version == "2.0.0");
@@ -80,7 +80,7 @@ public sealed class PluginRuntimeRecordsTests
     {
         var records = NewRecords();
         records.MarkBootFinished();
-        _registry.TryRegister(Factory(Type), PluginFactoryOrigin.HotNativeInstall, "2.0.0");
+        _registry.Register(Factory(Type), "2.0.0");
         records.SetFinal(Guid.NewGuid(), Type, "2.0.0", InstanceStatus.Running);
         _ledger.RecordPartsLoaded(Type, PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, "1.9.0");
 
@@ -116,7 +116,7 @@ public sealed class PluginRuntimeRecordsTests
     {
         var records = NewRecords();
         records.MarkBootFinished();
-        _registry.TryRegister(Factory(Type), PluginFactoryOrigin.HotNativeInstall, "2.0.0");
+        _registry.Register(Factory(Type), "2.0.0");
 
         records.SetFinal(Guid.NewGuid(), "matter", "1.0.0", InstanceStatus.Running);
 
@@ -135,7 +135,7 @@ public sealed class PluginRuntimeRecordsTests
         records.SetStartingVersion(id, Type, "2.0.0");
         records.SetFinal(id, Type, "2.0.0", InstanceStatus.Running);
         records.RecordOccurrence(Type, new FaultSubject.Instance(id), "2.0.0", "boom");
-        _registry.TryRegister(Factory("matter"), PluginFactoryOrigin.HotNativeInstall, "1.0.0");
+        _registry.Register(Factory("matter"), "1.0.0");
         records.Remove(id);
 
         changed.Should().Equal(Type, Type, Type, Type, "matter", Type);
@@ -172,7 +172,7 @@ public sealed class PluginRuntimeRecordsTests
     public void ReadAll_covers_exactly_the_targetable_types()
     {
         var records = NewRecords();
-        _registry.TryRegister(Factory("builtin"), PluginFactoryOrigin.HotNativeInstall, null);
+        _registry.Register(Factory("builtin"), null);
 
         records.ReplaceTargetable(["zwave", "matter"]);
 
@@ -197,7 +197,7 @@ public sealed class PluginRuntimeRecordsTests
     {
         var records = NewRecords();
         records.MarkBootFinished();
-        _registry.TryRegister(Factory(Type), PluginFactoryOrigin.HotNativeInstall, "2.0.0");
+        _registry.Register(Factory(Type), "2.0.0");
         var id = Guid.NewGuid();
         records.SetFinal(id, Type, "2.0.0", InstanceStatus.Running);
         var changed = new List<string>();
@@ -245,7 +245,7 @@ public sealed class PluginRuntimeRecordsTests
     {
         _ledger.RecordNoFactory("trigger-now", "1.4.0");
         var records = NewRecords();
-        _registry.TryRegister(Factory("trigger-now"), PluginFactoryOrigin.HotNativeInstall, "1.5.0").Should().BeTrue();
+        _registry.Register(Factory("trigger-now"), "1.5.0");
 
         records.ReplaceTargetable(["trigger-now"]);
 

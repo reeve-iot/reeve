@@ -600,7 +600,7 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
                 Reeve.Tests.Shared.TestTriggerSync.NoRemovedDevices, _owners, NullLogger<AutomationTriggerMatchGate>.Instance),
             fireDedup: dedup ?? _fireDedup,
             workflowOptions: Options.Create(new WorkflowOptions()), TimeProvider.System, eligibility,
-            Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), phase, TestTriggerSync.Lanes(),
+            TestTriggerSync.DatabaseSource(_scopeFactory), phase, TestTriggerSync.Lanes(),
             new FireStartForwarding(_placement, _poolHost, NullLogger<FireStartForwarding>.Instance));
 
     private static TriggerRunDispatcher NewDispatcher() =>

@@ -44,11 +44,10 @@ public sealed partial class TriggerSyncRunner(
     IOptions<WorkflowOptions> workflowOptions,
     [FromKeyedServices("trigger-start")] TimeProvider timeProvider,
     ReplicaEligibility eligibility,
-    Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard generationGuard,
     ITriggerSyncSource syncSource,
     IReplicaPhase phase,
     TriggerLanes lanes,
-    Placement.FireStartForwarding fireStarts) : IArmedTriggerGrants, Placement.IForwardedFireRuns
+    Placement.FireStartForwarding fireStarts) : Placement.IForwardedFireRuns
 {
     private static readonly TimeSpan TriggerStartTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan NotServingRetryPause = TimeSpan.FromMilliseconds(250);
@@ -69,10 +68,6 @@ public sealed partial class TriggerSyncRunner(
     private readonly Dictionary<Guid, TriggerLane> _armedLanes = [];
 
     private readonly SemaphoreSlim _syncLock = new(1, 1);
-
-    private readonly ConcurrentDictionary<Guid, PluginGrantSnapshot> _armedGrants = new();
-
-    private readonly ConcurrentDictionary<Guid, PluginGrantSnapshot> _staleArms = new();
 
     private readonly Dictionary<TriggerLoop, HashSet<Guid>> _danglingWarned = new()
     {
@@ -286,7 +281,6 @@ public sealed partial class TriggerSyncRunner(
             await StopForcedRestartsAsync(plan.ForceRestartTypes, plan.ActiveTriggers);
         }
 
-        await StopStaleArmsAsync(loop);
 
         AdoptHostLaneArms(plan.HostLaneRows);
 
@@ -338,21 +332,6 @@ public sealed partial class TriggerSyncRunner(
         foreach (var triggerId in toRestart)
         {
             await StopTriggerAsync(triggerId);
-        }
-    }
-
-    private async Task StopStaleArmsAsync(TriggerLoop loop)
-    {
-        foreach (var triggerId in _staleArms.Keys)
-        {
-            var armedLane = _armedLanes.GetValueOrDefault(triggerId, TriggerLane.Leader);
-            if (TriggerLanes.Arms(loop, armedLane)
-                && _staleArms.TryRemove(triggerId, out var seen)
-                && _armedGrants.TryGetValue(triggerId, out var held)
-                && ReferenceEquals(held, seen))
-            {
-                await StopTriggerAsync(triggerId);
-            }
         }
     }
 
@@ -454,8 +433,6 @@ public sealed partial class TriggerSyncRunner(
         OperationCanceledException? cancellationException = null;
         try
         {
-            var builtOn = generationGuard.BeginBuild();
-
             string configurationJson;
             using (var protectorScope = scopeFactory.CreateScope())
             {
@@ -467,7 +444,6 @@ public sealed partial class TriggerSyncRunner(
 
             config[ReservedTriggerIdKey] = trigger.Id.ToString();
             plugin = factory.Create(config);
-            (plugin as IGrantScopedPlugin)?.BuildOn(builtOn);
             var armed = new ArmedTrigger(
                 plugin, new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson), trigger.RunParameters,
                 startCancellation);
@@ -485,31 +461,12 @@ public sealed partial class TriggerSyncRunner(
                 _ = Task.Run(() => ObserveAbandonedStartAsync(trigger.Id, plugin, startTask, attempt, startCancellation), CancellationToken.None);
                 return;
             }
-            var grant = (plugin as IGrantScopedPlugin)?.GrantSnapshot;
-            bool Publish()
-            {
-                ownedStartCancellation = null;
-                return PublishArmed(trigger.Id, armed, grant);
-            }
+            ownedStartCancellation = null;
+            _activeTriggers[trigger.Id] = armed;
+            ClearArmFailure(trigger.Id);
 
-            var publishedArm = grant is null ? Publish() : generationGuard.TryArm(grant.PluginTypeId, builtOn, Publish);
-            if (publishedArm)
-            {
-                ClearArmFailure(trigger.Id);
-
-                LogTriggerStarted(logger, trigger.Id, trigger.TriggerTypeId, trigger.AutomationId);
-                started = true;
-            }
-            else
-            {
-                LogTriggerRearmedAfterGrantChange(logger, trigger.Id, trigger.TriggerTypeId);
-                var dropped = plugin;
-                plugin = null;
-                await StopAndDisposeTriggerAsync(trigger.Id, dropped).ConfigureAwait(false);
-                startCancellation.Dispose();
-                ownedStartCancellation = null;
-                reloader.RequestSyncHere();
-            }
+            LogTriggerStarted(logger, trigger.Id, trigger.TriggerTypeId, trigger.AutomationId);
+            started = true;
         }
         catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
@@ -548,14 +505,6 @@ public sealed partial class TriggerSyncRunner(
         logger.LogWarning("Trigger type '{TriggerTypeId}' not found for trigger {TriggerId}.", trigger.TriggerTypeId, trigger.Id);
         SetArmFailure(trigger, new TriggerArmFailure(
             TriggerArmFailureReason.TypeNotRegistered, null, _timeProvider.GetUtcNow()));
-    }
-
-    private bool PublishArmed(Guid triggerId, ArmedTrigger armed, PluginGrantSnapshot? grant)
-    {
-        _activeTriggers[triggerId] = armed;
-        if (grant is not null)
-            _armedGrants[triggerId] = grant;
-        return true;
     }
 
     private static bool IsStartWorthObserving(
@@ -969,18 +918,8 @@ public sealed partial class TriggerSyncRunner(
         return result;
     }
 
-    IReadOnlyList<ArmedTriggerGrant> IArmedTriggerGrants.ArmedGrants() =>
-        _armedGrants.Select(entry => new ArmedTriggerGrant(entry.Key, entry.Value)).ToArray();
-
-    void IArmedTriggerGrants.RequestRearm(ArmedTriggerGrant seen)
-    {
-        _staleArms[seen.TriggerId] = seen.Grant;
-        reloader.RequestSyncHere();
-    }
-
     private async Task StopTriggerAsync(Guid triggerId)
     {
-        _armedGrants.TryRemove(triggerId, out _);
         _armedLanes.Remove(triggerId);
         if (_activeTriggers.Remove(triggerId, out var state))
         {
@@ -1113,9 +1052,6 @@ public sealed partial class TriggerSyncRunner(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Started trigger {TriggerId} ({TriggerTypeId}) for automation {AutomationId}.")]
     private static partial void LogTriggerStarted(ILogger logger, Guid triggerId, string triggerTypeId, Guid automationId);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Trigger {TriggerId} ({TriggerTypeId}) was built on a permission grant that changed while it started; arming it again.")]
-    private static partial void LogTriggerRearmedAfterGrantChange(ILogger logger, Guid triggerId, string triggerTypeId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Abandoned trigger {TriggerId} start finished with an exception.")]
     private static partial void LogAbandonedStartFailed(ILogger logger, Exception exception, Guid triggerId);

@@ -363,7 +363,7 @@ public sealed class PluginRollStageTests : IDisposable
 
         Working(outcome).Detail.Should().Contain(Peer).And.NotContain(Self);
         _publisher.Turns.Should().ContainSingle().Which.Should().Be(
-            new PluginInstallEvent(Source, Group, Target, "Native", Self, TargetReplicaId: Peer, IntentId: _intent));
+            new PluginInstallEvent(Source, Group, Target, Self, TargetReplicaId: Peer, IntentId: _intent));
         _queue.Turns.Should().BeEmpty();
     }
 
@@ -1515,7 +1515,7 @@ public sealed class PluginRollStageTests : IDisposable
         await UpAsync(stage);
 
         _queue.Turns.Should().ContainSingle().Which.Should().Be(
-            new PluginInstallEvent(Source, Group, Target, "Native", Self, TargetReplicaId: Self, IntentId: _intent));
+            new PluginInstallEvent(Source, Group, Target, Self, TargetReplicaId: Self, IntentId: _intent));
         _publisher.Turns.Should().ContainSingle();
     }
 

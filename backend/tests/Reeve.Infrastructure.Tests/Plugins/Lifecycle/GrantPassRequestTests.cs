@@ -28,7 +28,7 @@ public sealed class GrantPassRequestTests
         var records = new PluginRuntimeRecords(registry, new NativeBootLedger(), new SafeModeState(false, null),
             identity, membership, Substitute.For<ISystemClock>(), Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
         records.MarkBootFinished();
-        return new PluginGrantReconciler(instances, NoTriggers.Instance, NoSubscribers.Instance, logger);
+        return new PluginGrantReconciler(instances, NoSubscribers.Instance, logger);
     }
 
     private static RunningPluginGrant Stale(Guid id)
@@ -81,13 +81,6 @@ public sealed class GrantPassRequestTests
             var exit = new TaskCompletionSource<PluginInstanceManager.LaneAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
             Exits.Add(exit); completion = exit.Task; Completions.Add(completion); return true;
         }
-    }
-
-    private sealed class NoTriggers : IArmedTriggerGrants
-    {
-        internal static readonly NoTriggers Instance = new();
-        public IReadOnlyList<ArmedTriggerGrant> ArmedGrants() => [];
-        public void RequestRearm(ArmedTriggerGrant seen) { }
     }
 
     private sealed class NoSubscribers : IAlertSubscriberGrants

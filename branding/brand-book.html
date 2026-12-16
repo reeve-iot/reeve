@@ -526,8 +526,8 @@
           <div class="icon">
             <svg width="22" height="22" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="5" stroke-linecap="round"/></svg>
           </div>
-          <h4>C# and WebAssembly plugins</h4>
-          <p>Native .NET plugins are trusted, in-process code; WebAssembly plugins run sandboxed with declared permissions.</p>
+          <h4>Native .NET plugins</h4>
+          <p>Native .NET plugins are trusted code that runs in plugin pools, with permissions declared in the manifest.</p>
         </div>
 
         <h3 style="margin-top:8px;">Alert / callout</h3>
@@ -577,7 +577,7 @@
         </h3>
         <div class="voice-item"><span class="badge good">✓</span><q>SignalR drops on a single replica. Add the Redis backplane and enable advisory-lock leader election to fix it.</q></div>
         <div class="voice-item"><span class="badge good">✓</span><q>We go deep on architecture and access control, not wide on integration count. If you need maximum device breadth, Reeve may not fit.</q></div>
-        <div class="voice-item"><span class="badge good">✓</span><q>Sandboxed WebAssembly plugins run with only the permissions they declare.</q></div>
+        <div class="voice-item"><span class="badge good">✓</span><q>Native .NET plugins declare the permissions they need in the manifest.</q></div>
         <div class="voice-item"><span class="badge good">✓</span><q>TL;DR: enable OIDC federation against Keycloak. Step-by-step below.</q></div>
       </div>
 

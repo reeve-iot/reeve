@@ -208,7 +208,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
                 {
                     services.RemoveAll<IPluginInstallActivator>();
                     services.AddSingleton<IPluginInstallActivator>(sp =>
-                        new GatedInstallActivator(sp.GetRequiredService<WasmHotInstaller>(), gate));
+                        new GatedInstallActivator(sp.GetRequiredService<PluginInstallActivator>(), gate));
                 }
             },
         };

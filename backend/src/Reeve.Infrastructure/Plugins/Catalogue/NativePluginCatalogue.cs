@@ -70,9 +70,6 @@ internal sealed partial class NativePluginCatalogue(
 
     public NativeEntryReading Read(InstalledPluginManifest manifest)
     {
-        if (manifest.LoaderKind != PluginLoaderKind.Native)
-            throw new ArgumentException("Only a native manifest has a catalogue entry.", nameof(manifest));
-
         if (PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifest.RawManifestJson))
             return new NativeEntryReading.Refused(NativePluginRefusal.OfEntry(
                 manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath, new PluginEntry.Refused(PluginEntryRefusal.SignatureRetired)));
@@ -434,8 +431,6 @@ internal sealed partial class NativePluginCatalogue(
             var installManifest = choice.Winner!;
             switch (choice.Outcome)
             {
-                case InstalledManifestOutcome.NotNative:
-                    continue;
                 case InstalledManifestOutcome.EntryRefused:
                     RefuseEntry(choice, installManifest, installedVersionByTypeId, ledger, refusals);
                     continue;

@@ -308,7 +308,7 @@ public sealed partial class InstalledPluginFiles(
     }
 
     /// <summary>
-    /// The keys an installed artefact may verify under, native or WASM alike: the repository's pin and the operator's
+    /// The keys an installed artefact may verify under: the repository's pin and the operator's
     /// trusted keys, minus the revoked ones, and for a sideloaded install with no repository the key it verified under at
     /// install unless that key has since been revoked. Never a key the artefact's own manifest names.
     /// </summary>

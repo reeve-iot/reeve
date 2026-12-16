@@ -10,7 +10,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Tests.Plugins.Lifecycle;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
@@ -90,36 +89,6 @@ public sealed class PluginInstanceLifecycleFailureLogTests : PluginInstanceManag
     }
 
     [Fact]
-    public async Task A_wasm_start_missing_a_required_field_is_logged_as_a_warning_when_it_first_faults()
-    {
-        var manager = NewManager(WasmFactoryRequiringWebhook(), logger: _logger);
-
-        var reason = (await manager.StartInstanceWithResultAsync(_instanceId, default))
-            .Should().BeOfType<CallResult.Failed>().Which.Reason;
-
-        reason.Should().Contain("webhookUrl");
-        _logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning
-            && entry.Message == $"Plugin instance {_instanceId} ({TypeId}) was not started at {Registered}: {reason}");
-        manager.GetHealth(_instanceId).Status.Should().Be(PluginHealthStatus.Faulted);
-    }
-
-    [Fact]
-    public async Task A_wasm_start_repeating_the_same_missing_field_fault_is_logged_at_debug()
-    {
-        var manager = NewManager(WasmFactoryRequiringWebhook(), logger: _logger);
-        var reason = (await manager.StartInstanceWithResultAsync(_instanceId, default))
-            .Should().BeOfType<CallResult.Failed>().Which.Reason;
-        _logger.Clear();
-
-        (await manager.StartInstanceWithResultAsync(_instanceId, default)).Should().BeOfType<CallResult.Failed>()
-            .Which.Reason.Should().Be(reason);
-
-        var message = $"Plugin instance {_instanceId} ({TypeId}) was not started at {Registered}: {reason}";
-        _logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Debug && entry.Message == message);
-        _logger.Entries.Should().NotContain(entry => entry.Level == LogLevel.Warning && entry.Message == message);
-    }
-
-    [Fact]
     public async Task A_stop_of_an_unpublished_plugin_whose_stop_throws_is_logged_with_the_exception_and_the_plugin_is_still_disposed()
     {
         var manager = NewManager(logger: _logger);
@@ -155,25 +124,6 @@ public sealed class PluginInstanceLifecycleFailureLogTests : PluginInstanceManag
         await plugin.Disposed.Task.WaitAsync(Guard);
         plugin.Disposes.Should().Be(1);
     }
-
-    private static WasmPluginFactoryProxy WasmFactoryRequiringWebhook() => new(
-        TypeId, "/installed/lazy-dependency/3.0.0/plugin.wasm",
-        new WasmPluginDescriptor(
-            SchemaVersion: "1.0.0",
-            WorkflowBlocks: Array.Empty<WasmBlockDescriptor>(),
-            Kind: WasmPluginKind.NotificationSink,
-            DisplayName: "Lazy",
-            Description: "Sends notifications.",
-            Category: "notification",
-            ConfigSchema: new[] { new PluginConfigField("webhookUrl", "Webhook URL", PluginConfigFieldType.Text, true, false, null, null) },
-            RequestedPermissions: new[] { PluginPermissions.HttpOutbound },
-            RequestedDeviceTypes: Array.Empty<string>()),
-        new PluginManifestPermissions(
-            new[] { PluginPermissions.HttpOutbound },
-            Array.Empty<string>(),
-            Array.Empty<string>(),
-            new[] { "*" }),
-        Substitute.For<IWasmRuntime>());
 
     private sealed class UnpublishedPlugin : IReevePlugin
     {

@@ -13,20 +13,17 @@ internal sealed partial class InstalledSignatureRevalidation(
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
     PluginsOptions options)
 {
-    internal bool TryEntryPathIn(string manifestJson, string targetDir, string nonNativeAssetName, out string path)
+    internal bool TryEntryPathIn(string manifestJson, string targetDir, out string path)
     {
-        var entry = Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, hostRuntime, targetDir).Entry;
-        path = entry switch
-        {
-            Reeve.Application.Versioning.PluginEntry.Resolved native => native.EntryPath,
-            Reeve.Application.Versioning.PluginEntry.NotNative => Path.Combine(targetDir, nonNativeAssetName),
-            _ => string.Empty,
-        };
+        path = Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, hostRuntime, targetDir).Entry
+            is Reeve.Application.Versioning.PluginEntry.Resolved resolved
+                ? resolved.EntryPath
+                : string.Empty;
         return path.Length > 0;
     }
 
-    internal string EntryPathIn(string manifestJson, string targetDir, string nonNativeAssetName) =>
-        TryEntryPathIn(manifestJson, targetDir, nonNativeAssetName, out var path)
+    internal string EntryPathIn(string manifestJson, string targetDir) =>
+        TryEntryPathIn(manifestJson, targetDir, out var path)
             ? path
             : throw new PluginInstallFailedException(PluginRepositoryService.InvalidManifestCode, "The plugin manifest names no usable entry.");
 
@@ -132,7 +129,6 @@ internal sealed partial class InstalledSignatureRevalidation(
         }
 
         var manifest = pinned.Manifest;
-        if (manifest.Loader != Reeve.PluginAbstractions.PluginLoaderKind.Native) return false;
         if (string.IsNullOrWhiteSpace(manifest.DllAssetName)) return false;
 
         var result = manifest.Builds is not null

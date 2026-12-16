@@ -159,7 +159,6 @@ internal sealed class InstalledPluginTypeResolver(
             installation.RepositoryId.ToString("D"),
             installation.PluginTypeId,
             installation.InstalledVersion,
-            Kind: string.Empty,
             replicaIdentity.ReplicaId);
         try
         {

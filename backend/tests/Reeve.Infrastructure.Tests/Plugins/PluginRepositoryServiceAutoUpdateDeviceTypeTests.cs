@@ -274,7 +274,6 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
         {
             PluginsDirectory = pluginsRoot.FullName,
             RequireSignature = false,
-            RequireSignatureWasm = false,
         });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
         {
@@ -301,7 +300,7 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
             oci,
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IWasmHotInstaller>(),
+            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
             Substitute.For<INativePluginTypeRegistrar>(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),

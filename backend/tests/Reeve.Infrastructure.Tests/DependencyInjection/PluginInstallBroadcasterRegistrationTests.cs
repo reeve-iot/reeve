@@ -39,7 +39,7 @@ public sealed class PluginInstallBroadcasterRegistrationTests
         using var provider = services.BuildServiceProvider();
 
         var publisher = provider.GetRequiredService<IPluginInstallPublisher>();
-        await publisher.PublishAsync(new PluginInstallEvent("repo", "type", "1.0.0", "Block", "r1"), default);
+        await publisher.PublishAsync(new PluginInstallEvent("repo", "type", "1.0.0", "r1"), default);
 
         bus.Published.Should().ContainSingle(p => p.Channel == ClusterChannels.PluginInstall);
         provider.GetRequiredService<PluginInstallBroadcaster>().Should().BeSameAs(publisher);

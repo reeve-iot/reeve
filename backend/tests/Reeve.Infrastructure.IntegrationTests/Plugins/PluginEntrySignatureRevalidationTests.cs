@@ -119,7 +119,7 @@ public sealed class PluginEntrySignatureRevalidationTests
             File.WriteAllBytes(Path.Combine(installDir, $"net{major}.0", "Plugin.dll"), bytes);
         }
 
-        var unsigned = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","loader":"native","dllAssetName":"Plugin.dll","builds":[{{string.Join(",", builds)}}]}""";
+        var unsigned = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","dllAssetName":"Plugin.dll","builds":[{{string.Join(",", builds)}}]}""";
         var manifestNode = System.Text.Json.Nodes.JsonNode.Parse(unsigned)!.AsObject();
         for (var i = 0; i < 2; i++)
         {
@@ -164,7 +164,7 @@ public sealed class PluginEntrySignatureRevalidationTests
         }
 
         var sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(installDir, dllName)))).ToLowerInvariant();
-        var manifest = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","sha256":"{{sha256}}","loader":"native","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","dllAssetName":"{{dllName}}"}""";
+        var manifest = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","sha256":"{{sha256}}","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","dllAssetName":"{{dllName}}"}""";
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), repositoryId, version, DateTimeOffset.UnixEpoch, manifest,
             $"registry.example/revalidate:{version}", new string('a', 64), false, DateTimeOffset.UnixEpoch));
@@ -197,7 +197,7 @@ public sealed class PluginEntrySignatureRevalidationTests
             Substitute.For<IOciArtifactClient>(),
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IWasmHotInstaller>(),
+            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
             nativeRegistrar,
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),

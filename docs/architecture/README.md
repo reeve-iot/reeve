@@ -18,7 +18,7 @@ This repository is the platform. It holds:
 - the deployment artefacts (`deploy/`: Docker Compose and the Helm chart) and the repository tooling (`tools/`).
 
 It holds no plugin source and no plugin SDK. Every plugin lives in its own repository, and the SDK (the packages a
-plugin compiles against, the `reeve-plugindev` tool, the plugin template, the WebAssembly contract and the guest SDKs)
+plugin compiles against, the `reeve-plugindev` tool and the plugin template)
 lives in [reeve-sdk](https://github.com/reeve-iot/reeve-sdk).
 
 ## Where it sits among the Reeve repositories
@@ -31,7 +31,7 @@ version every plugin manifest declares, and the plugin index.
 | Repository | Kind | What it provides to the platform |
 |---|---|---|
 | reeve | platform | the backend, the clients, the Matter bridge, the deployment artefacts |
-| [reeve-sdk](https://github.com/reeve-iot/reeve-sdk) | library (NuGet, npm) | the plugin SDK: the ABI packages a plugin compiles against, the adapter and discovery protocols, the packaging contract, the `reeve-plugindev` tool, the plugin template, the test kit, the WebAssembly ABI and the guest SDKs; one version line, which a manifest's `minSdkVersion` names |
+| [reeve-sdk](https://github.com/reeve-iot/reeve-sdk) | library (NuGet, npm) | the plugin SDK: the ABI packages a plugin compiles against, the adapter and discovery protocols, the packaging contract, the `reeve-plugindev` tool, the plugin template, the test kit; one version line, which a manifest's `minSdkVersion` names |
 | [reeve-cluster](https://github.com/reeve-iot/reeve-cluster) | library (NuGet) | single-replica semantics over 1..N replicas on one PostgreSQL: membership, placed units, held slots, the change log ([cluster](cluster.md)) |
 | [reeve-workloads](https://github.com/reeve-iot/reeve-workloads) | library (NuGet) | the workload engine: manifest grammar, providers, reconciler ([workloads](workloads.md)) |
 | [reeve-workflow](https://github.com/reeve-iot/reeve-workflow) | library (NuGet, npm) | the workflow engine and the graph editor ([automation](automation.md)) |
@@ -119,9 +119,8 @@ priority (the lowest priority number, ties broken by source id), whichever sourc
 
 A plugin is a driver plus whatever it chooses to contribute: devices, trigger types, workflow blocks, discovery
 matchers, configuration flows and server-driven views. It is installed from an OCI registry behind the publisher index,
-verified by content, and run either as a .NET assembly in a collectible load context of a pool process or as a
-WebAssembly module. What it can reach is a set of capabilities keyed by the permission codes the operator granted, and
-an ungranted capability is absent. A plugin contributes no code to either client. Detail: [plugins](plugins.md), [plugin
+verified by content, and run as a .NET assembly in a collectible load context of a pool process. What it declares
+it needs is a set of permission codes the operator grants. A plugin contributes no code to either client. Detail: [plugins](plugins.md), [plugin
 trust](security/plugin-trust.md).
 
 ### Where workloads attach
@@ -167,7 +166,7 @@ it. The principles they serve:
   lives only in Redis or in one process's memory.
 - **Contracts grow additively.** Published contracts and persisted enums change by appending, so built
   plugins and stored rows keep working.
-- **The operator is the source of trust.** A native plugin is trusted code, a WASM plugin is sandboxed,
+- **The operator is the source of trust.** A plugin is trusted code,
   workloads run on informed consent, and nothing pretends to be a boundary it is not
   ([known limitations](security/known-limitations.md)).
 - **Deny by default at the edges.** Permissions are a closed catalogue checked in services, outbound

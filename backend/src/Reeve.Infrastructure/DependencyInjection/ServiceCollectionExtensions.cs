@@ -68,7 +68,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.Application.Blueprints;
 using Reeve.Application.Bootstrap;
@@ -625,8 +624,6 @@ public static class ServiceCollectionExtensions
             .AddOptions<AutomationFreshnessOptions>()
             .Bind(configuration.GetSection(AutomationFreshnessOptions.SectionName));
 
-        services.AddSingleton<IWasmRuntime, ExtismWasmRuntime>();
-
         services.AddNativePluginBoot(configuration);
         services.AddSingleton<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Runtime.ITargetableTypes,
@@ -675,12 +672,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease, Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>();
         services.AddSingleton<NativeRegistrar>();
         services.AddSingleton<INativePluginTypeRegistrar>(sp => sp.GetRequiredService<NativeRegistrar>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Wasm.WasmRegistrar>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Wasm.IWasmRegistrar>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Wasm.WasmRegistrar>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Wasm.WasmBootRegistrationActivator>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Wasm.IWasmRegistryReconciler>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Wasm.WasmBootRegistrationActivator>());
         services.AddSingleton<InfrastructureDeviceStateFeed>();
         services.AddSingleton<IDeviceStateFeed>(sp => sp.GetRequiredService<InfrastructureDeviceStateFeed>());
         services.AddSingleton<InfrastructureUserLocationFeed>();
@@ -1844,8 +1835,6 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Automations.Placement.ForwardedFireStartHost>>()));
         services.AddHostedService<Reeve.Infrastructure.Automations.Placement.ForwardedFireStartRelayHandler>();
         services.AddSingleton<Reeve.Infrastructure.Automations.TriggerSyncRunner>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.IArmedTriggerGrants>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Automations.TriggerSyncRunner>());
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.TriggerHostOwnedUnit>(
             Reeve.Infrastructure.Cluster.OwnedUnits.TriggerHostOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
         services.AddHostedService<Reeve.Infrastructure.Automations.FeedDrivenTriggerHostedService>();
@@ -2029,9 +2018,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.IEnabledPluginInstanceIds,
             Reeve.Infrastructure.Plugins.EfEnabledPluginInstanceIds>();
         services.AddScoped<Reeve.Infrastructure.Plugins.PluginSensitiveConfigMigrator>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.WasmHotInstaller>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.IWasmHotInstaller>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.WasmHotInstaller>());
+        services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstallActivator>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginSensitiveConfigMigrationRunner>(
+            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstallActivator>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.RejectedOciTagMemo>();
         services.AddScoped<PluginRepositoryService>();
         services.AddScoped<Reeve.Application.Plugins.IPluginRepositoryService>(sp => sp.GetRequiredService<PluginRepositoryService>());
@@ -2047,7 +2036,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginArtifactRePull>(
             sp => new Reeve.Infrastructure.Plugins.ScopedArtifactRePull(sp.GetRequiredService<IServiceScopeFactory>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstallActivator>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.WasmHotInstaller>());
+            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstallActivator>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginUninstallTombstoneReader,
             Reeve.Infrastructure.Plugins.EfPluginUninstallTombstoneReader>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstallGate,
@@ -2064,7 +2053,6 @@ public static class ServiceCollectionExtensions
                 lockProvider: sp.GetRequiredService<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
                 activator: sp.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstallActivator>(),
                 logger: sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.PluginInstallBroadcaster>>(),
-                reconciler: sp.GetRequiredService<Reeve.Infrastructure.Plugins.Wasm.IWasmRegistryReconciler>(),
                 artifactDeleter: new Reeve.Infrastructure.Plugins.ScopedArtifactDeleter(sp.GetRequiredService<IServiceScopeFactory>()),
                 scopeFactory: sp.GetRequiredService<IServiceScopeFactory>(),
                 clusterBus: sp.GetRequiredService<Reeve.Application.Abstractions.IClusterBus>(),

@@ -128,9 +128,8 @@ rule by which a plugin claims candidates and prefills its install form.
 ## Extension
 
 **Plugin** — the distributed driver package: a manifest plus an artifact, released and versioned on its
-own cadence, that translates one vendor system to and from the canonical model. Runs in the **native**
-lane (a .NET assembly in a pool process, trusted code) or the experimental **WebAssembly** lane (a real capability
-sandbox).
+own cadence, that translates one vendor system to and from the canonical model. Runs as a .NET
+assembly in a pool process, trusted code.
 
 **Adapter** — the out-of-process half of a plugin: a sidecar workload speaking the adapter protocol
 over the session plane to a paired thin **adapter client plugin**. Exists because of
@@ -149,7 +148,7 @@ issues, views, sidecars and tokens. **Dispatch check** — the test a replica ap
 request or to background work: the pinned generation must hold an enabled row for it, at a configuration revision the running
 copy has reached. A refusal reads as "not running".
 
-**Manifest** — the plugin's declaration: loader lane, entry artifact, requested permissions and hosts,
+**Manifest** — the plugin's declaration: entry assembly, requested permissions and hosts,
 compatibility range, optional signature, discovery matchers, configuration schema, and any workload
 deployment section.
 

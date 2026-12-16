@@ -9,7 +9,6 @@ using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.EntityFrameworkCore;
@@ -45,14 +44,11 @@ public sealed class CompilationSweepNativeTypesTests
             blocks.ReplaceOwnedBlocks("declared-owner", [new DeclaredBlock()]);
             return Task.CompletedTask;
         });
-        var reconciler = Substitute.For<IWasmRegistryReconciler>();
-        reconciler.ReconcileMissingAsync(Arg.Any<CancellationToken>()).Returns(0);
         var builder = WebApplication.CreateBuilder();
         builder.Services.AddWorkflows(workflows => workflows.ConfigureDbContext(
             options => options.UseInMemoryDatabase("sweep-" + Guid.NewGuid().ToString("N"))));
         builder.Services.AddSingleton(blocks);
         builder.Services.AddSingleton(boot);
-        builder.Services.AddSingleton(reconciler);
         builder.Services.AddSingleton(NewPluginRegistry());
         await using var host = builder.Build();
         blocks.Find(BlockTypeId).Should().BeNull();

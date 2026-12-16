@@ -380,7 +380,6 @@ public sealed class NativeBlockSwapTests : IDisposable
               "pluginTypeId": "{{pluginTypeId}}",
               "version": "{{Target}}",
               "displayName": "{{pluginTypeId}}",
-              "loader": "native",
               "minSdkVersion": "1.0.0",
               "dllAssetName": "{{entryDll}}"
             }

@@ -589,11 +589,6 @@ template:
           - name: Tls__TrustedCaCertificates
             value: {{ $ca | quote }}
           {{- end }}
-          {{- /* The image runs as an uid with HOME=/ and the root filesystem is read-only, so the Extism/wasmtime
-                 compile cache (under XDG_CACHE_HOME, else $HOME/.cache) has no writable home and every WASM
-                 plugin fails to compile with "Read-only file system". Point it at the writable /tmp emptyDir. */}}
-          - name: XDG_CACHE_HOME
-            value: /tmp/.cache
           {{- /* Before extraEnv on purpose: the last duplicate name wins, so extraEnv can still set any
                  WorkloadObservationReplicationOptions key the chart does not surface. */}}
           {{- include "reeve.observationReplication.env" . | nindent 10 }}

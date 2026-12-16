@@ -63,20 +63,15 @@ internal sealed partial class PluginUpdateSnapshots(
                 ? previousVerifyingKey
                 : candidates[0].PublicKeyMlDsa65;
 
-        var assetName = manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Native
-            ? (manifest.DllAssetName ?? string.Empty)
-            : (manifest.ModuleAssetName ?? string.Empty);
-
         return new PluginSnapshot(
             manifest.PluginTypeId,
-            assetName,
+            manifest.DllAssetName ?? string.Empty,
             manifest.SignedBy,
             predictedStatus,
             predictedKey,
             manifest.Capabilities,
             manifest.Version,
-            PluginReleaseManifest.AnomalyDigest(manifest, release.Sha256),
-            manifest.Loader);
+            PluginReleaseManifest.AnomalyDigest(manifest, release.Sha256));
     }
 
     internal async Task<PluginSnapshot?> BuildPreviousSnapshotAsync(
@@ -174,23 +169,19 @@ internal sealed partial class PluginUpdateSnapshots(
     private static PluginSnapshot SnapshotOfInstalled(
         ManifestDocument manifest, PluginInstallation record, string version, bool signedUnderRetiredAlgorithm)
     {
-        var asset = manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Native
-            ? (manifest.DllAssetName ?? string.Empty)
-            : (manifest.ModuleAssetName ?? string.Empty);
         var digest = manifest.Builds is null
             ? manifest.Sha256
             : PluginReleaseManifest.AnomalyDigest(manifest, string.Equals(record.InstalledVersion, version, StringComparison.Ordinal)
                 ? record.ArtifactSha256 ?? string.Empty : string.Empty);
         return new PluginSnapshot(
             manifest.PluginTypeId,
-            asset,
+            manifest.DllAssetName ?? string.Empty,
             manifest.SignedBy,
             record.SignatureStatus,
             record.VerifyingPublicKeyMlDsa65,
             manifest.Capabilities,
             manifest.Version,
-            digest,
-            manifest.Loader)
+            digest)
         {
             SignedUnderRetiredAlgorithm = signedUnderRetiredAlgorithm,
         };

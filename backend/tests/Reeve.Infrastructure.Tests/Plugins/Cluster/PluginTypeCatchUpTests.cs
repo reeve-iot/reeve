@@ -529,13 +529,13 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     private static PluginTypeState State(PluginTypeState? previous, params (string TypeId, string Version)[] types) =>
         PluginTypeState.Build(types.Select(t => Install(t.TypeId, t.Version)).ToList(), [], previous);
 
-    private void RegisterAt(string typeId, string version) => RegisterFactory(typeId, version).Should().BeTrue();
+    private void RegisterAt(string typeId, string version) => RegisterFactory(typeId, version);
 
-    private bool RegisterFactory(string typeId, string version)
+    private void RegisterFactory(string typeId, string version)
     {
         var factory = Substitute.For<IPluginFactory>();
         factory.PluginTypeId.Returns(typeId);
-        return _registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, version);
+        _registry.Register(factory, version);
     }
 
     private void RegisterInstanceless(string typeId, string version) => _registry.MarkInstanceless(typeId, version);

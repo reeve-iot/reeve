@@ -9,7 +9,6 @@ using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -39,7 +38,6 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
     private readonly IReplicaIdentity _replicaIdentity;
     private readonly IClusterMutexProvider _lockProvider;
     private readonly IPluginInstallActivator _activator;
-    private readonly IWasmRegistryReconciler? _reconciler;
     private readonly IPluginInstalledArtifactDeleter? _artifactDeleter;
     private readonly SemaphoreSlim _orphanSweepGate = new(1, 1);
     private readonly IServiceScopeFactory? _scopeFactory;
@@ -69,7 +67,6 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
         PluginTypeActivationGate activationGate,
         PluginRuntimeRecords runtimeRecords,
         IPluginInstallGate installGate,
-        IWasmRegistryReconciler? reconciler = null,
         IPluginInstalledArtifactDeleter? artifactDeleter = null,
         IServiceScopeFactory? scopeFactory = null,
         PluginRegistry? pluginRegistry = null,
@@ -94,7 +91,6 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
         _replicaIdentity = replicaIdentity;
         _lockProvider = lockProvider;
         _activator = activator;
-        _reconciler = reconciler;
         _artifactDeleter = artifactDeleter;
         _scopeFactory = scopeFactory;
         _clusterBus = clusterBus;
@@ -379,13 +375,10 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
 
     private async Task ForgetUninstalledTypeAsync(string typeId)
     {
-        if (_reconciler?.Evict(typeId) != true)
-        {
-            _pluginRegistry?.Unregister(typeId);
-            _pluginRegistry?.ClearInstanceless(typeId);
-            _pooledTypeRelease?.Release(typeId);
-            _blockRetirements?.Begin(typeId);
-        }
+        _pluginRegistry?.Unregister(typeId);
+        _pluginRegistry?.ClearInstanceless(typeId);
+        _pooledTypeRelease?.Release(typeId);
+        _blockRetirements?.Begin(typeId);
         _runtimeRecords.ForgetPartSwaps(typeId);
         if (_alertSubscribers is not null)
             await _alertSubscribers.WithdrawOwnedAsync(typeId).ConfigureAwait(false);
@@ -437,7 +430,6 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
 
     private bool IsLoadedFromInstallRoot(InstalledPluginManifest manifest) =>
         _pluginRegistry?.IsLoadedFromDirectory(manifest.PluginTypeId, manifest.DirectoryPath) == true
-        || _reconciler?.IsRegisteredFromDirectory(manifest.PluginTypeId, manifest.DirectoryPath) == true
         || (_pluginRegistry is { } registry && !PluginRegistry.BuiltInInstancelessPluginTypeIds.Contains(manifest.PluginTypeId)
             && registry.IsInstanceless(manifest.PluginTypeId));
 

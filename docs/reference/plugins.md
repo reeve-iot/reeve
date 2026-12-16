@@ -8,39 +8,17 @@ above a plugin parses vendor keys or coerces wire values.
 - Publish and install one: [plugin distribution](plugin-distribution.md)
 - What ships today: [integrations](integrations.md)
 
-## Two lanes, two trust levels
+## Nothing sandboxes a plugin
 
-A manifest declares one of two loaders. Both produce the same factory contract and share one
-manifest, permission, consent and install pipeline.
+A plugin is a .NET assembly in a collectible assembly load context in a pool process. It runs with the full trust of
+that process's operating-system user, so it may use arbitrary .NET libraries, native SDKs and raw sockets. The permission
+model is consent, least privilege and an audit trail, not containment. A plugin can reach past its grants by
+reflection, and bypasses the vended HTTP client entirely by constructing its own client or opening a raw socket.
 
-| Loader | Runtime | Boundary | Use it for |
-|---|---|---|---|
-| `native` | A .NET assembly in a collectible assembly load context in a pool process | None — full trust, as that process's operating-system user | Arbitrary .NET libraries, native SDKs, raw sockets |
-| `wasm` | A WebAssembly module in an embedded runtime in the backend | A real capability sandbox | Community and less-trusted code |
-
-Native plugins run with the full trust of their pool process's operating-system user, so the permission model there is
-defence in depth. In the WASM lane an ungranted capability is a host import that returns a wire-level denial, with
-no in-process reflection to escape through.
-
-The WASM lane is experimental. No production plugin is built on it, and a release may extend it, change its ABI
-incompatibly or remove it; see
-[the WASM lane is experimental](../architecture/plugins.md#the-wasm-lane-is-experimental).
-
-A WASM module is a workflow block, a notification sink, an HTTP endpoint or a trigger. The lane has no MQTT: the host
-refuses a module that reports the kind `mqtt-subscriber` or `device-driver` with `removed_kind`, and a module that
-imports `mqtt_publish` fails to load. A plugin that talks to a broker is a native plugin. See the
-[WIT README](https://github.com/reeve-iot/reeve-sdk/blob/main/wit/README.md) for the worlds and imports.
-
-## Nothing sandboxes a native plugin
-
-For native plugins the permission model is consent, least privilege and an audit trail, not
-containment. A native plugin can reach past its grants by reflection, and bypasses the vended HTTP
-client entirely by constructing its own client or opening a raw socket.
-
-Install a native plugin only from a publisher you would trust to run any program on the host.
+Install a plugin only from a publisher you would trust to run any program on the host.
 Installation is not a security boundary, and the sidecar/companion split is not one either — that
 split is about hardware coupling and replication. Network-level controls (cluster network policy, an
-egress firewall) are the only real containment for a native plugin, and they need a network plugin
+egress firewall) are the only real containment for a plugin, and they need a network plugin
 that actually implements network policy.
 
 ## What a plugin may reference
@@ -91,8 +69,7 @@ run concurrently.
 | Dispose | Disposes after stop | Release sockets and native handles |
 
 After stop and dispose the host removes the instance's unclosed state-feed subscriptions, disposes its tracked MQTT
-connections and retires its workload ingestion sink. A later start builds fresh resources. A WASM instance returns its
-module reference when it stops; the runtime frees the module once the calls already in flight return.
+connections and retires its workload ingestion sink. A later start builds fresh resources.
 
 A plugin that throws during start is marked **faulted** and the rest of the application continues. Faulted is set by
 the host and tells a crash from "not started yet", so a plugin never returns it from a health report. Dispose sockets
@@ -148,7 +125,7 @@ joiner too, and the instance stays down until the next recovery sweep or start r
 An operator's write reaches every replica as a generation of two aggregates, `plugin_instance` and `plugin_grant`. A
 request that creates, enables, disables or edits an instance, or changes its permissions, writes and returns. It does
 not start, restart or reload anything itself. The generation that carries the write converges the instance on every
-replica alike, the writer included: a WASM instance runs on each, while a native instance starts at the host of its pool
+replica alike, the writer included: an instance starts at the host of its pool
 and every other replica leaves it out. Installing a plugin type is the exception: it pulls and loads inline, because no
 generation carries the files.
 
@@ -194,15 +171,11 @@ The services a plugin sees are scoped to it:
 
 - The distributed cache is a per-instance view with the key prefix `plugin:{instanceId}:`. Every entry expires within
   30 days, and an entry without a TTL gets 30 days. Deleting an instance deletes its keys with a bounded scan of up to
-  100 000 keys; the rest expire. `cache_get_delete` is at-most-once: a call the guest abandons at its deadline can
-  still delete the value, so a guest that must not lose a value reads it with `cache_get` and removes it afterwards.
+  100 000 keys; the rest expire.
 - A plugin type id longer than 93 characters has no settings namespace. The `settings` facade refuses every read and
   write for it.
 - The audit sink drops any actor the plugin sets and records every action as `plugin/<typeId>/<action>`, so a plugin
   cannot forge a first-party audit entry.
-- A WASM instance's `audit-write`, `issue-raise` and `issue-clear` are limited to 60 calls a minute each and `log` to
-  600 lines a minute. A call past the limit is dropped with one warning per minute. An instance raises at most 64
-  distinct issue codes.
 - The plugin diagnostics payload redacts sensitive config fields for every caller, and replaces string values that look
   like internal URLs. Plugin-contributed diagnostics run under a timeout and a 1 MB cap and return an error envelope
   when they exceed either.
@@ -217,7 +190,7 @@ sub-canvas executor, and its expression evaluator throws. A block that declares 
 `DeclaredOutputsCollect`), generic ports (`TypeParameters`), dynamic ports (`HasDynamicPorts`) outside a native plugin, ports resolved elsewhere
 (`PortsAreResolvedElsewhere`, `RunsWorkflowFrom`), suspension (`CanSuspend`) or an `Expression<T>` or scope-variable
 port is refused on its own: the plugin installs and its other blocks and types load, and the replica logs the refused
-block with every rule it breaks. The rule is the same for a WASM block descriptor. A native plugin's block may declare
+block with every rule it breaks. A plugin's block may declare
 dynamic ports: the node's `InputPorts` and `OutputPorts` configuration lists them with their types, and the pool reads
 each input by the type the backend sends with it. `IsIdempotent` and `IsPrivileged` are allowed. The id `CSharpScript`
 is reserved for the C# script block, which the host does not ship: only a privileged block of the plugin type
@@ -237,11 +210,11 @@ grant wires nothing extra.
 - **A grant is keyed on (repository, plugin type), not on the instance.** Consent is captured once
   per type at first setup; a second instance must not re-ask and must not clobber the grant. An
   in-place update reuses the existing instance row and preserves its enabled state.
-- If the host cannot resolve a plugin's grant at start or when it arms a WASM trigger, the plugin runs with an empty
-  grant, so every permission check refuses. The next grant generation resolves the grant and reloads or re-arms the
+- If the host cannot resolve a plugin's grant at start, the plugin runs with an empty
+  grant, so every permission check refuses. The next grant generation resolves the grant and reloads the
   plugin; a config or repair flow resolves it again on its next attempt.
 - A grant change never applies mid-call. Once it commits, the `plugin_grant` generation carries it to every replica.
-  Each replica reloads the instances it runs, re-arms its WASM triggers and rebuilds its plugin alert subscribers. An
+  Each replica reloads the instances it runs and rebuilds its plugin alert subscribers. An
   unchanged grant reloads nothing. Until a replica has reloaded, a running instance whose facade disagrees with the
   grant is not dispatched to. A subscriber rebuild loses the state the subscriber holds in fields, as a reload does.
 - An existing installation does not gain a newly-requested permission on upgrade. The new code
@@ -284,41 +257,11 @@ its grant admits, and a new source is a manifest host and a new grant, not a row
 Every call through the vended client is summarised into the plugin call log: method, host, path, status, duration. A
 plugin in a pool has no entry in that log, whichever pool: its pool process writes one line per request to the binding's
 log (the instance's or the scope's), and each ends with "(reported by the plugin process)". Bodies, headers and the
-query are never captured, and neither is the path's text, which may hold a credential: the log, and the trace span's
-`url.full` of a call made in the backend (a WASM plugin's), carry the route template the plugin set for the request, or
+query are never captured, and neither is the path's text, which may hold a credential: the log carries the route template the plugin set for the request, or
 a per-process keyed fingerprint of the path. A denial lands on the egress dashboard, attributed to the plugin type and,
 for an instance, the instance (a type scope and the other subjects that are no plugin instance carry the plugin type
 only), and raises an `egress.denied` alert for that subject, host and port that the subject's next allowed call to them
 clears (for a pooled plugin, its next successful connect through the proxy). It raises no plugin issue.
-
-Every WASM module the host loads runs under the same limits, whether it is loaded to read its `describe` at
-install or boot, to run a workflow block, or for a plugin instance or trigger: its memory cannot grow past 512
-pages (32 MiB), and a call that runs longer than 30 seconds is stopped as soon as guest code runs again. Each host
-function the guest calls runs under a deadline of its own, the same 30 seconds, and ends early when the guest's call is
-cancelled (an instance stopping, an event outstaying its timeout); a host function that does not finish in time fails
-with a `host_error`, so a call blocked in one is bounded too. Such a `host_error` says the outcome is unknown: the host
-work was abandoned, not undone, and may still have taken effect. An `http_fetch` `timeoutMs` above that deadline is lowered
-to it, and a fetch without one gets it. A guest
-denied the memory it asked for, or whose call is stopped, fails that call as the plugin's. A `describe` that fails
-this way refuses the module (`describe_failed`), and a block that fails this way fails its node.
-
-A WASM plugin's `http_fetch` hands the guest at most 4 MiB of response body. A larger body — declared
-or streamed — reaches the guest as a `host_error` naming the limit, and a fetch that outstays the
-guest's `timeoutMs` fails with a `host_error` saying so. A HEAD request and a 204/304 carry no body,
-so their status and headers reach the guest as they are, whatever Content-Length they declare. A host
-import whose reply does not fit in the guest's memory, or that returns after its call was cancelled,
-fails that call with a short `host_error` or with no reply, instead of stopping the host.
-
-A WASM export call whose caller cancels it ends as a cancellation, not as the plugin's failure. A start cancelled
-that way leaves the instance stopped, with no new fault in its health; an instance that was already faulted keeps
-the fault it had. A call that outlasts the module's own time limit, or the event pump's per-event limit, still fails
-as the plugin's.
-
-Replacing or uninstalling a WASM plugin releases the module it replaces once the calls running on it return. A workflow
-block resolved before an update runs on whatever version is live when it executes, and retries once if the module it
-picked was retired in between; if the new version no longer exports that block, the guest's own error is the outcome. After an uninstall a stale block
-fails, since no module is left to run it. The runtime caches one compiled module per installed WASM block plugin
-(`reeve_wasm_cached_modules`); the other kinds load a module per instance and keep none cached.
 
 ### Config host tokens
 
@@ -343,7 +286,7 @@ host, a URL of an unlisted scheme without a port, a port outside 1 to 65535, a w
 spelling of an IPv4 address (`127.1`, `0x7f.1`, `3221226004`) and, in `host` mode, a scheme, path or `@`.
 
 **Install check.** The field must be exactly one field of type Text or Password in the plugin's instance config schema
-(a native factory's `ConfigurationSchema`, or the schema a WASM module describes). A field that appears only in a
+(a factory's `ConfigurationSchema`). A field that appears only in a
 config-flow step does not count. Two tokens that differ only in case, or that read one field in both modes, are refused.
 The install checks this against the declaration of the staged manifest, loading no assembly, and refuses a token that
 names no declared field, more than one field or a field of another type as `invalid_manifest`. `reeve-plugindev pack`
@@ -368,7 +311,7 @@ secret that is not being changed (`***`) and a secret reference are not checked 
 
 **Where tokens apply.** The resolved hosts feed the HTTP allowlist of the instance's vended client, which re-checks
 every redirect hop. Workflow blocks, alert subscribers, config
-flows, repair flows and WASM trigger proxies run without instance config, so a token grants them no host. A resolved
+flows and repair flows run without instance config, so a token grants them no host. A resolved
 host passes the same connect-time address rule as any granted host ([network
 egress](../architecture/security/network-egress.md#plugin-egress-to-the-lan)): loopback, link-local, cloud metadata,
 carrier-grade NAT, multicast and unspecified addresses are refused whatever the owner typed, and RFC 1918 and
@@ -416,8 +359,7 @@ resolves through the instances that run on the replica and those that run in a p
 instance id once; a call to the second kind is forwarded to the host of the pool, so it can end as not available when
 the forward ran nothing and as a failed call when it may have run. While the replica is fenced, an empty
 peer list or a not-available error means "not now", not "no such peer": the peer keeps running and answers again after
-readmission, so the plugin re-queries or retries. A WASM guest sees it as `not_supported` with code `peer_unavailable`,
-which is the same mapping a missing peer gets, so a guest must not treat that code as permanent.
+readmission, so the plugin re-queries or retries.
 
 Where such a contract is a **category** rather than one pair's private arrangement, its wire shape
 ships in `Reeve.PluginAbstractions` so the two sides cannot drift and neither has to copy the other's
@@ -431,7 +373,7 @@ and the version field in the frame, not the package version, is what a receiver 
 Every replica installs every plugin type and reads its manifest, and what differs is where an instance runs. A native
 plugin has one copy: its instances run in the pool its type is assigned to, at the host of that pool only, which is the
 replica that holds the pool's session. The other replicas read the loaded and pending build of such an instance from the
-host's status report and forward a call for it to the host. A WASM plugin has no pool and runs on every replica.
+host's status report and forward a call for it to the host.
 
 ### Plugin instance health
 
@@ -531,8 +473,7 @@ when its cluster lease runs out, but there is no overall wait timeout. It proces
 census.
 See [running multiple replicas](../operations/running-multiple-replicas.md#a-plugin-update-reloads-one-replica-at-a-time).
 
-- **Never keep device state in plugin memory.** A pool process is replaced or moved, and a WASM plugin runs on every
-  replica, so a cache goes stale and produces wrong behaviour.
+- **Never keep device state in plugin memory.** A pool process is replaced or moved, so a cache goes stale and produces wrong behaviour.
 - Take a lease from the connection-ownership facade before opening a long-lived connection, observe
   its `Lost` token (or poll `IsStillOwnedAsync`), and self-fence when it is lost. `Lost` is final. It fires at a
   fence, at a drain start and at disposal. At a drain the lease stays held until the plugin disposes it, so close
@@ -572,9 +513,8 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
 ## Which entry file loads
 
 A release's `reeve-plugin.json` names its entry; the host never globs a filename for an installed type. One
-resolver reads the manifest for every kind: a native manifest yields the entry assembly under the version
-directory, a WebAssembly manifest yields only the release facts (hash, signature, floor) and is left to the
-WebAssembly lane.
+resolver reads the manifest for every kind: a manifest yields the entry assembly under the version
+directory.
 
 A release with several builds is selected at load time, every time. A flat manifest has one build, in the
 version directory itself. A `builds` list has one build per target framework, in `<version>/<framework>/`, and the
@@ -616,7 +556,7 @@ that verified the install is the candidate, unless it has since been revoked. A 
 installation record declines with `signing_info_unavailable`. A hot registration verifies as boot does, before it
 registers anything and without loading the assembly: it refuses an entry that is not a managed assembly
 (`not_a_managed_assembly`) and, under `Plugins:RequireSignature`, a signature that does not verify
-(`signature_rejected`); a manifest of another loader is declined as `not_native`.
+(`signature_rejected`).
 
 The install gate and the auto-update pre-check run the same selection on a `builds` list, before any download, so the
 refusal and the floor it names are the selected ones. A `targetFramework` is `netN.0` with N below 1000.
@@ -650,7 +590,7 @@ running, a deadline passes) is not a verdict: the reload goes on and the start v
 the target version naming the refusal, the running instance keeps running, is not marked faulted and keeps answering,
 and the request answers 409 with the refusal's reason. A verification refusal is recorded once on the type and in the
 `plugin.load.rejected` audit entry, and once on the instance; a floor refusal is audited `plugin.load.rejected`
-(`plugin.compatibility.warned` under `Warn`). A factory a host registers itself and a WebAssembly type are reloaded
+(`plugin.compatibility.warned` under `Warn`). A factory a host registers itself is reloaded
 without the verification. Metadata checks that need no running pool (the manifest's capabilities against the code, the
 type id against the manifest) are `reeve-plugindev validate`'s; the host refuses a type id mismatch when the instance
 starts. The hash is tracked per assembly path, not per instance, and is never persisted: one artifact backs many

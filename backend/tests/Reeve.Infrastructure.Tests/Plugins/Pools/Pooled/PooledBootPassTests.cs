@@ -9,7 +9,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
@@ -169,8 +168,6 @@ public sealed class PooledBootPassTests : PooledManagerTestBase, IAsyncLifetime
         var options = Options.Create(new PluginsOptions { PluginsDirectory = _root });
         return new PluginHostedService(
             manager!, Registry,
-            new WasmBootRegistrationActivator(Substitute.For<IWasmRegistrar>(), Registry, options,
-                NullLogger<WasmBootRegistrationActivator>.Instance, scopes, _records),
             new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(), NullLogger<PluginArtifactBootReconciler>.Instance),
             new PluginOrphanArtifactBootReporter(
                 new Reeve.Tests.Shared.Fakes.FakePluginInstallationRecords(), options, NullLogger<PluginOrphanArtifactBootReporter>.Instance),

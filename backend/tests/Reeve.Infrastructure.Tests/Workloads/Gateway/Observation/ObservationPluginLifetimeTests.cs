@@ -170,8 +170,8 @@ public sealed class ObservationPluginLifetimeTests : PluginInstanceManagerExitTe
     private async Task EnsureRunningAsync(PluginInstanceManager manager, HowItEnds way, ObservingFactory factory)
     {
         if (manager.IsInstanceRunning(_instanceId)) return;
-        if (way == HowItEnds.StopThenUninstall) Registry.TryRegister(
-            factory, PluginFactoryOrigin.HotNativeInstall, "4.0.0").Should().BeTrue();
+        if (way == HowItEnds.StopThenUninstall) Registry.Register(
+            factory, "4.0.0");
         await manager.StartInstanceAsync(_instanceId, default);
     }
 

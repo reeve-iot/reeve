@@ -135,7 +135,7 @@ public sealed class ActivationRemedyFunctionTests
 
     [Fact]
     public void A_registration_refusal_that_does_not_repeat_needs_a_restart() =>
-        Classify(Ran(RegResult(new CallResult.Failed("module_unreadable", null)))).Remedy
+        Classify(Ran(RegResult(new CallResult.Failed("entry_dll_missing", null)))).Remedy
             .Should().Be(ActivationRemedy.Restart);
 
     [Fact]
@@ -224,16 +224,6 @@ public sealed class ActivationRemedyFunctionTests
 
         remedy.Should().Be(ActivationRemedy.Restart);
         reason.Should().Be(outcome.Reason);
-    }
-
-    [Fact]
-    public void A_wasm_start_that_faults_in_the_versions_own_code_needs_no_remedy()
-    {
-        var (remedy, reason) = Classify(
-            Ran(RegOk(), Start(new CallResult.Failed("describe trapped", V))));
-
-        remedy.Should().Be(ActivationRemedy.None);
-        reason.Should().BeNull();
     }
 
     [Fact]
@@ -362,17 +352,17 @@ public sealed class ActivationRemedyFunctionTests
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
-    public void A_wasm_start_that_faults_in_a_host_step_needs_a_restart() =>
+    public void A_start_that_faults_in_a_host_step_needs_a_restart() =>
         Classify(Ran(RegOk(), Start(new CallResult.Failed("db down", null))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
-    public void A_wasm_start_that_faults_at_another_version_needs_a_restart() =>
+    public void A_start_that_faults_at_another_version_needs_a_restart() =>
         Classify(Ran(RegOk(), Start(new CallResult.Failed("x", "1.9.0"))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
-    public void A_wasm_start_cancelled_alone_needs_a_restart_and_is_not_the_instances_fault()
+    public void A_start_cancelled_alone_needs_a_restart_and_is_not_the_instances_fault()
     {
         var (remedy, reason) = Classify(Ran(RegOk(), Start(new CallResult.Cancelled())));
 
@@ -381,19 +371,19 @@ public sealed class ActivationRemedyFunctionTests
     }
 
     [Fact]
-    public void A_wasm_start_fault_beside_a_cancelled_start_needs_a_restart() =>
+    public void A_start_fault_beside_a_cancelled_start_needs_a_restart() =>
         Classify(
                 Ran(RegOk(), Start(new CallResult.Failed("x", V)), Start(new CallResult.Cancelled())))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
-    public void A_wasm_start_fault_beside_a_gone_start_needs_no_remedy() =>
+    public void A_start_fault_beside_a_gone_start_needs_no_remedy() =>
         Classify(
                 Ran(RegOk(), Start(new CallResult.Failed("x", V)), Start(new CallResult.Gone())))
             .Remedy.Should().Be(ActivationRemedy.None);
 
     [Fact]
-    public void A_wasm_start_fault_beside_a_host_failure_needs_a_restart_naming_the_host_failure()
+    public void A_start_fault_beside_a_host_failure_needs_a_restart_naming_the_host_failure()
     {
         var outcome = ActivationOutcome.Ran(
             V,
@@ -408,33 +398,33 @@ public sealed class ActivationRemedyFunctionTests
     }
 
     [Fact]
-    public void A_wasm_start_fault_on_a_stopping_replica_needs_a_restart() =>
+    public void A_start_fault_on_a_stopping_replica_needs_a_restart() =>
         Classify(RanStopping(RegOk(), Start(new CallResult.Failed("x", V))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
-    public void A_wasm_start_fault_after_a_registration_at_another_version_needs_a_restart() =>
+    public void A_start_fault_after_a_registration_at_another_version_needs_a_restart() =>
         Classify(Ran(RegOk("1.9.0"), Start(new CallResult.Failed("x", V))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
-    public void A_wasm_registration_failure_at_the_version_needs_a_restart() =>
-        Classify(Ran(RegResult(new CallResult.Failed("module_unreadable", V))))
+    public void A_registration_failure_at_the_version_needs_a_restart() =>
+        Classify(Ran(RegResult(new CallResult.Failed("entry_dll_missing", V))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
-    public void Several_wasm_start_faults_in_the_versions_own_code_need_no_remedy() =>
+    public void Several_start_faults_in_the_versions_own_code_need_no_remedy() =>
         Classify(
                 Ran(RegOk(), Start(new CallResult.Failed("x", V)), Start(new CallResult.Failed("y", V))))
             .Remedy.Should().Be(ActivationRemedy.None);
 
     [Fact]
-    public void A_version_floor_in_a_wasm_start_still_needs_a_host_upgrade() =>
+    public void A_version_floor_in_a_start_still_needs_a_host_upgrade() =>
         Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V) { UpgradeHostCures = true })))
             .Remedy.Should().Be(ActivationRemedy.UpgradeHost);
 
     [Fact]
-    public void A_wasm_start_fault_with_parts_after_restart_needs_no_remedy() =>
+    public void A_start_fault_with_parts_after_restart_needs_no_remedy() =>
         Classify(Ran(RegOk(), Start(new CallResult.Failed("describe trapped", V))), partsAfterRestart: AfterRestartText)
             .Remedy.Should().Be(ActivationRemedy.None);
 }

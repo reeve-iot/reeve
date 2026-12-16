@@ -502,7 +502,7 @@ public sealed class PluginHealthViewTests
     }
 
     [Fact]
-    public async Task A_wasm_instance_is_never_read_as_a_pool_cause_whatever_the_pools_hold()
+    public async Task An_in_process_instance_is_never_read_as_a_pool_cause_whatever_the_pools_hold()
     {
         factories[Instance.PluginTypeId] = Substitute.For<IPluginFactory>();
         Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);

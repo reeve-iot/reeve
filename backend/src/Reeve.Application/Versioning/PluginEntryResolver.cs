@@ -56,8 +56,6 @@ public abstract record PluginEntry
 {
     private PluginEntry() { }
 
-    public sealed record NotNative : PluginEntry;
-
     public sealed record Resolved(string EntryPath) : PluginEntry
     {
         public string EntryPath { get; } = !string.IsNullOrWhiteSpace(EntryPath)
@@ -101,8 +99,6 @@ public abstract record PluginEntry
     }
 }
 
-public sealed record WasmFloorJudgement(PluginEntry.Refused? Refusal, SemVer? UnmetFloor);
-
 public sealed record PluginEntryResolution(PluginReleaseFacts Release, PluginEntry Entry);
 
 public static class PluginEntryResolver
@@ -120,10 +116,6 @@ public static class PluginEntryResolver
             return new PluginEntryResolution(Empty, new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest));
         var root = document.RootElement;
         var facts = Facts(manifestJson!, root);
-        if (string.Equals(String(root, "loader")?.Trim(), "wasm", StringComparison.OrdinalIgnoreCase))
-        {
-            return new PluginEntryResolution(facts, new PluginEntry.NotNative());
-        }
         if (PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
             return new PluginEntryResolution(facts, new PluginEntry.Refused(PluginEntryRefusal.SignatureRetired));
         var dllName = String(root, "dllAssetName");
@@ -177,25 +169,6 @@ public static class PluginEntryResolver
 
     private static PluginEntry.Refused SdkRefusal(SemVer? floor, SdkCompatibilityVerdict verdict) =>
         new(PluginEntryRefusal.SdkIncompatible, null, floor, verdict);
-
-    public static PluginEntry.Refused? JudgeWasmFloor(string? manifestJson, IHostRuntimeVersion host) =>
-        JudgeWasm(manifestJson, host).Refusal;
-
-    public static WasmFloorJudgement JudgeWasm(string? manifestJson, IHostRuntimeVersion host)
-    {
-        if (PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
-            return new WasmFloorJudgement(new PluginEntry.Refused(PluginEntryRefusal.SignatureRetired), null);
-        var reading = PluginBuildsReader.Read(manifestJson);
-        if (reading.InvalidDetail is not null || reading.Builds.Count == 0)
-            return new WasmFloorJudgement(new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest), null);
-        var floor = reading.Builds[0].SdkFloor;
-        var verdict = SdkCompatibility.Judge(host.SdkVersion, floor);
-        if (verdict.IsCompatible)
-            return new WasmFloorJudgement(null, null);
-        return host.WarnOnFloor && verdict.IsWarnable
-            ? new WasmFloorJudgement(null, floor)
-            : new WasmFloorJudgement(SdkRefusal(floor, verdict), null);
-    }
 
     public static PluginEntryResolution Resolve(string? manifestJson, string versionDirectory, IHostRuntimeVersion host)
     {

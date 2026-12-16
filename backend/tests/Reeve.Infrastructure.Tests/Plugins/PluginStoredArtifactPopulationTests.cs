@@ -32,15 +32,14 @@ public sealed class PluginStoredArtifactPopulationTests : IDisposable
 {
     private const string PluginTypeId = "zigbee2mqtt";
     private const string Version = "1.1.0";
-    private const string ModuleAssetName = "plugin.wasm";
-    private const string AbiVersion = "1.0.0";
+    private const string ModuleAssetName = "plugin.dll";
     private const string OciHost = "registry.example";
     private const string GitHubSlug = "acme/zigbee2mqtt";
     private const string GitHubAssetUrl =
         "https://github.com/acme/zigbee2mqtt/releases/download/v1.1.0/" + ModuleAssetName;
 
-    private static readonly byte[] Module = WasmModule(0x11);
-    private static readonly byte[] OtherModule = WasmModule(0x22);
+    private static readonly byte[] Module = NativeModule(0x11);
+    private static readonly byte[] OtherModule = NativeModule(0x22);
     private static readonly byte[] LayerBlob = TarWith(ModuleAssetName, Module);
     private static readonly string ModuleDigest = Sha256Hex(Module);
     private static readonly string OtherModuleDigest = Sha256Hex(OtherModule);
@@ -301,12 +300,12 @@ public sealed class PluginStoredArtifactPopulationTests : IDisposable
     private static string Sha256Hex(byte[] content)
         => Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
 
-    private static byte[] WasmModule(byte filler)
+    private static byte[] NativeModule(byte filler)
     {
-        var module = new byte[72];
-        module[0] = 0x00; module[1] = 0x61; module[2] = 0x73; module[3] = 0x6D;
-        module[4] = 0x01; module[5] = 0x00; module[6] = 0x00; module[7] = 0x00;
-        Array.Fill(module, filler, 8, module.Length - 8);
+        var assembly = File.ReadAllBytes(Reeve.Tests.Shared.PluginFixtureEntry.FilePath);
+        var module = new byte[assembly.Length + 64];
+        assembly.CopyTo(module, 0);
+        Array.Fill(module, filler, assembly.Length, 64);
         return module;
     }
 
@@ -328,9 +327,7 @@ public sealed class PluginStoredArtifactPopulationTests : IDisposable
       "pluginTypeId": "{{PluginTypeId}}",
       "version": "{{version}}",
       "displayName": "Zigbee2MQTT",
-      "loader": "wasm",
-      "moduleAssetName": "{{ModuleAssetName}}",
-      "abiVersion": "{{AbiVersion}}",
+      "dllAssetName": "{{ModuleAssetName}}",
       "minSdkVersion": "1.0.0",
       "sha256": "{{sha256}}"
     }
@@ -368,7 +365,7 @@ public sealed class PluginStoredArtifactPopulationTests : IDisposable
             ociClient,
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IWasmHotInstaller>(),
+            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
             Substitute.For<INativePluginTypeRegistrar>(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),

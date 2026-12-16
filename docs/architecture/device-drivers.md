@@ -47,29 +47,6 @@ A removal of a device's last source that a utility meter reads from does not del
 marks the source offline and raises an alert for the user, and the call returns normally. Reporting the source again
 brings the kept device back online.
 
-### A WASM plugin's state is the canonical record it names
-
-A WASM plugin reports a device's state through one import, `device-emit-state`, and its document is the canonical record
-itself, in the canonical wire form and named by its `type`:
-
-```json
-{"type":"Switch","channels":[{"index":1,"isOn":true}]}
-```
-
-The host reads it with the reader that reads stored typed state and passes it to the sink's canonical
-overload. A document with no `type`, or whose `type` is not a canonical device type, stays raw state;
-one that names a canonical type but is not that type's record, or names `Unknown`, is refused with
-`invalid_request`. The host does not compare the record's type with the announced device kind. A WASM
-plugin passes no vendor payload beside the record, so its source keeps no raw payload. A channel is
-addressed by its canonical key (`switch.channels[1].isOn`); a document keyed `switch.isOn` names a key
-no catalogue holds and lands as raw state.
-
-The WIT already says the document is canonical state with the host as its schema authority, so a WASM plugin
-needs nothing beyond that one import. No WASM kind has a command path, so a device a WASM plugin reports takes no
-commands. The host does not project raw state through the announced descriptor,
-because that would be the framework-side projector the [driver rule](constraints.md#plugins-are-drivers-the-framework-never-translates)
-rules out.
-
 ### The four parts of a driver
 
 1. **A discovery registry**: a concurrent map from whatever id the *state* event carries to the whole
@@ -358,7 +335,7 @@ optional `IDeviceSourceRemovalHandler`:
 - A removal the plugin itself reported through `IDeviceEventSink.DeviceRemovedAsync` is not announced.
   A replica that crashes between the commit and the call, an unreachable adapter or a timeout leave the
   plugin untold; the source is already gone in Reeve, and the plugin decides what a retry means. Treat
-  the notice as idempotent. WASM plugins never receive it.
+  the notice as idempotent.
 
 ## Reporting problems to the operator
 

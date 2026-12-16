@@ -168,30 +168,6 @@ public sealed class NativeHotInstallTypeVisibilityTests
         registry.IsLoaded(FixtureTypeId).Should().BeFalse();
     }
 
-    [Fact]
-    public async Task A_wasm_manifest_is_declined_by_the_native_registrar()
-    {
-        var (_, _, registrar, _) = CreateHarness(nameof(A_wasm_manifest_is_declined_by_the_native_registrar));
-
-        var wasmDir = Path.Combine(CreateTempRoot(), Guid.NewGuid().ToString("D"), "1.0.0");
-        Directory.CreateDirectory(wasmDir);
-        File.WriteAllText(Path.Combine(wasmDir, "module.wasm"), "\0asm-not-really");
-        File.WriteAllText(Path.Combine(wasmDir, "reeve-plugin.json"), $$"""
-            {
-              "pluginTypeId": "{{FixtureTypeId}}",
-              "version": "1.0.0",
-              "displayName": "Wasm thing",
-              "loader": "wasm",
-              "minSdkVersion": "{{DeclaredManifests.MinSdkVersion}}",
-              "moduleAssetName": "module.wasm",
-              "abiVersion": "1.0.0",
-              "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-            }
-            """);
-
-        (await registrar.RegisterFromDirectoryAsync(wasmDir, null, CancellationToken.None)).DeclineReason.Should().Be("not_native");
-    }
-
     private (PluginManagementService Service, PluginRegistry Registry, INativePluginTypeRegistrar Registrar, string InstallDir)
         CreateHarness(string testName)
     {

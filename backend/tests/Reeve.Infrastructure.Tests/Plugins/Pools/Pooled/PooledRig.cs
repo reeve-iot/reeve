@@ -165,7 +165,7 @@ internal sealed class PooledRig : IAsyncDisposable
     private static PluginRegistry RegistryOf(PooledPluginFactory factory)
     {
         var registry = PooledFactories.EmptyRegistry(TimeProvider.System);
-        registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
+        registry.Register(factory, "1.0.0");
         return registry;
     }
 

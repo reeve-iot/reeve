@@ -51,8 +51,8 @@ public sealed class FireDedupKeyTests
     public void A_canonical_state_without_payload_or_observed_at_gets_the_same_payload_named_key_on_every_replica()
     {
         var values = new Dictionary<string, string?> { ["switch.channels[0].isOn"] = "true", ["sensor.power"] = "12" };
-        var replicaA = new DeviceStateSnapshot(Device, "wasm/plug", string.Empty, DateTimeOffset.UtcNow) { CanonicalState = values };
-        var replicaB = new DeviceStateSnapshot(Device, "wasm/plug", null, DateTimeOffset.UtcNow.AddSeconds(3))
+        var replicaA = new DeviceStateSnapshot(Device, "driver/plug", string.Empty, DateTimeOffset.UtcNow) { CanonicalState = values };
+        var replicaB = new DeviceStateSnapshot(Device, "driver/plug", null, DateTimeOffset.UtcNow.AddSeconds(3))
         {
             CanonicalState = values.Reverse().ToDictionary(pair => pair.Key, pair => pair.Value),
         };

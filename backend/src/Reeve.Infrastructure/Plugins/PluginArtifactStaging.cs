@@ -10,7 +10,6 @@ internal sealed class PluginArtifactStaging(
     ITrustedKeysSource trustedKeysSource,
     IAuditWriter auditWriter,
     Reeve.Application.Repositories.IRepositoryCredentialStore credentialStore,
-    IWasmHotInstaller wasmHotInstaller,
     Pools.Pooled.PooledPartsDescriber partsDescriber,
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
     PluginsOptions options,
@@ -38,7 +37,7 @@ internal sealed class PluginArtifactStaging(
         await PluginArtifactDigestMarker.WriteAsync(layerStaging.Directory, release.Sha256, cancellationToken);
 
         var anomalies = await JudgeAnomaliesAsync(attempt, signature, cancellationToken);
-        await RefuseHostFaultsAsync(attempt, layerStaging, stagedPath, inspectedPath, cancellationToken);
+        await RefuseHostFaultsAsync(attempt, inspectedPath, cancellationToken);
 
         if (anomalies.Count > 0)
         {
@@ -115,9 +114,6 @@ internal sealed class PluginArtifactStaging(
     private async Task<string> ResolveInspectedEntryAsync(
         PluginInstallAttempt attempt, PluginLayerStaging layerStaging, string stagedPath, CancellationToken cancellationToken)
     {
-        if (attempt.IsWasm)
-            return stagedPath;
-
         var release = attempt.Release;
         var selection = Reeve.Application.Versioning.PluginEntryResolver.Resolve(release.ManifestJson, layerStaging.Directory, hostRuntime).Entry;
         if (selection is Reeve.Application.Versioning.PluginEntry.Resolved selected)
@@ -145,13 +141,11 @@ internal sealed class PluginArtifactStaging(
             ? (verified.Signature, options.RequireSignature && verified.Signature.Status != SignatureStatus.Verified)
             : PluginArtifactVerification.ResolveInstallSignature(
                 stagedPath,
-                attempt.IsWasm,
                 release.ManifestJson,
                 Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(release.ManifestJson).Signature,
                 manifest.SignedBy,
                 signingCandidates,
-                options.RequireSignature,
-                options.RequireSignatureWasm);
+                options.RequireSignature);
 
         if (signatureBlocksInstall)
         {
@@ -170,7 +164,7 @@ internal sealed class PluginArtifactStaging(
                 cancellationToken);
 
             throw new PluginInstallFailedException(PluginRepositoryService.SignatureRequiredCode,
-                $"Plugin signature verification failed ({reason}). {(attempt.IsWasm ? "Plugins:RequireSignatureWasm" : "Plugins:RequireSignature")} is enabled.");
+                $"Plugin signature verification failed ({reason}). Plugins:RequireSignature is enabled.");
         }
 
         var sigAuditAction = sigResult.Status switch
@@ -204,8 +198,7 @@ internal sealed class PluginArtifactStaging(
             sigResult.VerifyingPublicKeyMlDsa65,
             manifest.Capabilities,
             manifest.Version,
-            PluginReleaseManifest.AnomalyDigest(manifest, release.Sha256),
-            manifest.Loader);
+            PluginReleaseManifest.AnomalyDigest(manifest, release.Sha256));
 
         var previousSnapshot = await snapshots.BuildPreviousSnapshotAsync(repo.Id, manifest.PluginTypeId, release.Version, cancellationToken);
         var anomalies = PluginUpdateAnomalyDetector.Detect(previousSnapshot, candidateSnapshot)
@@ -232,22 +225,9 @@ internal sealed class PluginArtifactStaging(
     }
 
     private async Task RefuseHostFaultsAsync(
-        PluginInstallAttempt attempt, PluginLayerStaging layerStaging, string stagedPath, string inspectedPath,
-        CancellationToken cancellationToken)
+        PluginInstallAttempt attempt, string inspectedPath, CancellationToken cancellationToken)
     {
-        var manifest = attempt.Manifest;
-        IReadOnlyList<PluginConfigHostFault> hostFaults = [];
-        if (!attempt.IsWasm)
-        {
-            hostFaults = await JudgeNativeDeclarationAsync(attempt, inspectedPath, manifest.Declared!, cancellationToken);
-        }
-        else if (PluginConfigHostToken.AnyIn(manifest.Permissions.Hosts))
-        {
-            hostFaults = await wasmHotInstaller.ConfigHostFaultsAsync(
-                attempt.IsList ? Path.Combine(layerStaging.Directory, attempt.EntryAssetName) : stagedPath,
-                manifest.Permissions.Hosts, cancellationToken);
-        }
-
+        var hostFaults = await JudgeNativeDeclarationAsync(attempt, inspectedPath, attempt.Manifest.Declared!, cancellationToken);
         if (hostFaults.Count == 0)
             return;
 

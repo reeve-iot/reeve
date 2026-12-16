@@ -198,11 +198,9 @@ workflow downloads a pinned `oras` release and checks it against its published S
 
 ## Trust model
 
-A **native** plugin is trusted code that shares a pool process with the other plugins of the pool. Its declared
+A plugin is trusted code that shares a pool process with the other plugins of the pool. Its declared
 permissions are consent and an audit trail, not containment: an operator installing it is
-deciding to run your program on their server. A **WebAssembly** plugin runs in a
-real capability sandbox, which is the lane to prefer for community code. That
-lane is experimental: a release may change its ABI incompatibly or remove it.
+deciding to run your program on their server.
 
 The contribution kit helps you build and test a plugin; it does not sandbox one. `PluginHarness` simulates host services for offline unit testing, and
 the pre-flight validator catches honest mistakes — a missing required interface,

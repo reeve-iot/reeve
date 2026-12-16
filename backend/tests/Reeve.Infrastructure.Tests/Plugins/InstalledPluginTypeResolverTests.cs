@@ -48,7 +48,7 @@ public sealed class InstalledPluginTypeResolverTests
     [Fact]
     public async Task A_type_uninstalled_in_the_pinned_state_is_not_resolved_from_a_stale_registry()
     {
-        registry.TryRegister(Factory(), PluginFactoryOrigin.HotNativeInstall, "1.0.0");
+        registry.Register(Factory(), "1.0.0");
         var view = Substitute.For<IConfigView<PluginTypeState>>();
         view.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal)
         {
@@ -71,7 +71,7 @@ public sealed class InstalledPluginTypeResolverTests
     [Fact]
     public async Task A_padded_id_of_a_type_loaded_here_is_not_found_and_nothing_is_applied()
     {
-        registry.TryRegister(Factory(), PluginFactoryOrigin.HotNativeInstall, null);
+        registry.Register(Factory(), null);
         using var resolver = Build(installed: true, LongTimeout);
 
         var act = () => resolver.ResolveAsync($" {TypeId}", CancellationToken.None).WaitAsync(PromptAnswer);
@@ -115,7 +115,7 @@ public sealed class InstalledPluginTypeResolverTests
             .Returns(async _ =>
             {
                 await release.Task;
-                registry.TryRegister(Factory(), PluginFactoryOrigin.HotNativeInstall, null);
+                registry.Register(Factory(), null);
                 registered.SetResult();
                 return Applied;
             });
@@ -145,7 +145,7 @@ public sealed class InstalledPluginTypeResolverTests
     }
 
     [Fact]
-    public async Task A_stale_instanceless_mark_from_an_older_wasm_version_does_not_hide_a_declined_native_version()
+    public async Task A_stale_instanceless_mark_from_an_older_version_does_not_hide_a_declined_native_version()
     {
         registry.MarkInstanceless(TypeId, "1.0.0");
         applier.ApplyInstallAsync(Arg.Any<PluginInstallEvent>(), Arg.Any<CancellationToken>())
@@ -186,7 +186,7 @@ public sealed class InstalledPluginTypeResolverTests
                 _ => Busy,
                 _ =>
                 {
-                    registry.TryRegister(Factory(), PluginFactoryOrigin.HotNativeInstall, null);
+                    registry.Register(Factory(), null);
                     return Applied;
                 });
         using var resolver = Build(installed: true, NoDeadline, clock: clock);
@@ -205,7 +205,7 @@ public sealed class InstalledPluginTypeResolverTests
                 _ => throw new IOException("artifact not reachable"),
                 _ =>
                 {
-                    registry.TryRegister(Factory(), PluginFactoryOrigin.HotNativeInstall, null);
+                    registry.Register(Factory(), null);
                     return Applied;
                 });
         using var resolver = Build(installed: true, NoDeadline, clock: clock);
@@ -225,7 +225,7 @@ public sealed class InstalledPluginTypeResolverTests
 
         var request = resolver.ResolveAsync(TypeId, CancellationToken.None);
         await clock.WaitForTimersAsync(2);
-        registry.TryRegister(Factory(), PluginFactoryOrigin.HotNativeInstall, null);
+        registry.Register(Factory(), null);
 
         (await DriveAsync(request).WaitAsync(PromptAnswer)).PluginTypeId.Should().Be(TypeId);
     }
@@ -244,7 +244,7 @@ public sealed class InstalledPluginTypeResolverTests
     [Fact]
     public async Task A_type_already_loaded_still_resolves_in_safe_mode()
     {
-        registry.TryRegister(Factory(), PluginFactoryOrigin.HotNativeInstall, null);
+        registry.Register(Factory(), null);
         using var resolver = Build(installed: true, LongTimeout, safeMode: true);
 
         var factory = await resolver.ResolveAsync(TypeId, CancellationToken.None).WaitAsync(PromptAnswer);
@@ -312,7 +312,7 @@ public sealed class InstalledPluginTypeResolverTests
     [Fact]
     public async Task A_loaded_type_with_no_record_at_all_is_returned_under_a_pinned_state()
     {
-        registry.TryRegister(Factory(), PluginFactoryOrigin.HotNativeInstall, null);
+        registry.Register(Factory(), null);
         var view = Substitute.For<IConfigView<PluginTypeState>>();
         view.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal).ToFrozenDictionary(StringComparer.Ordinal)));
         var identity = Substitute.For<IReplicaIdentity>();
@@ -350,7 +350,7 @@ public sealed class InstalledPluginTypeResolverTests
     public async Task A_replica_not_yet_rolled_keeps_serving_its_registered_version_while_the_type_has_an_open_update()
     {
         var registered = Factory();
-        registry.TryRegister(registered, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
+        registry.Register(registered, "1.0.0");
         updates.HasOpenUpdateAsync(TypeId, Arg.Any<CancellationToken>()).Returns(true);
         using var resolver = PinnedAt("2.0.0");
 
@@ -375,7 +375,7 @@ public sealed class InstalledPluginTypeResolverTests
     [Fact]
     public async Task A_replica_behind_the_pinned_version_catches_up_when_no_update_is_open()
     {
-        registry.TryRegister(Factory(), PluginFactoryOrigin.HotNativeInstall, "1.0.0");
+        registry.Register(Factory(), "1.0.0");
         applier.ApplyInstallAsync(Arg.Any<PluginInstallEvent>(), Arg.Any<CancellationToken>()).Returns(Applied);
         using var resolver = PinnedAt("2.0.0");
 

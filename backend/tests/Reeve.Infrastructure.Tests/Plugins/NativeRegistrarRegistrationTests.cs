@@ -80,7 +80,7 @@ public sealed class NativeRegistrarRegistrationTests
         (await registrar.RegisterFromDirectoryAsync(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), null, CancellationToken.None))
             .Registered.Should().BeFalse();
 
-        registry.TryRegister(new StubFactory("di.probe"), PluginFactoryOrigin.HotNativeInstall, null).Should().BeTrue();
+        registry.Register(new StubFactory("di.probe"), null);
         provider.GetRequiredService<PluginRegistry>().IsLoaded("di.probe").Should().BeTrue();
     }
 

@@ -24,18 +24,7 @@ public sealed class PluginGrantReconcilerTests
     private readonly FakeGrantStore store = new();
 
     private PluginGrantReconciler Sut()
-        => new(running, NoArmedTriggers.Instance, NoAlertSubscriberGrants.Instance, NullLogger<PluginGrantReconciler>.Instance);
-
-    private sealed class NoArmedTriggers : IArmedTriggerGrants
-    {
-        public static readonly NoArmedTriggers Instance = new();
-
-        public IReadOnlyList<ArmedTriggerGrant> ArmedGrants() => [];
-
-        public void RequestRearm(ArmedTriggerGrant seen)
-        {
-        }
-    }
+        => new(running, NoAlertSubscriberGrants.Instance, NullLogger<PluginGrantReconciler>.Instance);
 
     private static PluginManifestPermissions Requested(params string[] codes)
         => new(codes, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>());
@@ -139,38 +128,6 @@ public sealed class PluginGrantReconcilerTests
     }
 
     [Fact]
-    public async Task A_provisional_trigger_retries_resolution_each_sweep_and_rearms_after_resolution()
-    {
-        var repositoryId = Guid.NewGuid();
-        var requested = PluginManifestPermissions.Empty;
-        store.RequireRepositoryRows = true;
-        store.RepositoryRows[(Reeve.Domain.Entities.PluginGrant.BundledRepositoryId, TypeT)] = ([], [], []);
-        store.RepositoryRows[(repositoryId, TypeT)] = ([PluginPermissions.DevicesRead], [], []);
-        var attempts = 0;
-        var fallback = new PluginGrantSnapshot(TypeT, Reeve.Domain.Entities.PluginGrant.BundledRepositoryId,
-            requested, PluginEffectiveGrant.AtRequested(PluginManifestPermissions.Empty),
-            ResolveProvisionalAsync: _ =>
-            {
-                attempts++;
-                if (attempts == 1) throw new InvalidOperationException("resolver unavailable");
-                return Task.FromResult((repositoryId, requested));
-            });
-        var armed = new FakeArmedTriggers(new ArmedTriggerGrant(Guid.NewGuid(), fallback));
-        var reconciler = new PluginGrantReconciler(running, armed, NoAlertSubscriberGrants.Instance,
-            NullLogger<PluginGrantReconciler>.Instance);
-
-        await reconciler.PassAsync(store, CancellationToken.None);
-        armed.Requests.Should().BeEmpty("the bundled identity still agrees with its empty grant while resolution fails");
-        await reconciler.PassAsync(store, CancellationToken.None);
-        await reconciler.PassAsync(store, CancellationToken.None);
-
-        attempts.Should().Be(2, "after recovery the retry requests a re-arm, so the following sweep sees the replacement arm");
-        armed.Requests.Should().ContainSingle();
-        armed.Requests[0].Grant.RepositoryId.Should().Be(Reeve.Domain.Entities.PluginGrant.BundledRepositoryId,
-            "the lane is asked to replace the exact fallback arm it compared");
-    }
-
-    [Fact]
     public async Task A_provisional_instance_retries_resolution_and_reloads_on_the_resolved_grant()
     {
         var repositoryId = Guid.NewGuid();
@@ -237,7 +194,7 @@ public sealed class PluginGrantReconcilerTests
             new RunningPluginGrant(Guid.NewGuid(), snapshot),
             new RunningPluginGrant(Guid.NewGuid(), snapshot)]);
         var logger = new RecordingLogger();
-        var reconciler = new PluginGrantReconciler(running, NoArmedTriggers.Instance, NoAlertSubscriberGrants.Instance,
+        var reconciler = new PluginGrantReconciler(running, NoAlertSubscriberGrants.Instance,
             logger);
 
         await reconciler.PassAsync(store, CancellationToken.None);
@@ -270,50 +227,11 @@ public sealed class PluginGrantReconcilerTests
             });
         running.Running.Add(new RunningPluginGrant(Guid.NewGuid(), snapshot));
         var logger = new RecordingLogger();
-        var reconciler = new PluginGrantReconciler(running, NoArmedTriggers.Instance, NoAlertSubscriberGrants.Instance,
+        var reconciler = new PluginGrantReconciler(running, NoAlertSubscriberGrants.Instance,
             logger);
 
         await reconciler.Invoking(s => s.PassAsync(store, cancellation.Token)).Should().ThrowAsync<OperationCanceledException>();
         logger.Records.Should().NotContain(record => record.Level == LogLevel.Warning);
-    }
-
-    [Fact]
-    public async Task A_provisional_trigger_still_compares_its_bundled_identity_when_resolution_fails()
-    {
-        var requested = Requested(PluginPermissions.DevicesRead);
-        store.Rows[TypeT] = ([], Array.Empty<string>(), Array.Empty<string>());
-        var snapshot = new PluginGrantSnapshot(TypeT, Reeve.Domain.Entities.PluginGrant.BundledRepositoryId,
-            requested, PluginEffectiveGrant.AtRequested(requested),
-            ResolveProvisionalAsync: _ => throw new InvalidOperationException("resolver unavailable"));
-        var armed = new FakeArmedTriggers(new ArmedTriggerGrant(Guid.NewGuid(), snapshot));
-        var reconciler = new PluginGrantReconciler(running, armed, NoAlertSubscriberGrants.Instance,
-            NullLogger<PluginGrantReconciler>.Instance);
-
-        await reconciler.PassAsync(store, CancellationToken.None);
-
-        armed.Requests.Should().ContainSingle("the revoked bundled row must be compared during resolver failure");
-    }
-
-    [Fact]
-    public async Task A_non_provisional_trigger_keeps_the_existing_grant_comparison_path()
-    {
-        var requested = Requested(PluginPermissions.DevicesRead);
-        var repositoryId = Guid.NewGuid();
-        var effective = PluginEffectiveGrant.Resolve(repositoryId, requested, store.RowFor(TypeT));
-        var armed = new FakeArmedTriggers(new ArmedTriggerGrant(Guid.NewGuid(),
-            new PluginGrantSnapshot(TypeT, repositoryId, requested, effective)));
-        await new PluginGrantReconciler(running, armed, NoAlertSubscriberGrants.Instance,
-                NullLogger<PluginGrantReconciler>.Instance)
-            .PassAsync(store, CancellationToken.None);
-
-        armed.Requests.Should().BeEmpty();
-    }
-
-    private sealed class FakeArmedTriggers(ArmedTriggerGrant grant) : IArmedTriggerGrants
-    {
-        public readonly List<ArmedTriggerGrant> Requests = new();
-        public IReadOnlyList<ArmedTriggerGrant> ArmedGrants() => Requests.Count == 0 ? [grant] : [];
-        public void RequestRearm(ArmedTriggerGrant seen) => Requests.Add(seen);
     }
 
     [Fact]
@@ -326,7 +244,7 @@ public sealed class PluginGrantReconcilerTests
         running.RemoveOnReload = true;
         var logger = new RecordingLogger();
 
-        await new PluginGrantReconciler(running, NoArmedTriggers.Instance, NoAlertSubscriberGrants.Instance,
+        await new PluginGrantReconciler(running, NoAlertSubscriberGrants.Instance,
                 logger)
             .PassAsync(store, CancellationToken.None);
 
@@ -343,7 +261,7 @@ public sealed class PluginGrantReconcilerTests
         running.Result = new CallResult.Refused(RefusalKind.LeaseLost);
         var logger = new RecordingLogger();
 
-        await new PluginGrantReconciler(running, NoArmedTriggers.Instance, NoAlertSubscriberGrants.Instance,
+        await new PluginGrantReconciler(running, NoAlertSubscriberGrants.Instance,
                 logger)
             .PassAsync(store, CancellationToken.None);
 
@@ -364,7 +282,7 @@ public sealed class PluginGrantReconcilerTests
             : new CallResult.Refused(RefusalKind.Stopping);
         var logger = new RecordingLogger();
 
-        await new PluginGrantReconciler(running, NoArmedTriggers.Instance, NoAlertSubscriberGrants.Instance,
+        await new PluginGrantReconciler(running, NoAlertSubscriberGrants.Instance,
                 logger)
             .PassAsync(store, CancellationToken.None);
 

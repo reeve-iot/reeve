@@ -7,7 +7,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Tests.Cluster;
 using Xunit;
 using Reeve.Infrastructure.Cluster.Mutex;
@@ -20,15 +19,13 @@ public sealed class PluginInstallBroadcasterEnableBusTests
         FakeClusterBus bus,
         IReplicaIdentity identity,
         IClusterMutexProvider? lockProvider = null,
-        IPluginInstallActivator? activator = null,
-        IWasmRegistryReconciler? reconciler = null)
+        IPluginInstallActivator? activator = null)
     {
         return new PluginInstallBroadcaster(
             replicaIdentity: identity,
             lockProvider: lockProvider ?? Substitute.For<IClusterMutexProvider>(),
             activator: activator ?? Substitute.For<IPluginInstallActivator>(),
             logger: NullLogger<PluginInstallBroadcaster>.Instance,
-            reconciler: reconciler,
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             clusterBus: bus,
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
@@ -43,7 +40,7 @@ public sealed class PluginInstallBroadcasterEnableBusTests
         var bus = new FakeClusterBus();
         var broadcaster = Build(bus, identity);
 
-        var installEvent = new PluginInstallEvent("repo-id", "my.plugin", "1.0.0", "Block", "replica-A");
+        var installEvent = new PluginInstallEvent("repo-id", "my.plugin", "1.0.0", "replica-A");
         await broadcaster.PublishAsync(installEvent, CancellationToken.None);
 
         bus.Published.Should().ContainSingle()

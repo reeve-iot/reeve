@@ -79,7 +79,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         _alertBus = new SystemAlertBus([], _logs, _provider, null, new InProcessAlertSubscribers(_provider));
 
         _reconciler = new PluginGrantReconciler(
-            NoRunningInstances.Instance, NoArmedTriggers.Instance, _alertBus, _logs);
+            NoRunningInstances.Instance, _alertBus, _logs);
         return ValueTask.CompletedTask;
     }
 
@@ -95,7 +95,6 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         var manifestJson = JsonSerializer.Serialize(new
         {
             pluginTypeId = TypeId,
-            loader = "native",
             dllAssetName = "GrantScoped.dll",
             version = "1.0.0",
             displayName = "Grant Scoped",
@@ -541,17 +540,6 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
             completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(new CallResult.NotApplicable(),
                 PluginInstanceManager.AnswerThrow.None, null));
             return false;
-        }
-    }
-
-    private sealed class NoArmedTriggers : IArmedTriggerGrants
-    {
-        public static readonly NoArmedTriggers Instance = new();
-
-        public IReadOnlyList<ArmedTriggerGrant> ArmedGrants() => [];
-
-        public void RequestRearm(ArmedTriggerGrant seen)
-        {
         }
     }
 

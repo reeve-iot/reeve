@@ -13,7 +13,7 @@ public sealed class PluginHostedServiceStartupStateTests
     {
         var manager = Substitute.For<IPluginInstanceManager>();
         var startup = new PluginStartupState();
-        var service = new PluginHostedService(manager, null!, null!, null!, null!, null!, null!,
+        var service = new PluginHostedService(manager, null!, null!, null!, null!, null!,
             new SafeModeState(true, "boot failures"), startup, new Reeve.Infrastructure.Tests.Cluster.Mutex.FakePhase(Reeve.Cluster.ReplicaPhase.Loading), TimeProvider.System, NullLogger<PluginHostedService>.Instance);
 
         startup.IsSettled.Should().BeFalse();

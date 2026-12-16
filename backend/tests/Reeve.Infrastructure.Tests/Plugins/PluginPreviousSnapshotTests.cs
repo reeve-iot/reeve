@@ -45,7 +45,7 @@ public sealed class PluginPreviousSnapshotTests : IDisposable
     {
         var manifest = PluginReleaseManifest.ParseManifest(manifestJson);
         return new PluginSnapshot(TypeId, Entry, null, SignatureStatus.Unsigned, null, manifest.Capabilities, manifest.Version,
-            PluginReleaseManifest.AnomalyDigest(manifest, layerDigest), manifest.Loader);
+            PluginReleaseManifest.AnomalyDigest(manifest, layerDigest));
     }
 
     [Fact]

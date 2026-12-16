@@ -712,7 +712,7 @@ public sealed class ModuleSwapReporterTests : IDisposable
     {
         var factory = Substitute.For<IPluginFactory>();
         factory.PluginTypeId.Returns(typeId);
-        _registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, version).Should().BeTrue();
+        _registry.Register(factory, version);
     }
 
     private static ModuleSwapAck Nudge() =>

@@ -23,7 +23,7 @@ internal sealed class CrossReplicaStubFactory(string pluginTypeId) : IPluginFact
 
     public static void RegisterOn(IServiceProvider host, string pluginTypeId) =>
         host.GetRequiredService<PluginRegistry>()
-            .TryRegister(new CrossReplicaStubFactory(pluginTypeId), PluginFactoryOrigin.HotNativeInstall, null);
+            .Register(new CrossReplicaStubFactory(pluginTypeId), null);
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
         new Copy();

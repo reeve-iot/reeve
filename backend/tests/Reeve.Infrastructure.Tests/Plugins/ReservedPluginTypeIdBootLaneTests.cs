@@ -8,7 +8,6 @@ using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.OAuth;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 using ReeveWorkflow.Abstractions;
 using Xunit;
@@ -61,35 +60,6 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
             && e.Contains("api/plugins", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task Wasm_gate_refuses_a_reserved_plugin_type_id()
-    {
-        var dir = NewTempDir();
-        var installDir = WriteWasmInstall(dir, ReservedId);
-        var manifest = InstalledPluginManifest.TryRead(installDir)!;
-
-        var result = await WasmManifestGate.EvaluateAsync(
-            manifest, Reeve.Application.Versioning.HostRuntimeVersion.Current, Substitute.For<IWasmRuntime>(), requireSignature: false, NullLogger.Instance, default);
-
-        result.Passed.Should().BeFalse();
-        result.DeclineReason.Should().Be(Reason);
-    }
-
-    [Fact]
-    public async Task Wasm_boot_registration_leaves_a_reserved_plugin_type_id_unregistered()
-    {
-        var root = NewTempDir();
-        WriteWasmInstall(root, ReservedId);
-        WriteWasmInstall(root, "acme.endpoint");
-        var registry = EmptyPluginRegistry();
-
-        await NewWasmActivator(root, registry).ActivateAsync(default);
-
-        registry.IsLoaded(ReservedId).Should().BeFalse();
-        registry.IsLoaded("acme.endpoint").Should().BeTrue(
-            "the scan still registers everything else it finds under the same root");
-    }
-
     private string NewTempDir()
     {
         var dir = Path.Combine(Path.GetTempPath(), "reeve-reserved-id-" + Guid.NewGuid().ToString("N"));
@@ -108,56 +78,9 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
               "pluginTypeId": "{{pluginTypeId}}",
               "version": "1.0.0",
               "displayName": "{{pluginTypeId}}",
-              "loader": "native",
               "dllAssetName": "{{dllAssetName}}"
             }
             """);
-
-    private static string WriteWasmInstall(string root, string pluginTypeId)
-    {
-        var dir = Path.Combine(root, pluginTypeId.Replace('/', '_'), "1.0.0");
-        Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), $$"""
-            {
-              "pluginTypeId": "{{pluginTypeId}}",
-              "version": "1.0.0",
-              "displayName": "{{pluginTypeId}}",
-              "loader": "wasm",
-              "minSdkVersion": "1.0.0",
-              "moduleAssetName": "plugin.wasm",
-              "abiVersion": "1.0.0",
-              "permissions": [],
-              "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-            }
-            """);
-        File.WriteAllBytes(Path.Combine(dir, "plugin.wasm"), [0x00, 0x61, 0x73, 0x6D]);
-        return dir;
-    }
-
-    private static WasmBootRegistrationActivator NewWasmActivator(string root, PluginRegistry registry)
-    {
-        var runtime = Substitute.For<IWasmRuntime>();
-        var module = Substitute.For<IWasmModule>();
-        runtime.LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>()).Returns(module);
-        runtime.DescribeAsync(module, Arg.Any<CancellationToken>()).Returns(Task.FromResult(
-            new WasmPluginDescriptor("1.0.0", [], WasmPluginKind.HttpEndpoint, RequestedPermissions: [])));
-
-        var blocks = new WorkflowBlockRegistry([], [], true);
-        var triggers = new TriggerPluginRegistry([], []);
-        var registrar = new WasmRegistrar(
-            runtime, registry, blocks, triggers,
-            Substitute.For<IServiceScopeFactory>(),
-            NullLoggerFactory.Instance,
-            Options.Create(new PluginsOptions { PluginsDirectory = root }),
-            NullLogger<WasmRegistrar>.Instance,
-            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), Reeve.Application.Versioning.HostRuntimeVersion.Current);
-
-        return new WasmBootRegistrationActivator(
-            registrar, registry,
-            Options.Create(new PluginsOptions { PluginsDirectory = root }),
-            NullLogger<WasmBootRegistrationActivator>.Instance,
-            Reeve.Infrastructure.Tests.Plugins.EmptyInstallRecords.Scopes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
-    }
 
     private static NativeRegistrar Registrar(PluginRegistry registry, ILogger<NativeRegistrar> logger)
     {

@@ -106,75 +106,6 @@ public sealed class PluginArtifactBootReconcilerTests
             .Which.Should().Be(new PluginArtifactCoordinate(installedRepo, "installed-plugin", "1.4.2"));
     }
 
-    [Theory]
-    [InlineData(false, "signature_required")]
-    [InlineData(true, "signature_key_not_configured")]
-    public async Task A_boot_restore_reads_the_trusted_keys_from_the_table_with_no_generation(bool revokedBeforeBoot, string reason)
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        await db.TrustedSigningKeys.Where(k => k.Id == SeedIds.OfficialPublisherTrustedKeyId).ExecuteDeleteAsync();
-        var repositoryId = Guid.NewGuid();
-        var module = WasmModule();
-        var layerBlob = TarWith("plugin.wasm", module);
-        var layerDigest = Sha256Hex(layerBlob);
-        var manifestJson = $$"""
-            {"pluginTypeId":"zigbee2mqtt","version":"1.1.0","displayName":"Zigbee2MQTT","loader":"wasm","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","moduleAssetName":"plugin.wasm","abiVersion":"1.0.0","sha256":"{{Sha256Hex(module)}}"}
-            """;
-        db.PluginRepositories.Add(new PluginRepository(
-            repositoryId, "registry.example/reeve-common-plugins/zigbee2mqtt", "Zigbee2MQTT", null, true,
-            PluginRepositoryProvider.Oci, Guid.NewGuid(), DateTimeOffset.UnixEpoch));
-        var installation = new PluginInstallation(repositoryId, "zigbee2mqtt", "1.1.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
-        installation.SetArtifactSnapshot(layerDigest, manifestJson);
-        db.PluginInstallations.Add(installation);
-        var key = new TrustedSigningKey(
-            Guid.NewGuid(), Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray()), "reeve", Guid.NewGuid(), DateTimeOffset.UnixEpoch, null);
-        if (revokedBeforeBoot) key.Revoke(Guid.NewGuid(), DateTimeOffset.UnixEpoch.AddHours(1));
-        db.TrustedSigningKeys.Add(key);
-        await db.SaveChangesAsync();
-        var store = new TestPluginArtifactStore();
-        await store.PutAsync(layerDigest, layerBlob);
-        var scopes = new ServiceCollection().AddSingleton(db).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        var root = Path.Combine(Path.GetTempPath(), "reeve-boot-keys-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var service = RePullBackedBy(
-                db, new DatabaseTrustedKeysSource(scopes), store,
-                new PluginsOptions { CustomPluginsDirectory = root, RequireSignatureWasm = true });
-
-            var act = async () => await service.EnsureArtifactPresentAsync(repositoryId, "1.1.0", CancellationToken.None);
-
-            (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be(reason);
-        }
-        finally
-        {
-            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
-        }
-    }
-
-    private static byte[] WasmModule()
-    {
-        var module = new byte[72];
-        module[1] = 0x61; module[2] = 0x73; module[3] = 0x6D; module[4] = 0x01;
-        Array.Fill(module, (byte)0x11, 8, module.Length - 8);
-        return module;
-    }
-
-    private static byte[] TarWith(string entryName, byte[] content)
-    {
-        using var output = new MemoryStream();
-        using (var writer = new System.Formats.Tar.TarWriter(output, leaveOpen: true))
-        {
-            writer.WriteEntry(new System.Formats.Tar.PaxTarEntry(System.Formats.Tar.TarEntryType.RegularFile, entryName)
-            {
-                DataStream = new MemoryStream(content, writable: false),
-            });
-        }
-        return output.ToArray();
-    }
-
-    private static string Sha256Hex(byte[] content)
-        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant();
-
     private static IPluginArtifactRePull RePullBackedBy(
         ReeveDbContext db, ITrustedKeysSource? trustedKeys = null, IPluginArtifactStore? store = null, PluginsOptions? options = null)
     {
@@ -199,7 +130,7 @@ public sealed class PluginArtifactBootReconcilerTests
             Substitute.For<IOciArtifactClient>(),
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IWasmHotInstaller>(),
+            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
             Substitute.For<INativePluginTypeRegistrar>(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),

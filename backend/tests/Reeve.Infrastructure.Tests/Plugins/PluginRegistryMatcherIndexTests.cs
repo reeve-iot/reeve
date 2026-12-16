@@ -1,8 +1,6 @@
 using AwesomeAssertions;
-using NSubstitute;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Xunit;
@@ -19,8 +17,8 @@ public sealed class PluginRegistryMatcherIndexTests
             booted.ToDictionary(f => f.PluginTypeId, f => (IPluginFactory)f, StringComparer.OrdinalIgnoreCase),
             new DiscoveryMatcherIndex([.. booted.SelectMany(f => f.Matchers)]));
 
-    private static bool Register(PluginRegistry registry, MatcherFactory factory) =>
-        registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, "2.0.0", factory.Matchers);
+    private static void Register(PluginRegistry registry, MatcherFactory factory) =>
+        registry.Register(factory, "2.0.0", factory.Matchers);
 
     private static DiscoveredCandidate Candidate(string service) =>
         new("mdns", service, null, new Dictionary<string, object?> { ["service"] = service });
@@ -30,7 +28,7 @@ public sealed class PluginRegistryMatcherIndexTests
     {
         var registry = Registry(new MatcherFactory(Updated, "_old._tcp"), new MatcherFactory(Other, "_other._tcp"));
 
-        Register(registry, new MatcherFactory(Updated, "_new._tcp")).Should().BeTrue();
+        Register(registry, new MatcherFactory(Updated, "_new._tcp"));
 
         registry.MatcherIndex.Match(Candidate("_new._tcp")).Should().Be(Updated);
         registry.MatcherIndex.Match(Candidate("_old._tcp")).Should().BeNull();
@@ -88,19 +86,6 @@ public sealed class PluginRegistryMatcherIndexTests
 
         registry.MatcherIndex.Match(Candidate("_old._tcp")).Should().BeNull();
         registry.MatcherIndex.Match(Candidate("_other._tcp")).Should().Be(Other);
-    }
-
-    [Fact]
-    public void A_refused_registration_keeps_the_incumbents_matchers()
-    {
-        var registry = Registry(new MatcherFactory(Updated, "_old._tcp"));
-        var wasm = new WasmPluginFactoryProxy(
-            Updated, "/tmp/x.wasm", new WasmPluginDescriptor("1.0.0", [], WasmPluginKind.NotificationSink),
-            PluginManifestPermissions.Empty, Substitute.For<IWasmRuntime>());
-
-        registry.TryRegister(wasm, PluginFactoryOrigin.HotWasm, "2.0.0", []).Should().BeFalse();
-
-        registry.MatcherIndex.Match(Candidate("_old._tcp")).Should().Be(Updated);
     }
 
     private sealed class MatcherFactory(string id, params string[] services) : IPluginFactory

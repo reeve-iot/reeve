@@ -14,10 +14,10 @@ public sealed class PluginInstanceManagerRequiresRestartTests
         manager.GetRequiresRestart(instanceId).Should().BeNull(
             "an instance no one has marked has no pending-restart reason");
 
-        manager.MarkRequiresRestart(instanceId, "WASM register declined: unsupported ABI 0.5.0");
+        manager.MarkRequiresRestart(instanceId, "native register declined: unsupported SDK 0.5.0");
 
         manager.GetRequiresRestart(instanceId).Should().Be(
-            "WASM register declined: unsupported ABI 0.5.0",
+            "native register declined: unsupported SDK 0.5.0",
             "Mark must record the reason verbatim for the operator banner");
     }
 

@@ -37,43 +37,6 @@ internal sealed record NativeActivationTail(
 
 internal static partial class PluginHotActivation
 {
-    internal static NativeHotLoadResult JudgeWasmInstall(
-        IPluginInstanceManager pluginInstanceManager,
-        Guid? instanceId,
-        string targetVersion,
-        WasmHotActivation? activation,
-        string? hostFailure,
-        bool stopping,
-        ILogger logger)
-    {
-        var outcome = activation?.Outcome
-            ?? Runtime.ActivationOutcome.Ran(
-                targetVersion, [], hostFailure ?? "the hot installer returned no outcome", stopping);
-        var (remedy, reason, _) = Runtime.ActivationRemedyFunction.Classify(outcome, partsAfterRestart: null);
-        if (remedy != Runtime.ActivationRemedy.None)
-        {
-            logger.LogWarning(
-                "Plugin install: WASM plugin at {Version} is not active on this replica ({Reason}); the remedy is {Remedy}.",
-                targetVersion, LogValue.Safe(reason), remedy);
-        }
-        else if (outcome.Verdict == Runtime.ActivationVerdict.Failed && logger.IsEnabled(LogLevel.Information))
-        {
-            var loggedReason = LogValue.Safe(outcome.Reason);
-            LogWasmInstanceFailedAfterRegistration(logger, targetVersion, loggedReason);
-        }
-
-        if (instanceId is { } badged)
-        {
-            var badgeReason = remedy == Runtime.ActivationRemedy.Restart
-                && activation?.Registration is { Registered: false, DeclineReason: { } decline }
-                    ? decline
-                    : reason;
-            MarkRemedy(pluginInstanceManager, badged, remedy, badgeReason);
-        }
-
-        return new NativeHotLoadResult(remedy, reason);
-    }
-
     internal static void MarkRemedy(
         IPluginInstanceManager pluginInstanceManager, Guid instanceId, Runtime.ActivationRemedy remedy, string? reason)
     {
@@ -298,8 +261,6 @@ internal static partial class PluginHotActivation
         _ => 0,
     };
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: WASM plugin at {Version} is registered; an instance failed to start in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.")]
-    private static partial void LogWasmInstanceFailedAfterRegistration(ILogger logger, string version, string? reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: native plugin at {Version} is registered; instance {InstanceId} failed in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.")]
     private static partial void LogNativeInstanceFailedAfterRegistration(ILogger logger, string version, string instanceId, string? reason);

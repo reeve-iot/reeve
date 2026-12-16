@@ -16,7 +16,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Testing;
@@ -93,37 +92,31 @@ public sealed class PluginUninstallTypeTests
     }
 
     [Fact]
-    public async Task It_deletes_the_artifact_BEFORE_it_evicts()
+    public async Task It_deletes_the_artifact_BEFORE_it_unregisters()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         db.PluginInstallations.Add(NewInstallation(PluginTypeId));
         await db.SaveChangesAsync();
 
+        var registry = NewRegistry(NewFactory(PluginTypeId));
         var order = new List<string>();
         var artifactDeleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         artifactDeleter.TryDeleteInstalledArtifact(Arg.Any<string>()).Returns(_ =>
         {
-            order.Add("artifact-delete");
+            order.Add(registry.IsLoaded(PluginTypeId) ? "artifact-delete-while-registered" : "artifact-delete-after-unregister");
             return 1;
         });
-        var wasmRegistryReconciler = Substitute.For<IWasmRegistryReconciler>();
-        wasmRegistryReconciler.Evict(Arg.Any<string>()).Returns(_ =>
-        {
-            order.Add("evict");
-            return true;
-        });
 
-        var service = CreateService(
-            db, artifactDeleter: artifactDeleter, wasmRegistryReconciler: wasmRegistryReconciler);
+        var service = CreateService(db, registry, artifactDeleter: artifactDeleter);
 
         await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
-        order.Should().Equal(["artifact-delete", "evict"],
-            "evicting first is undone by the next database-blind rescan, which re-registers from disk");
+        order.Should().Equal(["artifact-delete-while-registered"],
+            "unregistering first is undone by the next database-blind rescan, which re-registers from disk");
     }
 
     [Fact]
-    public async Task It_evicts_after_an_activation_of_the_type_in_flight_has_committed()
+    public async Task It_unregisters_after_an_activation_of_the_type_in_flight_has_committed()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         db.PluginInstallations.Add(NewInstallation(PluginTypeId));
@@ -134,11 +127,11 @@ public sealed class PluginUninstallTypeTests
 
         var inFlight = await activationGate.EnterAsync(PluginTypeId, CancellationToken.None);
         var uninstall = service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
-        registry.TryRegister(NewFactory(PluginTypeId), PluginFactoryOrigin.HotNativeInstall, "1.0.0").Should().BeTrue();
+        registry.Register(NewFactory(PluginTypeId), "1.0.0");
         inFlight.Dispose();
         await uninstall;
 
-        registry.IsLoaded(PluginTypeId).Should().BeFalse("the commit landed first, so the eviction removed it");
+        registry.IsLoaded(PluginTypeId).Should().BeFalse("the commit landed first, so the uninstall removed it");
     }
 
     [Fact]
@@ -151,10 +144,7 @@ public sealed class PluginUninstallTypeTests
         var registry = NewRegistry(NewFactory(PluginTypeId));
         registry.MarkInstanceless(PluginTypeId);
 
-        var wasmRegistryReconciler = Substitute.For<IWasmRegistryReconciler>();
-        wasmRegistryReconciler.Evict(Arg.Any<string>()).Returns(false);
-
-        var service = CreateService(db, registry, wasmRegistryReconciler: wasmRegistryReconciler);
+        var service = CreateService(db, registry);
 
         await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
@@ -175,7 +165,7 @@ public sealed class PluginUninstallTypeTests
         var blocks = TestBlockRetirements.RegistryOwning(PluginTypeId, "acme.block");
         var activationGate = new PluginTypeActivationGate();
         var retirements = TestBlockRetirements.Create(blocks, records, new TestBlockRetirements.ScriptedLiveRuns([]), gate: activationGate);
-        var service = CreateService(db, registry, wasmRegistryReconciler: NativeOnly(), activationGate: activationGate,
+        var service = CreateService(db, registry, activationGate: activationGate,
             runtimeRecords: records, blockRetirements: retirements);
 
         var answer = await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
@@ -197,7 +187,7 @@ public sealed class PluginUninstallTypeTests
         var running = TestBlockRetirements.Run("Morning");
         var retirements = TestBlockRetirements.Create(blocks, records, new TestBlockRetirements.ScriptedLiveRuns([running]),
             new TestBlockRetirements.WaitAlreadySpent());
-        var service = CreateService(db, registry, wasmRegistryReconciler: NativeOnly(), runtimeRecords: records,
+        var service = CreateService(db, registry, runtimeRecords: records,
             blockRetirements: retirements);
 
         var answer = await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
@@ -219,7 +209,7 @@ public sealed class PluginUninstallTypeTests
         var liveRuns = new TestBlockRetirements.ScriptedLiveRuns([TestBlockRetirements.Run("Morning")]);
         var retirements = TestBlockRetirements.Create(TestBlockRetirements.RegistryOwning(PluginTypeId, "acme.block"), records, liveRuns,
             new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
-        var service = CreateService(db, registry, wasmRegistryReconciler: NativeOnly(), runtimeRecords: records,
+        var service = CreateService(db, registry, runtimeRecords: records,
             blockRetirements: retirements);
         var actorUserId = Guid.NewGuid();
         using var request = new CancellationTokenSource();
@@ -239,25 +229,6 @@ public sealed class PluginUninstallTypeTests
         retirements.RetiringOwnerOf("acme.block").Should().Be(PluginTypeId, "the retirement goes on without the request");
     }
 
-    [Fact]
-    public async Task A_wasm_type_s_uninstall_starts_no_retirement()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
-        await db.SaveChangesAsync();
-        var blocks = TestBlockRetirements.RegistryOwning(PluginTypeId, "acme.block");
-        var wasm = Substitute.For<IWasmRegistryReconciler>();
-        wasm.Evict(PluginTypeId).Returns(true);
-        var records = TestPluginRuntimeRecords.Create();
-        var retirements = TestBlockRetirements.Create(blocks, records, new TestBlockRetirements.ScriptedLiveRuns([]));
-        var service = CreateService(db, wasmRegistryReconciler: wasm, runtimeRecords: records, blockRetirements: retirements);
-
-        var answer = await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
-
-        answer.Blocks.Should().Be("none", "a WASM eviction removes its blocks itself");
-        retirements.AnyRetiring.Should().BeFalse();
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -274,35 +245,12 @@ public sealed class PluginUninstallTypeTests
                 TestBlockRetirements.RegistryOwning(PluginTypeId, "acme.block"), records, new TestBlockRetirements.ScriptedLiveRuns([]), gate: activationGate)
             : null;
         var release = Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease>();
-        var service = CreateService(db, registry, wasmRegistryReconciler: NativeOnly(), activationGate: activationGate,
+        var service = CreateService(db, registry, activationGate: activationGate,
             runtimeRecords: records, blockRetirements: retirements, pooledTypeRelease: release);
 
         await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
         release.Received(1).Release(PluginTypeId);
-    }
-
-    [Fact]
-    public async Task A_wasm_type_s_uninstall_releases_nothing_in_a_pool()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
-        await db.SaveChangesAsync();
-        var wasm = Substitute.For<IWasmRegistryReconciler>();
-        wasm.Evict(PluginTypeId).Returns(true);
-        var release = Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease>();
-        var service = CreateService(db, wasmRegistryReconciler: wasm, pooledTypeRelease: release);
-
-        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
-
-        release.DidNotReceiveWithAnyArgs().Release(default!);
-    }
-
-    private static IWasmRegistryReconciler NativeOnly()
-    {
-        var wasm = Substitute.For<IWasmRegistryReconciler>();
-        wasm.Evict(Arg.Any<string>()).Returns(false);
-        return wasm;
     }
 
     [Fact]
@@ -320,9 +268,7 @@ public sealed class PluginUninstallTypeTests
         records.RecordAlertSubscribers(OtherPluginTypeId, AlertSubscriberSwapOutcome.Live("2.0.0"));
         var alertSubscribers = new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots();
         alertSubscribers.Holding.UnionWith([PluginTypeId, OtherPluginTypeId]);
-        var wasmRegistryReconciler = Substitute.For<IWasmRegistryReconciler>();
-        wasmRegistryReconciler.Evict(Arg.Any<string>()).Returns(false);
-        var service = CreateService(db, registry, wasmRegistryReconciler: wasmRegistryReconciler, runtimeRecords: records,
+        var service = CreateService(db, registry, runtimeRecords: records,
             alertSubscribers: alertSubscribers);
 
         await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
@@ -337,25 +283,15 @@ public sealed class PluginUninstallTypeTests
             "the serving replica stops delivering alerts to the uninstalled type's subscribers without a restart");
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task It_deletes_the_artifact_of_a_NATIVE_type(bool wasmLaneWired)
+    [Fact]
+    public async Task It_deletes_the_artifact_of_a_NATIVE_type()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         db.PluginInstallations.Add(NewInstallation(PluginTypeId));
         await db.SaveChangesAsync();
 
-        IWasmRegistryReconciler? wasmRegistryReconciler = null;
-        if (wasmLaneWired)
-        {
-            wasmRegistryReconciler = Substitute.For<IWasmRegistryReconciler>();
-            wasmRegistryReconciler.Evict(Arg.Any<string>()).Returns(false);
-        }
-
         var artifactDeleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        var service = CreateService(
-            db, artifactDeleter: artifactDeleter, wasmRegistryReconciler: wasmRegistryReconciler);
+        var service = CreateService(db, artifactDeleter: artifactDeleter);
 
         await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
@@ -415,7 +351,6 @@ public sealed class PluginUninstallTypeTests
         PluginRegistry? pluginRegistry = null,
         IDeploymentConsentStore? consentStore = null,
         IPluginInstalledArtifactDeleter? artifactDeleter = null,
-        IWasmRegistryReconciler? wasmRegistryReconciler = null,
         IReplicaIdentity? replicaIdentity = null,
         PluginTypeActivationGate? activationGate = null,
         PluginRuntimeRecords? runtimeRecords = null,
@@ -445,7 +380,6 @@ public sealed class PluginUninstallTypeTests
             HostModuleStore.InstanceRepository(db),
             HostModuleStore.Context(db),
             replicaIdentity: replicaIdentity ?? new ReplicaIdentity(envReplicaId: "test-replica", configuredReplicaId: null),
-            wasmRegistryReconciler: wasmRegistryReconciler,
             artifactDeleter: artifactDeleter,
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,

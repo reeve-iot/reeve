@@ -19,8 +19,8 @@ none of the backend's files, secrets, environment, loopback or ServiceAccount to
 shares is [stated in plugin trust](plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend)). The
 plugin can reach whatever its process can read or connect to, whatever its declared permissions say. The permission
 prompt is consent and an audit trail, not containment. Mitigation: install native plugins only from publishers you would
-let run any program on the server, prefer the sandboxed WASM lane for community code, and pin or trust signing keys. See
-[plugin trust](plugin-trust.md#the-two-lanes).
+let run any program on the server, and pin or trust signing keys. See
+[plugin trust](plugin-trust.md#how-a-plugin-runs).
 
 A pool runs a plugin from its own copy of the build, which it fetches into
 `reeve-pool-files/{pool id}` on its `files` volume, mounted at `/var/lib/reeve`. Four limits follow
@@ -62,14 +62,6 @@ description differs from the section, so a section cannot make an assembly do or
 contain. The section grants nothing by itself: every permission, host and device type a plugin holds is an operator's
 grant, clamped to what the manifest requests, and consent is recorded per grant, so a changed section can widen only
 what a plugin requests and never what it holds. Mitigation: keep the plugin volume writable only by the backend.
-
-### The sandboxed lane is experimental
-
-No production plugin is built on the WASM lane. Its sandbox is enforced as [plugin trust](plugin-trust.md#the-two-lanes)
-describes, but it is unproven in use, and a release may change its ABI incompatibly or remove the lane, after which
-an installed module no longer loads. It is accepted because the lane is the only one that confines a plugin without
-extra infrastructure. Mitigation: grant a WASM plugin the narrowest permissions and hosts, and read the release notes
-before an upgrade when a WASM plugin is installed. A guest that gets past a denial is a vulnerability to report.
 
 ### A native plugin's own HTTP client bypasses the egress guard
 
