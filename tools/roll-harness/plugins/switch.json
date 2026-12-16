@@ -1,0 +1,9 @@
+{
+  "pluginTypeId": "__PLUGIN_TYPE_ID__",
+  "displayName": "Roll harness switch endpoint",
+  "version": "1.0.0",
+  "dllAssetName": "__DLL__",
+  "minSdkVersion": "__SDK__",
+  "sha256": "__SHA256__",
+  "permissions": [{ "code": "http.endpoints", "required": true }]
+}

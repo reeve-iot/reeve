@@ -13,6 +13,8 @@ E2E_POOL_IMAGE_DIGEST=sha256:000000000000000000000000000000000000000000000000000
 ROLL_IMAGE_1=a
 ROLL_IMAGE_2=a
 ROLL_IMAGE_3=a
+ROLL_POOL_IMAGE=a
+ROLL_POOL_ENV_FILE=/dev/null
 ROLL_SECRET_POSTGRES_PASSWORD=x
 ROLL_SECRET_JWT_SIGNING_KEY=x
 ROLL_SECRET_BOOTSTRAP_ADMIN_PASSWORD=x
@@ -235,16 +237,27 @@ if image["Ref"] != "ghcr.io/reeve-iot/reeve-plugin-pool" or image["Digest"] != "
     sys.exit("the e2e backend does not pin the pool image it deploys to the digest up.sh pushed: %r" % image)
 '
 
-printf 'Checking the roll stack runs no plugin pool\n'
-ROLL_IMAGE_1=a ROLL_IMAGE_2=a ROLL_IMAGE_3=a ROLL_SECRET_POSTGRES_PASSWORD=x ROLL_SECRET_JWT_SIGNING_KEY=x \
-  ROLL_SECRET_BOOTSTRAP_ADMIN_PASSWORD=x ROLL_SECRET_OIDC_STATE_SIGNING_KEY=x ROLL_SECRET_REDIS_PASSWORD=x \
-  ROLL_SECRET_CLUSTER_ASK_KEY=x docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
+printf 'Checking the roll stack runs its one pool from the environment file the harness writes\n'
+docker compose --env-file .env.example --env-file "$HARNESS_ENV" -p reeve-config-probe -f docker-compose.yml \
   -f docker-compose.multi.yml -f docker-compose.roll.yml config --format json \
   | python3 -c '
 import json, sys
 config = json.load(sys.stdin)
-if {"default-pool", "plugin-pool"} & set(config["services"]) or "plugin_pool_token" in config.get("secrets", {}):
-    sys.exit("the roll stack still runs a pool or holds its token")
+services = config["services"]
+if {"default-pool", "plugin-pool"} & set(services) or "plugin_pool_token" in config.get("secrets", {}):
+    sys.exit("the roll stack runs a pool besides roll-pool or holds a pool token")
+pool = services["roll-pool"]
+if pool.get("environment"):
+    sys.exit("roll-pool sets its own environment: it takes all of it from the artifact the harness writes: %r" % sorted(pool["environment"]))
+if pool.get("pull_policy") != "never" or pool.get("restart") != "unless-stopped":
+    sys.exit("roll-pool does not run a local image with a restart policy")
+if "/var/lib/reeve" not in [volume["target"] for volume in pool.get("volumes", [])]:
+    sys.exit("roll-pool lacks its files volume")
+for name in ("backend", "backend2", "backend3"):
+    if "roll-pool" in (services[name].get("depends_on") or {}):
+        sys.exit("%s waits for the pool, which connects to the backends and not the other way round" % name)
+if "registry" not in services:
+    sys.exit("the roll stack has no registry for the fixture plugins")
 '
 
 check 'Default' \

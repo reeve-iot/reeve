@@ -265,15 +265,16 @@ harness compares against are in `frontend/e2e/visual/mockups/`. Runs are bounded
 ## Host roll harness
 
 `tools/roll-harness/roll.py` rolls the three-replica stack (`deploy/docker-compose.yml`, `docker-compose.multi.yml`
-and `docker-compose.roll.yml`) from an old release to the candidate, one replica at a time, and runs three checks on
-every step. No pool process runs and no plugin is installed, so no check covers a plugin. No CI job runs it. A
-contributor starts it by hand before changing anything that has to survive a rolling upgrade. It takes about 35 minutes forwards
-only and 55 as a round trip.
+and `docker-compose.roll.yml`) from an old release to the candidate, one replica at a time, and runs six checks on
+every step. No CI job runs it. A contributor starts it by hand before changing anything that has to survive a rolling
+upgrade. It takes about 35 minutes forwards only and 55 as a round trip.
 
-**Running it.** It needs Docker with Compose and Buildx and a full clone with the release tags. `BACKEND_IMAGE` is the registry path of the
-backend image without a tag, `ghcr.io/reeve-iot/reeve-backend` for the published releases. The old side is pulled as
-`BACKEND_IMAGE:<version>`, the release's version without the `v`, and `--check-image` refuses when that reference is not
-in the registry.
+**Running it.** It needs Docker with Compose and Buildx, `oras`, and a full clone with the release tags.
+`BACKEND_IMAGE` is the registry path of the backend image without a tag, `ghcr.io/reeve-iot/reeve-backend` for the
+published releases. The old side is pulled as `BACKEND_IMAGE:<version>`, the release's version without the `v`, and
+`--check-image` refuses when that reference is not in the registry. The old side's pool is pulled the same way from
+`POOL_IMAGE`, `ghcr.io/reeve-iot/reeve-plugin-pool` unless it is set. The harness reads Redis inside the Redis container
+with the password of the stack's secret, never from a command line of the host.
 
 ```bash
 export BACKEND_IMAGE=ghcr.io/reeve-iot/reeve-backend
@@ -297,9 +298,27 @@ core is below the candidate's, or equal with the old commit a strict ancestor of
 | Proof run, not on a tag: `ROLL_OLD_REF=v1.0.0` and `ROLL_FROM_OVERRIDE=1.0.0` | the named release | forwards only. The candidate is built with that roll-from, which must be at most the old release's core and the candidate's |
 
 The driver builds the candidate from the commit (`tools/roll-harness/build-candidate.sh`, `REEVE_ROLL_FROM` build
-argument), so it is the same source and Dockerfile as the release image but not the release bytes. A candidate
+argument), so it is the same source and Dockerfile as the release image but not the release bytes. The same script
+builds the candidate's pool image (the `plugin-pool` target of that build) and the fixture plugins. A candidate
 stamped with a `ReeveRollFrom` above the old replicas' core is the refused path. The host's own tests cover that
 refusal, and the harness does not build it.
+
+**The pool and the fixtures.** On the old release the harness selects the Manual workload provider with the gateway URL
+`http://balancer:8080`, deploys the pool `roll` (`POST /api/plugins/pools` after the `plugin-pool` preview) and applies
+its workload as an operator of the Manual provider does: it reads the artifact with
+`POST /api/workloads/{id}/artifacts/reveal?format=env` and starts the stack's `roll-pool` service with that environment
+and the pool image of the build that rendered it. The pool keeps its build while any replica runs it. Once no replica
+does, the harness reads the artifact again from a replica of the build every replica runs and starts the pool on that
+build's image. A pool is admitted only by replicas of its own build, so a type in the pool runs on its host, and the
+harness sends the fixture's endpoint call to the replica that hosts the pool.
+
+The fixtures are native plugins in `tools/roll-harness/plugins/`, built against the SDK packages of
+`Directory.Packages.props`, declared with `reeve-plugindev declare` and pushed unsigned with `oras` to the stack's
+`registry:3` service, all installed into the pool `roll`. `roll.switch-endpoint` reports the switch `endpoint-switch-1`
+when `ON` or `OFF` is posted to `/api/plugins/roll.switch-endpoint/switch`; that post is the only simulated input. Three
+builds of `RollEcho` (`roll.echo-1` to `roll.echo-3`) each declare one workload with a password parameter and run
+nothing. Check 5 updates the first on the forward leg and the second on the way back, and never the third, so the
+parameter write of check 6 is not refused by a pending update.
 
 **Checks.** A check fails only on a fact that exists when the replica is active, or on the answer of a command. None
 polls for an absence.
@@ -309,6 +328,9 @@ polls for an absence.
 | 1 | sign-in and configuration write | a cookie issued by one replica is accepted by the others. A room, a helper and an automation written through a replica of each build answer 201 and are read back once on the other replicas |
 | 2 | one owner per unit kind | the candidate's `unit:` capabilities contain every baseline one except the kinds the harness lists as removed (`REMOVED_UNIT_KINDS`). Each `reeve_cluster.owned` row of a baseline kind has a live owner holding its capability; a row of a listed kind is not judged |
 | 3 | outsider refused | a candidate process started with `--roll-from-for-testing 99.0.0` exits 76 and records a `[window] ` reason with no consecutive failure and no member row. `/api/system/status` shows the replica as `Refused` with its `refusalReason` |
+| 4 | an event fires once | a StateChange trigger on the switch the fixture reports. Per step the fire claim keys are cleared, OFF then ON is posted to the endpoint on the pool's host, every replica shows each state, and exactly one run and one `holder-claim:fire:*` key are expected. The stack widens `Workflow:Engine:FireDedupWindowSeconds` to 120 s so the key outlives the wait for the run |
+| 5 | plugin update | on a mixed step an update of a deployment-bearing plugin answers 409 `host_builds_mixed` on a replica of each build. After the leg's last replacement the same call is accepted |
+| 6 | parameter encryption | a fresh sentinel written to a workload parameter is absent from `workloads.workload_instances` and `enc:v1:` is present (a direct read) |
 
 The driver exits 1 when a check fails and 2 on an infrastructure fault or an incomplete step. A check that did not run
 is a failure.
