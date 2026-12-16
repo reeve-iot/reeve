@@ -210,6 +210,7 @@ Upgrading:
 - A workflow expression's `${now}` and its fields read the backend's clock, in a run and in the expression preview,
   through ReeveWorkflow 1.4.0 (`@reeve-iot/workflow-*` 1.4.0 in the web app). They read the system clock, so the
   end-to-end test clock did not reach them.
+- **Publishing an application's ports.** The workloads library is 1.9.1. A workload's reserved parameters (`network.externalService`, `network.loadBalancerIP`, `network.externalTrafficPolicy`, `network.serviceAnnotations`, `nodeSelector`, the resource overrides and host ports) were dropped before they were stored, so a media plane deployed with `network.externalService` got no external Service. They are stored and applied now.
 
 ## [1.5.0-rc.1] - 2026-12-16
 

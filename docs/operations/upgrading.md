@@ -287,7 +287,7 @@ After the upgrade, delete what the chart left behind that Reeve no longer reads,
 Secret with its password and ingest secret, and any PersistentVolumeClaim or Service named for the old `media-plane`
 component.
 
-### The workloads library is 1.9.0
+### The workloads library is 1.9.1
 
 The library adds the `network.externalService` parameter for a workload's external ports and
 `privileges.deviceResources` for a device plugin's resource on Kubernetes; the media plane is the workload that uses
@@ -295,7 +295,7 @@ them ([publishing the media port](media-plane.md#publishing-the-media-port)). A 
 spec hash, so nothing is applied again, and the schema migration only refreshes the model snapshot. On Kubernetes the
 provider now deletes a Service carrying a workload's instance label that its current render no longer names, so a
 Service an old render left behind goes at the next apply of that workload. Every application refuses a
-`workload.replicas` other than `1` on deploy and on a parameter edit.
+`workload.replicas` other than `1` on deploy and on a parameter edit. 1.9.1 stores the reserved parameters an operator sets on deploy, such as `network.externalService` and `nodeSelector`, which 1.9.0 dropped.
 
 ### The workloads library is 1.8.0
 
