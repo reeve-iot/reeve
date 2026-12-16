@@ -305,13 +305,14 @@ refusal, and the harness does not build it.
 
 **The pool and the fixtures.** On the old release the harness selects the Manual workload provider with the gateway URL
 `http://balancer:8080`, deploys the pool `roll` (`POST /api/plugins/pools` after the `plugin-pool` preview) and applies
-its workload as an operator of the Manual provider does: it takes the pool's settings from
-`GET /api/workloads/{id}/artifacts?format=env` and its token from the `kubectl create secret` line of
-`POST /api/workloads/{id}/artifacts/reveal?format=kubernetes`, writes both to an environment file only its user can
-read, and starts the stack's `roll-pool` service with that file and the pool image of the build that rendered them. The pool keeps its build while any replica runs it. Once no replica
-does, the harness reads the artifacts again from a replica of the build every replica runs and starts the pool on that
-build's image. A pool is admitted only by replicas of its own build, so a type in the pool runs on its host, and the
-harness sends the fixture's endpoint call to the replica that hosts the pool.
+its workload as an operator of the Manual provider does: it reveals the pool's env artifact
+(`POST /api/workloads/{id}/artifacts/reveal?format=env`), which holds its settings and its token, refuses one that does
+not hold exactly one `REEVE_POOL_TOKEN` of the token's form, writes its variables to an environment file only its user
+can read, and starts the stack's `roll-pool` service with that file and the pool image of the build that rendered it.
+The pool keeps its build while any replica runs it. Once no replica does, the harness reveals the env artifact again on a
+replica of the build every replica runs and starts the pool on that build's image. A pool is admitted only by replicas
+of its own build, so a type in the pool runs on its host, and the harness sends the fixture's endpoint call to the
+replica that hosts the pool.
 
 The fixtures are native plugins in `tools/roll-harness/plugins/`, built against the SDK packages of
 `Directory.Packages.props`, declared with `reeve-plugindev declare` and pushed unsigned with `oras` to the stack's
