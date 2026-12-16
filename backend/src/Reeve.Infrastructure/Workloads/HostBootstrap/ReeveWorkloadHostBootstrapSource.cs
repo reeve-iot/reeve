@@ -58,6 +58,14 @@ public sealed class ReeveWorkloadHostBootstrapSource : IWorkloadHostBootstrapSou
             baseUrl = gatewayBaseUrls.BaseUrlFor(request.Provider, row);
         }
 
+        var mediaPlane = !pool.IsPool && await IsMediaPlaneAsync(request.InstanceId, cancellationToken).ConfigureAwait(false);
+        var provisioned = pool.IsPool
+            ? PluginPoolApplication.Provisioned
+            : mediaPlane ? MediaPlaneApplication.Provisioned : ReeveCredentials.Provisioned;
+        IReadOnlyList<ResolvedEnvVar> carried = pool.IsPool || mediaPlane
+            ? [.. provisioned.Select(credential => CarriedEnv(credential, request.SecretName))]
+            : [];
+
         return new WorkloadHostBootstrapResult
         {
             Values = ReeveBootstrapValueProvider.Resolve(new ReeveBootstrapInputs
@@ -68,15 +76,19 @@ public sealed class ReeveWorkloadHostBootstrapSource : IWorkloadHostBootstrapSou
                 TrustedCaCertificates = trustedCaCertificates,
             }),
             HostEnv = pool.Pool is { } placed
-                ? [.. ReeveHostEnv.Contribute(request.Extensions), PluginPoolApplication.PoolIdOf(placed.PoolId)]
-                : ReeveHostEnv.Contribute(request.Extensions),
-            ProvisionedCredentials = pool.IsPool
-                ? PluginPoolApplication.Provisioned
-                : await IsMediaPlaneAsync(request.InstanceId, cancellationToken).ConfigureAwait(false)
-                    ? MediaPlaneApplication.Provisioned
-                    : ReeveCredentials.Provisioned,
+                ? [.. ReeveHostEnv.Contribute(request.Extensions), PluginPoolApplication.PoolIdOf(placed.PoolId), .. carried]
+                : [.. ReeveHostEnv.Contribute(request.Extensions), .. carried],
+            ProvisionedCredentials = provisioned,
         };
     }
+
+    private static ResolvedEnvVar CarriedEnv(ProvisionedCredential credential, string secretName) => new()
+    {
+        Name = credential.Name,
+        Kind = ResolvedEnvKind.SecretRef,
+        SecretRef = string.IsNullOrEmpty(secretName) ? null : secretName,
+        CredentialId = credential.CredentialId,
+    };
 
     private async Task<bool> IsMediaPlaneAsync(Guid instanceId, CancellationToken cancellationToken) =>
         await instances.GetByIdAsync(instanceId, cancellationToken).ConfigureAwait(false) is { } row

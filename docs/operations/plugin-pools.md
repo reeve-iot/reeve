@@ -150,9 +150,10 @@ pods reach the backend Service and the backend pods' proxy port ([network policy
 With the Manual provider Reeve renders the pool's workload, its token included, and you apply it on the machine that
 runs it ([the Manual provider](../architecture/workloads.md)). Reeve neither starts nor restarts what it renders, so:
 
-- Read the artifact with `POST /api/workloads/{id}/artifacts/reveal?format=env`, which needs `workloads.approve`, and
-  apply it again after a new token, after an upgrade of Reeve (the artifact names the new build's image, and a pool of
-  the old build is refused with `build_mismatch`) and after a change of the pool's settings.
+- Read the artifact with `POST /api/workloads/{id}/artifacts/reveal?format=env`, which needs `workloads.approve`. It
+  holds every variable the pool reads, `REEVE_POOL_TOKEN` included. Apply it again after a new token, after an upgrade
+  of Reeve (the artifact names the new build's image, and a pool of the old build is refused with `build_mismatch`)
+  and after a change of the pool's settings.
 - Run the container with a restart policy such as `--restart unless-stopped`. A pool ends when its session ends, for
   example when the backend restarts, and expects to be started again.
 
@@ -182,7 +183,7 @@ Reeve gives the workload its environment; none of it is a parameter.
 |---|---|
 | `REEVE_POOL_ID` | The pool's id, set by the host for the pool's workload |
 | `REEVE_POOL_URL` | `bootstrap:backendBaseUrl`, the provider's gateway URL. The scheme is `http`, `https`, `ws` or `wss`; `http` and `https` are dialled as `ws` and `wss`, and the path of the URL is kept below the route `/ws/pools/<id>` |
-| `REEVE_POOL_TOKEN` | The pool's token, the provisioned credential `pool-token`. The provider writes it when it applies the workload, and it is outside the workload's spec hash |
+| `REEVE_POOL_TOKEN` | The pool's token, the provisioned credential `pool-token`. The provider writes it when it applies the workload: Docker into the container's environment, Kubernetes into the instance Secret, which the pod reads it from. The value is outside the workload's spec hash. A revealed `env`, `compose` or `helm-values` artifact holds it, and the `kubernetes` artifact's secret one-liner creates the Secret with it |
 | `REEVE_POOL_FILES_DIR` | `/var/lib/reeve`, the files volume |
 | `XDG_CACHE_HOME` | `/tmp/.cache` |
 

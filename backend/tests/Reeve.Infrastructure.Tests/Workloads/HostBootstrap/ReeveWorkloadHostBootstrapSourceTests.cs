@@ -178,6 +178,14 @@ public sealed class ReeveWorkloadHostBootstrapSourceTests
         answer.HostEnv.Should().ContainSingle(e => e.Name == PluginPoolApplication.PoolIdEnv)
             .Which.Should().Match<ResolvedEnvVar>(e => e.Kind == ResolvedEnvKind.Literal && e.Value == "garage");
         answer.HostEnv.Should().Contain(e => e.Name == ReeveHostEnv.ApiSchemaEnv);
+        answer.HostEnv.Should().ContainSingle(e => e.Name == PluginPoolApplication.PoolTokenEnv)
+            .Which.Should().Be(new ResolvedEnvVar
+            {
+                Name = PluginPoolApplication.PoolTokenEnv,
+                Kind = ResolvedEnvKind.SecretRef,
+                SecretRef = SecretName,
+                CredentialId = PluginPoolApplication.PoolTokenCredential,
+            });
         answer.ProvisionedCredentials.Should().ContainSingle()
             .Which.Should().Be(new ProvisionedCredential(PluginPoolApplication.PoolTokenCredential, PluginPoolApplication.PoolTokenEnv));
     }
@@ -206,6 +214,14 @@ public sealed class ReeveWorkloadHostBootstrapSourceTests
         var answer = await Source(ManualRow(ValidManualUrl), instances: instances).GetAsync(Request(ManualProvider.Id, audience));
 
         answer.Refusal.Should().BeNull();
+        answer.HostEnv.Should().ContainSingle(e => e.Name == MediaPlaneApplication.PasswordEnv)
+            .Which.Should().Be(new ResolvedEnvVar
+            {
+                Name = MediaPlaneApplication.PasswordEnv,
+                Kind = ResolvedEnvKind.SecretRef,
+                SecretRef = SecretName,
+                CredentialId = MediaPlaneApplication.PasswordCredential,
+            });
         answer.ProvisionedCredentials.Should().ContainSingle()
             .Which.Should().Be(new ProvisionedCredential(MediaPlaneApplication.PasswordCredential, MediaPlaneApplication.PasswordEnv));
     }
@@ -215,7 +231,7 @@ public sealed class ReeveWorkloadHostBootstrapSourceTests
     {
         var answer = await Source(ManualRow(ValidManualUrl)).GetAsync(Request(ManualProvider.Id, WorkloadBootstrapAudience.Runtime, ApiSchema("3")));
 
-        answer.HostEnv.Should().NotContain(e => e.Name == PluginPoolApplication.PoolIdEnv);
+        answer.HostEnv.Should().NotContain(e => e.Name == PluginPoolApplication.PoolIdEnv || e.CredentialId != null);
         answer.ProvisionedCredentials.Should().NotContain(c => c.CredentialId == PluginPoolApplication.PoolTokenCredential);
     }
 

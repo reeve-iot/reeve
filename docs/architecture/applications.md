@@ -177,6 +177,13 @@ pool's workload, and the provisioned credential `pool-token`, which the workload
 row's copy of the token protected with Data Protection and hands to the workload as `REEVE_POOL_TOKEN`. A workload of
 the type whose pool row is gone is not started, with a text that says to remove the application.
 
+A provisioned credential alone reaches a container's environment only on Docker; Kubernetes keeps it in the instance
+Secret, and an artifact renders only the workload's env. So the host also sets each credential it provisions to the
+pool and to the media plane as an env entry of its own: a secret reference that carries the credential's id under the
+credential's name. Docker writes the value into the container's environment, Kubernetes reads it into the pod from the
+instance Secret, the `env`, `compose` and `helm-values` artifacts inline it when it is revealed, and the `kubernetes`
+artifact refers to the Secret its one-liner creates.
+
 `POST api/plugins/pools` writes the pool row with a new application id and then deploys the application through the
 same deploy as above, with the same preview, consent and refusals; a refused deploy removes the row again. Deleting the
 pool tears the application down, its files volume included, and then removes the row. A new token restarts the
@@ -210,7 +217,8 @@ The type `media-plane` declares one workload, `media-plane`, which runs MediaMTX
 ([the media plane reference](../reference/media-plane.md#the-application)). Reeve adds what a manifest cannot say:
 
 - The provisioned credential `media-plane-password`, which the workload credential port reads from the plane's
-  credentials and hands to the workload as `MTX_AUTHINTERNALUSERS_0_PASS`. Reeve generates the password and the
+  credentials and hands to the workload as `MTX_AUTHINTERNALUSERS_0_PASS`, an env entry the host sets as a secret
+  reference that carries it ([as for a pool](#plugin-pools)). Reeve generates the password and the
   ingest secret on first use and keeps them in `integration.integration_settings` (`mediaPlane`, `credentials`), protected
   with Data Protection ([credentials](../reference/media-plane.md#credentials)). Removing the application with
   `purgeData=true` deletes them.
