@@ -313,22 +313,14 @@ Fix: allow the missing hop (the media plane to the backend for a camera the plan
 check that the camera's Service exists: a Service that is not rendered does not resolve, and the client logs a single
 warning. See [Network policy](operations/deployment.md#network-policy).
 
-### go2rtc fails with `yaml: line N: did not find expected key` or `exec: rtsp module disabled`
+### The media plane's container ends with exit code 64
 
-Cause: the remux configuration seeds `streams` as an empty flow mapping, which breaks go2rtc's YAML writer so every
-stream registration fails; or it is mounted read-only, and go2rtc rewrites the file it loaded, so its API answers 400;
-or `rtsp.listen` is empty, so every transcoding source is refused.
+Cause: the plane's entrypoint refused its settings before starting MediaMTX and go2rtc. The last line of the
+workload's log starts with `media-plane:` and names the cause, most often `encoder` set to `vaapi` with no render
+device in the container.
 
-Fix: use the seed the chart ships (no `streams` key), copied into a writable tmpfs owned by the container's user, and
-keep a loopback RTSP port different from the plane's.
-
-### MediaMTX refuses every backend request after it starts
-
-Cause: a credential holds a character MediaMTX does not accept. A backslash that forms a valid JSON escape decodes to a
-different password, so the plane starts and refuses the backend; any other disallowed character makes it exit.
-
-Fix: use only the characters listed in [Cameras](operations/troubleshooting.md#cameras) for the plane's user and its
-environment variable. Compose has no render-time guard for this.
+Fix: give the plane its GPU (`gpu` on Docker, `gpuResource` on Kubernetes) or set `encoder` to `none`; see
+[hardware transcoding](operations/media-plane.md#hardware-transcoding).
 
 ## Matter bridge
 

@@ -100,18 +100,9 @@ services:
       ForwardedHeaders__ForwardedForHeaderName: ${FORWARDEDHEADERS__FORWARDEDFORHEADERNAME:-X-Forwarded-For}
       BootstrapAdmin__InitialPassword_FILE: /run/secrets/bootstrap_admin_password
       Bootstrap__DemoMode__Enabled: ${BOOTSTRAP__DEMOMODE__ENABLED:-false}
-      Cameras__MediaPlane__Enabled: ${CAMERAS_MEDIA_PLANE_ENABLED:-false}
-      Cameras__MediaPlane__ControlAddress: http://media-plane:9997/
-      Cameras__MediaPlane__SignallingAddress: http://media-plane:8889/
-      Cameras__MediaPlane__Username: reeve
-      Cameras__MediaPlane__Password: ${CAMERAS_MEDIA_PLANE_PASSWORD:-}
-      Cameras__MediaPlane__PlaneReadTimeout: "00:00:${CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS:-14}"
-      Cameras__MediaPlane__ViewerStunUrls__0: ${CAMERAS_MEDIA_PLANE_VIEWER_STUN_URL_0:-}
-      Cameras__MediaPlane__ViewerStunUrls__1: ${CAMERAS_MEDIA_PLANE_VIEWER_STUN_URL_1:-}
-      Cameras__MediaPlane__RemuxAddress: http://media-plane:1984/
-      Cameras__MediaPlane__RtspAddress: rtsp://127.0.0.1:8554/
+      Cameras__MediaPlane__ViewerStunUrls__0: ${CAMERAS_VIEWER_STUN_URL_0:-}
+      Cameras__MediaPlane__ViewerStunUrls__1: ${CAMERAS_VIEWER_STUN_URL_1:-}
       Cameras__MediaPlane__IngestAddress: http://backend:8080/
-      Cameras__MediaPlane__IngestSecret: ${CAMERAS_MEDIA_PLANE_INGEST_SECRET:-}
       VIRTUAL_DEVICES_BASE_URL: ${VIRTUAL_DEVICES_BASE_URL:-}
       OpenTelemetry__TracesEndpoint: ${OTEL_TRACES_ENDPOINT:-}
       OpenTelemetry__MetricsEndpoint: ${OTEL_METRICS_ENDPOINT:-}
@@ -167,54 +158,6 @@ services:
     depends_on:
       backend:
         condition: service_started
-
-  media-plane:
-    image: bluenviron/mediamtx:1.22.1
-    profiles: ["media-plane"]
-    restart: unless-stopped
-    volumes:
-      - ./mediamtx/mediamtx.yml:/mediamtx.yml:ro
-    environment:
-      MTX_AUTHINTERNALUSERS_0_USER: reeve
-      MTX_AUTHINTERNALUSERS_0_PASS: ${CAMERAS_MEDIA_PLANE_PASSWORD:-}
-      MTX_READTIMEOUT: "${CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS:-14}s"
-      MTX_WEBRTCHANDSHAKETIMEOUT: "${CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS:-14}s"
-      MTX_PATHDEFAULTS_SOURCEONDEMANDSTARTTIMEOUT: "${CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS:-14}s"
-    ports:
-      - "8189:8189/udp"
-      - "8189:8189/tcp"
-    user: "1000:1000"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-
-  media-remux:
-    image: alexxit/go2rtc:1.10.0
-    profiles: ["media-plane"]
-    restart: unless-stopped
-    network_mode: "service:media-plane"
-    depends_on:
-      media-plane:
-        condition: service_started
-    volumes:
-      - ./mediamtx/go2rtc.yaml:/seed/go2rtc.yaml:ro
-    tmpfs:
-      - /config:uid=1000,gid=1000,mode=0700
-    command: ["/bin/sh", "-c", "cp /seed/go2rtc.yaml /config/go2rtc.yaml && exec go2rtc -config /config/go2rtc.yaml"]
-    user: "1000:1000"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    deploy:
-      resources:
-        limits:
-          memory: 512M
 
 volumes:
   postgres-data:

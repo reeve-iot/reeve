@@ -263,6 +263,7 @@ MUST be invoked with the ROOT context `.` (for `$.Template.BasePath`) and `ninde
 */}}
 {{- define "reeve.backend.podSpec" -}}
 {{- $_ := include "reeve.pools.validate" . -}}
+{{- $_ := include "reeve.mediaPlane.validate" . -}}
 {{- $_ := include "reeve.secrets.validateSources" . -}}
 {{- $mode := include "reeve.plugins.mode" . -}}
 template:
@@ -539,56 +540,11 @@ template:
           {{- /* Its pair is the pod's terminationGracePeriodSeconds; the chart refuses a pair with no room. */}}
           - name: Hosting__ShutdownTimeoutSeconds
             value: {{ include "reeve.backend.shutdownTimeoutSeconds" . | quote }}
-          {{- if .Values.cameras.mediaPlane.enabled }}
-          {{- /* Both of the plane's APIs are ClusterIP-only and named here rather than by an operator:
-                 whoever can write a path can point a camera at an address of their choosing. */}}
-          - name: Cameras__MediaPlane__Enabled
-            value: "true"
-          - name: Cameras__MediaPlane__ControlAddress
-            value: "http://{{ include "reeve.fullname" . }}-media-plane-control:{{ .Values.cameras.mediaPlane.controlPort }}/"
-          {{- /* The -control Service, not the published one: signalling and the control API are both on
-                 it, and the media Service carries the muxed media port and nothing else. */}}
-          - name: Cameras__MediaPlane__SignallingAddress
-            value: "http://{{ include "reeve.fullname" . }}-media-plane-control:{{ .Values.cameras.mediaPlane.signallingPort }}/"
-          - name: Cameras__MediaPlane__Username
-            value: {{ .Values.cameras.mediaPlane.auth.username | quote }}
-          - name: Cameras__MediaPlane__Password_FILE
-            value: {{ include "reeve.mediaPlane.passwordFile" . | quote }}
-          {{- /* The server's own readTimeout, mirrored: the backend's WHEP wait sits one step above it
-                 and its ingest budget one step below, and two numbers for one ladder is how they
-                 drift. Raising the value below raises all three together. */}}
-          - name: Cameras__MediaPlane__PlaneReadTimeout
-            value: {{ include "reeve.mediaPlane.readTimeout" . | quote }}
-          {{- range $i, $url := include "reeve.mediaPlane.viewerStunUrls" . | fromJsonArray }}
-          - name: Cameras__MediaPlane__ViewerStunUrls__{{ $i }}
-            value: {{ $url | quote }}
-          {{- end }}
-          {{- if .Values.cameras.mediaPlane.remux.enabled }}
-          {{- /* The remux turns a plane path into progressive fMP4 and a JPEG still — the transports a
-                 camera that publishes only into the plane has never had. Its API takes no credential
-                 (the image ignores the fields), so it is ClusterIP-only and the backend is its one
-                 caller. */}}
-          - name: Cameras__MediaPlane__RemuxAddress
-            value: "http://{{ include "reeve.fullname" . }}-media-plane-control:{{ .Values.cameras.mediaPlane.remux.apiPort }}/"
-          {{- /* Resolved in the REMUX's namespace, not this one: it shares the plane's, so loopback is
-                 the address, and the credential on it never crosses a network at all. */}}
-          - name: Cameras__MediaPlane__RtspAddress
-            value: "rtsp://127.0.0.1:{{ .Values.cameras.mediaPlane.rtspPort }}/"
-          {{- if .Values.cameras.mediaPlane.remux.gpu.enabled }}
-          {{- /* Only where a card is bound: go2rtc refuses a source asking for a device its own config
-                 names no entry for, so this mirrors the seed rather than stating a preference. */}}
-          - name: Cameras__MediaPlane__EncoderHardware
-            value: {{ .Values.cameras.mediaPlane.remux.gpu.encoder | quote }}
-          {{- end }}
-          {{- end }}
-          {{- if .Values.cameras.mediaPlane.ingest.enabled }}
-          {{- /* THIS replica's address and not the Service's: the negotiation lives on the pod that
-                 answered, and the plane ends it at the address that answer handed back. */}}
           - name: Cameras__MediaPlane__IngestAddress
             value: "http://$(REEVE_POD_IP):8080/"
-          - name: Cameras__MediaPlane__IngestSecret_FILE
-            value: {{ include "reeve.mediaPlane.ingestFile" . | quote }}
-          {{- end }}
+          {{- range $i, $url := .Values.cameras.viewerStunUrls }}
+          - name: Cameras__MediaPlane__ViewerStunUrls__{{ $i }}
+            value: {{ $url | quote }}
           {{- end }}
           {{- /* Rendered even when off, so a "false" in the pod spec says it was turned off on purpose. */}}
           - name: ForwardedHeaders__Enabled
@@ -674,16 +630,6 @@ template:
             mountPath: /run/reeve-secrets/metrics
             readOnly: true
           {{- end }}
-          {{- if and .Values.cameras.mediaPlane.enabled (include "reeve.mediaPlane.passwordMountNeeded" .) }}
-          - name: media-plane-password
-            mountPath: /run/reeve-secrets/media-plane
-            readOnly: true
-          {{- end }}
-          {{- if and .Values.cameras.mediaPlane.enabled .Values.cameras.mediaPlane.ingest.enabled (include "reeve.mediaPlane.ingestMountNeeded" .) }}
-          - name: media-plane-ingest
-            mountPath: /run/reeve-secrets/media-plane-ingest
-            readOnly: true
-          {{- end }}
           {{- if include "reeve.redis.passwordMountNeeded" . }}
           - name: redis-password
             mountPath: /run/reeve-secrets/redis
@@ -740,28 +686,6 @@ template:
           items:
             - key: {{ include "reeve.metrics.bearerTokenSecretKey" . }}
               path: bearer-token
-      {{- end }}
-      {{- if .Values.cameras.mediaPlane.enabled }}
-      {{- $mediaPasswordRef := include "reeve.mediaPlane.passwordRef" . | fromYaml }}
-      {{- if include "reeve.mediaPlane.passwordMountNeeded" . }}
-      - name: media-plane-password
-        secret:
-          secretName: {{ $mediaPasswordRef.name }}
-          items:
-            - key: {{ $mediaPasswordRef.key }}
-              path: password
-      {{- end }}
-      {{- if .Values.cameras.mediaPlane.ingest.enabled }}
-      {{- if include "reeve.mediaPlane.ingestMountNeeded" . }}
-      {{- $mediaIngestRef := include "reeve.mediaPlane.ingestSecretRef" . | fromYaml }}
-      - name: media-plane-ingest
-        secret:
-          secretName: {{ $mediaIngestRef.name }}
-          items:
-            - key: {{ $mediaIngestRef.key }}
-              path: ingest-secret
-      {{- end }}
-      {{- end }}
       {{- end }}
       {{- with .Values.backend.extraVolumes }}{{ toYaml . | nindent 6 }}{{- end }}
       {{- if .Values.persistence.plugins.enabled }}
@@ -829,14 +753,12 @@ template:
 {{- if and .Values.startupProbe.enabled (gt (add $postgresWait 20) $startupBudget) -}}{{- fail "backend.postgresStartupWaitSeconds plus 20 seconds (one connect timeout and retry) must fit inside the enabled startup probe budget." -}}{{- end -}}
 {{- $redisPasswordSource := include "reeve.redis.passwordSource" . | fromYaml -}}
 {{- $metricsTokenSource := include "reeve.metrics.bearerTokenSource" . | fromYaml -}}
-{{- $mediaPasswordSource := include "reeve.mediaPlane.passwordSource" . | fromYaml -}}
-{{- $mediaIngestSource := include "reeve.mediaPlane.ingestSource" . | fromYaml -}}
 {{- $redisPasswordName := ternary "redis.builtin.passwordSource" "redis.external.password" (and .Values.redis.builtin.enabled true) -}}
 {{- $askKeySource := include "reeve.clusterAsk.keySource" . | fromYaml -}}
 {{- $askPreviousKeySource := .Values.cluster.ask.previousKeySource | default dict -}}
 {{- if and (or $askPreviousKeySource.value $askPreviousKeySource.existingSecret $askPreviousKeySource.externalSecret $askPreviousKeySource.file $askPreviousKeySource.ref) (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.previousKeySource only verifies during a rotation and needs a key: remove cluster.ask.allowNoKey." -}}{{- end -}}
 {{- if and .Values.cluster.ask.acceptUnauthenticated (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.acceptUnauthenticated only applies while introducing the Ask key: remove cluster.ask.allowNoKey, or the flag." -}}{{- end -}}
-{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "cameras.mediaPlane.auth.password" $mediaPasswordSource "cameras.mediaPlane.ingest.secret" $mediaIngestSource "cluster.ask.keySource" $askKeySource "cluster.ask.previousKeySource" $askPreviousKeySource -}}
+{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "cluster.ask.keySource" $askKeySource "cluster.ask.previousKeySource" $askPreviousKeySource -}}
 {{- range $name, $source := $sources }}
 {{- if and $source.ref (not (has $name (list "database.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek" "cluster.ask.keySource" "cluster.ask.previousKeySource"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
 {{- $count := 0 -}}
@@ -855,14 +777,6 @@ template:
 {{- if eq $name "metrics.bearerToken" -}}
 {{- $canonical := $.Values.metrics.bearerTokenSource | default dict -}}
 {{- if and (or $canonical.value $canonical.existingSecret $canonical.externalSecret $canonical.file) $.Values.metrics.bearerToken -}}{{- fail "metrics.bearerTokenSource cannot be combined with metrics.bearerToken." -}}{{- end -}}
-{{- end -}}
-{{- if eq $name "cameras.mediaPlane.auth.password" -}}
-{{- $canonical := $.Values.cameras.mediaPlane.auth.passwordSource | default dict -}}
-{{- if and (or $canonical.value $canonical.existingSecret $canonical.externalSecret $canonical.file) (or $.Values.cameras.mediaPlane.auth.password $.Values.cameras.mediaPlane.auth.existingSecret) -}}{{- fail "cameras.mediaPlane.auth.passwordSource cannot be combined with cameras.mediaPlane.auth.password or existingSecret." -}}{{- end -}}
-{{- end -}}
-{{- if eq $name "cameras.mediaPlane.ingest.secret" -}}
-{{- $canonical := $.Values.cameras.mediaPlane.ingest.secretSource | default dict -}}
-{{- if and (or $canonical.value $canonical.existingSecret $canonical.externalSecret $canonical.file) (or $.Values.cameras.mediaPlane.ingest.secret $.Values.cameras.mediaPlane.ingest.existingSecret) -}}{{- fail "cameras.mediaPlane.ingest.secretSource cannot be combined with cameras.mediaPlane.ingest.secret or existingSecret." -}}{{- end -}}
 {{- end -}}
 {{- if $source.externalSecret -}}
 {{- $remote := $source.externalSecret.remoteRef | default dict -}}
@@ -891,8 +805,6 @@ Call with (dict "root" $ "id" "<setting id>"); prints one of ref, file, existing
 {{- else if eq .id "database-password" }}{{ $s = $r.Values.database.password }}
 {{- else if eq .id "redis-password" }}{{ $s = include "reeve.redis.passwordSource" $r | fromYaml }}
 {{- else if eq .id "metrics-token" }}{{ $s = include "reeve.metrics.bearerTokenSource" $r | fromYaml }}
-{{- else if eq .id "media-password" }}{{ $s = include "reeve.mediaPlane.passwordSource" $r | fromYaml }}
-{{- else if eq .id "media-ingest" }}{{ $s = include "reeve.mediaPlane.ingestSource" $r | fromYaml }}
 {{- else if eq .id "cluster-ask-key" }}{{ $s = include "reeve.clusterAsk.keySource" $r | fromYaml }}
 {{- else if eq .id "cluster-ask-previous-key" }}{{ $s = $r.Values.cluster.ask.previousKeySource | default dict }}
 {{- else }}{{ fail (printf "reeve.secret.mode: unknown secret id %q" .id) }}
@@ -1564,37 +1476,6 @@ The Ask key and the previous key that the backend reads from a mounted Secret: a
 {{- if $source.file }}{{ $source.file }}{{ else }}/run/reeve-secrets/metrics/bearer-token{{ end -}}
 {{- end -}}
 
-{{- define "reeve.mediaPlane.passwordSource" -}}
-{{- $s := .Values.cameras.mediaPlane.auth.passwordSource | default dict -}}
-{{- if or $s.value $s.existingSecret $s.externalSecret $s.file -}}{{ toYaml $s }}
-{{- else if .Values.cameras.mediaPlane.auth.existingSecret -}}{{ toYaml (dict "existingSecret" (dict "name" .Values.cameras.mediaPlane.auth.existingSecret "key" .Values.cameras.mediaPlane.auth.existingSecretKey)) }}
-{{- else if .Values.cameras.mediaPlane.auth.password -}}{{ toYaml (dict "value" .Values.cameras.mediaPlane.auth.password) }}
-{{- else -}}{{ toYaml dict }}{{- end -}}
-{{- end -}}
-{{- define "reeve.mediaPlane.ingestSource" -}}
-{{- $s := .Values.cameras.mediaPlane.ingest.secretSource | default dict -}}
-{{- if or $s.value $s.existingSecret $s.externalSecret $s.file -}}{{ toYaml $s }}
-{{- else if .Values.cameras.mediaPlane.ingest.existingSecret -}}{{ toYaml (dict "existingSecret" (dict "name" .Values.cameras.mediaPlane.ingest.existingSecret "key" .Values.cameras.mediaPlane.ingest.existingSecretKey)) }}
-{{- else if .Values.cameras.mediaPlane.ingest.secret -}}{{ toYaml (dict "value" .Values.cameras.mediaPlane.ingest.secret) }}
-{{- else -}}{{ toYaml dict }}{{- end -}}
-{{- end -}}
-{{- define "reeve.mediaPlane.passwordFile" -}}
-{{- $s := include "reeve.mediaPlane.passwordSource" . | fromYaml -}}
-{{- if $s.file }}{{ $s.file }}{{ else }}/run/reeve-secrets/media-plane/password{{ end -}}
-{{- end -}}
-{{- define "reeve.mediaPlane.ingestFile" -}}
-{{- $s := include "reeve.mediaPlane.ingestSource" . | fromYaml -}}
-{{- if $s.file }}{{ $s.file }}{{ else }}/run/reeve-secrets/media-plane-ingest/ingest-secret{{ end -}}
-{{- end -}}
-{{- define "reeve.mediaPlane.passwordMountNeeded" -}}
-{{- $s := include "reeve.mediaPlane.passwordSource" . | fromYaml -}}
-{{- if and (not $s.file) (or $s.value $s.existingSecret $s.externalSecret) }}true{{ end -}}
-{{- end -}}
-{{- define "reeve.mediaPlane.ingestMountNeeded" -}}
-{{- $s := include "reeve.mediaPlane.ingestSource" . | fromYaml -}}
-{{- if and (not $s.file) (or $s.value $s.existingSecret $s.externalSecret) }}true{{ end -}}
-{{- end -}}
-
 {{/*
 The built-in Redis's maxmemory as redis.conf is given it: a size string as written, a number (which a values file
 hands over as a float) as a whole number of bytes, so Redis never reads 2.68435456e+08. Defaults to "256mb".
@@ -1813,338 +1694,18 @@ Kubernetes Secret / external secret store without inline values.
 
 {{- end }}
 
-{{/*
-The media plane's two invisible failures: an announced host MediaMTX cannot use, and a published port
-that differs from the internal one. Both answer normally and then carry nothing.
-*/}}
 {{- define "reeve.mediaPlane.validate" -}}
-{{- $plane := .Values.cameras.mediaPlane -}}
-{{- $passwordSource := include "reeve.mediaPlane.passwordSource" . | fromYaml -}}
-{{- range $field, $host := dict "publicHost" ($plane.publicHost | toString) "lanHost" ($plane.lanHost | toString) -}}
-{{- if $host -}}
-{{- if regexMatch "^[0-9a-fA-F:]+$" $host -}}
-{{- /* A bare IPv6 address: colons are its syntax, not a port, and MediaMTX takes it as it is. */}}
-{{- else if or (contains ":" $host) (contains "/" $host) (not (regexMatch "^[a-zA-Z0-9.-]+$" $host)) -}}
-{{- fail (printf "cameras.mediaPlane.%s=%q must be a bare host — a name or an address, with no scheme, no port and no path. MediaMTX announces candidates on cameras.mediaPlane.mediaPort and cannot be told a different one; an entry it cannot resolve is skipped with a warning only its own log sees, so a viewer would get a candidate list that silently omits that address. Give the name or the address alone (for example cameras.example.org, or 192.0.2.10)." $field $host) -}}
+{{- if hasKey (.Values.cameras | default dict) "mediaPlane" -}}
+{{- fail "cameras.mediaPlane values are not accepted: the chart no longer runs the media plane. Remove the cameras.mediaPlane block from your values (viewer STUN URLs move to cameras.viewerStunUrls) and deploy the media plane in Integrations > Media Plane, where Reeve runs it as an application through the Kubernetes workload provider; docs/operations/upgrading.md says what to expect." -}}
+{{- end -}}
+{{- $refused := list "Enabled" "ControlAddress" "SignallingAddress" "RemuxAddress" "RtspAddress" "Username" "Password" "Password_FILE" "IngestSecret" "IngestSecret_FILE" "PlaneReadTimeout" "IngestBudget" "WhepWait" "EncoderHardware" -}}
+{{- range $i, $entry := .Values.backend.extraEnv -}}
+{{- $name := toString (default "" $entry.name) -}}
+{{- if and (hasPrefix "Cameras__MediaPlane__" $name) (has (trimPrefix "Cameras__MediaPlane__" $name) $refused) -}}
+{{- fail (printf "backend.extraEnv[%d] sets %s, which Reeve now derives from the deployed media plane application, and the backend refuses to start while it is set. Remove it and deploy the media plane in Integrations > Media Plane." $i $name) -}}
 {{- end -}}
 {{- end -}}
-{{- end -}}
-{{- if or (lt (int $plane.mediaPort) 1) (gt (int $plane.mediaPort) 65535) -}}
-{{- fail (printf "cameras.mediaPlane.mediaPort=%v is not a port number." $plane.mediaPort) -}}
-{{- end -}}
-{{- $etp := $plane.externalTrafficPolicy | default "" | toString -}}
-{{- if $etp -}}
-{{- if not (has $etp (list "Cluster" "Local")) -}}
-{{- fail (printf "cameras.mediaPlane.externalTrafficPolicy=%q must be Cluster or Local, spelled so, or left empty for the cluster's default. The API server refuses anything else only at apply, after the rest of the release has gone out." $etp) -}}
-{{- end -}}
-{{- if not (has ($plane.serviceType | toString) (list "LoadBalancer" "NodePort")) -}}
-{{- fail (printf "cameras.mediaPlane.externalTrafficPolicy=%q is set on a %q media Service. The API server accepts the field only on LoadBalancer and NodePort, and refuses the Service otherwise. Leave it empty, or publish the plane as one of those two." $etp ($plane.serviceType | toString)) -}}
-{{- end -}}
-{{- end -}}
-{{- range $name, $port := dict "signallingPort" $plane.signallingPort "controlPort" $plane.controlPort -}}
-{{- if or (not (kindIs "int" (int $port))) (lt (int $port) 1) (gt (int $port) 65535) -}}
-{{- fail (printf "cameras.mediaPlane.%s=%v is not a port number. It reaches both a containerPort and a listener address, so a value the API server accepts and the server does not is a pod that renders, applies and then exits." $name $port) -}}
-{{- end -}}
-{{- end -}}
-{{- if or (eq (int $plane.mediaPort) (int $plane.controlPort)) (eq (int $plane.mediaPort) (int $plane.signallingPort)) -}}
-{{- fail (printf "cameras.mediaPlane.mediaPort=%v collides with the signalling or control port. The media port is published to viewers; the other two are the backend's alone, and sharing a number would publish the control API that writes camera paths." $plane.mediaPort) -}}
-{{- end -}}
-{{- if eq (int $plane.signallingPort) (int $plane.controlPort) -}}
-{{- fail (printf "cameras.mediaPlane.signallingPort and controlPort are both %v. They share one Service, so the same number twice is a duplicate port the API server rejects." $plane.signallingPort) -}}
-{{- end -}}
-{{- if not (or $passwordSource.value $passwordSource.existingSecret $passwordSource.externalSecret $passwordSource.file) -}}
-{{- fail "SECURITY: cameras.mediaPlane.auth needs exactly one password source: cameras.mediaPlane.auth.passwordSource.value, existingSecret, externalSecret or file." -}}
-{{- end -}}
-{{- /* MediaMTX's own allowlist for a credential, transcribed from conf/credential.go on the pinned
-       version rather than from its error message, which names characters it does not accept. Both
-       fields go through it, and a value it refuses exits the process at startup. */}}
-{{- $credential := `^[a-zA-Z0-9!\$\(\)\*\+\.;<=>\[\]\^_\-\{\}@#&]+$` -}}
-{{- if not (regexMatch $credential ($plane.auth.username | toString)) -}}
-{{- fail "cameras.mediaPlane.auth.username holds a character MediaMTX will not accept in a credential. It takes letters, digits and ! $ ( ) * + . ; < = > [ ] ^ _ - { } @ # & and nothing else; anything outside that either fails its validator or breaks the parse of the environment variable it arrives in, and either way the server exits at startup rather than refusing a login. Leave it as the default `reeve` unless there is a reason not to." -}}
-{{- end -}}
-{{- /* Only when this chart is the one that renders it. With an existingSecret the inline value reaches
-       nothing, and failing the render over a leftover would block the migration INTO a Secret. */}}
-{{- if $passwordSource.value -}}
-{{- /* YAML would read an unquoted 12345678 as a number and hand on "1.2345678e+07". The chart and the
-       plane agree on that, so nothing breaks — the operator's password is simply not what they typed. */}}
-{{- if not (kindIs "string" $passwordSource.value) -}}
-{{- fail (printf "cameras.mediaPlane.auth.passwordSource.value was read as a %s, not a string. Quote it, or use --set-string." (kindOf $passwordSource.value)) -}}
-{{- end -}}
-{{- if not (regexMatch $credential ($passwordSource.value | toString)) -}}
-{{- fail "cameras.mediaPlane.auth.password holds a character MediaMTX will not accept in a credential. It takes letters, digits and ! $ ( ) * + . ; < = > [ ] ^ _ - { } @ # & and nothing else. Everything outside that — space, a quote, a backslash, % ' , / : ? ` | ~ — either fails its validator or breaks the parse of the environment variable the value arrives in, and the server exits at startup with only its own log to say why. A backslash is worse still: one that forms a valid JSON escape decodes to a DIFFERENT password, so the plane starts happily and then refuses the backend every time, with nothing anywhere saying so. Generate one with: openssl rand -base64 32 | tr '+/' '-_'. A password handed over through cameras.mediaPlane.auth.existingSecret obeys the same rule and is the one case nothing here can check." -}}
-{{- end -}}
-{{- end -}}
-{{- /* A duration in whole seconds, and enough of them. The default this exists to forbid can be
-       written 2s or 2000ms, a shorter one is worse than the default, and a value the server cannot
-       parse at all crash-loops the pod — so the accepted shape is narrow on purpose. */}}
-{{- $gather := $plane.trackGatherTimeout | toString -}}
-{{- if not (regexMatch "^[0-9]+s$" $gather) -}}
-{{- fail (printf "cameras.mediaPlane.trackGatherTimeout=%q must be whole seconds written like \"20s\". MediaMTX parses its own duration syntax and exits on one it cannot read, so a typo here is a crash-looping pod rather than a warning; a bare number is not a duration at all." $gather) -}}
-{{- end -}}
-{{- if lt (int (trimSuffix "s" $gather)) 10 -}}
-{{- fail (printf "cameras.mediaPlane.trackGatherTimeout=%q is below the 10s floor this chart enforces; MediaMTX's own default is 2s, which a camera that must allocate an encoder before it sends anything does not meet: the session is closed and no path appears. This budget belongs to the PUBLISHER and is not in a viewer's window — a viewer waiting on a cold path is cut loose by readTimeout instead, measured. It is a GLOBAL setting, so raising it later restarts the WebRTC server and terminates every live session — set it now, to 20s or more." $gather) -}}
-{{- end -}}
-{{- /* Both lists take stun:<host or IP>[:<port>] and nothing else, so no credential or option can ride
-       along to MediaMTX or a browser. */}}
-{{- range $field := list "stunUrls" "viewerStunUrls" -}}
-{{- $entries := index $plane $field | default list -}}
-{{- if not (kindIs "slice" $entries) -}}
-{{- fail (printf "cameras.mediaPlane.%s was read as a %s, not a list of strings. Write it as a YAML list, for example [\"stun:192.0.2.1:3478\"]." $field (kindOf $entries)) -}}
-{{- end -}}
-{{- range $i, $entry := $entries -}}
-{{- if not (and (kindIs "string" $entry) (regexMatch "^stun:(\\[[0-9a-fA-F:.]+\\]|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(:[0-9]{1,5})?$" $entry)) -}}
-{{- fail (printf "cameras.mediaPlane.%s[%d] must be a stun: URL of the form stun:<host or IP>[:<port>], such as \"stun:192.0.2.1:3478\" or \"stun:[2001:db8::1]:3478\". Nothing else is accepted: no // after the scheme, no user information, path or query, and no turn: or stuns: entry, so a credential never reaches MediaMTX or a browser through this list." $field $i) -}}
-{{- end -}}
-{{- $port := regexFind ":[0-9]{1,5}$" (trimPrefix "stun:" $entry) | trimPrefix ":" -}}
-{{- if and $port (or (lt (atoi $port) 1) (gt (atoi $port) 65535)) -}}
-{{- fail (printf "cameras.mediaPlane.%s[%d] has port %s; a port must be 1 to 65535. The backend drops such an entry from the browser's list." $field $i $port) -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- /* The warm retry (8s) must hold the gather, a warm WHEP answer (0.1s) and ICE (about 1s); 6s is the
-       largest whole-second timeout that leaves room for the last two. */}}
-{{- $stunGather := $plane.stunGatherTimeout | toString -}}
-{{- if not (regexMatch "^[1-9][0-9]*s$" $stunGather) -}}
-{{- fail (printf "cameras.mediaPlane.stunGatherTimeout=%q must be whole seconds written like \"2s\", at least one. MediaMTX parses its own duration syntax and exits on one it cannot read, so a typo here is a crash-looping pod rather than a warning." $stunGather) -}}
-{{- end -}}
-{{- if gt (int (trimSuffix "s" $stunGather)) 6 -}}
-{{- fail (printf "cameras.mediaPlane.stunGatherTimeout=%q is above the 6s this chart allows. The viewer's warm retry has an 8s deadline and must hold the gather, a warm WHEP answer (about 0.1s) and ICE (about 1s), and the backend gives up on the plane's answer after 12s. A longer wait turns a dead STUN server into failed sessions instead of a missing address." $stunGather) -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-The browser's STUN list: viewerStunUrls and nothing else. It never inherits the plane's stunUrls, which
-would turn on viewer STUN and candidate trickle for an operator who only meant the plane.
-*/}}
-{{- define "reeve.mediaPlane.viewerStunUrls" -}}
-{{- $plane := .Values.cameras.mediaPlane -}}
-{{- toJson ($plane.viewerStunUrls | default list) -}}
-{{- end -}}
-
-{{/*
-Where the plane's password comes from: the operator's own Secret, or the one this chart renders from
-cameras.mediaPlane.auth.password. Both the plane and the backend read the same key.
-*/}}
-{{/*
-Guards the second ingest shape: a route that negotiates with a camera for whoever asks, and a
-deadline the plane will not wait past.
-*/}}
-{{- define "reeve.mediaPlane.validateIngest" -}}
-{{- $plane := .Values.cameras.mediaPlane -}}
-{{- $read := $plane.readTimeout | toString -}}
-{{- if not (regexMatch "^[1-9][0-9]*s$" $read) -}}
-{{- fail (printf "cameras.mediaPlane.readTimeout=%q must be whole seconds written like \"10s\", with no leading zero. MediaMTX parses its own duration syntax and exits on one it cannot read; a leading zero is worse than a typo, because this chart's own template arithmetic would read it as octal and hand the backend a different number from the one the server uses." $read) -}}
-{{- end -}}
-{{- /* Both bounds apply to every plane camera and not only to an ingested one: the backend's WHEP
-       wait is rendered from this value too, so it is out here rather than under ingest.enabled. */}}
-{{- if lt (atoi (trimSuffix "s" $read)) 10 -}}
-{{- fail (printf "cameras.mediaPlane.readTimeout=%q is below the ten seconds the plane's client gives an endpoint it pulls from. It is what the backend's own two deadlines are derived from — its ingest budget is this less two and its wait for the plane's verdict is this plus two — so lowering it cuts a camera that was answering." $read) -}}
-{{- end -}}
-{{- if gt (atoi (trimSuffix "s" $read)) 16 -}}
-{{- fail (printf "cameras.mediaPlane.readTimeout=%q is above the sixteen seconds this ladder has room for. Everything on this path is nested inside ONE viewer's click: the browser gives the whole negotiation twenty seconds, the backend waits readTimeout+2 for the plane's verdict, and the plane's pull is what this bounds. Above 16s the backend is still waiting after the browser has given up, and the plane's path is on-demand — measured, it is dialled once per reader arrival and dropped when that reader goes, so nothing warms up behind the failure either. A camera that cannot answer inside this window cannot be served by an on-demand path at all, and raising this does not change that." $read) -}}
-{{- end -}}
-{{- if $plane.ingest.enabled -}}
-{{- $ingestSource := include "reeve.mediaPlane.ingestSource" . | fromYaml -}}
-{{- if not (or $ingestSource.value $ingestSource.existingSecret $ingestSource.externalSecret $ingestSource.file) -}}
-{{- fail "SECURITY: cameras.mediaPlane.ingest needs exactly one secretSource: value, existingSecret, externalSecret or file." -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-The plane's own read timeout, as the backend has to know it: both of the backend's deadlines are one
-step either side of this, and it does that arithmetic itself so the ladder lives in one place.
-Rendered as a .NET TimeSpan — a bare number binds as DAYS.
-*/}}
-{{- define "reeve.mediaPlane.readTimeout" -}}
-{{- $read := atoi (trimSuffix "s" (.Values.cameras.mediaPlane.readTimeout | toString)) -}}
-{{- printf "00:%02d:%02d" (div $read 60) (mod $read 60) -}}
-{{- end -}}
-
-{{- define "reeve.mediaPlane.passwordRef" -}}
-{{- $s := include "reeve.mediaPlane.passwordSource" . | fromYaml -}}
-name: {{ include "reeve.secret.name" (dict "source" $s "fallback" (printf "%s-media-plane-password" (include "reeve.fullname" .))) }}
-key: {{ include "reeve.secret.key" (dict "source" $s "fallback" "password") }}
-{{- end -}}
-
-{{/*
-Where the ingest secret comes from: the operator's own Secret, or the one this chart renders from
-cameras.mediaPlane.ingest.secret. Only the backend reads it — the plane is handed a credential
-derived from it, per camera, inside the address it was told to pull.
-*/}}
-{{- define "reeve.mediaPlane.ingestSecretRef" -}}
-{{- $s := include "reeve.mediaPlane.ingestSource" . | fromYaml -}}
-name: {{ include "reeve.secret.name" (dict "source" $s "fallback" (printf "%s-media-plane-ingest" (include "reeve.fullname" .))) }}
-key: {{ include "reeve.secret.key" (dict "source" $s "fallback" "ingest-secret") }}
-{{- end -}}
-
-{{/*
-Hardware encoding, validated. Two halves that a cluster can satisfy independently: something has to
-pass the device in, and the encoder has to be told it is there. Either alone renders a pod that starts
-and encodes nothing, so neither alone is allowed to render at all.
-
-MEASURED on this chart's own pod shape, one variable at a time, on the pinned stock image:
-  an extended resource requested, no mount   -> open() OK, h264_vaapi rc=0
-  hostPath + right render GID, unprivileged  -> open() EPERM, "No VA display found"
-  hostPath + right render GID, privileged    -> open() OK, h264_vaapi rc=0
-A bind-mounted char device is visible and unopenable: the runtime's device cgroup denies it and the
-file mode never gets a say. Requesting a resource is the other way in, and the one that costs nothing.
-*/}}
-{{- define "reeve.mediaPlane.validateGpu" -}}
-{{- $remux := .Values.cameras.mediaPlane.remux -}}
-{{- /* Defaulted, not assumed: a values file that nulls a sub-map must reach a refusal that names the
-       value it wants, rather than dying on a nil pointer that names nothing. */}}
-{{- $gpu := default (dict) $remux.gpu -}}
-{{- $hostPath := default (dict) $gpu.hostPath -}}
-{{- if and (get $hostPath "enabled") (not $gpu.enabled) -}}
-{{- fail "cameras.mediaPlane.remux.gpu.hostPath.enabled without gpu.enabled: the device would be mounted for an encoder never told it is there, and every re-encode would still ask for software." -}}
-{{- end -}}
-{{- if $gpu.enabled -}}
-{{- if not $gpu.encoder -}}
-{{- fail "cameras.mediaPlane.remux.gpu.encoder is required when gpu.enabled: it is what go2rtc is asked for as #hardware=<encoder>. `vaapi` covers Intel and AMD; any other value needs its own entry in gpu.ffmpeg." -}}
-{{- end -}}
-{{- if and (not $gpu.ffmpeg) (ne (toString $gpu.encoder) "vaapi") -}}
-{{- fail (printf "cameras.mediaPlane.remux.gpu.encoder is %q, so gpu.ffmpeg must name its go2rtc entry: the chart can only seed one for vaapi. MEASURED for vaapi: go2rtc's built-in #hardware template inserts hwupload with no device reference and ffmpeg refuses, so an encoder with no entry naming a device fails at dial rather than at render." $gpu.encoder) -}}
-{{- end -}}
-{{- /* Something has to actually pass the device. hostPath is one way; an extended resource is the
-       other, and it is a resource exactly because it is neither cpu, memory nor a standard kind. */}}
-{{- $limits := default (dict) (default (dict) ($remux.resources | default .Values.resources.adapters)).limits -}}
-{{- $extended := false -}}
-{{- range $name, $_ := $limits -}}
-{{- if not (or (has $name (list "cpu" "memory" "ephemeral-storage")) (hasPrefix "hugepages-" $name)) -}}
-{{- $extended = true -}}
-{{- end -}}
-{{- end -}}
-{{- if not (or (get $hostPath "enabled") $extended) -}}
-{{- fail "cameras.mediaPlane.remux.gpu.enabled with nothing to pass a device: set gpu.hostPath.enabled to bind-mount one off the node, or request your device plugin's resource in cameras.mediaPlane.remux.resources.limits (e.g. gpu.intel.com/i915: 1). Without either the encoder is told a card is there and every re-encode dials a device that is not." -}}
-{{- end -}}
-{{- end -}}
-{{- if get $hostPath "enabled" -}}
-{{- if not (get $hostPath "privileged") -}}
-{{- fail "cameras.mediaPlane.remux.gpu.hostPath needs privileged: true. MEASURED: the runtime's device cgroup denies a bind-mounted char device, so an unprivileged pod holds a /dev node it cannot open -- ffmpeg answers `No VA display found`, indistinguishable from having been passed nothing. Privilege also grants the whole host /dev and every capability, so prefer a device plugin's resource where one is available." -}}
-{{- end -}}
-{{- if not (gt (int (get $hostPath "renderGroupId")) 0) -}}
-{{- fail "cameras.mediaPlane.remux.gpu.hostPath.renderGroupId is required: read it on the node with `stat -c %g /dev/dri/renderD128`. The pod runs as a non-root user and the render node is mode 660, so without the group it opens no device and fails exactly as if none were passed." -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-MediaMTX's whole configuration. A named template so the Deployment can checksum exactly what the
-ConfigMap holds; including the file that carries the annotation would recurse.
-*/}}
-{{- /* SEED only — the pod copies this into a writable volume at start. go2rtc persists every stream
-       the backend registers back into the file it loaded, so a ConfigMap mounted straight in answers
-       400 to a registration it has already performed, which reads exactly like a failure.
-       There is deliberately no `streams` key: seeding one as an empty flow mapping breaks go2rtc's own
-       YAML writer, and every write then fails with `did not find expected key`. Both measured. */}}
-{{- define "reeve.mediaPlane.remuxConfig" -}}
-{{- $remux := .Values.cameras.mediaPlane.remux -}}
-api:
-  listen: ":{{ $remux.apiPort }}"
-{{- /* Its own RTSP leg, on LOOPBACK. A transcoding source publishes back through it, so without one
-       every such source is refused; bound to 127.0.0.1 it is reachable from this pod and nowhere else,
-       and no Service publishes it. WebRTC and HLS stay off — those would be the second way in. */}}
-rtsp:
-  listen: "127.0.0.1:{{ $remux.rtspPort }}"
-webrtc:
-  listen: ""
-srtp:
-  listen: ""
-hls:
-  listen: ""
-{{- if $remux.gpu.enabled }}
-{{- /* MEASURED: go2rtc's own #hardware flags insert hwupload with no device reference and ffmpeg
-       refuses. Naming the device here is what makes the bound card usable. The operator's own
-       entries replace this outright, which is how any encoder but vaapi is reached. */}}
-{{- $entries := $remux.gpu.ffmpeg }}
-{{- if not $entries }}
-{{- $entries = dict "h264/vaapi" (printf "-init_hw_device vaapi=va:%s -filter_hw_device va -c:v h264_vaapi -g 50 -bf 0" $remux.gpu.devicePath) }}
 {{- end }}
-ffmpeg:
-{{- toYaml $entries | nindent 2 }}
-{{- end }}
-{{- end -}}
-
-{{- define "reeve.mediaPlane.config" -}}
-{{- $plane := .Values.cameras.mediaPlane -}}
-logLevel: {{ $plane.logLevel | quote }}
-logDestinations: [stdout]
-{{- /* Global, so it lengthens every read. It does NOT bound a WHEP source handshake on its own:
-       measured, the server cut one at ten seconds flat while this said sixteen. */}}
-readTimeout: {{ $plane.readTimeout | quote }}
-{{- /* What actually bounds the plane's pull, and the reason the line above was not enough. Rendered
-       from the same value so the ladder really is one number rather than two that drift. */}}
-webrtcHandshakeTimeout: {{ $plane.readTimeout | quote }}
-api: yes
-apiAddress: :{{ $plane.controlPort }}
-{{- if $plane.remux.enabled }}
-{{- /* The fMP4 rung's only reader is the remux, one hop away on a ClusterIP. RTSP is what it reads a
-       plane path over, and it is off entirely when nothing would read it. */}}
-rtsp: yes
-{{- /* Loopback: the only reader shares this pod's network namespace, and the account RTSP
-       authenticates is the one standing in front of every camera the plane holds. */}}
-rtspAddress: 127.0.0.1:{{ $plane.rtspPort }}
-{{- /* TCP alone: the UDP transport wants a published port range beside the muxed media port, and the
-       one reader is inside the cluster. Measured on the pinned image — an unknown key here is not a
-       warning, the server exits on it. */}}
-rtspTransports: [tcp]
-{{- else }}
-rtsp: no
-{{- end }}
-rtmp: no
-hls: no
-srt: no
-moq: no
-playback: no
-metrics: no
-webrtc: yes
-webrtcAddress: :{{ $plane.signallingPort }}
-webrtcLocalUDPAddress: :{{ $plane.mediaPort }}
-webrtcLocalTCPAddress: :{{ $plane.mediaPort }}
-webrtcIPsFromInterfaces: yes
-{{- $announced := list -}}
-{{- if $plane.lanHost }}{{- $announced = append $announced $plane.lanHost -}}{{- end -}}
-{{- if $plane.publicHost }}{{- $announced = append $announced $plane.publicHost -}}{{- end }}
-{{- if $announced }}
-{{- /* Both, when both are set: MediaMTX gathers a candidate per host, and a viewer picks whichever
-       one it can actually reach rather than being told to choose. */}}
-webrtcAdditionalHosts: [{{ range $i, $h := $announced }}{{ if $i }}, {{ end }}{{ $h | quote }}{{ end }}]
-{{- end }}
-webrtcTrackGatherTimeout: {{ $plane.trackGatherTimeout | quote }}
-{{- if $plane.stunUrls }}
-{{- /* Gathering waits for every entry, bounded by the timeout; an IP literal spares the plane pod's DNS,
-       which that timeout does not bound. Start-time like every WebRTC key. */}}
-webrtcICEServers2:
-  {{- range $plane.stunUrls }}
-  - url: {{ . | quote }}
-  {{- end }}
-webrtcSTUNGatherTimeout: {{ $plane.stunGatherTimeout | quote }}
-{{- end }}
-{{- /* One account, and the password is NOT here: MTX_AUTHINTERNALUSERS_0_PASS overrides this file from
-       the Deployment's env, so the ConfigMap never carries it. `ips` narrows the same account further
-       where an operator knows the backend's pod CIDR; on its own it would be the only control, and an
-       empty list means any address. */}}
-authInternalUsers:
-  - user: {{ $plane.auth.username | quote }}
-    pass: replaced-from-the-environment
-    ips: [{{ range $i, $c := $plane.controlAllowedCidrs }}{{ if $i }}, {{ end }}{{ $c | quote }}{{ end }}]
-    permissions: [{action: publish}, {action: read}, {action: api}]
-  {{- if $plane.remux.enabled }}
-  {{- /* The remux, which shares this pod's network namespace. Anonymous and READ-only and loopback-only:
-         go2rtc answers `GET /api/streams` with each source URL verbatim to whoever can reach its API, so
-         a credential given to it is a credential handed back. Measured with controls — an anonymous read
-         from loopback returns the track, an anonymous publish is 401, the anonymous API is 401. */}}
-  - user: any
-    ips: [127.0.0.1/32]
-    permissions: [{action: read}]
-  {{- end }}
-{{- /* How long a viewer is held on an on-demand path while its source starts; its default is ten seconds
-       whatever readTimeout says. Rendered from the same value, so it applies to every path. */}}
-pathDefaults:
-  sourceOnDemandStartTimeout: {{ $plane.readTimeout | quote }}
-paths: {}
-{{- end -}}
 
 {{- define "reeve.managed.mountNeeded" -}}
 {{- if or .Values.managed.existingConfigMap .Values.managed.files }}true{{- end }}

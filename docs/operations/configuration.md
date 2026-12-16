@@ -35,7 +35,7 @@ reference (`X_REF`):
 
 `Database:Password`, `Redis:Password`, `Authentication:Jwt:SigningKey`, `Authentication:Oidc:StateSigningKey`,
 `BootstrapAdmin:InitialPassword`, `Metrics:BearerToken`, `Plugins:GitHubToken`,
-`Plugins:Pools:Default:Token` (refused at start while set, [see below](#the-pool-processes)), `Cameras:MediaPlane:Password`, `Cameras:MediaPlane:IngestSecret`, `DataProtection:Kek`
+`Plugins:Pools:Default:Token` (refused at start while set, [see below](#the-pool-processes)), `DataProtection:Kek`
 and `DataProtection:KekPrevious`, the `Token` of every index in `Managed:Indexes:Indexes`, the `ClientSecret` of every
 provider in `Managed:Oidc:Providers` and the `SecretKey` of every provider in `Managed:ObjectStorage:Providers`.
 
@@ -1140,10 +1140,11 @@ signalling path is in [camera WebRTC signalling](../architecture/camera-webrtc-s
 
 ### The shared media plane
 
-Off unless deployed. `Cameras:MediaPlane` tells the backend where the optional shared media server (MediaMTX) is;
-the server itself is deployed by the chart or the Compose profile. Every setting, with its default, is in
-[Media plane](media-plane.md#backend-settings); how the plane works is in
-[the media plane reference](../reference/media-plane.md).
+Off unless deployed. The optional shared media server is the `media-plane` application, which Reeve deploys from
+Integrations, Media Plane and finds on its own ([Media plane](media-plane.md)). `Cameras:MediaPlane` keeps only the
+settings of a backend replica: the viewers' STUN list, the replica's ingest address and three tuning values. They are
+listed, with the settings the backend refuses at start, in
+[the media plane reference](../reference/media-plane.md#backend-settings).
 
 ## The Compose stack
 
@@ -1174,11 +1175,7 @@ default may be left out.
 | `COORDINATION_CLUSTERED` | `false` | `Coordination__Clustered` | Set `true` and restart the existing backend before starting the multi-replica overlay. The Docker workload provider runs on a single backend only: first move workloads off Docker and set the provider to Automatic |
 | `REPLICA_ID` | `reeve-backend` | `REPLICA_ID` | Stable identity of the base backend. The multi-replica overlay gives each service its own |
 | `BOOTSTRAP__DEMOMODE__ENABLED` | `false` | `Bootstrap__DemoMode__Enabled` | Seeds demo content; `deploy/demo.env.example` turns it on |
-| `CAMERAS_MEDIA_PLANE_ENABLED` | `false` | `Cameras__MediaPlane__Enabled` | Turn on with the `media-plane` profile |
-| `CAMERAS_MEDIA_PLANE_PASSWORD` | empty | `Cameras__MediaPlane__Password` and the plane's `reeve` account | The plane credential; mind MediaMTX's character set ([the shared media plane](media-plane.md#deploying-it)) |
-| `CAMERAS_MEDIA_PLANE_INGEST_SECRET` | empty | `Cameras__MediaPlane__IngestSecret` | Enables ingest of cameras the plane cannot dial |
-| `CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS` | `14` | the plane's three timeouts and `Cameras__MediaPlane__PlaneReadTimeout` | Whole seconds, at most about 16 |
-| `CAMERAS_MEDIA_PLANE_VIEWER_STUN_URL_0`, `_1` | empty | `Cameras__MediaPlane__ViewerStunUrls__0`, `__1` | STUN servers for viewers outside the LAN; enable the same block in `mediamtx/mediamtx.yml` |
+| `CAMERAS_VIEWER_STUN_URL_0`, `_1` | empty | `Cameras__MediaPlane__ViewerStunUrls__0`, `__1` | STUN servers handed to viewers' browsers, for viewers outside the LAN with the media plane; set `stunUrls` on the plane too ([viewers outside the home](media-plane.md#viewers-outside-the-home)) |
 | `VIRTUAL_DEVICES_BASE_URL` | empty | the same variable | Simulator address for demo content |
 | `OTEL_TRACES_ENDPOINT`, `OTEL_METRICS_ENDPOINT` | empty | `OpenTelemetry__TracesEndpoint`, `OpenTelemetry__MetricsEndpoint` | OTLP export |
 | `METRICS_PROMETHEUS_ENABLED` | `false` | `Metrics__PrometheusEnabled` | Serves `/metrics` |
@@ -1206,11 +1203,9 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 
 | File | Use |
 |---|---|
-| `docker-compose.yml` | The base stack: TimescaleDB, Redis, the backend and the frontend, plus the `media-plane` profile. The Matter bridge is not part of it: Reeve deploys it as an [application](matter-bridge.md#deploying-it), through the Docker workloads overlay or, without it, the Manual provider |
+| `docker-compose.yml` | The base stack: TimescaleDB, Redis, the backend and the frontend. The Matter bridge and the media plane are not part of it: Reeve deploys them as applications ([Matter bridge](matter-bridge.md#deploying-it), [media plane](media-plane.md#deploying-it)), the bridge through the Docker workloads overlay or, without it, the Manual provider, and the media plane only through the Docker workloads overlay |
 | `docker-compose.docker-workloads.yml` | Opt-in. Gives the backend the Docker socket, the socket's group (`DOCKER_GID`) and the `reeve-workloads` network, so the Docker workload provider can run sidecars and plugin pools, and advertises the egress proxy there as `reeve-backend`. Root on the host; single backend only. See [the Docker socket](deployment.md#the-docker-socket) |
-| `docker-compose.media-plane-secrets.yml` | Reads the plane password and ingest secret from files (`Cameras__MediaPlane__Password_FILE`, `IngestSecret_FILE`). MediaMTX itself takes no `_FILE` form, so the plane's own copy stays an environment value |
 | `docker-compose.multi.yml` | Three backend replicas behind a balancer. Each has its own egress proxy address; see [running multiple replicas](running-multiple-replicas.md) |
-| `docker-compose.multi.profile-secrets.yml` | The bridge token and media-plane secret files for `backend2` and `backend3` of the multi-replica overlay |
 | `docker-compose.secret-providers.yml` | Declares one Vault or OpenBao provider and moves the start-up secrets to references. AppRole by default; the token method is `Auth__Method=token` with `Auth__Token__File` |
 | `docker-compose.secret-providers-agent.yml` | An OpenBao Agent (`openbao/openbao:2.7.3`) that renders the database password into a tmpfs file the backend reads with `_FILE`, with AppRole credentials and CA setup (`secrets-providers/agent.hcl`, `postgres-password.ctmpl`) |
 | `docker-compose.multi.secret-providers.yml`, `docker-compose.multi.secret-providers-agent.yml` | The same two for every replica of the multi-replica overlay |
@@ -1228,8 +1223,8 @@ test values; the product defaults are 250 ms and 60 s.
 
 ### Secret files
 
-`scripts/bootstrap-secrets.sh` creates the first seven files below in a directory only its owner can enter and never
-replaces an existing file. You create the media-plane files yourself.
+`scripts/bootstrap-secrets.sh` creates the files below in a directory only its owner can enter and never
+replaces an existing file.
 
 | File | Used as |
 |---|---|
@@ -1239,7 +1234,6 @@ replaces an existing file. You create the media-plane files yourself.
 | `secrets/oidc-state-signing-key` | `Authentication__Oidc__StateSigningKey_FILE` |
 | `secrets/redis-password` | Redis's `requirepass` (fed to the server on stdin, never on its command line) and `Redis__Password_FILE` |
 | `secrets/cluster-ask-key` | `Cluster__Redis__AskAuthenticationKey_FILE`, the key that authenticates requests between replicas |
-| `secrets/cameras-media-plane-password`, `secrets/cameras-media-plane-ingest-secret` | With the media-plane secrets overlays |
 
 Moving these values to a secret store is in [secrets](secrets.md).
 
@@ -1251,8 +1245,6 @@ Moving these values to a secret store is in [secrets](secrets.md).
 | `redis` | `redis:8.12.0-alpine`. RDB snapshots (`save 900 1`, `save 300 10`) and an append-only file synced every second; `maxmemory 256mb` with `noeviction`, which the backend requires |
 | `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, `Plugins__CustomPluginsDirectory=/var/lib/reeve/plugins` on the `reeve-plugins` volume, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 214s`, which is `Hosting__ShutdownTimeoutSeconds` (204) plus 10 s. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
 | `frontend` | Built from `frontend/`; nginx serves the application and proxies `/api` and `/hubs` to the backend (camera sockets live under `/api`). Health check `/healthz`, memory limit 64 MiB |
-| `media-plane` (profile `media-plane`) | `bluenviron/mediamtx:1.21.4`, pinned because the backend's behaviour is verified against it. `mediamtx/mediamtx.yml` mounted read-only, the `reeve` account from `MTX_AUTHINTERNALUSERS_0_*`, the three timeouts from `CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS`, port 8189 over UDP and TCP, user 1000:1000, read-only root, all capabilities dropped. It has no health check |
-| `media-remux` (profile `media-plane`) | `alexxit/go2rtc:1.9.15` in the plane's network namespace (`network_mode: service:media-plane`). Its seed file is copied into a tmpfs `/config` owned by uid 1000 |
 
 Volumes: `postgres-data`, `redis-data` and `reeve-plugins`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
 Docker workloads overlay declares.
@@ -1264,9 +1256,6 @@ process can then start a privileged container. Add it only when you run workload
 [the Docker socket](deployment.md#the-docker-socket).
 
 ## Configuration files
-
-The media plane's `mediamtx/mediamtx.yml` and `mediamtx/go2rtc.yaml` are in
-[Media plane](media-plane.md#configuration-files).
 
 ### `balancer/nginx.conf`
 
@@ -1376,8 +1365,6 @@ list item.
 | `resources.backend.requests.{cpu,memory}` | `250m`, `512Mi` | Backend requests. |
 | `resources.frontend.limits.{cpu,memory}` | `500m`, `256Mi` | Frontend limits. |
 | `resources.frontend.requests.{cpu,memory}` | `100m`, `128Mi` | Frontend requests. |
-| `resources.adapters.limits.{cpu,memory}` | `500m`, `256Mi` | Limits of the media plane's init containers, and of MediaMTX and the remux when `cameras.mediaPlane.resources` and `cameras.mediaPlane.remux.resources` are unset. |
-| `resources.adapters.requests.{cpu,memory}` | `50m`, `64Mi` | Requests of the same containers. |
 
 ### Secrets and secret sources
 
@@ -1408,10 +1395,9 @@ read-only and passed to the backend as `<Setting>_FILE`.
 | `secretProviders` | `[]` | Secret stores the backend resolves `ref` sources from, rendered as `SecretProviders__<i>__*`. Each entry: `id` (lowercase letters, digits, hyphens; unique), `type: vault` (Vault or OpenBao), `parameters.address`, `parameters.kvMount`, optional `parameters.namespace`, `parameters.allowedPrefixes` (list), `parameters.caBundle` (`configMap` or `secret`, plus `key`), and `parameters.auth.method` = `kubernetes` (`role`, `audience`, optional `mountPath` default `kubernetes`, `expirationSeconds` at least 600), `approle` (`roleId` and `secretId`, each `existingSecret: {name, key}`) or `token` (`token.existingSecret: {name, key}`). Authentication material is mounted as files under `/run/reeve-secret-providers/<i>/`. See [Secrets](secrets.md). |
 
 Auxiliary credentials use a `*Source` object that takes one of `value`, `existingSecret`, `externalSecret` or
-`file`. A provider `ref` is refused for them, because another consumer (the bridge, MediaMTX, the
-Prometheus scraper) must read the same value and does not resolve provider references: `redis.external.passwordSource`,
-`redis.builtin.passwordSource` (which also refuses `file`),
-`cameras.mediaPlane.auth.passwordSource`, `cameras.mediaPlane.ingest.secretSource` and `metrics.bearerTokenSource`.
+`file`. A provider `ref` is refused for them, because another consumer (Redis, the Prometheus scraper) must read the
+same value and does not resolve provider references: `redis.external.passwordSource`,
+`redis.builtin.passwordSource` (which also refuses `file`) and `metrics.bearerTokenSource`.
 
 Startup secret references are resolved before the backend listens. Transient provider outages are retried for
 `backend.secretReferenceTimeoutSeconds`; past it the process exits and the pod restarts into `CrashLoopBackOff`
@@ -1682,13 +1668,15 @@ artefacts again and deploy them). Npgsql, Redis, Kubernetes, Docker and the Loki
 ### Cameras (`cameras`, `cameraMotion`)
 
 Live view over WebRTC needs nothing here on a home network. The media plane is what an installation adds when a
-viewer outside the LAN, or a camera whose workload has no reachable address, has to work. Its `cameras.mediaPlane`
-values are in [Media plane](media-plane.md#helm-chart-values-camerasmediaplane). See
+viewer outside the LAN, or a camera whose workload has no reachable address, has to work. It is an application Reeve
+deploys from Integrations, Media Plane, with its own parameters ([Media plane](media-plane.md)); the chart only sets
+the backend's side. See
 [camera media](../architecture/camera-media.md) and
 [WebRTC signalling](../architecture/camera-webrtc-signalling.md).
 
 | Key | Default | Effect |
 |---|---|---|
+| `cameras.viewerStunUrls` | `[]` | `Cameras__MediaPlane__ViewerStunUrls__<i>`: the STUN servers handed to viewers' browsers, each `stun:<host or IP>[:<port>]`; the backend drops an entry that is not, with a warning. Empty turns viewer STUN and candidate trickle off, whatever the plane's `stunUrls` says ([viewers outside the home](media-plane.md#viewers-outside-the-home)). The chart also sets `Cameras__MediaPlane__IngestAddress` to each backend pod's own IP. |
 | `cameraMotion.ptzQuietSeconds` | `10` | `CameraMotion__PtzQuietSeconds` (0-120): seconds after the last pan-tilt-zoom signal during which a camera's new motion is masked, whatever source reports it. `0` turns the window off. |
 
 ### Automations and analytics
@@ -1775,14 +1763,9 @@ when:
   is set without `configMap`;
 - `workloads.kubernetes.enabled` is on with `serviceAccount.create: false` and no `serviceAccount.name` (the
   backend would run as the namespace default account and every call would answer 403);
-- the media plane is enabled with no password source, a username or password outside MediaMTX's character set,
-  an unquoted numeric password, a host with a scheme, port or path, a non-numeric or colliding port, an
-  `externalTrafficPolicy` other than `Cluster` or `Local` (or on a ClusterIP Service), a `stunUrls` or
-  `viewerStunUrls` entry that is not a plain `stun:` URL, a `trackGatherTimeout` below `10s`, a
-  `stunGatherTimeout` outside `1s`-`6s`, a `readTimeout` outside `10s`-`16s`, or ingest with no secret source;
-- hardware encoding is half-built: `gpu.hostPath` without `gpu.enabled`, `gpu.enabled` without a device (no
-  `hostPath` and no extended resource in `remux.resources.limits`), `hostPath` without `privileged: true` or
-  `renderGroupId`, or an encoder other than `vaapi` with no `gpu.ffmpeg` entry;
+- any `cameras.mediaPlane` value is set: the chart no longer deploys the media plane, which is an application
+  ([Media plane](media-plane.md)), or `backend.extraEnv` sets one of the `Cameras__MediaPlane__` settings the backend
+  refuses ([refused settings](../reference/media-plane.md#refused-settings));
 - any `adapters` value is set: the chart no longer deploys the Matter bridge;
 - any `pools` value is set, an empty list included, or `defaultPool`: the chart runs no plugin pool;
 - `assetlinks.releaseFingerprint` is not 32 uppercase colon-separated hex pairs (lowercase `apksigner` output is

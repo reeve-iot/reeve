@@ -1,28 +1,162 @@
 # Media plane
 
-An operator may deploy one shared media server (MediaMTX) for the whole installation. A plugin tells Reeve where
-the server may pull one of its cameras from, either an address the server can dial or a negotiation the host holds.
-The plugin does nothing else: the host registers the path over the plane's control API, posts the viewer's offer to
-the plane and relays the answer back.
+An installation may deploy one shared media server for the whole installation, the `media-plane`
+[application](../architecture/applications.md). A plugin tells Reeve where the server may pull one of its cameras from,
+either an address the server can dial or a negotiation the host holds. The plugin does nothing else: the host
+registers the path over the plane's control API, posts the viewer's offer to the plane and relays the answer back.
 
-The plane is off by default (`Cameras:MediaPlane`). A camera the plane cannot take keeps the transport it already
-had. For deployment and settings see the [media plane operator guide](../operations/media-plane.md).
+Until the application is deployed, a camera keeps the transport its plugin gives it. Deploying it, publishing it and
+the GPU are in the [media plane operator guide](../operations/media-plane.md).
+
+## The application
+
+The type `media-plane` is single per installation and declares one workload, `media-plane`, of kind `service` with
+health mode `container`. Its image is the product image `media-plane`, which defaults to
+`ghcr.io/reeve-iot/reeve-media-plane` at the running Reeve version
+([images](../architecture/applications.md#images)). The image is built from `services/media-plane/`: MediaMTX and
+go2rtc in one container, started under `tini` by an entrypoint that ends the container when either process ends. It
+runs as user 1000 by default, with a read-only root filesystem and in-memory scratch directories `/tmp` (64 MiB) and
+`/config` (16 MiB), where the entrypoint writes the remux's configuration. It requests 100m CPU and 128 MiB and is
+limited to 2000m and 1 GiB.
+
+### Parameters
+
+Reeve checks `lanHost`, `publicHost`, `stunUrls`, `readTimeout`, `trackGatherTimeout` and `stunGatherTimeout` on the
+deploy preview, the deploy and every parameter edit, and refuses an invalid value with a message naming the parameter.
+An empty value is not checked and leaves the default.
+
+| Parameter | Default | Variable | Rule and effect |
+|---|---|---|---|
+| `security.runAsUser` | `1000` | | Required. The numeric user the plane runs as |
+| `security.readOnlyRootFilesystem` | `true` | | Keeps the root filesystem read-only |
+| `camerasNetwork` | unset | | An operator network attached beside the provider's own, on which cameras and viewers reach the plane |
+| `lanHost` | unset | `MEDIA_PLANE_LAN_HOST` | A bare host name or IP address on the local network, announced to viewers. No scheme, port or path |
+| `publicHost` | unset | `MEDIA_PLANE_PUBLIC_HOST` | A bare host name or IP address outside the local network, announced to viewers, under the same rule |
+| `stunUrls` | unset | `MEDIA_PLANE_STUN_URLS` | Comma-separated, no spaces, each `stun:<host or IP>[:<port>]`. The STUN servers the plane learns its public address from |
+| `stunGatherTimeout` | `2` | `MEDIA_PLANE_STUN_GATHER_TIMEOUT_SECONDS` | Whole seconds, 1 to 6. How long the plane's answer waits for STUN; used only with `stunUrls` |
+| `trackGatherTimeout` | `20` | `MEDIA_PLANE_TRACK_GATHER_TIMEOUT_SECONDS` | Whole seconds, at least 10. A publishing camera's first-frame budget |
+| `readTimeout` | `14` | `MEDIA_PLANE_READ_TIMEOUT_SECONDS` | Whole seconds, 10 to 16. The plane's read, handshake and on-demand start timeouts; the backend derives its own deadlines from it ([timeouts](#timeouts)) |
+| `encoder` | `none` | `MEDIA_PLANE_ENCODER` | `none` (software re-encodes) or `vaapi` |
+| `gpu` | unset | `MEDIA_PLANE_RENDER_DEVICE` | A host render device such as `/dev/dri/renderD128`, passed to the container with its render group found automatically |
+| `gpuResource` | unset | | A device plugin's extended resource such as `gpu.intel.com/i915`; Kubernetes requests one |
+| `logLevel` | `info` | `MEDIA_PLANE_LOG_LEVEL` | `error`, `warn`, `info` or `debug` |
+
+The workload also has the reserved parameters of the workload library: `network.mode`, and, because 8189 is marked
+external, `network.externalService` (`none`, `host`, `nodePort`, `loadBalancer`) with `network.loadBalancerIP`,
+`network.externalTrafficPolicy` and `network.serviceAnnotations`
+([publishing the media port](../operations/media-plane.md#publishing-the-media-port)).
+
+The entrypoint turns the variables into MediaMTX's own: `readTimeout` into `MTX_READTIMEOUT`,
+`MTX_WEBRTCHANDSHAKETIMEOUT` and `MTX_PATHDEFAULTS_SOURCEONDEMANDSTARTTIMEOUT`; `trackGatherTimeout` into
+`MTX_WEBRTCTRACKGATHERTIMEOUT`; `lanHost` and `publicHost` into `MTX_WEBRTCADDITIONALHOSTS`; each `stunUrls` entry
+into `MTX_WEBRTCICESERVERS2_<n>_URL` and `stunGatherTimeout` into `MTX_WEBRTCSTUNGATHERTIMEOUT`; `logLevel` into
+`MTX_LOGLEVEL`. It refuses a timeout that is not a whole number of seconds, an `encoder` other than `none` or `vaapi`,
+`vaapi` with no render device in the container, an unwritable `/config` and an empty password, each with a line
+starting `media-plane:` and exit code 64.
+
+### Ports
+
+| Name | Port | Protocol | External | Reached by |
+|---|---|---|---|---|
+| `media-udp` | 8189 | UDP | yes | Viewers and cameras |
+| `media-tcp` | 8189 | TCP | yes | Viewers and cameras |
+| `signalling` | 8889 | TCP | no | The backend: WHIP and WHEP |
+| `control` | 9997 | TCP | no | The backend: MediaMTX's control API |
+| `remux` | 1984 | TCP | no | The backend: go2rtc's API |
+
+MediaMTX's RTSP listener is `127.0.0.1:8554` and go2rtc's is `127.0.0.1:8654`; neither is a declared port. go2rtc's
+WebRTC, SRTP and HLS servers are off.
+
+### The configuration in the image
+
+`services/media-plane/mediamtx.yml` is the plane's configuration, read-only in the image; the variables above
+override the keys they name.
+
+| Key | Value | Why |
+|---|---|---|
+| `api`, `apiAddress` | on, `:9997` | The control API the backend registers paths through |
+| `rtsp`, `rtspAddress`, `rtspTransports` | on, `127.0.0.1:8554`, `tcp` | Read only by the remux in the same container |
+| `rtmp`, `hls`, `srt`, `moq`, `playback`, `metrics` | off | Not used |
+| `webrtc`, `webrtcAddress` | on, `:8889` | WHIP and WHEP, reached by the backend only |
+| `webrtcLocalUDPAddress`, `webrtcLocalTCPAddress` | `:8189` | One multiplexed media port over UDP and TCP |
+| `webrtcIPsFromInterfaces` | `yes` | Announce the container's own addresses |
+| `webrtcAdditionalHosts` | `[]` | Replaced by `lanHost` and `publicHost` |
+| `webrtcTrackGatherTimeout` | `20s` | Replaced by `trackGatherTimeout` |
+| `readTimeout`, `webrtcHandshakeTimeout`, `pathDefaults.sourceOnDemandStartTimeout` | `14s` | Replaced by `readTimeout` |
+| `authInternalUsers` | `reeve` with publish, read and API, its password from `MTX_AUTHINTERNALUSERS_0_PASS`; `any` from `127.0.0.1/32` read-only | The backend's account, and the remux's read access |
+| `paths` | `{}` | The backend registers paths at runtime |
+
+The entrypoint writes the remux's `/config/go2rtc.yaml` at every start: the API on `:1984`, RTSP on `127.0.0.1:8654`,
+WebRTC, SRTP and HLS off, and, with `encoder` `vaapi`, one `ffmpeg` entry `h264/vaapi` naming the render device. It has
+no `streams` key, and go2rtc starts without the plane's password in its environment.
+
+## Credentials
+
+Reeve generates two values of 32 random bytes each, base64url-encoded, the first time it needs them (the first
+deployment, or the first lookup of a deployed plane): the plane's password and the ingest secret. It stores them in
+`integration.integration_settings` under the integration `mediaPlane` and the key `credentials`, each protected by ASP.NET
+Data Protection with the purpose `Reeve.MediaPlane.Credentials.v1`. The plane's workload declares the provisioned
+credential `media-plane-password`, which the workload credential port resolves from that row and the provider sets as
+`MTX_AUTHINTERNALUSERS_0_PASS`. The backend authenticates as `reeve` with the same password.
+
+Removing the application with `purgeData=true` deletes the row, and the next deployment generates new values. A
+stored value this installation's key ring cannot unprotect fails with a message that says to remove the media plane
+with its data and deploy it again.
+
+## How the backend finds the plane
+
+Every replica runs a refresher every 10 seconds. It reads the `media-plane` application; when the application is
+enabled and its `media-plane` workload row exists and is not `Terminating`, the replica addresses the plane by the
+workload's object name, qualified as `<name>.<namespace>.svc` on Kubernetes when the provider names a namespace:
+`http://<name>:9997/` for control, `http://<name>:8889/` for signalling, `http://<name>:1984/`
+for the remux, and `rtsp://127.0.0.1:8554/` as the address the remux reads from. It takes `readTimeout` and `encoder`
+from the workload's resolved parameters. Otherwise the plane is absent and every camera keeps the transport its plugin
+gives it. A failed lookup keeps the last location and logs a warning.
+
+## Backend settings
+
+What is left in `Cameras:MediaPlane` belongs to a backend replica, not to the plane. Every setting is read at start.
+As environment variables they are `Cameras__MediaPlane__<Setting>`.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `ViewerStunUrls__<n>` | none | The STUN servers a viewer's browser is given, so a viewer outside the home can learn its own public address. The chart sets them from `cameras.viewerStunUrls`, Compose from `CAMERAS_VIEWER_STUN_URL_0` and `_1`. Each entry must be exactly `stun:host` or `stun:host:port`: an entry that is not is dropped with a warning at start naming its index and never its value, and the valid ones stay. An empty entry is skipped without a warning. With no valid entry no servers are sent, viewer candidates are not forwarded and nothing is recorded |
+| `IngestAddress` | none | Where the plane reaches **this replica** to pull a camera it cannot dial. The chart sets the pod's own address, because a negotiation lives on the replica that answered and is ended there; Compose sets the backend service. Without it the replica serves no ingest, and a camera with no address of its own keeps the transport it had |
+| `PathReadyWait` | `00:00:04` | How long a viewer waits for a held-open camera path to start carrying its camera before the URL is handed out. Zero turns the wait off. Above 8 seconds it is refused at start |
+| `IngestCandidateGrace` | `00:00:00.750` | How long to keep collecting candidates after the answer, for a camera that never says it has sent its last; the plane takes none later |
+| `IngestCapacity` | `32` | How many cameras one replica holds negotiations for at once. Each is an encoder on a device, so a plane that stops tearing them down costs one camera rather than every camera; a camera already held may always renegotiate, which replaces its session rather than adding one |
+
+### Refused settings
+
+The backend refuses to start while any of these is set, with one message naming each that is: they are not read,
+because Reeve deploys the plane and finds its address, password and settings itself. Remove them, start again and
+deploy the media plane in Integrations, Media Plane.
+
+| Setting | Now |
+|---|---|
+| `Enabled` | The plane is used while its application is deployed and enabled |
+| `ControlAddress`, `SignallingAddress`, `RemuxAddress`, `RtspAddress` | Derived from the workload's name and the fixed ports |
+| `Username`, `Password`, `Password_FILE` | The account is `reeve`; Reeve generates the password |
+| `IngestSecret`, `IngestSecret_FILE` | Reeve generates the ingest secret |
+| `PlaneReadTimeout`, `IngestBudget`, `WhepWait` | `readTimeout` on the application; the two budgets are derived from it |
+| `EncoderHardware` | `encoder` on the application |
 
 ## Access and topology
 
-Both of the plane's APIs are reachable only from the backend, and the viewer is never told the plane exists. The
-control API accepts arbitrary source addresses and returns a camera's own password when read, so a plugin that could
-reach it could point a camera at anything. The APIs sit on a Service no ingress reaches, behind an account only the
-backend holds, and, where you add one, behind a network policy naming the backend's pods. A plugin
-granted the plane's host could still dial a ClusterIP, which is a LAN address, and the account is what stops it.
+The plane's control, signalling and remux APIs are reachable only on the provider's own network, where the backend
+calls them, and the viewer is never told the plane exists. The control API accepts arbitrary source addresses and
+returns a camera's own password when read, so a plugin that could reach it could point a camera at anything. It sits
+behind the `reeve` account only the backend holds and, where you add one, behind a network policy naming the backend's
+pods. A plugin workload on the same network could still dial the plane's name, and the account is what stops it.
 
 UDP and TCP media share one port number, so the ports a firewall must name do not grow with cameras or viewers. The
-port published outside must equal the port the plane listens on: a rewritten external port leaves every session in
-ICE checking with no error on either side.
+port viewers reach must equal the port the plane listens on: a rewritten external port leaves every session in ICE
+checking with no error on either side. The `-external` Service the Kubernetes provider renders therefore publishes 8189
+on 8189.
 
 The plane runs as exactly one replica, because sessions live in its memory and a second replica would answer half
-the checks for sessions it does not hold. Changing an announced address terminates every session on the plane.
-Adding and removing camera paths costs nothing.
+the checks for sessions it does not hold. Changing an announced address restarts the plane and terminates every
+session. Adding and removing camera paths costs nothing.
 
 ## When a camera uses the plane
 
@@ -35,65 +169,60 @@ get a black tile.
 Every case in which the plane has no answer falls back to the transport the camera already had: no plane deployed,
 no ingest declared, a plane or remux that would not take the camera. A plugin cannot see whether a plane is
 deployed, which is why the choice lives in the host. When any hop refuses, Reeve offers no origin at all rather than
-a URL that would fail. That covers a plane that will not take the registration, a remux that will not take the stream
-or stops answering, and a half-configured deployment (including an address configured without a scheme). The
-surfaces that list transports read a declared path as a camera that streams, so a failing URL must never be offered.
+a URL that would fail. That covers a plane that will not take the registration and a remux that will not take the
+stream or stops answering. The surfaces that list transports read a declared path as a camera that streams, so a
+failing URL must never be offered.
 
 Calls to the plane and the remux return a result instead of throwing, and an unanswered question is distinct from
-zero. Viewer and reader counts are null when unanswered, so a credential outage does not look like an unwatched
+zero. Viewer and reader counts are null when unanswered, so an unreachable plane does not look like an unwatched
 plane. A failed read leaves the camera on the transport it had. The control and remux clients have a finite
 timeout, so a hung plane costs a camera its registration and never ties up a request thread. The remux timeout is
 one step above the plane's read timeout.
 
 Only the replica holding a camera's plugin declares its plane ingest and registers the path. Every replica reads what
-was registered, because the plane and the remux are configured addresses all replicas share. A replica with no ingest
-address of its own does not register, because it would point the plane at a backend that cannot negotiate.
+was registered, because every replica finds the same plane. A replica with no ingest address of its own does not
+register a camera the plane cannot dial, because it would point the plane at a backend that cannot negotiate.
 
 ### Registration happens when a viewer asks for transports
 
 For a plane-backed camera, resolving the origin in `stream-info` creates the plane path and the remux stream. That
-is three in-cluster round trips, paid only by cameras whose plugin declares a plane ingest. Registering first keeps
-the answer honest, since advertising a path and registering it later would advertise a transport that fails on first
-use. Nothing is dialled by registration: on-demand paths and the remux wait for a consumer, so no encoder is
-allocated until a viewer arrives.
+is three round trips on the provider's network, paid only by cameras whose plugin declares a plane ingest. Registering
+first keeps the answer honest, since advertising a path and registering it later would advertise a transport that
+fails on first use. Nothing is dialled by registration: on-demand paths and the remux wait for a consumer, so no
+encoder is allocated until a viewer arrives.
 
 ## Timeouts
 
-`Cameras:MediaPlane:PlaneReadTimeout` (chart value `cameras.mediaPlane.readTimeout`, Compose variable
-`CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS`) defaults to 14 seconds. The other waits derive from it. The backend's
-ingest budget (12 s) and WHEP wait (16 s) sit one step of 2 seconds either side of it. The plane's own
-`readTimeout`, `webrtcHandshakeTimeout` and `pathDefaults.sourceOnDemandStartTimeout` are rendered from it, as
-`MTX_READTIMEOUT`, `MTX_WEBRTCHANDSHAKETIMEOUT` and `MTX_PATHDEFAULTS_SOURCEONDEMANDSTARTTIMEOUT` in Compose. A change
-restarts the plane and applies to every path it holds. An operator with a `mediamtx.yml` of their own mirrors the
-value into those three keys.
+The plane's `readTimeout` parameter defaults to 14 seconds, and the other waits derive from it. The backend reads it
+from the deployed workload: its ingest budget (12 s) and WHEP wait (16 s) sit one step of 2 seconds either side of it.
+The plane's own `readTimeout`, `webrtcHandshakeTimeout` and `pathDefaults.sourceOnDemandStartTimeout` are set from the
+same value by the entrypoint. A change restarts the plane and applies to every path it holds.
 
 The default is 14 seconds because a Matter camera with no route to the internet waits about ten seconds on its
 built-in STUN server before it answers with host candidates only, and a home camera without internet is an ordinary
-configuration. The chart refuses a value outside 10 s to 16 s so the longest wait stays inside the viewer's
-20-second window. The backend does not check the value, so a Compose or own-config installation keeps it in that
-range itself. The full budget table is in
+configuration. Reeve refuses a value outside 10 s to 16 s so the longest wait stays inside the viewer's 20-second
+window. The full budget table is in
 [camera WebRTC signalling](../architecture/camera-webrtc-signalling.md#the-third-path-a-camera-the-media-plane-pulls).
 
 The per-path `sourceOnDemandStartTimeout` defaults to 10 s in MediaMTX and ends a waiting viewer and the source
-with it, whatever `readTimeout` is. That is why it is rendered from the same value. These settings stay at their
+with it, whatever `readTimeout` is. That is why it is set from the same value. These settings stay at their
 defaults: `sourceOnDemandCloseAfter` (which runs only after the last reader leaves), the per-path
 `whepHandshakeTimeout`, `whepSTUNGatherTimeout` and `whepTrackGatherTimeout`, and the global `writeTimeout`.
-`trackGatherTimeout` and `stunGatherTimeout` have their own chart values, and the backend's `PathReadyWait` and
-`IngestCandidateGrace` are separate options.
+`trackGatherTimeout` and `stunGatherTimeout` are parameters of their own, and the backend's `PathReadyWait` and
+`IngestCandidateGrace` are separate settings.
 
-`cameras.mediaPlane.trackGatherTimeout` is not part of this chain. It is the time a publisher has to produce a first
-frame, and raising it does not change what a viewer waits.
+`trackGatherTimeout` is not part of this chain. It is the time a publisher has to produce a first frame, and raising it
+does not change what a viewer waits.
 
 A plane that stays quiet past the viewer's window is not recovered: the socket closes and the request is cancelled.
 An installation with no plane never reaches any of this.
 
 ## STUN
 
-With `cameras.mediaPlane.stunUrls` (Compose: the `webrtcICEServers2` block in `mediamtx.yml`) the plane gathers a
-server-reflexive address from public STUN servers, bounded by `webrtcSTUNGatherTimeout` (2 s), and puts it in its
-answer. Only `stun:` entries are accepted, and the plane never holds a credential. The gather wait applies to every
-answer, LAN viewers included. Ingest is unaffected, because the plane's WHEP client takes its ICE servers from the
-target.
+With `stunUrls` the plane gathers a server-reflexive address from public STUN servers, bounded by
+`stunGatherTimeout` (2 s), and puts it in its answer. Only `stun:` entries are accepted, and the plane never holds a
+credential. The gather wait applies to every answer, LAN viewers included. Ingest is unaffected, because the plane's
+WHEP client takes its ICE servers from the target.
 
 The viewer-side list is the separate backend setting `Cameras:MediaPlane:ViewerStunUrls`. Plane STUN does not
 enable viewer STUN. Operators choose STUN, a public port, or both; see
@@ -102,9 +231,10 @@ enable viewer STUN. Operators choose STUN, a public port, or both; see
 ## The ingest credential
 
 For a camera the plane cannot dial, the plane pulls from the backend over WHEP. It presents a credential derived per
-camera path from one configured secret (`IngestSecret`), and the backend compares it in constant time. Any replica
-can compute it, a leaked credential opens that one camera only, and without the secret no ingest is served. Matter
-media tickets work the same way; see [Matter bridge cameras](matter-bridge.md#cameras).
+camera path from the ingest secret Reeve generated ([credentials](#credentials)), and the backend compares it in
+constant time. Any replica can compute it, a leaked credential opens that one camera only, and a replica without an
+`IngestAddress` serves no ingest. Matter media tickets work the same way; see
+[Matter bridge cameras](matter-bridge.md#cameras).
 
 ## The fMP4 transport and the remux
 
@@ -115,17 +245,16 @@ those viewers.
 
 ### The remux
 
-A go2rtc remux runs as a second container in the plane's own pod and reads the plane over RTSP on loopback. The RTSP
-listener is bound to loopback and reaches no Service. The backend registers the camera's plane path on the remux
-over an API port on the plane's ClusterIP Service and gets back an origin naming `/api/stream.mp4` and
-`/api/frame.jpeg` under it. The plane and the remux scale and restart together. Compose uses the same shape with
-`network_mode: "service:media-plane"`, so `RtspAddress` is the same loopback address in both modes.
+go2rtc runs in the plane's own container and reads the plane over RTSP on loopback. The RTSP listener is bound to
+loopback and is published by no port. The backend registers the camera's plane path on the remux over its API port and
+gets back an origin naming `/api/stream.mp4` and `/api/frame.jpeg` under it. The plane and the remux start, restart and
+stop together.
 
 The remux reads anonymously and its source carries no credential. The plane authenticates RTSP against the same
 account as its control API, and go2rtc keeps every registered source verbatim in a stream table its API serves back,
 so giving the remux the plane's password would publish it. The plane instead has one anonymous reader limited to
-`127.0.0.1/32` and to `read`, which only the container sharing its network namespace can be. An `RtspAddress`
-configured with a userinfo part leaves the remux unconfigured.
+`127.0.0.1/32` and to `read`, which only a process in its own container can be, and the entrypoint starts go2rtc with
+the password removed from its environment.
 
 ### Passing through or re-encoding
 
@@ -143,56 +272,40 @@ The first viewer of a camera a replica has never seen gets a pass-through, and a
 
 ### Hardware encoding
 
-With no card bound, the backend still re-encodes a camera the consumers cannot decode, in software on the remux's
-CPU budget. Hardware is requested only where the deployment bound a card (`Cameras__MediaPlane__EncoderHardware`,
-which the chart sets under the same condition that renders the encoder entry). The two must agree. go2rtc accepts a
-source naming a device its configuration has no `ffmpeg:` entry for, so a mismatch publishes a URL whose ffmpeg
-fails for every reader, with a dark tile and nothing in the backend log.
+With `encoder` `none`, the backend still re-encodes a camera the consumers cannot decode, in software on the plane's
+CPU budget. Hardware is requested only when the deployed plane's `encoder` is `vaapi`, which is also what makes the
+entrypoint write go2rtc's `h264/vaapi` entry, so the two cannot disagree: go2rtc accepts a source naming a device its
+configuration has no `ffmpeg:` entry for, and a mismatch would publish a URL whose ffmpeg fails for every reader.
 
-Binding a card takes two separate settings in the chart:
+The entry names the device (`-init_hw_device vaapi=va:<path> -filter_hw_device va -c:v h264_vaapi`), because go2rtc's
+own `#hardware` flags insert `hwupload` without a device reference and ffmpeg refuses them. An `ffmpeg:` source
+publishes back through go2rtc's own RTSP listener, which is why that listener is on `127.0.0.1:8654`, a port that
+differs from the plane's in the same network namespace.
 
-1. The device reaches the container and can be opened there. `gpu.hostPath.enabled` bind-mounts it and requires
-   `privileged: true`, which lifts the device-cgroup denial a `hostPath` character device otherwise meets (`EPERM`,
-   which ffmpeg reports as `No VA display found`, the same message as having no device). The pod runs as UID 1000
-   and needs the render group for the node's `root:render` 660 render node. A cluster with a device plugin instead
-   requests the advertised resource in `remux.resources.limits`, which grants cgroup access and schedules the pod on
-   a node with a card. The chart passes those limits through unchanged.
-2. The encoder is told the card is there. `gpu.enabled` sets `EncoderHardware` and seeds go2rtc's `ffmpeg:` entry.
-   `gpu.encoder` names what go2rtc is asked for. `vaapi` is the default and the only one the chart can seed. Any
-   other encoder (`cuda`, `qsv`, `v4l2m2m`) needs its own `gpu.ffmpeg` entries.
-
-Every part is required, because a missing one looks the same at runtime as having no card: a healthy pod that
-encodes in software. The chart refuses to render, naming the value, for `gpu.enabled` with neither a mount nor an
-extended resource, a mount without privilege, a mount without a render GID, a mount wired to no encoder, and an
-encoder it cannot seed with no entry supplied.
-
-The seed names the device in an `ffmpeg:` entry (`-init_hw_device vaapi=va:<path> -filter_hw_device va -c:v
-h264_vaapi`), because go2rtc's own `#hardware` flags insert `hwupload` without a device reference and ffmpeg refuses
-them. An `ffmpeg:` source publishes back through go2rtc's own RTSP listener, so that listener is bound to `127.0.0.1`
-on a port of its own, published by no Service and declared as no container port. The port must differ from the
-plane's, because the two share one network namespace and a clash stops one of them from starting.
+How the device reaches the container is the provider's: on Docker the `gpu` device with its render group, on
+Kubernetes one `gpuResource` from a device plugin or, failing that, the `gpu` device with privileged mode, because the
+runtime's device cgroup denies an unprivileged pod a device it did not allocate (`EPERM`, which ffmpeg reports as
+`No VA display found`, the same message as having no device). A device the container cannot open looks the same at
+runtime as having no card: a healthy plane that encodes in software. The Transcoding tab's encoder probe tells them
+apart ([operator switches](#operator-switches)).
 
 ### go2rtc behaviour to know
 
-What follows holds for the pinned go2rtc image.
+What follows holds for the go2rtc in the image.
 
-- It writes every registered stream back into the config file it loaded. A read-only mount therefore answers 400 to
-  a registration it has already applied. The chart copies the seed into an `emptyDir` (a tmpfs owned by the
-  container's UID in Compose), and the backend reads the stream table back instead of trusting the status code. A
-  restart starts with no streams, and the backend registers one per camera when a viewer asks.
+- It writes every registered stream back into the config file it loaded. A read-only file would therefore answer 400
+  to a registration it has already applied, which is why its configuration lives in the `/config` scratch directory,
+  and the backend reads the stream table back instead of trusting the status code. A restart starts with no streams,
+  and the backend registers one per camera when a viewer asks.
 - Seeding `streams` as an empty flow mapping breaks its YAML writer, and every write then fails with
-  `yaml: line N: did not find expected key`. The seed carries no such key.
-- It enforces `api.username` and `api.password` for callers outside loopback, but the chart and Compose configure
-  none and the backend has no setting for one, and its API dials any address a caller names. Reachability is the
-  whole of its access control, which is why it sits in the plane's pod, on the plane's Service and, where you add
-  one, behind a network policy that names the backend.
-
-The plane's Compose service has no healthcheck, because the image is a static binary on an empty base with no shell,
-so a `CMD-SHELL` probe can only fail.
+  `yaml: line N: did not find expected key`. The configuration carries no such key.
+- It enforces `api.username` and `api.password` for callers outside loopback, but the plane configures none and the
+  backend has no setting for one, and its API dials any address a caller names. Reachability is the whole of its
+  access control ([known limitations](../architecture/security/known-limitations.md#the-remux-api-takes-no-credential)).
 
 A deleted camera leaves its remux stream behind. The plane path sweep does not reach the remux's table. The leftover
-entry has an idle producer that dials nothing and is cleared by a restart, because the config lives in an
-`emptyDir`. The growth is bounded by the number of cameras an installation has ever had.
+entry has an idle producer that dials nothing and is cleared by a restart, because the configuration lives in a
+scratch directory. The growth is bounded by the number of cameras an installation has ever had.
 
 ## Plane paths
 
@@ -206,7 +319,7 @@ last writer wins.
 
 ### Readiness and the hold
 
-An on-demand path is dialled when a viewer arrives and dropped when the last one leaves. On the pinned image it
+An on-demand path is dialled when a viewer arrives and dropped when the last one leaves. With the image's MediaMTX it
 answers `ready: false` with `tracks2: []` whether the camera is fine or unreachable, `readyTime` is forgotten when
 the last reader goes, and `online` is true even for an address nothing answers on. It carries no liveness.
 
@@ -235,11 +348,17 @@ viewer a reconnect. Registration never changes the hold, or the second viewer of
 
 ### The sweep
 
-The sweep runs hourly on the one replica that owns it, and sooner when transport switches change. A switch made on
-another replica reaches the owner over the cluster bus. The sweep reads the plane before the cameras, so a camera
-that appears in between owns any path it finds. A database read failure abandons the sweep. A pass that left a
-path alone because a viewer was reading it retries a minute later rather than an hour later, since nothing signals
-a reader leaving.
+A path is registered when a viewer first opens that camera, and nothing in deleting a camera, removing a plugin
+instance or re-keying a device source reaches the plane. The sweep closes that: it reads every path the plane holds,
+works out which ones this backend would register for the device sources that still exist, and deletes the rest. It
+runs on the one replica that owns the `media-plane-path-sweep` kind, and a plane that is not deployed is never asked
+anything.
+
+It runs hourly, and as soon as the owning replica applies a switch change; a switch made on another replica reaches
+the owner over the cluster bus. While it has something outstanding (a path it had to skip because a viewer was
+reading it, or a plane that did not answer) it runs once a minute, since nothing signals a reader leaving. The sweep
+reads the plane before the cameras, so a camera that appears in between owns any path it finds. A database read
+failure abandons the sweep.
 
 ### Refused registrations
 
@@ -251,17 +370,17 @@ pause lives in replica memory, so a restart clears it.
 
 ## Operator switches
 
-Integrations → Media Plane has switches for WebRTC, fMP4 and transcoding, plus Force re-encoding. They narrow what
-the deployment rendered for the whole household, and they are not a second place to deploy from.
+Integrations, Media Plane has switches for WebRTC, fMP4 and transcoding, plus Force re-encoding. They narrow what
+the deployed plane provides for the whole household, and they are not a second place to deploy from.
 
 The effective setting is the deployment AND the switch, so a switch can only narrow what the deployment provides.
 Every serving path (the WebRTC opener, the fMP4 origin resolver, its transcoding branch and the transport-obstacle
 reporter) uses the effective value. Only the operator page also shows the stored value beside the deployment. A
-transport the chart never rendered is never treated as available.
+transport the plane does not provide is never treated as available.
 
 The write endpoint stores the three booleans as given and refuses nothing. Validating against the deployment, which
-each replica caches for thirty seconds, would give different verdicts on different replicas. A transport stored as
-on for a part nothing rendered has no effect until that part is deployed. Saving returns the recomputed status,
+each replica reads on its own every ten seconds, would give different verdicts on different replicas. A transport
+stored as on for a part the plane does not provide has no effect until it does. Saving returns the recomputed status,
 showing what the deployment narrowed the request to.
 
 A switch stops the next viewer and never the current one. `stream-info` stops advertising the transport and
@@ -278,14 +397,16 @@ Every media-plane administration call checks `cameras.media.view` before contact
 caller cannot probe it. Changing a switch takes `cameras.media.manage`. Status probes the plane and the remux
 concurrently, so a down plane costs one connect timeout. A refresh re-probes, and opening the page alone never
 does. The remux's encoder probe doubles as its reachability check and reads a cache that keeps the last real answer
-for five minutes, so a page load never runs ffmpeg per codec and accelerator on the media pod, and a briefly
-unreachable remux does not pin "no encoder". Required-settings lists appear only once the plane is up, and a
-forced-transcode request that cannot happen names the remux only when transcoding is enabled.
+for five minutes, so a page load never runs ffmpeg per codec and accelerator in the plane, and a briefly
+unreachable remux does not pin "no encoder". Once the plane is deployed, the status names
+`Cameras:MediaPlane:IngestAddress` as a missing setting on a replica that has none. While the plane is not deployed, the Cameras and Transcoding tabs say so
+and link to Overview, where it is deployed.
 
 ## See also
 
-- [Media plane operator guide](../operations/media-plane.md): deploying it, reaching it from outside the home, and
-  every setting.
+- [Media plane operator guide](../operations/media-plane.md): deploying it, publishing it, reaching it from outside
+  the home and the GPU.
+- [Applications](../architecture/applications.md): the application model the plane is deployed with.
 - [Camera media](../architecture/camera-media.md): the camera media proxy, viewer slots and the transports.
 - [Camera WebRTC signalling](../architecture/camera-webrtc-signalling.md): the negotiation the host relays,
   including the case where the plane is the viewer's peer.

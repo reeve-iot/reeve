@@ -232,6 +232,59 @@ The backend no longer reads `MatterBridge:WorkloadToken` or `Features:MatterBrid
 The panel and the app show the bridge as deployed while its application exists. The application runs the test
 attestation chain only, so an install whose bridge ran with a production attestation identity cannot keep it.
 
+### The media plane is a Reeve application
+
+The chart and the Compose files no longer run the camera media plane: Reeve deploys it as the `media-plane`
+[application](media-plane.md#deploying-it) through its workload provider, with one image,
+`ghcr.io/reeve-iot/reeve-media-plane`, that runs MediaMTX and the go2rtc remux in one container. It generates the
+plane's password and ingest secret and keeps them protected with the Data Protection key ring, so nothing about the
+plane is configured on the backend any more. What is gone:
+
+- the chart's `cameras.mediaPlane` values, its MediaMTX and remux templates, the plane's Secrets and the backend
+  variables the chart wrote for it;
+- Compose's `media-plane` and `media-remux` services and the `media-plane` profile, `docker-compose.media-plane-secrets.yml`,
+  `docker-compose.multi.profile-secrets.yml`, `deploy/mediamtx/` and the `CAMERAS_MEDIA_PLANE_*` variables;
+- the backend settings `Cameras:MediaPlane:Enabled`, `ControlAddress`, `SignallingAddress`, `RemuxAddress`,
+  `RtspAddress`, `Username`, `Password` (and `Password_FILE`), `IngestSecret` (and `IngestSecret_FILE`),
+  `PlaneReadTimeout`, `IngestBudget`, `WhepWait` and `EncoderHardware`.
+
+What refuses, and how to fix it:
+
+- The chart refuses a values file that still has a `cameras.mediaPlane` block, and a `backend.extraEnv` entry that sets
+  one of the settings above as `Cameras__MediaPlane__<Setting>`. Remove them. Viewer STUN servers move from
+  `cameras.mediaPlane.viewerStunUrls` to `cameras.viewerStunUrls`. An install upgraded with `--reuse-values` carries the
+  old block: upgrade with `-f values.yaml`, or with `--reset-then-reuse-values`.
+- The backend refuses to start while any of the settings above is set, naming each one. On Compose, remove the
+  `CAMERAS_MEDIA_PLANE_*` variables from `.env`, rename `CAMERAS_MEDIA_PLANE_VIEWER_STUN_URL_0` and `_1` to
+  `CAMERAS_VIEWER_STUN_URL_0` and `_1`, take the two secrets overlays out of `-f` and `COMPOSE_FILE`, and delete
+  `secrets/cameras-media-plane-password` and `secrets/cameras-media-plane-ingest-secret`. Run
+  `docker compose up -d --remove-orphans` once to remove the old `media-plane` and `media-remux` containers.
+
+Until the application is deployed, every camera plays through its plugin, as on an installation that never ran a
+plane; a camera the plane alone carried, such as a Matter camera, has only what its plugin offers. To deploy it:
+
+1. Have a workload provider that can run it: the Kubernetes provider on the chart, the Docker workloads overlay on
+   Compose ([deploying it](media-plane.md#deploying-it)).
+2. Open Integrations, Media Plane, Overview and carry the old values over as parameters: `lanHost`, `publicHost`,
+   `stunUrls` (comma-separated now), `stunGatherTimeout`, `trackGatherTimeout` and `readTimeout` (whole seconds now),
+   `logLevel`, and `camerasNetwork` for the old `networkAttachment`. Hardware encoding is `encoder` `vaapi` with `gpu`
+   or, on Kubernetes, `gpuResource` for the device plugin's resource the old remux requested
+   ([hardware transcoding](media-plane.md#hardware-transcoding)).
+3. Publish port 8189 for viewers with `network.externalService`: `host` on Docker, `loadBalancer` on Kubernetes, with
+   `network.loadBalancerIP`, `network.externalTrafficPolicy` and `network.serviceAnnotations` for what
+   `cameras.mediaPlane.loadBalancerIP`, `externalTrafficPolicy` and `serviceAnnotations` set
+   ([publishing the media port](media-plane.md#publishing-the-media-port)). The published address is new: a new
+   load balancer address on Kubernetes, the Docker host's own on Compose. Set `lanHost` and `publicHost` to the address
+   viewers now reach, and move the router's forward of 8189 and any firewall rule to it; a network policy of your own
+   names the plane's workload pod instead of the chart's `media-plane` component
+   ([network policy](deployment.md#network-policy)).
+4. Review and deploy. Confirm that live view plays over WebRTC from the local network and, where you published it,
+   from outside.
+
+After the upgrade, delete what the chart left behind that Reeve no longer reads, if your tooling kept it: the plane's
+Secret with its password and ingest secret, and any PersistentVolumeClaim or Service named for the old `media-plane`
+component.
+
 ### The workloads library is 1.8.0
 
 A workload asks its provider for features, and a feature the provider lacks no longer blocks it: it runs with a

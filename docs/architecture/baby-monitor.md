@@ -177,7 +177,7 @@ down is listed 60 seconds after the warm-up ends.
 ### The picture probe asks a cold plane path again instead of waiting longer
 
 When the probe is served by the media plane's remux, it repeats the snapshot request one `SnapshotTimeoutSeconds` apart
-until `PlaneReadTimeout` + 2 seconds (16 by default) have passed, and reports `Failing` only if none gave a picture. go2rtc
+until the deployed plane's `readTimeout` + 2 seconds (16 by default) have passed, and reports `Failing` only if none gave a picture. go2rtc
 waits 5 seconds for an RTSP DESCRIBE, which is not configurable, while an on-demand source such as a Matter camera takes 6
 to 14 seconds to start; the plane keeps starting the source after go2rtc gives up, so the next request meets a warm path.
 Holding the path open for the probe would keep the camera's encoder allocated all day for a check every 30 seconds. A plane

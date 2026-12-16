@@ -10,9 +10,12 @@ using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Abstractions.Domain.Entities;
+using Reeve.Workloads.Providers.Docker;
+using Reeve.Workloads.Providers.Kubernetes;
 
 namespace Reeve.Infrastructure.IntegrationTests.Cameras.MediaPlane;
 
@@ -22,6 +25,14 @@ public sealed class MediaPlaneLocationTests
     private static readonly DateTimeOffset Now = new(2026, 12, 16, 12, 0, 0, TimeSpan.Zero);
 
     private readonly IWorkloadInstanceRepository rows = Substitute.For<IWorkloadInstanceRepository>();
+
+    private readonly IWorkloadGatewaySettingsReader gatewaySettings = Substitute.For<IWorkloadGatewaySettingsReader>();
+
+    public MediaPlaneLocationTests()
+    {
+        gatewaySettings.ReadAsync(Arg.Any<CancellationToken>())
+            .Returns(new GatewaySettingsRow(null, null, "cameras-workloads", null));
+    }
 
     [Fact]
     public async Task A_deployed_plane_is_reached_at_its_workloads_name_with_the_password_reeve_generated()
@@ -52,6 +63,25 @@ public sealed class MediaPlaneLocationTests
         settings.IngestSecret.Should().Be(secrets.IngestSecret).And.NotBe(secrets.Password);
         settings.PlaneReadTimeout.Should().Be(TimeSpan.FromSeconds(12));
         settings.EncoderHardware.Should().Be("vaapi");
+    }
+
+    [Fact]
+    public async Task A_plane_on_kubernetes_is_reached_through_the_namespace_its_workloads_run_in()
+    {
+        var name = nameof(A_plane_on_kubernetes_is_reached_through_the_namespace_its_workloads_run_in);
+        var application = await DeployedAsync(name);
+        var row = Row(application.Id, new Dictionary<string, string>());
+        var (location, _) = Location(name);
+
+        row.SetProvider(KubernetesProvider.Id, Now);
+        await location.RefreshAsync(CancellationToken.None);
+        var kubernetesHost = location.Current.ControlAddress!.Host;
+
+        row.SetProvider(DockerProvider.Id, Now);
+        await location.RefreshAsync(CancellationToken.None);
+
+        location.Current.ControlAddress!.Host.Should().NotContain(".");
+        kubernetesHost.Should().Be($"{location.Current.ControlAddress.Host}.cameras-workloads.svc");
     }
 
     [Fact]
@@ -169,13 +199,19 @@ public sealed class MediaPlaneLocationTests
         return row;
     }
 
-    private static IServiceScopeFactory Scopes(string name, IWorkloadInstanceRepository? rows = null)
+    private static IServiceScopeFactory Scopes(
+        string name, IWorkloadInstanceRepository? rows = null, IWorkloadGatewaySettingsReader? gatewaySettings = null)
     {
         var services = new ServiceCollection()
             .AddScoped<ReeveDbContext>(_ => TestDbContextFactory.Create(name, ensureFresh: false));
         if (rows is not null)
         {
             services.AddSingleton(rows);
+        }
+
+        if (gatewaySettings is not null)
+        {
+            services.AddSingleton(gatewaySettings);
         }
 
         return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
@@ -189,7 +225,7 @@ public sealed class MediaPlaneLocationTests
     {
         var credentials = Credentials(name, new EphemeralDataProtectionProvider());
         var location = new MediaPlaneLocation(
-            Scopes(name, rows), credentials, Options.Create(options ?? new CameraMediaPlaneOptions()),
+            Scopes(name, rows, gatewaySettings), credentials, Options.Create(options ?? new CameraMediaPlaneOptions()),
             NullLogger<MediaPlaneLocation>.Instance);
         return (location, credentials);
     }

@@ -7,10 +7,12 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Domain;
+using Reeve.Workloads.Providers.Kubernetes;
 
 namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
@@ -56,8 +58,7 @@ public sealed partial class MediaPlaneLocation(
         }
 
         var secrets = await credentials.EnsureAsync(cancellationToken).ConfigureAwait(false);
-        var host = DefaultWorkloadResourceNamer.Instance.ObjectName(
-            new WorkloadNamingSubject { GroupId = row.GroupId, WorkloadId = row.WorkloadId, Inst8 = row.Inst8 });
+        var host = await HostAsync(scope.ServiceProvider, row, cancellationToken).ConfigureAwait(false);
         var parameters = row.GetResolvedParameters();
         return new MediaPlaneEndpoint(
             Address(host, MediaPlaneApplication.ControlPort),
@@ -69,6 +70,21 @@ public sealed partial class MediaPlaneLocation(
             secrets.IngestSecret,
             ReadTimeout(parameters.GetValueOrDefault(MediaPlaneApplication.ReadTimeoutParameter)),
             Encoder(parameters.GetValueOrDefault(MediaPlaneApplication.EncoderParameter)));
+    }
+
+    private static async Task<string> HostAsync(
+        IServiceProvider services, WorkloadInstance row, CancellationToken cancellationToken)
+    {
+        var name = DefaultWorkloadResourceNamer.Instance.ObjectName(
+            new WorkloadNamingSubject { GroupId = row.GroupId, WorkloadId = row.WorkloadId, Inst8 = row.Inst8 });
+        if (row.Provider != KubernetesProvider.Id)
+        {
+            return name;
+        }
+
+        var settings = await services.GetRequiredService<IWorkloadGatewaySettingsReader>()
+            .ReadAsync(cancellationToken).ConfigureAwait(false);
+        return string.IsNullOrWhiteSpace(settings.KubernetesNamespace) ? name : $"{name}.{settings.KubernetesNamespace}.svc";
     }
 
     private static Uri Address(string host, int port) => new($"http://{host}:{port.ToString(CultureInfo.InvariantCulture)}/");

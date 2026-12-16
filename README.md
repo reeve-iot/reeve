@@ -60,7 +60,7 @@ OpenID Connect across multiple providers, TOTP and WebAuthn second factors, and 
 tokens bounded by a ceiling, a scope and their owner's permissions.
 
 **Cameras.** First-class devices. Video reaches the browser through the backend under the same access
-control as everything else, or for WebRTC through Reeve's optional media plane, so a camera is never
+control as everything else, or for WebRTC through the optional media plane Reeve deploys from its panel, so a camera is never
 exposed to the browser. Managed and external recorder postures both work; Reeve itself stores no video.
 
 **Exposing your home.** A local Matter bridge publishes Reeve devices to Apple Home, Google Home,
@@ -118,8 +118,7 @@ replaces an existing file. The directory is ignored by git. The stack brings up 
 production frontend build on <http://localhost:5173>, which proxies the API to the backend. It starts no plugin pool: to
 run native plugins, add `deploy/docker-compose.docker-workloads.yml` and deploy a pool in Settings > Plugins > Pools
 ([plugin pools](docs/operations/plugin-pools.md)). The default services bind their ports to
-loopback (the optional `media-plane` profile publishes port 8189 on all interfaces), and the backend itself listens on
-`BACKEND_PORT` (8080). The Swagger UI is served only by a backend running in the Development environment, not by this
+loopback, and the backend itself listens on `BACKEND_PORT` (8080). The Swagger UI is served only by a backend running in the Development environment, not by this
 stack.
 
 Open <http://localhost:5173> and sign in as `admin` with the password the script wrote to
@@ -169,6 +168,7 @@ topologies, see the [operator guide](docs/operations/README.md).
 | `ghcr.io/reeve-iot/reeve-backend` | The backend |
 | `ghcr.io/reeve-iot/reeve-frontend` | The web application behind nginx |
 | `ghcr.io/reeve-iot/reeve-matter-bridge` | The optional Matter bridge |
+| `ghcr.io/reeve-iot/reeve-media-plane` | The optional camera media plane: MediaMTX and the go2rtc remux |
 
 Tags are `1.3.0`, `1.3`, `1` and `latest`; a prerelease image gets only its own tag, such as `1.4.0-rc.1`. Images are published for linux/amd64 and linux/arm64. The Android
 companion is an APK attached to each [GitHub release](https://github.com/reeve-iot/reeve/releases).

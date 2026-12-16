@@ -120,12 +120,12 @@ fingerprint.
 
 ## The third path: a camera the media plane pulls
 
-An operator may deploy a shared media server, and a plugin may say where that server can pull one of its
+An operator may deploy a shared media server (the `media-plane` application), and a plugin may say where that server can pull one of its
 cameras from. When both are true the far peer is the plane rather than the camera, and the host answers
 the negotiation itself: it registers a path over the plane's control API, posts the viewer's offer to
 WHEP and relays the answer back. The socket, the vocabulary and the ladder are unchanged, and the viewer
 is never told the plane exists. The plane's ownership, path and switch rules, and how its own timers are
-rendered from the same number, are in [Media plane](../reference/media-plane.md).
+set from the same number, are in [Media plane](../reference/media-plane.md).
 
 ### A viewer's candidates go nowhere, unless viewer STUN is configured
 
@@ -157,14 +157,14 @@ arriving. Everything below it is sized to fit:
 |---|---|---|
 | the viewer's window | **20 s** (`MEDIA_DEADLINE_MS`) | the authority; nothing above it |
 | the backend's WHEP wait | **16 s** (`WhepWait`) | the plane's own, plus one step |
-| the plane's own source dial | **14 s** (`cameras.mediaPlane.readTimeout`) | the one configured number |
+| the plane's own source dial | **14 s** (the plane's `readTimeout` parameter) | the one configured number |
 | one host-negotiated ingest | **12 s** (`IngestBudget`) | the plane's own, less one step; it holds a camera that answers ten seconds after the offer, as one with no route to the internet does while it waits on its own STUN server, plus the candidate grace |
 | a held path's wait to be ready | **4 s** (`PathReadyWait`, at most 8 s) | spent before the viewer is offered to the plane, for a held path only; neither adds to the 16 s. A held camera that never comes up is refused after the wait, and the viewer falls back with the rest of its twenty seconds |
 
-Only the middle number is configured. The two either side are derived from it in
-`CameraMediaPlaneOptions`, one `LadderStep` (2 s) apart, so the three cannot be moved independently. The
-chart refuses a `readTimeout` outside 10 s to 16 s, because at seventeen the backend is still waiting for
-the plane after the browser has given up.
+Only the middle number is configured, on the deployed plane, and every replica reads it from there. The two
+either side are derived from it in `MediaPlaneSettings`, one `LadderStep` (2 s) apart, so the three cannot be
+moved independently. Reeve refuses a `readTimeout` outside 10 s to 16 s, because at seventeen the backend is
+still waiting for the plane after the browser has given up.
 
 The backend's sixteen seconds let the plane's own verdict arrive rather than being cut off. Typically, a
 viewer reaching a cold on-demand path is answered in about 2.5 s, a warm one in 0.1 s, and a path whose
@@ -211,8 +211,9 @@ Facts that shape that route:
 
 The route is authenticated by a credential derived per camera path from one configured secret and
 compared in fixed time, presented as HTTP Basic because that is what the plane sends when the address it
-was told to pull carries a userinfo. A credential that leaks opens that one camera's negotiation and no
-other; without the secret the host serves no ingest.
+was told to pull carries a userinfo. The secret is the ingest secret Reeve generated for the deployed plane. A
+credential that leaks opens that one camera's negotiation and no other; a replica without an `IngestAddress`
+serves no ingest.
 
 `ICameraPlaneIngestSource` is what a plugin implements to take part: one call answering how the plane may
 get a device (an address to dial, a negotiation to ask for, or null for neither). The plugin deploys
@@ -224,8 +225,8 @@ declaring the ingest is how it says which it wants.
 
 A camera's path outlives its viewers. It is registered on the first negotiation and left there, because
 the plane dials the camera on demand and drops it when the last viewer goes; the host rewrites the path
-only when the camera's address has changed. See [deployment](../operations/deployment.md) for what the
-operator deploys and [configuration](../operations/configuration.md) for the settings.
+only when the camera's address has changed. See [the media plane guide](../operations/media-plane.md) for
+deploying the plane and [the reference](../reference/media-plane.md#backend-settings) for the backend's settings.
 
 ## Remote viewers reach the plane through STUN first
 
@@ -250,7 +251,7 @@ servers connect.
 ### A configured session forwards the viewer's candidates
 
 A session is *configured* when its `ice-servers` message carried servers, which is when
-`Cameras:MediaPlane:ViewerStunUrls` holds a valid entry, the plane is configured and the session is a
+`Cameras:MediaPlane:ViewerStunUrls` holds a valid entry, the plane is deployed and the session is a
 plane session. An unconfigured session, and every camera-direct one, drops viewer candidates bound for the
 plane; a fallen-back camera gets every candidate.
 
