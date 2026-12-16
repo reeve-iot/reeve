@@ -72,6 +72,19 @@ public sealed class MediaPlaneApplicationTests
         refusal.Should().Contain($"'{name}'").And.Contain(reason);
     }
 
+    [Theory]
+    [InlineData("matter-bridge")]
+    [InlineData(MediaPlaneApplication.TypeId)]
+    public void No_application_runs_more_than_one_copy_of_a_workload(string typeId)
+    {
+        ApplicationParameterRules.Refusal(typeId, new Dictionary<string, string?> { ["workload.replicas"] = "2" })
+            .Should().Contain("'workload.replicas'");
+        ApplicationParameterRules.Refusal(typeId, new Dictionary<string, string?> { ["workload.replicas"] = "1" })
+            .Should().BeNull();
+        ApplicationParameterRules.Refusal(typeId, new Dictionary<string, string?> { ["workload.replicas"] = "" })
+            .Should().BeNull();
+    }
+
     [Fact]
     public void Only_the_media_plane_type_has_these_rules()
     {

@@ -61,6 +61,11 @@ Upgrading:
   `network.externalService` and point `lanHost`, `publicHost`, the router's forward and the firewall at the new
   address; the old plane's Secret and Services can then be deleted
   ([upgrading](docs/operations/upgrading.md#the-media-plane-is-a-reeve-application)).
+- The workloads library is 1.9.0 ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-190)). A workload
+  can publish the ports it marks external, as host ports on Docker or through a second NodePort or LoadBalancer
+  Service on Kubernetes, and can ask Kubernetes for a device plugin's resource without running privileged; the media
+  plane uses both. Kubernetes now deletes a Service of a workload that its current render no longer names. No
+  workload is applied again after the upgrade. Every application refuses a `workload.replicas` other than `1`.
 - The workloads library is 1.8.0 ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-180)). A
   workload that asks for a feature its provider lacks deploys with a reported fallback instead of being refused: the
   workload panel lists each degradation, the preflight carries a non-blocking `feature-degraded:<feature>` check per

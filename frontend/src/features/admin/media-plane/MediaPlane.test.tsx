@@ -33,11 +33,20 @@ beforeEach(() => {
       email: 'admin@example.com',
       mustChangePassword: false,
       roles: ['Administrator'],
-      permissions: ['cameras.media.view', 'cameras.media.manage'],
+      permissions: ['cameras.media.view', 'cameras.media.manage', 'integrations.manage', 'workloads.approve'],
     },
     status: 'authenticated',
   })
 })
+
+const NOT_DEPLOYED = { planeConfigured: false, remuxConfigured: false, servesIngest: false, missingSettings: [] }
+
+function viewOnly() {
+  useAuthStore.setState({
+    user: { ...useAuthStore.getState().user!, permissions: ['cameras.media.view'] },
+    status: 'authenticated',
+  })
+}
 
 function wrap(ui: React.ReactElement) {
   const qc = new QueryClient({
@@ -120,6 +129,60 @@ describe('MediaPlaneOverviewPage', () => {
     expect(await within(card).findByText('The media plane is not deployed')).toBeInTheDocument()
     expect(await within(card).findByRole('button', { name: 'Review deployment' })).toBeInTheDocument()
     expect(screen.queryByText(/cameras\.mediaPlane/)).not.toBeInTheDocument()
+  })
+
+  it('reviews and deploys the media plane type with the fingerprint its review returned', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({ ...STATUS, deployment: NOT_DEPLOYED })
+    vi.spyOn(apiClient.applications, 'types').mockResolvedValue([PLANE_TYPE])
+    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
+    const preview = vi.spyOn(apiClient.applications, 'preview').mockResolvedValue(PLANE_PREVIEW)
+    const deploy = vi.spyOn(apiClient.applications, 'deploy').mockRejectedValue(new Error('stopped here'))
+    wrap(<MediaPlaneOverviewPage />)
+
+    await user.type(await screen.findByLabelText(/LAN host/), 'cameras.home.example')
+    await user.click(screen.getByRole('button', { name: 'Review deployment' }))
+    await user.click(await screen.findByTestId('media-plane-deploy'))
+
+    await screen.findByTestId('media-plane-deploy-error')
+    expect(preview).toHaveBeenCalledWith('media-plane', { parameters: { lanHost: 'cameras.home.example' } })
+    expect(deploy).toHaveBeenCalledWith('media-plane', {
+      parameters: { lanHost: 'cameras.home.example' },
+      requirementsFingerprint: 'fingerprint-1',
+    })
+  })
+
+  it('tells a viewer who cannot manage integrations that the plane is not deployed, without reading applications', async () => {
+    viewOnly()
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({ ...STATUS, deployment: NOT_DEPLOYED })
+    const types = vi.spyOn(apiClient.applications, 'types').mockResolvedValue([PLANE_TYPE])
+    const list = vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
+    wrap(<MediaPlaneOverviewPage />)
+
+    expect(await screen.findByTestId('media-plane-not-deployed-viewer')).toBeInTheDocument()
+    expect(screen.queryByTestId('media-plane-deployment')).not.toBeInTheDocument()
+    expect(types).not.toHaveBeenCalled()
+    expect(list).not.toHaveBeenCalled()
+  })
+
+  it('shows a viewer who cannot manage integrations nothing about deploying a plane that runs', async () => {
+    viewOnly()
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue(STATUS)
+    wrap(<MediaPlaneOverviewPage />)
+
+    await screen.findByText(/this replica/i)
+    expect(screen.queryByTestId('media-plane-not-deployed-viewer')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('media-plane-deployment')).not.toBeInTheDocument()
+  })
+
+  it('keeps the deployment card when the plane status cannot be read', async () => {
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockRejectedValue(new Error('gateway timeout'))
+    vi.spyOn(apiClient.applications, 'types').mockResolvedValue([PLANE_TYPE])
+    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
+    wrap(<MediaPlaneOverviewPage />)
+
+    expect(await screen.findByText('Media plane status is unavailable')).toBeInTheDocument()
+    expect(await screen.findByTestId('media-plane-deployment')).toBeInTheDocument()
   })
 
   it('names the backend setting ingest still lacks as its own code element, never as escaped markup', async () => {

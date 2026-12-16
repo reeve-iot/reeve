@@ -1,9 +1,27 @@
+using Reeve.Infrastructure.Workloads;
+
 namespace Reeve.Infrastructure.Applications;
 
 public static class ApplicationParameterRules
 {
+    private const string SingleCopy = "1";
+
     public static string? Refusal(string? typeId, IReadOnlyDictionary<string, string?> values)
-        => string.Equals(typeId, MediaPlaneApplication.TypeId, StringComparison.Ordinal)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var notOffered = values
+            .Where(pair => pair.Value is { Length: > 0 } and not SingleCopy
+                && NotOfferedWorkloadSurface.NotOffered.Contains(pair.Key))
+            .Select(pair => pair.Key)
+            .Order(StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (notOffered is not null)
+        {
+            return $"'{notOffered}' is not a parameter Reeve offers: an application runs one copy of each workload. Leave it out.";
+        }
+
+        return string.Equals(typeId, MediaPlaneApplication.TypeId, StringComparison.Ordinal)
             ? MediaPlaneParameterRules.Refusal(values)
             : null;
+    }
 }

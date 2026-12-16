@@ -8,12 +8,15 @@ import Grid from '@mui/material/Grid'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
+import { hasPermission, usePermissions } from '../../auth/authStore'
 import { queryKeys } from '../../../lib/queryKeys'
 import { getHealthTone, toneToChipColor } from '../../ui/statusTone'
 import type { MediaPlaneStatusResponse } from '../../../contracts/generated/plugins'
 import { MediaPlaneShell, MediaPlaneSwitchControls } from './shared'
 import { MediaPlaneDeploymentCard } from './MediaPlaneDeployment'
 import { ViewerConnectivityCard } from './ViewerConnectivityCard'
+
+const STATUS_REFRESH_MS = 10_000
 
 const SUBTITLE =
   'The shared media server every camera publishes into, and the remux behind it.'
@@ -48,16 +51,36 @@ function IngestNotice({ deployment }: { deployment: MediaPlaneStatusResponse['de
   return (
     <Alert severity="warning" role="alert" data-testid="media-plane-ingest-off">
       <Typography variant="body2" sx={{ fontWeight: 600 }}>
-        Cameras whose plugins run in pools cannot publish into the plane
+        Cameras the plane cannot dial, such as Matter cameras, stay dark through it
       </Typography>
       <Typography variant="body2" color="textSecondary">
-        Backend ingest needs the address the plane reaches this backend on.
+        The plane pulls them from this backend, so the backend needs the address the plane reaches it on.
         {deployment.missingSettings.length > 0 ? (
           <>
-            {' '}Set <CodeList keys={deployment.missingSettings} />; the Helm chart and the Compose file set it for
-            you.
+            {' '}Set <CodeList keys={deployment.missingSettings} />. The Helm chart and the Compose files set it, so
+            it is missing only from a deployment of your own.
           </>
         ) : null}
+      </Typography>
+    </Alert>
+  )
+}
+
+function Deployment({ planeConfigured }: { planeConfigured: boolean | undefined }) {
+  const permissions = usePermissions()
+  if (hasPermission('integrations.manage', permissions)) {
+    return <MediaPlaneDeploymentCard />
+  }
+
+  if (planeConfigured !== false) {
+    return null
+  }
+
+  return (
+    <Alert severity="info" data-testid="media-plane-not-deployed-viewer">
+      <Typography variant="body2" sx={{ fontWeight: 600 }}>The media plane is not deployed</Typography>
+      <Typography variant="body2" color="textSecondary">
+        Viewers reach each camera through its plugin. A user who manages integrations deploys the plane on this tab.
       </Typography>
     </Alert>
   )
@@ -67,11 +90,13 @@ export function MediaPlaneOverviewPage() {
   const statusQuery = useQuery({
     queryKey: queryKeys.mediaPlane.status,
     queryFn: ({ signal }) => apiClient.mediaPlane.getStatus(signal),
+    refetchInterval: STATUS_REFRESH_MS,
   })
 
   if (statusQuery.error) {
     return (
       <MediaPlaneShell title="Media plane overview" subtitle={SUBTITLE}>
+        <Deployment planeConfigured={undefined} />
         <Alert severity="error" role="alert">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Media plane status is unavailable</Typography>
           <Typography variant="body2" color="textSecondary">{statusQuery.error.message}</Typography>
@@ -84,6 +109,7 @@ export function MediaPlaneOverviewPage() {
   if (!status) {
     return (
       <MediaPlaneShell title="Media plane overview" subtitle={SUBTITLE}>
+        <Deployment planeConfigured={undefined} />
         <Typography variant="body2" color="textSecondary">Reading the media plane status…</Typography>
       </MediaPlaneShell>
     )
@@ -97,7 +123,7 @@ export function MediaPlaneOverviewPage() {
 
   return (
     <MediaPlaneShell title="Media plane overview" subtitle={SUBTITLE}>
-      <MediaPlaneDeploymentCard />
+      <Deployment planeConfigured={deployment.planeConfigured} />
       <IngestNotice deployment={deployment} />
 
       <Card elevation={1} sx={{ borderRadius: 2 }}>

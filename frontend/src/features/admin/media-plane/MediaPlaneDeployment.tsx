@@ -22,8 +22,8 @@ const PLANE: SingletonApplication = {
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
         Viewers outside the cluster reach it on port 8189, UDP and TCP: publish that port with{' '}
-        <code>network.externalService</code> (<code>host</code> on Docker, <code>loadBalancer</code> or{' '}
-        <code>nodePort</code> on Kubernetes) and name the address viewers use in <code>lanHost</code> or{' '}
+        <code>network.externalService</code> (<code>host</code> on Docker, <code>loadBalancer</code> on Kubernetes)
+        and name the address viewers use in <code>lanHost</code> or{' '}
         <code>publicHost</code>. The details are in <code>docs/operations/media-plane.md</code>.
       </Typography>
     </>

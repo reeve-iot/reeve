@@ -28,8 +28,9 @@ half the cameras, and an installation deploys at most one plane.
 
 ## Deploying it
 
-The page is **Integrations, Media Plane, Overview** (`/app/admin/media-plane`). While the plane is not deployed, the
-card there opens with its settings. **Review deployment** shows what the plane needs from the host, and **Deploy the
+The page is **Integrations, Media Plane, Overview** (`/app/admin/media-plane`), which `cameras.media.view` opens; the
+deployment card is shown only to a user with `integrations.manage`, and anyone else reads there whether the plane is
+deployed. While the plane is not deployed, the card opens with its settings. **Review deployment** shows what the plane needs from the host, and **Deploy the
 media plane** deploys exactly that; it needs `integrations.manage` and `workloads.approve`. A deployment that asks for
 a GPU, the host network or an operator network also needs the `privileged-install` switch on. Once it is deployed, the
 same card stops, starts, updates and removes it and edits its settings; a change that needs more than the plane was
@@ -69,8 +70,8 @@ enabled and its workload is not being torn down, the replica addresses the plane
 fixed ports below: on Docker the name of its container, on the workloads network the backend shares; on Kubernetes its
 Service, as `<name>.<namespace>.svc` when the Kubernetes provider names a namespace and as the bare name, in the
 backend's own namespace, when it does not. A plane in a cluster the backend's pod cannot resolve names in, such as a
-remote one, is not reached at all. and reads `readTimeout`
-and `encoder` from its parameters. Stopping or removing the application makes every replica treat the plane as absent
+remote one, is not reached at all. The replica reads `readTimeout` and `encoder` from the workload's parameters.
+Stopping or removing the application makes every replica treat the plane as absent
 within the same interval, and the backend logs `The media plane is now reached at <host>` whenever the address
 changes. Nothing about the plane's address, account or password is configured on the backend.
 
@@ -212,8 +213,10 @@ negotiates with the device on its behalf, with a per-camera credential derived f
 backend serves this only when it knows its own address, `Cameras:MediaPlane:IngestAddress`: the chart sets it to the
 pod's own IP, because a negotiation lives on the replica that answered and its teardown has to find it there, and the
 Compose files set it to the backend service: `http://backend:8080/` in the base file, `http://reeve-backend:8080/`
-(the backend's alias on the `reeve-workloads` network) with the Docker workloads overlay, and `http://backend2:8080/`
-and `http://backend3:8080/` for the other replicas of the multi-replica overlay. A backend without it
+(the backend's alias on the `reeve-workloads` network) with the Docker workloads overlay. The multi-replica overlay
+sets `http://backend2:8080/` and `http://backend3:8080/` for its other replicas, but the Docker workload provider runs
+only with a single backend ([running multiple replicas](running-multiple-replicas.md)), so a multi-replica Compose
+install cannot deploy the plane. A backend without it
 registers no such camera, and the camera keeps the transport it had.
 
 It opens one more path: the plane reaches the backend's port 8080, in the direction the backend's own calls to the

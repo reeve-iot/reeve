@@ -264,7 +264,8 @@ Until the application is deployed, every camera plays through its plugin, as on 
 plane; a camera the plane alone carried, such as a Matter camera, has only what its plugin offers. To deploy it:
 
 1. Have a workload provider that can run it: the Kubernetes provider on the chart, the Docker workloads overlay on
-   Compose ([deploying it](media-plane.md#deploying-it)).
+   Compose ([deploying it](media-plane.md#deploying-it)). The Docker provider runs only with a single backend, so a
+   multi-replica Compose install cannot deploy the plane.
 2. Open Integrations, Media Plane, Overview and carry the old values over as parameters: `lanHost`, `publicHost`,
    `stunUrls` (comma-separated now), `stunGatherTimeout`, `trackGatherTimeout` and `readTimeout` (whole seconds now),
    `logLevel`, and `camerasNetwork` for the old `networkAttachment`. Hardware encoding is `encoder` `vaapi` with `gpu`
@@ -284,6 +285,16 @@ plane; a camera the plane alone carried, such as a Matter camera, has only what 
 After the upgrade, delete what the chart left behind that Reeve no longer reads, if your tooling kept it: the plane's
 Secret with its password and ingest secret, and any PersistentVolumeClaim or Service named for the old `media-plane`
 component.
+
+### The workloads library is 1.9.0
+
+The library adds the `network.externalService` parameter for a workload's external ports and
+`privileges.deviceResources` for a device plugin's resource on Kubernetes; the media plane is the workload that uses
+them ([publishing the media port](media-plane.md#publishing-the-media-port)). A workload that uses neither keeps its
+spec hash, so nothing is applied again, and the schema migration only refreshes the model snapshot. On Kubernetes the
+provider now deletes a Service carrying a workload's instance label that its current render no longer names, so a
+Service an old render left behind goes at the next apply of that workload. Every application refuses a
+`workload.replicas` other than `1` on deploy and on a parameter edit.
 
 ### The workloads library is 1.8.0
 

@@ -155,7 +155,7 @@ checking with no error on either side. The `-external` Service the Kubernetes pr
 on 8189.
 
 The plane runs as exactly one replica, because sessions live in its memory and a second replica would answer half
-the checks for sessions it does not hold. Changing an announced address restarts the plane and terminates every
+the checks for sessions it does not hold; Reeve refuses a `workload.replicas` other than `1`. Changing an announced address restarts the plane and terminates every
 session. Adding and removing camera paths costs nothing.
 
 ## When a camera uses the plane
