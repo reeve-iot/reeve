@@ -120,6 +120,18 @@ public sealed class FlowStartRouterTests
     }
 
     [Fact]
+    public async Task A_start_too_large_for_the_relay_answers_413_and_says_nothing_was_started()
+    {
+        Answer(new OwnerAnswer.NotRun(OwnerNotRunReason.TooLarge));
+
+        var response = await ExecuteAsync(await RouteAsync(new FlowStartPlacement.PoolHost(Pool)));
+
+        response.Status.Should().Be(StatusCodes.Status413PayloadTooLarge);
+        JsonElement.Parse(response.Body).GetProperty("detail").GetString().Should().Be(FlowSubmitRouter.StartTooLargeText);
+        ranHere.Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_pool_no_replica_owns_answers_not_pool_host()
     {
         Answer(new OwnerAnswer.NotRun(OwnerNotRunReason.NoOwner));

@@ -904,7 +904,7 @@ The cluster library stops every unit kind at fence step 0, and every held mutex 
 
 A new periodic job is a unit kind (`AddReeveJob`). A new per-key exclusion is a held mutex. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
 
-A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, a pool forward answers `host_fenced` and runs nothing, a pool callback answers `fenced` and the host ends the session, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays and the `pooled_feed_states` relay on the cluster bus have no fenced path.
+A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, a pool callback answers `fenced` and the host ends the session, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays and the `pooled_feed_states` relay on the cluster bus have no fenced path. A pool forward and the flow start of a pooled type travel by the pool's host key instead: a fenced replica serves no key, so the library does not deliver them to it, a request it was running when the fence came is cancelled and ends unconfirmed at the sender, and the forward's own `host_fenced` check answers only a request delivered in the moment before the fence stopped the key.
 
 ### A request that stays open ends when the host stops
 

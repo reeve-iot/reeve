@@ -363,6 +363,12 @@ The router answers one of three results, and every caller maps them in one place
 The router retries nothing. A forward that cannot read the owner's row because PostgreSQL is unreachable ends as the
 library ends it, never from a report.
 
+A request the router delivered runs under the owner's tenure of the key. When that tenure stops while the request runs,
+because the owner is fenced, the handler's token is cancelled, which cancels the pool call it makes, and the sender gets
+`Unconfirmed`: the call may have run. A fenced owner takes no new request for the key; the request finds no other owner
+and ends `NotRun`. A graceful stop does not cut a request this way: the member-ask dispatcher stops before the library
+releases the tenures and lets the requests it took finish ([shutdown order](#start-up-and-shutdown)).
+
 **Sealed.** Every request and answer is a format byte followed by JSON sealed with ASP.NET Data Protection (purpose
 `Reeve.ReplicaRequestRelay`, one sub-purpose per direction) on the key ring the replicas share. The library keeps both
 directions in Redis in plain text, and a flow submit carries raw form answers and the user id; an OAuth refresh-context read
@@ -424,14 +430,15 @@ hosting replica needs no forward in its pool calls.
   503 `not_pool_host`.
 - The caller is rebuilt as a submit's is, the permission set is read again from the database or the token, and the
   integrations permission (configuration, options, action) or the right to act on the alert's kind (repair) is checked at
-  the host. The sender has already checked both. A fenced host answers `FLOW_OWNER_BUSY`, and a host never relays a start
-  again.
+  the host. The sender has already checked both. A fenced host does not serve the pool's host key, so the start finds no
+  owner and answers 503 `not_pool_host`, or `FLOW_OWNER_BUSY` when it was delivered before the fence; a host never relays
+  a start again.
 - The sender waits the type's catch-up timeout plus the 30 s pool call plus a margin of 10 s for a configuration or an
   options start, and the pool call plus the margin for an action and a repair start. The host has 5 s to take it.
 - A host that did not take the start answers 503 `FLOW_OWNER_BUSY`. A host that took it and did not answer in time gives
   504 `FLOW_OWNER_NO_ANSWER`: the flow may have been started, and a configuration, options or action flow then holds one
   of the user's active flow slots until it expires, while a repair flow ends by itself 15 minutes after its last use. A
-  host that failed answers 500. A relayed answer is the host's
+  host that failed answers 500. A start that does not fit the relay is not sent and answers 413. A relayed answer is the host's
   answer unchanged, except that a 503 for a type that is not loaded carries no `Retry-After` header. Nothing is retried.
 - The five flow kinds (`configflow.start`, `configflow.submit`, `configflow.end`, `repairflow.start`, `repairflow.submit`) are
   ungated Ask kinds: a build without the handler answers `NotTaken`, so the sender answers 503 `FLOW_OWNER_BUSY`. The
@@ -491,7 +498,7 @@ sender. The host answers in this order, and the first that applies ends the chec
 | `build_mismatch` | The sender's build is not the host's | `build_mismatch` |
 | `refused` | The target is not one the host forwards | `forward_refused` |
 | `not-host` | No live session of that pool replica here | `not-host` |
-| `host_fenced` | This replica's eligibility is off | `host_fenced` |
+| `host_fenced` | This replica's eligibility is off (a fenced host serves no key, so this answers only a request delivered just before the fence) | `host_fenced` |
 | `gone` | The instance or its incarnation does not run here | `gone` |
 | `not-host` | The instance runs here, but not bound to that pool replica, or it is not a pooled instance | `not-host` |
 | `not-admitted` | It runs, but the host does not admit calls to it now, or the call is the plugin's HTTP endpoint and the instance holds no HTTP-endpoints grant | `not-admitted` |

@@ -96,6 +96,37 @@ public sealed class ClusterOwnerRouterTests : IDisposable
         ask.Asked.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task The_largest_request_that_seals_within_the_relay_s_limit_is_sent_and_one_character_more_is_not()
+    {
+        ask.Result = AskResult.NotTaken;
+        var envelope = new ReplicaRelayEnvelope(keys);
+        var fitting = LargestFitting(envelope);
+
+        var sent = await router.AskOwnerAsync(Key, Kind, new string('x', fitting), Budget, CancellationToken.None);
+        var refused = await router.AskOwnerAsync(Key, Kind, new string('x', fitting + 1), Budget, CancellationToken.None);
+
+        sent.Should().Be(new OwnerAnswer.NotRun(OwnerNotRunReason.NotTaken));
+        refused.Should().Be(new OwnerAnswer.NotRun(OwnerNotRunReason.TooLarge));
+        ask.Asked.Should().HaveCount(1);
+    }
+
+    private static int LargestFitting(ReplicaRelayEnvelope envelope)
+    {
+        var low = 0;
+        var high = ClusterAskReplicaRequestRelay.MaxPayload;
+        while (low < high)
+        {
+            var middle = (low + high + 1) / 2;
+            if (envelope.SealedRequestSize(Kind, new string('x', middle), processAddressed: false) <= ClusterAskReplicaRequestRelay.MaxPayload)
+                low = middle;
+            else
+                high = middle - 1;
+        }
+
+        return low;
+    }
+
     [Theory]
     [InlineData(AskOutcome.TakenUnanswered)]
     [InlineData(AskOutcome.OwnerLost)]

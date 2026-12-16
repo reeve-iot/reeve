@@ -52,6 +52,9 @@ public sealed partial class FlowSubmitRouter(
 
     private const string StartFailedText = "The server running this plugin could not start the flow. Please try again.";
 
+    internal const string StartTooLargeText =
+        "This start does not fit in the request another replica can relay to the server running this plugin. Nothing was started; shorten what the start carries.";
+
     private static readonly JsonSerializerOptions EnvelopeOptions = new(JsonSerializerDefaults.Web);
 
     public bool IsFenced => !eligibility.IsEligible;
@@ -135,6 +138,8 @@ public sealed partial class FlowSubmitRouter(
                 return ToResult(ran.Reply);
             case OwnerAnswer.NotRun { Reason: OwnerNotRunReason.NoOwner }:
                 return NotPoolHost();
+            case OwnerAnswer.NotRun { Reason: OwnerNotRunReason.TooLarge }:
+                return ErrorResult(StatusCodes.Status413PayloadTooLarge, errorCode: null, StartTooLargeText);
             case OwnerAnswer.NotRun { Reason: OwnerNotRunReason.NotTaken }:
                 LogStartNotTaken(logger, LogValue.Safe(poolId), kind);
                 return OwnerBusy();

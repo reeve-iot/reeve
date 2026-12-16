@@ -145,7 +145,8 @@ Upgrading:
   form is refused.
 - On a clustered host, a call for a pool another replica hosts (a device command, a block, an alert, an assignment, a
   flow start) finds the host by the pool's host key in PostgreSQL instead of the status reports, so it reaches a pool
-  that just moved at once and a pool without a host answers `not_pool_host` within 2 s. While PostgreSQL cannot be read
+  that moved within the 2 to 4 s its key takes to follow, not one or two status intervals later, and a pool without a
+  host answers `not_pool_host` after a 2 s wait instead of waiting for the reports to go stale. While PostgreSQL cannot be read
   such a call ends without running ([requests between replicas](docs/architecture/cluster.md#requests-between-replicas)).
 
 ### Fixed
