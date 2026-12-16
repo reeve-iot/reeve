@@ -38,8 +38,6 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
         factory.Clock.Reset();
     }
 
-    private const string BenchmarkNodeBody = "// benchmark node";
-
 
     private static string BuildTrivialWorkflowDefinition(int nodeCount = 3)
     {
@@ -52,7 +50,7 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
         for (var i = 0; i < nodeCount; i++)
         {
             var cur = $"n{i + 1}";
-            nodes.Add(new { id = cur, blockTypeId = "CSharpScript", configuration = new { Code = BenchmarkNodeBody } });
+            nodes.Add(new { id = cur, blockTypeId = "GetRooms", configuration = new { } });
             edges.Add(new { id = $"c{i}", sourceNodeId = prev, targetNodeId = cur, mappings = Array.Empty<object>() });
             prev = cur;
         }
@@ -65,14 +63,14 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
         var nodes = new object[]
         {
             new { id = "in1", blockTypeId = "WorkflowInput", configuration = new { } },
-            new { id = "n1", blockTypeId = "CSharpScript", configuration = new { Code = "// before sub" } },
+            new { id = "n1", blockTypeId = "GetRooms", configuration = new { } },
             new
             {
                 id = "n2",
                 blockTypeId = "SubWorkflow",
                 configuration = new { WorkflowId = subWorkflowId.ToString() }
             },
-            new { id = "n3", blockTypeId = "CSharpScript", configuration = new { Code = "// after sub" } }
+            new { id = "n3", blockTypeId = "GetRooms", configuration = new { } }
         };
         var edges = new object[]
         {
@@ -88,14 +86,14 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
         var nodes = new object[]
         {
             new { id = "in1", blockTypeId = "WorkflowInput", configuration = new { } },
-            new { id = "n1", blockTypeId = "CSharpScript", configuration = new { Code = "// before slow sub" } },
+            new { id = "n1", blockTypeId = "GetRooms", configuration = new { } },
             new
             {
                 id = "n2",
                 blockTypeId = "SubWorkflow",
                 configuration = new { WorkflowId = subWorkflowId.ToString() }
             },
-            new { id = "n3", blockTypeId = "CSharpScript", configuration = new { Code = "// after slow sub" } }
+            new { id = "n3", blockTypeId = "GetRooms", configuration = new { } }
         };
         var edges = new object[]
         {
@@ -109,7 +107,6 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
     private async Task<Guid> CreateWorkflowWithDefinitionAsync(string definitionJson)
     {
         await factory.SeedHouseholdMemberAsync();
-        await factory.GrantWorkflowsScriptingAsync();
         var req = new CreateWorkflowRequest("Debug Cmd WF", null, SeededWorkflow.WellFormed(definitionJson), null, null);
         var resp = await client.PostAsJsonAsync("/api/workflows", req);
         resp.EnsureSuccessStatusCode();
@@ -480,7 +477,6 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
     public async Task Restart_mode_supersession_cancels_execution_log_of_paused_debug_session()
     {
         await factory.SeedHouseholdMemberAsync();
-        await factory.GrantWorkflowsScriptingAsync();
 
         var definitionJson = SeededWorkflow.WellFormed(JsonSerializer.Serialize(new
         {
@@ -490,8 +486,8 @@ public sealed class WorkflowDebuggerCommandTests : IDisposable
                 new
                 {
                     id = "pause1",
-                    blockTypeId = "CSharpScript",
-                    configuration = new { Code = "// pause point" }
+                    blockTypeId = "GetRooms",
+                    configuration = new { }
                 }
             },
             edges = new object[]

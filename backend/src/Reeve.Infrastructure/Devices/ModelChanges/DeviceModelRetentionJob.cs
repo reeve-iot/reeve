@@ -95,6 +95,16 @@ public sealed partial class DeviceModelRetentionJob(
         {
             logger.LogWarning(exception, "Sun-trigger location alert reconciliation failed; the next pass retries.");
         }
+
+        try
+        {
+            await services.GetRequiredService<Reeve.Infrastructure.Automations.ScriptPluginAlert>()
+                .ReconcileAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "C# Script plugin alert reconciliation failed; the next pass retries.");
+        }
     }
 
     internal async Task RunOnceAsync(RetiredDevicePurgeCursor purgeCursor, CancellationToken cancellationToken)

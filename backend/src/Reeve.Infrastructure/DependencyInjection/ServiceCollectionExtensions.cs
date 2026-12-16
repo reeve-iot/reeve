@@ -125,6 +125,13 @@ namespace Reeve.Infrastructure.DependencyInjection;
 
 public static class ServiceCollectionExtensions
 {
+    internal static IServiceCollection AddWorkflowBlockRegistry(this IServiceCollection services) =>
+        services.AddSingleton<WorkflowBlockRegistry>(sp => new WorkflowBlockRegistry(
+            sp.GetServices<IWorkflowBlockFactory>(),
+            sp.GetServices<IWorkflowBlockRegistration>(),
+            sp.GetRequiredService<Reeve.Application.Configuration.IDeploymentCapabilities>().IsOn(Reeve.Application.Configuration.CapabilitySwitches.CSharpScripting),
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<WorkflowBlockRegistry>()));
+
     private const string CommandTimeoutConfigKey = "Database:CommandTimeoutSeconds";
 
     public static IServiceCollection AddCoordinationOptions(this IServiceCollection services, IConfiguration configuration)
@@ -1565,6 +1572,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts,
             Reeve.Infrastructure.Devices.MissingReferences.DeviceKeptForMetersAlerts>();
         services.AddScoped<Reeve.Infrastructure.Automations.Triggers.SunTriggerLocationAlert>();
+        services.AddScoped<Reeve.Infrastructure.Automations.ScriptPluginAlert>();
         services.AddScoped<Reeve.Infrastructure.Automations.ITriggerArmAlertFacts, Reeve.Infrastructure.Automations.EfTriggerArmAlertFacts>();
         services.AddScoped<Reeve.Infrastructure.Automations.TriggerArmAlerts>();
         services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.RemovedDeviceAutomations>();
@@ -1763,21 +1771,11 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<Automations.IWorkflowScriptingStartGate, Automations.WorkflowScriptingStartGate>();
         services.AddSingleton<Automations.IRetiringBlocksStartGate, Automations.RetiringBlocksStartGate>();
-        services.AddSingleton<CSharpScriptCompiler>();
         services.AddSingleton<IScriptHostServicesFactory, ScriptHostServicesFactory>();
         services.AddSingleton<IWebhookTriggerService, WebhookTriggerService>();
         services.AddSingleton<Reeve.Infrastructure.Automations.IWorkflowDebugStarts, Reeve.Infrastructure.Automations.WorkflowDebugStarts>();
         services.AddScoped<IWebhookManagementService, WebhookManagementService>();
-        services.AddSingleton<WorkflowBlockRegistry>(sp =>
-        {
-            var diRegistrations = sp.GetServices<IWorkflowBlockRegistration>();
-            var factories = sp.GetServices<IWorkflowBlockFactory>();
-            return new WorkflowBlockRegistry(
-                factories,
-                diRegistrations,
-                sp.GetRequiredService<Reeve.Application.Configuration.IDeploymentCapabilities>().IsOn(Reeve.Application.Configuration.CapabilitySwitches.CSharpScripting),
-                sp.GetRequiredService<ILoggerFactory>().CreateLogger<WorkflowBlockRegistry>());
-        });
+        services.AddWorkflowBlockRegistry();
         services.AddSingleton<TriggerPluginRegistry>(sp =>
         {
             var diRegistrations = sp.GetServices<ITriggerPluginRegistration>();

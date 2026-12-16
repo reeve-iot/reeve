@@ -289,7 +289,8 @@ that reaches it fails the node.
 
 The block palette comes from the server: each block declares its configuration, ports and sub-canvases, and the editor
 builds its panel from that. Families include device reads and writes, raw properties, collections, string, number and
-maths, guarded outbound HTTP, sub-workflow calls, waits, try/catch/finally and C# scripting.
+maths, guarded outbound HTTP, sub-workflow calls, waits and try/catch/finally. C# scripting comes from the plugin
+`csharp-script`; a workflow that holds its block does not start until the plugin is installed.
 
 A deployment can turn the scripting block off with `Managed:Capabilities:CSharpScripting`, read at start. Workflows that
 hold the block then cannot be saved, imported, published, restored or installed from a blueprint, and a start of one is

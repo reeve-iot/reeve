@@ -175,8 +175,8 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
         var alerts = Substitute.For<IAlertRegistry>();
         var gate = GateOver(db, alerts);
 
-        (await gate.HoldsSwitchedOffBlockAsync(scripted.VersionId, CancellationToken.None)).Should().BeTrue();
-        (await gate.HoldsSwitchedOffBlockAsync(scripted.VersionId, CancellationToken.None)).Should().BeTrue();
+        (await gate.JudgeAsync(scripted.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.SwitchedOff);
+        (await gate.JudgeAsync(scripted.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.SwitchedOff);
 
         await alerts.Received(1).RaiseAsync(
             Arg.Is<AlertRaiseRequest>(r => r.Fingerprint.Kind == WorkflowScriptingStartGate.AlertKind
@@ -195,7 +195,7 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
         var child = await SeedAsync(db, userId, "Child", ScriptDefinition);
         var parent = await SeedAsync(db, userId, "Parent", CallsDefinition(child.WorkflowId));
 
-        (await GateOver(db, Substitute.For<IAlertRegistry>()).HoldsSwitchedOffBlockAsync(parent.VersionId, CancellationToken.None)).Should().BeTrue();
+        (await GateOver(db, Substitute.For<IAlertRegistry>()).JudgeAsync(parent.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.SwitchedOff);
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
         var child = await SeedAsync(db, userId, "Child", ScriptDefinition);
         var parent = await SeedAsync(db, userId, "Parent", CallsDefinition(child.WorkflowId));
         var gate = GateOver(db, Substitute.For<IAlertRegistry>());
-        (await gate.HoldsSwitchedOffBlockAsync(parent.VersionId, CancellationToken.None)).Should().BeTrue();
+        (await gate.JudgeAsync(parent.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.SwitchedOff);
 
         var republished = new WorkflowVersion(Guid.NewGuid(), child.WorkflowId, 2, SeededWorkflow.StartOnly, null, null, userId, Now, isPublished: true, publishedAtUtc: Now);
         var store = db.WorkflowStore();
@@ -216,7 +216,7 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
         childRow.SetCurrentVersion(republished, Now);
         await store.SaveChangesAsync();
 
-        (await gate.HoldsSwitchedOffBlockAsync(parent.VersionId, CancellationToken.None)).Should().BeFalse();
+        (await gate.JudgeAsync(parent.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.Runs);
     }
 
     [Fact]
@@ -227,7 +227,7 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
         db.SeedUser(userId);
         var parent = await SeedAsync(db, userId, "Parent", CallsDefinition(Guid.NewGuid()));
 
-        (await GateOver(db, Substitute.For<IAlertRegistry>()).HoldsSwitchedOffBlockAsync(parent.VersionId, CancellationToken.None)).Should().BeFalse();
+        (await GateOver(db, Substitute.For<IAlertRegistry>()).JudgeAsync(parent.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.Runs);
     }
 
     [Fact]
@@ -241,7 +241,7 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
         var first = await SeedWithIdAsync(db, userId, firstId, "First", CallsDefinition(secondId));
         await SeedWithIdAsync(db, userId, secondId, "Second", CallsDefinition(firstId));
 
-        (await GateOver(db, Substitute.For<IAlertRegistry>()).HoldsSwitchedOffBlockAsync(first.VersionId, CancellationToken.None)).Should().BeFalse();
+        (await GateOver(db, Substitute.For<IAlertRegistry>()).JudgeAsync(first.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.Runs);
     }
 
     [Fact]
@@ -254,9 +254,59 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
         var parent = await SeedAsync(db, userId, "Parent", CallsDefinition(child.WorkflowId));
         var alerts = Substitute.For<IAlertRegistry>();
 
-        (await GateOver(db, alerts).HoldsSwitchedOffBlockAsync(parent.VersionId, CancellationToken.None)).Should().BeFalse();
+        (await GateOver(db, alerts).JudgeAsync(parent.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.Runs);
 
         await alerts.DidNotReceiveWithAnyArgs().RaiseAsync(default!, default, default);
+    }
+
+    [Fact]
+    public async Task With_scripting_on_a_start_of_a_version_that_holds_a_script_node_no_plugin_provides_is_held_as_plugin_missing_and_raises_no_event()
+    {
+        await using var db = TestDbContextFactory.Create($"gate-missing-{Guid.NewGuid():N}");
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var scripted = await SeedAsync(db, userId, "Scripted", ScriptDefinition);
+        var child = await SeedAsync(db, userId, "Child", NestedLowerCaseScriptDefinition);
+        var parent = await SeedAsync(db, userId, "Parent", CallsDefinition(child.WorkflowId));
+        var plain = await SeedAsync(db, userId, "Plain", SeededWorkflow.StartOnly);
+        var alerts = Substitute.For<IAlertRegistry>();
+        var gate = GateOver(db, alerts, DeploymentCapabilities.All);
+
+        (await gate.JudgeAsync(scripted.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.PluginMissing);
+        (await gate.JudgeAsync(parent.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.PluginMissing);
+        (await gate.JudgeAsync(plain.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.Runs);
+
+        await alerts.DidNotReceiveWithAnyArgs().RaiseAsync(default!, default, default);
+    }
+
+    [Fact]
+    public async Task With_scripting_on_a_start_of_a_version_that_holds_a_script_node_runs_once_the_plugin_provides_the_block()
+    {
+        await using var db = TestDbContextFactory.Create($"gate-provided-{Guid.NewGuid():N}");
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var scripted = await SeedAsync(db, userId, "Scripted", ScriptDefinition);
+        var blocks = new WorkflowBlockRegistry([], [], true);
+        var gate = GateOver(db, Substitute.For<IAlertRegistry>(), DeploymentCapabilities.All, blocks);
+        (await gate.JudgeAsync(scripted.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.PluginMissing);
+
+        blocks.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [new ScriptPluginBlockFactory()]);
+
+        (await gate.JudgeAsync(scripted.VersionId, CancellationToken.None)).Should().Be(ScriptBlockStart.Runs);
+    }
+
+    [Fact]
+    public async Task With_scripting_off_a_start_is_held_as_switched_off_even_when_the_plugin_block_is_registered()
+    {
+        await using var db = TestDbContextFactory.Create($"gate-off-provided-{Guid.NewGuid():N}");
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var scripted = await SeedAsync(db, userId, "Scripted", ScriptDefinition);
+        var blocks = new WorkflowBlockRegistry([], [], true);
+        blocks.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [new ScriptPluginBlockFactory()]);
+
+        (await GateOver(db, Substitute.For<IAlertRegistry>(), Off, blocks).JudgeAsync(scripted.VersionId, CancellationToken.None))
+            .Should().Be(ScriptBlockStart.SwitchedOff);
     }
 
     private static Task<(Guid WorkflowId, Guid VersionId)> SeedAsync(ReeveDbContext db, Guid userId, string name, string definition) =>
@@ -290,7 +340,8 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
         await store.SaveChangesAsync();
     }
 
-    private static WorkflowScriptingStartGate GateOver(ReeveDbContext db, IAlertRegistry alerts)
+    private static WorkflowScriptingStartGate GateOver(
+        ReeveDbContext db, IAlertRegistry alerts, IDeploymentCapabilities? capabilities = null, WorkflowBlockRegistry? blocks = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton(db.WorkflowStore());
@@ -298,7 +349,8 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         return new WorkflowScriptingStartGate(
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), Off, clock, NullLogger<WorkflowScriptingStartGate>.Instance);
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), capabilities ?? Off,
+            blocks ?? new WorkflowBlockRegistry([], [], true), clock, NullLogger<WorkflowScriptingStartGate>.Instance);
     }
 
     private static WorkflowService ServiceOver(ReeveDbContext db)

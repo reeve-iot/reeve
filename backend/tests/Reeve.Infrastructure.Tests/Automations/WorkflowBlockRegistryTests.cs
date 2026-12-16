@@ -492,18 +492,6 @@ public sealed class WorkflowBlockRegistryTests
     }
 
     [Fact]
-    public void The_built_in_script_block_keeps_its_id_against_the_script_plugin_type()
-    {
-        var builtIn = new ScriptBlockFactory(privileged: true);
-        var registry = new WorkflowBlockRegistry([builtIn], [], true, NullLogger.Instance);
-
-        var replaced = registry.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [new ScriptBlockFactory(privileged: true)]);
-
-        registry.Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeSameAs(builtIn);
-        replaced.Refused.Should().Contain(WorkflowScriptingSwitch.ScriptBlockTypeId);
-    }
-
-    [Fact]
     public void A_replace_that_changes_nothing_leaves_the_generation_where_it_was()
     {
         var registry = Empty();

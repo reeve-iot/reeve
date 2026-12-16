@@ -35,6 +35,7 @@ Severities are Info, Warning, Error and Critical.
 | `configuration.pending` | cluster | Warning | condition | `home.manage` | A declared configuration is not applied yet. See [applied snapshots](../operations/managed-configuration.md#applied-snapshots). |
 | `automation.disabled` | automations | Error | condition | `automations.manage` | An automation was switched off because something it depends on changed. Repair it and enable it. |
 | `workflow.scripting_switched_off` | automations | Warning | event | `automations.manage` | A workflow was not started because it holds a C# script block while `Managed:Capabilities:CSharpScripting` is `false`. |
+| `workflow.script_plugin_missing` | plugins | Warning | condition | `integrations.manage` | Workflows hold the C# Script block and the plugin `csharp-script` is not installed. Install it from the plugin catalogue. |
 | `automation.resumed` | automations | Info | event | `automations.manage` | The host re-enabled an automation after the devices it uses declared its targets again. |
 | `automation.trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger cannot be armed and never fires. Install the plugin that provides it or fix its configuration. |
 | `automation.pooled_trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger of a pooled plugin cannot be armed at the replica that hosts its pool and never fires. Fix or update the plugin. |
@@ -201,6 +202,13 @@ A Warning event in the automations box. A replica raises it the first time it re
 - It is raised once per workflow version and process, so a restart raises it again.
 - It is marked not active as soon as it is raised. Acknowledging it resolves it.
 
+### `workflow.script_plugin_missing`
+
+A Warning condition in the plugins box, one for the installation. The one-minute maintenance pass raises it while C# scripting is on, no plugin of type `csharp-script` is installed, and the current version of at least one workflow holds the C# Script block. The message carries that count; starts of those workflows are refused with `script-plugin-missing`.
+
+- It clears once the plugin is installed, no such workflow is left, or scripting is switched off.
+- It links to the plugin catalogue and is shown to holders of `integrations.manage`, who can follow the link.
+
 ### Missing references
 
 `automation.references_missing`, `scene.references_missing` and `dashboard.references_missing` are Warning conditions. There is one per automation, scene or shared dashboard that refers to a removed device or helper. A personal dashboard raises none, because its owner sees a banner. See [removed devices](../operations/troubleshooting.md#removed-devices).
@@ -241,7 +249,7 @@ threw or did not finish within five seconds. The message names the pool.
 A Warning condition, one for the home. It is raised while the home has no location and at least one enabled automation has an enabled sun trigger. The message carries that count.
 
 - It clears once the home has a location or no such trigger is left.
-- It links to the home settings and is shown to holders of `automations.manage`. Setting the location needs `home.manage`.
+- It links to the home settings and is shown to holders of `integrations.manage`, who can follow the link. Setting the location needs `home.manage`.
 
 Alert writes happen after the committed operation and its reload, notification and cache steps. A failed alert write is logged and does not fail the operation.
 

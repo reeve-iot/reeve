@@ -14,6 +14,10 @@ Upgrading:
   replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). The
   request of `plugin.pool-type-forward` changed: a forwarded block execution carries the run's owner, its execution and
   the script trigger chain, so that the backend that hosts a pool serves the script host to the run there.
+- **Install the C# Script plugin before you rely on scripts.** The backend no longer ships the C# Script block; a
+  workflow that holds it does not start until the plugin `csharp-script` is installed from the plugin catalogue
+  ([breaking changes for scripts](#breaking-changes-for-scripts),
+  [upgrading](docs/operations/upgrading.md#the-c-script-block-is-a-plugin)).
 - **The Matter bridge is a Reeve application.** The backend deploys it through its workload provider from
   `api/applications` ([applications](docs/architecture/applications.md), [Matter
   bridge](docs/operations/matter-bridge.md#deploying-it)), and recognizes its gateway session by the application's
@@ -91,18 +95,41 @@ Upgrading:
   one that parsed a `Scene` input reads the `Guid` as it is. An id that is not in
   the canonical `D` form is refused.
 
+### Breaking changes for scripts
+
+- **Breaking:** the backend no longer ships the C# Script block. The block `CSharpScript` is provided by the native
+  plugin C# Script (`csharp-script`), installed from the plugin catalogue. Until it is installed, a start of a workflow
+  that holds the block, or calls one that does, is refused with the code `script-plugin-missing`, and the
+  condition alert `workflow.script_plugin_missing` counts the workflows whose current version holds the block itself
+  ([upgrading](docs/operations/upgrading.md#the-c-script-block-is-a-plugin)). A host block can no longer take the id,
+  the id needs `workflows.scripting` whether or not the plugin is installed, and the demo content holds no script.
+  While the block is not registered, a workflow import, a bundle import or a blueprint install that holds it is
+  refused with `400` and the message "missing block types: CSharpScript", and a run parked ahead of the block that wakes
+  then is abandoned.
+- **Breaking:** a `Device` or `Room` input arrives as a `DeviceRef` or `RoomRef`, read through its typed `.Id`, and a
+  `Scene` input as a `Guid`.
+- **Breaking:** an output port declared without a type comes back as a JSON value.
+- **Breaking:** the inputs and outputs of `Host.TriggerWorkflowAsync` cross as JSON values: a whole number as a `long`,
+  any other number as a `double`, text, a date or an id as a `string`, a list or an object as a `JsonElement`.
+- **Breaking:** a facade error, such as a device that does not exist, arrives as `HostCallFailedException`.
+- **Breaking:** HTTP goes through the plugin's outbound egress: `CreateHttpClient` needs the plugin's `http.outbound`
+  grant, `GuardEgress` has no effect, and the operator's egress configuration decides what a script reaches.
+- **Breaking:** the `Reeve.Api.Contracts` types are not available to a script.
+- **Breaking:** in a forwarded block execution, a workflow the script triggers is bounded by the forward's budget of
+  five minutes.
+
 ### Added
 
 - A native plugin's workflow block may declare dynamic ports: the node lists them with their types, and every input
   reaches the pool with its port type, a dynamic port's included. A node whose input and output share a name fails
   with `plugin-block-port-name-shared`. A WASM block that declares dynamic ports is still refused.
 - **C# scripts in a plugin pool.** A native plugin of type `csharp-script` may register the block `CSharpScript` when
-  its block is privileged, C# scripting is on and the built-in block is not registered. Its scripts get the script host
-  when the plugin holds `workflows.script-host`: every call acts as the workflow owner in the run's execution, `Time`
-  reads the backend's clock, `TriggerWorkflowAsync` waits without a deadline of its own (an execution forwarded to the
-  backend that hosts the pool ends with the forward's five-minute budget) and throws the same refusals as the
-  built-in block, and a block of the type in a workflow a script started fails with `plugin-block-nested-places-taken`
-  when all 16 places of the type, or all 32 block places the types share, are taken. An execution forwarded to the
+  its block is privileged and C# scripting is on. Its scripts get the script host when the plugin holds
+  `workflows.script-host`: every call acts as the workflow owner in the run's execution, `Time` reads the backend's
+  clock, `TriggerWorkflowAsync` waits without a deadline of its own (an execution forwarded to the backend that hosts
+  the pool ends with the forward's five-minute budget), and a block of the type in a workflow a script started fails
+  with `plugin-block-nested-places-taken` when all 16 places of the type, or all 32 block places the types share, are
+  taken. An execution forwarded to the
   backend that hosts the pool carries its run, so the script host serves it there as the same owner, and a workflow it
   triggers starts there ([plugins](docs/architecture/plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)).
 - **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
@@ -150,11 +177,10 @@ Upgrading:
 
 ### Changed
 
-- C# Script blocks compile against the SDK's script environment (`Reeve.PluginAbstractions.CSharpScriptEnvironment`),
-  and the editor's cheat sheet lists its globals, imports and assemblies. A script now also imports
-  `Microsoft.Extensions.Logging` and `ReeveWorkflow.Abstractions`, so `Logger.LogInformation(...)` compiles, and no
-  longer sees the backend's REST DTOs. A `Device` or `Room` port value is the SDK's `DeviceRef` or `RoomRef`, which a
-  script can name; its JSON form is still the id string, and an id that is not in the canonical `D` form is refused.
+- The editor's cheat sheet lists the script environment's globals, imports and assemblies, which the SDK defines
+  (`Reeve.PluginAbstractions.CSharpScriptEnvironment`). A `Device` or `Room` port value is the SDK's `DeviceRef` or
+  `RoomRef`, which a script can name; its JSON form is still the id string, and an id that is not in the canonical `D`
+  form is refused.
 - The media plane's read timeout and hardware encoder are parameters of the deployed plane, which every replica reads,
   instead of backend settings; `Cameras:MediaPlane` keeps only `ViewerStunUrls`, `IngestAddress`, `PathReadyWait`,
   `IngestCandidateGrace` and `IngestCapacity` ([backend settings](docs/reference/media-plane.md#backend-settings)).

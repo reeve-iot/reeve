@@ -256,7 +256,7 @@ provider works through a namespaced Role. The overlay refuses an unset `DOCKER_G
 open it can create a container that is privileged, runs in the host's PID and network namespaces, and
 bind-mounts the host's root filesystem. That is root on the host, not a narrower Docker permission.
 
-**Who holds it.** Everything that runs in the backend process: the host itself and every workflow script. A pool, the
+**Who holds it.** Everything that runs in the backend process: the host itself. A pool, the
 default pool of the chart's Deployment and of the Compose service included, runs in a container of its own and holds the
 socket only where the operator mounted it, and so does every native plugin of it (see [the two lanes](#the-two-lanes)).
 A native plugin needs no permission to reach the socket; it opens the same file the provider does. A

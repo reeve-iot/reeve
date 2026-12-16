@@ -128,7 +128,6 @@ public sealed partial class DemoContentBuilderTests
         ReeveWorkflow.Core.Hosting.IWorkflowDefinitionSecrets? secrets = null,
         Reeve.Application.Auditing.IAuditWriter? audit = null,
         Reeve.Application.Automations.IAutomationService? automations = null,
-        Reeve.Application.Configuration.IDeploymentCapabilities? capabilities = null,
         WorkflowBlockRegistry? blocks = null) =>
         new(dbContext, dbContext.WorkflowStore(), WorkflowContextForTests.TransactionFor(dbContext),
             new TestClock(Now),
@@ -136,14 +135,13 @@ public sealed partial class DemoContentBuilderTests
             secrets ?? new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks ?? DemoBlocks(), null),
             audit ?? Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
             automations ?? Substitute.For<Reeve.Application.Automations.IAutomationService>(),
-            Substitute.For<ILogger<DemoContentBuilder>>(), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), capabilities ?? DeploymentCapabilities.All);
+            Substitute.For<ILogger<DemoContentBuilder>>(), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
 
     internal static WorkflowBlockRegistry DemoBlocks() => new(
         [
             new IfElseBlockFactory(),
             new SendNotificationBlockFactory(),
             new ActivateSceneBlockFactory(),
-            new CSharpScriptBlockFactory(),
             new WaitForDurationBlockFactory(),
             new SetPropertyBlockFactory(),
             new GetPropertyBlockFactory(),
@@ -153,24 +151,18 @@ public sealed partial class DemoContentBuilderTests
         [], true);
 
     [Fact]
-    public async Task BuildAsync_with_C_sharp_scripting_switched_off_builds_no_script_workflow_and_still_publishes_every_other_one()
+    public async Task BuildAsync_seeds_no_workflow_that_holds_the_script_block_and_publishes_every_one_without_it_registered()
     {
-        var name = nameof(BuildAsync_with_C_sharp_scripting_switched_off_builds_no_script_workflow_and_still_publishes_every_other_one);
+        var name = nameof(BuildAsync_seeds_no_workflow_that_holds_the_script_block_and_publishes_every_one_without_it_registered);
         using var dbContext = TestDbContextFactory.Create(name, ensureCreated: false);
         await TestDbContextFactory.MigrateEveryChainAsync(dbContext);
         var (target, inventory, rooms) = await SeedInventoryAsync(dbContext);
-        var withoutScript = new WorkflowBlockRegistry(
-            [new IfElseBlockFactory(), new SendNotificationBlockFactory(), new ActivateSceneBlockFactory(), new WaitForDurationBlockFactory(),
-                new SetPropertyBlockFactory(), new GetPropertyBlockFactory(), new AuthorizingSubWorkflowBlockFactory(), new IncrementHelperBlockFactory()],
-            [], true);
 
-        var build = () => CreateBuilder(dbContext, capabilities: DeploymentCapabilities.Off(CapabilitySwitches.CSharpScripting), blocks: withoutScript)
-            .BuildAsync(target, inventory, rooms, CancellationToken.None);
+        await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
 
-        await build.Should().NotThrowAsync();
         var stored = await dbContext.WorkflowStore().Workflows.AsNoTracking().Include(w => w.CurrentVersion).ToListAsync();
-        stored.Should().NotBeEmpty();
         stored.Should().NotBeEmpty().And.OnlyContain(w => w.CurrentVersion != null && !WorkflowScriptingSwitch.Holds(w.CurrentVersion.DefinitionJson));
+        DemoBlocks().Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeNull();
     }
 
     [Fact]
@@ -546,7 +538,6 @@ public sealed partial class DemoContentBuilderTests
         WorkflowContextForTests.ServedBy(services, db);
         services.GetService(typeof(IDeviceService)).Returns(harness.DeviceService);
         services.GetService(typeof(IPluginInstanceManager)).Returns(harness.PluginManager);
-        services.GetService(typeof(CSharpScriptCompiler)).Returns(new CSharpScriptCompiler());
         services.GetService(typeof(IAutomationNotificationService))
             .Returns(notificationService ?? Substitute.For<IAutomationNotificationService>());
         services.GetService(typeof(IAuthorizationService)).Returns(harness.AuthorizationService);
@@ -634,28 +625,6 @@ public sealed partial class DemoContentBuilderTests
             if (!alreadyHas)
             {
                 _db.UserRoles.Add(new UserRole(userId, SeedIds.HouseholdMemberRoleId, _clock.UtcNow));
-                await _db.SaveChangesAsync();
-            }
-        }
-
-        public async Task GrantWorkflowScriptingAsync(Guid userId)
-        {
-            await GrantDeviceControlAsync(userId);
-
-            var permissionExists = await _db.Permissions.AnyAsync(p => p.Id == SeedIds.PermissionWorkflowsScriptingId);
-            if (!permissionExists)
-            {
-                _db.Permissions.Add(new Permission(
-                    SeedIds.PermissionWorkflowsScriptingId, PermissionCodes.WorkflowsScripting,
-                    "Execute scripting blocks", "Allows executing workflows that contain arbitrary-code blocks.", true));
-                await _db.SaveChangesAsync();
-            }
-
-            var alreadyMapped = await _db.RolePermissions.AnyAsync(
-                rp => rp.RoleId == SeedIds.HouseholdMemberRoleId && rp.PermissionId == SeedIds.PermissionWorkflowsScriptingId);
-            if (!alreadyMapped)
-            {
-                _db.RolePermissions.Add(new RolePermission(SeedIds.HouseholdMemberRoleId, SeedIds.PermissionWorkflowsScriptingId));
                 await _db.SaveChangesAsync();
             }
         }
@@ -862,29 +831,29 @@ public sealed partial class DemoContentBuilderTests
     }
 
     [Fact]
-    public async Task SeededEmergencyScriptWorkflow_activates_scene_shuts_valve_sounds_siren_and_notifies_the_scripts_summary()
+    public async Task SeededWaterLeakWorkflow_activates_scene_shuts_valve_sounds_siren_and_notifies()
     {
         using var dbContext = TestDbContextFactory.Create(
-            nameof(SeededEmergencyScriptWorkflow_activates_scene_shuts_valve_sounds_siren_and_notifies_the_scripts_summary), ensureCreated: false);
+            nameof(SeededWaterLeakWorkflow_activates_scene_shuts_valve_sounds_siren_and_notifies), ensureCreated: false);
         await TestDbContextFactory.MigrateEveryChainAsync(dbContext);
         var (target, inventory, rooms) = await SeedInventoryAsync(dbContext);
 
         await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
 
-        var scriptSceneService = Substitute.For<Reeve.Application.Scenes.ISceneService>();
-        scriptSceneService.ActivateSceneAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+        var leakSceneService = Substitute.For<Reeve.Application.Scenes.ISceneService>();
+        leakSceneService.ActivateSceneAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(new SceneActivationResult(0, []));
         var notifications = Substitute.For<IAutomationNotificationService>();
         var harness = new RecordingDeviceHarness(dbContext);
-        var engine = BuildEngine(dbContext, harness, scriptSceneService, notifications);
+        var engine = BuildEngine(dbContext, harness, leakSceneService, notifications);
 
-        await harness.GrantWorkflowScriptingAsync(target.WorkflowOwnerUserId);
+        await harness.GrantDeviceControlAsync(target.WorkflowOwnerUserId);
 
         var valve = harness.AddControllableValve();
         var siren = harness.AddControllableSiren();
         var sceneId = Guid.NewGuid();
 
-        await RunSeededWorkflowByNameAsync(dbContext, engine, "Emergency response (script)",
+        await RunSeededWorkflowByNameAsync(dbContext, engine, "Emergency response (water leak)",
             new Dictionary<string, object?>
             {
                 ["Scene"] = sceneId,
@@ -892,7 +861,7 @@ public sealed partial class DemoContentBuilderTests
                 ["Siren"] = new PropertyRef(siren.DeviceId, "siren.isOn"),
             });
 
-        await scriptSceneService.Received(1).ActivateSceneAsync(target.WorkflowOwnerUserId, sceneId, Arg.Any<CancellationToken>());
+        await leakSceneService.Received(1).ActivateSceneAsync(target.WorkflowOwnerUserId, sceneId, Arg.Any<CancellationToken>());
 
         valve.Plugin.ReceivedCommands.Should().ContainSingle("the emergency response shuts the water-main valve");
         var valveCommand = valve.Plugin.ReceivedCommands.Single();
@@ -913,10 +882,48 @@ public sealed partial class DemoContentBuilderTests
         await notifications.Received(1).SendNotificationAsync(
             target.WorkflowOwnerUserId,
             "Water leak",
-            "Leak response: scene activated.",
+            "Water leak detected: Away Mode is on, the water main is shut and the siren is sounding.",
             Arg.Any<string?>(),
             null,
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SeededWaterLeakWorkflow_shuts_valve_and_sounds_siren_when_the_scene_cannot_be_delivered()
+    {
+        using var dbContext = TestDbContextFactory.Create(
+            nameof(SeededWaterLeakWorkflow_shuts_valve_and_sounds_siren_when_the_scene_cannot_be_delivered), ensureCreated: false);
+        await TestDbContextFactory.MigrateEveryChainAsync(dbContext);
+        var (target, inventory, rooms) = await SeedInventoryAsync(dbContext);
+
+        await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
+
+        var leakSceneService = Substitute.For<Reeve.Application.Scenes.ISceneService>();
+        leakSceneService.ActivateSceneAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new SceneActivationResult(0,
+                [new SkippedSceneAction(Guid.NewGuid(), "light.isOn", SkippedSceneActionReason.ValidationRejected, null)]));
+        var notifications = Substitute.For<IAutomationNotificationService>();
+        var harness = new RecordingDeviceHarness(dbContext);
+        var engine = BuildEngine(dbContext, harness, leakSceneService, notifications);
+
+        await harness.GrantDeviceControlAsync(target.WorkflowOwnerUserId);
+
+        var valve = harness.AddControllableValve();
+        var siren = harness.AddControllableSiren();
+
+        var run = () => RunSeededWorkflowByNameAsync(dbContext, engine, "Emergency response (water leak)",
+            new Dictionary<string, object?>
+            {
+                ["Scene"] = Guid.NewGuid(),
+                ["Valve"] = new PropertyRef(valve.DeviceId, "valve.isOpen"),
+                ["Siren"] = new PropertyRef(siren.DeviceId, "siren.isOn"),
+            });
+        await run.Should().ThrowAsync<Exception>();
+
+        valve.Plugin.ReceivedCommands.Should().ContainSingle("the valve shuts before the scene is attempted")
+            .Which.Command.Values[0].BoolValue.Should().Be(false);
+        siren.Plugin.ReceivedCommands.Should().ContainSingle("the siren sounds before the scene is attempted")
+            .Which.Command.Values[0].BoolValue.Should().Be(true);
     }
 
     [Fact]

@@ -95,36 +95,6 @@ public class DemoWorkflowBuildersTests
     }
 
     [Fact]
-    public void CSharpNode_serializes_ports_as_roundtrippable_json_strings()
-    {
-        var node = DemoWorkflowBuilders.CSharpNode(
-            id: "calc",
-            code: "return new { Result = In + 1 };",
-            inPorts: new object[] { new { name = "In", type = "number" } },
-            outPorts: new object[] { new { name = "Result", type = "number" } },
-            x: 640);
-
-        var root = Roundtrip(node);
-
-        root.GetProperty("blockTypeId").GetString().Should().Be("CSharpScript");
-
-        var config = root.GetProperty("configuration");
-        config.GetProperty("Code").GetString().Should().Be("return new { Result = In + 1 };");
-
-        var inPortsRaw = config.GetProperty("InputPorts");
-        inPortsRaw.ValueKind.Should().Be(JsonValueKind.String);
-        var inPorts = JsonElement.Parse(inPortsRaw.GetString()!);
-        inPorts.ValueKind.Should().Be(JsonValueKind.Array);
-        inPorts[0].GetProperty("name").GetString().Should().Be("In");
-        inPorts[0].GetProperty("type").GetString().Should().Be("number");
-
-        var outPortsRaw = config.GetProperty("OutputPorts");
-        outPortsRaw.ValueKind.Should().Be(JsonValueKind.String);
-        var outPorts = JsonElement.Parse(outPortsRaw.GetString()!);
-        outPorts[0].GetProperty("name").GetString().Should().Be("Result");
-    }
-
-    [Fact]
     public void SetPropertyNode_binds_T_and_has_no_target_or_value_field()
     {
         var root = Roundtrip(DemoWorkflowBuilders.SetPropertyNode("set", "Number", x: 320, passthrough: ["Light"]));

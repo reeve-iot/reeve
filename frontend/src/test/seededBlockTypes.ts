@@ -104,19 +104,6 @@ export const SEEDED_BLOCK_TYPES: WorkflowBlockTypeResponse[] = [
     ],
   }),
   makeBlockType({
-    blockTypeId: 'CSharpScript',
-    displayName: 'C# Script',
-    category: 'Scripting',
-    hasDynamicPorts: true,
-    inputs: [],
-    outputs: [],
-    configurationSchema: [
-      { name: 'Code', label: 'C# Code', type: 'Code', required: true, defaultValue: null, description: 'The C# script to execute. Use Input[] to read inputs and Output[] to write outputs.' },
-      { name: 'InputPorts', label: 'Input Ports', type: 'String', required: false, defaultValue: null, description: null },
-      { name: 'OutputPorts', label: 'Output Ports', type: 'String', required: false, defaultValue: null, description: null },
-    ],
-  }),
-  makeBlockType({
     blockTypeId: 'GetDevices',
     displayName: 'Get Devices',
     category: 'Devices',

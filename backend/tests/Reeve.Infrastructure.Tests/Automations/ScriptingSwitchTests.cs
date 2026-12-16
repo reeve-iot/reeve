@@ -23,36 +23,41 @@ public sealed class ScriptingSwitchTests
     });
 
     [Fact]
-    public void With_scripting_off_the_built_in_blocks_leave_out_the_script_block_and_keep_the_rest()
+    public void The_built_in_blocks_hold_no_script_block()
     {
-        var off = new BuiltInWorkflowBlocks(Off).GetWorkflowBlockFactories().Select(f => f.BlockTypeId).ToList();
-        var on = new BuiltInWorkflowBlocks(On).GetWorkflowBlockFactories().Select(f => f.BlockTypeId).ToList();
-
-        off.Should().NotContain("CSharpScript");
-        off.Should().BeEquivalentTo(on.Where(id => id != "CSharpScript"));
-        on.Should().Contain("CSharpScript");
+        new BuiltInWorkflowBlocks().GetWorkflowBlockFactories().Should().NotBeEmpty()
+            .And.NotContain(factory => WorkflowScriptingSwitch.IsScriptBlockId(factory.BlockTypeId));
     }
 
     [Fact]
-    public void A_registry_built_from_the_built_in_blocks_has_no_script_block_when_the_deployment_turned_it_off()
+    public void A_host_block_cannot_take_the_script_block_id()
     {
-        var registry = new WorkflowBlockRegistry([], [new BuiltInWorkflowBlocks(Off)], true);
+        var build = () => new WorkflowBlockRegistry([new HostScriptIdFactory()], [], true);
 
-        registry.Find("CSharpScript").Should().BeNull();
-        registry.GetAll().Should().NotBeEmpty().And.NotContain(f => f.BlockTypeId == "CSharpScript");
+        build.Should().Throw<InvalidOperationException>().WithMessage($"*'{WorkflowScriptingSwitch.ScriptPluginTypeId}'*");
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void A_plugin_cannot_claim_the_script_block_id_whether_or_not_the_deployment_registers_it(bool scriptingOn)
+    public void Only_a_privileged_block_of_the_plugin_csharp_script_takes_the_script_block_id_and_only_while_scripting_is_on(bool scriptingOn)
     {
-        var built = new BuiltInWorkflowBlocks(scriptingOn ? On : Off);
-        var plugin = new ScriptIdFactory();
-        var registry = new WorkflowBlockRegistry([plugin], [built], true);
+        var registry = new WorkflowBlockRegistry([new ScriptIdFactory(), new ScriptPluginBlockFactory()], [], scriptingOn);
 
-        registry.Find("CSharpScript")?.Should().BeOfType<Reeve.Infrastructure.Automations.Blocks.CSharpScriptBlockFactory>();
-        registry.GetAll().Should().NotContain(factory => factory is Reeve.Infrastructure.Plugins.IPluginScopedBlockFactory);
+        if (scriptingOn)
+            registry.OwnerOf(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().Be(WorkflowScriptingSwitch.ScriptPluginTypeId);
+        else
+            registry.Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeNull();
+    }
+
+    [Fact]
+    public void A_script_node_counts_as_privileged_while_no_plugin_provides_the_block()
+    {
+        var registry = new WorkflowBlockRegistry([], [new BuiltInWorkflowBlocks()], true);
+
+        registry.ContainsPrivilegedBlock(Definition("GetDevices", "CSharpScript")).Should().BeTrue();
+        registry.FindPrivilegedBlockTypeIds(Definition("GetDevices", "CSharpScript")).Should().BeEquivalentTo(["CSharpScript"]);
+        registry.ContainsPrivilegedBlock(Definition("GetDevices")).Should().BeFalse();
     }
 
     [Fact]
@@ -106,7 +111,7 @@ public sealed class ScriptingSwitchTests
         var gate = Substitute.For<IWorkflowScriptingStartGate>();
         var workflowId = Guid.NewGuid();
         var versionId = Guid.NewGuid();
-        gate.HoldsSwitchedOffBlockAsync(versionId, Arg.Any<CancellationToken>()).Returns(true);
+        gate.JudgeAsync(versionId, Arg.Any<CancellationToken>()).Returns(ScriptBlockStart.SwitchedOff);
         var admission = new ReeveWorkflowStartAdmission(EnabledGate(), gate, NothingRetiring());
 
         var decision = await admission.DecideAsync(new WorkflowStartRequest(workflowId, versionId, WorkflowStartKind.Trigger), CancellationToken.None);
@@ -115,11 +120,30 @@ public sealed class ScriptingSwitchTests
         decision.Code.Should().Be(WorkflowScriptingSwitch.RefusedStartCode);
     }
 
+    [Theory]
+    [InlineData(WorkflowStartKind.Manual)]
+    [InlineData(WorkflowStartKind.Trigger)]
+    [InlineData(WorkflowStartKind.SubWorkflow)]
+    public async Task A_start_of_a_version_that_holds_a_script_block_no_plugin_provides_is_refused_naming_the_plugin(WorkflowStartKind kind)
+    {
+        var gate = Substitute.For<IWorkflowScriptingStartGate>();
+        var workflowId = Guid.NewGuid();
+        var versionId = Guid.NewGuid();
+        gate.JudgeAsync(versionId, Arg.Any<CancellationToken>()).Returns(ScriptBlockStart.PluginMissing);
+        var admission = new ReeveWorkflowStartAdmission(EnabledGate(), gate, NothingRetiring());
+
+        var decision = await admission.DecideAsync(new WorkflowStartRequest(workflowId, versionId, kind), CancellationToken.None);
+
+        decision.IsAdmitted.Should().BeFalse();
+        decision.Code.Should().Be(WorkflowScriptingSwitch.PluginMissingStartCode);
+        decision.Message.Should().Contain(workflowId.ToString()).And.Contain("csharp-script plugin").And.Contain("plugin catalogue");
+    }
+
     [Fact]
     public async Task A_start_of_a_version_without_such_a_block_is_admitted()
     {
         var gate = Substitute.For<IWorkflowScriptingStartGate>();
-        gate.HoldsSwitchedOffBlockAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(false);
+        gate.JudgeAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(ScriptBlockStart.Runs);
         var admission = new ReeveWorkflowStartAdmission(EnabledGate(), gate, NothingRetiring());
 
         var decision = await admission.DecideAsync(new WorkflowStartRequest(Guid.NewGuid(), Guid.NewGuid(), WorkflowStartKind.Manual), CancellationToken.None);
@@ -138,16 +162,17 @@ public sealed class ScriptingSwitchTests
         var decision = await admission.DecideAsync(new WorkflowStartRequest(Guid.NewGuid(), Guid.NewGuid(), WorkflowStartKind.Manual), CancellationToken.None);
 
         decision.Code.Should().Be("workflow-disabled");
-        await gate.DidNotReceiveWithAnyArgs().HoldsSwitchedOffBlockAsync(default, default);
+        await gate.DidNotReceiveWithAnyArgs().JudgeAsync(default, default);
     }
 
     [Fact]
-    public async Task The_start_gate_asks_nothing_of_the_database_while_scripting_is_on()
+    public async Task The_start_gate_asks_nothing_of_the_database_while_scripting_is_on_and_the_plugin_provides_the_block()
     {
         var scopes = Substitute.For<IServiceScopeFactory>();
-        var gate = new WorkflowScriptingStartGate(scopes, On, Substitute.For<Reeve.Application.Abstractions.ISystemClock>(), NullLogger<WorkflowScriptingStartGate>.Instance);
+        var gate = new WorkflowScriptingStartGate(scopes, On, ScriptPluginBlockFactory.RegistryWith(),
+            Substitute.For<Reeve.Application.Abstractions.ISystemClock>(), NullLogger<WorkflowScriptingStartGate>.Instance);
 
-        (await gate.HoldsSwitchedOffBlockAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeFalse();
+        (await gate.JudgeAsync(Guid.NewGuid(), CancellationToken.None)).Should().Be(ScriptBlockStart.Runs);
 
         scopes.DidNotReceiveWithAnyArgs().CreateScope();
     }
@@ -164,6 +189,18 @@ public sealed class ScriptingSwitchTests
         var enabled = Substitute.For<IWorkflowEnabledGate>();
         enabled.IsEnabledAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
         return enabled;
+    }
+
+    private sealed class HostScriptIdFactory : ReeveWorkflow.Abstractions.IWorkflowBlockFactory
+    {
+        public string BlockTypeId => "CSharpScript";
+        public string DisplayName => "Script";
+        public string Description => string.Empty;
+        public string Category => "Test";
+        public bool IsPrivileged => true;
+        public IReadOnlyCollection<ReeveWorkflow.Abstractions.BlockPortDefinition> Inputs => [];
+        public IReadOnlyCollection<ReeveWorkflow.Abstractions.BlockPortDefinition> Outputs => [];
+        public ReeveWorkflow.Abstractions.IWorkflowBlockPlugin Create() => Substitute.For<ReeveWorkflow.Abstractions.IWorkflowBlockPlugin>();
     }
 
     private sealed class ScriptIdFactory : Reeve.Infrastructure.Plugins.IPluginScopedBlockFactory
