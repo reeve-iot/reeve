@@ -28,13 +28,14 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
         var written = WriteInputs(inputs, context);
         var forwarding = host.Scope.Runtime.Forwarding;
         return forwarding.DestinationOf(owner.PluginTypeId) is { } destination
-            ? await ForwardAsync(forwarding, destination, host.Scope.Runtime.Clock.UtcNow, inputs, written, context, cancellationToken).ConfigureAwait(false)
+            ? await ForwardAsync(forwarding, destination, run, host.Scope.Runtime.Clock.UtcNow, inputs, written, context, cancellationToken).ConfigureAwait(false)
             : await ExecuteHereAsync(host, run, inputs, written, context, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyDictionary<string, object?>> ForwardAsync(
         PooledBlockForwarding forwarding,
         PoolTypeForwardDestination destination,
+        PooledRunContext run,
         DateTimeOffset hostTime,
         IReadOnlyDictionary<string, object?> inputs,
         Dictionary<string, JsonElement> written,
@@ -51,6 +52,7 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
                 new BlockExecuteRequest(
                     blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], reveal is null ? null : Guid.NewGuid(),
                     PooledInputTypes.Of(context.Types, written.Keys), hostTime),
+                run,
                 Guid.NewGuid(),
                 reveal,
                 cancellationToken).ConfigureAwait(false);

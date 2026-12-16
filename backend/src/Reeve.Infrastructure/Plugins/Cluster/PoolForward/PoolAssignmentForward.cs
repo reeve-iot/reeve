@@ -37,6 +37,7 @@ internal sealed class PoolAssignmentForward(
                 PoolTypeForwardWire.WriteAssignRequest(new PoolTypeAssignRequest(actorUserId, caller)),
                 PoolForwardBudget.Assign,
                 callId: null,
+                run: null,
                 cancellationToken).ConfigureAwait(false);
             PoolTypeForwardWire.ReadAssignAnswer(answer);
             return true;

@@ -22,26 +22,28 @@ internal sealed class ForwardedBlockExecution(
     {
         var execute = request.Body.Deserialize(PoolPluginJson.Default.BlockExecuteRequest)
             ?? throw new JsonException("A forwarded block execute carried no request.");
+        var carried = request.Run?.ToContext()
+            ?? throw new PoolCallException(PoolCallCodes.MalformedRequest, "A forwarded block execute names the workflow run it executes in.");
         var owner = ownerOf(request.PluginTypeId)
             ?? throw new PoolCallException(BlockFaults.Unknown, $"This replica holds no workflow blocks of the plugin type '{PoolCallLimits.CutTo(request.PluginTypeId, 128)}'.");
-        await using var run = scopes.CreateAsyncScope();
-        var facadeScope = run.ServiceProvider.GetRequiredService<WorkflowBlockFacadeScope>();
+        await using var services = scopes.CreateAsyncScope();
+        var facadeScope = services.ServiceProvider.GetRequiredService<WorkflowBlockFacadeScope>();
         var facade = await facadeScope.GetOrBuildAsync(
             owner.PluginTypeId,
             token => PluginExtensionGrantScope.BuildAsync(
-                run.ServiceProvider,
+                services.ServiceProvider,
                 owner.PluginTypeId,
                 owner.RequestedFallback,
                 loggers.CreateLogger($"WorkflowBlock.{owner.PluginTypeId}"),
                 builtOn: null,
                 token),
             cancellationToken).ConfigureAwait(false);
-        var scope = await facadeScope.PoolScopeAsync(owner, facade, cancellationToken).ConfigureAwait(false);
-        return await CallAsync(facadeScope.Runtime, scope, execute, request, cancellationToken).ConfigureAwait(false);
+        var scope = await facadeScope.PoolScopeAsync(owner, facade, carried, cancellationToken).ConfigureAwait(false);
+        return await CallAsync(facadeScope.Runtime, scope, execute, carried, request, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<JsonElement> CallAsync(
-        PooledBlockRuntime runtime, PooledScope scope, BlockExecuteRequest execute, PoolTypeForwardRequest request, CancellationToken cancellationToken)
+        PooledBlockRuntime runtime, PooledScope scope, BlockExecuteRequest execute, PooledRunContext run, PoolTypeForwardRequest request, CancellationToken cancellationToken)
     {
         var reveal = execute.RevealHandle is null ? null : OpenReveal(runtime, scope, request, execute);
         try
@@ -53,8 +55,13 @@ internal sealed class ForwardedBlockExecution(
                 PoolPluginJson.Default.BlockExecuteResponse,
                 deadline: null,
                 cancellationToken,
-                PoolWork.Blocks).ConfigureAwait(false);
+                PoolWork.Blocks,
+                refuseWhenWorkPlacesTaken: !run.TriggerChain.IsEmpty).ConfigureAwait(false);
             return JsonSerializer.SerializeToElement(response, PoolPluginJson.Default.BlockExecuteResponse);
+        }
+        catch (PooledWorkPlacesTakenException)
+        {
+            throw PooledBlockFailures.ForwardedNestedPlacesTaken(execute.BlockTypeId, scope.PluginTypeId);
         }
         finally
         {

@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using AwesomeAssertions;
+using Reeve.Infrastructure.Automations.Scripting;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -54,6 +56,37 @@ public sealed class PooledBlockForwardTests
         ((JsonElement)outputs["Result"]!).GetString().Should().Be("from-host");
         rig.Scopes.Opened.Should().BeEmpty();
         rig.Scopes.Executed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_forwarded_execute_carries_the_run_s_owner_its_execution_and_the_trigger_chain_it_runs_on()
+    {
+        var (rig, forward) = await StartAsync();
+        await using var _ = rig;
+        var factory = rig.Factory();
+        await using var run = rig.NewRun();
+        var context = await rig.ContextAsync(factory, run);
+        var outer = Guid.NewGuid();
+        var inner = Guid.NewGuid();
+
+        await ScriptHostServices.WithTriggerChainAsync(
+            ImmutableStack<Guid>.Empty.Push(outer).Push(inner),
+            () => factory.Create().ExecuteAsync(PooledWorkflowBlockPluginTests.Inputs(("Text", "hello")), context, CancellationToken.None).WaitAsync(HangGuard));
+
+        var carried = forward.Sent.Single().Run!;
+        (carried.OwnerUserId, carried.ExecutionId).Should().Be((context.UserId, context.ExecutionId));
+        carried.TriggerChain.Should().Equal(inner, outer);
+    }
+
+    [Fact]
+    public async Task A_forwarded_execute_outside_a_script_chain_carries_an_empty_chain()
+    {
+        var (rig, forward) = await StartAsync();
+        await using var _ = rig;
+
+        await RunAsync(rig);
+
+        forward.Sent.Single().Run!.TriggerChain.Should().BeEmpty();
     }
 
     [Fact]
@@ -114,6 +147,7 @@ public sealed class PooledBlockForwardTests
     [InlineData(PoolForwardCodes.Failed, PooledBlockCodes.ForwardFailed)]
     [InlineData(PoolTypeForwardCodes.RequestTooLarge, PooledBlockCodes.InputTooLarge)]
     [InlineData(PoolTypeForwardCodes.ResponseTooLarge, PooledBlockCodes.OutputTooLarge)]
+    [InlineData(PooledBlockCodes.NestedPlacesTaken, PooledBlockCodes.NestedPlacesTaken)]
     public async Task Each_forward_failure_ends_the_block_as_its_own_coded_error_and_is_not_retried(string forwardCode, string blockCode)
     {
         var (rig, forward) = await StartAsync();
@@ -176,7 +210,7 @@ public sealed class PooledBlockForwardTests
         await using var _ = rig;
         using var cancellation = new CancellationTokenSource();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        forward.Answer = async (_, _, _, _, token) =>
+        forward.Answer = async (_, _, _, _, _, token) =>
         {
             started.SetResult();
             await Task.Delay(Timeout.Infinite, token);
@@ -212,7 +246,7 @@ public sealed class PooledBlockForwardTests
     {
         var (rig, forward) = await StartAsync();
         await using var _ = rig;
-        forward.Answer = (_, _, _, _, _) => Task.FromResult(JsonSerializer.SerializeToElement("not a block response"));
+        forward.Answer = (_, _, _, _, _, _) => Task.FromResult(JsonSerializer.SerializeToElement("not a block response"));
 
         var failure = await FailedAsync(rig);
 

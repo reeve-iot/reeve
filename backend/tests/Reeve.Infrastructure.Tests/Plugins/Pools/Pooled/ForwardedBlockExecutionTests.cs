@@ -1,7 +1,9 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.Automations.Scripting;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -19,14 +21,29 @@ public sealed class ForwardedBlockExecutionTests
     private static ForwardedBlockExecution Operation(PooledBlockRig rig, bool known = true) =>
         new(rig.ScopeFactory, typeId => known && typeId == ScopeRig.TypeId ? rig.Owner : null, Substitute.For<Reeve.Application.Abstractions.IReplicaRequestRelay>(), NullLoggerFactory.Instance, new KnownSecretRegistry());
 
-    private static PoolTypeForwardRequest Request(string blockTypeId = PooledBlockRig.EchoId) =>
+    private static PoolTypeForwardRequest Request(string blockTypeId = PooledBlockRig.EchoId, PoolTypeForwardRun? run = null) =>
         new(
             Reeve.PluginHost.Protocol.PoolBuild.Current, "garage", Guid.NewGuid(), ScopeRig.TypeId, PoolTypeForwardOperations.BlockExecute,
             JsonSerializer.SerializeToElement(
                 new BlockExecuteRequest(
                     blockTypeId, new Dictionary<string, JsonElement> { ["Text"] = JsonSerializer.SerializeToElement("hello") }, "n", Guid.NewGuid(), Guid.NewGuid(), ["Result"], null, new Dictionary<string, string> { ["Text"] = "String?" }, DateTimeOffset.UnixEpoch),
                 PoolPluginJson.Default.BlockExecuteRequest),
-            300_000);
+            300_000,
+            Run: run ?? Run());
+
+    private static PoolTypeForwardRun Run(params Guid[] chain) => new(Guid.NewGuid(), Guid.NewGuid(), chain);
+
+    private static void ExecuteCallsTheScriptHost(PooledBlockRig rig, string target, Func<Guid, JsonElement> request)
+    {
+        rig.GrantedPermissions = [PluginPermissions.WorkflowsScriptHost];
+        rig.Scopes.OnExecute = async (_, context, _) =>
+        {
+            var binding = Guid.ParseExact(context.Meta[PoolRequestMeta.Binding], "N");
+            var subject = rig.Scopes.Opened.Last().SubjectId;
+            await rig.Scopes.Pool.CallHostAsync(target, request(subject), BindingMeta.Of(binding));
+            return PooledWorkflowBlockPluginTests.Outputs();
+        };
+    }
 
     private static async Task AssertEverythingClosedAsync(PooledBlockRig rig, int builds)
     {
@@ -55,34 +72,112 @@ public sealed class ForwardedBlockExecutionTests
     }
 
     [Fact]
-    public async Task A_forwarded_execute_s_scope_carries_no_run_so_a_script_host_call_on_it_is_refused()
+    public async Task A_script_host_call_of_a_forwarded_execute_runs_as_the_carried_owner_in_the_carried_execution()
     {
         await using var rig = await PooledBlockRig.StartAsync();
-        rig.GrantedPermissions = [PluginPermissions.WorkflowsScriptHost];
-        PoolCallException? refused = null;
-        rig.Scopes.OnExecute = async (_, context, _) =>
-        {
-            var binding = Guid.ParseExact(context.Meta[PoolRequestMeta.Binding], "N");
-            var subject = rig.Scopes.Opened.Last().SubjectId;
-            try
+        ExecuteCallsTheScriptHost(
+            rig,
+            ScriptHostTargets.HomeGet,
+            subject => JsonSerializer.SerializeToElement(new ScriptSubjectRequest(subject), PoolScriptJson.Default.ScriptSubjectRequest));
+        var run = Run();
+
+        await Operation(rig).RunAsync(Request(run: run), CancellationToken.None).WaitAsync(HangGuard);
+
+        rig.Scopes.ScriptHosts.Created.Should().Equal((run.OwnerUserId, run.ExecutionId));
+    }
+
+    [Fact]
+    public async Task A_workflow_a_forwarded_execute_s_script_triggers_starts_here_on_the_carried_trigger_chain()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var target = Guid.NewGuid();
+        ImmutableStack<Guid>? seen = null;
+        rig.Scopes.ScriptHosts.Host.TriggerWorkflowAsync(target, Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
             {
-                await rig.Scopes.Pool.CallHostAsync(
-                    ScriptHostTargets.HomeGet,
-                    JsonSerializer.SerializeToElement(new ScriptSubjectRequest(subject), PoolScriptJson.Default.ScriptSubjectRequest),
-                    BindingMeta.Of(binding));
-            }
-            catch (PoolCallException exception)
-            {
-                refused = exception;
-            }
+                seen = ScriptHostServices.CurrentTriggerChain;
+                return new Dictionary<string, object?>();
+            });
+        ExecuteCallsTheScriptHost(
+            rig,
+            ScriptHostTargets.WorkflowsTrigger,
+            subject => JsonSerializer.SerializeToElement(new ScriptTriggerRequest(subject, target, null), PoolScriptJson.Default.ScriptTriggerRequest));
+        var outer = Guid.NewGuid();
+        var inner = Guid.NewGuid();
+        var run = Run(inner, outer);
 
-            return PooledWorkflowBlockPluginTests.Outputs();
-        };
+        await Operation(rig).RunAsync(Request(run: run), CancellationToken.None).WaitAsync(HangGuard);
 
-        await Operation(rig).RunAsync(Request(), CancellationToken.None).WaitAsync(HangGuard);
+        seen.Should().Equal(inner, outer);
+        rig.Scopes.ScriptHosts.Created.Should().Equal((run.OwnerUserId, run.ExecutionId));
+    }
 
-        refused.Should().NotBeNull().And.Subject.As<PoolCallException>().Code.Should().Be(ScriptHostCodes.NoRunContext);
-        rig.Scopes.ScriptHosts.Created.Should().BeEmpty();
+    [Fact]
+    public async Task A_forwarded_execute_that_names_no_run_is_refused_before_anything_is_built_or_opened()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+
+        var failure = await PooledWorkflowBlockPluginTests.FailureAsync(
+            () => Operation(rig).RunAsync(Request() with { Run = null }, CancellationToken.None));
+
+        failure.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        rig.HostBuilds.Should().Be(0);
+        rig.Scopes.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_forwarded_execute_whose_run_names_no_trigger_chain_is_refused_before_anything_is_built_or_opened()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+
+        var failure = await PooledWorkflowBlockPluginTests.FailureAsync(
+            () => Operation(rig).RunAsync(Request() with { Run = new PoolTypeForwardRun(Guid.NewGuid(), Guid.NewGuid(), null!) }, CancellationToken.None));
+
+        failure.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        rig.HostBuilds.Should().Be(0);
+        rig.Scopes.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_forwarded_block_of_a_run_a_script_started_is_refused_when_every_block_place_of_its_type_on_the_host_is_taken()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var release = new TaskCompletionSource<BlockExecuteResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Scopes.OnExecute = (_, _, _) => release.Task;
+        var operation = Operation(rig);
+        var held = Enumerable.Range(0, PoolCallLimits.MaxOutstandingPerOwner)
+            .Select(_ => operation.RunAsync(Request(), CancellationToken.None))
+            .ToList();
+        await rig.Scopes.WaitForExecutedAsync(PoolCallLimits.MaxOutstandingPerOwner).WaitAsync(HangGuard);
+
+        var failure = await PooledWorkflowBlockPluginTests.FailureAsync(
+            () => operation.RunAsync(Request(run: Run(Guid.NewGuid())), CancellationToken.None));
+        release.SetResult(PooledWorkflowBlockPluginTests.Outputs());
+        await Task.WhenAll(held).WaitAsync(HangGuard);
+
+        var refused = failure.Should().BeOfType<PoolCallException>().Which;
+        refused.Code.Should().Be(PooledBlockCodes.NestedPlacesTaken);
+        refused.Message.Should().Contain("the replica that hosts its pool");
+        rig.Scopes.Executed.Should().HaveCount(PoolCallLimits.MaxOutstandingPerOwner);
+    }
+
+    [Fact]
+    public async Task A_forwarded_block_outside_a_script_chain_waits_on_the_host_for_a_place_and_runs()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var release = new TaskCompletionSource<BlockExecuteResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Scopes.OnExecute = (_, _, _) => release.Task;
+        var operation = Operation(rig);
+        var held = Enumerable.Range(0, PoolCallLimits.MaxOutstandingPerOwner)
+            .Select(_ => operation.RunAsync(Request(), CancellationToken.None))
+            .ToList();
+        await rig.Scopes.WaitForExecutedAsync(PoolCallLimits.MaxOutstandingPerOwner).WaitAsync(HangGuard);
+
+        var waiting = operation.RunAsync(Request(), CancellationToken.None);
+        release.SetResult(PooledWorkflowBlockPluginTests.Outputs());
+
+        await Task.WhenAll([.. held, waiting]).WaitAsync(HangGuard);
+        rig.Scopes.Executed.Should().HaveCount(PoolCallLimits.MaxOutstandingPerOwner + 1);
     }
 
     [Fact]

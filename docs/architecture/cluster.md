@@ -561,7 +561,10 @@ kind `plugin.pool-type-forward`, process-addressed and sent without a roster rea
 entry of the same cached roster read that serves the instance forward (`IRemotePlugins.HostOf`), which holds the host's
 process and the pool replica id of its session and applies the same staleness rule: a pool whose host the read does not
 name, or whose read is older than 45 s, has no host for the sender, and a call that finds none ends as `not_pool_host`. The request carries the sender's build, the pool, the pool replica, the plugin type, the operation, the body,
-the caller's deadline at send time and, for a block, the forwarding process and a call id. It is the answer of the instance
+the caller's deadline at send time and, for a block, the forwarding process, a call id and the run the block executes in:
+the run's owner, its execution id and the script trigger chain, outermost workflow last. The host trusts the run as it
+trusts the actor of `pool.assign`, because the forward is a channel between peer backends of one build; it refuses a
+block forward without a run as `malformed_request`. It is the answer of the instance
 forward that comes back, with the statuses `ok`, `failed`, `refused`, `not-host`, `host_fenced`, `build_mismatch`,
 `forward_too_large` and `unreadable`. The host answers in this order, and the first that applies ends the check:
 `build_mismatch`; `refused` for an operation outside its table; `not-host` when it does not publish that pool replica;
@@ -582,7 +585,9 @@ host, never an instance.
 
 The call runs at the host as a whole, with services the host builds. Nothing of a type scope is split between two backends,
 and the only thing that crosses back during a call is the reveal of a block's secret input, which rides
-`plugin.pool-callback` ([the block](plugins.md#a-block-of-a-type-whose-pool-another-backend-hosts)). The forward holds one
+`plugin.pool-callback` ([the block](plugins.md#a-block-of-a-type-whose-pool-another-backend-hosts)). A script host call
+of a forwarded block is served at the host as the carried run's owner, and a workflow the script triggers starts at the
+host ([the script host](plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)). The forward holds one
 of the host's 64 inbound slots while it runs, as an instance forward does. Like the other pool forwards, `plugin.pool-type-forward`
 is an ungated Ask kind: a build without its handler answers `NotTaken`, and the sender ends `forward_not_taken`.
 

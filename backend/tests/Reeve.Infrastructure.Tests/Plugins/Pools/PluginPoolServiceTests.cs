@@ -724,6 +724,7 @@ public sealed class PluginPoolServiceTests : IDisposable
             Arg.Is<JsonElement>(body => PoolTypeForwardWire.ReadAssignRequest(body) == new PoolTypeAssignRequest(actor, CapabilityCaller.Actor)),
             PoolForwardBudget.Assign,
             null,
+            null,
             Arg.Any<CancellationToken>());
         await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
         await AssertNothingWrittenAsync();
@@ -918,7 +919,7 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         await AssignAsync("edge");
 
-        await typeForward.ReceivedWithAnyArgs(1).ForwardAsync(default!, default!, default, default, default, default);
+        await typeForward.ReceivedWithAnyArgs(1).ForwardAsync(default!, default!, default, default, default, default, default);
     }
 
     [Fact]
@@ -2228,10 +2229,10 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     private void ForwardAnswers(JsonElement answer) =>
-        typeForward.ForwardAsync(default!, default!, default, default, default, default).ReturnsForAnyArgs(Task.FromResult(answer));
+        typeForward.ForwardAsync(default!, default!, default, default, default, default, default).ReturnsForAnyArgs(Task.FromResult(answer));
 
     private void ForwardFails(Exception exception) =>
-        typeForward.ForwardAsync(default!, default!, default, default, default, default).ReturnsForAnyArgs(Task.FromException<JsonElement>(exception));
+        typeForward.ForwardAsync(default!, default!, default, default, default, default, default).ReturnsForAnyArgs(Task.FromException<JsonElement>(exception));
 
     private async Task AssertUnconfirmedAsync()
     {

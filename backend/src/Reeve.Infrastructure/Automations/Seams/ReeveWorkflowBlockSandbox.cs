@@ -62,10 +62,7 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
 
     public PooledBlockRuntime Runtime => pooled;
 
-    public Task<PooledScope> PoolScopeAsync(PooledPartsOwner owner, IPluginHostServices facade, CancellationToken engineToken) =>
-        PoolScopeAsync(owner, facade, run: null, engineToken);
-
-    public async Task<PooledScope> PoolScopeAsync(PooledPartsOwner owner, IPluginHostServices facade, PooledRunContext? run, CancellationToken engineToken)
+    public async Task<PooledScope> PoolScopeAsync(PooledPartsOwner owner, IPluginHostServices facade, PooledRunContext run, CancellationToken engineToken)
     {
         var runtime = Runtime;
         for (var retries = 0; ; retries++)
@@ -113,7 +110,7 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
 
     internal static bool OpenFailed(Task open) => open.IsFaulted || open.IsCanceled;
 
-    private Task<PooledScope> OpenPoolScopeAsync(PooledBlockRuntime runtime, PooledPartsOwner owner, IPluginHostServices facade, PooledRunContext? run)
+    private Task<PooledScope> OpenPoolScopeAsync(PooledBlockRuntime runtime, PooledPartsOwner owner, IPluginHostServices facade, PooledRunContext run)
     {
         var token = lifetime.Token;
         var request = owner.ScopeRequest(PluginExtensionGrantScope.DeriveInstanceId(owner.PluginTypeId), facade) with { Run = run };

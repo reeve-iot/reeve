@@ -55,9 +55,13 @@ internal static class PooledBlockFailures
         new(PooledBlockCodes.OutputTypeMismatch, $"The output '{output}' of the block '{blockTypeId}' does not read as its declared port type.");
 
     public static PooledBlockCodedException NestedPlacesTaken(string blockTypeId, string pluginTypeId) =>
-        new(
-            PooledBlockCodes.NestedPlacesTaken,
-            $"The block '{blockTypeId}' runs in a workflow that a script started, and every one of the {PoolCallLimits.MaxOutstandingPerOwner} block places of the plugin type '{pluginTypeId}', or of the {PoolCallLimits.MaxOutstandingPerWork} block places all types share, on this replica is taken, so it was refused instead of waiting for a place that a waiting script may hold. Let fewer runs of the type's blocks wait on a workflow they trigger at the same time.");
+        new(PooledBlockCodes.NestedPlacesTaken, NestedPlacesTakenText(blockTypeId, pluginTypeId, "this replica"));
+
+    public static PoolCallException ForwardedNestedPlacesTaken(string blockTypeId, string pluginTypeId) =>
+        new(PooledBlockCodes.NestedPlacesTaken, NestedPlacesTakenText(blockTypeId, pluginTypeId, "the replica that hosts its pool"));
+
+    private static string NestedPlacesTakenText(string blockTypeId, string pluginTypeId, string replica) =>
+        $"The block '{blockTypeId}' runs in a workflow that a script started, and every one of the {PoolCallLimits.MaxOutstandingPerOwner} block places of the plugin type '{pluginTypeId}', or of the {PoolCallLimits.MaxOutstandingPerWork} block places all types share, on {replica} is taken, so it was refused instead of waiting for a place that a waiting script may hold. Let fewer runs of the type's blocks wait on a workflow they trigger at the same time.";
 
     public static PooledBlockCodedException RevealUnavailable() =>
         new(
@@ -113,6 +117,7 @@ internal static class PooledBlockFailures
             PoolForwardCodes.NotTaken => new PooledBlockCodedException(PooledBlockCodes.ForwardNotTaken, message),
             PoolForwardCodes.Refused => new PooledBlockCodedException(PooledBlockCodes.ForwardRefused, message),
             PoolForwardCodes.Failed => new PooledBlockCodedException(PooledBlockCodes.ForwardFailed, message),
+            PooledBlockCodes.NestedPlacesTaken => new PooledBlockCodedException(PooledBlockCodes.NestedPlacesTaken, message),
             BlockFaults.OutputNotCarried => new PooledBlockCodedException(
                 PooledBlockCodes.OutputTypeMismatch,
                 $"The output '{Data(exception, BlockFaults.OutputKey) ?? "?"}' of the block '{blockTypeId}' cannot be carried as JSON: {message}"),

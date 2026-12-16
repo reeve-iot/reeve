@@ -20,6 +20,7 @@ internal sealed class PooledBlockForwarding(
     public async Task<BlockExecuteResponse> ExecuteAsync(
         PoolTypeForwardDestination destination,
         BlockExecuteRequest request,
+        PooledRunContext run,
         Guid callId,
         IPooledBlockReveal? reveal,
         CancellationToken cancellationToken)
@@ -33,6 +34,7 @@ internal sealed class PooledBlockForwarding(
                 JsonSerializer.SerializeToElement(request, PoolPluginJson.Default.BlockExecuteRequest),
                 ForwardedBlockBudget,
                 callId,
+                PoolTypeForwardRun.Of(run),
                 cancellationToken).ConfigureAwait(false);
             return answer.Deserialize(PoolPluginJson.Default.BlockExecuteResponse)
                 ?? throw new JsonException("A forwarded block execute was answered with an empty response.");
