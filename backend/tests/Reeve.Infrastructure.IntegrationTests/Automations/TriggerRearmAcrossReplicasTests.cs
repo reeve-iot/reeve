@@ -152,7 +152,7 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
             scopes, new TriggerPluginRegistry(factory.PerType, []), engine, reloader, new SafeModeState(false, null),
             NullLogger<TriggerSyncRunner>.Instance, dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving(), TestTriggerSync.Lanes(), TestTriggerSync.HereStarts());
 
         var replica = new TriggerReplica(factory, engine, dispatcher, runner);
         replica.OnDispose(async () =>

@@ -78,7 +78,7 @@ public sealed class TriggerGrantBackstopTests : IAsyncLifetime
             new SafeModeState(false, null), NullLogger<TriggerSyncRunner>.Instance, _dispatcher,
             TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), new PluginGenerationGuard(_generations, Substitute.For<IClusterScopeAccessor>()), TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), new PluginGenerationGuard(_generations, Substitute.For<IClusterScopeAccessor>()), TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving(), TestTriggerSync.Lanes(), TestTriggerSync.HereStarts());
 
         _reconciler = new PluginGrantReconciler(
             NoRunningInstances.Instance, (IArmedTriggerGrants)_runner,

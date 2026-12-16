@@ -39,6 +39,30 @@ public sealed class TriggerRunDispatcherTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Work_for_a_free_worker_is_taken_only_while_a_worker_is_free_to_start_it_now()
+    {
+        var dispatcher = await StartAsync(maxConcurrent: 2, queueCapacity: 10);
+        var first = new BlockingItem();
+        var second = new BlockingItem();
+        var refused = new BlockingItem();
+
+        dispatcher.TryEnqueueOnFreeWorker(Guid.NewGuid(), Guid.NewGuid(), first.RunAsync).Should().BeTrue();
+        await first.Started.WaitAsync(Patience);
+        dispatcher.TryEnqueueOnFreeWorker(Guid.NewGuid(), Guid.NewGuid(), second.RunAsync).Should().BeTrue();
+        await second.Started.WaitAsync(Patience);
+
+        dispatcher.TryEnqueueOnFreeWorker(Guid.NewGuid(), Guid.NewGuid(), refused.RunAsync).Should().BeFalse(
+            "both workers are busy, so the work would wait in the lane instead of starting");
+        dispatcher.QueuedRuns.Should().Be(0);
+
+        first.Release();
+        await Spin.UntilAsync(() => dispatcher.TryEnqueueOnFreeWorker(Guid.NewGuid(), Guid.NewGuid(), _ => Task.CompletedTask), Patience);
+        second.Release();
+        await dispatcher.WhenIdleAsync(CancellationToken.None).WaitAsync(Patience);
+        refused.Started.IsCompleted.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_full_queue_refuses_the_newest_item_and_counts_it()
     {
         using var drops = new DropCounter(_meters);
