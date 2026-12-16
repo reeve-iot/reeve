@@ -126,6 +126,19 @@ public sealed class ForwardedBlockExecutionTests
     }
 
     [Fact]
+    public async Task A_forwarded_execute_whose_run_names_no_trigger_chain_is_refused_before_anything_is_built_or_opened()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+
+        var failure = await PooledWorkflowBlockPluginTests.FailureAsync(
+            () => Operation(rig).RunAsync(Request() with { Run = new PoolTypeForwardRun(Guid.NewGuid(), Guid.NewGuid(), null!) }, CancellationToken.None));
+
+        failure.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        rig.HostBuilds.Should().Be(0);
+        rig.Scopes.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_forwarded_block_of_a_run_a_script_started_is_refused_when_every_block_place_of_its_type_on_the_host_is_taken()
     {
         await using var rig = await PooledBlockRig.StartAsync();

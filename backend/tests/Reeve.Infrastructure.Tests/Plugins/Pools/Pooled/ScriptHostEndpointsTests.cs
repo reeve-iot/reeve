@@ -221,7 +221,7 @@ public sealed class ScriptHostEndpointsTests
         var carried = PoolTypeForwardWire.ReadRequest(PoolTypeForwardWire.WriteRequest(new PoolTypeForwardRequest(
             Reeve.PluginHost.Protocol.PoolBuild.Current, "garage", Guid.NewGuid(), ScopeRig.TypeId, PoolTypeForwardOperations.BlockExecute,
             JsonElement.Parse("{}"), 1000, Run: PoolTypeForwardRun.Of(Run(ImmutableStack<Guid>.Empty.Push(Target).Push(Guid.NewGuid())))))).Run!;
-        var scope = await OpenAsync(rig, carried.ToContext());
+        var scope = await OpenAsync(rig, carried.ToContext()!);
 
         var fault = await Assert.ThrowsAsync<PoolCallException>(() => TriggerAsync(rig, scope));
 

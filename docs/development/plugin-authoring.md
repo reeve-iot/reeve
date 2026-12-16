@@ -745,7 +745,9 @@ which plugins share a pool:
   deeper than ten. A block of your type in the started workflow fails with `plugin-block-nested-places-taken` when all
   16 places of your type or all 32 block places the types share are taken.
 - An execution forwarded from another backend to the backend that hosts your pool is served there as the same owner, in
-  the same execution and on the same trigger chain, and a workflow it triggers runs on that backend.
+  the same execution and on the same trigger chain, and a workflow it triggers runs on that backend. The forward's
+  budget of five minutes bounds such an execution, the workflows it triggers included: at its end the scope ends, the
+  triggered run is cancelled and the node fails with `plugin-block-forward-timeout`.
 
 ### Triggers of a pooled type
 

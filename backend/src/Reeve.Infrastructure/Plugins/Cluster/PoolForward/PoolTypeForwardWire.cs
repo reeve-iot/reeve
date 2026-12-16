@@ -38,7 +38,8 @@ internal sealed record PoolTypeForwardRun(
 {
     public static PoolTypeForwardRun Of(PooledRunContext run) => new(run.OwnerUserId, run.ExecutionId, [.. run.TriggerChain]);
 
-    public PooledRunContext ToContext() => new(OwnerUserId, ExecutionId, ImmutableStack.CreateRange(TriggerChain.Reverse()));
+    public PooledRunContext? ToContext() =>
+        TriggerChain is null ? null : new(OwnerUserId, ExecutionId, ImmutableStack.CreateRange(TriggerChain.Reverse()));
 
     private bool PrintMembers(StringBuilder builder)
     {

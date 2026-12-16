@@ -77,7 +77,8 @@ Upgrading:
 - **C# scripts in a plugin pool.** A native plugin of type `csharp-script` may register the block `CSharpScript` when
   its block is privileged, C# scripting is on and the built-in block is not registered. Its scripts get the script host
   when the plugin holds `workflows.script-host`: every call acts as the workflow owner in the run's execution, `Time`
-  reads the backend's clock, `TriggerWorkflowAsync` waits without a deadline and throws the same refusals as the
+  reads the backend's clock, `TriggerWorkflowAsync` waits without a deadline of its own (an execution forwarded to the
+  backend that hosts the pool ends with the forward's five-minute budget) and throws the same refusals as the
   built-in block, and a block of the type in a workflow a script started fails with `plugin-block-nested-places-taken`
   when all 16 places of the type, or all 32 block places the types share, are taken. An execution forwarded to the
   backend that hosts the pool carries its run, so the script host serves it there as the same owner, and a workflow it

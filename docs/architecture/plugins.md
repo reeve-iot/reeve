@@ -2804,7 +2804,8 @@ value. `ScriptHostEndpoints` serves them on the backend:
   every operation authorizes as the owner exactly as the built-in block does.
 - `host.script.workflows.trigger` restores the binding's trigger chain before it starts the workflow, so a cycle and a
   chain deeper than ten are refused as they are for the built-in block. It has no deadline and runs under the owner
-  `type:<id>/script-triggers`, and its token ends with the binding. It answers exactly one of the outputs, a refused start
+  `type:<id>/script-triggers`, and its token ends with the binding, so on a forwarded execution the forward's budget of
+  five minutes ends it with the scope. It answers exactly one of the outputs, a refused start
   (its reason, and for a refusal over a version's compilation the refused workflow, version and problems) or a parked
   run, and the pool throws `WorkflowStartRefusedException`, `WorkflowVersionRefusedException` or
   `WorkflowParkedException` as the built-in block does. An output that cannot be written as JSON fails with

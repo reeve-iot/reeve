@@ -244,7 +244,7 @@ public sealed class PoolTypeForwardHostTests
         var chain = ImmutableStack<Guid>.Empty.Push(Guid.NewGuid()).Push(Guid.NewGuid()).Push(Guid.NewGuid());
         var run = new PooledRunContext(Guid.NewGuid(), Guid.NewGuid(), chain);
 
-        var read = PoolTypeForwardWire.ReadRequest(PoolTypeForwardWire.WriteRequest(rig.Request() with { Run = PoolTypeForwardRun.Of(run) })).Run!.ToContext();
+        var read = PoolTypeForwardWire.ReadRequest(PoolTypeForwardWire.WriteRequest(rig.Request() with { Run = PoolTypeForwardRun.Of(run) })).Run!.ToContext()!;
 
         (read.OwnerUserId, read.ExecutionId).Should().Be((run.OwnerUserId, run.ExecutionId));
         read.TriggerChain.Should().Equal(chain);

@@ -171,7 +171,6 @@ An install that ran pools of its own:
    Kubernetes provider.
 3. Upgrade. Remove `docker-compose.plugin-pool.yml` from `-f` and `COMPOSE_FILE`, the chart's `pools` value and its token
    Secrets, `Managed:Pools` and the files of `deploy/secrets/` that held pool tokens, and stop the old pool containers.
-   During a roll from the previous release the old pools keep their sessions only with replicas of that release.
 4. In Settings > Plugins > Pools deploy one pool for each old one, and make the new pool the default where the old one
    was.
 5. Move each old pool's types to its new pool, then delete the old rows. Each type starts in its new pool without a
