@@ -129,13 +129,13 @@ def only_workload(artifact, what: str) -> dict:
     return workloads[0]
 
 
-def pool_environment(settings, revealed) -> str:
-    lines = [line.strip() for line in str(only_workload(settings, "env").get("primaryContent") or "").splitlines()]
-    kept = [line for line in lines if line and not line.startswith("#") and not line.startswith("REEVE_POOL_TOKEN=")]
-    tokens = POOL_TOKEN_LINE.findall(str(only_workload(revealed, "revealed").get("secretOneLiner") or ""))
-    if len(set(tokens)) != 1:
-        raise Fault("the pool's revealed artifact does not name exactly one REEVE_POOL_TOKEN of the form rpt_ and 43 characters")
-    return "\n".join(kept + tokens[:1]) + "\n"
+def pool_environment(revealed) -> str:
+    lines = [line.strip() for line in str(only_workload(revealed, "revealed env").get("primaryContent") or "").splitlines()]
+    kept = [line for line in lines if line and not line.startswith("#")]
+    tokens = [line for line in kept if line.startswith("REEVE_POOL_TOKEN=")]
+    if len(tokens) != 1 or not POOL_TOKEN_LINE.fullmatch(tokens[0]):
+        raise Fault("the pool's revealed env artifact does not hold exactly one REEVE_POOL_TOKEN of the form rpt_ and 43 characters")
+    return "\n".join(kept) + "\n"
 
 
 def pool_side_after(sides: dict[str, str], pool_side: str) -> str | None:
@@ -381,14 +381,10 @@ class Run:
         log(f"the pool {POOL_ID} is hosted by {self.pool_host()}")
 
     def apply_pool(self, replica: str) -> None:
-        artifacts = f"/api/workloads/{self.pool_workload_id}/artifacts"
-        status, settings = self.stack.call(replica, "GET", f"{artifacts}?format=env")
+        status, revealed = self.stack.call(replica, "POST", f"/api/workloads/{self.pool_workload_id}/artifacts/reveal?format=env")
         if status != 200:
-            raise Fault(f"rendering the pool's env artifact on {replica} answered {status} {str(settings)[:300]}")
-        status, revealed = self.stack.call(replica, "POST", f"{artifacts}/reveal?format=kubernetes")
-        if status != 200:
-            raise Fault(f"revealing the pool's token on {replica} answered {status}")
-        self.stack.write_pool_env(pool_environment(settings, revealed))
+            raise Fault(f"revealing the pool's env artifact on {replica} answered {status}")
+        self.stack.write_pool_env(pool_environment(revealed))
         self.pool_build = self.stack.images[replica]
         self.stack.pool_image = self.pool_images[self.pool_build]
         log(f"applying the pool's artifact rendered by {replica}: {POOL_SERVICE} runs {self.stack.pool_image}")
@@ -832,40 +828,34 @@ def self_test_redis_probe(failures: list[str]) -> None:
         check_redis_script_runs(scripts[0], failures)
 
 
-def pool_artifact(content: str, workloads: int = 1, one_liner: str | None = None) -> dict:
-    return {"workloads": [{"workloadId": "plugin-pool", "format": "env", "primaryContent": content,
-                           "secretOneLiner": one_liner}] * workloads}
+def pool_artifact(content: str, workloads: int = 1) -> dict:
+    return {"workloads": [{"workloadId": "plugin-pool", "format": "env", "primaryContent": content}] * workloads}
 
 
-def secret_artifact(one_liner: str, workloads: int = 1) -> dict:
-    return pool_artifact("apiVersion: v1", workloads, one_liner)
-
-
-def one_liner(*tokens: str) -> str:
-    literals = " ".join(f"--from-literal='REEVE_POOL_TOKEN={token}'" for token in tokens)
-    return f"kubectl create secret generic reeve-wl-plugin-pool {literals} -n reeve"
+def env_artifact(*tokens: str, workloads: int = 1) -> dict:
+    lines = ["# Reeve workload environment", "# One KEY=value per line.", "REEVE_POOL_ID=roll"]
+    lines += [f"REEVE_POOL_TOKEN={token}" for token in tokens]
+    return pool_artifact("\n".join(lines + ["REEVE_POOL_URL=http://balancer:8080/"]), workloads)
 
 
 def self_test_pool_environment(failures: list[str]) -> None:
     token = "rpt_" + "Ab9_-" * 8 + "xyz"
     other = "rpt_" + "Z" * 43
-    settings = pool_artifact("# Reeve workload environment\n# One KEY=value per line.\nREEVE_POOL_ID=roll\n"
-                             "REEVE_POOL_TOKEN=placeholder\nREEVE_POOL_URL=http://balancer:8080/\n")
     try:
-        env = pool_environment(settings, secret_artifact(one_liner(token)))
-        if env.splitlines() != ["REEVE_POOL_ID=roll", "REEVE_POOL_URL=http://balancer:8080/", f"REEVE_POOL_TOKEN={token}"]:
-            failures.append("the pool's environment is not the env artifact's settings and the revealed token")
+        env = pool_environment(env_artifact(token))
+        if env.splitlines() != ["REEVE_POOL_ID=roll", f"REEVE_POOL_TOKEN={token}", "REEVE_POOL_URL=http://balancer:8080/"]:
+            failures.append("the pool's environment is not the revealed env artifact's variables")
     except Fault as exc:
         failures.append(f"a pool artifact with one revealed token was refused: {exc}")
-    for case, pair in (("no token", (settings, secret_artifact(one_liner()))),
-                       ("a short token", (settings, secret_artifact(one_liner("rpt_short")))),
-                       ("a long token", (settings, secret_artifact(one_liner(token + "x")))),
-                       ("two tokens", (settings, secret_artifact(one_liner(token, other)))),
-                       ("two revealed workloads", (settings, secret_artifact(one_liner(token), 2))),
-                       ("two env workloads", (pool_artifact("REEVE_POOL_ID=roll", 2), secret_artifact(one_liner(token)))),
-                       ("no workloads", ({"workloads": []}, secret_artifact(one_liner(token))))):
+    for case, artifact in (("no token", env_artifact()),
+                           ("a placeholder token", env_artifact("<set-this-secret>")),
+                           ("a short token", env_artifact("rpt_short")),
+                           ("a long token", env_artifact(token + "x")),
+                           ("two tokens", env_artifact(token, other)),
+                           ("two workloads", env_artifact(token, workloads=2)),
+                           ("no workloads", {"workloads": []})):
         try:
-            pool_environment(*pair)
+            pool_environment(artifact)
             failures.append(f"a pool artifact with {case} was taken")
         except Fault as exc:
             if any(secret in str(exc) for secret in (token, other, "rpt_short")):
@@ -884,7 +874,7 @@ def self_test_pool_follows_the_build(failures: list[str]) -> None:
 
         def call(replica, method, path, body=None, **kwargs):
             reveals.append(f"{replica} {method} {path}")
-            return 200, (secret_artifact(one_liner(token)) if method == "POST" else pool_artifact("REEVE_POOL_ID=roll\n"))
+            return 200, pool_artifact(f"# Reeve workload environment\nREEVE_POOL_ID=roll\nREEVE_POOL_TOKEN={token}\n")
 
         def compose(*args, **kwargs):
             with open(stack.pool_env_file) as handle:
@@ -907,9 +897,8 @@ def self_test_pool_follows_the_build(failures: list[str]) -> None:
             run.follow_pool()
         except Fault as exc:
             failures.append(f"following the pool faulted once every replica runs the new build: {exc}")
-        if reveals != [f"{REPLICAS[0]} GET /api/workloads/w/artifacts?format=env",
-                       f"{REPLICAS[0]} POST /api/workloads/w/artifacts/reveal?format=kubernetes"]:
-            failures.append(f"the pool's artifacts were not read once from a replica of the new build: {reveals}")
+        if reveals != [f"{REPLICAS[0]} POST /api/workloads/w/artifacts/reveal?format=env"]:
+            failures.append(f"the pool's env artifact was not revealed once by a replica of the new build: {reveals}")
         expected = ("up", "-d", "--no-deps", "--force-recreate", POOL_SERVICE, "new-pool", f"REEVE_POOL_ID=roll\nREEVE_POOL_TOKEN={token}\n")
         if started != [expected]:
             failures.append(f"the pool was not started once with the new build's image and artifact: {len(started)} starts")
