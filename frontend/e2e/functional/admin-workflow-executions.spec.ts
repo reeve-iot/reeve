@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { linearWorkflowDefinition } from '../support/workflow-build'
 import { RUN_ID } from '../support/env'
-import { createExecutableScriptWorkflow, createdWorkflow, json, newApiContext } from '../support/api'
+import { createExecutableWorkflow, createdWorkflow, json, newApiContext } from '../support/api'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
 import { skipWithoutAdminPassword } from '../support/prerequisites'
@@ -93,7 +93,7 @@ test.describe('Admin · Workflow Executions', () => {
     const suffix = `${RUN_ID}-r${testInfo.retry}-wfe-id-filter`
 
     try {
-      const workflow = await createExecutableScriptWorkflow(
+      const workflow = await createExecutableWorkflow(
         api,
         `WFE filter target ${suffix}`,
       )

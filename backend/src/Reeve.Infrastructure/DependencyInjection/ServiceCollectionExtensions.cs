@@ -1554,6 +1554,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts,
             Reeve.Infrastructure.Devices.MissingReferences.DeviceKeptForMetersAlerts>();
         services.AddScoped<Reeve.Infrastructure.Automations.Triggers.SunTriggerLocationAlert>();
+        services.AddScoped<Reeve.Infrastructure.Automations.ScriptPluginAlert>();
         services.AddScoped<Reeve.Infrastructure.Automations.ITriggerArmAlertFacts, Reeve.Infrastructure.Automations.EfTriggerArmAlertFacts>();
         services.AddScoped<Reeve.Infrastructure.Automations.TriggerArmAlerts>();
         services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.RemovedDeviceAutomations>();
@@ -1747,7 +1748,6 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<Automations.IWorkflowScriptingStartGate, Automations.WorkflowScriptingStartGate>();
         services.AddSingleton<Automations.IRetiringBlocksStartGate, Automations.RetiringBlocksStartGate>();
-        services.AddSingleton<CSharpScriptCompiler>();
         services.AddSingleton<IScriptHostServicesFactory, ScriptHostServicesFactory>();
         services.AddSingleton<IWebhookTriggerService, WebhookTriggerService>();
         services.AddSingleton<Reeve.Infrastructure.Automations.IWorkflowDebugStarts, Reeve.Infrastructure.Automations.WorkflowDebugStarts>();

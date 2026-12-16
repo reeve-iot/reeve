@@ -554,7 +554,7 @@ public sealed class BlueprintMarketplaceServiceDbTests
 
     private static WorkflowService MakeRealWorkflowService(ReeveDbContext db, ISystemClock clock)
     {
-        var blocks = new WorkflowBlockRegistry([new Reeve.Infrastructure.Automations.Blocks.CSharpScriptBlockFactory()], [], true);
+        var blocks = ScriptPluginBlockFactory.RegistryWith();
         return new(
             db,
             db.WorkflowStore(),
@@ -581,7 +581,7 @@ public sealed class BlueprintMarketplaceServiceDbTests
             RecentUpdatesDays = 30,
         });
         return new BlueprintMarketplaceService(db, workflowService,
-            WorkflowContextForTests.DraftPublisherFor(db, new WorkflowBlockRegistry([new Reeve.Infrastructure.Automations.Blocks.CSharpScriptBlockFactory()], [], true)), NoOpAudit(), clock, opts,
+            WorkflowContextForTests.DraftPublisherFor(db, ScriptPluginBlockFactory.RegistryWith()), NoOpAudit(), clock, opts,
             objectStorageProvider, authorization ?? Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true));
     }
 

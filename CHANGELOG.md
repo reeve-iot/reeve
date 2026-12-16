@@ -14,6 +14,10 @@ Upgrading:
   replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). The
   request of `plugin.pool-type-forward` changed: a forwarded block execution carries the run's owner, its execution and
   the script trigger chain, so that the backend that hosts a pool serves the script host to the run there.
+- **Install the C# Script plugin before you rely on scripts.** The backend no longer ships the C# Script block; a
+  workflow that holds it does not start until the plugin `csharp-script` is installed from the plugin catalogue
+  ([breaking changes for scripts](#breaking-changes-for-scripts),
+  [upgrading](docs/operations/upgrading.md#the-c-script-block-is-a-plugin)).
 - **The Matter bridge is a Reeve application.** The backend deploys it through its workload provider from
   `api/applications` ([applications](docs/architecture/applications.md), [Matter
   bridge](docs/operations/matter-bridge.md#deploying-it)), and recognizes its gateway session by the application's
@@ -68,6 +72,26 @@ Upgrading:
   before. A block that cast a `Device` or `Room` input to `string` or called `ToString()` on it reads `.Id` instead, and
   one that parsed a `Scene` input reads the `Guid` as it is. An id that is not in
   the canonical `D` form is refused.
+
+### Breaking changes for scripts
+
+- **Breaking:** the backend no longer ships the C# Script block. The block `CSharpScript` is provided by the native
+  plugin C# Script (`csharp-script`), installed from the plugin catalogue. Until it is installed, a start of a workflow
+  that holds the block, or calls one that does, is refused with the code `script-plugin-missing`, and the
+  condition alert `workflow.script_plugin_missing` counts those workflows
+  ([upgrading](docs/operations/upgrading.md#the-c-script-block-is-a-plugin)). A host block can no longer take the id,
+  the id needs `workflows.scripting` whether or not the plugin is installed, and the demo content holds no script.
+- **Breaking:** a `Device` or `Room` input arrives as a `DeviceRef` or `RoomRef`, read through its typed `.Id`, and a
+  `Scene` input as a `Guid`.
+- **Breaking:** an output port declared without a type comes back as a JSON value.
+- **Breaking:** the inputs and outputs of `Host.TriggerWorkflowAsync` cross as JSON values: a whole number as a `long`,
+  any other number as a `double`, text, a date or an id as a `string`, a list or an object as a `JsonElement`.
+- **Breaking:** a facade error, such as a device that does not exist, arrives as `HostCallFailedException`.
+- **Breaking:** HTTP goes through the plugin's outbound egress: `CreateHttpClient` needs the plugin's `http.outbound`
+  grant, `GuardEgress` has no effect, and the operator's egress configuration decides what a script reaches.
+- **Breaking:** the `Reeve.Api.Contracts` types are not available to a script.
+- **Breaking:** in a forwarded block execution, a workflow the script triggers is bounded by the forward's budget of
+  five minutes.
 
 ### Added
 

@@ -254,6 +254,27 @@ update's health gate waits for the new pods.
 
 The migration adds a nullable column to the workload instances, which a build one release back ignores.
 
+### The C# Script block is a plugin
+
+The backend no longer ships the C# Script block. The block `CSharpScript` is provided by the native plugin C# Script
+(`csharp-script`), which you install from the plugin catalogue. Until it is installed, and until its pool has
+described it, no workflow that holds the block runs:
+
+- A start of such a workflow, or of one that calls it as a sub-workflow, is refused with the code
+  `script-plugin-missing` (`403` on the execute endpoint, `409` on a debug-session start), and the message names the
+  plugin. A trigger start is logged as refused.
+- While scripting is on and no `csharp-script` plugin is installed, the System status shows the Warning
+  `workflow.script_plugin_missing` with the number of workflows whose current version holds the block, linking to the
+  plugin catalogue. It clears once the plugin is installed.
+- The editor marks the node with the `block-type-unknown` diagnostic. Saving a workflow that holds the block still needs
+  `workflows.scripting`.
+
+Grant the plugin `workflows.script-host` so scripts reach the home through `Host`, and `http.outbound` if a script calls
+`CreateHttpClient`. Scripts that ran on the built-in block may need changes, listed in the changelog: inputs and
+outputs crossing as JSON values, `HostCallFailedException`, the plugin's egress and the missing `Reeve.Api.Contracts`
+types. A rollback to 1.4.x runs that release's own built-in block, which holds the id even while the plugin is
+installed.
+
 ### Migrations that refuse
 
 A migration that meets data it cannot resolve stops rather than guess, and applies nothing. The changelog names a release whose migration can do that, with the query that finds the offending rows beforehand.

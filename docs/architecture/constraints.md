@@ -457,7 +457,7 @@ a facade the host services do not hold is refused `facade_not_granted`. The pool
 check of its own: a stub turns a call into a request and the answer back into the SDK's result. The `host.script.*`
 endpoints are the one exception: `workflows.script-host` grants no facade, so they check the grant of the binding's
 host services themselves, refuse a binding without it `permission_denied`, and build the script host as the owner of the
-run pinned to the binding, so its ownership checks and audit are that user's, as for a built-in script.
+run pinned to the binding, so its ownership checks and audit are that user's.
 
 ### A facade failure crosses as a code and named values
 
@@ -1153,7 +1153,7 @@ The backend (`Reeve.Api.csproj`) and the pool process (`Reeve.PluginHost.csproj`
 
 ### Scripting is unsandboxed and the permission is the control
 
-The workflow scripting block compiles and runs user code with full privileges of the process that runs it. The built-in block runs it in the backend process. A native plugin of type `csharp-script` may register the same block id, `CSharpScript`, and run scripts in its pool, where a script reaches the backend only through the script host targets and acts as the workflow owner. Either way the block needs a dedicated permission held by administrators alone, checked at author time and again at execution against the workflow owner. Sandboxing inside a process is not achievable, so treat that permission as equivalent to deploy access to the process that runs the script and never feed untrusted input into a script. `Managed:Capabilities:CSharpScripting` turns the block off and refuses the plugin's registration of the id. The registry gives the id only to the built-in block or to a privileged block of the plugin type `csharp-script`, compared exactly. Any other user-authored expression surface (the tariff formula, for example) gets a hand-written parser, never a script host.
+The workflow scripting block runs user code with full privileges of the process that runs it. The host ships no script block: the native plugin type `csharp-script` registers the block id `CSharpScript` and runs scripts in its pool, where a script reaches the backend only through the script host targets and acts as the workflow owner. The block needs a dedicated permission held by administrators alone, checked at author time and again at execution against the workflow owner, and the id counts as privileged whether or not a plugin has registered it. Sandboxing inside a process is not achievable, so treat that permission as equivalent to deploy access to the process that runs the script and never feed untrusted input into a script. `Managed:Capabilities:CSharpScripting` turns the block off and refuses the plugin's registration of the id. The registry gives the id only to a privileged block of the plugin type `csharp-script`, compared exactly, and a host block that claims it stops the start. A workflow that holds the block does not start until the plugin has registered it. Any other user-authored expression surface (the tariff formula, for example) gets a hand-written parser, never a script host.
 
 ### Sign-in rules
 

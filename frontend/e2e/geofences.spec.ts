@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { RUN_ID } from './support/env'
-import { createAutomation, createWorkflow, json, newApiContext, portList, waitFor } from './support/api'
+import { createAutomation, createWorkflow, json, newApiContext, waitFor } from './support/api'
 import { loginThroughUi, switchToAdvancedView } from './support/ui'
 import { resetDatabase } from './support/seed'
 import { skipWithoutAdminPassword } from './support/prerequisites'
@@ -125,12 +125,9 @@ async function createGeofenceAutomation(
     nodes: [
       {
         id: 'mark-triggered',
-        blockTypeId: 'CSharpScript',
+        blockTypeId: 'Math',
         position: { x: 100, y: 100 },
-        configuration: {
-          Code: 'Output["Triggered"] = true;',
-          OutputPorts: portList({ Triggered: 'Boolean' }),
-        },
+        configuration: { A: 1, B: 2, Op: 'Add' },
       },
     ],
     edges: [],

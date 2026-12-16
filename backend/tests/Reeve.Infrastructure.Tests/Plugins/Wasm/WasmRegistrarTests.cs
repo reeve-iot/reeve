@@ -908,7 +908,7 @@ public sealed class WasmRegistrarTests
         await registrar.RegisterOrReplaceAsync(ReadManifest(CreateWasmInstall("wasm-block", "block.wasm")), null, CancellationToken.None);
 
         blockRegistry.Find("CSharpScript").Should().BeNull(
-            "the id is reserved for the built-in script block even when the deployment switches scripting off");
+            "the id is reserved for the plugin type csharp-script even when the deployment switches scripting off");
         blockRegistry.Find("hello").Should().NotBeNull();
     }
 

@@ -41,8 +41,6 @@ public sealed class WorkflowDebuggerZeroCostTests : IDisposable
         factory.Clock.Reset();
     }
 
-    private const string BenchmarkNodeBody = "// benchmark node";
-
     private static string Build50NodeWorkflowDefinition()
     {
         var nodes = new List<object>
@@ -54,7 +52,7 @@ public sealed class WorkflowDebuggerZeroCostTests : IDisposable
         for (var i = 1; i <= 50; i++)
         {
             var cur = $"n{i}";
-            nodes.Add(new { id = cur, blockTypeId = "CSharpScript", configuration = new { Code = BenchmarkNodeBody } });
+            nodes.Add(new { id = cur, blockTypeId = "GetRooms", configuration = new { } });
             edges.Add(new { id = $"c{i}", sourceNodeId = prev, targetNodeId = cur, mappings = Array.Empty<object>() });
             prev = cur;
         }
@@ -65,7 +63,6 @@ public sealed class WorkflowDebuggerZeroCostTests : IDisposable
     private async Task<Guid> CreateBenchmarkWorkflowAsync()
     {
         await factory.SeedHouseholdMemberAsync();
-        await factory.GrantWorkflowsScriptingAsync();
         var req = new CreateWorkflowRequest(
             "Perf Benchmark WF",
             "50-node synthetic benchmark",

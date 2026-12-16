@@ -320,6 +320,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             BlueprintCSharpScriptApprovalRequiredException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
             WorkflowStartRefusedException { IsFault: false, Code: WorkflowScriptingSwitch.RefusedStartCode } => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkflowStartRefusedException { IsFault: false, Code: NativeBlockRetirements.RefusedStartCode } => (StatusCodes.Status409Conflict, ConflictTitle),
+            WorkflowStartRefusedException { IsFault: false, Code: WorkflowScriptingSwitch.PluginMissingStartCode } => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkflowStartRefusedException { IsFault: false } => (StatusCodes.Status403Forbidden, ForbiddenTitle),
 
             UserNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),

@@ -262,7 +262,7 @@ public sealed class GetCameraMediaUrlBlockTests
     [Fact]
     public void Is_registered_among_the_built_in_blocks()
     {
-        var factories = new BuiltInWorkflowBlocks(DeploymentCapabilities.All).GetWorkflowBlockFactories();
+        var factories = new BuiltInWorkflowBlocks().GetWorkflowBlockFactories();
 
         factories.Should().ContainSingle(f => f.BlockTypeId == "GetCameraMediaUrl");
     }

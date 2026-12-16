@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
-import { createdWorkflow, json, portList, setPropertyLiterals, setPropertyNode, saveWorkloadProviderEntry, saveWorkloadSelection, setWorkloadGatewayUrls, waitFor, login as apiLogin, resetDatabase as apiResetDatabase, newApiContext as apiNewApiContext, newVirtualDevicesContext } from './api'
+import { createdWorkflow, json, setPropertyLiterals, setPropertyNode, saveWorkloadProviderEntry, saveWorkloadSelection, setWorkloadGatewayUrls, waitFor, login as apiLogin, resetDatabase as apiResetDatabase, newApiContext as apiNewApiContext, newVirtualDevicesContext } from './api'
 import { ADMIN_USERNAME, ADMIN_PASSWORD, VIRTUAL_DEVICES_BASE_URL } from './env'
 import { loginThroughUi } from './ui'
 import { createVirtualDevice, ensureVirtualDevicesPlugin, patchVirtualState, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId } from './virtual-devices'
@@ -56,22 +56,10 @@ export async function seedComplexWorkflow(api: APIRequestContext, lightId: strin
           nodes: [
             { id: '__workflow_input__', blockTypeId: 'WorkflowInput', position: { x: 0, y: 100 }, configuration: {} },
             {
-              id: 'check-time',
-              blockTypeId: 'CSharpScript',
-              position: { x: 100, y: 100 },
-              configuration: {
-                Code: [
-                  'var hour = Host.Time.GetUtcNow().Hour;',
-                  'Output["Condition"] = hour >= 22 || hour < 6;'
-                ].join('\n'),
-                OutputPorts: portList({ Condition: 'Boolean' })
-              }
-            },
-            {
               id: 'if-late',
               blockTypeId: 'IfElse',
               position: { x: 300, y: 100 },
-              configuration: {},
+              configuration: { Condition: 'expr:${now.hour} >= 22 || ${now.hour} < 6' },
               subCanvases: {
                 Then: {
                   nodes: [
@@ -124,8 +112,7 @@ export async function seedComplexWorkflow(api: APIRequestContext, lightId: strin
             },
           ],
           edges: [
-            { id: 'e___workflow_input___check-time', sourceNodeId: '__workflow_input__', targetNodeId: 'check-time', mappings: {} },
-            { id: 'e_check-time_if-late', sourceNodeId: 'check-time', targetNodeId: 'if-late', mappings: { Condition: { type: 'direct', sourceOutputName: 'Condition' } } }
+            { id: 'e___workflow_input___if-late', sourceNodeId: '__workflow_input__', targetNodeId: 'if-late', mappings: {} }
           ],
         }),
       },

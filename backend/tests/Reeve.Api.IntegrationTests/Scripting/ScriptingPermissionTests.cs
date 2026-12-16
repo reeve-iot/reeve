@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Automations;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 
@@ -31,6 +32,7 @@ public sealed class ScriptingPermissionTests : IDisposable
 
     private readonly ReeveApiFactory factory;
     private readonly HttpClient client;
+    private readonly ScriptPluginBlockFactory.Registration scriptPlugin;
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private readonly string defaultUserName = TestAuthHandler.UserName;
 
@@ -39,12 +41,14 @@ public sealed class ScriptingPermissionTests : IDisposable
         this.factory = factory;
         client = factory.CreateClient();
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
+        scriptPlugin = ScriptPluginBlockFactory.RegisterIn(factory.Services.GetRequiredService<WorkflowBlockRegistry>());
 
         Environment.SetEnvironmentVariable(SentinelEnvVarName, SentinelValue);
     }
 
     public void Dispose()
     {
+        scriptPlugin.Dispose();
         TestAuthHandler.UserId = defaultUserId;
         TestAuthHandler.UserName = defaultUserName;
         TestAuthHandler.ExcludedPermissions.Clear();
@@ -374,7 +378,7 @@ public sealed class ScriptingPermissionTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateAndExecute_WithCSharpScript_AsAdmin_Succeeds()
+    public async Task CreateAndExecute_WithCSharpScript_AsAdmin_IsAdmittedAndReachesTheScriptNode()
     {
         var adminId = await SeedAdminAsync();
         TestAuthHandler.UserId = adminId;
@@ -398,9 +402,64 @@ public sealed class ScriptingPermissionTests : IDisposable
 
         var executeResponse = await client.PostAsJsonAsync($"/api/workflows/{workflow!.Id}/execute", new { });
 
-        ((int)executeResponse.StatusCode).Should().BeOneOf(
-            new[] { 200, 204, 409 },
-            "admin execution should succeed (200) or at worst conflict (409), never 403 or 500");
+        executeResponse.StatusCode.Should().Be(HttpStatusCode.OK, await executeResponse.Content.ReadAsStringAsync());
+        (await ExecutedNodesAsync(workflow.Id)).Should().Contain("script",
+            "an owner holding workflows.scripting is admitted and the run reaches the plugin's script node");
+    }
+
+    [Fact]
+    public async Task Execute_WithCSharpScript_WhileNoPluginProvidesTheBlock_Returns403NamingThePlugin_AndRunsNothing()
+    {
+        var adminId = await SeedAdminAsync();
+        TestAuthHandler.UserId = adminId;
+        TestAuthHandler.ExcludedPermissions.Clear();
+        var createResponse = await client.PostAsJsonAsync("/api/workflows", new CreateWorkflowRequest(
+            Name: $"zzScripting_plugin_missing_{Guid.NewGuid():N}",
+            Description: null,
+            DefinitionJson: MakeScriptingDefinition("""Output["x"] = 1;"""),
+            InputParametersJson: null,
+            OutputParametersJson: null));
+        createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        var workflow = await createResponse.Content.ReadCreatedWorkflowAsync();
+
+        scriptPlugin.Dispose();
+        var executeResponse = await client.PostAsJsonAsync($"/api/workflows/{workflow!.Id}/execute", new { });
+
+        executeResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var problem = JsonDocument.Parse(await executeResponse.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty(ReeveWorkflow.Core.Execution.WorkflowStartRefusedException.ProblemExtension).GetString().Should().Be(WorkflowScriptingSwitch.PluginMissingStartCode);
+        problem.RootElement.GetProperty("detail").GetString().Should().Contain("'csharp-script'").And.Contain("plugin catalogue");
+        (await ExecutedNodesAsync(workflow.Id)).Should().BeEmpty();
+    }
+
+    private async Task<IReadOnlyList<string>> ExecutedNodesAsync(Guid workflowId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var executionIds = await db.WorkflowStore().WorkflowExecutionLogs.AsNoTracking()
+            .Where(log => log.WorkflowId == workflowId).Select(log => log.Id).ToListAsync();
+        return await db.WorkflowStore().WorkflowExecutionLogEntries.AsNoTracking()
+            .Where(entry => executionIds.Contains(entry.ExecutionLogId) && entry.NodeId != null)
+            .Select(entry => entry.NodeId!).Distinct().ToListAsync();
+    }
+
+    [Fact]
+    public async Task Create_WithCSharpScript_AsMgmtUser_WhileNoPluginProvidesTheBlock_StillReturns403()
+    {
+        scriptPlugin.Dispose();
+        var userId = await SeedAutomationsManagerAsync();
+        TestAuthHandler.UserId = userId;
+        TestAuthHandler.ExcludedPermissions.Add(PermissionCodes.WorkflowsScripting);
+
+        var response = await client.PostAsJsonAsync("/api/workflows", new CreateWorkflowRequest(
+            Name: $"zzScripting_unregistered_{Guid.NewGuid():N}",
+            Description: null,
+            DefinitionJson: ScriptingDefinitionJson,
+            InputParametersJson: null,
+            OutputParametersJson: null));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden,
+            "the script block id needs workflows.scripting whether or not the plugin is installed yet");
     }
 
     [Theory]

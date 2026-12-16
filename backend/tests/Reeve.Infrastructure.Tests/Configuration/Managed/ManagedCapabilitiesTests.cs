@@ -138,17 +138,20 @@ public sealed class ManagedCapabilitiesTests
     [Theory]
     [InlineData("false", false)]
     [InlineData("true", true)]
-    public void The_composed_built_in_blocks_follow_the_switch_the_deployment_declared(string value, bool scriptBlockExpected)
+    public void The_script_plugin_registers_its_block_only_when_the_deployment_declared_scripting_on(string value, bool scriptBlockExpected)
     {
         var services = new ServiceCollection().AddSingleton(TimeProvider.System)
             .AddDeploymentCapabilities(Config(("Managed:Capabilities:CSharpScripting", value)));
-        services.AddSingleton<ReeveWorkflow.Abstractions.IWorkflowBlockRegistration, Reeve.Infrastructure.Automations.BuiltInWorkflowBlocks>();
         using var provider = services.BuildServiceProvider();
-
         var registry = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry(
-            [], provider.GetServices<ReeveWorkflow.Abstractions.IWorkflowBlockRegistration>(), true);
+            [], [new Reeve.Infrastructure.Automations.BuiltInWorkflowBlocks()],
+            provider.GetRequiredService<IDeploymentCapabilities>().IsOn(CapabilitySwitches.CSharpScripting));
+
+        var replaced = registry.ReplaceOwnedBlocks(
+            Reeve.Infrastructure.Automations.WorkflowScriptingSwitch.ScriptPluginTypeId, [new ScriptPluginBlockFactory()]);
 
         (registry.Find("CSharpScript") is not null).Should().Be(scriptBlockExpected);
+        replaced.Refused.Contains("CSharpScript").Should().Be(!scriptBlockExpected);
     }
 
     private static IReadOnlyCollection<string> ManagedFeaturesOf(IConfiguration configuration)
