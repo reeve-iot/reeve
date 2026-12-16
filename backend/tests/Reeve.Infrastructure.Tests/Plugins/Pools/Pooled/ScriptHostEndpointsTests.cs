@@ -235,10 +235,17 @@ public sealed class ScriptHostEndpointsTests
         rig.ScriptHosts.Host.TriggerWorkflowAsync(Target, Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
-                var token = call.ArgAt<CancellationToken>(2);
-                using var registration = token.Register(() => ended.TrySetResult());
                 entered.TrySetResult();
-                await Task.Delay(Timeout.Infinite, token);
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, call.ArgAt<CancellationToken>(2));
+                }
+                catch (OperationCanceledException)
+                {
+                    ended.TrySetResult();
+                    throw;
+                }
+
                 return (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>();
             });
         var scope = await OpenAsync(rig, Run());
