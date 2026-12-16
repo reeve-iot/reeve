@@ -1,0 +1,2 @@
+Public domain: the work is dedicated to the public domain by its authors and carries no copyright
+restrictions. The tz database (tzdata) states: "Unless otherwise noted, all files are in the public domain."

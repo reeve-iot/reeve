@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [backend, plugin-pool, frontend, matter-bridge]
+        name: [backend, plugin-pool, frontend, matter-bridge, media-plane]
         arch: [amd64, arm64]
         include:
           - name: backend
@@ -77,6 +77,10 @@ jobs:
           - name: matter-bridge
             context: .
             file: services/matter-bridge/Dockerfile
+            target: runtime
+          - name: media-plane
+            context: .
+            file: services/media-plane/Dockerfile
             target: runtime
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,7 +112,7 @@ jobs:
           build-args: |
             ${{ (matrix.name == 'backend' || matrix.name == 'plugin-pool') && format('VERSION={0}', steps.version.outputs.version) || '' }}
             ${{ (matrix.name == 'backend' || matrix.name == 'plugin-pool') && format('FILE_VERSION={0}', steps.version.outputs.file_version) || '' }}
-            ${{ matrix.name == 'matter-bridge' && format('VERSION={0}', steps.version.outputs.version) || '' }}
+            ${{ (matrix.name == 'matter-bridge' || matrix.name == 'media-plane') && format('VERSION={0}', steps.version.outputs.version) || '' }}
           secrets: ${{ matrix.name == 'matter-bridge' && format('github_token={0}', secrets.GITHUB_TOKEN) || '' }}
           platforms: linux/${{ matrix.arch }}
           outputs: type=oci,dest=${{ runner.temp }}/image/image.tar
@@ -274,7 +278,7 @@ jobs:
           set -euo pipefail
           oras="$RUNNER_TEMP/oras"
           printf '%s' "$REGISTRY_TOKEN" | "$oras" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          for name in backend plugin-pool frontend matter-bridge; do
+          for name in backend plugin-pool frontend matter-bridge media-plane; do
             base="images/image-$name"
             amd64_dir="$base-amd64"
             repo="ghcr.io/reeve-iot/reeve-$name"
