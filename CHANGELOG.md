@@ -220,6 +220,7 @@ Upgrading:
 - The script documentation says how an output port is read: as its declared type, failing the node with
   `block-output-type-mismatch` when the value does not read as that type, and says that a script which ignores its
   `CancellationToken` keeps running in the pool after a timeout or a cancel until the pool restarts.
+- **Publishing an application's ports.** The workloads library is 1.9.1. A workload's reserved parameters (`network.externalService`, `network.loadBalancerIP`, `network.externalTrafficPolicy`, `network.serviceAnnotations`, `nodeSelector`, the resource overrides and host ports) were dropped before they were stored, so a media plane deployed with `network.externalService` got no external Service. They are stored and applied now.
 
 ## [1.5.0-rc.1] - 2026-12-16
 
