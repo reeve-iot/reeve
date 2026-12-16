@@ -48,6 +48,28 @@ Upgrading:
   cannot connect, and its new token answers `pool_not_deployed`: deploy a pool, move the types to it and delete the old
   one ([upgrading](docs/operations/upgrading.md#plugin-pools-are-reeve-applications)). The pool image is
   `ghcr.io/reeve-iot/reeve-plugin-pool` at the Reeve version.
+- **The media plane is a Reeve application.** Reeve deploys the camera media plane as the single application
+  `media-plane` through its workload provider, from Integrations > Media Plane > Overview, and finds it on its own: every
+  replica reads the deployed workload every 10 seconds and addresses it by the workload's name
+  ([media plane](docs/operations/media-plane.md)). It generates the plane's password and ingest secret, keeps them
+  protected with Data Protection and hands the password to the container as a provisioned credential, so back up the
+  key ring with the database. The chart no longer has `cameras.mediaPlane`, its MediaMTX and remux templates or the
+  plane's Secrets, and refuses a values file that still sets `cameras.mediaPlane` or a `backend.extraEnv` entry naming a
+  refused setting; viewer STUN servers are `cameras.viewerStunUrls`. Compose has no `media-plane` or `media-remux`
+  service, no profile, no `docker-compose.media-plane-secrets.yml` or `docker-compose.multi.profile-secrets.yml`, no
+  `deploy/mediamtx/` and no `CAMERAS_MEDIA_PLANE_*` variables; viewer STUN servers are `CAMERAS_VIEWER_STUN_URL_0` and
+  `_1`. The backend refuses to start while `Cameras:MediaPlane:Enabled`, `ControlAddress`, `SignallingAddress`,
+  `RemuxAddress`, `RtspAddress`, `Username`, `Password`, `IngestSecret` (each also as `_FILE` or `_REF`), `PlaneReadTimeout`,
+  `IngestBudget`, `WhepWait` or `EncoderHardware` is set, naming each. Until the application is deployed, cameras play
+  through their plugins. Deploy it, carry the old values over as its parameters, publish port 8189 with
+  `network.externalService` and point `lanHost`, `publicHost`, the router's forward and the firewall at the new
+  address; the old plane's Secret and Services can then be deleted
+  ([upgrading](docs/operations/upgrading.md#the-media-plane-is-a-reeve-application)).
+- The workloads library is 1.9.0 ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-190)). A workload
+  can publish the ports it marks external, as host ports on Docker or through a second NodePort or LoadBalancer
+  Service on Kubernetes, and can ask Kubernetes for a device plugin's resource without running privileged; the media
+  plane uses both. Kubernetes now deletes a Service of a workload that its current render no longer names. No
+  workload is applied again after the upgrade. Every application refuses a `workload.replicas` other than `1`.
 - The workloads library is 1.8.0 ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-180)). A
   workload that asks for a feature its provider lacks deploys with a reported fallback instead of being refused: the
   workload panel lists each degradation, the preflight carries a non-blocking `feature-degraded:<feature>` check per
@@ -116,6 +138,22 @@ Upgrading:
 - **Deploying the Matter bridge from its tab.** While the bridge is not deployed, the Matter Bridge Overview tab offers
   its settings, a review of what it needs and the deploy. Once it is deployed, the same card stops, starts, removes and
   reconfigures it ([Matter bridge](docs/operations/matter-bridge.md#deploying-it)).
+- **The media plane image.** `ghcr.io/reeve-iot/reeve-media-plane`, built from `services/media-plane/`, runs MediaMTX
+  and the go2rtc remux in one container under `tini`, as a non-root user with a read-only root filesystem, and ends
+  when either process ends. Its parameters set the announced hosts, STUN, the timeouts, the log level and VA-API
+  encoding; Reeve refuses an invalid value on the preview, the deploy and a parameter edit, naming the parameter
+  ([media plane reference](docs/reference/media-plane.md#parameters)).
+- **Deploying the media plane from its tab.** While the plane is not deployed, Integrations > Media Plane > Overview
+  offers its settings, a review of what it needs and the deploy; once it is deployed, the same card stops, starts,
+  updates and removes it, and removing it with its data forgets its credentials. The Cameras and Transcoding tabs say
+  when it is not deployed ([media plane](docs/operations/media-plane.md#deploying-it)).
+- **Publishing the media port, and a GPU, per provider.** The plane's port 8189 is published with
+  `network.externalService`: on every host interface with `host` on Docker, through a second `-external`
+  `LoadBalancer` or `NodePort` Service on Kubernetes, falling back with a report on a provider that lacks the choice.
+  A GPU reaches the plane as a device with its render group on Docker, and on Kubernetes as one resource of a device
+  plugin (`gpuResource`) without privileged mode, or as a device with privileged mode
+  ([publishing the media port](docs/operations/media-plane.md#publishing-the-media-port),
+  [hardware transcoding](docs/operations/media-plane.md#hardware-transcoding)).
 - **Updating an application.** An application keeps the manifest it was deployed with until the operator updates it.
   When a Reeve upgrade ships another version of its type, the Matter Bridge Overview card offers a review of the new
   version's settings and requirements and starts the update, which the workload update walk applies and rolls back
@@ -148,11 +186,19 @@ Upgrading:
   that moved within the 2 to 4 s its key takes to follow, not one or two status intervals later, and a pool without a
   host answers `not_pool_host` after a 2 s wait instead of waiting for the reports to go stale. While PostgreSQL cannot be read
   such a call ends without running ([requests between replicas](docs/architecture/cluster.md#requests-between-replicas)).
+- The media plane's read timeout and hardware encoder are parameters of the deployed plane, which every replica reads,
+  instead of backend settings; `Cameras:MediaPlane` keeps only `ViewerStunUrls`, `IngestAddress`, `PathReadyWait`,
+  `IngestCandidateGrace` and `IngestCapacity` ([backend settings](docs/reference/media-plane.md#backend-settings)).
+  The chart sets `IngestAddress` to each backend pod's own address and the Compose files to the backend service, so a
+  camera the plane cannot dial is served without a separate ingest switch.
 
 ### Fixed
 
 - A workload parameter form shows a manifest's integer and boolean defaults. It showed only text defaults, so an
   integer parameter started empty.
+- A workflow expression's `${now}` and its fields read the backend's clock, in a run and in the expression preview,
+  through ReeveWorkflow 1.4.0 (`@reeve-iot/workflow-*` 1.4.0 in the web app). They read the system clock, so the
+  end-to-end test clock did not reach them.
 
 ## [1.4.2] - 2026-12-15
 

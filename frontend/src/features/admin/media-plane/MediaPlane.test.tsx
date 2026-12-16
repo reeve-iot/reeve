@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -8,6 +8,7 @@ import { theme } from '../../../lib/theme'
 import { apiClient } from '../../../lib/api'
 import { useAuthStore } from '../../auth/authStore'
 import { formatTimestamp } from '../../../lib/formatDate'
+import type { ApplicationPreviewResponse, ApplicationType } from '../../../contracts/generated/applications'
 import type {
   MediaPlaneCamerasResponse,
   MediaPlaneHardwareResponse,
@@ -32,11 +33,20 @@ beforeEach(() => {
       email: 'admin@example.com',
       mustChangePassword: false,
       roles: ['Administrator'],
-      permissions: ['cameras.media.view', 'cameras.media.manage'],
+      permissions: ['cameras.media.view', 'cameras.media.manage', 'integrations.manage', 'workloads.approve'],
     },
     status: 'authenticated',
   })
 })
+
+const NOT_DEPLOYED = { planeConfigured: false, remuxConfigured: false, servesIngest: false, missingSettings: [] }
+
+function viewOnly() {
+  useAuthStore.setState({
+    user: { ...useAuthStore.getState().user!, permissions: ['cameras.media.view'] },
+    status: 'authenticated',
+  })
+}
 
 function wrap(ui: React.ReactElement) {
   const qc = new QueryClient({
@@ -74,66 +84,135 @@ const STATUS: MediaPlaneStatusResponse = {
   viewerIce: null,
 }
 
-describe('MediaPlaneOverviewPage', () => {
-  it('shows the deployment notice when the plane is not configured', async () => {
-    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({
-      ...STATUS,
-      deployment: {
-        planeConfigured: false, remuxConfigured: false, servesIngest: false,
-        missingSettings: ['Cameras:MediaPlane:Username'],
+const PLANE_TYPE: ApplicationType = {
+  typeId: 'media-plane',
+  displayName: 'Media plane',
+  version: '1.0.0',
+  singleton: true,
+  deploymentJson: JSON.stringify({
+    schemaVersion: 1,
+    workloads: [
+      {
+        id: 'media-plane',
+        parameters: [{ name: 'lanHost', displayName: 'LAN host', type: 'text' }],
       },
-    })
+    ],
+  }),
+}
+
+const PLANE_PREVIEW: ApplicationPreviewResponse = {
+  consent: {
+    ok: true,
+    error: null,
+    repositoryId: '00000000-0000-0000-0000-000000000000',
+    version: '1.0.0',
+    pluginTypeId: 'media-plane',
+    provider: 'docker',
+    requiresApprove: true,
+    workloads: [],
+  },
+  requirementsFingerprint: 'fingerprint-1',
+  requiresPrivilegedInstall: false,
+}
+
+describe('MediaPlaneOverviewPage', () => {
+  it('offers to deploy the plane on the overview while it is not deployed', async () => {
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({ ...STATUS, deployment: {
+        planeConfigured: false, remuxConfigured: false, servesIngest: false, missingSettings: [],
+      } })
+    vi.spyOn(apiClient.applications, 'types').mockResolvedValue([PLANE_TYPE])
+    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
+    vi.spyOn(apiClient.applications, 'preview').mockResolvedValue(PLANE_PREVIEW)
     wrap(<MediaPlaneOverviewPage />)
-    expect(await screen.findByText(/is not deployed in this installation/i)).toBeInTheDocument()
-    expect(screen.getByText(/Cameras:MediaPlane:Username/)).toBeInTheDocument()
+
+    const card = await screen.findByTestId('media-plane-deployment')
+    expect(await within(card).findByText('The media plane is not deployed')).toBeInTheDocument()
+    expect(await within(card).findByRole('button', { name: 'Review deployment' })).toBeInTheDocument()
+    expect(screen.queryByText(/cameras\.mediaPlane/)).not.toBeInTheDocument()
   })
 
-  it('renders each missing setting as its own code element, never as escaped markup', async () => {
+  it('reviews and deploys the media plane type with the fingerprint its review returned', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({ ...STATUS, deployment: NOT_DEPLOYED })
+    vi.spyOn(apiClient.applications, 'types').mockResolvedValue([PLANE_TYPE])
+    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
+    const preview = vi.spyOn(apiClient.applications, 'preview').mockResolvedValue(PLANE_PREVIEW)
+    const deploy = vi.spyOn(apiClient.applications, 'deploy').mockRejectedValue(new Error('stopped here'))
+    wrap(<MediaPlaneOverviewPage />)
+
+    await user.type(await screen.findByLabelText(/LAN host/), 'cameras.home.example')
+    await user.click(screen.getByRole('button', { name: 'Review deployment' }))
+    await user.click(await screen.findByTestId('media-plane-deploy'))
+
+    await screen.findByTestId('media-plane-deploy-error')
+    expect(preview).toHaveBeenCalledWith('media-plane', { parameters: { lanHost: 'cameras.home.example' } })
+    expect(deploy).toHaveBeenCalledWith('media-plane', {
+      parameters: { lanHost: 'cameras.home.example' },
+      requirementsFingerprint: 'fingerprint-1',
+    })
+  })
+
+  it('tells a viewer who cannot manage integrations that the plane is not deployed, without reading applications', async () => {
+    viewOnly()
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({ ...STATUS, deployment: NOT_DEPLOYED })
+    const types = vi.spyOn(apiClient.applications, 'types').mockResolvedValue([PLANE_TYPE])
+    const list = vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
+    wrap(<MediaPlaneOverviewPage />)
+
+    expect(await screen.findByTestId('media-plane-not-deployed-viewer')).toBeInTheDocument()
+    expect(screen.queryByTestId('media-plane-deployment')).not.toBeInTheDocument()
+    expect(types).not.toHaveBeenCalled()
+    expect(list).not.toHaveBeenCalled()
+  })
+
+  it('shows a viewer who cannot manage integrations nothing about deploying a plane that runs', async () => {
+    viewOnly()
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue(STATUS)
+    wrap(<MediaPlaneOverviewPage />)
+
+    await screen.findByText(/this replica/i)
+    expect(screen.queryByTestId('media-plane-not-deployed-viewer')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('media-plane-deployment')).not.toBeInTheDocument()
+  })
+
+  it('keeps the deployment card when the plane status cannot be read', async () => {
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockRejectedValue(new Error('gateway timeout'))
+    vi.spyOn(apiClient.applications, 'types').mockResolvedValue([PLANE_TYPE])
+    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
+    wrap(<MediaPlaneOverviewPage />)
+
+    expect(await screen.findByText('Media plane status is unavailable')).toBeInTheDocument()
+    expect(await screen.findByTestId('media-plane-deployment')).toBeInTheDocument()
+  })
+
+  it('names the backend setting ingest still lacks as its own code element, never as escaped markup', async () => {
     vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({
       ...STATUS,
       deployment: {
-        planeConfigured: false, remuxConfigured: false, servesIngest: false,
-        missingSettings: ['Cameras:MediaPlane:Enabled', 'Cameras:MediaPlane:Username'],
+        planeConfigured: true, remuxConfigured: true, servesIngest: false,
+        missingSettings: ['Cameras:MediaPlane:IngestAddress'],
       },
     })
     wrap(<MediaPlaneOverviewPage />)
 
-    expect((await screen.findByText('Cameras:MediaPlane:Enabled')).tagName).toBe('CODE')
-    expect(screen.getByText('Cameras:MediaPlane:Username').tagName).toBe('CODE')
+    const notice = await screen.findByTestId('media-plane-ingest-off')
+    expect(within(notice).getByText('Cameras:MediaPlane:IngestAddress').tagName).toBe('CODE')
     expect(screen.queryByText(/<\/code>/)).not.toBeInTheDocument()
   })
 
-  it('surfaces a missing setting that matches none of the three components', async () => {
-    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({
-      ...STATUS,
-      deployment: {
-        planeConfigured: false, remuxConfigured: false, servesIngest: false,
-        missingSettings: ['Cameras:MediaPlane:SomeKeyAddedLater'],
-      },
-    })
+  it('says nothing about ingest for a plane that is not deployed or one that serves it', async () => {
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({ ...STATUS, deployment: {
+        planeConfigured: false, remuxConfigured: false, servesIngest: false, missingSettings: [],
+      } })
     wrap(<MediaPlaneOverviewPage />)
+    await screen.findByText(/this replica/i)
+    expect(screen.queryByTestId('media-plane-ingest-off')).not.toBeInTheDocument()
 
-    expect(await screen.findByText(/not tied to a component/i)).toBeInTheDocument()
-    expect(screen.getByText('Cameras:MediaPlane:SomeKeyAddedLater')).toBeInTheDocument()
-  })
-
-  it('splits the missing keys across the notice each one belongs to', async () => {
-    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({
-      ...STATUS,
-      deployment: {
-        planeConfigured: true, remuxConfigured: false, servesIngest: false,
-        missingSettings: ['Cameras:MediaPlane:RemuxAddress', 'Cameras:MediaPlane:IngestSecret'],
-      },
-    })
+    cleanup()
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue(STATUS)
     wrap(<MediaPlaneOverviewPage />)
-
-    const remux = await screen.findByTestId('media-plane-not-deployed-remux')
-    const ingest = screen.getByTestId('media-plane-not-deployed-ingest')
-    expect(remux).toHaveTextContent('Cameras:MediaPlane:RemuxAddress')
-    expect(remux).not.toHaveTextContent('Cameras:MediaPlane:IngestSecret')
-    expect(ingest).toHaveTextContent('Cameras:MediaPlane:IngestSecret')
-    expect(ingest).not.toHaveTextContent('Cameras:MediaPlane:RemuxAddress')
-    expect(screen.queryByTestId('media-plane-not-deployed-plane')).not.toBeInTheDocument()
+    await screen.findByText(/this replica/i)
+    expect(screen.queryByTestId('media-plane-ingest-off')).not.toBeInTheDocument()
   })
 
   it('labels the ingest figure as belonging to this replica', async () => {
@@ -164,7 +243,7 @@ describe('MediaPlaneOverviewPage', () => {
 
     expect(await screen.findByText(/status is unavailable/i)).toBeInTheDocument()
     expect(screen.getByText(/gateway timeout/)).toBeInTheDocument()
-    expect(screen.queryByText(/is not deployed in this installation/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/the media plane is not deployed/i)).not.toBeInTheDocument()
   })
 
   it('distinguishes a deployed but unreachable plane from an undeployed one', async () => {
@@ -176,7 +255,7 @@ describe('MediaPlaneOverviewPage', () => {
     wrap(<MediaPlaneOverviewPage />)
 
     expect(await screen.findByText(/deployed but not answering/i)).toBeInTheDocument()
-    expect(screen.queryByText(/is not deployed in this installation/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/the media plane is not deployed/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/cameras\.mediaPlane\.enabled/)).not.toBeInTheDocument()
   })
 
@@ -394,19 +473,15 @@ describe('MediaPlaneCamerasPage', () => {
     expect(screen.queryByText(/no camera claims/i)).not.toBeInTheDocument()
   })
 
-  it('shows the deployment answer instead of the empty state when the plane is not deployed', async () => {
+  it('points to the overview instead of the empty state when the plane is not deployed', async () => {
     vi.spyOn(apiClient.mediaPlane, 'getCameras').mockResolvedValue({ cameras: [], orphanPaths: [] })
-    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({
-      ...STATUS,
-      deployment: {
-        planeConfigured: false, remuxConfigured: false, servesIngest: false,
-        missingSettings: ['Cameras:MediaPlane:Username'],
-      },
-    })
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({ ...STATUS, deployment: {
+        planeConfigured: false, remuxConfigured: false, servesIngest: false, missingSettings: [],
+      } })
     wrap(<MediaPlaneCamerasPage />)
 
-    expect(await screen.findByText(/is not deployed in this installation/i)).toBeInTheDocument()
-    expect(screen.getByText(/Cameras:MediaPlane:Username/)).toBeInTheDocument()
+    const notice = await screen.findByTestId('media-plane-not-deployed')
+    expect(within(notice).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/app/admin/media-plane')
     expect(screen.queryByText(/no camera is publishing/i)).not.toBeInTheDocument()
   })
 
@@ -416,7 +491,7 @@ describe('MediaPlaneCamerasPage', () => {
     wrap(<MediaPlaneCamerasPage />)
 
     expect(await screen.findByText(/no camera is publishing/i)).toBeInTheDocument()
-    expect(screen.queryByText(/is not deployed in this installation/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/the media plane is not deployed/i)).not.toBeInTheDocument()
   })
 
   it('reads an unreachable control API as an outage rather than as a quiet plane', async () => {
@@ -426,9 +501,9 @@ describe('MediaPlaneCamerasPage', () => {
 
     const alert = await screen.findByTestId('media-plane-control-api-unreachable')
     expect(alert).toHaveTextContent(/deployed but did not answer/i)
-    expect(alert).toHaveTextContent('Cameras:MediaPlane:Password')
+    expect(alert).not.toHaveTextContent('Cameras:MediaPlane')
     expect(screen.queryByText(/no camera is publishing/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/is not deployed in this installation/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/the media plane is not deployed/i)).not.toBeInTheDocument()
   })
 
   it('names the switches when both live rungs are off rather than reporting a quiet plane', async () => {
@@ -532,14 +607,15 @@ describe('MediaPlaneTranscodingPage', () => {
     expect(probedAt).not.toHaveTextContent(formatTimestamp(null))
   })
 
-  it('names the deployment values that would fix an unreachable accelerator', async () => {
+  it('names the plane parameters that would fix an unreachable accelerator', async () => {
     vi.spyOn(apiClient.mediaPlane, 'getHardware').mockResolvedValue(HARDWARE)
     vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue(STATUS)
     wrap(<MediaPlaneTranscodingPage />)
 
     const alert = await screen.findByTestId('media-plane-accelerator-missing')
-    expect(alert).toHaveTextContent('cameras.mediaPlane.remux.gpu.devicePath')
-    expect(alert).toHaveTextContent('cameras.mediaPlane.remux.gpu.renderGroupId')
+    expect(within(alert).getByText('gpu').tagName).toBe('CODE')
+    expect(within(alert).getByText('gpuResource').tagName).toBe('CODE')
+    expect(alert).not.toHaveTextContent('cameras.mediaPlane')
   })
 
   it('stays quiet when the configured accelerator is one the probe reached', async () => {
@@ -588,17 +664,12 @@ describe('MediaPlaneTranscodingPage', () => {
       probedAtUtc: '2026-09-08T10:00:00Z',
       entries: [],
     })
-    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({
-      ...STATUS,
-      deployment: {
-        planeConfigured: true, remuxConfigured: false, servesIngest: true,
-        missingSettings: ['Cameras:MediaPlane:RemuxAddress'],
-      },
-    })
+    vi.spyOn(apiClient.mediaPlane, 'getStatus').mockResolvedValue({ ...STATUS, deployment: {
+        planeConfigured: false, remuxConfigured: false, servesIngest: false, missingSettings: [],
+      } })
     wrap(<MediaPlaneTranscodingPage />)
 
-    expect(await screen.findByText(/is not deployed in this installation/i)).toBeInTheDocument()
-    expect(screen.getByText('Cameras:MediaPlane:RemuxAddress')).toBeInTheDocument()
+    expect(await screen.findByTestId('media-plane-not-deployed')).toBeInTheDocument()
     expect(screen.queryByTestId('media-plane-probe-unreachable')).not.toBeInTheDocument()
     expect(screen.queryByText(/no accelerator configured/i)).not.toBeInTheDocument()
     expect(screen.queryByTestId('media-plane-probed-at')).not.toBeInTheDocument()

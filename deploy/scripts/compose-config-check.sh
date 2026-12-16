@@ -2,43 +2,66 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-VALUES_ENV=$(mktemp)
 DOCKER_ENV=$(mktemp)
-trap 'rm -f "$VALUES_ENV" "$DOCKER_ENV"' EXIT HUP INT TERM
-cat > "$VALUES_ENV" <<'EOF'
-CAMERAS_MEDIA_PLANE_PASSWORD=probe-password
-CAMERAS_MEDIA_PLANE_INGEST_SECRET=probe-ingest-secret
-EOF
+HARNESS_ENV=$(mktemp)
+RENDERED=$(mktemp)
+trap 'rm -f "$DOCKER_ENV" "$HARNESS_ENV" "$RENDERED"' EXIT HUP INT TERM
 printf 'DOCKER_GID=4242\n' > "$DOCKER_ENV"
+cat > "$HARNESS_ENV" <<'EOF'
+DOCKER_GID=4242
+E2E_POOL_IMAGE_DIGEST=sha256:0000000000000000000000000000000000000000000000000000000000000000
+ROLL_IMAGE_1=a
+ROLL_IMAGE_2=a
+ROLL_IMAGE_3=a
+ROLL_SECRET_POSTGRES_PASSWORD=x
+ROLL_SECRET_JWT_SIGNING_KEY=x
+ROLL_SECRET_BOOTSTRAP_ADMIN_PASSWORD=x
+ROLL_SECRET_OIDC_STATE_SIGNING_KEY=x
+ROLL_SECRET_REDIS_PASSWORD=x
+ROLL_SECRET_CLUSTER_ASK_KEY=x
+EOF
+
+NO_COMPOSE_MEDIA_PLANE='
+import json, sys
+label = sys.argv[1]
+refused = {"cameras__mediaplane__" + key.casefold() for key in (
+    "Enabled", "ControlAddress", "SignallingAddress", "RemuxAddress", "RtspAddress", "Username", "Password",
+    "Password_FILE", "Password_REF", "IngestSecret", "IngestSecret_FILE", "IngestSecret_REF", "PlaneReadTimeout",
+    "IngestBudget", "WhepWait",
+    "EncoderHardware")}
+config = json.load(sys.stdin)
+for name, service in sorted(config["services"].items()):
+    if name in ("media-plane", "media-remux"):
+        sys.exit("%s: Compose runs %s, but Reeve deploys the media plane as an application" % (label, name))
+    image = (service.get("image") or "").casefold()
+    if "mediamtx" in image or "go2rtc" in image:
+        sys.exit("%s: %s runs %s, but Reeve deploys the media plane as an application" % (label, name, image))
+    leftovers = sorted(key for key in service.get("environment") or {} if key.casefold() in refused)
+    if leftovers:
+        sys.exit("%s: %s sets %s, which the backend refuses at start" % (label, name, ", ".join(leftovers)))
+stale = sorted(name for name in config.get("secrets") or {} if "media_plane" in name.casefold())
+if stale:
+    sys.exit("%s: the stack declares media plane secrets %r, which Reeve now generates" % (label, stale))
+'
+
+INGEST_CHECK='
+import json, sys
+services = json.load(sys.stdin)["services"]
+for pair in sys.argv[1:]:
+    name, host = pair.split("=")
+    got = services[name]["environment"].get("Cameras__MediaPlane__IngestAddress")
+    if got != "http://%s:8080/" % host:
+        sys.exit("%s does not give the media plane its own ingest address http://%s:8080/: %r" % (name, host, got))
+'
 
 check() {
   label=$1
   shift
   printf 'Checking Compose configuration: %s\n' "$label"
-  docker compose --env-file .env.example "$@" --profile '*' config --format json \
-    | python3 scripts/check-compose-secret-sources.py
+  docker compose --env-file .env.example "$@" --profile '*' config --format json > "$RENDERED"
+  python3 scripts/check-compose-secret-sources.py < "$RENDERED"
+  python3 -c "$NO_COMPOSE_MEDIA_PLANE" "$label" < "$RENDERED"
 }
-
-check_values() {
-  label=$1
-  shift
-  printf 'Checking Compose configuration with profile values set: %s\n' "$label"
-  docker compose --env-file .env.example --env-file "$VALUES_ENV" "$@" --profile '*' config --format json \
-    | python3 scripts/check-compose-secret-sources.py
-}
-
-printf 'Checking the media plane timers share one variable\n'
-CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS=12 docker compose --env-file .env.example -f docker-compose.yml \
-  --profile '*' config --format json | python3 -c '
-import json, sys
-services = json.load(sys.stdin)["services"]
-plane = services["media-plane"]["environment"]
-backend = services["backend"]["environment"]
-got = [plane["MTX_READTIMEOUT"], plane["MTX_WEBRTCHANDSHAKETIMEOUT"],
-       plane["MTX_PATHDEFAULTS_SOURCEONDEMANDSTARTTIMEOUT"], backend["Cameras__MediaPlane__PlaneReadTimeout"]]
-if got != ["12s", "12s", "12s", "00:00:12"]:
-    sys.exit("media plane timers do not follow CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS: %r" % got)
-'
 
 DOCKER_SOCKET_CHECK='
 import json, sys
@@ -149,6 +172,8 @@ if pool_tokens & set(config.get("secrets", {})):
     sys.exit("the base stack declares a pool token secret: %r" % sorted(config["secrets"]))
 backend_serves_its_pool("backend", "backend")
 '
+docker compose --env-file .env.example -f docker-compose.yml config --format json \
+  | python3 -c "$INGEST_CHECK" backend=backend
 
 printf 'Checking the Docker workloads overlay advertises the egress proxy on the workload network\n'
 DOCKER_GID=4242 docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
@@ -158,6 +183,9 @@ backend_serves_its_pool("backend", "reeve-backend", networks=False)
 if "reeve-backend" not in services["backend"]["networks"]["reeve-workloads"].get("aliases", []):
     sys.exit("the backend is not reeve-backend on the workload network, where the pools reach its egress proxy")
 '
+DOCKER_GID=4242 docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.docker-workloads.yml \
+  config --format json \
+  | python3 -c "$INGEST_CHECK" backend=reeve-backend
 
 printf 'Checking every multi-replica backend advertises its own egress address and no backend holds a pool token\n'
 docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml -f docker-compose.multi.yml \
@@ -171,6 +199,9 @@ for name in ("backend2", "backend3"):
     if services[name].get("image") != built or services[name].get("pull_policy") != "never":
         sys.exit("%s does not run the built image without pulling: %r" % (name, services[name].get("image")))
 '
+docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml -f docker-compose.multi.yml \
+  config --format json \
+  | python3 -c "$INGEST_CHECK" backend=backend backend2=backend2 backend3=backend3
 printf 'Checking the e2e stack runs the default pool as a connecting service with a restart policy and a readiness healthcheck\n'
 DOCKER_GID=4242 E2E_POOL_IMAGE_DIGEST=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
   docker compose --env-file .env.example -f docker-compose.e2e.yml config --format json \
@@ -215,3 +246,35 @@ config = json.load(sys.stdin)
 if {"default-pool", "plugin-pool"} & set(config["services"]) or "plugin_pool_token" in config.get("secrets", {}):
     sys.exit("the roll stack still runs a pool or holds its token")
 '
+
+check 'Default' \
+  -f docker-compose.yml
+check 'Docker workloads' \
+  --env-file "$DOCKER_ENV" -f docker-compose.yml -f docker-compose.docker-workloads.yml
+check 'Single provider with Docker workloads' \
+  --env-file "$DOCKER_ENV" -f docker-compose.yml -f docker-compose.secret-providers.yml \
+  -f docker-compose.docker-workloads.yml
+check 'Multi-replica' \
+  -f docker-compose.yml -f docker-compose.multi.yml
+check 'Single provider' \
+  -f docker-compose.yml -f docker-compose.secret-providers.yml
+check 'Multi provider' \
+  -f docker-compose.yml -f docker-compose.secret-providers.yml \
+  -f docker-compose.multi.yml -f docker-compose.multi.secret-providers.yml
+check 'Single Agent' \
+  -f docker-compose.yml -f docker-compose.secret-providers.yml \
+  -f docker-compose.secret-providers-agent.yml
+check 'Multi Agent' \
+  -f docker-compose.yml -f docker-compose.secret-providers.yml -f docker-compose.multi.yml \
+  -f docker-compose.multi.secret-providers.yml -f docker-compose.secret-providers-agent.yml \
+  -f docker-compose.multi.secret-providers-agent.yml
+check 'Observation' \
+  -f docker-compose.yml -f docker-compose.multi.yml -f docker-compose.observation.yml
+check 'Roll' \
+  --env-file "$HARNESS_ENV" -f docker-compose.yml -f docker-compose.multi.yml -f docker-compose.roll.yml
+check 'End-to-end' \
+  --env-file "$HARNESS_ENV" -f docker-compose.e2e.yml
+check 'Test' \
+  -f docker-compose.test.yml
+
+printf 'All documented Compose configurations are valid.\n'

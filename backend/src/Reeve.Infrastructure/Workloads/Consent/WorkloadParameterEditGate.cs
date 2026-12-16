@@ -100,6 +100,11 @@ public sealed partial class WorkloadParameterEditGate(
 
         var (instance, judged, inputs) = loadStep.Value!;
 
+        if (ApplicationParameterRules.Refusal(instance.GroupId, newValues) is { } parameterRefusal)
+        {
+            return new(WorkloadParameterEditGateOutcome.ValidationFailed, Error: parameterRefusal);
+        }
+
         var secretStep = await ValidateSecretsAsync(instance, inputs, newValues, actorUserId, cancellationToken).ConfigureAwait(false);
         if (secretStep.Refusal is { } secretRefusal)
         {
@@ -513,6 +518,7 @@ public sealed partial class WorkloadParameterEditGate(
 
     internal static bool PathsEqual(WorkloadPrivilegeRequirements before, WorkloadPrivilegeRequirements after)
         => before.DevicePaths.SetEquals(after.DevicePaths)
+           && before.DeviceResources.SetEquals(after.DeviceResources)
            && before.DbusPaths.SetEquals(after.DbusPaths)
            && before.HostPaths.SetEquals(after.HostPaths);
 

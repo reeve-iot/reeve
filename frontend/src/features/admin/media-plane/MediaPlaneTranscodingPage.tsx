@@ -17,13 +17,10 @@ import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import type { MediaPlaneHardwareResponse, MediaPlaneStatusResponse } from '../../../contracts/generated/plugins'
 import { MediaPlaneShell, MediaPlaneSwitchControls, NotDeployedNotice } from './shared'
-import { splitMissingSettings } from './format'
 import { Timestamp } from '../../../lib/Timestamp'
 
 const SUBTITLE =
   'What the remux can encode with, and how much is being re-encoded now.'
-
-const GPU_VALUES = 'cameras.mediaPlane.remux.gpu'
 
 function isConfiguredReachable(hardware: MediaPlaneHardwareResponse): boolean {
   const configured = hardware.configuredEncoderHardware
@@ -109,10 +106,9 @@ function ConfiguredCard({
           </Button>
         </Stack>
         <Typography variant="body2" color="textSecondary">
-          Set by <code>{GPU_VALUES}</code> in the Helm chart: enabling it binds a card and names the
-          accelerator. With it off every re-encode is a software one, on the CPU budget in{' '}
-          <code>cameras.mediaPlane.remux.resources</code>. The Compose stack binds no card at all, so an
-          installation running from it always reads as software here.
+          Set by the media plane's <code>encoder</code> parameter on the Overview tab, with the card it uses named in{' '}
+          <code>gpu</code> (a render device) or <code>gpuResource</code> (a device plugin's resource on Kubernetes).
+          With <code>none</code> every re-encode is a software one, on the plane's CPU budget.
         </Typography>
         <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 2 }} data-testid="media-plane-probed-at">
           {hardware.remuxReachable
@@ -156,9 +152,9 @@ function ProbeCard({ hardware }: { hardware: MediaPlaneHardwareResponse }) {
                   {`The deployment asked for ${configured} and the probe could not reach it`}
                 </Typography>
                 <Typography variant="body2" color="textSecondary">
-                  Encodes fall back to software. The usual cause is a missing <code>{GPU_VALUES}.devicePath</code>{' '}
-                  or <code>{GPU_VALUES}.renderGroupId</code> on the node this pod landed on — a device path
-                  means nothing on a node that has no such device, and the group is what makes it readable.
+                  Encodes fall back to software. The usual cause is a <code>gpu</code> or <code>gpuResource</code>{' '}
+                  parameter that names no device on the node the plane runs on, or a render group Reeve has not seen
+                  on that node, which leaves the device unreadable.
                 </Typography>
               </Alert>
             )}
@@ -232,12 +228,7 @@ export function MediaPlaneTranscodingPage() {
   if (deployment && !deployment.remuxConfigured) {
     return (
       <MediaPlaneShell title="Transcoding" subtitle={SUBTITLE}>
-        <NotDeployedNotice
-          component="The remux"
-          helmValue="cameras.mediaPlane.remux.enabled: true"
-          composeHint={<>the <code>media-plane</code> profile starts the remux container beside the plane.</>}
-          missingSettings={splitMissingSettings(deployment.missingSettings).remux}
-        />
+        <NotDeployedNotice />
       </MediaPlaneShell>
     )
   }

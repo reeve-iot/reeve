@@ -403,7 +403,7 @@ public sealed class HostBootstrapChainGoldenTests
                 .Returns(call => new WorkloadTokenMintResult(
                     "rwt_revealed",
                     new WorkloadTokenInfo(Guid.Empty, call.Arg<Guid>(), "rwt_reve", Now, null, null, true)));
-            services.AddSingleton<IWorkloadCredentialPort>(new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens()));
+            services.AddSingleton<IWorkloadCredentialPort>(new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials()));
         }
 
         public async Task<WorkloadDesiredSpec> RenderRuntimeAsync(WorkloadInstance instance)

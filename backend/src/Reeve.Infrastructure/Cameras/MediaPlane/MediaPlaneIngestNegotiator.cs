@@ -13,7 +13,7 @@ public sealed record MediaPlaneIngestNegotiation(
 
 public sealed class MediaPlaneIngestNegotiator(
     ICameraWebRtcSessionOpener opener,
-    IOptions<CameraMediaPlaneOptions> options,
+    IMediaPlaneSettings mediaPlane,
     ILogger<MediaPlaneIngestNegotiator> logger,
     TimeProvider? timeProvider = null)
 {
@@ -26,7 +26,7 @@ public sealed class MediaPlaneIngestNegotiator(
         CancellationToken cancellationToken)
     {
         var collector = new Collector();
-        using var deadline = new CancellationTokenSource(options.Value.IngestBudget, clock);
+        using var deadline = new CancellationTokenSource(mediaPlane.Current.IngestBudget, clock);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
 
         ICameraWebRtcSession? session = null;
@@ -52,7 +52,7 @@ public sealed class MediaPlaneIngestNegotiator(
                     budget.Token)
                 .ConfigureAwait(false);
 
-            var answer = await collector.AnswerAsync(options.Value.IngestCandidateGrace, clock, budget.Token)
+            var answer = await collector.AnswerAsync(mediaPlane.Current.IngestCandidateGrace, clock, budget.Token)
                 .ConfigureAwait(false);
 
             if (answer is null)

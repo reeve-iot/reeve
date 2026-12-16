@@ -250,7 +250,7 @@ public sealed class TakeoverArtifactRevealTests
         services.AddSingleton<Reeve.Infrastructure.Applications.IPluginPoolWorkloads>(new FixedPluginPoolWorkloads());
         services.AddScoped<IWorkloadHostBootstrapSource, ReeveWorkloadHostBootstrapSource>();
         services.AddSingleton<IWorkloadCredentialPort>(
-            new Reeve.Infrastructure.Workloads.WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens()));
+            new Reeve.Infrastructure.Workloads.WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials()));
         services.AddSingleton<IWorkloadAuditSink>(audit);
         services.AddSingleton<IWorkloadArtifactRendererRegistry>(RealRegistry());
         services.AddSingleton<IWorkloadProvider>(new InMemoryWorkloadProvider(ManualProvider.Descriptor));

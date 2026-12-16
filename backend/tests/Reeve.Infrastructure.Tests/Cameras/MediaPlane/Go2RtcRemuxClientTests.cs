@@ -90,9 +90,8 @@ public class Go2RtcRemuxClientTests
 
     private static Go2RtcRemuxClient Client(Remux remux, bool deployed = true, TimeSpan? patience = null)
     {
-        var options = Options.Create(new CameraMediaPlaneOptions
+        var options = FixedMediaPlaneSettings.Of(new MediaPlaneSettings
         {
-            Enabled = true,
             ControlAddress = new Uri("http://plane.invalid:9997/"),
             SignallingAddress = new Uri("http://plane.invalid:8889/"),
             Username = "reeve",
@@ -403,9 +402,8 @@ public class Go2RtcRemuxClientTests
 
     private static Go2RtcRemuxClient RemuxOver(HttpMessageHandler handler) =>
         new(new HttpClient(handler),
-            Options.Create(new CameraMediaPlaneOptions
+            FixedMediaPlaneSettings.Of(new MediaPlaneSettings
             {
-                Enabled = true,
                 ControlAddress = new Uri("http://plane.invalid:9997/"),
                 SignallingAddress = new Uri("http://plane.invalid:8889/"),
                 Username = "reeve",

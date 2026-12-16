@@ -204,7 +204,7 @@ To bring the block back, set the switch to `true` and restart every replica, or 
 | `ForceTranscode` | `false` | Always transcode. Requires `Transcoding` |
 
 - The panel shows the switches read-only, and `PUT api/admin/media-plane/switches` answers `409`.
-- A switch is effective only while the chart deploys what it needs: the media plane for WebRTC, the remux for fMP4 and transcoding.
+- A switch is effective only while the deployed `media-plane` application provides what it needs ([media plane](media-plane.md)).
 - Every replica reads the section live. A change reaches the next viewer without a restart. A viewer already watching keeps their session.
 - A declared change leaves no audit entry. Each replica logs it.
 

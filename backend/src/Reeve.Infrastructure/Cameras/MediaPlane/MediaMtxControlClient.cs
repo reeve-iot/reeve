@@ -12,7 +12,7 @@ namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
 public sealed partial class MediaMtxControlClient(
     HttpClient http,
-    IOptions<CameraMediaPlaneOptions> options,
+    IMediaPlaneSettings mediaPlane,
     MediaPlaneAddRefusals refusals,
     MediaPlaneUnreadyPaths unready,
     MediaPlaneRegisteredCredentials credentials,
@@ -118,7 +118,7 @@ public sealed partial class MediaMtxControlClient(
 
     private async Task AwaitReadyAsync(string path, bool heldOpen, CancellationToken cancellationToken)
     {
-        var budget = options.Value.PathReadyWait;
+        var budget = mediaPlane.Current.PathReadyWait;
         if (!heldOpen || budget <= TimeSpan.Zero || unready.GaveUpRecently(path))
         {
             return;
@@ -149,7 +149,7 @@ public sealed partial class MediaMtxControlClient(
 
     private async Task<bool> IsReadyAsync(string path, CancellationToken cancellationToken)
     {
-        var control = options.Value.ControlAddress;
+        var control = mediaPlane.Current.ControlAddress;
         if (control is null)
         {
             return false;
@@ -373,7 +373,7 @@ public sealed partial class MediaMtxControlClient(
     private async Task<Page<T>?> PageAsync<T>(
         string route, int page, Func<JsonElement, T?> project, CancellationToken cancellationToken)
     {
-        var control = options.Value.ControlAddress;
+        var control = mediaPlane.Current.ControlAddress;
         if (control is null)
         {
             return null;
@@ -455,7 +455,7 @@ public sealed partial class MediaMtxControlClient(
 
     public async Task<int?> ReaderCountAsync(string path, CancellationToken cancellationToken)
     {
-        var control = options.Value.ControlAddress;
+        var control = mediaPlane.Current.ControlAddress;
         if (control is null)
         {
             return null;
@@ -491,7 +491,7 @@ public sealed partial class MediaMtxControlClient(
 
     public async Task<string?> PublishedVideoCodecAsync(string path, CancellationToken cancellationToken)
     {
-        var control = options.Value.ControlAddress;
+        var control = mediaPlane.Current.ControlAddress;
         if (control is null)
         {
             return null;
@@ -539,7 +539,7 @@ public sealed partial class MediaMtxControlClient(
 
     private async Task<Registration> ReadRegistrationAsync(string path, CancellationToken cancellationToken)
     {
-        var control = options.Value.ControlAddress;
+        var control = mediaPlane.Current.ControlAddress;
         if (control is null)
         {
             return Registration.Unknown();
@@ -594,7 +594,7 @@ public sealed partial class MediaMtxControlClient(
     private HttpRequestMessage Request(HttpMethod method, Uri uri)
     {
         var request = new HttpRequestMessage(method, uri);
-        var credential = options.Value.AuthenticationHeader();
+        var credential = mediaPlane.Current.AuthenticationHeader();
         if (credential is not null)
         {
             request.Headers.Authorization = credential;
@@ -612,7 +612,7 @@ public sealed partial class MediaMtxControlClient(
         MediaPlaneSource? source,
         CancellationToken cancellationToken)
     {
-        var control = options.Value.ControlAddress;
+        var control = mediaPlane.Current.ControlAddress;
         if (control is null)
         {
             return null;

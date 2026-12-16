@@ -86,7 +86,7 @@ public class MediaPlaneIngestNegotiatorTests
 
     private static MediaPlaneIngestNegotiator Negotiator(Camera camera, TimeSpan? budget = null) =>
         new(camera,
-            Options.Create(new CameraMediaPlaneOptions
+            FixedMediaPlaneSettings.Of(new MediaPlaneSettings
             {
                 IngestBudget = budget ?? TimeSpan.FromSeconds(5),
                 IngestCandidateGrace = TimeSpan.FromMilliseconds(150),
@@ -200,11 +200,11 @@ public class MediaPlaneIngestNegotiatorTests
     }
 
     private static async Task<MediaPlaneIngestNegotiation> NegotiateWithCameraAnsweringAfter(
-        TimeSpan? answersAfter, CameraMediaPlaneOptions options, Camera camera)
+        TimeSpan? answersAfter, MediaPlaneSettings options, Camera camera)
     {
         var time = new CountingTime();
         var negotiation = new MediaPlaneIngestNegotiator(
-                camera, Options.Create(options), NullLogger<MediaPlaneIngestNegotiator>.Instance, time)
+                camera, FixedMediaPlaneSettings.Of(options), NullLogger<MediaPlaneIngestNegotiator>.Instance, time)
             .NegotiateAsync(Instance, "front-door", Offer, CancellationToken.None);
         await camera.Offered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
@@ -230,7 +230,7 @@ public class MediaPlaneIngestNegotiatorTests
         var camera = new Camera { WhenOffered = _ => Task.CompletedTask };
 
         var result = await NegotiateWithCameraAnsweringAfter(
-            TimeSpan.FromSeconds(10), new CameraMediaPlaneOptions(), camera);
+            TimeSpan.FromSeconds(10), new MediaPlaneSettings(), camera);
 
         result.AnswerSdp.Should().NotBeNull();
         result.Session.Should().BeSameAs(camera);
@@ -244,7 +244,7 @@ public class MediaPlaneIngestNegotiatorTests
         int planeReadSeconds, bool served)
     {
         var camera = new Camera { WhenOffered = _ => Task.CompletedTask };
-        var options = new CameraMediaPlaneOptions { PlaneReadTimeout = TimeSpan.FromSeconds(planeReadSeconds) };
+        var options = new MediaPlaneSettings { PlaneReadTimeout = TimeSpan.FromSeconds(planeReadSeconds) };
 
         var result = await NegotiateWithCameraAnsweringAfter(TimeSpan.FromSeconds(10), options, camera);
 
@@ -257,7 +257,7 @@ public class MediaPlaneIngestNegotiatorTests
     {
         var camera = new Camera { WhenOffered = _ => Task.CompletedTask };
 
-        var result = await NegotiateWithCameraAnsweringAfter(null, new CameraMediaPlaneOptions(), camera);
+        var result = await NegotiateWithCameraAnsweringAfter(null, new MediaPlaneSettings(), camera);
 
         result.AnswerSdp.Should().BeNull();
         result.Session.Should().BeNull();

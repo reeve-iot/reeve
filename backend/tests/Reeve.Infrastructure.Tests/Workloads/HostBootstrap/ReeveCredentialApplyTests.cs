@@ -179,6 +179,7 @@ public sealed class ReeveCredentialApplyTests
             services.AddSingleton(Substitute.For<IAuditWriter>());
             services.AddSingleton(Substitute.For<IWorkloadSessionTerminator>());
             services.AddScoped<IWorkloadTokenService, WorkloadTokenService>();
+            services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneCredentials>(new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
             services.AddScoped<IWorkloadCredentialPort, WorkloadCredentialPort>();
         };
     }
@@ -186,6 +187,7 @@ public sealed class ReeveCredentialApplyTests
     private static Action<IServiceCollection> Port(RecordingWorkloadTokenService tokens) => services =>
     {
         services.AddScoped<IWorkloadTokenService>(_ => tokens);
+        services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneCredentials>(new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
         services.AddScoped<IWorkloadCredentialPort, WorkloadCredentialPort>();
     };
 

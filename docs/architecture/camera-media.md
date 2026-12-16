@@ -4,7 +4,7 @@ How a camera's picture reaches a viewer, and the rules that keep that path priva
 transport and the media plane's viewer side are on [camera-webrtc-signalling.md](camera-webrtc-signalling.md).
 
 A camera is a canonical device whose media lives in a plugin's workload, or only inside an optional shared
-**media plane** the operator deploys. The backend owns every route a client knows. It proxies bytes from a
+**media plane**, the `media-plane` application the operator deploys from the panel. The backend owns every route a client knows. It proxies bytes from a
 **media origin** the plugin declares, relays the negotiation of a peer connection, or registers the camera on
 the media plane and relays the viewer's negotiation with it. Reeve core stores no video and no snapshots.
 
@@ -361,7 +361,8 @@ the plane is the viewer's peer.
 
 ## The shared media plane
 
-The shared media plane is an optional media server (MediaMTX) the operator deploys for the whole installation.
+The shared media plane is an optional media server (MediaMTX with the go2rtc remux, in one container) that Reeve
+deploys for the whole installation as the `media-plane` application, and that every backend replica finds on its own.
 A plugin says where the plane may pull one of its cameras from, the host registers the camera on the plane and
 relays the viewer's negotiation with it, and a camera the plane cannot take keeps the transport it already had.
 How it works is in [Media plane](../reference/media-plane.md); running it is in
@@ -371,7 +372,7 @@ How it works is in [Media plane](../reference/media-plane.md); running it is in
 
 The camera proxy client and the media-plane control and remux clients do not register with the guarded outbound
 handler described in [Every outbound client is guarded](constraints.md#every-outbound-client-is-guarded). That
-guard refuses private ranges, and a workload's ClusterIP or a plane address on the pod network is exactly that. The
+guard refuses private ranges, and a workload's ClusterIP or the plane's workload address is exactly that. The
 origin is the owning plugin's or the operator's to name, confined by the origin rules above, with redirects
 disabled. What this exposes, and why it is accepted, is on [network egress](security/network-egress.md) and
 [known limitations](security/known-limitations.md).

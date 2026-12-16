@@ -115,50 +115,35 @@ provider; the provider overlay does not set them. Configure the KEK as a separat
 
 Rotation and recovery are in [Configuration](configuration.md#data-protection-key-encryption-key).
 
-## Optional profile credentials
+## Credentials Reeve generates
 
-The media plane is an opt-in Compose addition with its own credential overlays:
-
-| Overlay | Supplies | Files under `deploy/secrets/` |
-|---|---|---|
-| `docker-compose.media-plane-secrets.yml` | The media plane's `Password` and `IngestSecret` to the backend | `cameras-media-plane-password`, `cameras-media-plane-ingest-secret` |
-| `docker-compose.multi.profile-secrets.yml` | The same profile credentials to replicas two and three | as above |
-
-Create the files with restrictive host permissions. A plugin pool needs no file: Reeve generates its token and keeps
-it, protected with the Data Protection key ring ([plugin pools](plugin-pools.md#the-token-and-its-rotation)).
-
-MediaMTX has no file-backed setting for its internal user's password. With the `media-plane` profile, set
-`CAMERAS_MEDIA_PLANE_PASSWORD` in the Compose environment; Compose passes it only to the MediaMTX process.
-It must equal the value in `deploy/secrets/cameras-media-plane-password`, and it is limited to the
-characters MediaMTX accepts (see [the camera media plane](media-plane.md)). Keep it
-out of shell history, and protect the Docker daemon, which can inspect container environments.
+The Compose stack holds no file for an optional component. Reeve generates and keeps the credentials of what it
+deploys as an application, protected with the Data Protection key ring: a plugin pool's token
+([plugin pools](plugin-pools.md#the-token-and-its-rotation)) and the media plane's password and ingest secret
+([media plane](media-plane.md#credentials)). Back up the key ring with the database.
 
 ## Supported Compose file combinations
 
-Run these from `deploy/`, adding `--profile '*'` to include the profile services. Files are listed in
-order. The multi provider files extend their single provider files, and the multi profile-secrets file
-supplies credentials to replicas two and three.
+Run these from `deploy/`. Files are listed in order, and the multi provider files extend their single provider files.
+No Compose file has a profile.
 
 | Configuration | `-f` files, in order |
 |---|---|
 | Default | `docker-compose.yml` |
+| Docker workloads | `docker-compose.yml`, `docker-compose.docker-workloads.yml` |
+| Single provider with Docker workloads | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.docker-workloads.yml` |
 | Multi-replica | `docker-compose.yml`, `docker-compose.multi.yml` |
-| Profiles | `docker-compose.yml`, `docker-compose.media-plane-secrets.yml` |
-| Multi-replica profiles | `docker-compose.yml`, `docker-compose.multi.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
 | Single provider | `docker-compose.yml`, `docker-compose.secret-providers.yml` |
 | Multi provider | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.multi.yml`, `docker-compose.multi.secret-providers.yml` |
-| Single provider with profiles | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.media-plane-secrets.yml` |
-| Multi provider with profiles | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.multi.yml`, `docker-compose.multi.secret-providers.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
 | Single Agent | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.secret-providers-agent.yml` |
 | Multi Agent | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.multi.yml`, `docker-compose.multi.secret-providers.yml`, `docker-compose.secret-providers-agent.yml`, `docker-compose.multi.secret-providers-agent.yml` |
-| Single Agent with profiles | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.secret-providers-agent.yml`, `docker-compose.media-plane-secrets.yml` |
-| Multi Agent with profiles | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.multi.yml`, `docker-compose.multi.secret-providers.yml`, `docker-compose.secret-providers-agent.yml`, `docker-compose.multi.secret-providers-agent.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
 
-`scripts/compose-config-check.sh` renders every row with `docker compose config --format json` and checks
-that no service has two sources (value, `_FILE`, `_REF`) for one secret. An empty value or reference is
-ignored by the backend; a `_FILE` setting is a source even when its path is empty. It checks every row again
-with non-empty profile values, taking the remaining settings from `.env.example`. Run it by hand after changing
-an overlay. CI runs it when a Compose file, `.env.example` or a file under `deploy/scripts/` or `deploy/balancer/` changes.
+`scripts/compose-config-check.sh` renders every row, and the observation, roll, end-to-end and test harnesses, with
+`docker compose config --format json`. It checks that no service has two sources (value, `_FILE`, `_REF`) for one
+secret, and that no row runs a media plane of its own (a `media-plane` or `media-remux` service, a MediaMTX or go2rtc
+image) or sets a `Cameras__MediaPlane__` setting the backend refuses. An empty value or reference is ignored by the
+backend; a `_FILE` setting is a source even when its path is empty. Run it by hand after changing an overlay. CI runs it
+when a Compose file, `.env.example` or a file under `deploy/scripts/` or `deploy/balancer/` changes.
 
 ## Moving stored secrets to a provider
 

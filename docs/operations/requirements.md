@@ -13,7 +13,7 @@ What a Reeve installation needs from the machines, the network and the clients. 
 | Redis 8.4 or newer | yes | Sessions, cache, queues and cross-replica coordination. Mandatory on every installation, one replica included. A server below 8.4 aborts the backend's start |
 | MQTT broker | only for MQTT integrations | Zigbee2MQTT and the other MQTT plugins, which connect to the broker named in their configuration. Reeve ships none: run your own, any MQTT 3.1.1 or 5 broker. The host itself and sidecar workloads never use one |
 | Matter bridge sidecar | optional | Exposes Reeve devices to Apple, Google, Alexa and Home Assistant; see [Matter bridge](matter-bridge.md) |
-| Camera media plane (MediaMTX and go2rtc) | optional | One shared media server for cameras and viewers; see [the camera media plane](media-plane.md) |
+| Camera media plane (MediaMTX and go2rtc) | optional | One shared media server for cameras and viewers, deployed by Reeve as an application on Docker or Kubernetes; see [the camera media plane](media-plane.md) |
 | Workload sidecars | per plugin | Plugin-declared containers run under the Kubernetes, Docker or manual provider |
 | Plugin pool | optional | A container of the backend's own image that runs plugin types apart from the backend, on the network of the site; see [plugin pools](plugin-pools.md) |
 
@@ -22,7 +22,7 @@ Bring your own; see [Observability](observability.md) and [Backup and restore](b
 
 ## Platform
 
-- **Images.** The published images (`ghcr.io/reeve-iot/reeve-backend`, `reeve-frontend` and `reeve-matter-bridge`) are multi-architecture images for linux/amd64 and linux/arm64. The backend image is built on Microsoft's
+- **Images.** The published images (`ghcr.io/reeve-iot/reeve-backend`, `reeve-frontend`, `reeve-matter-bridge` and `reeve-media-plane`) are multi-architecture images for linux/amd64 and linux/arm64. The backend image is built on Microsoft's
   `aspnet:11.0` image, whose userland is Ubuntu 26.04 LTS (glibc 2.43, OpenSSL 3.5); an image you derive from it
   installs Ubuntu 26.04 packages. The machine's own distribution does not matter to the containers.
 - **Docker Compose.** Docker Engine with the Compose plugin (profiles and `--profile '*'` are used). The
@@ -81,7 +81,7 @@ The Compose stack's limits are a working starting point for a typical installati
 | Redis | 256 MiB |
 | Frontend | 64 MiB |
 | Matter bridge | 512 MiB |
-| Media plane, go2rtc remux | 512 MiB each |
+| Media plane (MediaMTX and the go2rtc remux in one container) | 1 GiB limit, 128 MiB requested |
 
 The chart requests 250m CPU and 512 MiB for each backend replica, limited to 1 CPU and 1 GiB. Plugins run in a
 [pool](plugin-pools.md), a workload of its own that requests 100m CPU and 256 MiB and is limited to 2 CPU and 1 GiB
@@ -127,8 +127,9 @@ and its retention; see [History and retention](configuration.md#history-and-rete
   [Passkeys on the Android app](deployment.md#passkeys-on-the-android-app).
 - **Matter bridge.** IPv6 and mDNS on the LAN segment shared with the controllers, host networking or a LAN
   attachment, and UDP 5540, TCP 5540 and UDP 5353 open from the LAN.
-- **Media plane.** One port, UDP and TCP under the same number, reachable from viewers and published without
-  rewriting.
+- **Media plane.** Port 8189, UDP and TCP, reachable from viewers at that same number: published on the Docker host or
+  through a `LoadBalancer` Service, or reached on the host network or an operator network. Hardware transcoding needs
+  a VA-API render device on Docker, or a GPU device plugin on Kubernetes.
 - **Hardware integrations.** Radios and Bluetooth live on labelled nodes or the Docker host, with the host
   prerequisites (Bluetooth daemon, tun module, stable serial links, unfiltered multicast) in place; see
   [Node preparation](deployment.md#node-preparation).

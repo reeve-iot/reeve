@@ -509,6 +509,17 @@ jobs:
       - name: Render every documented Compose configuration
         run: sh deploy/scripts/compose-config-check.sh
 
+  media-plane-image:
+    name: Media plane image
+    needs: changes
+    if: needs.changes.outputs.media-plane == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the image and test it
+        run: sh services/media-plane/test/image-test.sh
+
   changes:
     # Every other job waits for this one and runs only when a path it depends on changed. A change to
     # ci.yml or e2e.yml runs everything, and so does every nightly and every run started by hand. A push to
@@ -537,6 +548,7 @@ jobs:
       protocol: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.protocol == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
       frontend: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.frontend == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
       matter-bridge: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.matter-bridge == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
+      media-plane: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.media-plane == 'true' }}
       e2e: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.e2e == 'true' }}
       contracts: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.contracts == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
       helm: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.helm == 'true' }}
@@ -625,6 +637,10 @@ jobs:
               - *workflows
               - 'services/matter-bridge/**'
               - 'services/adapter-protocol/**'
+            media-plane:
+              - *workflows
+              - 'services/media-plane/**'
+              - 'tools/third-party-notices/os-packages.sh'
             e2e:
               - *workflows
               - *dotnet

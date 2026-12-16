@@ -28,8 +28,6 @@ public sealed class SecretFileConfigurationTests
     [InlineData("Plugins__GitHubToken")]
     [InlineData("Database__Password")]
     [InlineData("Redis__Password")]
-    [InlineData("Cameras__MediaPlane__Password")]
-    [InlineData("Cameras__MediaPlane__IngestSecret")]
     [InlineData("DataProtection__Kek")]
     [InlineData("Cluster__Redis__AskAuthenticationKey")]
     [InlineData("Cluster__Redis__AskAuthenticationPreviousKey")]
@@ -134,7 +132,6 @@ public sealed class SecretFileConfigurationTests
             "Authentication__Oidc__StateSigningKey_REF", "Authentication__Oidc__StateSigningKey_FILE",
             "BootstrapAdmin__InitialPassword_REF", "BootstrapAdmin__InitialPassword_FILE",
             "Redis__Password_FILE", "Metrics__BearerToken_FILE",
-            "Cameras__MediaPlane__Password_FILE", "Cameras__MediaPlane__IngestSecret_FILE",
             "DataProtection__Kek_REF", "DataProtection__Kek_FILE",
             "DataProtection__KekPrevious_REF", "DataProtection__KekPrevious_FILE",
             "Cluster__Redis__AskAuthenticationKey_FILE", "Cluster__Redis__AskAuthenticationPreviousKey_FILE",

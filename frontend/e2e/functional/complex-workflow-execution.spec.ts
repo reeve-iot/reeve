@@ -3,7 +3,8 @@ import { RUN_ID } from '../support/env'
 import { json, newApiContext, newVirtualDevicesContext } from '../support/api'
 import { createVirtualDevice, createVirtualLight, ensureVirtualDevicesPlugin, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId } from '../support/virtual-devices'
 import { resetDatabase } from '../support/seed'
-import { seedComplexWorkflow, utcHourWindowCondition, expectVirtualDeviceState, getMailhogMessages, driveFeedTriggerUntil } from '../support/functional-fixtures'
+import { seedComplexWorkflow, expectVirtualDeviceState, getMailhogMessages, driveFeedTriggerUntil } from '../support/functional-fixtures'
+import { setTestClock } from '../support/test-clock'
 
 interface WorkflowExecutionSummary {
   id: string
@@ -26,6 +27,7 @@ test.describe('Suite 2: Complex Workflow Execution', () => {
 
   test('Workflow execution with time condition (Then branch)', async ({ request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)
+    await setTestClock(api, '2026-05-10T23:00:00Z')
     const virtual = await newVirtualDevicesContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-cw`
 
@@ -41,7 +43,7 @@ test.describe('Suite 2: Complex Workflow Execution', () => {
     const light = await waitForDeviceBySourceId(api, lightSourceId)
     const motion = await waitForDeviceBySourceId(api, motionSourceId)
 
-    const { workflowId } = await seedComplexWorkflow(api, light.id, motion.id, utcHourWindowCondition(new Date().getUTCHours()))
+    const { workflowId } = await seedComplexWorkflow(api, light.id, motion.id)
 
     try {
       await driveFeedTriggerUntil(virtual, {
@@ -74,6 +76,7 @@ test.describe('Suite 2: Complex Workflow Execution', () => {
 
   test('Workflow execution with time condition (Else branch)', async ({ request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)
+    await setTestClock(api, '2026-05-10T14:00:00Z')
     const virtual = await newVirtualDevicesContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-cw-else`
 
@@ -89,7 +92,7 @@ test.describe('Suite 2: Complex Workflow Execution', () => {
     const light = await waitForDeviceBySourceId(api, lightSourceId)
     const motion = await waitForDeviceBySourceId(api, motionSourceId)
 
-    const { workflowId } = await seedComplexWorkflow(api, light.id, motion.id, utcHourWindowCondition((new Date().getUTCHours() + 12) % 24))
+    const { workflowId } = await seedComplexWorkflow(api, light.id, motion.id)
 
     await driveFeedTriggerUntil(virtual, {
       triggerSourceId: motionSourceId,

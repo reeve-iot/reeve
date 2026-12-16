@@ -73,7 +73,6 @@ public sealed class ConfigurationBindingTests
         Setting<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOptions>("Workloads:OrphanSweep:MaxOrphansPerPass", "9", o => o.MaxOrphansPerPass, 9),
         Setting<CameraMediaOptions>("Cameras:Media:MaxViewersPerCamera", "6", o => o.MaxViewers, 6),
         Setting<CameraMediaPlaneOptions>("Cameras:MediaPlane:IngestCapacity", "9", o => o.IngestCapacity, 9),
-        Setting<CameraMediaPlaneOptions>("Cameras:MediaPlane:WhepWait", "00:00:09", o => o.WhepWait, TimeSpan.FromSeconds(9)),
         Setting<HostingOptions>("Hosting:StartupTimeoutSeconds", "120", o => o.StartupTimeoutSeconds, 120),
         Setting<DebugOptions>("Debug:SnapshotRetentionDays", "14", o => o.SnapshotRetentionDays, 14),
         Setting<ApplicationOptions>("Application:BaseUrl", "https://reeve.example.test", o => o.BaseUrl, "https://reeve.example.test"),

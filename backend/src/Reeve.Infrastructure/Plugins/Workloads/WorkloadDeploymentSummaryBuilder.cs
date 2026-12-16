@@ -18,6 +18,7 @@ public static class DeploymentPrivilegeTokens
     public const string NodeLocalState = "nodeLocalState";
     public const string DevicePath = "devicePath";
     public const string DeviceGroup = "deviceGroup";
+    public const string DeviceResource = "deviceResource";
     public const string FsGroup = "fsGroup";
     public const string HostPath = "hostPath";
 
@@ -83,6 +84,9 @@ public static class WorkloadDeploymentSummaryBuilder
 
         if (priv.Devices.Any(d => d.Group != WorkloadDeviceGroup.None))
             privileges.Add(DeploymentPrivilegeTokens.DeviceGroup);
+
+        if (priv.DeviceResources.Count > 0)
+            privileges.Add(DeploymentPrivilegeTokens.DeviceResource);
 
         if (priv.HostPaths.Count > 0)
             privileges.Add(DeploymentPrivilegeTokens.HostPath);

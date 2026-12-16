@@ -95,8 +95,18 @@ if [ "$manager" = dpkg ]; then
     esac
     distribution="$(. "$root/etc/os-release" && echo "${PRETTY_NAME:-$distro_id}")"
 else
-    cut -f5 "$work/packages" | tr '()' '  ' | tr -s ' ' '\n' \
-        | awk '$0 != "" && tolower($0) != "and" && tolower($0) != "or" && tolower($0) != "with"' | LC_ALL=C sort -u > "$work/licence-ids"
+    cut -f5 "$work/packages" | sed 's/Public Domain/Public-Domain/g' | tr '()' '  ' | tr -s ' ' '\n' \
+        | awk '$0 != "" && $0 != "custom" && tolower($0) != "and" && tolower($0) != "or" && tolower($0) != "with"' \
+        | LC_ALL=C sort -u > "$work/licence-ids"
+    : > "$work/custom"
+    awk -F'\t' '$5 ~ /(^|[ ()])custom([ ()]|$)/ { print $1 }' "$work/packages" | while read -r package; do
+        if [ ! -d "$alpine_packages/$package" ]; then
+            echo "$package" >> "$work/custom"
+        fi
+    done
+    if [ -s "$work/custom" ]; then
+        fail "these packages declare a custom licence and $alpine_packages holds no notice for them: $(paste -sd' ' "$work/custom")"
+    fi
     : > "$work/missing"
     while read -r id; do
         if [ ! -f "$alpine_licences/$id.txt" ]; then

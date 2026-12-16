@@ -1606,7 +1606,7 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCameraPaths>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Cameras.MediaPlane.Go2RtcRemuxClient>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCameraCodecs>(),
-                sp.GetRequiredService<IOptions<CameraMediaPlaneOptions>>(),
+                sp.GetRequiredService<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneSettings>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneSwitches>(),
                 sp.GetRequiredService<ILogger<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCameraMediaOriginResolver>>()));
         services.AddScoped<Reeve.Infrastructure.Cameras.CameraWebRtcSessionOpener>();
@@ -1629,7 +1629,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestNegotiator>(sp =>
             new Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestNegotiator(
                 sp.GetRequiredService<Reeve.Infrastructure.Cameras.CameraWebRtcSessionOpener>(),
-                sp.GetRequiredService<IOptions<CameraMediaPlaneOptions>>(),
+                sp.GetRequiredService<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneSettings>(),
                 sp.GetRequiredService<ILogger<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestNegotiator>>()));
 
         services.AddSingleton(sp =>
@@ -1637,6 +1637,11 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<IOptions<CameraMediaPlaneOptions>>().Value.IngestCapacity,
                 sp.GetRequiredService<ILogger<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestSessions>>()));
         services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneHardwareProbeCache>();
+        services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneCredentials, Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCredentials>();
+        services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneLocation>();
+        services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneSettings>(sp =>
+            sp.GetRequiredService<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneLocation>());
+        services.AddHostedService<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneLocationRefresher>();
         services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneSwitches>();
         services.AddScoped<Reeve.Application.Cameras.IMediaPlaneAdministrationService,
             Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneAdministrationService>();

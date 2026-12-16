@@ -78,6 +78,7 @@ internal static class TypeWorkloadRequirementsJoin
             CallsBackendRest = left.CallsBackendRest || right.CallsBackendRest,
             Capabilities = Union(left.Capabilities, right.Capabilities),
             DevicePaths = Union(left.DevicePaths, right.DevicePaths),
+            DeviceResources = Union(left.DeviceResources, right.DeviceResources),
             DbusPaths = Union(left.DbusPaths, right.DbusPaths),
             HostPaths = Union(left.HostPaths, right.HostPaths),
             NodeLocalState = left.NodeLocalState ?? right.NodeLocalState,

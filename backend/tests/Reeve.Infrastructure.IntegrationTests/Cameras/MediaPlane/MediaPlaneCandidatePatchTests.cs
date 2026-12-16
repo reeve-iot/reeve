@@ -53,9 +53,8 @@ public sealed class MediaPlaneCandidatePatchTests(MediaMtxFixture plane) : IClas
         var recorder = new StatusRecorder(new SocketsHttpHandler());
         var client = new MediaPlaneWhepClient(
             new HttpClient(recorder),
-            Options.Create(new CameraMediaPlaneOptions
+            new FixedMediaPlaneSettings(new MediaPlaneSettings
             {
-                Enabled = true,
                 SignallingAddress = plane.SignallingAddress,
                 Username = "reeve",
                 Password = "plane-password",

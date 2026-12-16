@@ -16,12 +16,14 @@ public sealed class ReeveWorkloadHostBootstrapSource : IWorkloadHostBootstrapSou
     private readonly GatewayBaseUrlBuilder gatewayBaseUrls;
     private readonly string trustedCaCertificates;
     private readonly IPluginPoolWorkloads pools;
+    private readonly IWorkloadInstanceRepository instances;
 
     public ReeveWorkloadHostBootstrapSource(
         IWorkloadGatewaySettingsReader gatewaySettings, GatewayBaseUrlBuilder gatewayBaseUrls,
-        IOptions<TlsOptions> trustedCaOptions, IPluginPoolWorkloads pools)
+        IOptions<TlsOptions> trustedCaOptions, IPluginPoolWorkloads pools, IWorkloadInstanceRepository instances)
     {
         this.pools = pools ?? throw new ArgumentNullException(nameof(pools));
+        this.instances = instances ?? throw new ArgumentNullException(nameof(instances));
         this.gatewaySettings = gatewaySettings ?? throw new ArgumentNullException(nameof(gatewaySettings));
         this.gatewayBaseUrls = gatewayBaseUrls ?? throw new ArgumentNullException(nameof(gatewayBaseUrls));
         ArgumentNullException.ThrowIfNull(trustedCaOptions);
@@ -68,7 +70,15 @@ public sealed class ReeveWorkloadHostBootstrapSource : IWorkloadHostBootstrapSou
             HostEnv = pool.Pool is { } placed
                 ? [.. ReeveHostEnv.Contribute(request.Extensions), PluginPoolApplication.PoolIdOf(placed.PoolId)]
                 : ReeveHostEnv.Contribute(request.Extensions),
-            ProvisionedCredentials = pool.IsPool ? PluginPoolApplication.Provisioned : ReeveCredentials.Provisioned,
+            ProvisionedCredentials = pool.IsPool
+                ? PluginPoolApplication.Provisioned
+                : await IsMediaPlaneAsync(request.InstanceId, cancellationToken).ConfigureAwait(false)
+                    ? MediaPlaneApplication.Provisioned
+                    : ReeveCredentials.Provisioned,
         };
     }
+
+    private async Task<bool> IsMediaPlaneAsync(Guid instanceId, CancellationToken cancellationToken) =>
+        await instances.GetByIdAsync(instanceId, cancellationToken).ConfigureAwait(false) is { } row
+        && string.Equals(row.GroupId, MediaPlaneApplication.TypeId, StringComparison.Ordinal);
 }

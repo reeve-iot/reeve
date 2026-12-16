@@ -86,6 +86,7 @@ public static class WorkloadConsentGate
             || desired.TunDevice
             || desired.Capabilities.Count > 0
             || desired.DevicePaths.Count > 0
+            || desired.DeviceResources.Count > 0
             || desired.DbusPaths.Count > 0
             || desired.HostPaths.Count > 0
             || desired.NodeLocalState is not null
@@ -108,6 +109,7 @@ public static class WorkloadConsentGate
             || privileges.TunDevice
             || privileges.Capabilities.Count > 0
             || privileges.Devices.Count > 0
+            || privileges.DeviceResources.Count > 0
             || privileges.HostPaths.Count > 0
             || privileges.NodeLocalState is not null
             || privileges.FsGroup is not null;
