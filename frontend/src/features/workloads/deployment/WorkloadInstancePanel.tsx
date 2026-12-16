@@ -131,7 +131,7 @@ export function WorkloadInstancePanel({
           />
 
           <Divider />
-          <WorkloadArtifactsPanel id={instance.id} canApprove={canApprove} />
+          <WorkloadArtifactsPanel id={instance.id} pluginTypeId={instance.pluginTypeId} canApprove={canApprove} />
 
           {canApprove && isRelocatable(instance.provider) ? (
             <>

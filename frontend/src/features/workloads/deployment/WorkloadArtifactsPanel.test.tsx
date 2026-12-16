@@ -51,7 +51,7 @@ describe('WorkloadArtifactsPanel — reveal-once render', () => {
   it('renders the rendered artifact document for the default format', async () => {
     const spy = vi.spyOn(apiClient.workloads, 'artifacts').mockResolvedValue(artifact())
 
-    wrap(<WorkloadArtifactsPanel id={ID} canApprove={false} />)
+    wrap(<WorkloadArtifactsPanel id={ID} pluginTypeId="com.example.demo" canApprove={false} />)
 
     await userEvent.click(await screen.findByTestId('workload-artifacts-render-button'))
 
@@ -62,7 +62,7 @@ describe('WorkloadArtifactsPanel — reveal-once render', () => {
   it('does not offer the reveal-token control when the operator lacks workloads.approve', async () => {
     vi.spyOn(apiClient.workloads, 'artifacts').mockResolvedValue(artifact())
 
-    wrap(<WorkloadArtifactsPanel id={ID} canApprove={false} />)
+    wrap(<WorkloadArtifactsPanel id={ID} pluginTypeId="com.example.demo" canApprove={false} />)
 
     expect(screen.queryByTestId('workload-artifacts-reveal-toggle')).toBeNull()
   })
@@ -73,7 +73,7 @@ describe('WorkloadArtifactsPanel — reveal-once render', () => {
       artifact({ tokenRevealed: true }),
     )
 
-    wrap(<WorkloadArtifactsPanel id={ID} canApprove />)
+    wrap(<WorkloadArtifactsPanel id={ID} pluginTypeId="com.example.demo" canApprove />)
 
     expect(await screen.findByTestId('workload-artifacts-reveal-toggle')).toBeInTheDocument()
     await userEvent.click(screen.getByLabelText('Reveal live token'))
@@ -85,6 +85,20 @@ describe('WorkloadArtifactsPanel — reveal-once render', () => {
     expect(query).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['com.example.demo', /LIVE gateway token\. Each render issues a new token/],
+    ['plugin-pool', /pool's LIVE token, REEVE_POOL_TOKEN\. A render issues no new one.*new token in Plugins, Pools/],
+    ['media-plane', /media plane's LIVE password, MTX_AUTHINTERNALUSERS_0_PASS\. A render issues no new one.*remove the media plane with its data/],
+  ])('warns of the credential a revealed artifact of a %s workload embeds and how to revoke it', async (pluginTypeId, warning) => {
+    vi.spyOn(apiClient.workloads, 'artifacts').mockResolvedValue(artifact())
+
+    wrap(<WorkloadArtifactsPanel id={ID} pluginTypeId={pluginTypeId} canApprove />)
+
+    await userEvent.click(await screen.findByLabelText('Reveal live token'))
+
+    expect(screen.getByTestId('workload-artifacts-reveal-warning')).toHaveTextContent(warning)
+  })
+
   it('disables the reveal-token control with the notice while workload operations are switched off, and still renders', async () => {
     useAuthStore.setState({
       user: buildUser(['workloads.approve'], ['Administrator'], { matterBridge: true, managedFeatures: [], workloadOperations: false }),
@@ -92,7 +106,7 @@ describe('WorkloadArtifactsPanel — reveal-once render', () => {
     })
     const spy = vi.spyOn(apiClient.workloads, 'artifacts').mockResolvedValue(artifact())
 
-    wrap(<WorkloadArtifactsPanel id={ID} canApprove />)
+    wrap(<WorkloadArtifactsPanel id={ID} pluginTypeId="com.example.demo" canApprove />)
 
     expect(await screen.findByLabelText('Reveal live token')).toBeDisabled()
     expect(screen.getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
@@ -125,7 +139,7 @@ describe('WorkloadArtifactsPanel — reveal-once render', () => {
       }),
     )
 
-    wrap(<WorkloadArtifactsPanel id={ID} canApprove={false} />)
+    wrap(<WorkloadArtifactsPanel id={ID} pluginTypeId="com.example.demo" canApprove={false} />)
     await userEvent.click(await screen.findByTestId('workload-artifacts-render-button'))
 
     expect(await screen.findByText(/bad pod patch/)).toBeInTheDocument()
@@ -139,7 +153,7 @@ describe('WorkloadArtifactsPanel — reveal-once render', () => {
       new ApiError(reason, 400, 'GatewayUrlInvalid', { detail: reason }),
     )
 
-    wrap(<WorkloadArtifactsPanel id={ID} canApprove={false} />)
+    wrap(<WorkloadArtifactsPanel id={ID} pluginTypeId="com.example.demo" canApprove={false} />)
     await userEvent.click(await screen.findByTestId('workload-artifacts-render-button'))
 
     const alert = await screen.findByTestId('workload-artifacts-error')

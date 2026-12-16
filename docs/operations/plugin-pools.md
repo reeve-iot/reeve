@@ -154,6 +154,9 @@ runs it ([the Manual provider](../architecture/workloads.md)). Reeve neither sta
   holds every variable the pool reads, `REEVE_POOL_TOKEN` included. Apply it again after a new token, after an upgrade
   of Reeve (the artifact names the new build's image, and a pool of the old build is refused with `build_mismatch`)
   and after a change of the pool's settings.
+  The workload's Deployment artifact panel renders it with "Reveal live token". A reveal hands out the pool's current
+  token and issues none; rotating the workload token does not revoke it. A token that leaked stays valid until you
+  give the pool a new token in the Pools tab.
 - Run the container with a restart policy such as `--restart unless-stopped`. A pool ends when its session ends, for
   example when the backend restarts, and expects to be started again.
 

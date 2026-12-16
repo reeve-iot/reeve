@@ -16,6 +16,8 @@ import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../.
 import { useIsCapabilityOn } from '../../auth/authStore'
 import type { RenderedWorkloadArtifact, WorkloadArtifactResponse } from '../../../contracts/generated/workloads'
 import { workloadQueryKeys } from '../queryKeys'
+import { PLUGIN_POOL_APPLICATION_TYPE } from '../../admin/pluginPoolApplications'
+import { MEDIA_PLANE_APPLICATION_TYPE } from '../../admin/media-plane/MediaPlaneDeployment'
 import { CopyableSnippet } from '../wizard/CopyableSnippet'
 
 interface ArtifactFormatOption {
@@ -95,6 +97,27 @@ function artifactResult(data: WorkloadArtifactResponse) {
   )
 }
 
+function revealWarning(pluginTypeId: string) {
+  if (pluginTypeId === PLUGIN_POOL_APPLICATION_TYPE) {
+    return (
+      'The rendered artifact embeds the pool\'s LIVE token, REEVE_POOL_TOKEN. A render issues no new one, and ' +
+      'rotating the workload token does not revoke it: give the pool a new token in Plugins, Pools. Copy it, apply ' +
+      'it, and do not leave it lying around.'
+    )
+  }
+  if (pluginTypeId === MEDIA_PLANE_APPLICATION_TYPE) {
+    return (
+      'The rendered artifact embeds the media plane\'s LIVE password, MTX_AUTHINTERNALUSERS_0_PASS. A render issues ' +
+      'no new one, and rotating the workload token does not change it: remove the media plane with its data in ' +
+      'Integrations, Media Plane and deploy it again. Copy it, apply it, and do not leave it lying around.'
+    )
+  }
+  return (
+    'The rendered artifact embeds a LIVE gateway token. Each render issues a new token, and the ones issued ' +
+    'before stay valid until you rotate the token. Copy it, apply it, and do not leave it lying around.'
+  )
+}
+
 function artifactOutcome(shown: ArtifactView) {
   if (shown.busy) {
     return (
@@ -117,9 +140,11 @@ function artifactOutcome(shown: ArtifactView) {
 
 export function WorkloadArtifactsPanel({
   id,
+  pluginTypeId,
   canApprove,
 }: {
   id: string
+  pluginTypeId: string
   canApprove: boolean
 }) {
   const [format, setFormat] = useState<string>('compose')
@@ -216,8 +241,7 @@ export function WorkloadArtifactsPanel({
 
       {effectiveReveal ? (
         <Alert severity="warning" sx={{ mt: 1 }} data-testid="workload-artifacts-reveal-warning">
-          The rendered artifact embeds a LIVE gateway token. Each render issues a new token, and the ones issued
-          before stay valid until you rotate the token. Copy it, apply it, and do not leave it lying around.
+          {revealWarning(pluginTypeId)}
         </Alert>
       ) : null}
 
