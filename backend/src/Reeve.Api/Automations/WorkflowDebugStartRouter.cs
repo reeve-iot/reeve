@@ -84,10 +84,12 @@ public sealed partial class WorkflowDebugStartRouter(
             case OwnerAnswer.Ran ran when Read(ran.Reply) is { } replied:
                 if (replied is { Status: DebugStartReply.Answered, HttpStatus: { } status })
                     return new RelayedResult(status, replied.Body ?? string.Empty, replied.ContentType, replied.RetryAfter);
-                LogDeclined(logger, sessionId, LogValue.Safe(host.Pools[0]), replied.Declined);
+                if (logger.IsEnabled(LogLevel.Information))
+                    LogDeclined(logger, sessionId, LogValue.Safe(host.Pools[0]), replied.Declined);
                 return null;
             case OwnerAnswer.NotRun notRun:
-                LogNotRun(logger, sessionId, LogValue.Safe(host.Pools[0]), notRun.Reason);
+                if (logger.IsEnabled(LogLevel.Information))
+                    LogNotRun(logger, sessionId, LogValue.Safe(host.Pools[0]), notRun.Reason);
                 return null;
             default:
                 LogMayHaveStarted(logger, sessionId, LogValue.Safe(host.Pools[0]));

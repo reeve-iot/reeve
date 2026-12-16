@@ -237,7 +237,7 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
 
         await PublishAsync(isOn: false).WaitAsync(Patience);
         await PublishAsync(isOn: true).WaitAsync(Patience);
-        await Spin.UntilAsync(() => _poolHost.Asked.Count >= 1, Patience);
+        await Spin.UntilAsync(() => !_poolHost.Asked.IsEmpty, Patience);
         await _dispatcher.WhenIdleAsync(CancellationToken.None).WaitAsync(Patience);
 
         await _engine.DidNotReceiveWithAnyArgs().ExecuteAsync(default, default, default, default, default, default, default);

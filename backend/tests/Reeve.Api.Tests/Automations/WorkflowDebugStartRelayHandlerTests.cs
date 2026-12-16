@@ -80,7 +80,7 @@ public sealed class WorkflowDebugStartRelayHandlerTests : IAsyncLifetime
         reply.Status.Should().Be(DebugStartReply.Answered);
         reply.HttpStatus.Should().Be(StatusCodes.Status202Accepted);
         reply.ContentType.Should().Be("application/json");
-        JsonDocument.Parse(reply.Body!).RootElement.GetProperty("id").GetGuid().Should().Be(sessionId);
+        JsonElement.Parse(reply.Body!).GetProperty("id").GetGuid().Should().Be(sessionId);
         await starts.Received(1).StartAsync(
             sessionId, workflowId,
             Arg.Is<IReadOnlyDictionary<string, object?>?>(inputs => ((JsonElement)inputs!["room"]!).GetString() == "hall"),

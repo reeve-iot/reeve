@@ -44,10 +44,12 @@ public sealed partial class FireStartForwarding(
             case OwnerAnswer.Ran ran when Read(ran.Reply) is { } replied:
                 if (replied.Status == ForwardedStartAnswer.Decided)
                     return ForwardedStart.Started;
-                LogDeclined(logger, start.TriggerId, start.WorkflowId, LogValue.Safe(host.Pools[0]), replied.Declined);
+                if (logger.IsEnabled(LogLevel.Information))
+                    LogDeclined(logger, start.TriggerId, start.WorkflowId, LogValue.Safe(host.Pools[0]), replied.Declined);
                 return ForwardedStart.RunHere;
             case OwnerAnswer.NotRun notRun:
-                LogNotRun(logger, start.TriggerId, start.WorkflowId, LogValue.Safe(host.Pools[0]), notRun.Reason);
+                if (logger.IsEnabled(LogLevel.Information))
+                    LogNotRun(logger, start.TriggerId, start.WorkflowId, LogValue.Safe(host.Pools[0]), notRun.Reason);
                 return ForwardedStart.RunHere;
             default:
                 LogMayHaveStarted(logger, start.TriggerId, start.WorkflowId, LogValue.Safe(host.Pools[0]));
