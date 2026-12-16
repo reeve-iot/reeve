@@ -3,10 +3,14 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Api.Automations;
+using Reeve.Application.Abstractions;
 using Reeve.Api.Controllers;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Placement;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Debug;
@@ -94,7 +98,14 @@ public sealed class WorkflowDebugControllerExecuteTests
     private void Decide(WorkflowAdmissionDecision decision) =>
         _starts.StartAsync(_sessionId, _workflowId, Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<CancellationToken>()).Returns(decision);
 
-    private WorkflowDebugController Controller() => new(_sessions, _starts)
+    private static WorkflowDebugStartRouter StartsHere()
+    {
+        var placement = Substitute.For<IWorkflowRunPlacement>();
+        placement.ForWorkflowAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(WorkflowRunPlacement.Here);
+        return new WorkflowDebugStartRouter(placement, Substitute.For<IOwnerRouter>(), NullLogger<WorkflowDebugStartRouter>.Instance);
+    }
+
+    private WorkflowDebugController Controller() => new(_sessions, _starts, StartsHere())
     {
         ControllerContext = new ControllerContext
         {

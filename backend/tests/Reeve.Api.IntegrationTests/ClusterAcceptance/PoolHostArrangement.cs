@@ -63,7 +63,7 @@ internal sealed class PoolHostArrangement
     public ProbeFile Probe => probe;
 
     public static async Task<PoolHostArrangement> StartAsync(
-        ClusterAcceptanceFactory factory, string name, Action<IServiceCollection>? servicesAtB = null)
+        ClusterAcceptanceFactory factory, string name, Action<IServiceCollection>? servicesAtB = null, Action<IServiceCollection>? servicesAtC = null)
     {
         await factory.ResetDatabaseAsync();
         await factory.AssertAllServingAsync(Waits.Deferred);
@@ -78,7 +78,7 @@ internal sealed class PoolHostArrangement
         try
         {
             b = await factory.StartReplicaAsync($"{name}-b", servicesAtB, settings);
-            c = await factory.StartReplicaAsync($"{name}-c", settings: settings);
+            c = await factory.StartReplicaAsync($"{name}-c", servicesAtC, settings);
             bridgeB = await PoolReplicaBridge.StartAsync(b.Server);
             var bridgeC = await PoolReplicaBridge.StartAsync(c.Server);
             return new PoolHostArrangement(factory, b, c, bridgeB, bridgeC);
