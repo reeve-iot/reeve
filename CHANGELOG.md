@@ -195,6 +195,10 @@ Upgrading:
   `IngestCandidateGrace` and `IngestCapacity` ([backend settings](docs/reference/media-plane.md#backend-settings)).
   The chart sets `IngestAddress` to each backend pod's own address and the Compose files to the backend service, so a
   camera the plane cannot dial is served without a separate ingest switch.
+- A script's `Host` call for a device, scene, workflow or helper that does not exist or that the owner may not use, for
+  an offline device or for a command or value the host refuses raises `InvalidOperationException` or
+  `ArgumentException` in the script and writes no log entry on the backend. It raised `HostCallFailedException`
+  ([C# scripting](docs/reference/automation-and-workflows.md#c-scripting)).
 
 ### Removed
 
@@ -210,6 +214,12 @@ Upgrading:
 - A workflow expression's `${now}` and its fields read the backend's clock, in a run and in the expression preview,
   through ReeveWorkflow 1.4.0 (`@reeve-iot/workflow-*` 1.4.0 in the web app). They read the system clock, so the
   end-to-end test clock did not reach them.
+- A script that catches the failure of a `Host` call no longer leaves an error entry on the backend for it: the
+  facades logged every caller's error as `host_failed` at Error. A device adapter that does not answer in time is
+  logged at Warning, and an unexpected failure still at Error.
+- The script documentation says how an output port is read: as its declared type, failing the node with
+  `block-output-type-mismatch` when the value does not read as that type, and says that a script which ignores its
+  `CancellationToken` keeps running in the pool after a timeout or a cancel until the pool restarts.
 
 ## [1.5.0-rc.1] - 2026-12-16
 

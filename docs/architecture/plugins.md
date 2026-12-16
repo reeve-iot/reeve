@@ -1539,13 +1539,20 @@ carries on, and the failure travels as a code with string data. `HostFaultMappin
 `CryptographicException` or a type derived from it, such as an unprotect of data protected under a lost key ring, to
 `cryptography_failed` with its message and no data, an `ArgumentException` or a type derived from it to
 `argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves, never a derived type, to
-`not_supported` and `invalid_operation`. A `PoolCallException` keeps its code and data. An `OperationCanceledException`
+`not_supported` and `invalid_operation`. The caller's errors of a facade are mapped by type: a device, scene, workflow
+or helper that is not found (`DeviceNotFoundException`, `SceneNotFoundException`, `WorkflowNotFoundException`,
+`HelperNotFoundDomainException`), a device or scene the owner may not use (`DeviceAccessDeniedException`,
+`SceneAccessDeniedException`), a device that is offline (`DeviceOfflineCommandException`), a plugin that takes no
+canonical commands (`TypedCommandsNotSupportedException`) and a helper that is not a counter
+(`HelperNotACounterDomainException`) become `invalid_operation`; an `InvalidDeviceCommandException` and a
+`HelperInvalidValueDomainException` become `argument_invalid`. A `PoolCallException` keeps its code and data. An `OperationCanceledException`
 that a facade throws while the call itself is not cancelled means the host cancelled the work, for example on its own
 timeout: it is answered `host_cancelled` with the exception's message and no data. Once the call itself is cancelled, by
 the caller or by the deadline, nothing a facade throws is mapped or logged, because nobody waits for the answer. With
 the call live, anything else is `host_failed` with the exception's type name and message and no stack trace, inner
 exception or other text. Only `host_failed` is logged on the backend, at Error with the exception, the target and the
-subject id and never the request; the mapped faults are expected outcomes and are not logged. A call refused
+subject id and never the request, except a `DeviceCommandTimeoutException`, which is a device adapter that did not
+answer and is logged at Warning; the mapped faults are expected outcomes and are not logged. A call refused
 `instance_unknown` or `facade_not_granted` for the kind of a binding writes one Debug entry with the target and the
 subject id. In the pool, `HostCalls` turns the code back into the SDK exception of the same type, with the message, and
 the type id and match count for the peer exceptions: `host_cancelled` becomes an `OperationCanceledException`,
@@ -3258,8 +3265,8 @@ exceptions of the facades, `HostCalls` consumes them.
 | `peer_not_available` | `PeerPluginNotAvailableException` (data `pluginTypeId`, `detail`) | `PeerPluginNotAvailableException` |
 | `peer_ambiguous` | `PeerPluginAmbiguousException` (data `pluginTypeId`, `matchCount`) | `PeerPluginAmbiguousException` |
 | `peer_failed` | `PeerInvokeException` | `PeerInvokeException` |
-| `argument_invalid` | `ArgumentException` and derived types | `ArgumentException` |
-| `invalid_operation` | `InvalidOperationException` itself | `InvalidOperationException` |
+| `argument_invalid` | `ArgumentException` and derived types, `InvalidDeviceCommandException`, `HelperInvalidValueDomainException` | `ArgumentException` |
+| `invalid_operation` | `InvalidOperationException` itself, a missing or forbidden device, scene, workflow or helper, an offline device, `TypedCommandsNotSupportedException`, `HelperNotACounterDomainException` | `InvalidOperationException` |
 | `not_supported` | `NotSupportedException` itself | `NotSupportedException` |
 | `cryptography_failed` | `CryptographicException` and derived types | `CryptographicException` |
 | `host_cancelled` | an `OperationCanceledException` the facade threw while the call's own token was not cancelled | `OperationCanceledException` |
