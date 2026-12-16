@@ -39,20 +39,19 @@ public sealed partial class FireStartForwarding(
 
     private ForwardedStart Mapped(OwnerAnswer answer, WorkflowRunPlacement.PoolHost host, FireRunStart start)
     {
+        var pool = LogValue.Safe(host.Pools[0]);
         switch (answer)
         {
             case OwnerAnswer.Ran ran when Read(ran.Reply) is { } replied:
                 if (replied.Status == ForwardedStartAnswer.Decided)
                     return ForwardedStart.Started;
-                if (logger.IsEnabled(LogLevel.Information))
-                    LogDeclined(logger, start.TriggerId, start.WorkflowId, LogValue.Safe(host.Pools[0]), replied.Declined);
+                LogDeclined(logger, start.TriggerId, start.WorkflowId, pool, replied.Declined);
                 return ForwardedStart.RunHere;
             case OwnerAnswer.NotRun notRun:
-                if (logger.IsEnabled(LogLevel.Information))
-                    LogNotRun(logger, start.TriggerId, start.WorkflowId, LogValue.Safe(host.Pools[0]), notRun.Reason);
+                LogNotRun(logger, start.TriggerId, start.WorkflowId, pool, notRun.Reason);
                 return ForwardedStart.RunHere;
             default:
-                LogMayHaveStarted(logger, start.TriggerId, start.WorkflowId, LogValue.Safe(host.Pools[0]));
+                LogMayHaveStarted(logger, start.TriggerId, start.WorkflowId, pool);
                 return ForwardedStart.MayHaveStarted;
         }
     }

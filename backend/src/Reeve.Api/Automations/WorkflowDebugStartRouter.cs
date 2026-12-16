@@ -79,20 +79,19 @@ public sealed partial class WorkflowDebugStartRouter(
             JsonSerializer.Serialize(new DebugStartEnvelope(host.Pools, userId, patTokenId, sessionId, inputParametersJson), DebugStartJson.Default.DebugStartEnvelope),
             new OwnerBudget(AnswerBudget, TakeBudget, PoolHostKey.OwnerWait),
             cancellationToken).ConfigureAwait(false);
+        var pool = LogValue.Safe(host.Pools[0]);
         switch (answer)
         {
             case OwnerAnswer.Ran ran when Read(ran.Reply) is { } replied:
                 if (replied is { Status: DebugStartReply.Answered, HttpStatus: { } status })
                     return new RelayedResult(status, replied.Body ?? string.Empty, replied.ContentType, replied.RetryAfter);
-                if (logger.IsEnabled(LogLevel.Information))
-                    LogDeclined(logger, sessionId, LogValue.Safe(host.Pools[0]), replied.Declined);
+                LogDeclined(logger, sessionId, pool, replied.Declined);
                 return null;
             case OwnerAnswer.NotRun notRun:
-                if (logger.IsEnabled(LogLevel.Information))
-                    LogNotRun(logger, sessionId, LogValue.Safe(host.Pools[0]), notRun.Reason);
+                LogNotRun(logger, sessionId, pool, notRun.Reason);
                 return null;
             default:
-                LogMayHaveStarted(logger, sessionId, LogValue.Safe(host.Pools[0]));
+                LogMayHaveStarted(logger, sessionId, pool);
                 return new ObjectResult(new ProblemDetails { Status = StatusCodes.Status504GatewayTimeout, Detail = MayHaveStartedText })
                 {
                     StatusCode = StatusCodes.Status504GatewayTimeout,
