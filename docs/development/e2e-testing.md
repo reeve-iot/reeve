@@ -349,6 +349,10 @@ The workload gateway reads the same clock. Moving it forward past the 90-second 
 simulator's session from presence while its socket stays open. The next spec's plugin start asks that socket to
 reconnect, so that spec waits only for the simulator's reconnect.
 
+Workflow expressions read it too: `${now}` and its fields in a run and in the expression preview are the test clock,
+so a spec that depends on the hour sets the clock rather than reading the real time. A parked wait's condition is the
+exception: the waker evaluates it on the database's clock.
+
 ## Determinism
 
 - One worker, no parallelism. The database is reset before each test.

@@ -75,6 +75,21 @@ public sealed class ExpressionInputResolutionTests : IDisposable
         (globalResult!.Ok && GetNumberValue(globalResult.Value) == 2002.0).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task ExpressionPreview_Reads_Now_From_The_Backend_Clock()
+    {
+        await factory.SeedHouseholdMemberAsync();
+        var instant = new DateTimeOffset(2031, 7, 1, 3, 15, 0, TimeSpan.Zero);
+        factory.Clock.UtcNow = instant;
+
+        var response = await client.PostAsJsonAsync(
+            "api/expressions/preview", new PreviewExpressionRequest("expr:${now.epoch}", "global"));
+
+        var result = await response.Content.ReadFromJsonAsync<PreviewExpressionResponse>();
+        result!.Ok.Should().BeTrue();
+        GetNumberValue(result.Value).Should().Be(instant.ToUnixTimeSeconds());
+    }
+
     [Theory]
     [InlineData("workflow:\u0000")]
     [InlineData("global\u202e")]

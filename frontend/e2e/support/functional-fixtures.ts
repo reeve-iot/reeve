@@ -45,11 +45,7 @@ export async function seedDevice(api: APIRequestContext, deviceType: string, fri
   }
 }
 
-export function utcHourWindowCondition(startHour: number) {
-  return `expr:(\${now.hour} + 24 - ${startHour}) % 24 < 2`
-}
-
-export async function seedComplexWorkflow(api: APIRequestContext, lightId: string, motionId: string, condition: string) {
+export async function seedComplexWorkflow(api: APIRequestContext, lightId: string, motionId: string) {
   await ensureNotificationsPlugin(api)
 
   const workflow = await createdWorkflow(
@@ -63,7 +59,7 @@ export async function seedComplexWorkflow(api: APIRequestContext, lightId: strin
               id: 'if-late',
               blockTypeId: 'IfElse',
               position: { x: 300, y: 100 },
-              configuration: { Condition: condition },
+              configuration: { Condition: 'expr:${now.hour} >= 22 || ${now.hour} < 6' },
               subCanvases: {
                 Then: {
                   nodes: [
