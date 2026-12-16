@@ -35,7 +35,7 @@ Severities are Info, Warning, Error and Critical.
 | `configuration.pending` | cluster | Warning | condition | `home.manage` | A declared configuration is not applied yet. See [applied snapshots](../operations/managed-configuration.md#applied-snapshots). |
 | `automation.disabled` | automations | Error | condition | `automations.manage` | An automation was switched off because something it depends on changed. Repair it and enable it. |
 | `workflow.scripting_switched_off` | automations | Warning | event | `automations.manage` | A workflow was not started because it holds a C# script block while `Managed:Capabilities:CSharpScripting` is `false`. |
-| `workflow.script_plugin_missing` | automations | Warning | condition | `integrations.manage` | Workflows hold the C# Script block and the plugin `csharp-script` is not installed. Install it from the plugin catalogue. |
+| `workflow.script_plugin_missing` | plugins | Warning | condition | `integrations.manage` | Workflows hold the C# Script block and the plugin `csharp-script` is not installed. Install it from the plugin catalogue. |
 | `automation.resumed` | automations | Info | event | `automations.manage` | The host re-enabled an automation after the devices it uses declared its targets again. |
 | `automation.trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger cannot be armed and never fires. Install the plugin that provides it or fix its configuration. |
 | `automation.pooled_trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger of a pooled plugin cannot be armed at the replica that hosts its pool and never fires. Fix or update the plugin. |
@@ -204,7 +204,7 @@ A Warning event in the automations box. A replica raises it the first time it re
 
 ### `workflow.script_plugin_missing`
 
-A Warning condition, one for the installation. The one-minute maintenance pass raises it while C# scripting is on, no plugin of type `csharp-script` is installed, and the current version of at least one workflow holds the C# Script block. The message carries that count; starts of those workflows are refused with `script-plugin-missing`.
+A Warning condition in the plugins box, one for the installation. The one-minute maintenance pass raises it while C# scripting is on, no plugin of type `csharp-script` is installed, and the current version of at least one workflow holds the C# Script block. The message carries that count; starts of those workflows are refused with `script-plugin-missing`.
 
 - It clears once the plugin is installed, no such workflow is left, or scripting is switched off.
 - It links to the plugin catalogue and is shown to holders of `integrations.manage`, who can follow the link.
