@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.Cluster;
 using Reeve.Workloads.Abstractions;
@@ -10,28 +9,67 @@ internal sealed partial class PoolHostUnit(IPoolReplicas replicas, ILogger<PoolH
     public const string Kind = "plugin-pool-host";
 
     [SingleNodeState("The host keys this process holds a tenure of. The key's owner is its row in reeve_cluster.owned; a restarted process holds none and creates them again for the pools it hosts.")]
-    private readonly ConcurrentDictionary<string, OwnedContext> tenures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, OwnedContext> tenures = new(StringComparer.Ordinal);
 
-    internal bool Holds(string poolId) => tenures.ContainsKey(poolId);
+    private readonly Lock gate = new();
 
-    internal IReadOnlyList<OwnedContext> Tenures => [.. tenures.Values];
+    internal bool Holds(string poolId)
+    {
+        lock (gate)
+        {
+            return tenures.ContainsKey(poolId);
+        }
+    }
+
+    internal IReadOnlyList<OwnedContext> Tenures
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. tenures.Values];
+            }
+        }
+    }
 
     public async Task OnAcquiredAsync(OwnedContext context, CancellationToken stop)
     {
         if (replicas.TryGetLocal(context.Key) is null)
         {
             LogEndedUnhosted(logger, context.Key);
-            await context.EndAsync(stop).ConfigureAwait(false);
+            try
+            {
+                await context.EndAsync(stop).ConfigureAwait(false);
+            }
+            catch (OwnershipLostException)
+            {
+            }
+
             return;
         }
 
-        tenures[context.Key] = context;
+        lock (gate)
+        {
+            if (stop.IsCancellationRequested)
+            {
+                return;
+            }
+
+            tenures[context.Key] = context;
+        }
+
         LogHeld(logger, context.Key, context.Token);
     }
 
     public Task OnLostAsync(OwnedContext context)
     {
-        if (tenures.TryRemove(new KeyValuePair<string, OwnedContext>(context.Key, context)))
+        bool removed;
+        lock (gate)
+        {
+            removed = tenures.TryGetValue(context.Key, out var held) && ReferenceEquals(held, context) && tenures.Remove(context.Key);
+        }
+
+        if (removed)
         {
             LogLost(logger, context.Key, context.Token);
         }

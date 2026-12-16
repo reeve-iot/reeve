@@ -17,7 +17,7 @@ internal sealed partial class PoolHostKeys(
     private readonly Channel<byte> published = Channel.CreateBounded<byte>(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
 
-    private bool failing;
+    private readonly HashSet<string> failing = new(StringComparer.Ordinal);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -89,18 +89,16 @@ internal sealed partial class PoolHostKeys(
         }
         catch (Exception exception)
         {
-            if (!failing)
+            if (failing.Add(poolId))
             {
-                failing = true;
                 LogCreateFailed(logger, exception, poolId);
             }
 
             return;
         }
 
-        if (failing)
+        if (failing.Remove(poolId))
         {
-            failing = false;
             LogCreateRecovered(logger, poolId);
         }
 
@@ -150,7 +148,7 @@ internal sealed partial class PoolHostKeys(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId}: the host key could not be created; every pass asks again.")]
     private static partial void LogCreateFailed(ILogger logger, Exception exception, string poolId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId}: host keys are created again.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId}: the database answers the host key's creation again.")]
     private static partial void LogCreateRecovered(ILogger logger, string poolId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId}: the pool's session ended here, so its host key is ended.")]

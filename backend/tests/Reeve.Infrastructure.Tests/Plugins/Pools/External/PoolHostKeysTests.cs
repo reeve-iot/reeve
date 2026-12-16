@@ -67,6 +67,32 @@ public sealed class PoolHostKeysTests
     }
 
     [Fact]
+    public async Task A_tenure_whose_loss_came_before_its_start_is_not_held_and_the_pool_s_key_is_created_again()
+    {
+        pools.Publish("garage");
+        var tenure = new RecordingTenure("garage", 1);
+        using var stopped = new CancellationTokenSource();
+        await stopped.CancelAsync();
+
+        await unit.OnLostAsync(tenure);
+        await unit.OnAcquiredAsync(tenure, stopped.Token);
+        await hostKeys.ReconcileAsync(CancellationToken.None);
+
+        unit.Holds("garage").Should().BeFalse();
+        keys.Created.Should().Equal((PoolHostUnit.Kind, "garage"));
+    }
+
+    [Fact]
+    public async Task A_key_acquired_after_the_session_ended_and_lost_before_its_end_is_left_to_the_library()
+    {
+        var tenure = new RecordingTenure("garage", 1) { LostBeforeEnd = true };
+
+        await unit.OnAcquiredAsync(tenure, CancellationToken.None);
+
+        unit.Holds("garage").Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_pool_published_here_gets_its_host_key_created()
     {
         pools.Publish("garage");
