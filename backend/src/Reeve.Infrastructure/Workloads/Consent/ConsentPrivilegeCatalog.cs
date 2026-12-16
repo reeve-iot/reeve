@@ -45,6 +45,7 @@ public static class ConsentPrivilegeCodes
     public const string CapabilityTemplate = "capability.{0}";
     public const string Device = "device";
     public const string DeviceGroup = "deviceGroup";
+    public const string DeviceResource = "deviceResource";
     public const string FsGroup = "fsGroup";
     public const string HostPath = "hostPath";
     public const string AppArmorProfile = "appArmorProfile";
@@ -94,6 +95,10 @@ public static class ConsentPrivilegeCatalog
     public static readonly ConsentPrivilegeCatalogEntry Device = Danger(
         ConsentPrivilegeCodes.Device, "Accesses the host device {0}");
 
+    public static readonly ConsentPrivilegeCatalogEntry DeviceResource = Danger(
+        ConsentPrivilegeCodes.DeviceResource,
+        "Is given one {0} from the cluster's device plugin, a device such as a GPU, without privileged mode");
+
     public static readonly ConsentPrivilegeCatalogEntry DeviceGroup = Danger(
         ConsentPrivilegeCodes.DeviceGroup,
         "Joins the owning group of its host device — that opens EVERY device on the node owned by that "
@@ -139,7 +144,7 @@ public static class ConsentPrivilegeCatalog
         new[]
         {
             Privileged, RunAsRoot, HostNetwork, HostDbus, TunDevice, CallsBackendRest, Capability,
-            Device, DeviceGroup, FsGroup, HostPath, AppArmorProfile, NodeLocalState, Mdns, Ipv6Required,
+            Device, DeviceResource, DeviceGroup, FsGroup, HostPath, AppArmorProfile, NodeLocalState, Mdns, Ipv6Required,
             NetworkModeOperatorNetwork, NetworkUnfiltered,
         }.ToDictionary(e => e.CodeTemplate, e => e, StringComparer.Ordinal);
 
@@ -192,6 +197,9 @@ public static class ConsentPrivilegeCatalog
 
         foreach (var path in profile.DevicePaths.OrderBy(p => p, StringComparer.Ordinal))
             items.Add(Device.RenderWith(path));
+
+        foreach (var resource in profile.DeviceResources.OrderBy(r => r, StringComparer.Ordinal))
+            items.Add(DeviceResource.RenderWith(resource));
 
         if (profile.JoinsDeviceGroups)
             items.Add(DeviceGroup.Render());

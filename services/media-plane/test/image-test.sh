@@ -49,7 +49,8 @@ if [ -z "${MEDIA_PLANE_IMAGE:-}" ]; then
 fi
 
 expect_refusal "MTX_AUTHINTERNALUSERS_0_PASS is empty"
-expect_refusal "not a character device" -e MTX_AUTHINTERNALUSERS_0_PASS=x -e MEDIA_PLANE_ENCODER=vaapi
+expect_refusal "has no /dev/dri/renderD* device" -e MTX_AUTHINTERNALUSERS_0_PASS=x -e MEDIA_PLANE_ENCODER=vaapi
+expect_refusal "is not a character device" -e MTX_AUTHINTERNALUSERS_0_PASS=x -e MEDIA_PLANE_ENCODER=vaapi -e MEDIA_PLANE_RENDER_DEVICE=/dev/null-gpu
 expect_refusal "without a leading zero" -e MTX_AUTHINTERNALUSERS_0_PASS=x -e MEDIA_PLANE_READ_TIMEOUT_SECONDS=014
 
 docker run -d --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges:true \

@@ -152,6 +152,7 @@ public sealed partial class WorkloadApplicationService(
         ArgumentNullException.ThrowIfNull(request);
         var type = RequireType(typeId);
         var parameters = request.Parameters ?? NoValues;
+        RefuseInvalidParameters(type, parameters);
         var provider = request.Provider
             ?? (await orchestratorSettings.GetAsync(cancellationToken).ConfigureAwait(false)).EffectiveProvider;
         var consent = await preview.GetDeploymentConsentPreviewAsync(
@@ -169,6 +170,14 @@ public sealed partial class WorkloadApplicationService(
             RequirementsFingerprint = read.Fingerprint,
             RequiresPrivilegedInstall = read.After.Values.Any(PrivilegedWideningJudge.Widens),
         };
+    }
+
+    private static void RefuseInvalidParameters(ApplicationType type, IReadOnlyDictionary<string, string?> parameters)
+    {
+        if (ApplicationParameterRules.Refusal(type.TypeId, parameters) is { } refusal)
+        {
+            throw new ApplicationRefusedException(ApplicationRefusedException.Invalid, refusal);
+        }
     }
 
     public const string PoolDeployedByPoolsText =
@@ -214,6 +223,7 @@ public sealed partial class WorkloadApplicationService(
         }
 
         var parameters = request.Parameters ?? NoValues;
+        RefuseInvalidParameters(type, parameters);
         var version = await InstallVersionAsync(type, cancellationToken).ConfigureAwait(false);
         var read = await ReadInstallAsync(type, parameters, cancellationToken).ConfigureAwait(false);
         if (!string.Equals(request.RequirementsFingerprint, read.Fingerprint, StringComparison.Ordinal))

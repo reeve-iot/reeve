@@ -14,6 +14,7 @@ public static class PrivilegedWideningJudge
         ConsentPrivilegeCodes.HostDbus,
         ConsentPrivilegeCodes.TunDevice,
         ConsentPrivilegeCodes.Device,
+        ConsentPrivilegeCodes.DeviceResource,
         ConsentPrivilegeCodes.DeviceGroup,
         ConsentPrivilegeCodes.HostPath,
         ConsentPrivilegeCodes.AppArmorProfile,

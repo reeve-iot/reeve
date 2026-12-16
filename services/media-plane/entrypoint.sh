@@ -46,10 +46,18 @@ if [ -n "${MEDIA_PLANE_STUN_URLS:-}" ]; then
 fi
 
 encoder="${MEDIA_PLANE_ENCODER:-none}"
-device="${MEDIA_PLANE_RENDER_DEVICE:-/dev/dri/renderD128}"
+device="${MEDIA_PLANE_RENDER_DEVICE:-}"
 case "$encoder" in
     none) ;;
-    vaapi) [ -c "$device" ] || fail "MEDIA_PLANE_ENCODER is vaapi but $device is not a character device in the container; give the plane the GPU or set the encoder to none." ;;
+    vaapi)
+        if [ -z "$device" ]; then
+            for candidate in /dev/dri/renderD*; do
+                [ -c "$candidate" ] && device="$candidate" && break
+            done
+        fi
+        [ -n "$device" ] || fail "MEDIA_PLANE_ENCODER is vaapi but the container has no /dev/dri/renderD* device; give the plane a GPU or set the encoder to none."
+        [ -c "$device" ] || fail "MEDIA_PLANE_ENCODER is vaapi but $device is not a character device in the container; give the plane the GPU or set the encoder to none."
+        ;;
     *) fail "MEDIA_PLANE_ENCODER must be none or vaapi, not '$encoder'." ;;
 esac
 

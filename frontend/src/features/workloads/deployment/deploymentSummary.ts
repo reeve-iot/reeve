@@ -20,6 +20,7 @@ export const DEPLOYMENT_PRIVILEGE_TOKENS = [
   'nodeLocalState',
   'devicePath',
   'deviceGroup',
+  'deviceResource',
   'fsGroup',
   'hostPath',
 ] as const
@@ -39,6 +40,7 @@ const PRIVILEGE_LABELS: Record<DeploymentPrivilegeToken, string> = {
   nodeLocalState: 'node-local state',
   devicePath: 'host device',
   deviceGroup: 'device group access',
+  deviceResource: 'device from the cluster (such as a GPU)',
   fsGroup: 'shared file group for its volumes (fsGroup)',
   hostPath: 'host path (read-only mount; sockets in it stay usable)',
 }
