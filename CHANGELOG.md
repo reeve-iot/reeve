@@ -191,6 +191,9 @@ Upgrading:
 
 - A workload parameter form shows a manifest's integer and boolean defaults. It showed only text defaults, so an
   integer parameter started empty.
+- A workflow expression's `${now}` and its fields read the backend's clock, in a run and in the expression preview,
+  through ReeveWorkflow 1.4.0 (`@reeve-iot/workflow-*` 1.4.0 in the web app). They read the system clock, so the
+  end-to-end test clock did not reach them.
 
 ## [1.4.2] - 2026-12-15
 
