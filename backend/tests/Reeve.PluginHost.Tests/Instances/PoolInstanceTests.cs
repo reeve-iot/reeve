@@ -69,7 +69,7 @@ public sealed class PoolInstanceTests
     public async Task A_menu_getter_that_hangs_is_entered_once_whoever_asks()
     {
         var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-menu-test");
-        using var plugin = new HangingViewsPlugin();
+        var plugin = new HangingViewsPlugin();
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
         var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(slot.InstanceId), slot, _ => { }, new InstanceCapabilities([InstanceContracts.Views], new InstanceFacts(null, null, null, null, null, null)));
         using var first = new CancellationTokenSource();
@@ -166,10 +166,10 @@ public sealed class PoolInstanceTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private sealed class HangingViewsPlugin : IReevePlugin, IPluginViewProvider, IDisposable
+    private sealed class HangingViewsPlugin : IReevePlugin, IPluginViewProvider
     {
         private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly ManualResetEventSlim released = new(false);
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int entries;
 
         public Task Entered => entered.Task;
@@ -182,7 +182,7 @@ public sealed class PoolInstanceTests
             {
                 Interlocked.Increment(ref entries);
                 entered.TrySetResult();
-                if (!released.Wait(HangGuard))
+                if (!released.Task.Wait(HangGuard))
                 {
                     throw new TimeoutException("The views getter was not released.");
                 }
@@ -191,7 +191,7 @@ public sealed class PoolInstanceTests
             }
         }
 
-        public void Release() => released.Set();
+        public void Release() => released.TrySetResult();
 
         public Task<PluginViewContent?> BuildViewAsync(string viewId, CancellationToken ct) => Task.FromResult<PluginViewContent?>(null);
 
@@ -202,8 +202,6 @@ public sealed class PoolInstanceTests
         public PluginHealthReport GetHealth() => new(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch);
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-        public void Dispose() => released.Dispose();
     }
 
     private sealed class FailingPlugin : IReevePlugin
