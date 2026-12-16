@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Cameras.MediaPlane;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration;
 using Reeve.PluginAbstractions.Cameras;
@@ -64,7 +65,7 @@ public class CameraMediaPlaneLadderTests
     [InlineData(16)]
     public void The_two_deadlines_this_backend_owns_nest_around_the_planes_own_inside_the_viewers_window(int read)
     {
-        var options = new CameraMediaPlaneOptions { PlaneReadTimeout = TimeSpan.FromSeconds(read) };
+        var options = new MediaPlaneSettings { PlaneReadTimeout = TimeSpan.FromSeconds(read) };
 
         options.IngestBudget.Should().BeLessThan(options.PlaneReadTimeout);
         options.PlaneReadTimeout.Should().BeLessThan(options.WhepWait);
@@ -74,7 +75,7 @@ public class CameraMediaPlaneLadderTests
     [Fact]
     public void A_budget_that_was_named_outright_is_not_derived_over()
     {
-        var options = new CameraMediaPlaneOptions
+        var options = new MediaPlaneSettings
         {
             PlaneReadTimeout = TimeSpan.FromSeconds(30),
             IngestBudget = TimeSpan.FromSeconds(3),

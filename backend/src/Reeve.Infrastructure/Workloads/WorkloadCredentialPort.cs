@@ -1,6 +1,7 @@
 using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Applications;
+using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Workloads.Abstractions;
@@ -13,12 +14,15 @@ public sealed class WorkloadCredentialPort : IWorkloadCredentialPort
     private readonly IWorkloadTokenService tokenService;
     private readonly IPluginPoolWorkloads pools;
     private readonly PoolTokenProtector poolTokens;
+    private readonly IMediaPlaneCredentials mediaPlane;
 
-    public WorkloadCredentialPort(IWorkloadTokenService tokenService, IPluginPoolWorkloads pools, PoolTokenProtector poolTokens)
+    public WorkloadCredentialPort(
+        IWorkloadTokenService tokenService, IPluginPoolWorkloads pools, PoolTokenProtector poolTokens, IMediaPlaneCredentials mediaPlane)
     {
         this.tokenService = tokenService ?? throw new ArgumentNullException(nameof(tokenService));
         this.pools = pools ?? throw new ArgumentNullException(nameof(pools));
         this.poolTokens = poolTokens ?? throw new ArgumentNullException(nameof(poolTokens));
+        this.mediaPlane = mediaPlane ?? throw new ArgumentNullException(nameof(mediaPlane));
     }
 
     public async Task<string?> ResolveOrMintAsync(
@@ -29,11 +33,17 @@ public sealed class WorkloadCredentialPort : IWorkloadCredentialPort
             return await PoolTokenAsync(instanceId, cancellationToken).ConfigureAwait(false);
         }
 
+        if (string.Equals(credentialId, MediaPlaneApplication.PasswordCredential, StringComparison.Ordinal))
+        {
+            return (await mediaPlane.EnsureAsync(cancellationToken).ConfigureAwait(false)).Password;
+        }
+
         if (!string.Equals(credentialId, ReeveCredentials.GatewayToken, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
                 $"Reeve issues no workload credential with id '{credentialId}'; it issues '{ReeveCredentials.GatewayToken}' "
-                + $"and, to a plugin pool's workload, '{PluginPoolApplication.PoolTokenCredential}'.");
+                + $"and, to a plugin pool's workload, '{PluginPoolApplication.PoolTokenCredential}' and to the media plane, "
+                + $"'{MediaPlaneApplication.PasswordCredential}'.");
         }
 
         if (!string.IsNullOrEmpty(existingMaterial))

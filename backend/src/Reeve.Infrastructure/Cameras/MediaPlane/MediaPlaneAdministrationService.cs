@@ -22,7 +22,7 @@ public sealed class MediaPlaneAdministrationService(
     IAuditWriter audit,
     ReeveDbContext dbContext,
     IViewerNegotiationStore negotiations,
-    IOptions<CameraMediaPlaneOptions> options,
+    IMediaPlaneSettings mediaPlane,
     ISystemClock clock) : IMediaPlaneAdministrationService
 {
     private static readonly TimeSpan NoOffLanAddressWindow = TimeSpan.FromMinutes(15);
@@ -30,7 +30,7 @@ public sealed class MediaPlaneAdministrationService(
     public async Task<MediaPlaneStatusResponse> GetStatusAsync(Guid actorUserId, CancellationToken cancellationToken)
     {
         await EnsureMayViewAsync(actorUserId, cancellationToken).ConfigureAwait(false);
-        var settings = options.Value;
+        var settings = mediaPlane.Current;
 
         var sessionsRead = settings.IsConfigured
             ? control.WebRtcSessionCountAsync(cancellationToken)
@@ -92,7 +92,7 @@ public sealed class MediaPlaneAdministrationService(
     }
 
     private async Task<MediaPlaneViewerIceStatus?> ViewerIceAsync(
-        CameraMediaPlaneOptions settings, CancellationToken cancellationToken)
+        MediaPlaneSettings settings, CancellationToken cancellationToken)
     {
         if (!ViewerStunUrl.IsOn(settings))
         {
@@ -107,7 +107,7 @@ public sealed class MediaPlaneAdministrationService(
     public async Task<MediaPlaneCamerasResponse> GetCamerasAsync(Guid actorUserId, CancellationToken cancellationToken)
     {
         await EnsureMayViewAsync(actorUserId, cancellationToken).ConfigureAwait(false);
-        if (!options.Value.IsConfigured)
+        if (!mediaPlane.Current.IsConfigured)
         {
             return new MediaPlaneCamerasResponse([], []);
         }
@@ -157,7 +157,7 @@ public sealed class MediaPlaneAdministrationService(
         Guid actorUserId, bool refresh, CancellationToken cancellationToken)
     {
         await EnsureMayViewAsync(actorUserId, cancellationToken).ConfigureAwait(false);
-        var settings = options.Value;
+        var settings = mediaPlane.Current;
         var probe = await ProbeAsync(settings, refresh, cancellationToken).ConfigureAwait(false);
 
         return new MediaPlaneHardwareResponse(
@@ -192,7 +192,7 @@ public sealed class MediaPlaneAdministrationService(
     }
 
     private Task<(IReadOnlyList<MediaPlaneHardwareProbeEntry>? Entries, DateTimeOffset ProbedAtUtc)> ProbeAsync(
-        CameraMediaPlaneOptions settings, bool refresh, CancellationToken cancellationToken) =>
+        MediaPlaneSettings settings, bool refresh, CancellationToken cancellationToken) =>
         settings.IsRemuxConfigured
             ? hardware.GetAsync(refresh, remux.HardwareAsync, cancellationToken)
             : Task.FromResult<(IReadOnlyList<MediaPlaneHardwareProbeEntry>? Entries, DateTimeOffset ProbedAtUtc)>(
@@ -226,57 +226,10 @@ public sealed class MediaPlaneAdministrationService(
         ];
     }
 
-    private static List<string> MissingSettings(CameraMediaPlaneOptions settings)
-    {
-        var missing = new List<string>();
-
-        if (!settings.Enabled)
-        {
-            missing.Add(Key(nameof(settings.Enabled)));
-        }
-
-        if (settings.ControlAddress is null)
-        {
-            missing.Add(Key(nameof(settings.ControlAddress)));
-        }
-
-        if (settings.SignallingAddress is null)
-        {
-            missing.Add(Key(nameof(settings.SignallingAddress)));
-        }
-
-        if (string.IsNullOrEmpty(settings.Username))
-        {
-            missing.Add(Key(nameof(settings.Username)));
-        }
-
-        if (!settings.IsConfigured)
-        {
-            return missing;
-        }
-
-        if (settings.RemuxAddress is not { IsAbsoluteUri: true })
-        {
-            missing.Add(Key(nameof(settings.RemuxAddress)));
-        }
-
-        if (settings.RtspAddress is not { IsAbsoluteUri: true, UserInfo: "" })
-        {
-            missing.Add(Key(nameof(settings.RtspAddress)));
-        }
-
-        if (settings.IngestAddress is null)
-        {
-            missing.Add(Key(nameof(settings.IngestAddress)));
-        }
-
-        if (string.IsNullOrEmpty(settings.IngestSecret))
-        {
-            missing.Add(Key(nameof(settings.IngestSecret)));
-        }
-
-        return missing;
-    }
+    private static List<string> MissingSettings(MediaPlaneSettings settings) =>
+        settings.IsConfigured && settings.IngestAddress is null
+            ? [$"{CameraMediaPlaneOptions.SectionName}:{nameof(CameraMediaPlaneOptions.IngestAddress)}"]
+            : [];
 
     private async Task<MediaPlaneSwitchSet> SwitchesAsync(CancellationToken cancellationToken)
     {
@@ -299,6 +252,4 @@ public sealed class MediaPlaneAdministrationService(
 
     private static MediaPlaneSwitchState State(bool declared, bool effective, string reason) =>
         new(declared, effective, declared && !effective ? reason : null);
-
-    private static string Key(string name) => $"{CameraMediaPlaneOptions.SectionName}:{name}";
 }

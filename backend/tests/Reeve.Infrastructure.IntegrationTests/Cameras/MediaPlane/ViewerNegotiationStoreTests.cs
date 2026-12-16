@@ -312,9 +312,8 @@ public sealed class ViewerNegotiationStoreTests
 
     private static MediaPlaneWebRtcSession Session(IViewerNegotiationRecorder recorder) =>
         new("cam",
-            new MediaPlaneWhepClient(new HttpClient(new Answering()), Options.Create(new CameraMediaPlaneOptions
+            new MediaPlaneWhepClient(new HttpClient(new Answering()), new FixedMediaPlaneSettings(new MediaPlaneSettings
             {
-                Enabled = true,
                 SignallingAddress = new Uri("http://plane.invalid:8889/"),
                 Username = "reeve",
                 Password = "plane-password",

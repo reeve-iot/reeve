@@ -10,7 +10,7 @@ public sealed record MediaPlaneWhepAnswer(string Sdp, Uri? Resource);
 
 public sealed partial class MediaPlaneWhepClient(
     HttpClient http,
-    IOptions<CameraMediaPlaneOptions> options,
+    IMediaPlaneSettings mediaPlane,
     ILogger<MediaPlaneWhepClient> logger,
     TimeProvider? timeProvider = null)
 {
@@ -18,7 +18,8 @@ public sealed partial class MediaPlaneWhepClient(
 
     public async Task<MediaPlaneWhepAnswer?> OpenAsync(string path, string offerSdp, CancellationToken cancellationToken)
     {
-        var signalling = options.Value.SignallingAddress;
+        var settings = mediaPlane.Current;
+        var signalling = settings.SignallingAddress;
         if (signalling is null)
         {
             return null;
@@ -30,18 +31,20 @@ public sealed partial class MediaPlaneWhepClient(
             Content = new StringContent(offerSdp),
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/sdp");
-        request.Headers.Authorization = options.Value.AuthenticationHeader();
+        request.Headers.Authorization = settings.AuthenticationHeader();
 
+        using var wait = new CancellationTokenSource(settings.WhepWait, clock);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, wait.Token);
         try
         {
-            using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            using var response = await http.SendAsync(request, bounded.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("The media plane refused a viewer on {Path} with {Status}.", path, (int)response.StatusCode);
                 return null;
             }
 
-            var answer = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var answer = await response.Content.ReadAsStringAsync(bounded.Token).ConfigureAwait(false);
             return new MediaPlaneWhepAnswer(answer, ViewerResource(endpoint, response.Headers.Location));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -75,11 +78,14 @@ public sealed partial class MediaPlaneWhepClient(
 
     public async Task CloseAsync(Uri resource, CancellationToken cancellationToken)
     {
+        var settings = mediaPlane.Current;
+        using var wait = new CancellationTokenSource(settings.WhepWait, clock);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, wait.Token);
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Delete, resource);
-            request.Headers.Authorization = options.Value.AuthenticationHeader();
-            using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            request.Headers.Authorization = settings.AuthenticationHeader();
+            using var response = await http.SendAsync(request, bounded.Token).ConfigureAwait(false);
         }
         catch (Exception failure)
         {
@@ -100,7 +106,7 @@ public sealed partial class MediaPlaneWhepClient(
                     Content = new StringContent(fragment),
                 };
                 request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/trickle-ice-sdpfrag");
-                request.Headers.Authorization = options.Value.AuthenticationHeader();
+                request.Headers.Authorization = mediaPlane.Current.AuthenticationHeader();
                 using var response = await http.SendAsync(request, bounded.Token).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode)
                 {

@@ -17,7 +17,7 @@ public sealed record MediaPlaneEffectiveSwitches(bool WebRtc, bool Fmp4, bool Tr
 
 public sealed class MediaPlaneSwitches(
     IServiceScopeFactory scopeFactory,
-    IOptions<CameraMediaPlaneOptions> options,
+    IMediaPlaneSettings mediaPlane,
     ISystemClock clock,
     IFeatureConfig<StoredMediaPlaneSwitches> feature)
 {
@@ -29,7 +29,7 @@ public sealed class MediaPlaneSwitches(
 
     public async Task<MediaPlaneEffectiveSwitches> CurrentAsync(CancellationToken cancellationToken)
     {
-        var configured = options.Value;
+        var configured = mediaPlane.Current;
         if (!configured.IsConfigured) return new MediaPlaneEffectiveSwitches(false, false, false, false);
         var declared = await DeclaredAsync(cancellationToken).ConfigureAwait(false);
         var transcoding = declared.Transcoding && configured.IsRemuxConfigured;

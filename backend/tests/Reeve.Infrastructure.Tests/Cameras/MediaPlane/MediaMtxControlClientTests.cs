@@ -265,9 +265,8 @@ public partial class MediaMtxControlClientTests
         MediaPlaneRegisteredCredentials? credentials = null) =>
         new(
             new HttpClient(plane),
-            Options.Create(new CameraMediaPlaneOptions
+            FixedMediaPlaneSettings.Of(new MediaPlaneSettings
             {
-                Enabled = true,
                 ControlAddress = new Uri("http://plane.invalid:9997/"),
                 SignallingAddress = new Uri("http://plane.invalid:8889/"),
                 Username = "reeve",
@@ -1073,7 +1072,7 @@ public partial class MediaMtxControlClientTests
         var plane = new Plane();
         var client = new MediaMtxControlClient(
             new HttpClient(plane),
-            Options.Create(new CameraMediaPlaneOptions { Enabled = true }),
+            FixedMediaPlaneSettings.Of(new MediaPlaneSettings ()),
             new MediaPlaneAddRefusals(new Clock()),
             new MediaPlaneUnreadyPaths(TimeProvider.System),
             new MediaPlaneRegisteredCredentials(),
@@ -1161,9 +1160,8 @@ public partial class MediaMtxControlClientTests
 
     private static MediaMtxControlClient ClientOver(HttpMessageHandler handler) =>
         new(new HttpClient(handler),
-            Options.Create(new CameraMediaPlaneOptions
+            FixedMediaPlaneSettings.Of(new MediaPlaneSettings
             {
-                Enabled = true,
                 ControlAddress = new Uri("http://plane.invalid:9997/"),
                 SignallingAddress = new Uri("http://plane.invalid:8889/"),
                 Username = "reeve",

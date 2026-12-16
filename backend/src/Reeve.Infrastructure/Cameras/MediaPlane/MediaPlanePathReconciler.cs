@@ -17,12 +17,12 @@ public sealed partial class MediaPlanePathReconciler(
     MediaMtxControlClient control,
     ReeveDbContext dbContext,
     MediaPlaneSwitches switches,
-    IOptions<CameraMediaPlaneOptions> options,
+    IMediaPlaneSettings mediaPlane,
     ILogger<MediaPlanePathReconciler> logger) : IMediaPlanePathSweep
 {
     public async Task<MediaPlaneSweepOutcome> SweepAsync(CancellationToken cancellationToken)
     {
-        if (!options.Value.IsConfigured)
+        if (!mediaPlane.Current.IsConfigured)
         {
             return default;
         }

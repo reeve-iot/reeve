@@ -21,9 +21,8 @@ public sealed class CameraPlaneIngestControllerTests
     private const string SourceId = "3185573478079633620:2";
     private const string Offer = "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:0\r\n";
 
-    private static readonly CameraMediaPlaneOptions Plane = new()
+    private static readonly MediaPlaneSettings Plane = new()
     {
-        Enabled = true,
         ControlAddress = new Uri("http://plane:9997"),
         SignallingAddress = new Uri("http://plane:8889"),
         Username = "reeve",
@@ -51,7 +50,7 @@ public sealed class CameraPlaneIngestControllerTests
 
     private static CameraPlaneIngestController ControllerFor(ICameraWebRtcSessionOpener opener, List<string> logs)
     {
-        var options = Options.Create(Plane);
+        var options = new FixedMediaPlaneSettings(Plane);
         var negotiator = new MediaPlaneIngestNegotiator(opener, options, NullLogger<MediaPlaneIngestNegotiator>.Instance);
         var sessions = new MediaPlaneIngestSessions(Plane.IngestCapacity, NullLogger<MediaPlaneIngestSessions>.Instance);
 

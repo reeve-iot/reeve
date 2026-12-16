@@ -9,7 +9,7 @@ namespace Reeve.Infrastructure.Cameras.MediaPlane;
 public sealed partial class MediaPlaneCameraPaths(
     IPluginInstanceManager pluginInstanceManager,
     MediaMtxControlClient control,
-    IOptions<CameraMediaPlaneOptions> options,
+    IMediaPlaneSettings mediaPlane,
     ILogger<MediaPlaneCameraPaths> logger)
 {
     public readonly record struct PlaneIngest(CameraPlaneIngest? Declared, bool MayBeHeldElsewhere);
@@ -19,7 +19,7 @@ public sealed partial class MediaPlaneCameraPaths(
         string deviceSourceId,
         CancellationToken cancellationToken)
     {
-        if (!options.Value.IsConfigured
+        if (!mediaPlane.Current.IsConfigured
             || PluginCapabilities.Of<ICameraPlaneIngestSource>(pluginInstanceManager.GetPlugin(pluginInstanceId)) is not { } declaring)
         {
             return new PlaneIngest(null, false);
@@ -96,8 +96,8 @@ public sealed partial class MediaPlaneCameraPaths(
             };
         }
 
-        var credential = MediaPlaneIngestCredential.For(options.Value);
-        if (credential is null || options.Value.IngestAddress is null)
+        var credential = MediaPlaneIngestCredential.For(mediaPlane.Current);
+        if (credential is null || mediaPlane.Current.IngestAddress is null)
         {
             logger.LogWarning(
                 "The media plane cannot pull {SourceId} from this backend: no ingest address is configured.",
@@ -105,15 +105,15 @@ public sealed partial class MediaPlaneCameraPaths(
             return null;
         }
 
-        if (PullScheme(options.Value.IngestAddress.Scheme) is not { } scheme)
+        if (PullScheme(mediaPlane.Current.IngestAddress.Scheme) is not { } scheme)
         {
             logger.LogWarning(
                 "The media plane cannot pull {SourceId} over {Scheme}; this backend serves ingest on http or https.",
-                deviceSourceId, options.Value.IngestAddress.Scheme);
+                deviceSourceId, mediaPlane.Current.IngestAddress.Scheme);
             return null;
         }
 
-        var ingest = new UriBuilder(options.Value.IngestAddress)
+        var ingest = new UriBuilder(mediaPlane.Current.IngestAddress)
         {
             Scheme = scheme,
             Path = MediaPlaneIngestRoute.For(pluginInstanceId, deviceSourceId),

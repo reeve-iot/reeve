@@ -10,6 +10,7 @@ using Reeve.Domain.Applications;
 using Reeve.Domain.Permissions;
 using Reeve.Domain.Workloads;
 using Reeve.EntityFrameworkCore.AdvisoryLocks;
+using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -882,6 +883,13 @@ public sealed partial class WorkloadApplicationService(
 
         db.WorkloadApplications.Remove(application);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        if (purgeData && string.Equals(application.TypeId, MediaPlaneApplication.TypeId, StringComparison.Ordinal))
+        {
+            await db.IntegrationSettings
+                .Where(setting => setting.IntegrationKey == MediaPlaneCredentials.IntegrationKey
+                    && setting.SettingKey == MediaPlaneCredentials.SettingKey)
+                .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        }
         await auditWriter.WriteAsync(
             new AuditEntry(actorUserId, "application.removed", "WorkloadApplication", id, new
             {

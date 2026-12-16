@@ -17,7 +17,7 @@ public sealed class WorkloadCredentialPortTests
     public async Task No_material_yet_mints_and_returns_the_raw_token()
     {
         var tokens = new RecordingWorkloadTokenService();
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var material = await port.ResolveOrMintAsync(InstanceId, ReeveCredentials.GatewayToken, existingMaterial: null);
 
@@ -32,7 +32,7 @@ public sealed class WorkloadCredentialPortTests
     {
         var tokens = new RecordingWorkloadTokenService();
         tokens.Seed("rwt_held", InstanceId);
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var material = await port.ResolveOrMintAsync(InstanceId, "gateway-token", "rwt_held");
 
@@ -42,11 +42,28 @@ public sealed class WorkloadCredentialPortTests
 
     [Theory]
     [InlineData(null)]
+    [InlineData("plane-password")]
+    [InlineData("a-password-of-an-earlier-deploy")]
+    public async Task The_media_plane_is_given_the_password_reeve_keeps_for_it_and_no_token_is_minted(string? existingMaterial)
+    {
+        var tokens = new RecordingWorkloadTokenService();
+        var credentials = new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials("kept-password");
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), credentials);
+
+        var material = await port.ResolveOrMintAsync(InstanceId, MediaPlaneApplication.PasswordCredential, existingMaterial);
+
+        material.Should().Be("kept-password");
+        tokens.MintCount.Should().Be(0);
+        tokens.ResolveCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(null)]
     [InlineData("")]
     public async Task Absent_material_is_never_handed_to_resolve(string? existingMaterial)
     {
         var tokens = new RecordingWorkloadTokenService();
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         await port.ResolveOrMintAsync(InstanceId, ReeveCredentials.GatewayToken, existingMaterial);
 
@@ -59,7 +76,7 @@ public sealed class WorkloadCredentialPortTests
     {
         var tokens = new RecordingWorkloadTokenService();
         tokens.Seed("rwt_existing_active_token", InstanceId);
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var material = await port.ResolveOrMintAsync(InstanceId, ReeveCredentials.GatewayToken, "rwt_existing_active_token");
 
@@ -74,7 +91,7 @@ public sealed class WorkloadCredentialPortTests
         var sibling = Guid.Parse("99999999-8888-7777-6666-555555555555");
         var tokens = new RecordingWorkloadTokenService();
         tokens.Seed("rwt_sibling_live_token", sibling);
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var material = await port.ResolveOrMintAsync(InstanceId, ReeveCredentials.GatewayToken, "rwt_sibling_live_token");
 
@@ -95,7 +112,7 @@ public sealed class WorkloadCredentialPortTests
         var tokens = new RecordingWorkloadTokenService();
         tokens.Seed("rwt_held", InstanceId);
         tokens.Seed("rwt_sibling_live_token", sibling);
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var material = await port.ResolveOrMintAsync(InstanceId, ReeveCredentials.GatewayToken, "rwt_held");
 
@@ -113,7 +130,7 @@ public sealed class WorkloadCredentialPortTests
         var sibling = Guid.Parse("99999999-8888-7777-6666-555555555555");
         var tokens = new RecordingWorkloadTokenService();
         tokens.Seed("rwt_sibling_live_token", sibling);
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var material = await port.ResolveOrMintAsync(Guid.Empty, ReeveCredentials.GatewayToken, "rwt_sibling_live_token");
 
@@ -125,7 +142,7 @@ public sealed class WorkloadCredentialPortTests
     public async Task Material_that_no_longer_resolves_mints_a_fresh_one_and_revokes_nothing()
     {
         var tokens = new RecordingWorkloadTokenService();
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var material = await port.ResolveOrMintAsync(InstanceId, ReeveCredentials.GatewayToken, "rwt_revoked_token");
 
@@ -140,7 +157,7 @@ public sealed class WorkloadCredentialPortTests
     {
         var actor = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
         var tokens = new RecordingWorkloadTokenService();
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         await port.RevokeAllAsync(InstanceId, actor);
 
@@ -152,7 +169,7 @@ public sealed class WorkloadCredentialPortTests
     public async Task Revoke_all_is_a_system_call_so_a_switched_off_WorkloadOperations_never_blocks_the_host()
     {
         var tokens = new RecordingWorkloadTokenService();
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         await port.RevokeAllAsync(InstanceId);
 
@@ -162,7 +179,7 @@ public sealed class WorkloadCredentialPortTests
     [Fact]
     public async Task A_revocation_fault_propagates_rather_than_being_swallowed()
     {
-        var port = new WorkloadCredentialPort(new ThrowingRevokeTokenService(), new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(new ThrowingRevokeTokenService(), new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var revoke = async () => await port.RevokeAllAsync(InstanceId);
 
@@ -176,7 +193,7 @@ public sealed class WorkloadCredentialPortTests
     public async Task A_credential_other_than_the_gateway_token_is_refused_by_name_and_mints_nothing(string credentialId)
     {
         var tokens = new RecordingWorkloadTokenService();
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var act = async () => await port.ResolveOrMintAsync(InstanceId, credentialId, existingMaterial: null);
 
@@ -189,7 +206,7 @@ public sealed class WorkloadCredentialPortTests
     public async Task A_dead_token_is_replaced_once_and_the_replacement_is_kept_on_every_later_apply()
     {
         var tokens = new RecordingWorkloadTokenService();
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var held = await port.ResolveOrMintAsync(InstanceId, ReeveCredentials.GatewayToken, "rwt_revoked_token");
         var replacement = held;
@@ -208,7 +225,7 @@ public sealed class WorkloadCredentialPortTests
     {
         var tokens = new RecordingWorkloadTokenService { StoreFault = new InvalidOperationException("the database was unreachable") };
         tokens.Seed("rwt_held", InstanceId);
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var resolve = async () => await port.ResolveOrMintAsync(InstanceId, ReeveCredentials.GatewayToken, "rwt_held");
 
@@ -219,7 +236,7 @@ public sealed class WorkloadCredentialPortTests
     [Fact]
     public void A_missing_token_service_is_refused_at_construction()
     {
-        var construct = () => new WorkloadCredentialPort(null!, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var construct = () => new WorkloadCredentialPort(null!, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         construct.Should().Throw<ArgumentNullException>();
     }
@@ -228,7 +245,7 @@ public sealed class WorkloadCredentialPortTests
     public async Task The_admin_surface_is_never_crossed()
     {
         var tokens = new RecordingWorkloadTokenService();
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         await port.ResolveOrMintAsync(InstanceId, ReeveCredentials.GatewayToken, "rwt_stale");
         await port.ResolveOrMintAsync(InstanceId, ReeveCredentials.GatewayToken, "rwt_minted_1");
@@ -245,7 +262,7 @@ public sealed class WorkloadCredentialPortTests
         var token = PoolTokens.Generate();
         var pools = new FixedPluginPoolWorkloads()
             .With(InstanceId, new PluginPoolWorkload(true, new PluginPoolOfWorkload("garage", protector.Protect(token))));
-        var port = new WorkloadCredentialPort(tokens, pools, protector);
+        var port = new WorkloadCredentialPort(tokens, pools, protector, new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var material = await port.ResolveOrMintAsync(InstanceId, PluginPoolApplication.PoolTokenCredential, existingMaterial: "rpt_previous");
 
@@ -262,7 +279,7 @@ public sealed class WorkloadCredentialPortTests
         var after = PoolTokens.Generate();
         var pools = new FixedPluginPoolWorkloads()
             .With(InstanceId, new PluginPoolWorkload(true, new PluginPoolOfWorkload("garage", protector.Protect(before))));
-        var port = new WorkloadCredentialPort(new RecordingWorkloadTokenService(), pools, protector);
+        var port = new WorkloadCredentialPort(new RecordingWorkloadTokenService(), pools, protector, new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
         var first = await port.ResolveOrMintAsync(InstanceId, PluginPoolApplication.PoolTokenCredential, null);
 
         pools.With(InstanceId, new PluginPoolWorkload(true, new PluginPoolOfWorkload("garage", protector.Protect(after))));
@@ -276,7 +293,7 @@ public sealed class WorkloadCredentialPortTests
     public async Task A_pool_token_for_a_workload_whose_pool_is_gone_is_refused_with_the_text_that_names_the_remedy()
     {
         var pools = new FixedPluginPoolWorkloads().With(InstanceId, PluginPoolWorkload.PoolGone);
-        var port = new WorkloadCredentialPort(new RecordingWorkloadTokenService(), pools, FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(new RecordingWorkloadTokenService(), pools, FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var act = () => port.ResolveOrMintAsync(InstanceId, PluginPoolApplication.PoolTokenCredential, null);
 
@@ -287,7 +304,7 @@ public sealed class WorkloadCredentialPortTests
     public async Task A_pool_token_for_a_workload_that_is_not_a_pool_s_is_refused()
     {
         var tokens = new RecordingWorkloadTokenService();
-        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(tokens, new FixedPluginPoolWorkloads(), FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var act = () => port.ResolveOrMintAsync(InstanceId, PluginPoolApplication.PoolTokenCredential, null);
 
@@ -301,7 +318,7 @@ public sealed class WorkloadCredentialPortTests
         var foreign = FixedPluginPoolWorkloads.Tokens().Protect(PoolTokens.Generate());
         var pools = new FixedPluginPoolWorkloads()
             .With(InstanceId, new PluginPoolWorkload(true, new PluginPoolOfWorkload("garage", foreign)));
-        var port = new WorkloadCredentialPort(new RecordingWorkloadTokenService(), pools, FixedPluginPoolWorkloads.Tokens());
+        var port = new WorkloadCredentialPort(new RecordingWorkloadTokenService(), pools, FixedPluginPoolWorkloads.Tokens(), new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
 
         var act = () => port.ResolveOrMintAsync(InstanceId, PluginPoolApplication.PoolTokenCredential, null);
 

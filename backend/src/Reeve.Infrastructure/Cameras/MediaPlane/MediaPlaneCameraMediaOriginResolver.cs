@@ -10,7 +10,7 @@ public sealed partial class MediaPlaneCameraMediaOriginResolver(
     MediaPlaneCameraPaths paths,
     Go2RtcRemuxClient remux,
     MediaPlaneCameraCodecs codecs,
-    IOptions<CameraMediaPlaneOptions> options,
+    IMediaPlaneSettings mediaPlane,
     MediaPlaneSwitches switches,
     ILogger<MediaPlaneCameraMediaOriginResolver> logger) : ICameraMediaOriginResolver
 {
@@ -30,7 +30,7 @@ public sealed partial class MediaPlaneCameraMediaOriginResolver(
         string deviceSourceId,
         CancellationToken cancellationToken)
     {
-        var configured = options.Value;
+        var configured = mediaPlane.Current;
         var enabled = await switches.CurrentAsync(cancellationToken).ConfigureAwait(false);
         if (!configured.IsRemuxConfigured || !enabled.Fmp4)
         {

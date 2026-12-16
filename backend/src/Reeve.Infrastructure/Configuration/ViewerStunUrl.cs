@@ -4,10 +4,10 @@ namespace Reeve.Infrastructure.Configuration;
 
 internal static partial class ViewerStunUrl
 {
-    public static string[] Valid(CameraMediaPlaneOptions options) =>
+    public static string[] Valid(Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneSettings options) =>
         options.ViewerStunUrls.Where(value => !string.IsNullOrWhiteSpace(value)).Where(IsValid).ToArray();
 
-    public static bool IsOn(CameraMediaPlaneOptions options) => options.IsConfigured && Valid(options).Length > 0;
+    public static bool IsOn(Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneSettings options) => options.IsConfigured && Valid(options).Length > 0;
 
     public static bool IsValid(string value)
     {

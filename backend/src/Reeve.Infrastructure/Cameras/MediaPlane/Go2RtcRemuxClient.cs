@@ -8,12 +8,12 @@ namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
 public sealed class Go2RtcRemuxClient(
     HttpClient http,
-    IOptions<CameraMediaPlaneOptions> options,
+    IMediaPlaneSettings mediaPlane,
     ILogger<Go2RtcRemuxClient> logger)
 {
     public async Task<bool> EnsureStreamAsync(string name, string source, CancellationToken cancellationToken)
     {
-        var remux = options.Value.RemuxAddress;
+        var remux = mediaPlane.Current.RemuxAddress;
         if (remux is null)
         {
             return false;
@@ -142,7 +142,7 @@ public sealed class Go2RtcRemuxClient(
 
     private async Task<JsonDocument?> ReadAsync(string route, CancellationToken cancellationToken)
     {
-        var remux = options.Value.RemuxAddress;
+        var remux = mediaPlane.Current.RemuxAddress;
         if (remux is null)
         {
             return null;

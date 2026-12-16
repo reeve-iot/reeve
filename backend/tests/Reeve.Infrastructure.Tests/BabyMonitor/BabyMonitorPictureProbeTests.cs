@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.Tests.Cameras.MediaPlane;
+using Reeve.Infrastructure.Cameras.MediaPlane;
 using System.Net;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -895,7 +897,7 @@ public sealed class BabyMonitorPictureProbeTests
         public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Handler = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         public readonly Guid Instance = Guid.NewGuid();
         public Action<IServiceCollection>? Configure;
-        public CameraMediaPlaneOptions Plane = new();
+        public MediaPlaneSettings Plane = new();
         public readonly DateTimeOffset Started;
         public BabyMonitorCameraRoute Route => new(Instance, "cam-1");
         private int attempts;
@@ -930,9 +932,8 @@ public sealed class BabyMonitorPictureProbeTests
 
         public static readonly Uri RemuxAddress = new("http://remux:1984/");
 
-        public static CameraMediaPlaneOptions ConfiguredPlane() => new()
+        public static MediaPlaneSettings ConfiguredPlane() => new()
         {
-            Enabled = true,
             ControlAddress = new Uri("http://plane:9997/"),
             SignallingAddress = new Uri("http://plane:8889/"),
             Username = "reeve",
@@ -952,7 +953,7 @@ public sealed class BabyMonitorPictureProbeTests
             services.AddSingleton(new CameraProxyClient(new HttpClient(new StubHandler(this)), NullLogger<CameraProxyClient>.Instance));
             Configure?.Invoke(services);
             var provider = services.BuildServiceProvider();
-            return new(provider.GetRequiredService<IServiceScopeFactory>(), Plugins, SafeMode, Options.Create(new CameraMediaOptions()), Options.Create(Plane), Time,
+            return new(provider.GetRequiredService<IServiceScopeFactory>(), Plugins, SafeMode, Options.Create(new CameraMediaOptions()), FixedMediaPlaneSettings.Of(Plane), Time,
                 NullLogger<BabyMonitorPictureProbe>.Instance);
         }
     }

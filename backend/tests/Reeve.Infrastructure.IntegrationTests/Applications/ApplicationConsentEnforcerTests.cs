@@ -56,7 +56,7 @@ public sealed class ApplicationConsentEnforcerTests
     [Fact]
     public async Task An_application_whose_type_this_build_lacks_is_held()
     {
-        var application = Application("media-plane", required);
+        var application = Application("no-such-application", required);
 
         await EnforceAsync(nameof(An_application_whose_type_this_build_lacks_is_held), application);
 
