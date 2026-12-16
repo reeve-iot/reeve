@@ -10,5 +10,6 @@ internal interface IPoolTypeForward
         JsonElement body,
         TimeSpan deadline,
         Guid? callId,
+        PoolTypeForwardRun? run,
         CancellationToken cancellationToken);
 }

@@ -1,8 +1,10 @@
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
@@ -15,14 +17,34 @@ internal sealed record PoolTypeForwardRequest(
     [property: JsonRequired] JsonElement Body,
     long DeadlineMilliseconds,
     ReplicaProcess? Forwarder = null,
-    Guid CallId = default)
+    Guid CallId = default,
+    PoolTypeForwardRun? Run = null)
 {
     private bool PrintMembers(StringBuilder builder)
     {
         builder.Append("PoolId = ").Append(PoolId)
             .Append(", PluginTypeId = ").Append(PluginTypeId)
             .Append(", Operation = ").Append(Operation)
-            .Append(", Body = ***");
+            .Append(", Body = ***")
+            .Append(", Run = ").Append(Run is null ? "null" : Run.ToString());
+        return true;
+    }
+}
+
+internal sealed record PoolTypeForwardRun(
+    [property: JsonRequired] Guid OwnerUserId,
+    [property: JsonRequired] Guid ExecutionId,
+    [property: JsonRequired] IReadOnlyList<Guid> TriggerChain)
+{
+    public static PoolTypeForwardRun Of(PooledRunContext run) => new(run.OwnerUserId, run.ExecutionId, [.. run.TriggerChain]);
+
+    public PooledRunContext ToContext() => new(OwnerUserId, ExecutionId, ImmutableStack.CreateRange(TriggerChain.Reverse()));
+
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("OwnerUserId = ").Append(OwnerUserId)
+            .Append(", ExecutionId = ").Append(ExecutionId)
+            .Append(", TriggerChain = [").AppendJoin(", ", TriggerChain).Append(']');
         return true;
     }
 }
@@ -64,6 +86,7 @@ internal sealed record RevealCallbackAnswer(
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     GenerationMode = JsonSourceGenerationMode.Metadata)]
 [JsonSerializable(typeof(PoolTypeForwardRequest))]
+[JsonSerializable(typeof(PoolTypeForwardRun))]
 [JsonSerializable(typeof(PoolTypeAlertRequest))]
 [JsonSerializable(typeof(PoolTypeAlertAnswer))]
 [JsonSerializable(typeof(PoolTypeAssignRequest))]

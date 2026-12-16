@@ -14,6 +14,7 @@ internal sealed class PoolTypeForwardSender(IReplicaRequestRelay relay, PoolCall
         JsonElement body,
         TimeSpan deadline,
         Guid? callId,
+        PoolTypeForwardRun? run,
         CancellationToken cancellationToken)
     {
         if (deadline <= TimeSpan.Zero)
@@ -21,7 +22,7 @@ internal sealed class PoolTypeForwardSender(IReplicaRequestRelay relay, PoolCall
 
         var payload = PoolTypeForwardWire.WriteRequest(new PoolTypeForwardRequest(
             PoolBuild.Current, destination.PoolId, destination.PoolReplicaId, destination.PluginTypeId, operation, body,
-            PoolForwardBudget.Carried(deadline), callId is null ? null : relay.Local, callId ?? Guid.Empty));
+            PoolForwardBudget.Carried(deadline), callId is null ? null : relay.Local, callId ?? Guid.Empty, run));
         if (relay.RequestSize(PoolTypeForwardWire.Kind, payload, processAddressed: true) > relay.MaxPayloadBytes)
             throw PoolTypeForwardFailures.RequestTooLarge(destination);
 

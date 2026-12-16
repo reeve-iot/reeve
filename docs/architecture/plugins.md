@@ -2697,15 +2697,19 @@ A backend that does not host the pool of a block's type forwards the execution t
 is placed in, so a type that has blocks and no plugin instances is forwarded as a pooled type is) whether the pool of
 the type is hosted elsewhere, and `IRemotePlugins.HostOf` which process hosts that pool. A type that is placed in no
 pool has no host to forward to. When both answer, the execution is the
-operation `block.execute` of the relay kind `plugin.pool-type-forward`, with the `BlockExecuteRequest` as its body
+operation `block.execute` of the relay kind `plugin.pool-type-forward`, with the `BlockExecuteRequest` as its body and
+the run beside it: the run's owner, its execution id and the script trigger chain the block runs on
 ([the forward](cluster.md#a-call-for-a-type-of-a-pool-another-backend-hosts)). Inputs are written, and outputs are read
 with the port types of the run, at the forwarding backend, as for a local execute. Where the rule holds and no host is
 known, the execution takes the local path and fails with `plugin-not-pool-host`.
 
 The host runs the operation as a whole with services it builds for that execute, and ends every one of them in a
 `finally`, after success, failure and cancellation: a dependency injection scope, the type's grant facade built as the
-workflow sandbox builds it, a type scope opened, called with `plugin.block.execute` under `type:<id>/blocks` and closed,
-and a reveal handle when the request asks for one. A write the block makes through its facade is a write of the host and
+workflow sandbox builds it, a type scope opened with the carried run pinned to its binding, called with
+`plugin.block.execute` under `type:<id>/blocks` and closed, and a reveal handle when the request asks for one. A
+`block.execute` that carries no run is refused with `malformed_request` before anything is built: every sender executes
+a block in a run. The forward is a channel between peer backends of one build, so the host takes the carried owner as
+it takes the actor of a forwarded assignment; the pool still names no one. A write the block makes through its facade is a write of the host and
 falls under [the stated exception](constraints.md#a-configuration-write-is-answered-once-every-serving-replica-has-applied-it)
 to the acknowledgement of configuration writes.
 
@@ -2736,6 +2740,7 @@ The failures of the forward end the node with a code of their own:
 | the end of the budget, "forward unconfirmed" | `plugin-block-forward-timeout` | may have |
 | a request that does not fit the relay | `plugin-block-input-too-large` | nothing |
 | an answer that does not fit the relay | `block-output-too-large` | the block ran |
+| a block of a run a script started whose places are taken at the host ([below](#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)) | `plugin-block-nested-places-taken` | nothing |
 | a failure of the block or of the host's pool call | the row of [the table above](#a-workflow-block-executes-in-a-type-scope) that its code names | |
 
 A refusal of the type's verification is reached at the host only, where the scope opens ([the withdrawal](#the-pool-verifies-a-type-before-its-first-use)
@@ -2791,9 +2796,10 @@ value. `ScriptHostEndpoints` serves them on the backend:
   `InvalidOperationException`.
 - The run is pinned to the binding. The proxy of a block captures the run's owner, its execution id and the script
   trigger chain from its context before it opens the run's scope, and the scope open passes them to the binding; nothing
-  is read from the pool, so the pool cannot name another user. A scope of a trigger, an alert subscriber or a flow
-  carries no run, and neither does the scope a backend opens for a forwarded execution: a script host call is not served
-  on a forwarded execution.
+  is read from the pool, so the pool cannot name another user. A forwarded execution carries the run in the forward, and
+  the backend that hosts the pool pins it to the scope it opens for that execution, so a script host call is served
+  there, on the host, as the run's owner and in its execution, and a workflow the script triggers starts on the host. A
+  scope of a trigger, an alert subscriber or a flow carries no run.
 - The handler builds the same `ScriptHostServices` the built-in block uses, as the binding's owner and execution, so
   every operation authorizes as the owner exactly as the built-in block does.
 - `host.script.workflows.trigger` restores the binding's trigger chain before it starts the workflow, so a cycle and a
@@ -2808,7 +2814,9 @@ A workflow a script starts may run a block of the same type, and that block need
 the block that started it holds one. The backend counts the places it has taken under each work owner and each work on
 each replica, and a block executing in a run that a script started is refused with `plugin-block-nested-places-taken`
 when the sixteen places of its type or the 32 places of the `blocks` work that all types share are taken, instead of
-queueing behind blocks that wait for it. The limit of 48 calls per session is not counted and still queues. Any other
+queueing behind blocks that wait for it. A forwarded block is counted at the backend that hosts the pool, together with
+that backend's own blocks, and refused there by the chain it carries; the forwarding backend ends the node with the same
+code. The limit of 48 calls per session is not counted and still queues. Any other
 block queues as before.
 
 ### What proves the workflow blocks of a pooled type
@@ -2832,6 +2840,7 @@ the tests that lose the pool end its session from the test body:
 | A secret input is revealed in the backend, and only when the block asks (through the real sandbox and pool, without a workflow run) | `A_secret_input_is_revealed_only_when_the_block_asks` |
 | A block of a type whose pool another backend hosts is forwarded whole and every outcome of the forward ends the node as its own coded error | `PooledBlockForwardTests` |
 | The host builds, calls and closes the scope and the facade of a forwarded execute after success, failure and cancellation | `ForwardedBlockExecutionTests` |
+| A forwarded execute carries the run's owner, execution and trigger chain, the host serves the script host as that owner on that chain, refuses a forward without a run, and refuses a block of a script's run whose places are taken | `PooledBlockForwardTests`, `ForwardedBlockExecutionTests`, `PoolTypeForwardHostTests` |
 | A reveal of a forwarded execute is answered with the plaintext, with a fault inside `ok`, and with no answer, and the next reveal of that execute | `BlockRevealForwardTests`, `RevealCallbackReceiverTests`, `RevealCallbackSenderTests` |
 | A workflow run at a backend that does not host the pool runs a block of the type and gets a secret input revealed | `PoolHostBlocksAcrossReplicasTests` (the integration project) |
 | A new run uses the updated assembly while a running execution finishes on the old one | `An_updated_assembly_serves_new_runs_while_a_running_execution_finishes_on_the_old_code` |

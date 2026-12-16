@@ -10,6 +10,7 @@ using Reeve.Contracts.Automations;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Automations.Scripting;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -103,7 +104,7 @@ public sealed class ScriptHostEndpointsTests
         var fault = await Assert.ThrowsAsync<PoolCallException>(() => CallAsync(rig, target, request(Subject), scope));
 
         fault.Code.Should().Be(ScriptHostCodes.NoRunContext);
-        fault.Message.Should().Contain("forwarded execution");
+        fault.Message.Should().Contain("a trigger, an alert subscriber or a flow");
         rig.ScriptHosts.Created.Should().BeEmpty();
     }
 
@@ -210,6 +211,23 @@ public sealed class ScriptHostEndpointsTests
 
         fault.Code.Should().Be(HostFaultCodes.InvalidOperation);
         fault.Message.Should().Contain("cycle");
+    }
+
+    [Fact]
+    public async Task A_run_carried_by_a_forward_serves_as_its_owner_and_keeps_its_chain_for_the_cycle_check()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        using var provider = RealScripts(rig);
+        var carried = PoolTypeForwardWire.ReadRequest(PoolTypeForwardWire.WriteRequest(new PoolTypeForwardRequest(
+            Reeve.PluginHost.Protocol.PoolBuild.Current, "garage", Guid.NewGuid(), ScopeRig.TypeId, PoolTypeForwardOperations.BlockExecute,
+            JsonElement.Parse("{}"), 1000, Run: PoolTypeForwardRun.Of(Run(ImmutableStack<Guid>.Empty.Push(Target).Push(Guid.NewGuid())))))).Run!;
+        var scope = await OpenAsync(rig, carried.ToContext());
+
+        var fault = await Assert.ThrowsAsync<PoolCallException>(() => TriggerAsync(rig, scope));
+
+        fault.Code.Should().Be(HostFaultCodes.InvalidOperation);
+        fault.Message.Should().Contain("cycle");
+        rig.ScriptHosts.Created.Should().Equal((owner, execution));
     }
 
     [Fact]

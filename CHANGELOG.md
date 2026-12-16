@@ -10,6 +10,10 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 Upgrading:
 
+- **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
+  replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). The
+  request of `plugin.pool-type-forward` changed: a forwarded block execution carries the run's owner, its execution and
+  the script trigger chain, so that the backend that hosts a pool serves the script host to the run there.
 - **The Matter bridge is a Reeve application.** The backend deploys it through its workload provider from
   `api/applications` ([applications](docs/architecture/applications.md), [Matter
   bridge](docs/operations/matter-bridge.md#deploying-it)), and recognizes its gateway session by the application's
@@ -75,8 +79,9 @@ Upgrading:
   when the plugin holds `workflows.script-host`: every call acts as the workflow owner in the run's execution, `Time`
   reads the backend's clock, `TriggerWorkflowAsync` waits without a deadline and throws the same refusals as the
   built-in block, and a block of the type in a workflow a script started fails with `plugin-block-nested-places-taken`
-  when all 16 places of the type, or all 32 block places the types share, are taken. A script host call is refused on an execution forwarded from another
-  backend ([plugins](docs/architecture/plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)).
+  when all 16 places of the type, or all 32 block places the types share, are taken. An execution forwarded to the
+  backend that hosts the pool carries its run, so the script host serves it there as the same owner, and a workflow it
+  triggers starts there ([plugins](docs/architecture/plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)).
 - **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
   and stop, removal that keeps the data by default, and boot-time enforcement. A type may be single per installation,
   and a plugin with an application type's id gets no instance ([applications](docs/architecture/applications.md)).

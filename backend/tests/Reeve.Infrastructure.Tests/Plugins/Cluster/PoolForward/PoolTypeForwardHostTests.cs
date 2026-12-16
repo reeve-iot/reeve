@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using AwesomeAssertions;
 using NSubstitute;
@@ -234,5 +235,45 @@ public sealed class PoolTypeForwardHostTests
         var read = PoolTypeForwardWire.ReadRequest(PoolTypeForwardWire.WriteRequest(rig.Request() with { Forwarder = forwarder, CallId = callId }));
 
         (read.Forwarder, read.CallId).Should().Be((forwarder, callId));
+    }
+
+    [Fact]
+    public void A_run_read_from_a_request_restores_the_owner_the_execution_and_the_trigger_chain_in_its_order()
+    {
+        var rig = RigWith(out _);
+        var chain = ImmutableStack<Guid>.Empty.Push(Guid.NewGuid()).Push(Guid.NewGuid()).Push(Guid.NewGuid());
+        var run = new PooledRunContext(Guid.NewGuid(), Guid.NewGuid(), chain);
+
+        var read = PoolTypeForwardWire.ReadRequest(PoolTypeForwardWire.WriteRequest(rig.Request() with { Run = PoolTypeForwardRun.Of(run) })).Run!.ToContext();
+
+        (read.OwnerUserId, read.ExecutionId).Should().Be((run.OwnerUserId, run.ExecutionId));
+        read.TriggerChain.Should().Equal(chain);
+    }
+
+    [Theory]
+    [InlineData("\"executionId\":\"6f1d3f0e-4c64-4d0a-9f55-2f3a8b0f3a11\",\"triggerChain\":[]")]
+    [InlineData("\"ownerUserId\":\"6f1d3f0e-4c64-4d0a-9f55-2f3a8b0f3a11\",\"triggerChain\":[]")]
+    [InlineData("\"ownerUserId\":\"6f1d3f0e-4c64-4d0a-9f55-2f3a8b0f3a11\",\"executionId\":\"6f1d3f0e-4c64-4d0a-9f55-2f3a8b0f3a11\"")]
+    [InlineData("\"ownerUserId\":\"6f1d3f0e-4c64-4d0a-9f55-2f3a8b0f3a11\",\"executionId\":\"6f1d3f0e-4c64-4d0a-9f55-2f3a8b0f3a11\",\"triggerChain\":[],\"extra\":1")]
+    public async Task A_request_whose_run_lacks_a_member_or_has_an_unknown_one_is_unreadable(string members)
+    {
+        var rig = RigWith(out var operation);
+        var written = PoolTypeForwardWire.WriteRequest(rig.Request());
+
+        var reply = await rig.Host.HandleAsync(written[..^1] + ",\"run\":{" + members + "}}", CancellationToken.None);
+
+        PoolForwardRig.Answer(reply).Status.Should().Be(PoolForwardWire.Unreadable);
+        operation.Received.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_request_printed_names_the_run_s_owner_and_execution_and_still_no_body()
+    {
+        var rig = RigWith(out _);
+        var run = new PoolTypeForwardRun(Guid.NewGuid(), Guid.NewGuid(), [Guid.NewGuid()]);
+
+        var printed = (rig.Request(body: PoolForwardRig.Json("{\"password\":\"hunter2\"}")) with { Run = run }).ToString();
+
+        printed.Should().Contain(run.OwnerUserId.ToString()).And.Contain(run.ExecutionId.ToString()).And.Contain(run.TriggerChain[0].ToString()).And.NotContain("hunter2");
     }
 }

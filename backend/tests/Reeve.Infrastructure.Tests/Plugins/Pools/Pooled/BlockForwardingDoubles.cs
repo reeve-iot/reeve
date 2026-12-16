@@ -25,9 +25,9 @@ internal sealed class RecordingPoolTypeForward : IPoolTypeForward
 {
     private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
 
-    private readonly List<(PoolTypeForwardDestination Destination, string Operation, JsonElement Body, TimeSpan Deadline, Guid? CallId)> sent = [];
+    private readonly List<(PoolTypeForwardDestination Destination, string Operation, JsonElement Body, TimeSpan Deadline, Guid? CallId, PoolTypeForwardRun? Run)> sent = [];
 
-    public IReadOnlyList<(PoolTypeForwardDestination Destination, string Operation, JsonElement Body, TimeSpan Deadline, Guid? CallId)> Sent
+    public IReadOnlyList<(PoolTypeForwardDestination Destination, string Operation, JsonElement Body, TimeSpan Deadline, Guid? CallId, PoolTypeForwardRun? Run)> Sent
     {
         get
         {
@@ -53,17 +53,17 @@ internal sealed class RecordingPoolTypeForward : IPoolTypeForward
         }
     }
 
-    public Func<PoolTypeForwardDestination, string, JsonElement, Guid?, CancellationToken, Task<JsonElement>> Answer { get; set; } =
-        (_, _, _, _, _) => Task.FromException<JsonElement>(new InvalidOperationException("The forward double has no answer."));
+    public Func<PoolTypeForwardDestination, string, JsonElement, Guid?, PoolTypeForwardRun?, CancellationToken, Task<JsonElement>> Answer { get; set; } =
+        (_, _, _, _, _, _) => Task.FromException<JsonElement>(new InvalidOperationException("The forward double has no answer."));
 
     public CancellationToken LastToken { get; private set; }
 
     public Task<JsonElement> ForwardAsync(
-        PoolTypeForwardDestination destination, string operation, JsonElement body, TimeSpan deadline, Guid? callId, CancellationToken cancellationToken)
+        PoolTypeForwardDestination destination, string operation, JsonElement body, TimeSpan deadline, Guid? callId, PoolTypeForwardRun? run, CancellationToken cancellationToken)
     {
         lock (waiting)
         {
-            sent.Add((destination, operation, body, deadline, callId));
+            sent.Add((destination, operation, body, deadline, callId, run));
             foreach (var entry in waiting.Where(entry => sent.Count >= entry.Count).ToList())
             {
                 waiting.Remove(entry);
@@ -72,13 +72,13 @@ internal sealed class RecordingPoolTypeForward : IPoolTypeForward
         }
 
         LastToken = cancellationToken;
-        return Answer(destination, operation, body, callId, cancellationToken);
+        return Answer(destination, operation, body, callId, run, cancellationToken);
     }
 
     public void AnswersWith(BlockExecuteResponse response) =>
-        Answer = (_, _, _, _, _) => Task.FromResult(JsonSerializer.SerializeToElement(response, PoolPluginJson.Default.BlockExecuteResponse));
+        Answer = (_, _, _, _, _, _) => Task.FromResult(JsonSerializer.SerializeToElement(response, PoolPluginJson.Default.BlockExecuteResponse));
 
-    public void Fails(Exception exception) => Answer = (_, _, _, _, _) => Task.FromException<JsonElement>(exception);
+    public void Fails(Exception exception) => Answer = (_, _, _, _, _, _) => Task.FromException<JsonElement>(exception);
 }
 
 internal static class BlockForwardingDoubles
