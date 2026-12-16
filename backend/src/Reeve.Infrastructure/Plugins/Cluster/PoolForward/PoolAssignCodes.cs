@@ -11,7 +11,7 @@ internal static class PoolAssignCodes
 
     public const string Forbidden = "assign_forbidden";
 
-    public static Exception Refusal(PooledPluginCallException exception, string pluginTypeId, string poolId, string hostReplicaId) => exception.Code switch
+    public static Exception Refusal(PooledPluginCallException exception, string pluginTypeId, string poolId) => exception.Code switch
     {
         PoolAssignmentRefusals.TypeNotOfferedCode or PoolAssignmentRefusals.TypeNotPooledCode or PoolAssignmentRefusals.PoolUnknownCode
             or PoolAssignmentRefusals.PoolNotConnectedCode or PoolAssignmentRefusals.PoolNotAnsweringCode
@@ -23,6 +23,6 @@ internal static class PoolAssignCodes
         Forbidden => new UnauthorizedAccessException(exception.Message),
         PluginFilesUnreadableException.Code => new PluginFilesUnreadableException(exception.Message),
         _ when PoolAssignmentRefusals.IsForwardRefusal(exception.Code) => new PoolAssignmentRefusedException(exception.Code, exception.Message),
-        _ => PoolAssignmentRefusals.Unconfirmed(pluginTypeId, poolId, hostReplicaId),
+        _ => PoolAssignmentRefusals.Unconfirmed(pluginTypeId, poolId),
     };
 }

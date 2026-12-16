@@ -162,9 +162,9 @@ public sealed class PooledRemotePluginTests
     public async Task A_forward_that_is_not_confirmed_is_a_timeout_and_the_entry_stays()
     {
         var rig = new RemotePluginRig();
-        rig.Forward.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<Reeve.Application.Abstractions.ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns((Reeve.Application.Abstractions.ReplicaRelayOutcome)new Reeve.Application.Abstractions.ReplicaRelayOutcome.NoAnswer());
+        rig.Forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<Reeve.Application.Abstractions.OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Reeve.Application.Abstractions.OwnerBudget>(), Arg.Any<CancellationToken>())
+            .Returns((Reeve.Application.Abstractions.OwnerAnswer)new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.NoAnswer));
 
         var send = () => rig.Plugin.TryGetCapability<IInputPlugin>()!.TriggerResyncAsync(CancellationToken.None);
 

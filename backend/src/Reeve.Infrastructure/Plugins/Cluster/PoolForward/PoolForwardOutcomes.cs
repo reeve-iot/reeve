@@ -8,14 +8,14 @@ namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 internal static class PoolForwardOutcomes
 {
     public static JsonElement Result(
-        ReplicaRelayOutcome outcome,
+        OwnerAnswer outcome,
         Func<string, PooledPluginCallException> failure,
+        Func<OwnerNotRunReason, PooledPluginCallException> notRun,
         Func<TimeoutException> unconfirmed) => outcome switch
     {
-        ReplicaRelayOutcome.Answered answered => Answer(answered.Reply, failure),
-        ReplicaRelayOutcome.TargetGone => throw failure(PoolForwardCodes.Gone),
-        ReplicaRelayOutcome.NotTaken => throw failure(PoolForwardCodes.NotTaken),
-        ReplicaRelayOutcome.NoAnswer => throw unconfirmed(),
+        OwnerAnswer.Ran ran => Answer(ran.Reply, failure),
+        OwnerAnswer.NotRun refused => throw notRun(refused.Reason),
+        OwnerAnswer.Unconfirmed { Reason: OwnerUnconfirmedReason.NoAnswer } => throw unconfirmed(),
         _ => throw failure(PoolForwardCodes.Failed),
     };
 

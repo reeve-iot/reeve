@@ -5,12 +5,10 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledAlertForwarding(IPoolHostRule rule, Func<IRemotePlugins> remote, Func<IPoolTypeForward> forward)
+internal sealed class PooledAlertForwarding(IPoolHostRule rule, Func<IPoolTypeForward> forward)
 {
     public PoolTypeForwardDestination? DestinationOf(string pluginTypeId, string poolId) =>
-        rule.Holds(poolId) && remote().HostOf(poolId) is { } host
-            ? new PoolTypeForwardDestination(host.Host, poolId, host.PoolReplicaId, pluginTypeId)
-            : null;
+        rule.Holds(poolId) ? new PoolTypeForwardDestination(poolId, pluginTypeId) : null;
 
     public async Task<string> DeliverAsync(
         PoolTypeForwardDestination destination, string subscriberName, RepairsIssueRaisedEvent alert, CancellationToken cancellationToken)

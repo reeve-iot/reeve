@@ -8,9 +8,7 @@ public abstract record FlowStartPlacement
 
     public sealed record Here : FlowStartPlacement;
 
-    public sealed record Host(ReplicaProcess Process) : FlowStartPlacement;
-
-    public sealed record NoHost : FlowStartPlacement;
+    public sealed record PoolHost(string PoolId) : FlowStartPlacement;
 }
 
 public interface IFlowStartPlacement

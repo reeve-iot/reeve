@@ -110,8 +110,10 @@ public static class PoolForwardCodes
 {
     private static readonly HashSet<string> NothingRan = new(StringComparer.Ordinal)
     {
-        Gone, NotHost, HostFenced, NotAdmitted, BuildMismatch, NotTaken, TooLarge,
+        Gone, NotHost, HostFenced, NotAdmitted, BuildMismatch, NotTaken, TooLarge, NoHost,
     };
+
+    public const string NoHost = Reeve.Application.Plugins.PluginInstanceNotPoolHostException.ErrorCode;
 
     public const string Gone = "gone";
 

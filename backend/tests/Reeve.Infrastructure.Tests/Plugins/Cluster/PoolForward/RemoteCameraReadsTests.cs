@@ -102,9 +102,9 @@ public sealed class RemoteCameraReadsTests
     public async Task A_read_the_host_never_ran_is_a_failure_with_the_forward_code_and_not_a_missing_origin()
     {
         var rig = new RemotePluginRig(InstanceContracts.CameraMedia);
-        rig.Forward.SenderRelay.SendWithoutRosterAsync(
-                default!, default!, default!, default, default, default)
-            .ReturnsForAnyArgs(Task.FromResult<Reeve.Application.Abstractions.ReplicaRelayOutcome>(new Reeve.Application.Abstractions.ReplicaRelayOutcome.NotTaken()));
+        rig.Forward.SenderRouter.AskOwnerAsync(
+                default!, default!, default!, default!, default)
+            .ReturnsForAnyArgs(Task.FromResult<Reeve.Application.Abstractions.OwnerAnswer>(new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NotTaken)));
 
         var read = async () => await MediaOf(rig).GetMediaOriginAsync("cam-1", CancellationToken.None);
 

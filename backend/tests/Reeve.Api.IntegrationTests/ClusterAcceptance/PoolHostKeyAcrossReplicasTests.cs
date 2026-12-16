@@ -1,18 +1,12 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
 using Reeve.Api.IntegrationTests.ClusterHost;
-using Reeve.Infrastructure.Plugins.Pools.External;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
 [Collection("ClusterAcceptance")]
 public sealed class PoolHostKeyAcrossReplicasTests(ClusterAcceptanceFactory factory)
 {
-    private const string Probe = "test.pool-host-key";
-
-    private static readonly TimeSpan Answer = TimeSpan.FromSeconds(5);
-
     [Fact]
     public async Task A_request_for_a_pool_s_host_key_reaches_the_replica_that_holds_the_pool_s_session()
     {
@@ -21,12 +15,13 @@ public sealed class PoolHostKeyAcrossReplicasTests(ClusterAcceptanceFactory fact
             var pool = await rig.CreatePoolAsync();
             var process = rig.StartProcess(rig.BridgeB, pool);
             await rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission);
-            using var atB = Answering(rig.B);
-            using var atC = Answering(rig.C);
+            using var atB = PoolHostArrangement.AnswerHostKeyProbe(rig.B);
+            using var atC = PoolHostArrangement.AnswerHostKeyProbe(rig.C);
 
-            var outcome = await RelayOf(rig.C).SendToOwnerAsync(PoolHostUnit.Kind, pool.Id, Probe, "hello", PoolHostBounds.Admission, CancellationToken.None);
-
-            outcome.Should().Be(new ReplicaRelayOutcome.Answered(rig.B.ReplicaId));
+            await Waits.UntilAsync(
+                async () => await PoolHostArrangement.AskHostKeyAsync(rig.C, pool.Id) == new OwnerAnswer.Ran(rig.B.ReplicaId),
+                $"replica {rig.B.ReplicaId}, which holds the pool's session, answers for the pool's host key",
+                PoolHostBounds.Admission);
         });
     }
 
@@ -38,34 +33,27 @@ public sealed class PoolHostKeyAcrossReplicasTests(ClusterAcceptanceFactory fact
             var pool = await rig.CreatePoolAsync();
             var first = rig.StartProcess(rig.BridgeB, pool);
             await rig.WaitAdmittedAsync(rig.B, first, pool, PoolHostBounds.Admission);
-            using var atB = Answering(rig.B);
-            using var atC = Answering(rig.C);
+            using var atB = PoolHostArrangement.AnswerHostKeyProbe(rig.B);
+            using var atC = PoolHostArrangement.AnswerHostKeyProbe(rig.C);
             await Waits.UntilAsync(
-                async () => await AskAsync(rig.C, pool.Id) == new ReplicaRelayOutcome.Answered(rig.B.ReplicaId),
+                async () => await PoolHostArrangement.AskHostKeyAsync(rig.C, pool.Id) == new OwnerAnswer.Ran(rig.B.ReplicaId),
                 $"replica {rig.B.ReplicaId} answers for the pool's host key",
                 PoolHostBounds.Admission);
 
             await first.DisposeAsync();
             await Waits.UntilAsync(
-                async () => await AskAsync(rig.C, pool.Id) is ReplicaRelayOutcome.NotTaken,
-                "the host key ends with the pool's session, so nobody answers for it",
+                async () => await PoolHostArrangement.AskHostKeyAsync(rig.C, pool.Id) == new OwnerAnswer.NotRun(OwnerNotRunReason.NoOwner),
+                "the host key ends with the pool's session, so no replica owns it",
                 PoolHostBounds.HostStop);
             var second = rig.StartProcess(rig.BridgeC, pool);
             await rig.WaitAdmittedAsync(rig.C, second, pool, PoolHostBounds.AdmissionAfterLoss(rig.C.Services));
 
-            var outcome = await RelayOf(rig.B).SendToOwnerAsync(PoolHostUnit.Kind, pool.Id, Probe, "hello", PoolHostBounds.Admission, CancellationToken.None);
-
-            outcome.Should().Be(new ReplicaRelayOutcome.Answered(rig.C.ReplicaId));
+            await Waits.UntilAsync(
+                async () => await PoolHostArrangement.AskHostKeyAsync(rig.B, pool.Id) == new OwnerAnswer.Ran(rig.C.ReplicaId),
+                $"replica {rig.C.ReplicaId}, which holds the pool's new session, answers for the pool's host key",
+                PoolHostBounds.Admission);
         });
     }
-
-    private static IReplicaRequestRelay RelayOf(FencedReplica replica) => replica.Services.GetRequiredService<IReplicaRequestRelay>();
-
-    private static IDisposable Answering(FencedReplica replica) =>
-        RelayOf(replica).Handle(Probe, (_, _) => Task.FromResult(replica.ReplicaId));
-
-    private static Task<ReplicaRelayOutcome> AskAsync(FencedReplica from, string poolId) =>
-        RelayOf(from).SendToOwnerAsync(PoolHostUnit.Kind, poolId, Probe, "hello", Answer, CancellationToken.None);
 
     private async Task RunAsync(string name, Func<PoolHostArrangement, Task> history)
     {

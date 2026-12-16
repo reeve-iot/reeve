@@ -16,6 +16,7 @@ public sealed record FlowSubmitReply(int Status, string Body, string ContentType
 
 public sealed partial class FlowSubmitRouter(
     IReplicaRequestRelay relay,
+    IOwnerRouter owners,
     ReplicaEligibility eligibility,
     IOptions<JsonOptions> mvcJsonOptions,
     ILogger<FlowSubmitRouter> logger)
@@ -50,6 +51,9 @@ public sealed partial class FlowSubmitRouter(
     private const string SubmitFailedText = "The server running this flow could not complete the step. Please try again.";
 
     private const string StartFailedText = "The server running this plugin could not start the flow. Please try again.";
+
+    internal const string StartTooLargeText =
+        "This start does not fit in the request another replica can relay to the server running this plugin. Nothing was started; shorten what the start carries.";
 
     private static readonly JsonSerializerOptions EnvelopeOptions = new(JsonSerializerDefaults.Web);
 
@@ -107,12 +111,14 @@ public sealed partial class FlowSubmitRouter(
     {
         switch (placement)
         {
-            case FlowStartPlacement.Host host:
-                var outcome = await relay.SendAsync(
-                    host.Process, kind, JsonSerializer.Serialize(envelope, typeInfo), wait + ForwardingSlack, TakeBudget, cancellationToken);
-                return Forwarded(outcome, host.Process, $"(a start of kind {kind})", "start", noAnswerText, StartFailedText) ?? NotPoolHost();
-            case FlowStartPlacement.NoHost:
-                return NotPoolHost();
+            case FlowStartPlacement.PoolHost host:
+                var answer = await owners.AskOwnerAsync(
+                    PoolHostKey.Of(host.PoolId),
+                    kind,
+                    JsonSerializer.Serialize(envelope, typeInfo),
+                    new OwnerBudget(wait + ForwardingSlack, TakeBudget, PoolHostKey.OwnerWait),
+                    cancellationToken);
+                return Started(answer, host.PoolId, kind, noAnswerText);
             default:
                 return await runHere(cancellationToken);
         }
@@ -123,6 +129,27 @@ public sealed partial class FlowSubmitRouter(
 
     private static ObjectResult NotPoolHost() =>
         ErrorResult(StatusCodes.Status503ServiceUnavailable, Reeve.Application.Plugins.PluginInstanceNotPoolHostException.ErrorCode, NoHostText);
+
+    private ActionResult Started(OwnerAnswer answer, string poolId, string kind, string noAnswerText)
+    {
+        switch (answer)
+        {
+            case OwnerAnswer.Ran ran:
+                return ToResult(ran.Reply);
+            case OwnerAnswer.NotRun { Reason: OwnerNotRunReason.NoOwner }:
+                return NotPoolHost();
+            case OwnerAnswer.NotRun { Reason: OwnerNotRunReason.TooLarge }:
+                return ErrorResult(StatusCodes.Status413PayloadTooLarge, errorCode: null, StartTooLargeText);
+            case OwnerAnswer.NotRun { Reason: OwnerNotRunReason.NotTaken }:
+                LogStartNotTaken(logger, LogValue.Safe(poolId), kind);
+                return OwnerBusy();
+            case OwnerAnswer.Unconfirmed { Reason: OwnerUnconfirmedReason.NoAnswer }:
+                LogStartNoAnswer(logger, LogValue.Safe(poolId), kind);
+                return ErrorResult(StatusCodes.Status504GatewayTimeout, ConfigFlowErrorCodes.FlowOwnerNoAnswer, noAnswerText);
+            default:
+                return ErrorResult(StatusCodes.Status500InternalServerError, errorCode: null, StartFailedText);
+        }
+    }
 
     private ActionResult? Forwarded(
         ReplicaRelayOutcome outcome, ReplicaProcess owner, string? flowId, string call, string noAnswerText, string failedText)
@@ -220,4 +247,10 @@ public sealed partial class FlowSubmitRouter(
             return inner.ExecuteResultAsync(context);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The host of pool {PoolId} did not take a forwarded start of kind {Kind}: it was busy, or not reached in time.")]
+    private static partial void LogStartNotTaken(ILogger logger, string? poolId, string kind);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The host of pool {PoolId} took a forwarded start of kind {Kind} and did not answer in time.")]
+    private static partial void LogStartNoAnswer(ILogger logger, string? poolId, string kind);
 }

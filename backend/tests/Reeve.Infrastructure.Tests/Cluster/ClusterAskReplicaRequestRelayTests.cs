@@ -312,37 +312,6 @@ public sealed class ClusterAskReplicaRequestRelayTests : IDisposable
         throw new InvalidOperationException("unreachable");
     }
 
-    [Fact]
-    public async Task A_request_for_a_key_reaches_the_key_s_owner_and_its_answer_comes_back()
-    {
-        ask.Owners[("plugin-pool-host", "garage")] = targetDispatcher;
-        using var _ = targetDispatcher.Handle(Kind, (body, _) => Task.FromResult("echo:" + body));
-
-        var outcome = await relay.SendToOwnerAsync("plugin-pool-host", "garage", Kind, "hello", Budget, CancellationToken.None);
-
-        outcome.Should().Be(new ReplicaRelayOutcome.Answered("echo:hello"));
-        ask.Keys.Should().Equal(("plugin-pool-host", "garage"));
-        ask.Timeouts.Should().Equal(Budget + ClusterAskReplicaRequestRelay.AskShare);
-    }
-
-    [Fact]
-    public async Task A_key_that_no_owner_holds_ends_as_not_taken()
-    {
-        var outcome = await relay.SendToOwnerAsync("plugin-pool-host", "garage", Kind, "hello", Budget, CancellationToken.None);
-
-        outcome.Should().BeOfType<ReplicaRelayOutcome.NotTaken>("nothing ran, so the request may be sent again");
-    }
-
-    [Fact]
-    public async Task An_owner_that_lost_the_key_after_taking_the_request_ends_with_no_answer()
-    {
-        ask.Result = _ => AskResult.OwnerLost;
-
-        var outcome = await relay.SendToOwnerAsync("plugin-pool-host", "garage", Kind, "hello", Budget, CancellationToken.None);
-
-        outcome.Should().BeOfType<ReplicaRelayOutcome.NoAnswer>("the owner took the request, so it may have run");
-    }
-
     private static ReplicaProcessIdentity Identity(string replicaId)
     {
         var replica = Substitute.For<IReplicaIdentity>();
@@ -365,21 +334,8 @@ public sealed class ClusterAskReplicaRequestRelayTests : IDisposable
 
         public Func<ReadOnlyMemory<byte>, AskResult>? Result { get; set; }
 
-        public Dictionary<(string Kind, string Key), ReeveMemberAskDispatcher> Owners { get; } = new();
-
-        public List<(string Kind, string Key)> Keys { get; } = [];
-
-        public async Task<AskResult> AskAsync(string kind, string key, ReadOnlyMemory<byte> request, TimeSpan timeout, CancellationToken cancellationToken = default)
-        {
-            Keys.Add((kind, key));
-            Timeouts.Add(timeout);
-            Requests.Add(request);
-            if (Result is { } result)
-                return result(request);
-            if (!Owners.TryGetValue((kind, key), out var owner))
-                return AskResult.NoOwner;
-            return AskResult.Answered(await owner.HandleAsync(new AskRequest(kind, key, request), cancellationToken));
-        }
+        public Task<AskResult> AskAsync(string kind, string key, ReadOnlyMemory<byte> request, TimeSpan timeout, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("The relay addresses members, never keys.");
 
         public Task<AskResult> AskMemberAsync(string replicaId, ReadOnlyMemory<byte> request, TimeSpan timeout, TimeSpan takeTimeout, CancellationToken cancellationToken = default)
         {

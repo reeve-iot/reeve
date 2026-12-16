@@ -23,7 +23,7 @@ public sealed class PoolTypeForwardHostTests
 
     private static void EverythingRefuses(PoolTypeForwardRig rig)
     {
-        rig.Replicas.Find(rig.ReplicaId).Returns((PoolReplica?)null);
+        rig.Replicas.TryGetLocal(PoolTypeForwardRig.PoolId).Returns((PoolReplica?)null);
         rig.Eligibility.Fence();
     }
 
@@ -40,7 +40,7 @@ public sealed class PoolTypeForwardHostTests
     }
 
     [Fact]
-    public async Task An_operation_outside_the_table_is_refused_before_the_pool_replica_is_looked_up()
+    public async Task An_operation_outside_the_table_is_refused_before_the_pool_is_looked_up()
     {
         var rig = RigWith(out var operation);
         EverythingRefuses(rig);
@@ -53,7 +53,7 @@ public sealed class PoolTypeForwardHostTests
     }
 
     [Fact]
-    public async Task A_pool_replica_with_no_live_session_here_is_not_host_before_the_fence_is_read()
+    public async Task A_pool_with_no_live_session_here_is_not_host_before_the_fence_is_read()
     {
         var rig = RigWith(out var operation);
         EverythingRefuses(rig);
@@ -63,10 +63,10 @@ public sealed class PoolTypeForwardHostTests
     }
 
     [Fact]
-    public async Task A_pool_replica_whose_session_was_lost_is_not_host()
+    public async Task A_pool_whose_session_was_lost_is_not_host()
     {
         var rig = RigWith(out _);
-        rig.Replicas.Find(rig.ReplicaId).Returns(new PoolReplica(PoolTypeForwardRig.PoolId, rig.ReplicaId, 1, rig.Caller, new CancellationToken(canceled: true)));
+        rig.Replicas.TryGetLocal(PoolTypeForwardRig.PoolId).Returns(new PoolReplica(PoolTypeForwardRig.PoolId, rig.ReplicaId, 1, rig.Caller, new CancellationToken(canceled: true)));
 
         PoolForwardRig.Answer(await rig.HandleAsync(rig.Request())).Status.Should().Be(PoolForwardCodes.NotHost);
     }

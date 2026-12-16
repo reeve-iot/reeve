@@ -20,8 +20,6 @@ internal sealed class RemotePlugins(
     public RemotePlugin? Find(Guid instanceId) =>
         instances.EntryOf(instanceId) is { } entry ? Of(entry) : null;
 
-    public (ReplicaProcess Host, Guid PoolReplicaId)? HostOf(string poolId) => instances.HostOf(poolId);
-
     public IReadOnlyList<RemotePlugin> All()
     {
         var entries = instances.Entries();

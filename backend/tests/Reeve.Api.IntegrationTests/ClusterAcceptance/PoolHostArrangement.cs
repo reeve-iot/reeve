@@ -199,6 +199,28 @@ internal sealed class PoolHostArrangement
             Within(published, bound, $"replica {host.ReplicaId} publishes the pool {pool.Id}"));
     }
 
+    public const string HostKeyProbe = "test.pool-host-key";
+
+    public static IDisposable AnswerHostKeyProbe(FencedReplica replica) =>
+        replica.Services.GetRequiredService<IReplicaRequestRelay>().Handle(HostKeyProbe, (_, _) => Task.FromResult(replica.ReplicaId));
+
+    public static Task<OwnerAnswer> AskHostKeyAsync(FencedReplica from, string poolId) =>
+        from.Services.GetRequiredService<IOwnerRouter>().AskOwnerAsync(
+            PoolHostKey.Of(poolId),
+            HostKeyProbe,
+            "hello",
+            new OwnerBudget(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), PoolHostKey.OwnerWait),
+            CancellationToken.None);
+
+    public static async Task WaitHostKeyAsync(FencedReplica from, FencedReplica host, HostedPool pool)
+    {
+        using var answering = AnswerHostKeyProbe(host);
+        await Waits.UntilAsync(
+            async () => await AskHostKeyAsync(from, pool.Id) == new OwnerAnswer.Ran(host.ReplicaId),
+            $"replica {from.ReplicaId} reaches the pool {pool.Id} at replica {host.ReplicaId} by the pool's host key",
+            PoolHostBounds.Admission);
+    }
+
     public async Task AssignAsync(FencedReplica at, HostedPool pool, string typeId = PluginTypeId)
     {
         using var response = await TryAssignAsync(at, pool, typeId);

@@ -6,7 +6,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
-internal sealed class PoolTypeForwardSender(IReplicaRequestRelay relay, PoolCalls calls) : IPoolTypeForward
+internal sealed class PoolTypeForwardSender(IOwnerRouter router, IReplicaRequestRelay relay, PoolCalls calls) : IPoolTypeForward
 {
     public async Task<JsonElement> ForwardAsync(
         PoolTypeForwardDestination destination,
@@ -21,18 +21,21 @@ internal sealed class PoolTypeForwardSender(IReplicaRequestRelay relay, PoolCall
             throw new ArgumentOutOfRangeException(nameof(deadline), "A forwarded call needs a deadline that is positive and finite.");
 
         var payload = PoolTypeForwardWire.WriteRequest(new PoolTypeForwardRequest(
-            PoolBuild.Current, destination.PoolId, destination.PoolReplicaId, destination.PluginTypeId, operation, body,
+            PoolBuild.Current, destination.PoolId, Guid.Empty, destination.PluginTypeId, operation, body,
             PoolForwardBudget.Carried(deadline), callId is null ? null : relay.Local, callId ?? Guid.Empty, run));
-        if (relay.RequestSize(PoolTypeForwardWire.Kind, payload, processAddressed: true) > relay.MaxPayloadBytes)
-            throw PoolTypeForwardFailures.RequestTooLarge(destination);
-
-        var answer = PoolForwardBudget.Answer(deadline, relay.SendOverhead);
-        var outcome = await relay.SendWithoutRosterAsync(
-            destination.Host, PoolTypeForwardWire.Kind, payload, answer, PoolForwardBudget.Take(answer), cancellationToken).ConfigureAwait(false);
+        var outcome = await router.AskOwnerAsync(
+            PoolHostKey.Of(destination.PoolId),
+            PoolTypeForwardWire.Kind,
+            payload,
+            PoolForwardBudget.Of(deadline, router.SendOverhead),
+            cancellationToken).ConfigureAwait(false);
         try
         {
             return PoolForwardOutcomes.Result(
-                outcome, code => PoolTypeForwardFailures.Of(code, destination), () => PoolTypeForwardFailures.Unconfirmed(destination));
+                outcome,
+                code => PoolTypeForwardFailures.Of(code, destination),
+                reason => PoolTypeForwardFailures.NotRun(reason, destination),
+                () => PoolTypeForwardFailures.Unconfirmed(destination));
         }
         catch (PoolCallException exception)
         {

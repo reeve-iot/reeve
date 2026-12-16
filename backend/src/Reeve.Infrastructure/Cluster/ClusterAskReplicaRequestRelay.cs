@@ -88,16 +88,6 @@ public sealed class ClusterAskReplicaRequestRelay(
         string replicaId, string kind, string payload, TimeSpan answerBudget, TimeSpan takeBudget, CancellationToken cancellationToken) =>
         AskAsync(replicaId, kind, expectedProcess: null, payload, answerBudget, takeBudget, cancellationToken);
 
-    public async Task<ReplicaRelayOutcome> SendToOwnerAsync(
-        string ownedKind, string key, string kind, string payload, TimeSpan answerBudget, CancellationToken cancellationToken)
-    {
-        var request = new ReplicaRelayRequest(Guid.NewGuid(), kind, null, payload);
-        var sealedRequest = envelope.SealRequest(request);
-        var result = await ask.Value.AskAsync(ownedKind, key, sealedRequest, answerBudget + AskShare, cancellationToken).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Outcome(result, request, $"the owner of {ownedKind}/{key}");
-    }
-
     public IDisposable Handle(string kind, Func<string, CancellationToken, Task<string>> handler) => dispatcher.Handle(kind, handler);
 
     private async Task<ClusterStatusRead?> TryReadRosterAsync(CancellationToken cancellationToken)

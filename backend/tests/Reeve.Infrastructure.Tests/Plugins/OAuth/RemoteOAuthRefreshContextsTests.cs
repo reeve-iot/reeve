@@ -55,9 +55,9 @@ public sealed class RemoteOAuthRefreshContextsTests : IDisposable
         }
     }
 
-    private void RelayAnswers(ReplicaRelayOutcome outcome) =>
-        rig.Forward.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+    private void RelayAnswers(Reeve.Application.Abstractions.OwnerAnswer outcome) =>
+        rig.Forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
             .Returns(outcome);
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class RemoteOAuthRefreshContextsTests : IDisposable
     public async Task Every_answer_of_the_host_that_carries_no_context_ends_in_a_warning_and_no_context(string status)
     {
         HostHolds();
-        RelayAnswers(new ReplicaRelayOutcome.Answered(PoolForwardWire.Of(status)));
+        RelayAnswers(new Reeve.Application.Abstractions.OwnerAnswer.Ran(PoolForwardWire.Of(status)));
 
         var read = await contexts.ReadAsync(InstanceId, CancellationToken.None).WaitAsync(Guard);
 
@@ -115,19 +115,19 @@ public sealed class RemoteOAuthRefreshContextsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(nameof(ReplicaRelayOutcome.TargetGone))]
-    [InlineData(nameof(ReplicaRelayOutcome.NotTaken))]
-    [InlineData(nameof(ReplicaRelayOutcome.NoAnswer))]
-    [InlineData(nameof(ReplicaRelayOutcome.Failed))]
-    public async Task Every_relay_outcome_that_is_not_an_answer_ends_in_a_warning_and_no_context(string outcome)
+    [InlineData("NoOwner")]
+    [InlineData("NotTaken")]
+    [InlineData("NoAnswer")]
+    [InlineData("Failed")]
+    public async Task Every_router_outcome_that_is_not_an_answer_ends_in_a_warning_and_no_context(string outcome)
     {
         HostHolds();
         RelayAnswers(outcome switch
         {
-            nameof(ReplicaRelayOutcome.TargetGone) => new ReplicaRelayOutcome.TargetGone(),
-            nameof(ReplicaRelayOutcome.NotTaken) => new ReplicaRelayOutcome.NotTaken(),
-            nameof(ReplicaRelayOutcome.NoAnswer) => new ReplicaRelayOutcome.NoAnswer(),
-            _ => new ReplicaRelayOutcome.Failed(),
+            "NoOwner" => new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NoOwner),
+            "NotTaken" => new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NotTaken),
+            "NoAnswer" => new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.NoAnswer),
+            _ => new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.Fault),
         });
 
         var read = await contexts.ReadAsync(InstanceId, CancellationToken.None).WaitAsync(Guard);
@@ -153,12 +153,12 @@ public sealed class RemoteOAuthRefreshContextsTests : IDisposable
     {
         HostHolds();
         using var stop = new CancellationTokenSource();
-        rig.Forward.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+        rig.Forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 stop.Cancel();
-                return Task.FromCanceled<ReplicaRelayOutcome>(call.ArgAt<CancellationToken>(5));
+                return Task.FromCanceled<Reeve.Application.Abstractions.OwnerAnswer>(call.ArgAt<CancellationToken>(4));
             });
 
         var read = () => contexts.ReadAsync(InstanceId, stop.Token);

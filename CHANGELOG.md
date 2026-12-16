@@ -181,6 +181,11 @@ Upgrading:
   (`Reeve.PluginAbstractions.CSharpScriptEnvironment`). A `Device` or `Room` port value is the SDK's `DeviceRef` or
   `RoomRef`, which a script can name; its JSON form is still the id string, and an id that is not in the canonical `D`
   form is refused.
+- On a clustered host, a call for a pool another replica hosts (a device command, a block, an alert, an assignment, a
+  flow start) finds the host by the pool's host key in PostgreSQL instead of the status reports, so it reaches a pool
+  that moved within the 2 to 4 s its key takes to follow, not one or two status intervals later, and a pool without a
+  host answers `not_pool_host` after a 2 s wait instead of waiting for the reports to go stale. While PostgreSQL cannot be read
+  such a call ends without running ([requests between replicas](docs/architecture/cluster.md#requests-between-replicas)).
 - The media plane's read timeout and hardware encoder are parameters of the deployed plane, which every replica reads,
   instead of backend settings; `Cameras:MediaPlane` keeps only `ViewerStunUrls`, `IngestAddress`, `PathReadyWait`,
   `IngestCandidateGrace` and `IngestCapacity` ([backend settings](docs/reference/media-plane.md#backend-settings)).

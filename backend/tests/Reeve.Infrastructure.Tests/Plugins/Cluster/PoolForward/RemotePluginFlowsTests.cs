@@ -97,9 +97,9 @@ public sealed class RemotePluginFlowsTests
     [Fact]
     public async Task An_action_start_whose_forward_failed_keeps_the_failure_a_local_pool_call_failure_would_be()
     {
-        rig.Forward.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<Reeve.Application.Abstractions.ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns((Reeve.Application.Abstractions.ReplicaRelayOutcome)new Reeve.Application.Abstractions.ReplicaRelayOutcome.Failed());
+        rig.Forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<Reeve.Application.Abstractions.OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Reeve.Application.Abstractions.OwnerBudget>(), Arg.Any<CancellationToken>())
+            .Returns((Reeve.Application.Abstractions.OwnerAnswer)new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.Fault));
 
         var start = () => Flows().ActionStartAsync(rig.Forward.InstanceId, "pair", CancellationToken.None);
 
@@ -109,9 +109,9 @@ public sealed class RemotePluginFlowsTests
     [Fact]
     public async Task An_action_start_whose_forward_is_not_confirmed_keeps_the_timeout_a_local_pool_call_would_give()
     {
-        rig.Forward.SenderRelay.SendWithoutRosterAsync(
-                Arg.Any<Reeve.Application.Abstractions.ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns((Reeve.Application.Abstractions.ReplicaRelayOutcome)new Reeve.Application.Abstractions.ReplicaRelayOutcome.NoAnswer());
+        rig.Forward.SenderRouter.AskOwnerAsync(
+                Arg.Any<Reeve.Application.Abstractions.OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Reeve.Application.Abstractions.OwnerBudget>(), Arg.Any<CancellationToken>())
+            .Returns((Reeve.Application.Abstractions.OwnerAnswer)new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.NoAnswer));
 
         var start = () => Flows().ActionStartAsync(rig.Forward.InstanceId, "pair", CancellationToken.None);
 

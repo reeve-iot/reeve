@@ -2695,13 +2695,13 @@ A block of a type whose pool another backend hosts reveals through a callback to
 A backend that does not host the pool of a block's type forwards the execution to the backend that does. In
 `ExecuteAsync`, after the inputs are written, the proxy asks `IPoolHostRule` (by the type id, through the pool the type
 is placed in, so a type that has blocks and no plugin instances is forwarded as a pooled type is) whether the pool of
-the type is hosted elsewhere, and `IRemotePlugins.HostOf` which process hosts that pool. A type that is placed in no
-pool has no host to forward to. When both answer, the execution is the
+the type is hosted elsewhere. A type that is placed in no pool has no host to forward to. When the rule names a pool,
+the execution goes to the owner of the pool's host key as the
 operation `block.execute` of the relay kind `plugin.pool-type-forward`, with the `BlockExecuteRequest` as its body and
 the run beside it: the run's owner, its execution id and the script trigger chain the block runs on
 ([the forward](cluster.md#a-call-for-a-type-of-a-pool-another-backend-hosts)). Inputs are written, and outputs are read
-with the port types of the run, at the forwarding backend, as for a local execute. Where the rule holds and no host is
-known, the execution takes the local path and fails with `plugin-not-pool-host`.
+with the port types of the run, at the forwarding backend, as for a local execute. Where no replica owns the pool's
+host key within 2 s, the execution fails with `plugin-not-pool-host` and nothing ran.
 
 The host runs the operation as a whole with services it builds for that execute, and ends every one of them in a
 `finally`, after success, failure and cancellation: a dependency injection scope, the type's grant facade built as the
@@ -2732,7 +2732,7 @@ The failures of the forward end the node with a code of their own:
 | The forward ends with | The node fails with | Ran |
 |---|---|---|
 | `build_mismatch` | `plugin-block-forward-build-mismatch` | nothing |
-| `not-host`, or a host process the relay no longer finds | `plugin-block-forward-not-host` | nothing |
+| `not-host` | `plugin-block-forward-not-host` | nothing |
 | `host_fenced` | `plugin-block-forward-host-fenced` | nothing |
 | `forward_not_taken` | `plugin-block-forward-not-taken` | nothing |
 | `forward_refused` | `plugin-block-forward-refused` | nothing |
@@ -3089,13 +3089,13 @@ exception text and can quote the alert; the next alert tries again, with a new s
 pool was lost. An ended scope is closed in the background.
 
 A backend that does not host the pool keeps its slots too. When the pump takes an alert while this backend holds no
-session of the pool and `IPoolHostRule` holds, it reads the host of the pool from `IRemotePlugins.HostOf`. Where a host is
-named, the alert is forwarded as `alert.deliver` of the relay kind `plugin.pool-type-forward` with the class name and the
+session of the pool and `IPoolHostRule` holds, the alert is forwarded to the owner of the pool's host key as
+`alert.deliver` of the kind `plugin.pool-type-forward` with the class name and the
 alert, bounded by `PooledAlertSubscriber.DeliveryBound`, and the host's alert bus puts it into the queue of its slot of the
 same plugin type and class name and answers once it is queued: `queued`, `full` when that queue holds 64 alerts, or `no-slot` when the host
 has no slot of the name or no current subscriber in it. Anything but `queued`, and every failure of the forward, is dropped
 with a Warning that names the class and the issue code and the outcome, never the message, and nothing is sent again.
-Where no host is named, the alert is dropped with the Warning of the refusal. An alert that was forwarded here is never
+Where no replica owns the key, the forward ends `not_pool_host` and the alert is dropped with that Warning. An alert that was forwarded here is never
 forwarded again: when this backend does not host the pool by the time the pump takes it (it may be restarting), it is dropped with one
 Warning that names the pool. A forward in flight holds the queue of
 its subscriber behind it for at most the bound, and nothing else limits it. The order of alerts is not kept across
@@ -4158,17 +4158,17 @@ names no host. A roster that cannot be read answers "not known", which callers s
 carries the host's replica id and process id, the pool process's replica id, the time, the build, the instances and whether the pool holds a feed subscription.
 
 **The pool's host key.** The backend that publishes a pool replica also owns the cluster library's keyed resource
-`plugin-pool-host` under the pool id, so a keyed ask for that key (`IReplicaRequestRelay.SendToOwnerAsync`) reaches the
+`plugin-pool-host` under the pool id, so a request for that key (`IOwnerRouter`, [the router](cluster.md#requests-between-replicas)) reaches the
 host by the owner row in PostgreSQL rather than by a status report. `PoolHostKeys` creates the key as soon as the pool
 replica is published and, every 2 s, for each published pool whose key this backend does not hold. The same 2 s pass ends
 the key of a pool replica that is no longer published, so a pool in the grace after its session loses its key within 2 s
-and a pool that moves has no owner for 2 to 4 s. A tenure that starts after the session ended is ended at once. A backend
-of a release before this one creates no key for the pools it hosts, so a request sent by the key finds no owner while
-that release runs beside this one. The kind's adoption policy is `None`: the row of a host that died waits for the next
-backend that publishes the pool, which takes it over by creating the key. Until then a keyed ask waits for an owner up to
-the library's failover bound and ends as not taken. The key does not decide admission: [the host
-slot](#one-session-per-pool-the-slot-and-the-grace) does, and the key follows the admitted session. The pool forwards name
-the host from `IPoolHostTable`.
+and a pool that moves has no owner for 2 to 4 s. A tenure that starts after the session ended is ended at once. The kind's adoption policy is `None`: the row of a host
+that died waits for the next backend that publishes the pool, which takes it over by creating the key. Until then a
+request for the key ends after the router's owner wait of 2 s as `not_pool_host`. The key does not decide admission:
+[the host slot](#one-session-per-pool-the-slot-and-the-grace) does, and the key follows the admitted session. The
+instance forward, the type forward (blocks, alerts, assignments) and the flow starts of a pooled type reach the host by
+this key. `IPoolHostTable` and the status reports serve the pool list, the start rule, the texts of a refusal and the
+table of remote instances.
 
 ### The instances of a pool another backend hosts
 
@@ -4177,8 +4177,8 @@ a hosted refresher on every clustered backend: once per `Cluster:StatusReportInt
 pool hosts by the counting rule above (this replica's own pools excluded, an instance that two hosts both report is not
 known) and keeps the instances they list as a table with the time it was read. The accessors read this table and never
 the roster. A read that fails keeps the last table; the table is "not known" once it is older than 45 s, and then no
-accessor hands out a remote object. Until then a call forwarded during PostgreSQL trouble may end `forward_not_taken`,
-because the relay itself could not read the member row. The table lags the host by one or two status intervals, so an
+accessor hands out a remote object. Until then a call forwarded during PostgreSQL trouble ends as the router ends it,
+because the key's owner cannot be read; the table never stands in for it. The table lags the host by one or two status intervals, so an
 instance that started at the host is not callable from the other backends at once, and one that stopped stays callable
 until the next report. A backend that holds an adapter session of such an instance asks the session to reconnect when its
 table first shows a new incarnation of the instance, so the snapshot of the new session follows the start by one or two
@@ -4241,12 +4241,13 @@ clustered host runs its pools with Kubernetes or the Manual provider.
   point is the one it answered before: 400 for a device command, a resync and a test notification, 409 for a reload and
   for an assignment (with the forward codes of an assignment as below), 503 for a plugin's HTTP endpoint. A call for a running instance does not end there while the table
   names the instance: it is forwarded ([the instances of a pool another backend hosts](#the-instances-of-a-pool-another-backend-hosts)),
-  and `not_pool_host` is what a backend answers that has no host, no readable table or no entry for it, and for the type-level
-  calls that are not forwarded (verification). The assignment of a type is forwarded to the host ([moving a type](#moving-a-type)). A block and an alert of a pooled type are forwarded to
-  the host ([blocks](#a-block-of-a-type-whose-pool-another-backend-hosts)) and end as `not_pool_host` only where no host is known. The starts of the configuration, options, repair and action flows
-  are relayed to the host of the pool and answer `not_pool_host`, 503, only where no host is known.
+  and `not_pool_host` is what a backend answers that has no host, no readable table or no entry for it, what a forward
+  ends with when no replica owns the pool's host key, and what the type-level calls that are not forwarded
+  (verification) answer. The assignment of a type is forwarded to the host ([moving a type](#moving-a-type)). A block and an alert of a pooled type are forwarded to
+  the host ([blocks](#a-block-of-a-type-whose-pool-another-backend-hosts)) and end as `not_pool_host` only where no replica owns the pool's host key. The starts of the configuration, options, repair and action flows
+  are relayed to the host of the pool and answer `not_pool_host`, 503, only where no replica owns the pool's host key.
 - **A forwarded call that ends without a result.** `gone`, `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`,
-  `forward_not_taken` and `forward_too_large` mean nothing ran, and each entry point answers them as it answers
+  `forward_not_taken`, `forward_too_large` and `not_pool_host` mean nothing ran, and each entry point answers them as it answers
   `not_pool_host`: 400 with the code for a device command, a resync and a test notification, 503 for a plugin's HTTP
   endpoint (413 for `forward_too_large`), 409 with the code for a reload, and "not available" for a peer call.
   `forward_failed` and an unconfirmed forward (a timeout, "forward unconfirmed") are answered as a failure or a timeout of a
@@ -4257,7 +4258,8 @@ clustered host runs its pools with Kubernetes or the Manual provider.
   unconfirmed forwards. A forwarded assignment of a type is answered 503 with the code for `not-host`, `host_fenced`,
   `build_mismatch`, `forward_not_taken`, `forward_refused` and `forward_request_too_large`, and 504
   `assignment_unconfirmed` for `forward_failed`, `forward_response_too_large`, a timeout and an answer that cannot be read,
-  because the host may have written the assignment.
+  because the host may have written the assignment. A forwarded assignment to a pool whose host key no replica owns
+  is answered 409 `not_pool_host`.
 - **The pool list.** `HostReplicaId` of the list names the host: this replica when it holds the session, otherwise the
   host that the table names. For a pool that another replica hosts, `Connected`, `Since`, `ReplicaId` and `Build` are the
   host's, and each instance's `RunningPoolId` is what the host reports. A table that cannot be read leaves the local

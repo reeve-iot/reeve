@@ -27,9 +27,6 @@ internal sealed partial class RemotePoolInstances(
     public RemoteEntry? EntryOf(Guid instanceId) =>
         Current() is { } held && held.ById.TryGetValue(instanceId, out var entry) && !IsForgotten(entry.Key) ? entry : null;
 
-    public (ReplicaProcess Host, Guid PoolReplicaId)? HostOf(string poolId) =>
-        Current() is { } held && held.ByPool.TryGetValue(poolId, out var host) ? host : null;
-
     public IReadOnlyList<RemoteEntry> Entries() =>
         Current() is { } held ? [.. held.ById.Values.Where(entry => !IsForgotten(entry.Key))] : [];
 
@@ -55,7 +52,7 @@ internal sealed partial class RemotePoolInstances(
         }
 
         var hosts = CountedPoolHosts.Of(read);
-        var fresh = new Table(time.GetUtcNow(), EntriesOf(hosts.Values), HostsOf(hosts));
+        var fresh = new Table(time.GetUtcNow(), EntriesOf(hosts.Values));
         IReadOnlySet<Guid> started;
         lock (gate)
         {
@@ -134,14 +131,6 @@ internal sealed partial class RemotePoolInstances(
         }
     }
 
-    private static Dictionary<string, (ReplicaProcess Host, Guid PoolReplicaId)> HostsOf(Dictionary<string, PoolHost> hosts) =>
-        hosts
-            .Where(pair => pair.Value.HostProcessId is not null)
-            .ToDictionary(
-                pair => pair.Key,
-                pair => (new ReplicaProcess(pair.Value.HostReplicaId, pair.Value.HostProcessId!.Value), pair.Value.PoolReplicaId),
-                StringComparer.Ordinal);
-
     private static Dictionary<Guid, RemoteEntry> EntriesOf(IEnumerable<PoolHost> hosts) =>
         hosts
             .Where(host => host.HostProcessId is not null)
@@ -201,6 +190,5 @@ internal sealed partial class RemotePoolInstances(
     [LoggerMessage(Level = LogLevel.Information, Message = "The cluster roster can be read again; the plugin instances in pools hosted by other replicas are known.")]
     private static partial void LogRosterReadable(ILogger logger);
 
-    private sealed record Table(
-        DateTimeOffset ReadAt, Dictionary<Guid, RemoteEntry> ById, Dictionary<string, (ReplicaProcess Host, Guid PoolReplicaId)> ByPool);
+    private sealed record Table(DateTimeOffset ReadAt, Dictionary<Guid, RemoteEntry> ById);
 }

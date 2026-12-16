@@ -2,6 +2,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using Reeve.Application.Abstractions;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Infrastructure.Plugins;
@@ -95,6 +96,11 @@ public sealed class RemoteOwnerFramesTests
                 break;
             default:
                 failing = JsonSerializer.SerializeToElement(new string('x', 1_200_000));
+                rig.Forward.SenderRouter.AskOwnerAsync(
+                        Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
+                    .Returns(async call => call.ArgAt<string>(2).Length > 1024 * 1024
+                        ? new OwnerAnswer.NotRun(OwnerNotRunReason.TooLarge)
+                        : (OwnerAnswer)new OwnerAnswer.Ran(await rig.Forward.Host.HandleAsync(call.ArgAt<string>(2), call.ArgAt<CancellationToken>(4))));
                 break;
         }
 

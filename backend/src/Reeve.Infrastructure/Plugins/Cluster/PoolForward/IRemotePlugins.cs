@@ -10,8 +10,6 @@ public interface IRemotePlugins
     RemotePlugin? Find(Guid instanceId);
 
     IReadOnlyList<RemotePlugin> All();
-
-    (ReplicaProcess Host, Guid PoolReplicaId)? HostOf(string poolId);
 }
 
 public sealed record RemotePlugin(Guid InstanceId, string PluginTypeId, string PoolId, bool HttpEndpoints, IReevePlugin Plugin);

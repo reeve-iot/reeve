@@ -45,7 +45,7 @@ internal sealed class PooledAlertRig : IAsyncDisposable
     public PooledAlertSubscribers Factory => new(Scopes.Scopes, () => Scopes.Replicas, Scopes.Assignments, Scopes.Refusals, NeverForwarding(), Scopes.Time, Scopes.Loggers);
 
     public static PooledAlertForwarding NeverForwarding() =>
-        new(new FixedHeldPool(null), () => new Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward.FakeRemotePlugins(), () => new RecordingPoolTypeForward());
+        new(new FixedHeldPool(null), () => new RecordingPoolTypeForward());
 
     public static async Task<PooledAlertRig> StartAsync()
     {
