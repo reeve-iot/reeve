@@ -211,6 +211,24 @@ Upgrading:
   through ReeveWorkflow 1.4.0 (`@reeve-iot/workflow-*` 1.4.0 in the web app). They read the system clock, so the
   end-to-end test clock did not reach them.
 
+## [1.5.0-rc.1] - 2026-12-16
+
+A prerelease for testing and for plugin authors who rebuild a plugin before 1.5.0. It is not meant for production: what
+it introduces can still change before 1.5.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.5.0-rc.1/CHANGELOG.md#unreleased)
+  lists.
+- **Breaking:** this release is a full stop. `ReeveRollFrom` is 1.5.0, so no older build runs beside it: stop the fleet
+  and start it on this build.
+- **Breaking:** the WebAssembly plugin lane is gone, and the C# Script block is the plugin `csharp-script`. Plugin pools,
+  the Matter bridge and the media plane are Reeve applications deployed through the workload provider, and the chart
+  refuses its old `pools`, `adapters` and `cameras.mediaPlane` values.
+- A plugin's `minSdkVersion` is compared with the SDK this build provides, 1.9.0, not with the application version, so
+  the prerelease label does not change it. A widget's `minBackendVersion` is compared with the application version: a
+  prerelease sorts below its release, so this build does not meet a `minBackendVersion` of `1.5.0`. A widget to be
+  tested on this build declares `1.5.0-rc.1` or lower.
+- The images carry only the tag `1.5.0-rc.1`, and `latest` stays on 1.4.2. Use this prerelease on a test installation.
+
 ## [1.4.2] - 2026-12-15
 
 Upgrading from 1.4.1:

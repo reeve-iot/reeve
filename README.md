@@ -152,7 +152,7 @@ none) and either its built-in Redis or your own:
 
 ```bash
 helm install reeve oci://ghcr.io/reeve-iot/charts/reeve \
-  --version 1.3.0 \
+  --version 1.4.2 \
   --namespace reeve --create-namespace \
   -f values.yaml
 ```
@@ -167,10 +167,11 @@ topologies, see the [operator guide](docs/operations/README.md).
 |---|---|
 | `ghcr.io/reeve-iot/reeve-backend` | The backend |
 | `ghcr.io/reeve-iot/reeve-frontend` | The web application behind nginx |
+| `ghcr.io/reeve-iot/reeve-plugin-pool` | The plugin pool, the process that runs native plugins |
 | `ghcr.io/reeve-iot/reeve-matter-bridge` | The optional Matter bridge |
 | `ghcr.io/reeve-iot/reeve-media-plane` | The optional camera media plane: MediaMTX and the go2rtc remux |
 
-Tags are `1.3.0`, `1.3`, `1` and `latest`; a prerelease image gets only its own tag, such as `1.4.0-rc.1`. Images are published for linux/amd64 and linux/arm64. The Android
+Tags are `1.4.2`, `1.4`, `1` and `latest`; a prerelease image gets only its own tag, such as `1.5.0-rc.1`. Images are published for linux/amd64 and linux/arm64. The Android
 companion is an APK attached to each [GitHub release](https://github.com/reeve-iot/reeve/releases).
 
 ### Backup
