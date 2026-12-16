@@ -134,7 +134,7 @@ public sealed class PluginInstallIdentityLockTests : IDisposable
         }
     }
 
-    private async Task<Guid> SeedInstanceAsync(ReeveDbContext db)
+    private static async Task<Guid> SeedInstanceAsync(ReeveDbContext db)
     {
         var instance = new PluginInstance(Guid.NewGuid(), PluginTypeId, "Racer", false, DateTimeOffset.UtcNow);
         db.PluginInstances.Add(instance);
