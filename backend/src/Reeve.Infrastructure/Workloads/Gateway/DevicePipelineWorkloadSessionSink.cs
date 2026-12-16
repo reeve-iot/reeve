@@ -386,6 +386,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
                 continue;
             }
 
+            if (generation < last.Generation) return false;
             if (last.Generation == generation && time.GetElapsedTime(last.Timestamp, now) < IngestorErrorLogInterval) return false;
             if (ingestorErrorLoggedAt.TryUpdate(moduleInstanceId, (now, generation), last)) return true;
         }

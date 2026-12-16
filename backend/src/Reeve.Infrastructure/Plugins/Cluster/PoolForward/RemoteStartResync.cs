@@ -29,7 +29,7 @@ internal sealed partial class RemoteStartResync(
             {
                 await using var scope = scopes.CreateAsyncScope();
                 if (scope.ServiceProvider.GetService<IWorkloadDeviceIngestionResolver>() is { } ingestion)
-                    await ingestion.ActivatePluginInstanceAsync(instanceId).ConfigureAwait(false);
+                    await ingestion.TryActivatePluginInstanceAsync(instanceId).ConfigureAwait(false);
                 await scope.ServiceProvider.GetRequiredService<IWorkloadSessionResyncRequester>()
                     .RequestResyncAsync(instanceId, lifetime.ApplicationStopping).ConfigureAwait(false);
             }

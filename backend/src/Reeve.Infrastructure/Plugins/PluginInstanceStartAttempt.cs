@@ -209,9 +209,7 @@ internal sealed class PluginInstanceStartAttempt(
         owner.RecoveryBackoff.Reset(instanceId);
         owner.RuntimeRecords.Remove(instanceId);
         PluginInstanceManager.LogSkippedNotPoolHost(Logger, instanceId, pluginTypeId, poolId);
-        await owner.WorkloadIngestion.ActivateAsync(instanceId).ConfigureAwait(false);
-        if (owner.GetLoadedOrRemotePlugin(instanceId) is not null)
-            await owner.RequestSessionResyncAsync(instanceId).ConfigureAwait(false);
+        await owner.WorkloadIngestion.TryActivateAsync(instanceId).ConfigureAwait(false);
         return new PluginInstanceManager.CallExit(new CallResult.NotStarted(NotStartedReason.NotPoolHost), null);
     }
 

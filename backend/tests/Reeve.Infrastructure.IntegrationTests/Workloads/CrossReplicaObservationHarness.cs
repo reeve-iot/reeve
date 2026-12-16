@@ -830,6 +830,8 @@ internal sealed class CrossReplicaObservationHarness(RedisContainerFixture redis
 
     private sealed class Targets(IReadOnlyList<Unit> units) : IWorkloadDeviceIngestionResolver
     {
+        public long LifecycleGenerationOf(Guid moduleInstanceId) => 0;
+
         private readonly IDeviceEventSink _sink = Substitute.For<IDeviceEventSink>();
 
         public ValueTask<IDeviceEventSink?> ResolveAsync(Guid workloadInstanceId, CancellationToken cancellationToken = default) =>

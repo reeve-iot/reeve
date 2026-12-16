@@ -257,6 +257,8 @@ public sealed class WorkloadGatewaySessionIngestionTests
 
     private sealed class StubResolver(Guid expected, IDeviceEventSink pipeline) : IWorkloadDeviceIngestionResolver
     {
+        public long LifecycleGenerationOf(Guid moduleInstanceId) => 0;
+
         public ValueTask<IDeviceEventSink?> ResolveAsync(Guid workloadInstanceId, CancellationToken cancellationToken = default)
             => new(workloadInstanceId == expected ? pipeline : null);
     }

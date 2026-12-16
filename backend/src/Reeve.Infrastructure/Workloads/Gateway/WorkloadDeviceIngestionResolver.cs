@@ -113,6 +113,14 @@ public sealed class WorkloadDeviceIngestionResolver : IWorkloadDeviceIngestionRe
 
     public long LifecycleGenerationOf(Guid moduleInstanceId) => GetGeneration(moduleInstanceId);
 
+    public ValueTask<bool> TryActivatePluginInstanceAsync(Guid moduleInstanceId)
+    {
+        if (!retiredInstances.ContainsKey(moduleInstanceId))
+            return ValueTask.FromResult(false);
+        BumpGeneration(moduleInstanceId);
+        return ValueTask.FromResult(retiredInstances.TryRemove(moduleInstanceId, out _));
+    }
+
     public ValueTask ActivatePluginInstanceAsync(Guid moduleInstanceId)
     {
         BumpGeneration(moduleInstanceId);

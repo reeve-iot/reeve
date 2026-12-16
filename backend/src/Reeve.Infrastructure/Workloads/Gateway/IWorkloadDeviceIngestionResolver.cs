@@ -10,7 +10,9 @@ public interface IWorkloadDeviceIngestionResolver
 
     ValueTask ActivatePluginInstanceAsync(Guid moduleInstanceId) => ValueTask.CompletedTask;
 
-    long LifecycleGenerationOf(Guid moduleInstanceId) => 0;
+    ValueTask<bool> TryActivatePluginInstanceAsync(Guid moduleInstanceId) => ValueTask.FromResult(false);
+
+    long LifecycleGenerationOf(Guid moduleInstanceId);
 
     ValueTask ForgetPluginInstanceAsync(Guid moduleInstanceId) => ValueTask.CompletedTask;
 

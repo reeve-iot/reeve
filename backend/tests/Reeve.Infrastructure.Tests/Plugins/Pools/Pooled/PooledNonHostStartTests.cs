@@ -1,15 +1,15 @@
-using Reeve.PluginAbstractions;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using NSubstitute;
+using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools;
-using Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward;
-using NSubstitute;
-using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward;
+using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
@@ -143,6 +143,7 @@ public sealed class PooledNonHostStartTests : PooledManagerTestBase, IAsyncLifet
         SetConfig();
         await using var ingestion = new RealWorkloadIngestion(Guid.NewGuid(), _instanceId, FixtureTypeId);
         WorkloadIngestion = ingestion.Resolver;
+        SessionResync = Substitute.For<IWorkloadSessionResyncRequester>();
         manager = PooledManager();
         (await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard)).Should().BeOfType<CallResult.Ok>();
         (await ingestion.ResolvesAsync()).Should().BeTrue();
@@ -155,7 +156,7 @@ public sealed class PooledNonHostStartTests : PooledManagerTestBase, IAsyncLifet
     }
 
     [Fact]
-    public async Task A_skip_with_a_remote_copy_handed_out_asks_the_local_sessions_to_reconnect()
+    public async Task A_skip_asks_no_session_to_reconnect_although_a_copy_is_handed_out_that_is_this_replicas_own_stale_one()
     {
         InstallPoolFixture();
         SetConfig();
@@ -167,24 +168,75 @@ public sealed class PooledNonHostStartTests : PooledManagerTestBase, IAsyncLifet
         rule.HostedElsewhere(PoolIds.Default).PlacedBy(rig.Assignments);
         manager = PooledManager(remotes);
 
-        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
-        await requester.Received(1).RequestResyncAsync(_instanceId, Arg.Any<CancellationToken>());
+        result.Should().Be(new CallResult.NotStarted(NotStartedReason.NotPoolHost));
+        await requester.DidNotReceiveWithAnyArgs().RequestResyncAsync(default, default);
     }
 
     [Fact]
-    public async Task A_skip_with_no_remote_copy_handed_out_asks_no_session_to_reconnect()
+    public async Task A_skip_that_finds_the_ingestion_unblocked_leaves_its_lifecycle_generation_alone()
     {
         InstallPoolFixture();
         SetConfig();
-        var requester = Substitute.For<IWorkloadSessionResyncRequester>();
-        SessionResync = requester;
+        await using var ingestion = new RealWorkloadIngestion(Guid.NewGuid(), _instanceId, FixtureTypeId);
+        WorkloadIngestion = ingestion.Resolver;
         rule.HostedElsewhere(PoolIds.Default).PlacedBy(rig.Assignments);
         manager = PooledManager();
+        var generation = ingestion.Resolver.LifecycleGenerationOf(_instanceId);
 
-        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
-        await requester.DidNotReceiveWithAnyArgs().RequestResyncAsync(default, default);
+        result.Should().Be(new CallResult.NotStarted(NotStartedReason.NotPoolHost));
+        ingestion.Resolver.LifecycleGenerationOf(_instanceId).Should().Be(generation);
+    }
+
+    [Fact]
+    public async Task A_disabled_instance_on_a_non_host_stays_unresolvable_after_a_start()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        await using var ingestion = new RealWorkloadIngestion(Guid.NewGuid(), _instanceId, FixtureTypeId);
+        WorkloadIngestion = ingestion.Resolver;
+        SessionResync = Substitute.For<IWorkloadSessionResyncRequester>();
+        manager = PooledManager();
+        (await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard)).Should().BeOfType<CallResult.Ok>();
+        (await ingestion.ResolvesAsync()).Should().BeTrue();
+        rule.HostedElsewhere(PoolIds.Default).PlacedBy(rig.Assignments);
+        using (var db = NewDb())
+        {
+            db.PluginInstances.Single(row => row.Id == _instanceId).SetEnabled(false, DateTimeOffset.UtcNow);
+            db.SaveChanges();
+        }
+
+        var result = await manager.RestartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        result.Should().Be(new CallResult.NotStarted(NotStartedReason.RowDisabled));
+        (await ingestion.ResolvesAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_deleted_instance_on_a_non_host_stays_unresolvable_after_a_start()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        await using var ingestion = new RealWorkloadIngestion(Guid.NewGuid(), _instanceId, FixtureTypeId);
+        WorkloadIngestion = ingestion.Resolver;
+        SessionResync = Substitute.For<IWorkloadSessionResyncRequester>();
+        manager = PooledManager();
+        (await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard)).Should().BeOfType<CallResult.Ok>();
+        (await ingestion.ResolvesAsync()).Should().BeTrue();
+        rule.HostedElsewhere(PoolIds.Default).PlacedBy(rig.Assignments);
+        using (var db = NewDb())
+        {
+            db.PluginInstances.Remove(db.PluginInstances.Single(row => row.Id == _instanceId));
+            db.SaveChanges();
+        }
+
+        var result = await manager.RestartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        result.Should().Be(new CallResult.NotStarted(NotStartedReason.RowGone));
+        (await ingestion.ResolvesAsync()).Should().BeFalse();
     }
 
     private PluginInstanceManager PooledManager(FakeRemotePlugins? remotes = null) =>

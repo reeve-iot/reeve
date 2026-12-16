@@ -21,6 +21,7 @@ public sealed class RemoteStartResyncTests
     private readonly List<Guid> asked = [];
     private readonly TaskCompletionSource<bool> allAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int expected;
+    private IWorkloadDeviceIngestionResolver? ingestion;
 
     public RemoteStartResyncTests()
     {
@@ -36,8 +37,6 @@ public sealed class RemoteStartResyncTests
             return new ValueTask<int>(1);
         });
     }
-
-    private IWorkloadDeviceIngestionResolver? ingestion;
 
     private RemoteStartResync Observer()
     {
@@ -129,10 +128,10 @@ public sealed class RemoteStartResyncTests
         var instance = Guid.NewGuid();
         var order = new List<string>();
         ingestion = Substitute.For<IWorkloadDeviceIngestionResolver>();
-        ingestion.ActivatePluginInstanceAsync(instance).Returns(_ =>
+        ingestion.TryActivatePluginInstanceAsync(instance).Returns(_ =>
         {
             order.Add("activate");
-            return ValueTask.CompletedTask;
+            return ValueTask.FromResult(true);
         });
         requester.RequestResyncAsync(instance, Arg.Any<CancellationToken>()).Returns(_ =>
         {

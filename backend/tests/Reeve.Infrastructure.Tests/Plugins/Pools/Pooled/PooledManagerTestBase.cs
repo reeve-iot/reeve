@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Telemetry;
+using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -15,6 +16,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Automations;
+using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.Tests.Shared;
@@ -29,9 +31,9 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
 
     private readonly string database = "pooled_manager_" + Guid.NewGuid().ToString("N");
 
-    protected Reeve.Infrastructure.Workloads.Gateway.IWorkloadDeviceIngestionResolver? WorkloadIngestion { get; set; }
+    protected IWorkloadDeviceIngestionResolver? WorkloadIngestion { get; set; }
 
-    protected Reeve.Application.Workloads.IWorkloadSessionResyncRequester? SessionResync { get; set; }
+    protected IWorkloadSessionResyncRequester? SessionResync { get; set; }
 
     protected override IServiceScopeFactory ScopeFactory(IServiceCollection services)
     {
