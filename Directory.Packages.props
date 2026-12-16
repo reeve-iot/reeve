@@ -103,7 +103,7 @@
     <PackageVersion Include="Serilog.Settings.Configuration" Version="11.0.1" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />
     <PackageVersion Include="Serilog.Sinks.Grafana.Loki" Version="9.0.2" />
-    <PackageVersion Include="StackExchange.Redis" Version="3.5.0" />
+    <PackageVersion Include="StackExchange.Redis" Version="3.5.15" />
     <PackageVersion Include="Swashbuckle.AspNetCore" Version="11.0.1" />
     <PackageVersion Include="System.Reflection.MetadataLoadContext" Version="10.0.16" />
     <PackageVersion Include="Testcontainers" Version="4.17.0" />
