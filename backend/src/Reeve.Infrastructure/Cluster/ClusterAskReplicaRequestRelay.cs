@@ -88,6 +88,16 @@ public sealed class ClusterAskReplicaRequestRelay(
         string replicaId, string kind, string payload, TimeSpan answerBudget, TimeSpan takeBudget, CancellationToken cancellationToken) =>
         AskAsync(replicaId, kind, expectedProcess: null, payload, answerBudget, takeBudget, cancellationToken);
 
+    public async Task<ReplicaRelayOutcome> SendToOwnerAsync(
+        string ownedKind, string key, string kind, string payload, TimeSpan answerBudget, CancellationToken cancellationToken)
+    {
+        var request = new ReplicaRelayRequest(Guid.NewGuid(), kind, null, payload);
+        var sealedRequest = envelope.SealRequest(request);
+        var result = await ask.Value.AskAsync(ownedKind, key, sealedRequest, answerBudget + AskShare, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Outcome(result, request, $"the owner of {ownedKind}/{key}");
+    }
+
     public IDisposable Handle(string kind, Func<string, CancellationToken, Task<string>> handler) => dispatcher.Handle(kind, handler);
 
     private async Task<ClusterStatusRead?> TryReadRosterAsync(CancellationToken cancellationToken)
@@ -116,17 +126,21 @@ public sealed class ClusterAskReplicaRequestRelay(
                 : ask.Value.AskMemberAsync(replicaId, sealedRequest, answerBudget + AskShare, cancellationToken))
             .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        return Outcome(result, request, replicaId);
+    }
 
+    private ReplicaRelayOutcome Outcome(AskResult result, ReplicaRelayRequest request, string target)
+    {
         ReplicaRelayAnswer? answer = null;
         if (result is { Outcome: AskOutcome.Answered, Error: null })
         {
             answer = envelope.OpenAnswer(result.Response, request.Id);
             if (answer is null)
-                logger.LogError("The answer of {ReplicaId} to replica request {RequestId} ({Kind}) did not open.", LogValue.Safe(replicaId), request.Id, kind);
+                logger.LogError("The answer of {Target} to replica request {RequestId} ({Kind}) did not open.", LogValue.Safe(target), request.Id, request.Type);
         }
         else if (result is { Outcome: AskOutcome.Answered })
         {
-            logger.LogError("Replica request {RequestId} ({Kind}) to {ReplicaId} ended with a transport error.", request.Id, kind, LogValue.Safe(replicaId));
+            logger.LogError("Replica request {RequestId} ({Kind}) to {Target} ended with a transport error.", request.Id, request.Type, LogValue.Safe(target));
         }
 
         return ReplicaRelayOutcomes.FromAsk(result, answer);
