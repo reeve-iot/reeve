@@ -1,9 +1,11 @@
-import { Fragment, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
+import { Link as RouterLink } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import FormControlLabel from '@mui/material/FormControlLabel'
+import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { PageHeader } from '../../../components/PageHeader'
@@ -154,38 +156,19 @@ export function MediaPlaneSwitchControls({
   )
 }
 
-export function NotDeployedNotice({
-  component,
-  helmValue,
-  composeHint,
-  missingSettings,
-}: {
-  component: string
-  helmValue: string
-  composeHint: ReactNode
-  missingSettings: string[]
-}) {
+export function NotDeployedNotice() {
   return (
-    <Alert severity="info" role="status">
+    <Alert severity="info" role="status" data-testid="media-plane-not-deployed">
       <Typography variant="body2" sx={{ fontWeight: 600 }}>
-        {component} is not deployed in this installation
+        The media plane is not deployed
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>
-        <strong>Kubernetes (Helm):</strong> set <code>{helmValue}</code> and upgrade the release.{' '}
-        <strong>Docker Compose:</strong> {composeHint}
+        Viewers reach each camera through its plugin until it runs. Deploy it on the{' '}
+        <Link component={RouterLink} to="/app/admin/media-plane">
+          Overview
+        </Link>{' '}
+        tab.
       </Typography>
-      {missingSettings.length > 0 && (
-        <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
-          Configured partially — still missing:{' '}
-          {missingSettings.map((setting, index) => (
-            <Fragment key={setting}>
-              {index > 0 && <span>, </span>}
-              <code>{setting}</code>
-            </Fragment>
-          ))}
-          . A half-configured plane is treated as off rather than as an error, so nothing here is reached.
-        </Typography>
-      )}
     </Alert>
   )
 }

@@ -15,7 +15,7 @@ import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import type { MediaPlaneCameraRow, MediaPlaneStatusResponse } from '../../../contracts/generated/plugins'
 import { MediaPlaneShell, NotDeployedNotice } from './shared'
-import { OUR_PATH_PREFIX, formatBytes, isOurPath, splitMissingSettings } from './format'
+import { OUR_PATH_PREFIX, formatBytes, isOurPath } from './format'
 import { Timestamp } from '../../../lib/Timestamp'
 
 const SUBTITLE =
@@ -122,10 +122,8 @@ function EmptyState({ status }: { status: MediaPlaneStatusResponse | undefined }
           The media plane is deployed but did not answer
         </Typography>
         <Typography variant="body2" color="textSecondary">
-          Nothing is listed because nothing answered, not because the plane is quiet. A control API that
-          refuses this backend&apos;s credential answers 401, which reads here as no answer at all — check{' '}
-          <code>Cameras:MediaPlane:Username</code> and <code>Cameras:MediaPlane:Password</code> against the
-          plane&apos;s own Secret. The Health row on Overview says the same.
+          Nothing is listed because nothing answered, not because the plane is quiet. Its workload may still be
+          starting, or stopped on a node this backend cannot reach; the deployment card on Overview shows its state.
         </Typography>
       </Alert>
     )
@@ -193,12 +191,7 @@ export function MediaPlaneCamerasPage() {
             What each camera is carrying through the plane.
           </Typography>
           {deployment && !deployment.planeConfigured ? (
-            <NotDeployedNotice
-              component="The media plane"
-              helmValue="cameras.mediaPlane.enabled: true"
-              composeHint={<>start the <code>media-plane</code> profile and set <code>CAMERAS_MEDIA_PLANE_ENABLED=true</code>.</>}
-              missingSettings={splitMissingSettings(deployment.missingSettings).plane}
-            />
+            <NotDeployedNotice />
           ) : cameras.cameras.length === 0 ? (
             <EmptyState status={statusQuery.data} />
           ) : (

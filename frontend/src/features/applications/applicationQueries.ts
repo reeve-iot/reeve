@@ -45,3 +45,16 @@ export function useApplicationsRealtimeSync(): void {
     return subscribeToAdminHub(['WorkloadStatusChanged'], invalidate, invalidate)
   }, [queryClient])
 }
+
+export function useSingletonApplication(typeId: string, enabled = true) {
+  const { typesQuery, listQuery } = useApplicationQueries(enabled)
+  const type = typesQuery.data?.find((candidate) => candidate.typeId === typeId) ?? null
+  const application = listQuery.data?.find((candidate) => candidate.typeId === typeId) ?? null
+  useRefreshLaggingType(!!type && !!application?.availableVersion && type.version !== application.availableVersion)
+  return {
+    type,
+    application,
+    isLoading: typesQuery.isLoading || listQuery.isLoading,
+    error: typesQuery.error ?? listQuery.error ?? null,
+  }
+}

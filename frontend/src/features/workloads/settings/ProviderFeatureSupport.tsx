@@ -2,9 +2,13 @@ import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import type { WorkloadFeatureSupport, WorkloadProviderInfo } from '../../../contracts/generated/workloads'
+import type {
+  WorkloadFeature,
+  WorkloadFeatureSupport,
+  WorkloadProviderInfo,
+} from '../../../contracts/generated/workloads'
 
-const featureLabels: Record<string, string> = {
+const featureLabels: Record<WorkloadFeature, string> = {
   'workload.perNode': 'One replica per node',
   'workload.scanPerNode': 'Scan on every node',
   'resources.cpuRequest': 'CPU request',
@@ -18,6 +22,9 @@ const featureLabels: Record<string, string> = {
   'config.configMapMounts': 'ConfigMap mounts',
   'health.http': 'HTTP health checks',
   'escape.podPatch': 'Pod patch',
+  'workload.replicas': 'Several replicas',
+  'network.externalService': 'Publishing ports outside',
+  'privileges.deviceResources': 'Device plugin resources',
 }
 
 const groups: ReadonlyArray<{ support: WorkloadFeatureSupport; title: string; color: 'success' | 'warning' | 'default' }> = [
@@ -49,7 +56,7 @@ export function ProviderFeatureSupport({ info }: { info: WorkloadProviderInfo | 
               </Typography>
               <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', mt: 0.5 }}>
                 {names.map((name) => (
-                  <Chip key={name} size="small" color={color} variant="outlined" label={featureLabels[name] ?? name} />
+                  <Chip key={name} size="small" color={color} variant="outlined" label={(featureLabels as Record<string, string>)[name] ?? name} />
                 ))}
               </Stack>
             </Box>
