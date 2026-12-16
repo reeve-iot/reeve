@@ -137,15 +137,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("OpenTelemetry:MetricsEndpoint", string.Empty);
         builder.UseSetting("OpenTelemetry:MetricCardinalityLimit", "128");
         builder.UseSetting("Cameras:Media:StreamHeadTimeoutSeconds", "3");
-        builder.UseSetting("Cameras:MediaPlane:Enabled", "true");
-        builder.UseSetting("Cameras:MediaPlane:ControlAddress", MediaPlaneAddress);
-        builder.UseSetting("Cameras:MediaPlane:SignallingAddress", MediaPlaneAddress);
-        builder.UseSetting("Cameras:MediaPlane:Username", FakeMediaPlane.Credential.Split(':')[0]);
-        builder.UseSetting("Cameras:MediaPlane:Password", FakeMediaPlane.Credential.Split(':')[1]);
         builder.UseSetting("Cameras:MediaPlane:IngestAddress", IngestAddress);
-        builder.UseSetting("Cameras:MediaPlane:IngestSecret", IngestSecret);
-        builder.UseSetting("Cameras:MediaPlane:IngestBudget", "00:00:02");
-        builder.UseSetting("Cameras:MediaPlane:IngestCandidateGrace", "00:00:00.200");
         builder.UseSetting("Cameras:Media:ParameterSetGraceSeconds", "2");
         builder.UseSetting("Authentication:WebAuthn:RpId", "localhost");
         builder.UseSetting("Workloads:ProductImages:Components:plugin-pool:Digest", "sha256:" + new string('0', 64));
@@ -181,6 +173,19 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         builder.ConfigureServices(services =>
         {
+            services.RemoveAll<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneSettings>();
+            services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneSettings>(
+                new DeployedFakeMediaPlane(new Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneSettings
+                {
+                    ControlAddress = new Uri(MediaPlaneAddress),
+                    SignallingAddress = new Uri(MediaPlaneAddress),
+                    Username = FakeMediaPlane.Credential.Split(':')[0],
+                    Password = FakeMediaPlane.Credential.Split(':')[1],
+                    IngestAddress = new Uri(IngestAddress),
+                    IngestSecret = IngestSecret,
+                    IngestBudget = TimeSpan.FromSeconds(2),
+                    IngestCandidateGrace = TimeSpan.FromMilliseconds(200),
+                }));
             services.RemoveAll<IBabyMonitorMessageSender>();
             services.AddSingleton<IBabyMonitorMessageSender>(BabyMonitorMessages);
             services.AddControllers().AddApplicationPart(typeof(Reeve.Api.Controllers.LogicalDevicesController).Assembly);
@@ -2038,4 +2043,10 @@ internal sealed class LoopbackAllowedEgress(Reeve.Infrastructure.Security.Egress
             return snapshot with { AllowedAddresses = new HashSet<IPAddress>(snapshot.AllowedAddresses) { IPAddress.Loopback, IPAddress.IPv6Loopback } };
         }
     }
+}
+
+internal sealed class DeployedFakeMediaPlane(Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneSettings current)
+    : Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneSettings
+{
+    public Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneSettings Current { get; } = current;
 }

@@ -104,6 +104,9 @@ services:
       Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
       Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
       Plugins__Pools__EgressProxy__AdvertisedHost: backend2
+      Cameras__MediaPlane__ViewerStunUrls__0: ${CAMERAS_VIEWER_STUN_URL_0:-}
+      Cameras__MediaPlane__ViewerStunUrls__1: ${CAMERAS_VIEWER_STUN_URL_1:-}
+      Cameras__MediaPlane__IngestAddress: http://backend2:8080/
       Coordination__Clustered: 'true'
       Workloads__ObservationReplication__Enabled: ${WORKLOADS_OBSERVATION_ENABLED:-true}
       Workloads__ObservationReplication__ReaderMode: Polling
@@ -168,6 +171,9 @@ services:
       Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
       Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
       Plugins__Pools__EgressProxy__AdvertisedHost: backend3
+      Cameras__MediaPlane__ViewerStunUrls__0: ${CAMERAS_VIEWER_STUN_URL_0:-}
+      Cameras__MediaPlane__ViewerStunUrls__1: ${CAMERAS_VIEWER_STUN_URL_1:-}
+      Cameras__MediaPlane__IngestAddress: http://backend3:8080/
       Coordination__Clustered: 'true'
       Workloads__ObservationReplication__Enabled: ${WORKLOADS_OBSERVATION_ENABLED:-true}
       Workloads__ObservationReplication__ReaderMode: Polling

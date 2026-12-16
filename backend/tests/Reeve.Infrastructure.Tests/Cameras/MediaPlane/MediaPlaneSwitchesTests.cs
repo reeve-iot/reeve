@@ -22,14 +22,14 @@ public sealed class MediaPlaneSwitchesTests
         var expected = new StoredMediaPlaneSwitches(false, true, false);
         var view = Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>();
         view.TryGet().Returns(expected);
-        var switches = Create(view, new CameraMediaPlaneOptions());
+        var switches = Create(view, new MediaPlaneSettings());
         (await switches.DeclaredAsync(CancellationToken.None)).Should().BeSameAs(expected);
     }
 
     [Fact]
     public async Task No_generation_throws_replica_not_serving()
     {
-        var switches = Create(Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>(), new CameraMediaPlaneOptions());
+        var switches = Create(Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>(), new MediaPlaneSettings());
         var act = () => switches.DeclaredAsync(CancellationToken.None);
         await act.Should().ThrowAsync<ReplicaNotServingException>();
     }
@@ -38,7 +38,7 @@ public sealed class MediaPlaneSwitchesTests
     public async Task An_unconfigured_plane_answers_all_off_without_reading()
     {
         var view = Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>();
-        var switches = Create(view, new CameraMediaPlaneOptions());
+        var switches = Create(view, new MediaPlaneSettings());
         (await switches.CurrentAsync(CancellationToken.None)).Should().Be(new MediaPlaneEffectiveSwitches(false, false, false, false));
         view.DidNotReceive().TryGet();
     }
@@ -56,7 +56,7 @@ public sealed class MediaPlaneSwitchesTests
                 await call.ArgAt<Func<Task>>(1)();
                 stored = true;
             });
-        var switches = Create(Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>(), new CameraMediaPlaneOptions(), ScopeFactory(store, writer));
+        var switches = Create(Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>(), new MediaPlaneSettings(), ScopeFactory(store, writer));
 
         await switches.SaveAsync(new UpdateMediaPlaneSwitchesRequest(false, true, true), CancellationToken.None);
 
@@ -73,7 +73,7 @@ public sealed class MediaPlaneSwitchesTests
         var writer = Substitute.For<IConfigChangeWriter>();
         var feature = Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>();
         feature.When(f => f.EnsureWritable()).Do(_ => throw new FeatureManagedException(FeatureKeys.MediaPlane));
-        var switches = Create(feature, new CameraMediaPlaneOptions(), ScopeFactory(store, writer));
+        var switches = Create(feature, new MediaPlaneSettings(), ScopeFactory(store, writer));
 
         var save = () => switches.SaveAsync(new UpdateMediaPlaneSwitchesRequest(false, true, true), CancellationToken.None);
 
@@ -82,8 +82,8 @@ public sealed class MediaPlaneSwitchesTests
     }
 
     private static MediaPlaneSwitches Create(
-        IFeatureConfig<StoredMediaPlaneSwitches> view, CameraMediaPlaneOptions options, IServiceScopeFactory? scopeFactory = null) =>
-        new(scopeFactory ?? Substitute.For<IServiceScopeFactory>(), Options.Create(options), Substitute.For<ISystemClock>(), view);
+        IFeatureConfig<StoredMediaPlaneSwitches> view, MediaPlaneSettings options, IServiceScopeFactory? scopeFactory = null) =>
+        new(scopeFactory ?? Substitute.For<IServiceScopeFactory>(), FixedMediaPlaneSettings.Of(options), Substitute.For<ISystemClock>(), view);
 
     private static IServiceScopeFactory ScopeFactory(IIntegrationSettingsStore store, IConfigChangeWriter writer)
     {
@@ -97,16 +97,15 @@ public sealed class MediaPlaneSwitchesTests
         return scopeFactory;
     }
 
-    internal static MediaPlaneSwitches Over(CameraMediaPlaneOptions options, StoredMediaPlaneSwitches stored)
+    internal static MediaPlaneSwitches Over(MediaPlaneSettings options, StoredMediaPlaneSwitches stored)
     {
         var view = Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>();
         view.TryGet().Returns(stored);
         return Create(view, options, ScopeFactory(Substitute.For<IIntegrationSettingsStore>(), new Reeve.Infrastructure.Tests.Fakes.PassThroughConfigChangeWriter()));
     }
 
-    internal static CameraMediaPlaneOptions ADeployedPlane(bool remux = true) => new()
+    internal static MediaPlaneSettings ADeployedPlane(bool remux = true) => new()
     {
-        Enabled = true,
         ControlAddress = new Uri("http://media.invalid/control"),
         SignallingAddress = new Uri("http://media.invalid/signalling"),
         Username = "backend",

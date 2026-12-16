@@ -2,8 +2,8 @@
 
 An application is a workload group that Reeve itself ships and deploys, apart from any plugin. Its type is built
 into the Reeve build: the manifest is embedded in the backend and parsed with the same grammar and the same `reeve`
-extension rules as a plugin's ([workloads](workloads.md#the-manifest)). The types are the Matter bridge and the
-plugin pool.
+extension rules as a plugin's ([workloads](workloads.md#the-manifest)). The types are the Matter bridge, the
+plugin pool and the media plane.
 
 Applications and plugins do not mix. An application has its own table (`core.workload_applications`), its own
 consent, its own enforcement and its own API. A plugin never owns an application's workloads. The one application
@@ -14,12 +14,13 @@ consented and updated as an application, and no plugin owns it.
 
 Each type has an id, a display name, its manifest and a version, which is the version of the running Reeve build.
 A type marked single may be deployed once per installation; the Matter bridge is one, because the installation has
-one Matter bridge integration.
+one Matter bridge integration, and so is the media plane, whose sessions live in one server's memory.
 
 | Type | Single | What it runs |
 | --- | --- | --- |
 | `matter-bridge` | yes | the [Matter bridge](../operations/matter-bridge.md) sidecar |
 | `plugin-pool` | no | a [plugin pool](../operations/plugin-pools.md), the process that runs native plugin types |
+| `media-plane` | yes | the [camera media plane](../operations/media-plane.md): MediaMTX and the go2rtc remux in one container |
 
 A plugin type whose id equals an application type id gets no instance: creating one is refused with `409` and the
 error code `invalid`. Both share the workload group id space, and the id names the application.
@@ -60,6 +61,7 @@ A deploy is refused, and writes nothing, when:
 | a single type is deployed already, including one recorded while this deploy materialized | `409 invalid` | change or remove the deployed one. The refused deploy's workloads have no owner; the [orphaned-workload sweep](../operations/troubleshooting.md#workload-rows-without-a-plugin-instance) removes them unless it is disabled or refuses its pass |
 | another deploy of the same single type is in progress | `409 busy` | try again once it finishes |
 | a removed application of the same single type still has workloads being torn down | `409 busy` | deploy again once they are gone |
+| a `media-plane` parameter the plane cannot use (a host that is not bare, a STUN list that is not `stun:` URLs, a timeout out of range); the preview is refused the same way | `409 invalid`, naming the parameter | correct the parameter |
 | the library refuses the materialization | `409 invalid`, with the library's reason | correct the parameters |
 
 The consent is derived from the manifest, the parameters and the effective provider, as for a plugin
@@ -150,8 +152,8 @@ the running build, see below.
 An application's manifest names its image by `image.component`, which `Workloads:ProductImages` maps to a
 concrete image ([workloads configuration](../operations/workloads-configuration.md#settings)). Reeve fills in the
 entries of its own types when the configuration leaves them out: `Ref` defaults to
-`ghcr.io/reeve-iot/reeve-matter-bridge` for `matter-bridge` and `ghcr.io/reeve-iot/reeve-plugin-pool` for
-`plugin-pool` and, with no `Digest`, `Tag` to the running Reeve version. A tag alone renders only with
+`ghcr.io/reeve-iot/reeve-matter-bridge` for `matter-bridge`, `ghcr.io/reeve-iot/reeve-plugin-pool` for
+`plugin-pool` and `ghcr.io/reeve-iot/reeve-media-plane` for `media-plane` and, with no `Digest`, `Tag` to the running Reeve version. A tag alone renders only with
 `allowUnpinnedImages`; set `Digest` to pin it. A pool must be the backend's own build, so an override of
 `plugin-pool` names an image built from the same source as the backend.
 
@@ -201,3 +203,22 @@ administrator user; otherwise the update waits for a review.
 The generic `POST {id}/update` and `POST {id}/update/preview` refuse a pool. A new pool joins the deployed pools at
 their installed version while the manifest is the same; when it changed, deploying a pool is refused until the pools
 are updated ([updating the pools](../operations/plugin-pools.md#updating-the-pools)).
+
+## The media plane
+
+The type `media-plane` declares one workload, `media-plane`, which runs MediaMTX and the go2rtc remux
+([the media plane reference](../reference/media-plane.md#the-application)). Reeve adds what a manifest cannot say:
+
+- The provisioned credential `media-plane-password`, which the workload credential port reads from the plane's
+  credentials and hands to the workload as `MTX_AUTHINTERNALUSERS_0_PASS`. Reeve generates the password and the
+  ingest secret on first use and keeps them in `integration.integration_settings` (`mediaPlane`, `credentials`), protected
+  with Data Protection ([credentials](../reference/media-plane.md#credentials)). Removing the application with
+  `purgeData=true` deletes them.
+- Its parameter rules. The deploy preview, the deploy and `PUT api/workloads/{id}/parameters` refuse a `lanHost` or
+  `publicHost` that is not a bare host, a `stunUrls` entry that is not `stun:<host or IP>[:<port>]`, and a
+  `readTimeout`, `trackGatherTimeout` or `stunGatherTimeout` that is not whole seconds in its range, with a message that
+  names the parameter. A parameter edit is answered `400`.
+- Its location. Every replica reads the deployed `media-plane` workload every 10 seconds and, while the application is
+  enabled and the workload is not `Terminating`, addresses the plane by the workload's object name on fixed ports and
+  reads `readTimeout` and `encoder` from its parameters
+  ([how the backend finds the plane](../reference/media-plane.md#how-the-backend-finds-the-plane)).

@@ -1,6 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using Reeve.Infrastructure.Configuration;
 
 namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
@@ -33,9 +31,9 @@ internal static class MediaPlaneRegistration
                 AllowAutoRedirect = false,
             });
 
-        services.AddHttpClient<MediaPlaneWhepClient>((sp, client) =>
+        services.AddHttpClient<MediaPlaneWhepClient>(client =>
             {
-                client.Timeout = sp.GetRequiredService<IOptions<CameraMediaPlaneOptions>>().Value.WhepWait;
+                client.Timeout = Timeout.InfiniteTimeSpan;
             })
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {

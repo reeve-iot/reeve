@@ -102,9 +102,8 @@ public class MediaPlaneWebRtcSessionTests
 
     private static MediaPlaneWhepClient ARefusingPlane()
     {
-        var options = Options.Create(new CameraMediaPlaneOptions
+        var options = FixedMediaPlaneSettings.Of(new MediaPlaneSettings
         {
-            Enabled = true,
             SignallingAddress = new Uri("http://plane.invalid:8889/"),
             Username = "reeve",
             Password = "plane-password",
@@ -125,9 +124,8 @@ public class MediaPlaneWebRtcSessionTests
 
     private static MediaPlaneWebRtcSession SessionWithWhep(
         Sink sink, HttpMessageHandler handler, RecordingRecorder? recorder = null) =>
-        new("cam", new MediaPlaneWhepClient(new HttpClient(handler), Options.Create(new CameraMediaPlaneOptions
+        new("cam", new MediaPlaneWhepClient(new HttpClient(handler), FixedMediaPlaneSettings.Of(new MediaPlaneSettings
         {
-            Enabled = true,
             SignallingAddress = new Uri("http://plane.invalid:8889/"),
             Username = "reeve",
             Password = "plane-password",
@@ -643,9 +641,8 @@ public class MediaPlaneWebRtcSessionTests
         var sink = new Sink();
         var recorder = new PatchTimeoutRecorder();
         var clock = new RetryDelayClock();
-        var options = Options.Create(new CameraMediaPlaneOptions
+        var options = FixedMediaPlaneSettings.Of(new MediaPlaneSettings
         {
-            Enabled = true,
             SignallingAddress = new Uri("http://plane.invalid:8889/"),
             Username = "reeve",
             Password = "plane-password",

@@ -311,7 +311,7 @@ export const workloadEventSchema = z.object({
 })
 export type WorkloadEvent = z.infer<typeof workloadEventSchema>
 
-export const workloadFeatureSchema = z.enum(['workload.perNode', 'workload.scanPerNode', 'resources.cpuRequest', 'placement.nodeSelector', 'network.hostPort', 'network.operatorNetworks', 'security.userNamespace', 'security.appArmor', 'storage.sizedVolumes', 'storage.storageClass', 'config.configMapMounts', 'health.http', 'escape.podPatch', 'workload.replicas'])
+export const workloadFeatureSchema = z.enum(['workload.perNode', 'workload.scanPerNode', 'resources.cpuRequest', 'placement.nodeSelector', 'network.hostPort', 'network.operatorNetworks', 'security.userNamespace', 'security.appArmor', 'storage.sizedVolumes', 'storage.storageClass', 'config.configMapMounts', 'health.http', 'escape.podPatch', 'workload.replicas', 'network.externalService', 'privileges.deviceResources'])
 export type WorkloadFeature = z.infer<typeof workloadFeatureSchema>
 
 export const workloadFeatureWeightSchema = z.enum(['none', 'performance', 'functional', 'security'])

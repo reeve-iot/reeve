@@ -349,7 +349,8 @@ public sealed class WorkloadsControllerArtifactTests
     private static async Task<string?> HandAppliedRefusalAsync(IWorkloadGatewaySettingsReader reader)
     {
         var source = new ReeveWorkloadHostBootstrapSource(
-            reader, GatewaySettingsDoubles.BaseUrls(), Options.Create(new TlsOptions()), new Reeve.Tests.Shared.FixedPluginPoolWorkloads());
+            reader, GatewaySettingsDoubles.BaseUrls(), Options.Create(new TlsOptions()), new Reeve.Tests.Shared.FixedPluginPoolWorkloads(),
+            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>());
         var answer = await source.GetAsync(new WorkloadHostBootstrapRequest
         {
             InstanceId = Guid.NewGuid(),

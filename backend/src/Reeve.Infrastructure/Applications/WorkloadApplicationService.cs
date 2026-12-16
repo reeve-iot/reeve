@@ -10,6 +10,7 @@ using Reeve.Domain.Applications;
 using Reeve.Domain.Permissions;
 using Reeve.Domain.Workloads;
 using Reeve.EntityFrameworkCore.AdvisoryLocks;
+using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -152,6 +153,7 @@ public sealed partial class WorkloadApplicationService(
         ArgumentNullException.ThrowIfNull(request);
         var type = RequireType(typeId);
         var parameters = request.Parameters ?? NoValues;
+        RefuseInvalidParameters(type, parameters);
         var provider = request.Provider
             ?? (await orchestratorSettings.GetAsync(cancellationToken).ConfigureAwait(false)).EffectiveProvider;
         var consent = await preview.GetDeploymentConsentPreviewAsync(
@@ -169,6 +171,14 @@ public sealed partial class WorkloadApplicationService(
             RequirementsFingerprint = read.Fingerprint,
             RequiresPrivilegedInstall = read.After.Values.Any(PrivilegedWideningJudge.Widens),
         };
+    }
+
+    private static void RefuseInvalidParameters(ApplicationType type, IReadOnlyDictionary<string, string?> parameters)
+    {
+        if (ApplicationParameterRules.Refusal(type.TypeId, parameters) is { } refusal)
+        {
+            throw new ApplicationRefusedException(ApplicationRefusedException.Invalid, refusal);
+        }
     }
 
     public const string PoolDeployedByPoolsText =
@@ -214,6 +224,7 @@ public sealed partial class WorkloadApplicationService(
         }
 
         var parameters = request.Parameters ?? NoValues;
+        RefuseInvalidParameters(type, parameters);
         var version = await InstallVersionAsync(type, cancellationToken).ConfigureAwait(false);
         var read = await ReadInstallAsync(type, parameters, cancellationToken).ConfigureAwait(false);
         if (!string.Equals(request.RequirementsFingerprint, read.Fingerprint, StringComparison.Ordinal))
@@ -292,6 +303,7 @@ public sealed partial class WorkloadApplicationService(
         ArgumentNullException.ThrowIfNull(request);
         await RefuseAPluginPoolAsync(id, cancellationToken).ConfigureAwait(false);
         var target = await RequireUpdateTargetAsync(id, tracked: false, cancellationToken).ConfigureAwait(false);
+        RefuseInvalidParameters(target.Type, request.Parameters ?? NoValues);
         var consent = await preview.GetDeploymentConsentPreviewAsync(
                 target.Type.Deployment, target.Type.TypeId, target.Type.Version,
                 CandidateParameters(target.Rows, request.Parameters), target.Provider, cancellationToken)
@@ -325,6 +337,7 @@ public sealed partial class WorkloadApplicationService(
         await RefuseAPluginPoolAsync(id, cancellationToken).ConfigureAwait(false);
         await using var admission = await AdmitChangeAsync(id, cancellationToken).ConfigureAwait(false);
         var target = await RequireUpdateTargetAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
+        RefuseInvalidParameters(target.Type, request.Parameters ?? NoValues);
         if (!target.Application.IsEnabled)
         {
             throw new ApplicationRefusedException(
@@ -872,6 +885,13 @@ public sealed partial class WorkloadApplicationService(
 
         db.WorkloadApplications.Remove(application);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        if (purgeData && string.Equals(application.TypeId, MediaPlaneApplication.TypeId, StringComparison.Ordinal))
+        {
+            await db.IntegrationSettings
+                .Where(setting => setting.IntegrationKey == MediaPlaneCredentials.IntegrationKey
+                    && setting.SettingKey == MediaPlaneCredentials.SettingKey)
+                .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        }
         await auditWriter.WriteAsync(
             new AuditEntry(actorUserId, "application.removed", "WorkloadApplication", id, new
             {

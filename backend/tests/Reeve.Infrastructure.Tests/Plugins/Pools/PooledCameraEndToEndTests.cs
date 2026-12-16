@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Tests.Cameras.MediaPlane;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -46,10 +47,9 @@ public abstract class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncL
             {
                 services.RemoveAll<IPluginInstanceManager>();
                 services.AddSingleton(instances);
-                services.RemoveAll<IOptions<CameraMediaPlaneOptions>>();
-                services.AddSingleton<IOptions<CameraMediaPlaneOptions>>(Options.Create(new CameraMediaPlaneOptions
+                services.RemoveAll<IMediaPlaneSettings>();
+                services.AddSingleton<IMediaPlaneSettings>(FixedMediaPlaneSettings.Of(new MediaPlaneSettings
                 {
-                    Enabled = true,
                     ControlAddress = new Uri("http://192.0.2.20:9997/"),
                     SignallingAddress = new Uri("http://192.0.2.20:8889/"),
                     Username = "plane",

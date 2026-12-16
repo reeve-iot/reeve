@@ -4,44 +4,9 @@ import type {
   UpdateMediaPlaneSwitchesRequest,
 } from '../../../contracts/generated/plugins'
 
-const PLANE_SETTINGS = new Set(['Enabled', 'ControlAddress', 'SignallingAddress', 'Username'])
 const BYTE_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
 
 export const OUR_PATH_PREFIX = 'reeve-'
-
-const REMUX_SETTINGS = new Set(['RemuxAddress', 'RtspAddress'])
-const INGEST_SETTINGS = new Set(['IngestAddress', 'IngestSecret'])
-
-export interface MissingSettingsSplit {
-  plane: string[]
-  remux: string[]
-  ingest: string[]
-  unassigned: string[]
-}
-
-function settingName(key: string): string {
-  const lastSeparator = key.lastIndexOf(':')
-  return lastSeparator === -1 ? key : key.slice(lastSeparator + 1)
-}
-
-export function splitMissingSettings(missingSettings: readonly string[]): MissingSettingsSplit {
-  const split: MissingSettingsSplit = { plane: [], remux: [], ingest: [], unassigned: [] }
-
-  for (const key of missingSettings) {
-    const name = settingName(key)
-    if (PLANE_SETTINGS.has(name)) {
-      split.plane.push(key)
-    } else if (REMUX_SETTINGS.has(name)) {
-      split.remux.push(key)
-    } else if (INGEST_SETTINGS.has(name)) {
-      split.ingest.push(key)
-    } else {
-      split.unassigned.push(key)
-    }
-  }
-
-  return split
-}
 
 export function formatBytes(value: number): string {
   if (!Number.isFinite(value) || value <= 0) {

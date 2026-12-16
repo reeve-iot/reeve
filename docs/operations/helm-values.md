@@ -467,19 +467,11 @@ database:
 Secret-backed sources are mounted read-only and passed to Reeve as `<NAME>_FILE`. The chart never puts these values in
 container environment variables. Two configured sources for one setting fail the render.
 
-The auxiliary secrets take the same four non-reference sources (`value`, `existingSecret`, `externalSecret`, `file`):
-`cameras.mediaPlane.auth.passwordSource` and `cameras.mediaPlane.ingest.secretSource`. A `file` source for the media
-plane must also be mounted into that pod through its `extraVolumes` and `extraVolumeMounts`, and
-the backend needs it too where it reads the same value (`backend.extraVolumes`, `backend.extraVolumeMounts`).
+The chart holds no credential of the media plane: Reeve generates the plane's password and ingest secret and keeps them
+([media plane](media-plane.md#credentials)).
 
-- MediaMTX's password is read from a mounted file by an init container that writes the runtime configuration into an
-  `emptyDir`. It is never set in the MediaMTX environment.
-- The media plane's ingest secret is read only by the backend. MediaMTX receives a per-camera credential derived from
-  it.
-
-`ref` is refused for `redis.external.password`, `metrics.bearerToken` and the media plane's password and ingest
-secret. MediaMTX does not resolve provider references,
-and the other values have no consumer that does. With the ServiceMonitor enabled, Prometheus reads the metrics bearer
+`ref` is refused for `redis.external.password` and `metrics.bearerToken`: the values have no consumer that resolves
+provider references. With the ServiceMonitor enabled, Prometheus reads the metrics bearer
 token from a Kubernetes Secret, so the chart rejects a `file` source there.
 
 ### Placeholders the chart rejects

@@ -14,7 +14,7 @@ namespace Reeve.Infrastructure.BabyMonitor;
 public interface IBabyMonitorPictureProbe { Task<BabyMonitorVerdict?> ProbeAsync(BabyMonitorCameraRoute route, bool withinWarmup, CancellationToken ct); }
 
 public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes, IPluginInstanceManager plugins, ISafeModeState safeMode,
-    IOptions<CameraMediaOptions> media, IOptions<CameraMediaPlaneOptions> plane, TimeProvider time, ILogger<BabyMonitorPictureProbe> logger) : IBabyMonitorPictureProbe
+    IOptions<CameraMediaOptions> media, Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneSettings plane, TimeProvider time, ILogger<BabyMonitorPictureProbe> logger) : IBabyMonitorPictureProbe
 {
     private static readonly TimeSpan StepBudget = TimeSpan.FromSeconds(5);
     private const int MaxSnapshotBytes = 4 * 1024 * 1024;
@@ -104,7 +104,7 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
     private async Task<BabyMonitorVerdict> SnapshotAsync(CameraProxyClient proxy, BabyMonitorCameraRoute route, CameraMediaOrigin origin, Uri uri, Call abandoned, CancellationToken ct)
     {
         var attempt = media.Value.SnapshotTimeout;
-        var settings = plane.Value;
+        var settings = plane.Current;
         var onPlane = settings.IsRemuxConfigured && origin.BaseUri == settings.RemuxAddress;
         var budget = onPlane ? TimeSpan.FromTicks(Math.Max(attempt.Ticks, (settings.PlaneReadTimeout + CameraMediaPlaneOptions.LadderStep).Ticks)) : attempt;
         try

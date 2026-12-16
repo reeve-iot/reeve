@@ -28,9 +28,8 @@ public class MediaPlaneTransportObstaclesTests
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.GetPlugin(Instance).Returns(plugin);
 
-        var deployment = new CameraMediaPlaneOptions
+        var deployment = new MediaPlaneSettings
         {
-            Enabled = planeConfigured,
             ControlAddress = planeConfigured ? new Uri("http://plane.invalid:9997/") : null,
             SignallingAddress = planeConfigured ? new Uri("http://plane.invalid:8889/") : null,
             Username = planeConfigured ? "reeve" : null,
@@ -40,7 +39,7 @@ public class MediaPlaneTransportObstaclesTests
 
         return new MediaPlaneTransportObstacles(
             manager,
-            Options.Create(deployment),
+            FixedMediaPlaneSettings.Of(deployment),
             MediaPlaneSwitchesTests.Over(deployment, asked ?? new StoredMediaPlaneSwitches(true, true, true)),
             NullLogger<MediaPlaneTransportObstacles>.Instance)
             .ForAsync(Instance, Camera, CancellationToken.None);

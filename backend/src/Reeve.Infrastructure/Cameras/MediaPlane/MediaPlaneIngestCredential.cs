@@ -15,8 +15,8 @@ public sealed class MediaPlaneIngestCredential
         this.secret = Encoding.UTF8.GetBytes(secret);
     }
 
-    public static MediaPlaneIngestCredential? For(CameraMediaPlaneOptions options) =>
-        options.ServesIngest ? new MediaPlaneIngestCredential(options.IngestSecret!) : null;
+    public static MediaPlaneIngestCredential? For(MediaPlaneSettings settings) =>
+        settings.ServesIngest ? new MediaPlaneIngestCredential(settings.IngestSecret!) : null;
 
     public string PasswordFor(string path) =>
         Base64Url.EncodeToString(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(path)).AsSpan(0, 16));

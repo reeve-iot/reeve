@@ -151,12 +151,11 @@ public class MediaPlaneCameraMediaOriginResolverTests
         string? encoderHardware = null,
         MediaPlaneCameraCodecs? codecs = null,
         MediaPlaneEffectiveSwitches? switches = null,
-        CameraMediaPlaneOptions? switchesSee = null,
+        MediaPlaneSettings? switchesSee = null,
         StepClock? clock = null)
     {
-        var options = Options.Create(new CameraMediaPlaneOptions
+        var options = FixedMediaPlaneSettings.Of(new MediaPlaneSettings
         {
-            Enabled = planeEnabled,
             ControlAddress = planeEnabled ? new Uri("http://plane.invalid:9997/") : null,
             SignallingAddress = planeEnabled ? new Uri("http://plane.invalid:8889/") : null,
             Username = planeEnabled ? "reeve" : null,
@@ -183,7 +182,7 @@ public class MediaPlaneCameraMediaOriginResolverTests
             codecs ?? new MediaPlaneCameraCodecs(),
             options,
             MediaPlaneSwitchesTests.Over(
-                switchesSee ?? options.Value,
+                switchesSee ?? options.Current,
                 new StoredMediaPlaneSwitches(
                     asked.WebRtc, asked.Fmp4, asked.Transcoding, asked.ForceTranscode)),
             NullLogger<MediaPlaneCameraMediaOriginResolver>.Instance);

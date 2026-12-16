@@ -9,7 +9,6 @@ SECRET_SETTINGS = (
     "Authentication__Oidc__StateSigningKey",
     "BootstrapAdmin__InitialPassword", "Metrics__BearerToken", "Plugins__GitHubToken",
     "REEVE_POOL_TOKEN", "Plugins__Pools__Default__Token",
-    "Cameras__MediaPlane__Password", "Cameras__MediaPlane__IngestSecret",
     "DataProtection__Kek", "DataProtection__KekPrevious",
     "Cluster__Redis__AskAuthenticationKey", "Cluster__Redis__AskAuthenticationPreviousKey",
 )

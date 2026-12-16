@@ -11,6 +11,7 @@ Reeve is published as three container images and one Helm chart:
 | Backend image | `ghcr.io/reeve-iot/reeve-backend` |
 | Frontend image | `ghcr.io/reeve-iot/reeve-frontend` |
 | Matter bridge image | `ghcr.io/reeve-iot/reeve-matter-bridge` |
+| Media plane image | `ghcr.io/reeve-iot/reeve-media-plane` |
 | Helm chart | `oci://ghcr.io/reeve-iot/charts/reeve` |
 
 A release is tagged with its full version, its minor and major (`1.0.0`, `1.0`, `1`) and `latest`. The chart
@@ -85,7 +86,7 @@ docker compose up -d
 `bootstrap-secrets.sh` creates the missing files under `deploy/secrets/`, in a directory only its owner can enter,
 and never replaces an existing file. The stack brings up TimescaleDB, Redis, the backend
 and the frontend on <http://localhost:5173>, which proxies the API to the backend. The Swagger UI is served
-only by a backend in the Development environment, not by this stack. The default services bind their ports to loopback. The optional `media-plane` profile publishes port 8189 on all interfaces. The Matter bridge, when Reeve deploys it as an [application](matter-bridge.md#deploying-it), runs on the host network, so its ports (5540, 5541 and 8090) are on every interface. Set `FRONTEND_BIND` in `.env` to publish
+only by a backend in the Development environment, not by this stack. The default services bind their ports to loopback. The media plane, when Reeve deploys it as an [application](media-plane.md#deploying-it) with `network.externalService` set to `host`, publishes port 8189 on all interfaces. The Matter bridge, when Reeve deploys it as an [application](matter-bridge.md#deploying-it), runs on the host network, so its ports (5540, 5541 and 8090) are on every interface. Set `FRONTEND_BIND` in `.env` to publish
 the frontend on another interface for your reverse proxy. Publish the frontend, never the backend:
 embedded pages need one shared origin. Behind that proxy set `FORWARDEDHEADERS__FORWARDLIMIT=2` in `.env`
 (`3` with the multi-replica overlay), or the per-address sign-in lock counts every client as the proxy, and
@@ -217,14 +218,11 @@ understand the recorded decryptor; read [Secrets](secrets.md#data-protection-kek
 Vault or OpenBao references, the OpenBao Agent variant and the optional profile credential overlays are
 in [Secrets](secrets.md).
 
-### Optional profiles
+### Applications instead of profiles
 
-| Profile | Service | What else it needs |
-|---|---|---|
-| `matter-bridge` | Not supported: the backend no longer accepts this sidecar's workload token. Deploy the bridge as an application instead; see [Matter bridge](matter-bridge.md#deploying-it) | |
-| `media-plane` | MediaMTX and the go2rtc remux | `docker-compose.media-plane-secrets.yml`, `CAMERAS_MEDIA_PLANE_PASSWORD`, and the backend flag; see [the camera media plane](media-plane.md) |
-
-`--profile '*'` enables both.
+No Compose file has a profile. The Matter bridge and the camera media plane are applications Reeve deploys through its
+workload provider ([Matter bridge](matter-bridge.md#deploying-it), [media plane](media-plane.md#deploying-it)); the
+media plane needs the Docker workloads overlay.
 
 ### The plugin pool
 
@@ -399,8 +397,8 @@ Setting any `networkPolicy.*` value is refused at render, with a message that po
 Every pod the chart ships wears the same `app.kubernetes.io/name` and `app.kubernetes.io/instance` labels (the
 instance is the release name), and a label selector matches any superset of the labels it lists. Select by
 `app.kubernetes.io/component` as well, or a policy captures every pod of the release. The components are
-`backend` (the backend pods), `db-migration` (the migration Job), `redis` (the built-in Redis), `media-plane`,
-`matter-bridge` and `frontend`. A plugin pool is not a pod of the chart: the Kubernetes workload provider runs it, like
+`backend` (the backend pods), `db-migration` (the migration Job), `redis` (the built-in Redis) and `frontend`. A
+plugin pool, the media plane and the Matter bridge are not pods of the chart: the Kubernetes workload provider runs it, like
 every workload, in the workloads namespace (`workloads.kubernetes.namespace`, the release namespace by default).
 
 #### Who dials whom
@@ -428,10 +426,11 @@ either end.
 | Backend pods | Secret provider | The port of its `address`: 443 for `https` and 80 for `http` unless the address names one | `secretProviders` set; a policy matches addresses, not DNS names, so a provider named by DNS needs its resolved addresses |
 | Backend pods | Error-reporting host of the backend DSN | The DSN's port: 443 for `https` and 80 for `http` unless it names one | `errorReporting.backend.enabled` |
 | Backend pods | Kubernetes API server | TCP 443 and 6443 (a server on another port needs its own rule) | `workloads.kubernetes.enabled` |
-| Backend pods | Media plane pods | `cameras.mediaPlane.controlPort` (default TCP 9997), `signallingPort` (8889) and, with the remux, `remux.apiPort` (1984) | `cameras.mediaPlane.enabled` |
-| Media plane pods | Backend pods | TCP 8080 | `cameras.mediaPlane.ingest.enabled` |
-| Viewers and cameras | Media plane pods | `cameras.mediaPlane.mediaPort` (default 8189), UDP and TCP, from any source | `cameras.mediaPlane.enabled` |
-| Media plane pods | Cameras and STUN servers | Addresses and ports your plugins and `stunUrls` choose; STUN queries are UDP egress and the answers return on the media port | `cameras.mediaPlane.enabled` |
+| Backend pods | Media plane workload pod | TCP 9997 (control), 8889 (signalling) and 1984 (remux) | The media plane application is deployed |
+| Media plane workload pod | Backend pods | TCP 8080 on the pod address (`Cameras__MediaPlane__IngestAddress`) | The media plane application is deployed |
+| Media plane workload pod | Cluster DNS | UDP and TCP 53 | The media plane application is deployed |
+| Viewers and cameras | Media plane workload pod | 8189, UDP and TCP, from any source | The media plane application is deployed and published |
+| Media plane workload pod | Cameras and STUN servers | Addresses and ports your plugins and the plane's `stunUrls` choose; STUN queries are UDP egress and the answers return on 8189 | The media plane application is deployed |
 | Pool workload pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend that holds the pool's session | A pool is deployed |
 | Pool workload pods | Cluster DNS | UDP and TCP 53 | A pool is deployed |
 | Pool workload pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | A pool is deployed |
@@ -480,7 +479,8 @@ Allow the workload pods to reach only the backend and DNS, and nothing to reach 
 of its own, `reeve-workloads` here, with the release in `my-namespace`, and selects every pod in it: the pools, so every native plugin runs under it, and
 the sidecar workloads. It cuts off every socket a plugin or a sidecar opens itself to a device or service on the site
 network, and any name server other than the cluster's: what such a plugin needs has to go through the backend's egress
-proxy or be added as a rule.
+proxy or be added as a rule. It also cuts off the media plane, which the backend and viewers dial and which dials cameras
+and STUN servers: with the plane deployed, add its rows from the table above.
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -835,10 +835,11 @@ pod failing with `FailedCreatePodSandBox` may need the switch turned off for tha
 
 ## The camera media plane
 
-An optional shared media server (MediaMTX) that every camera publishes into and every viewer reads from,
-so a browser needs one reachable port instead of a route to each camera's workload. It is off by default
-in both the chart (`cameras.mediaPlane.enabled`) and Compose (the `media-plane` profile). Deploying it,
-reaching it from outside the home and every setting are in [Media plane](media-plane.md); how it works is in
+An optional shared media server (MediaMTX with the go2rtc remux) that every camera publishes into and every viewer
+reads from, so a browser needs one reachable port instead of a route to each camera's workload. Neither the chart nor
+Compose runs it: Reeve deploys it as the `media-plane` application from Integrations, Media Plane, through the
+Kubernetes provider or, on Compose, the Docker workloads overlay. Deploying it, publishing port 8189, reaching it from
+outside the home and every parameter are in [Media plane](media-plane.md); how it works is in
 [the media plane reference](../reference/media-plane.md).
 
 ## The Matter bridge

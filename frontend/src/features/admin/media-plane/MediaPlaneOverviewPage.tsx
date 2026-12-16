@@ -8,12 +8,15 @@ import Grid from '@mui/material/Grid'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
+import { hasPermission, usePermissions } from '../../auth/authStore'
 import { queryKeys } from '../../../lib/queryKeys'
 import { getHealthTone, toneToChipColor } from '../../ui/statusTone'
 import type { MediaPlaneStatusResponse } from '../../../contracts/generated/plugins'
-import { MediaPlaneShell, MediaPlaneSwitchControls, NotDeployedNotice } from './shared'
-import { splitMissingSettings } from './format'
+import { MediaPlaneShell, MediaPlaneSwitchControls } from './shared'
+import { MediaPlaneDeploymentCard } from './MediaPlaneDeployment'
 import { ViewerConnectivityCard } from './ViewerConnectivityCard'
+
+const STATUS_REFRESH_MS = 10_000
 
 const SUBTITLE =
   'The shared media server every camera publishes into, and the remux behind it.'
@@ -40,69 +43,46 @@ function Figure({ label, value }: { label: string; value: string }) {
   )
 }
 
-function DeploymentCard({ deployment }: { deployment: MediaPlaneStatusResponse['deployment'] }) {
-  const missing = splitMissingSettings(deployment.missingSettings)
-  const fullyDeployed = deployment.planeConfigured && deployment.remuxConfigured && deployment.servesIngest
+function IngestNotice({ deployment }: { deployment: MediaPlaneStatusResponse['deployment'] }) {
+  if (!deployment.planeConfigured || deployment.servesIngest) {
+    return null
+  }
 
   return (
-    <Card elevation={1} sx={{ borderRadius: 2 }}>
-      <CardContent sx={{ p: 3 }}>
-        <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
-          Deployment
-        </Typography>
-        <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
-          Which halves of the media plane this installation actually runs.
-        </Typography>
-        <Stack spacing={2}>
-          {!deployment.planeConfigured && (
-            <Box data-testid="media-plane-not-deployed-plane">
-              <NotDeployedNotice
-                component="The media plane"
-                helmValue="cameras.mediaPlane.enabled: true"
-                composeHint={<>start the <code>media-plane</code> profile and set <code>CAMERAS_MEDIA_PLANE_ENABLED=true</code>.</>}
-                missingSettings={missing.plane}
-              />
-            </Box>
-          )}
-          {deployment.planeConfigured && !deployment.remuxConfigured && (
-            <Box data-testid="media-plane-not-deployed-remux">
-              <NotDeployedNotice
-                component="The remux"
-                helmValue="cameras.mediaPlane.remux.enabled: true"
-                composeHint={<>the <code>media-plane</code> profile starts the remux container beside the plane.</>}
-                missingSettings={missing.remux}
-              />
-            </Box>
-          )}
-          {deployment.planeConfigured && !deployment.servesIngest && (
-            <Box data-testid="media-plane-not-deployed-ingest">
-              <NotDeployedNotice
-                component="Backend ingest"
-                helmValue="cameras.mediaPlane.ingest.enabled: true"
-                composeHint={<>set <code>CAMERAS_MEDIA_PLANE_INGEST_SECRET</code>.</>}
-                missingSettings={missing.ingest}
-              />
-            </Box>
-          )}
-          {missing.unassigned.length > 0 && (
-            <Alert severity="warning" role="alert" data-testid="media-plane-unassigned-settings">
-              <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                Reported missing, but not tied to a component here
-              </Typography>
-              <Typography variant="body2" color="textSecondary">
-                <CodeList keys={missing.unassigned} /> — the backend asks for these and this page does not
-                know which half they belong to. Set them anyway.
-              </Typography>
-            </Alert>
-          )}
-          {fullyDeployed && (
-            <Typography variant="body2" color="textSecondary">
-              The plane, the remux and backend ingest are all configured here.
-            </Typography>
-          )}
-        </Stack>
-      </CardContent>
-    </Card>
+    <Alert severity="warning" role="alert" data-testid="media-plane-ingest-off">
+      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+        Cameras the plane cannot dial, such as Matter cameras, stay dark through it
+      </Typography>
+      <Typography variant="body2" color="textSecondary">
+        The plane pulls them from this backend, so the backend needs the address the plane reaches it on.
+        {deployment.missingSettings.length > 0 ? (
+          <>
+            {' '}Set <CodeList keys={deployment.missingSettings} />. The Helm chart and the Compose files set it, so
+            it is missing only from a deployment of your own.
+          </>
+        ) : null}
+      </Typography>
+    </Alert>
+  )
+}
+
+function Deployment({ planeConfigured }: { planeConfigured: boolean | undefined }) {
+  const permissions = usePermissions()
+  if (hasPermission('integrations.manage', permissions)) {
+    return <MediaPlaneDeploymentCard />
+  }
+
+  if (planeConfigured !== false) {
+    return null
+  }
+
+  return (
+    <Alert severity="info" data-testid="media-plane-not-deployed-viewer">
+      <Typography variant="body2" sx={{ fontWeight: 600 }}>The media plane is not deployed</Typography>
+      <Typography variant="body2" color="textSecondary">
+        Viewers reach each camera through its plugin. A user who manages integrations deploys the plane on this tab.
+      </Typography>
+    </Alert>
   )
 }
 
@@ -110,11 +90,13 @@ export function MediaPlaneOverviewPage() {
   const statusQuery = useQuery({
     queryKey: queryKeys.mediaPlane.status,
     queryFn: ({ signal }) => apiClient.mediaPlane.getStatus(signal),
+    refetchInterval: STATUS_REFRESH_MS,
   })
 
   if (statusQuery.error) {
     return (
       <MediaPlaneShell title="Media plane overview" subtitle={SUBTITLE}>
+        <Deployment planeConfigured={undefined} />
         <Alert severity="error" role="alert">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Media plane status is unavailable</Typography>
           <Typography variant="body2" color="textSecondary">{statusQuery.error.message}</Typography>
@@ -127,6 +109,7 @@ export function MediaPlaneOverviewPage() {
   if (!status) {
     return (
       <MediaPlaneShell title="Media plane overview" subtitle={SUBTITLE}>
+        <Deployment planeConfigured={undefined} />
         <Typography variant="body2" color="textSecondary">Reading the media plane status…</Typography>
       </MediaPlaneShell>
     )
@@ -140,7 +123,8 @@ export function MediaPlaneOverviewPage() {
 
   return (
     <MediaPlaneShell title="Media plane overview" subtitle={SUBTITLE}>
-      <DeploymentCard deployment={deployment} />
+      <Deployment planeConfigured={deployment.planeConfigured} />
+      <IngestNotice deployment={deployment} />
 
       <Card elevation={1} sx={{ borderRadius: 2 }}>
         <CardContent sx={{ p: 3 }}>
@@ -261,7 +245,7 @@ export function MediaPlaneOverviewPage() {
             </Grid>
           </Grid>
           <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 2 }}>
-            All three come from <code>cameras.mediaPlane.readTimeout</code>: the ingest budget is that less
+            All three come from the plane's <code>readTimeout</code> parameter: the ingest budget is that less
             two seconds and the WHEP wait is that plus two, so the rungs cannot be moved apart.
           </Typography>
         </CardContent>

@@ -20,17 +20,11 @@ K_RE_REDIS='^redis$'
 K_AWK_TARGET_NAME='/^  target:/{t=1;next} t&&/^    name:/{print $2;exit}'
 K_RE_GET_LIST='"get".*"list"'
 K_MOBILE_ASSETLINKS="MOBILE/ASSETLINKS"
-K_RE_MEDIA_REMUX_CONFIG='-media-remux-config$'
-K_ENCODER_HARDWARE_KEY='Cameras__MediaPlane__EncoderHardware'
 K_OBS1_DEFAULTS="(obs-1) defaults"
 K_OBS3_OVERRIDE="(obs-3) override"
 K_REDIS_MAXMEMORY_KEY="redis.builtin.maxmemory"
 K_ABSENT="<absent>"
 K_RE_FRONTEND='-frontend$'
-K_RE_MEDIA_PLANE_CONFIG='-media-plane-config$'
-K_STUN_URL_ERROR="must be a stun: URL"
-K_RE_MEDIA_PLANE='-media-plane$'
-K_STUN_URLS_SET='cameras.mediaPlane.stunUrls={stun:192.0.2.1:3478}'
 K_RE_BACKEND='-backend$'
 K_RE_DB_MIGRATE='-db-migrate$'
 K_REPLICA_ID_NAME='name: REPLICA_ID'
@@ -195,87 +189,6 @@ helm() {
   return "$rc"
 }
 
-aux_source_case() {
-  local label="$1" env_name="$2" raw_env="$3" allowed="$4" expected="$5"; shift 5
-  local rendered rc=0
-  rendered="$(helm template rel "$CHART" "${SETS[@]}" "$@" 2>&1)" || rc=$?
-  local value_source="" value_secret_name="" value_secret_key=""
-  for arg in "$@"; do
-    case "$env_name:$arg" in
-      Cameras__MediaPlane__Password:*auth.passwordSource.value=*) value_source="${arg#*auth.passwordSource.value=}" ;;
-      Cameras__MediaPlane__IngestSecret:*ingest.secretSource.value=*) value_source="${arg#*ingest.secretSource.value=}" ;;
-      *) ;;
-    esac
-  done
-  if [[ -n "$value_source" ]]; then
-    value_secret_name="$(grep -oE 'secretName: [^ ]+' <<<"$expected" | head -n1 | cut -d' ' -f2)"
-    case "$env_name" in
-      Cameras__MediaPlane__Password) value_secret_key="password" ;;
-      Cameras__MediaPlane__IngestSecret) value_secret_key="ingest-secret" ;;
-      *) ;;
-    esac
-  fi
-  if [[ "$rc" -eq 0 ]] && grep -q "name: ${env_name}_FILE" <<<"$rendered" \
-    && ! grep -q "name: ${raw_env}$" <<<"$rendered" \
-    && grep -qF "$expected" <<<"$rendered" \
-    && env_order_ok "$rendered" && file_env_mounts_ok "$rendered" \
-    && secret_refs_ok "$rendered" "$allowed"; then
-    if [[ "$expected" == /run/csi/* ]] && ! grep -q 'mountPath: /run/csi' <<<"$rendered"; then
-      bad "$label (file path has no pod mount)"
-      return
-    fi
-    if [[ "$env_name" = Cameras__MediaPlane__Password ]] && ! grep -q 'name: MTX_AUTHINTERNALUSERS_0_PASS_FILE' <<<"$rendered"; then
-      bad "$label (MediaMTX config init does not receive the password file path)"
-      return
-    fi
-    if [[ -n "$value_source" ]]; then
-      local value_secret_doc
-      value_secret_doc="$(doc "$rendered" Secret "^${value_secret_name}$")"
-      if [[ -z "$value_secret_name" ]] || [[ -z "$value_secret_key" ]] \
-        || ! grep -q '^stringData:$' <<<"$value_secret_doc" \
-        || ! grep -Fq "  ${value_secret_key}: \"${value_source}\"" <<<"$value_secret_doc" \
-        || grep -q "^${value_secret_key}:" <<<"$value_secret_doc"; then
-        bad "$label (value Secret payload is missing or its key is outside stringData)"
-        return
-      fi
-    fi
-    if grep -q 'kind: ExternalSecret' <<<"$rendered"; then
-      local target extname wanted_target remote_expected target_key_expected external_doc
-      wanted_target="$(grep -oE 'secretName: [^ ]+' <<<"$expected" | head -n1 | cut -d' ' -f2)"
-      extname="$(awk -v wanted="$wanted_target" '
-        /^kind: ExternalSecret$/ { active=1; resource=""; target=0; next }
-        /^---[[:space:]]*$/ { active=0; target=0; next }
-        active && !target && $1 == "name:" && resource == "" { resource=$2; next }
-        active && $1 == "target:" { target=1; next }
-        active && target && $1 == "name:" && $2 == wanted { print resource; exit }
-      ' <<<"$rendered")"
-      external_doc="$(doc "$rendered" ExternalSecret "^${extname}$")"
-      target="$(awk "$K_AWK_TARGET_NAME" <<<"$external_doc")"
-      for arg in "$@"; do
-        case "$env_name:$arg" in
-          Cameras__MediaPlane__Password:*auth.passwordSource.externalSecret.remoteRef.key=*) remote_expected="${arg#*remoteRef.key=}" ;;
-          Cameras__MediaPlane__IngestSecret:*ingest.secretSource.externalSecret.remoteRef.key=*) remote_expected="${arg#*remoteRef.key=}" ;;
-          *) ;;
-        esac
-      done
-      case "$env_name" in
-        Cameras__MediaPlane__Password) target_key_expected="password" ;;
-        Cameras__MediaPlane__IngestSecret) target_key_expected="ingest-secret" ;;
-        *) ;;
-      esac
-      if ! grep -qF "secretName: $target" <<<"$rendered" \
-        || ! grep -Fxq "    - secretKey: $target_key_expected" <<<"$external_doc" \
-        || ! grep -Fxq "        key: \"$remote_expected\"" <<<"$external_doc"; then
-        bad "$label (ExternalSecret remote key, target key, or mounted target is wrong)"
-        return
-      fi
-    fi
-    ok "$label"
-  else
-    bad "$label (missing _FILE, unmounted target, direct env value, expansion, or source reference)"
-  fi
-}
-
 envis() { printf '%s\n' "$2" | grep -A1 "name: $1\$" | grep -q "value: \"$3\""; }
 initc() {
   awk -v want="$2" '
@@ -291,9 +204,9 @@ ONLY=""
 if [[ "${1:-}" = "--only" ]]; then
   ONLY="${2:-}"
   case "$ONLY" in
-    r|s|t|t2|u|y|z|obs|sd|gw|fh|rm|fe|er|stun|cl|ask|pool) ;;
+    r|s|t|u|obs|sd|gw|fh|rm|fe|er|cl|ask|pool|mp) ;;
     "") echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2 ;;
-    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, t2, u, y, z, obs, sd, gw, fh, rm, fe, er, stun, cl, ask, pool)" >&2; exit 2 ;;
+    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, obs, sd, gw, fh, rm, fe, er, cl, ask, pool, mp)" >&2; exit 2 ;;
   esac
 elif [[ -n "${1:-}" ]]; then
   echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2
@@ -592,10 +505,9 @@ if want rm; then
     bad "a rendered *_FILE environment path has no mount in its receiving container"
   fi
   source_mount_regression="$(helm template rel "$CHART" "${SETS[@]}" \
-    --set metrics.prometheusEnabled=true --set metrics.bearerTokenSource.value=render-metrics-token \
-    --set cameras.mediaPlane.enabled=true --set cameras.mediaPlane.auth.passwordSource.value=render-media-password 2>&1)"
+    --set metrics.prometheusEnabled=true --set metrics.bearerTokenSource.value=render-metrics-token 2>&1)"
   if file_env_mounts_ok "$source_mount_regression"; then
-    ok "metrics and media-plane file settings have receiving-container mounts"
+    ok "metrics file settings have receiving-container mounts"
   else
     bad "an optional backend *_FILE path has no mount in its receiving container"
   fi
@@ -672,39 +584,7 @@ if want rm; then
   fi
   refuses "two sources for one setting are rejected by name" "secrets.jwtSigningKey has multiple secret sources set: secrets.jwtSigningKey.value, secrets.jwtSigningKey.existingSecret" "${SETS[@]}" \
     --set secrets.jwtSigningKey.existingSecret=jwt-secret
-
-  media_common=(--set cameras.mediaPlane.enabled=true)
-  aux_source_case "Media-plane auth value is mounted for backend and server file generation" Cameras__MediaPlane__Password Cameras__MediaPlane__Password reeve-db-app 'secretName: rel-reeve-media-plane-password' \
-    "${media_common[@]}" --set cameras.mediaPlane.auth.passwordSource.value=SafePass1
-  aux_source_case "Media-plane auth existingSecret object is cross-referenced" Cameras__MediaPlane__Password Cameras__MediaPlane__Password 'reeve-db-app,operator-media' 'secretName: operator-media' \
-    "${media_common[@]}" --set cameras.mediaPlane.auth.passwordSource.existingSecret.name=operator-media --set cameras.mediaPlane.auth.passwordSource.existingSecret.key=media-pass
-  aux_source_case "Media-plane auth ExternalSecret target is mounted for server config generation" Cameras__MediaPlane__Password Cameras__MediaPlane__Password reeve-db-app 'secretName: rel-reeve-media-plane-password' \
-    "${media_common[@]}" --set cameras.mediaPlane.auth.passwordSource.externalSecret.storeRef.name=vault --set cameras.mediaPlane.auth.passwordSource.externalSecret.remoteRef.key=reeve/media
-  aux_source_case "Media-plane auth file source reaches both *_FILE consumers" Cameras__MediaPlane__Password Cameras__MediaPlane__Password reeve-db-app '/run/csi/media-pass' \
-    "${media_common[@]}" --set cameras.mediaPlane.auth.passwordSource.file=/run/csi/media-pass \
-    --set backend.extraVolumes[0].name=media-csi --set 'backend.extraVolumes[0].emptyDir={}' \
-    --set backend.extraVolumeMounts[0].name=media-csi --set backend.extraVolumeMounts[0].mountPath=/run/csi \
-    --set cameras.mediaPlane.extraVolumes[0].name=media-csi --set 'cameras.mediaPlane.extraVolumes[0].emptyDir={}' \
-    --set cameras.mediaPlane.extraVolumeMounts[0].name=media-csi --set cameras.mediaPlane.extraVolumeMounts[0].mountPath=/run/csi
-  refuses "Media-plane auth two password sources are refused" "cameras.mediaPlane.auth.password has multiple secret sources" "${SETS[@]}" "${media_common[@]}" \
-    --set cameras.mediaPlane.auth.passwordSource.value=SafePass1 --set cameras.mediaPlane.auth.passwordSource.file=/run/csi/media-pass
-
-  media_ingest_common=(--set cameras.mediaPlane.enabled=true --set cameras.mediaPlane.auth.passwordSource.value=SafePass1 --set cameras.mediaPlane.ingest.enabled=true)
-  aux_source_case "Media-plane ingest value is mounted and delivered through *_FILE" Cameras__MediaPlane__IngestSecret Cameras__MediaPlane__IngestSecret reeve-db-app 'secretName: rel-reeve-media-plane-ingest' \
-    "${media_ingest_common[@]}" --set cameras.mediaPlane.ingest.secretSource.value=IngestValueSource-21
-  aux_source_case "Media-plane ingest existingSecret object is cross-referenced" Cameras__MediaPlane__IngestSecret Cameras__MediaPlane__IngestSecret 'reeve-db-app,operator-ingest' 'secretName: operator-ingest' \
-    "${media_ingest_common[@]}" --set cameras.mediaPlane.ingest.secretSource.existingSecret.name=operator-ingest --set cameras.mediaPlane.ingest.secretSource.existingSecret.key=ingest
-  aux_source_case "Media-plane ingest ExternalSecret target is mounted" Cameras__MediaPlane__IngestSecret Cameras__MediaPlane__IngestSecret reeve-db-app 'secretName: rel-reeve-media-plane-ingest' \
-    "${media_ingest_common[@]}" --set cameras.mediaPlane.ingest.secretSource.externalSecret.storeRef.name=vault --set cameras.mediaPlane.ingest.secretSource.externalSecret.remoteRef.key=reeve/ingest
-  aux_source_case "Media-plane ingest file source reaches *_FILE" Cameras__MediaPlane__IngestSecret Cameras__MediaPlane__IngestSecret reeve-db-app '/run/csi/ingest-secret' \
-    "${media_ingest_common[@]}" --set cameras.mediaPlane.ingest.secretSource.file=/run/csi/ingest-secret \
-    --set backend.extraVolumes[0].name=ingest-csi --set 'backend.extraVolumes[0].emptyDir={}' \
-    --set backend.extraVolumeMounts[0].name=ingest-csi --set backend.extraVolumeMounts[0].mountPath=/run/csi
-  refuses "Media-plane ingest two sources are refused" "cameras.mediaPlane.ingest.secret has multiple secret sources" "${SETS[@]}" "${media_ingest_common[@]}" \
-    --set cameras.mediaPlane.ingest.secretSource.value=IngestValueSource-21 --set cameras.mediaPlane.ingest.secretSource.file=/run/csi/ingest-secret
 fi
-
-PLANE_ON=(--set cameras.mediaPlane.enabled=true --set-string cameras.mediaPlane.auth.password=SafePass1)
 
 if [[ -z "$ONLY" ]]; then
 
@@ -1040,9 +920,9 @@ fi
 
 if want u; then
 echo "== (u) The chart ships no NetworkPolicy, and a networkPolicy value left in the values is refused =="
-u_all="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" --set cameras.mediaPlane.ingest.enabled=true --set cameras.mediaPlane.ingest.secretSource.value=IngestValueSource-21 --set workloads.kubernetes.enabled=true --set ingress.enabled=true --set errorReporting.backend.enabled=true --set errorReporting.backend.dsn=https://public@errors.example.com/1 2>&1)"
+u_all="$(helm template rel "$CHART" "${SETS[@]}" --set workloads.kubernetes.enabled=true --set ingress.enabled=true --set errorReporting.backend.enabled=true --set errorReporting.backend.dsn=https://public@errors.example.com/1 2>&1)"
 if grep -q '^kind: Deployment$' <<<"$u_all" && ! grep -q '^kind: NetworkPolicy$' <<<"$u_all"; then
-  ok "(u-1) a render with the media plane and workloads on contains no NetworkPolicy"
+  ok "(u-1) a render with workloads on contains no NetworkPolicy"
 else
   bad "(u-1) a full render must not contain a NetworkPolicy"
 fi
@@ -1073,349 +953,6 @@ WAIT_PG="$(initc "$(tmpl backend-deployment.yaml "${NP_PORTS[@]}")" wait-for-pos
 grep -q 'until nc -z reeve-db-rw 6432;' <<<"$WAIT_PG" \
   && ok "(u-4) wait-for-postgres probes postgresql.external.port" \
   || bad "(u-4) wait-for-postgres must probe postgresql.external.port"
-fi
-
-echo
-echo "== (w) media-plane credentials: what MediaMTX will not take must not render =="
-plane_escaped="$(helm template rel "$CHART" "${SETS[@]}" --set cameras.mediaPlane.enabled=true \
-  --set cameras.mediaPlane.auth.passwordSource.value=SafePass1 -s templates/mediamtx.yaml 2>&1)"
-if grep -q 'MTX_AUTHINTERNALUSERS_0_PASS_FILE' <<<"$plane_escaped" \
-  && grep -q "sed 's/" <<<"$plane_escaped" \
-  && grep -q '/resolved/password' <<<"$plane_escaped"; then
-  ok "MediaMTX init escapes quotes and backslashes while reading the password file"
-else
-  bad "MediaMTX init must escape password characters before writing YAML"
-fi
-plane_vals() {
-  printf 'cameras:\n  mediaPlane:\n    enabled: true\n    auth:\n      username: %s\n      password: %s\n' \
-    "$([[ "$1" = username ]] && printf '%s' "\"$2\"" || printf 'reeve')" \
-    "$([[ "$1" = password ]] && printf '%s' "\"$2\"" || printf 'SafePass1')" > "$TMP"/plane.yaml
-}
-plane_denies() {
-  plane_vals "$2" "$3"
-  if helm template rel "$CHART" "${SETS[@]}" -f "$TMP"/plane.yaml -s templates/mediamtx.yaml >/dev/null 2>"$TMP"/plane-err.txt; then
-    bad "(w) $1 — rendered, and would crash-loop the plane"
-  else
-    grep -q "will not accept in a credential" "$TMP"/plane-err.txt \
-      && ok "(w) $1" || { bad "(w) $1 — refused, but not by the credential guard"; head -1 "$TMP"/plane-err.txt; }
-  fi
-}
-plane_denies "a slash in the password, which plain base64 yields about half the time"  password '/'
-plane_denies "a comma, which the server's own message calls legal"                     password ','
-plane_denies "a space, which that message does not mention at all"                     password ' '
-plane_denies "a backslash, which decodes to a DIFFERENT password rather than crashing" password '\\'
-plane_denies "the same rule on the account name, which goes through the same check"    username 'ree/ve'
-if helm template rel "$CHART" "${SETS[@]}" --set cameras.mediaPlane.enabled=true \
-    --set-string "cameras.mediaPlane.auth.password=Ab9-_xY2zQ7=" -s templates/mediamtx.yaml >/dev/null 2>"$TMP"/plane-ok.txt; then
-  ok "(w) what \`openssl rand -base64 32 | tr '+/' '-_'\` produces renders"
-else
-  bad "(w) the recommended generator does not render"; cat "$TMP"/plane-ok.txt
-fi
-if helm template rel "$CHART" "${SETS[@]}" --set cameras.mediaPlane.enabled=true \
-    --set cameras.mediaPlane.auth.existingSecret=elsewhere \
-    --set-string "cameras.mediaPlane.auth.password=aB1/zZ9" -s templates/mediamtx.yaml >/dev/null 2>&1; then
-  ok "(w) a leftover inline password is ignored once existingSecret is set"
-else
-  bad "(w) a leftover inline password blocks the move to a Secret"
-fi
-printf 'cameras:\n  mediaPlane:\n    enabled: true\n    auth:\n      password: 12345678\n' > "$TMP"/coerce.yaml
-if helm template rel "$CHART" "${SETS[@]}" -f "$TMP"/coerce.yaml -s templates/mediamtx.yaml >/dev/null 2>"$TMP"/coerce.txt; then
-  bad "(w) an unquoted numeric password rendered as 1.2345678e+07"
-else
-  grep -q "was read as a" "$TMP"/coerce.txt && ok "(w) an unquoted numeric password is refused, not silently rewritten" \
-    || bad "(w) refused, but not by the coercion guard"
-fi
-
-host_denies() {
-  printf 'cameras:\n  mediaPlane:\n    enabled: true\n    %s: %s\n' "$2" "$3" > "$TMP"/host.yaml
-  if helm template rel "$CHART" "${SETS[@]}" -f "$TMP"/host.yaml -s templates/mediamtx.yaml \
-      >/dev/null 2>"$TMP"/host-err.txt; then
-    bad "(x) $1 — rendered instead of failing"
-  else
-    grep -q "must be a bare host" "$TMP"/host-err.txt \
-      && ok "(x) $1" || { bad "(x) $1 — refused, but not by the host guard"; head -1 "$TMP"/host-err.txt; }
-  fi
-}
-host_denies "a port on the LAN address, which MediaMTX cannot be told"      lanHost    '"192.0.2.10:8189"'
-host_denies "a scheme on the LAN address"                                   lanHost    '"http://192.0.2.10"'
-host_denies "a port on the public name, the same rule on the other field"   publicHost '"cameras.example.org:8189"'
-printf 'cameras:\n  mediaPlane:\n    enabled: true\n    auth:\n      password: "Ab9-_xY2zQ7="\n    lanHost: "192.0.2.10"\n    publicHost: "cameras.example.org"\n' > "$TMP"/hosts.yaml
-if helm template rel "$CHART" "${SETS[@]}" -f "$TMP"/hosts.yaml -s templates/mediamtx.yaml 2>/dev/null \
-    | grep -q 'webrtcAdditionalHosts: \["192.0.2.10", "cameras.example.org"\]'; then
-  ok "(x) a LAN address and a public name are both announced"
-else
-  bad "(x) one announced host displaced the other"
-fi
-
-if want y; then
-echo
-echo "== (y) the fMP4 rung: RTSP on loopback, and a remux beside it in the same pod =="
-
-
-rung_on="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" 2>&1)"
-printf '%s\n' "$rung_on" | grep -q "^Error:" \
-  && bad "(y-0) the chart does not render with the plane enabled" \
-  || ok "(y-0) the chart renders with the plane enabled"
-
-rung_cfg="$(doc "$rung_on" ConfigMap "$K_RE_MEDIA_PLANE_CONFIG")"
-rung_pod="$(doc "$rung_on" Deployment "$K_RE_MEDIA_PLANE")"
-
-printf '%s\n' "$rung_cfg" | grep -qE '^ *rtsp: yes' \
-  && ok "(y-1) the plane serves RTSP while the remux is enabled" \
-  || bad "(y-1) the plane still renders rtsp: no — the remux would have nothing to read"
-
-printf '%s\n' "$rung_cfg" | grep -qE '^ *rtspAddress: 127\.0\.0\.1:' \
-  && ok "(y-2) the RTSP listener binds loopback only" \
-  || bad "(y-2) the RTSP listener is not bound to 127.0.0.1 — it is reachable beyond the pod"
-
-printf '%s\n' "$rung_on" | grep -q 'targetPort: rtsp' \
-  && bad "(y-3) RTSP is published on a Service — one credential away from every camera" \
-  || ok "(y-3) RTSP reaches no Service at all"
-
-empty "$(doc "$rung_on" Deployment '-media-remux$')" \
-  && ok "(y-4) no second Deployment is rendered" \
-  || bad "(y-4) a separate remux Deployment is rendered"
-printf '%s\n' "$rung_pod" | grep -q 'name: go2rtc' \
-  && ok "(y-5) the remux is a container inside the plane's own pod" \
-  || bad "(y-5) no go2rtc container in the media-plane pod — the rung is not deployed at all"
-
-rung_cfgvol="$(printf '%s\n' "$rung_pod" \
-  | awk '/^ *volumes:/{v=1} v && /- name: remux-config/{getline; gsub(/^ +| +$/,""); print; exit}')"
-[[ "$rung_cfgvol" = "emptyDir: {}" ]] \
-  && ok "(y-6) the remux config is a writable emptyDir (go2rtc persists each stream into it)" \
-  || bad "(y-6) the remux-config volume is '$rung_cfgvol', not emptyDir — every registration would answer 400 having worked"
-printf '%s\n' "$rung_pod" | grep -A 2 'mountPath: /config' | grep -q 'readOnly: true' \
-  && bad "(y-6b) the remux config is mounted read-only — go2rtc cannot persist the stream it just took" \
-  || ok "(y-6b) and it is not mounted read-only"
-
-rung_remux_cfg="$(doc "$rung_on" ConfigMap "$K_RE_MEDIA_REMUX_CONFIG")"
-empty "$rung_remux_cfg" \
-  && bad "(y-7) no remux seed config is rendered — (y-8) below would pass on an empty string" \
-  || ok "(y-7) a remux seed config is rendered"
-printf '%s\n' "$rung_remux_cfg" | grep -q 'streams: {}' \
-  && bad "(y-8) the seed carries streams: {} — go2rtc's writer refuses to write past it" \
-  || ok "(y-8) the seed leaves the streams key for go2rtc to write"
-
-rung_api="$(doc "$rung_on" Service '-media-plane-control$' | grep -A 2 'name: remux-api' | grep 'port:' | head -1 | tr -dc '0-9')"
-[[ -n "$rung_api" ]] \
-  && ok "(y-9) the remux API is on the plane's existing ClusterIP Service ($rung_api)" \
-  || bad "(y-9) nothing serves the remux API — the backend could not register a stream"
-rung_declared="$(printf '%s\n' "$rung_pod" | grep -A 1 'name: remux-api' | grep 'containerPort:' | tr -dc '0-9')"
-{ [[ -n "$rung_declared" ]] && [[ "$rung_declared" = "$rung_api" ]]; } \
-  && ok "(y-10) declared and served on the same port" \
-  || bad "(y-10) declared '$rung_declared' but served '$rung_api' — one of them is hardcoded"
-
-printf '%s\n' "$rung_on" | grep -q 'Cameras__MediaPlane__RemuxAddress' \
-  && ok "(y-11) the backend is told where the remux is" \
-  || bad "(y-11) the backend has no remux address — the rung would never be offered"
-rung_remux_host="$(printf '%s\n' "$rung_on" | grep -A 1 'Cameras__MediaPlane__RemuxAddress' \
-  | grep 'value:' | sed -E 's#.*//([^:/]+).*#\1#')"
-printf '%s\n' "$rung_on" | awk '/^kind: Service$/{s=1} s&&/^  name: /{print $2; s=0}' | grep -qx "$rung_remux_host" \
-  && ok "(y-11b) at a Service this chart renders ($rung_remux_host)" \
-  || bad "(y-11b) the backend is sent to '$rung_remux_host', which this chart renders no Service for"
-printf '%s\n' "$rung_on" | grep -A 1 'Cameras__MediaPlane__RtspAddress' | grep -q 'rtsp://127.0.0.1:' \
-  && ok "(y-12) and to read the plane over loopback" \
-  || bad "(y-12) the backend hands the remux an RTSP address that is not the loopback one it can reach"
-rung_dialled="$(printf '%s\n' "$rung_on" | grep -A 1 'Cameras__MediaPlane__RtspAddress' \
-  | grep 'value:' | sed -E 's#.*127\.0\.0\.1:([0-9]+).*#\1#')"
-rung_bound="$(printf '%s\n' "$rung_cfg" | grep 'rtspAddress:' | sed -E 's#.*:([0-9]+) *$#\1#')"
-{ [[ -n "$rung_dialled" ]] && [[ "$rung_dialled" = "$rung_bound" ]]; } \
-  && ok "(y-12f) on the port the plane actually binds ($rung_bound)" \
-  || bad "(y-12f) the backend dials port '$rung_dialled' but the plane binds '$rung_bound' — go2rtc takes a stream it cannot dial and answers 200"
-
-printf '%s\n' "$rung_cfg" | grep -q 'user: any' \
-  && ok "(y-12b) the plane takes an anonymous reader" \
-  || bad "(y-12b) no anonymous reader — the remux would have to carry the plane's password"
-rung_anon_ips="$(printf '%s\n' "$rung_cfg" \
-  | awk '/user: any/{a=1} a && /ips:/{sub(/^ *ips: */,""); gsub(/ +$/,""); print; exit}')"
-[[ "$rung_anon_ips" = "[127.0.0.1/32]" ]] \
-  && ok "(y-12c) restricted to loopback, and to nothing else" \
-  || bad "(y-12c) the anonymous reader reaches '$rung_anon_ips' — anything beyond loopback reads every camera"
-rung_anon_perms="$(printf '%s\n' "$rung_cfg" \
-  | awk '/user: any/{a=1} a && /permissions:/{sub(/^ *permissions: */,""); gsub(/ +$/,""); print; exit}')"
-[[ "$rung_anon_perms" = "[{action: read}]" ]] \
-  && ok "(y-12d) and read-only, with no other action" \
-  || bad "(y-12d) the anonymous reader holds '$rung_anon_perms' — publish replaces a picture, api rewrites paths"
-printf '%s\n' "$rung_on" | grep -A 1 'Cameras__MediaPlane__RtspAddress' | grep -q '@' \
-  && bad "(y-12e) the address handed to the remux still carries a credential it can hand back" \
-  || ok "(y-12e) so the address handed to the remux carries no credential at all"
-
-rung_off="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
-  --set cameras.mediaPlane.remux.enabled=false 2>&1)"
-printf '%s\n' "$(doc "$rung_off" ConfigMap "$K_RE_MEDIA_PLANE_CONFIG")" | grep -qE '^ *rtsp: no' \
-  && ok "(y-13) with the remux off the plane is WebRTC-only again" \
-  || bad "(y-13) RTSP is served with nothing to read it"
-printf '%s\n' "$(doc "$rung_off" Deployment "$K_RE_MEDIA_PLANE")" | grep -q 'name: go2rtc' \
-  && bad "(y-14) the remux container is there while disabled" \
-  || ok "(y-14) and carries no remux container"
-printf '%s\n' "$(doc "$rung_off" ConfigMap "$K_RE_MEDIA_PLANE_CONFIG")" | grep -q 'user: any' \
-  && bad "(y-14b) an anonymous reader is left behind with nothing to read" \
-  || ok "(y-14b) and no anonymous reader"
-
-fi
-
-
-if want z; then
-echo
-echo "== (z) hardware encoding: the encoder wiring and the device, kept apart =="
-
-PLUG_ON=("${PLANE_ON[@]}" --set cameras.mediaPlane.remux.gpu.enabled=true
-  --set cameras.mediaPlane.remux.resources.limits.cpu=1000m
-  --set cameras.mediaPlane.remux.resources.limits.memory=512Mi
-  --set 'cameras.mediaPlane.remux.resources.limits.gpu\.intel\.com/i915=1')
-plug_on="$(helm template rel "$CHART" "${SETS[@]}" "${PLUG_ON[@]}" 2>&1)"
-plug_pod="$(doc "$plug_on" Deployment "$K_RE_MEDIA_PLANE")"
-empty "$plug_pod" \
-  && bad "(z-0) no media-plane Deployment rendered: $(printf '%s' "$plug_on" | head -2)" \
-  || ok "(z-0) the plane renders with a card asked for as a resource"
-plug_remux="$(printf '%s\n' "$plug_pod" | awk '/name: go2rtc/,0')"
-printf '%s\n' "$plug_remux" | grep -q 'gpu.intel.com/i915: 1' \
-  && ok "(z-1) the extended resource reaches the remux verbatim" \
-  || bad "(z-1) the resource the operator asked for is not on the remux — nothing passes a device"
-printf '%s\n' "$plug_remux" | awk '/limits:/,/requests:/' | grep -q 'memory:' \
-  && ok "(z-2) beside the cpu and memory limits, not instead of them" \
-  || bad "(z-2) naming a card dropped the remux's own cpu/memory limits"
-printf '%s\n' "$plug_pod" | grep -q 'supplementalGroups\|gpu-render\|privileged: true' \
-  && bad "(z-3) a resource-passed card still drags in a mount, a group or a privilege" \
-  || ok "(z-3) and carries no mount, no group and no privilege"
-
-printf '%s\n' "$plug_on" | grep -A 1 "$K_ENCODER_HARDWARE_KEY" | grep -q 'vaapi' \
-  && ok "(z-4) the backend is told which encoder to ask for" \
-  || bad "(z-4) a card is bound and the backend is never told — it would only ever ask for software"
-printf '%s\n' "$(doc "$plug_on" ConfigMap "$K_RE_MEDIA_REMUX_CONFIG")" | grep -q 'init_hw_device' \
-  && ok "(z-5) and the seed names the device to it" \
-  || bad "(z-5) nothing names a device to the encoder — go2rtc's own template carries no reference"
-
-cuda_on="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
-  --set cameras.mediaPlane.remux.gpu.enabled=true \
-  --set cameras.mediaPlane.remux.gpu.encoder=cuda \
-  --set 'cameras.mediaPlane.remux.gpu.ffmpeg.h264/cuda=-c:v h264_nvenc' \
-  --set cameras.mediaPlane.remux.resources.limits.cpu=1000m \
-  --set cameras.mediaPlane.remux.resources.limits.memory=512Mi \
-  --set 'cameras.mediaPlane.remux.resources.limits.nvidia\.com/gpu=1' 2>&1)"
-printf '%s\n' "$cuda_on" | grep -A 1 "$K_ENCODER_HARDWARE_KEY" | grep -q 'cuda' \
-  && ok "(z-6) a non-vaapi encoder reaches the backend by name" \
-  || bad "(z-6) the encoder name is not passed through — the chart is wired to one vendor"
-cuda_cfg="$(doc "$cuda_on" ConfigMap "$K_RE_MEDIA_REMUX_CONFIG")"
-printf '%s\n' "$cuda_cfg" | grep -q 'h264_nvenc' \
-  && ok "(z-7) and its own ffmpeg entry is seeded" \
-  || bad "(z-7) the operator's ffmpeg entry never reached the seed"
-printf '%s\n' "$cuda_cfg" | grep -q 'vaapi' \
-  && bad "(z-8) the vaapi entry is seeded alongside an encoder that is not vaapi" \
-  || ok "(z-8) replacing the default outright, with no vaapi entry left behind"
-
-HP_ON=("${PLANE_ON[@]}" --set cameras.mediaPlane.remux.gpu.enabled=true
-  --set cameras.mediaPlane.remux.gpu.hostPath.enabled=true
-  --set cameras.mediaPlane.remux.gpu.hostPath.privileged=true
-  --set cameras.mediaPlane.remux.gpu.hostPath.renderGroupId=991)
-hp_on="$(helm template rel "$CHART" "${SETS[@]}" "${HP_ON[@]}" 2>&1)"
-hp_pod="$(doc "$hp_on" Deployment "$K_RE_MEDIA_PLANE")"
-empty "$hp_pod" \
-  && bad "(z-9) no media-plane Deployment rendered with a mounted device: $(printf '%s' "$hp_on" | head -2)" \
-  || ok "(z-9) the plane renders with the device bind-mounted"
-printf '%s\n' "$hp_pod" | awk '/^    spec:/{s=1} /^      containers:/{s=0} s' | grep -q 'supplementalGroups' \
-  && ok "(z-10) the pod carries the render group" \
-  || bad "(z-10) no supplementalGroups — a non-root container fails the file mode before the cgroup"
-hp_group="$(printf '%s\n' "$hp_pod" | grep -A 1 'supplementalGroups:' | grep -oE '[0-9]+' | head -1)"
-[[ "$hp_group" = "991" ]] \
-  && ok "(z-11) and it is the one configured ($hp_group)" \
-  || bad "(z-11) the pod carries group '$hp_group', not the configured 991"
-printf '%s\n' "$hp_pod" | awk '/^      volumes:/,0' | grep -A 3 'name: gpu-render' | grep -q 'CharDevice' \
-  && ok "(z-12) the node is mounted as a character device, so a typo fails at mount" \
-  || bad "(z-12) the device is mounted without CharDevice — a typo would silently create a directory"
-hp_remux="$(printf '%s\n' "$hp_pod" | awk '/name: go2rtc/,0')"
-printf '%s\n' "$hp_remux" | grep -q 'name: gpu-render' \
-  && ok "(z-13) into the remux, which is the only container that encodes" \
-  || bad "(z-13) the device is not mounted into the go2rtc container"
-printf '%s\n' "$hp_remux" | grep -q 'privileged: true' \
-  && ok "(z-14) and the container is privileged, which is what makes the mount openable" \
-  || bad "(z-14) an unprivileged container holds a device it cannot open"
-
-refuses "(z-15) a bound encoder with nothing passing a device is refused" 'nothing to pass a device' \
-  "${SETS[@]}" "${PLANE_ON[@]}" \
-  --set cameras.mediaPlane.remux.gpu.enabled=true
-refuses "(z-16) a mount without privilege is refused, by name" 'privileged' \
-  "${SETS[@]}" "${PLANE_ON[@]}" \
-  --set cameras.mediaPlane.remux.gpu.enabled=true \
-  --set cameras.mediaPlane.remux.gpu.hostPath.enabled=true
-refuses "(z-17) a mount without a render group is refused, by name" 'renderGroupId' \
-  "${SETS[@]}" "${PLANE_ON[@]}" \
-  --set cameras.mediaPlane.remux.gpu.enabled=true \
-  --set cameras.mediaPlane.remux.gpu.hostPath.enabled=true \
-  --set cameras.mediaPlane.remux.gpu.hostPath.privileged=true
-refuses "(z-18) a device mounted for an encoder never told about it is refused" 'without gpu.enabled' \
-  "${SETS[@]}" "${PLANE_ON[@]}" \
-  --set cameras.mediaPlane.remux.gpu.hostPath.enabled=true
-refuses "(z-19) an encoder the chart cannot seed for, with no entry of its own, is refused" \
-  'must name its go2rtc entry' \
-  "${SETS[@]}" "${PLANE_ON[@]}" \
-  --set cameras.mediaPlane.remux.gpu.enabled=true \
-  --set cameras.mediaPlane.remux.gpu.encoder=cuda \
-  --set cameras.mediaPlane.remux.gpu.hostPath.enabled=true \
-  --set cameras.mediaPlane.remux.gpu.hostPath.privileged=true \
-  --set cameras.mediaPlane.remux.gpu.hostPath.renderGroupId=991
-
-gpu_off="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" 2>&1)"
-gpu_off_pod="$(doc "$gpu_off" Deployment "$K_RE_MEDIA_PLANE")"
-printf '%s\n' "$gpu_off_pod" | grep -q 'supplementalGroups\|gpu-render\|/dev/dri\|privileged: true' \
-  && bad "(z-21) hardware encoding is off and the pod still carries a device, a group or a privilege" \
-  || ok "(z-21) with it off the pod carries none of it"
-fi
-
-if want t2; then
-echo
-echo "== (t2) the remux can transcode at all: its own RTSP leg, on loopback and nowhere else =="
-t2_on="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" 2>&1)"
-t2_cfg="$(doc "$t2_on" ConfigMap "$K_RE_MEDIA_REMUX_CONFIG")"
-t2_pod="$(doc "$t2_on" Deployment "$K_RE_MEDIA_PLANE")"
-
-printf '%s\n' "$t2_cfg" | grep -A 1 '^ *rtsp:' | grep -q 'listen: ""' \
-  && bad "(t2-1) the remux has no RTSP leg — every transcoding source is refused, software included" \
-  || ok "(t2-1) the remux has an RTSP leg, so a transcoding source can publish back through it"
-t2_listen="$(printf '%s\n' "$t2_cfg" | grep -A 1 '^ *rtsp:' | grep 'listen:' | sed -E 's/.*listen: *"?([^"]*)"?.*/\1/')"
-case "$t2_listen" in
-  127.0.0.1:*) ok "(t2-2) bound to loopback only ($t2_listen), reachable from inside this pod and nowhere else" ;;
-  *) bad "(t2-2) the remux RTSP leg listens on '$t2_listen' — anything but loopback is a second way into every stream" ;;
-esac
-t2_plane_rtsp="$(printf '%s\n' "$(doc "$t2_on" ConfigMap "$K_RE_MEDIA_PLANE_CONFIG")" | grep 'rtspAddress:' | sed -E 's/.*:([0-9]+) *$/\1/')"
-t2_remux_rtsp="${t2_listen##*:}"
-[[ -n "$t2_remux_rtsp" ]] && [[ "$t2_remux_rtsp" != "$t2_plane_rtsp" ]] \
-  && ok "(t2-3) on a different port from the plane's own ($t2_remux_rtsp vs $t2_plane_rtsp)" \
-  || bad "(t2-3) the remux and the plane both bind port '$t2_remux_rtsp' in one namespace — one of them will not start"
-printf '%s\n' "$t2_on" | awk '/^kind: Service$/,/^---/' | grep -qE "port: ${t2_remux_rtsp}\b" \
-  && bad "(t2-4) a Service publishes the remux RTSP port — that IS the second way in" \
-  || ok "(t2-4) and no Service publishes it"
-printf '%s\n' "$t2_pod" | grep -qE "containerPort: ${t2_remux_rtsp}\b" \
-  && bad "(t2-5) the remux RTSP port is declared as a containerPort, which invites a Service later" \
-  || ok "(t2-5) nor is it declared as a container port"
-
-t2_gpu="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
-  --set cameras.mediaPlane.remux.gpu.enabled=true \
-  --set cameras.mediaPlane.remux.resources.limits.cpu=1000m \
-  --set cameras.mediaPlane.remux.resources.limits.memory=512Mi \
-  --set 'cameras.mediaPlane.remux.resources.limits.gpu\.intel\.com/i915=1' 2>&1)"
-printf '%s\n' "$(doc "$t2_gpu" ConfigMap "$K_RE_MEDIA_REMUX_CONFIG")" | grep -q 'init_hw_device' \
-  && ok "(t2-6) with a card bound, the remux is told which device to encode on" \
-  || bad "(t2-6) a card is bound but no ffmpeg entry names it — go2rtc inserts hwupload with no device and ffmpeg refuses"
-printf '%s\n' "$t2_cfg" | grep -q 'init_hw_device' \
-  && bad "(t2-7) an encoder device is named with no card bound" \
-  || ok "(t2-7) and nothing names a device when no card is bound"
-
-printf '%s\n' "$t2_gpu" | grep -A 1 "$K_ENCODER_HARDWARE_KEY" | grep -q 'vaapi' \
-  && ok "(t2-8) and the backend is told a card is there, so it can ask for it" \
-  || bad "(t2-8) a card is bound but the backend is never told — it would only ever ask for software"
-printf '%s\n' "$t2_on" | grep -q "$K_ENCODER_HARDWARE_KEY" \
-  && bad "(t2-9) the backend is told of a card with none bound — every re-encode would dial a dark tile" \
-  || ok "(t2-9) and never told of one that is not there"
-t2_norem="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
-  --set cameras.mediaPlane.remux.enabled=false \
-  --set cameras.mediaPlane.remux.gpu.enabled=true \
-  --set cameras.mediaPlane.remux.resources.limits.cpu=1000m \
-  --set cameras.mediaPlane.remux.resources.limits.memory=512Mi \
-  --set 'cameras.mediaPlane.remux.resources.limits.gpu\.intel\.com/i915=1' 2>&1)"
-printf '%s\n' "$t2_norem" | grep -q "$K_ENCODER_HARDWARE_KEY" \
-  && bad "(t2-10) a card alone renders the variable with no remux deployed — the guards have drifted apart" \
-  || ok "(t2-10) and a card without a remux renders nothing at all"
 fi
 
 if want obs; then
@@ -1823,61 +1360,6 @@ refuses "(fh-9) X-Original-For is refused: the middleware strips it before it co
 refuses "(fh-9) X-Original-For is refused case-insensitively" "x-original-for" "${SETS[@]}" --set forwardedHeaders.forwardedForHeader=x-original-for
 fi
 
-echo "== (na) media-plane camera NIC: requested on the plane's pod, and on no other =="
-na_on="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
-  --set cameras.mediaPlane.networkAttachment=cameras-lan 2>&1)"
-na_plane="$(doc "$na_on" Deployment "$K_RE_MEDIA_PLANE")"
-printf '%s\n' "$na_plane" | grep -q 'k8s.v1.cni.cncf.io/networks: "cameras-lan"' \
-  && ok "(na-1) the attachment is requested on the media-plane pod" \
-  || bad "(na-1) the attachment annotation never rendered — the plane would dial cameras through the router"
-na_all="$(printf '%s\n' "$na_on" | grep -c 'k8s.v1.cni.cncf.io/networks:')"
-[[ "$na_all" = "1" ]] \
-  && ok "(na-2) no other pod in the release gets the camera NIC" \
-  || bad "(na-2) the attachment reached $na_all pods, expected the plane alone"
-helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" -s templates/mediamtx.yaml 2>&1 \
-  | grep -q 'k8s.v1.cni.cncf.io/networks' \
-  && bad "(na-3) an unset attachment still rendered an annotation" \
-  || ok "(na-3) left empty, the plane asks Multus for nothing"
-
-echo "== (rt) media-plane readTimeout: one value moves every timer on the plane's pull =="
-for rt in 10 14 16; do
-  rt_cfg="$(tmpl mediamtx.yaml "${PLANE_ON[@]}" --set cameras.mediaPlane.readTimeout=${rt}s)"
-  if grep -q "readTimeout: \"${rt}s\"" <<<"$rt_cfg" && grep -q "webrtcHandshakeTimeout: \"${rt}s\"" <<<"$rt_cfg" \
-    && grep -q "sourceOnDemandStartTimeout: \"${rt}s\"" <<<"$rt_cfg"; then
-    ok "(rt) ${rt}s reaches readTimeout, webrtcHandshakeTimeout and the on-demand start timeout"
-  else
-    bad "(rt) ${rt}s did not reach all three server timers"
-  fi
-done
-for rt in 9s 17s 014s 14; do
-  refuses "(rt) readTimeout=$rt is refused" "readTimeout" "${SETS[@]}" "${PLANE_ON[@]}" --set cameras.mediaPlane.readTimeout=$rt
-done
-
-echo "== (etp) media-plane externalTrafficPolicy: absent unless asked, and only on the media Service =="
-etp_default="$(tmpl mediamtx.yaml "${PLANE_ON[@]}")"
-if [[ -z "$(doc "$etp_default" Service 'media-plane$')" ]]; then
-  bad "(etp) the default render has no media Service, so its missing policy proves nothing"
-elif doc "$etp_default" Service 'media-plane$' | grep -q '^  externalTrafficPolicy:'; then
-  bad "(etp) the media Service carries a policy nobody asked for"
-else
-  ok "(etp) the media Service leaves the policy to the cluster by default"
-fi
-etp_local="$(tmpl mediamtx.yaml "${PLANE_ON[@]}" --set cameras.mediaPlane.externalTrafficPolicy=Local)"
-doc "$etp_local" Service 'media-plane$' | grep -q '^  externalTrafficPolicy: Local$' \
-  && ok "(etp) Local reaches the media Service" \
-  || bad "(etp) externalTrafficPolicy=Local did not reach the media Service"
-doc "$etp_local" Service 'media-plane-control$' | grep -q '^  externalTrafficPolicy:' \
-  && bad "(etp) the ClusterIP control Service took an external policy" \
-  || ok "(etp) the control Service stays without one"
-refuses "(etp) a policy the API server does not know is refused at render" "must be Cluster or Local" \
-  "${PLANE_ON[@]}" --set cameras.mediaPlane.externalTrafficPolicy=local
-refuses "(etp) a policy on a ClusterIP media Service is refused at render" "only on LoadBalancer and NodePort" \
-  "${PLANE_ON[@]}" --set cameras.mediaPlane.externalTrafficPolicy=Local --set cameras.mediaPlane.serviceType=ClusterIP
-doc "$(tmpl mediamtx.yaml "${PLANE_ON[@]}" --set cameras.mediaPlane.externalTrafficPolicy=Local --set cameras.mediaPlane.serviceType=NodePort)" \
-  Service 'media-plane$' | grep -q '^  externalTrafficPolicy: Local$' \
-  && ok "(etp) NodePort takes the policy too" \
-  || bad "(etp) externalTrafficPolicy=Local did not reach a NodePort media Service"
-
 if want fe; then
 echo "== (fe) frontend replicas and independent scheduling affinity =="
 fe_default="$(doc "$(helm template rel "$CHART" "${SETS[@]}" 2>&1)" Deployment "$K_RE_FRONTEND")"
@@ -1921,93 +1403,6 @@ printf '%s\n' "$fe_default" | grep -q 'mountPath: /var/cache/nginx$' \
   || bad "(fe-7) /var/cache/nginx is not mounted; the entrypoint cannot render the config"
 printf '%s\n' "$fe_default" | grep -q 'mountPath: /etc/nginx/conf.d' \
   && bad "(fe-7) a conf.d mount shadows the image's config" || ok "(fe-7) conf.d is left to the image"
-fi
-
-if want stun; then
-echo "== (stun) STUN for the media plane: the plane's list, the browser's list, the gather timeout =="
-stun_render() { helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" "$@" 2>&1; }
-stun_cfg() { doc "$1" ConfigMap "$K_RE_MEDIA_PLANE_CONFIG"; }
-stun_env() { doc "$1" Deployment "$K_RE_BACKEND" | grep -A1 "name: Cameras__MediaPlane__ViewerStunUrls__$2\$" | tail -1 | sed 's/^ *value: //'; }
-
-stun_off="$(stun_render)"
-if [[ -z "$(stun_cfg "$stun_off")" ]] || [[ -z "$(doc "$stun_off" Deployment "$K_RE_BACKEND")" ]]; then
-  bad "(stun-1) the render with nothing configured produced no plane config or backend Deployment"
-elif stun_cfg "$stun_off" | grep -qE 'webrtcICEServers2|webrtcSTUNGatherTimeout' \
-    || printf '%s\n' "$stun_off" | grep -q 'ViewerStunUrls'; then
-  bad "(stun-1) STUN keys render with nothing configured"
-else
-  ok "(stun-1) with stunUrls unset the plane and the backend are untouched"
-fi
-
-stun_on="$(stun_render --set 'cameras.mediaPlane.stunUrls={stun:192.0.2.1:3478,stun:198.51.100.2:3478}')"
-stun_c="$(stun_cfg "$stun_on")"
-if printf '%s\n' "$stun_c" | grep -q -- '- url: "stun:192.0.2.1:3478"' \
-    && printf '%s\n' "$stun_c" | grep -q -- '- url: "stun:198.51.100.2:3478"' \
-    && printf '%s\n' "$stun_c" | grep -q 'webrtcSTUNGatherTimeout: "2s"'; then
-  ok "(stun-2) stunUrls renders webrtcICEServers2 and a 2s gather timeout"
-else
-  bad "(stun-2) stunUrls did not render both entries and the 2s timeout"
-fi
-stun_backend="$(doc "$stun_on" Deployment "$K_RE_BACKEND")"
-if [[ -z "$stun_backend" ]]; then
-  bad "(stun-3) the render with stunUrls alone produced no backend Deployment"
-elif ! printf '%s\n' "$stun_backend" | grep -q 'ViewerStunUrls'; then
-  ok "(stun-3) stunUrls alone renders no Cameras__MediaPlane__ViewerStunUrls"
-else
-  bad "(stun-3) stunUrls alone leaked into the backend's ViewerStunUrls"
-fi
-stun_t="$(stun_cfg "$(stun_render --set "$K_STUN_URLS_SET" --set cameras.mediaPlane.stunGatherTimeout=4s)")"
-printf '%s\n' "$stun_t" | grep -q 'webrtcSTUNGatherTimeout: "4s"' \
-  && ok "(stun-4) the gather timeout is configurable" || bad "(stun-4) stunGatherTimeout was ignored"
-
-stun_ov="$(stun_render --set "$K_STUN_URLS_SET" --set 'cameras.mediaPlane.viewerStunUrls={stun:stun.example.org:3478,stun:[2001:db8::1]:3478}')"
-if [[ "$(stun_env "$stun_ov" 0)" = '"stun:stun.example.org:3478"' ]] && [[ "$(stun_env "$stun_ov" 1)" = '"stun:[2001:db8::1]:3478"' ]] \
-    && [[ -z "$(stun_env "$stun_ov" 2)" ]] \
-    && stun_cfg "$stun_ov" | grep -q -- '- url: "stun:192.0.2.1:3478"' \
-    && ! stun_cfg "$stun_ov" | grep -q 'stun.example.org'; then
-  ok "(stun-5) viewerStunUrls fills the backend's list and leaves MediaMTX's alone"
-else
-  bad "(stun-5) viewerStunUrls did not fill only the browser's list"
-fi
-stun_vo="$(stun_render --set 'cameras.mediaPlane.viewerStunUrls={stun:stun.example.org:3478}')"
-if [[ "$(stun_env "$stun_vo" 0)" = '"stun:stun.example.org:3478"' ]] && ! stun_cfg "$stun_vo" | grep -qE 'webrtcICEServers2|webrtcSTUNGatherTimeout'; then
-  ok "(stun-6) viewerStunUrls alone fills the backend and adds nothing to MediaMTX"
-else
-  bad "(stun-6) viewerStunUrls alone changed MediaMTX or did not reach the backend"
-fi
-
-stun_both="$(stun_cfg "$(stun_render --set "$K_STUN_URLS_SET" --set cameras.mediaPlane.publicHost=cameras.example.org --set cameras.mediaPlane.lanHost=192.0.2.10)")"
-if printf '%s\n' "$stun_both" | grep -q 'webrtcAdditionalHosts: \["192.0.2.10", "cameras.example.org"\]' \
-    && printf '%s\n' "$stun_both" | grep -q -- '- url: "stun:192.0.2.1:3478"'; then
-  ok "(stun-7) stunUrls with publicHost renders both and refuses neither"
-else
-  bad "(stun-7) stunUrls together with publicHost did not render both"
-fi
-
-refuses "(stun-8) a turn: entry in stunUrls is refused" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.stunUrls={stun:192.0.2.1:3478,turn:192.0.2.9:3478}'
-refuses "(stun-8) a stuns: entry in stunUrls is refused" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.stunUrls={stuns:192.0.2.1:5349}'
-refuses "(stun-8) a stuns: entry in viewerStunUrls is refused too" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.viewerStunUrls={stuns:192.0.2.1:5349}'
-for stun_bad in 'stun://192.0.2.1:3478' 'stun:user@192.0.2.1:3478' 'stun:192.0.2.1:3478/path' 'stun:192.0.2.1:3478?transport=udp' 'stun:192.0.2.1:port' 'stun:[2001:db8::1'; do
-  refuses "(stun-8) \"$stun_bad\" is refused in stunUrls" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set-string "cameras.mediaPlane.stunUrls[0]=$stun_bad"
-  refuses "(stun-8) \"$stun_bad\" is refused in viewerStunUrls" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set-string "cameras.mediaPlane.viewerStunUrls[0]=$stun_bad"
-done
-for stun_port in 0 65536 99999; do
-  refuses "(stun-8) port $stun_port is refused in viewerStunUrls" "must be 1 to 65535" "${SETS[@]}" "${PLANE_ON[@]}" --set-string "cameras.mediaPlane.viewerStunUrls[0]=stun:192.0.2.1:$stun_port"
-done
-refuses "(stun-8) port 0 after an IPv6 literal is refused in stunUrls" "must be 1 to 65535" "${SETS[@]}" "${PLANE_ON[@]}" --set-string "cameras.mediaPlane.stunUrls[0]=stun:[2001:db8::1]:0"
-stun_p="$(stun_render --set-string 'cameras.mediaPlane.viewerStunUrls[0]=stun:192.0.2.1:65535' --set-string 'cameras.mediaPlane.viewerStunUrls[1]=stun:[2001:db8::1]')"
-[[ "$(stun_env "$stun_p" 0)" = '"stun:192.0.2.1:65535"' ]] && [[ "$(stun_env "$stun_p" 1)" = '"stun:[2001:db8::1]"' ]] \
-  && ok "(stun-8) port 65535 and a portless IPv6 literal render" || bad "(stun-8) a valid port or portless IPv6 entry was refused"
-refuses "(stun-8) a bare scheme is refused" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.stunUrls={stun:}'
-refuses "(stun-8) an https URL is refused" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.stunUrls={https://stun.example.org}'
-refuses "(stun-8) a scalar instead of a list is refused" "not a list" "${SETS[@]}" "${PLANE_ON[@]}" --set-string 'cameras.mediaPlane.stunUrls=stun:192.0.2.1:3478'
-refuses "(stun-8) a turn: entry in viewerStunUrls is refused" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.viewerStunUrls={turn:192.0.2.9:3478}'
-refuses "(stun-8) a malformed gather timeout is refused" "stunGatherTimeout" "${SETS[@]}" "${PLANE_ON[@]}" --set cameras.mediaPlane.stunGatherTimeout=2
-refuses "(stun-8) a gather timeout the 8s retry deadline has no room for is refused" "above the 6s" "${SETS[@]}" "${PLANE_ON[@]}" --set cameras.mediaPlane.stunGatherTimeout=7s
-stun_c6="$(stun_cfg "$(stun_render --set "$K_STUN_URLS_SET" --set cameras.mediaPlane.stunGatherTimeout=6s)")"
-printf '%s\n' "$stun_c6" | grep -q 'webrtcSTUNGatherTimeout: "6s"' \
-  && ok "(stun-8) the largest allowed gather timeout renders" || bad "(stun-8) 6s was refused or not rendered"
-
 fi
 
 echo "== (coord) explicit ownership mode follows replicaCount and operator override =="
@@ -2769,6 +2164,72 @@ if po_pkg="$(sh "$CHART/../package-chart.sh" v0.0.1 "$TMP/pool-package" 2>/dev/n
   ok "(pool-8) package-chart.sh still finds its two empty image tags and packages the chart"
 else
   bad "(pool-8) package-chart.sh must still find the two empty image tags"
+fi
+fi
+
+if want mp; then
+echo "== (mp) the chart renders no media plane, refuses media plane values, and gives the backend its ingest address and the viewer's STUN list =="
+MP_REFUSAL="the chart no longer runs the media plane"
+MP_ENV_REFUSAL="which Reeve now derives from the deployed media plane application"
+mp_default="$(helm template rel "$CHART" "${SETS[@]}" 2>&1)"
+mp_backend="$(doc "$mp_default" Deployment "$K_RE_REL_BACKEND")"
+if [[ -n "$mp_backend" ]] && poenv Cameras__MediaPlane__IngestAddress "$mp_backend" 'http://\$\(REEVE_POD_IP\):8080/' \
+  && [[ "$(grep -n 'name: REEVE_POD_IP$' <<<"$mp_backend" | cut -d: -f1)" -lt "$(grep -n 'name: Cameras__MediaPlane__IngestAddress$' <<<"$mp_backend" | cut -d: -f1)" ]] \
+  && [[ "$(grep -c 'name: Cameras__MediaPlane__' <<<"$mp_backend")" -eq 1 ]]; then
+  ok "(mp-1) the backend's ingest address is its own pod address, defined before it, and the only media plane setting by default"
+else
+  bad "(mp-1) the backend must carry Cameras__MediaPlane__IngestAddress at \$(REEVE_POD_IP) and no other media plane setting"
+fi
+mp_per_replica="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica 2>&1)" StatefulSet "$K_RE_REL_BACKEND")"
+if [[ -n "$mp_per_replica" ]] && poenv Cameras__MediaPlane__IngestAddress "$mp_per_replica" 'http://\$\(REEVE_POD_IP\):8080/'; then
+  ok "(mp-1) with per-replica storage every backend gives its own pod address"
+else
+  bad "(mp-1) every backend replica must give its own pod address as the ingest address"
+fi
+if empty "$(doc "$mp_default" Deployment 'media')" && empty "$(doc "$mp_default" Service 'media')" \
+  && empty "$(doc "$mp_default" Secret 'media')" && empty "$(doc "$mp_default" ConfigMap 'media')" \
+  && ! grep -qiE 'mediamtx|go2rtc|media-plane|media-remux' <<<"$mp_default"; then
+  ok "(mp-1) the chart renders no media plane Deployment, Service, Secret or ConfigMap"
+else
+  bad "(mp-1) the chart must render no media plane Deployment, Service, Secret or ConfigMap"
+fi
+printf 'cameras:\n  mediaPlane:\n    enabled: true\n' >"$TMP"/mp-enabled.yaml
+printf 'cameras:\n  mediaPlane: {}\n' >"$TMP"/mp-empty.yaml
+refuses "(mp-2) cameras.mediaPlane.enabled is refused, saying the chart no longer runs the media plane" "$MP_REFUSAL" \
+  "${SETS[@]}" -f "$TMP"/mp-enabled.yaml
+refuses "(mp-2) an empty cameras.mediaPlane block left in the values is refused" "$MP_REFUSAL" \
+  "${SETS[@]}" -f "$TMP"/mp-empty.yaml
+refuses "(mp-2) the refusal names where the media plane is deployed" "Integrations > Media Plane" \
+  "${SETS[@]}" -f "$TMP"/mp-enabled.yaml
+refuses "(mp-2) the refusal names where the viewer's STUN URLs move" "cameras.viewerStunUrls" \
+  "${SETS[@]}" -f "$TMP"/mp-empty.yaml
+refuses "(mp-2) cameras.mediaPlane is refused on a clustered render" "$MP_REFUSAL" \
+  "${SETS[@]}" --set replicaCount=2 -f "$TMP"/mp-enabled.yaml
+refuses "(mp-3) backend.extraEnv with Cameras__MediaPlane__Password is refused" "extraEnv\[0\] sets Cameras__MediaPlane__Password, $MP_ENV_REFUSAL" \
+  "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Cameras__MediaPlane__Password","value":"placeholder"}]'
+refuses "(mp-3) backend.extraEnv with a _FILE variant is refused" "sets Cameras__MediaPlane__IngestSecret_FILE, $MP_ENV_REFUSAL" \
+  "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"TZ","value":"UTC"},{"name":"Cameras__MediaPlane__IngestSecret_FILE","value":"/operator/ingest"}]'
+refuses "(mp-3) backend.extraEnv with a _REF variant in another case is refused" "sets CAMERAS__MEDIAPLANE__PASSWORD_REF, $MP_ENV_REFUSAL" \
+  "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"CAMERAS__MEDIAPLANE__PASSWORD_REF","value":"vault:reeve/plane"}]'
+refuses "(mp-3) backend.extraEnv with a plane address is refused on a clustered backend too" "sets Cameras__MediaPlane__ControlAddress, $MP_ENV_REFUSAL" \
+  "${SETS[@]}" --set replicaCount=2 --set-json 'backend.extraEnv=[{"name":"Cameras__MediaPlane__ControlAddress","value":"http://plane.example.com/"}]'
+if helm template rel "$CHART" "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Cameras__MediaPlane__PathReadyWait","value":"00:00:20"}]' >/dev/null 2>"$TMP"/mp-kept.txt; then
+  ok "(mp-3) backend.extraEnv with a media plane setting the backend still reads renders"
+else
+  bad "(mp-3) backend.extraEnv with Cameras__MediaPlane__PathReadyWait must render"; cat "$TMP"/mp-kept.txt
+fi
+mp_stun="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set-json 'cameras.viewerStunUrls=["stun:stun.example.org:3478","stun:[2001:db8::1]:3478"]' 2>&1)" Deployment "$K_RE_REL_BACKEND")"
+if poenv Cameras__MediaPlane__ViewerStunUrls__0 "$mp_stun" 'stun:stun\.example\.org:3478' \
+  && poenv Cameras__MediaPlane__ViewerStunUrls__1 "$mp_stun" 'stun:\[2001:db8::1\]:3478' \
+  && ! grep -q 'name: Cameras__MediaPlane__ViewerStunUrls__2$' <<<"$mp_stun"; then
+  ok "(mp-4) cameras.viewerStunUrls reaches the backend as an indexed list, in order"
+else
+  bad "(mp-4) cameras.viewerStunUrls must render Cameras__MediaPlane__ViewerStunUrls__0 and __1, in order"
+fi
+if ! grep -q 'name: Cameras__MediaPlane__ViewerStunUrls__' <<<"$mp_backend"; then
+  ok "(mp-4) with no viewer STUN URLs the backend gets no list"
+else
+  bad "(mp-4) an empty cameras.viewerStunUrls must render no ViewerStunUrls entry"
 fi
 fi
 

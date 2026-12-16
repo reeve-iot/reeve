@@ -203,11 +203,10 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
         return database;
     }
 
-    private static CameraMediaPlaneOptions ADeployedPlane(
+    private static MediaPlaneSettings ADeployedPlane(
         TimeSpan? planeReadTimeout = null, int? ingestCapacity = null) =>
         new()
         {
-            Enabled = true,
             ControlAddress = new Uri("http://plane.invalid:9997/"),
             SignallingAddress = new Uri("http://plane.invalid:8889/"),
             Username = "reeve",
@@ -219,7 +218,7 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
 
     private MediaPlaneAdministrationService Service(
         IAuthorizationService? authorization = null,
-        CameraMediaPlaneOptions? options = null,
+        MediaPlaneSettings? options = null,
         PlaneApi? plane = null,
         RemuxApi? remux = null,
         ReeveDbContext? database = null,
@@ -227,7 +226,7 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
         IAuditWriter? audit = null,
         IViewerNegotiationStore? negotiations = null)
     {
-        var settings = Options.Create(options ?? ADeployedPlane());
+        var settings = FixedMediaPlaneSettings.Of(options ?? ADeployedPlane());
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
 
@@ -249,9 +248,9 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
                 NullLogger<Go2RtcRemuxClient>.Instance),
             new MediaPlaneHardwareProbeCache(new MemoryCache(new MemoryCacheOptions()), clock, environment),
             new MediaPlaneIngestSessions(
-                settings.Value.IngestCapacity, NullLogger<MediaPlaneIngestSessions>.Instance),
+                settings.Current.IngestCapacity, NullLogger<MediaPlaneIngestSessions>.Instance),
             MediaPlaneSwitchesTests.Over(
-                settings.Value, asked ?? new StoredMediaPlaneSwitches(true, true, true)),
+                settings.Current, asked ?? new StoredMediaPlaneSwitches(true, true, true)),
             audit ?? Substitute.For<IAuditWriter>(),
             database ?? Database(),
             negotiations ?? Substitute.For<IViewerNegotiationStore>(),
@@ -326,27 +325,11 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_half_configured_plane_reports_what_is_missing_rather_than_an_error()
-    {
-        var options = new CameraMediaPlaneOptions
-        {
-            Enabled = true,
-            ControlAddress = new Uri("http://plane.invalid:9997/"),
-        };
-
-        var status = await Service(options: options).GetStatusAsync(Actor, CancellationToken.None);
-
-        status.Deployment.PlaneConfigured.Should().BeFalse();
-        status.Deployment.MissingSettings.Should().Contain("Cameras:MediaPlane:SignallingAddress");
-        status.Deployment.MissingSettings.Should().Contain("Cameras:MediaPlane:Username");
-    }
-
-    [Fact]
     public async Task A_plane_that_is_not_deployed_is_never_dialled()
     {
         var plane = new PlaneApi();
         var remux = new RemuxApi();
-        var options = new CameraMediaPlaneOptions { Enabled = false };
+        var options = new MediaPlaneSettings ();
 
         var status = await Service(options: options, plane: plane, remux: remux)
             .GetStatusAsync(Actor, CancellationToken.None);
@@ -360,60 +343,31 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_plane_switched_off_with_every_address_set_is_never_dialled_by_any_read()
+    public async Task A_deployed_plane_without_an_ingest_address_names_that_setting()
     {
-        var plane = new PlaneApi();
-        var remux = new RemuxApi();
-        var options = new CameraMediaPlaneOptions
+        var options = new MediaPlaneSettings
         {
-            Enabled = false,
             ControlAddress = new Uri("http://plane.invalid:9997/"),
             SignallingAddress = new Uri("http://plane.invalid:8889/"),
             Username = "reeve",
-            RemuxAddress = new Uri("http://remux.invalid:1984/"),
-            RtspAddress = new Uri("rtsp://plane.invalid:8554/"),
-            IngestAddress = new Uri("http://reeve.invalid:8080/"),
+            RemuxAddress = new Uri("http://plane.invalid:1984/"),
+            RtspAddress = new Uri("rtsp://127.0.0.1:8554/"),
             IngestSecret = "a-secret",
-        };
-        var service = Service(options: options, plane: plane, remux: remux);
-
-        await service.GetStatusAsync(Actor, CancellationToken.None);
-        await service.GetCamerasAsync(Actor, CancellationToken.None);
-        await service.GetHardwareAsync(Actor, true, CancellationToken.None);
-
-        plane.Requests.Should().BeEmpty();
-        remux.Requests.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_configured_plane_without_a_remux_names_the_remux_settings()
-    {
-        var options = new CameraMediaPlaneOptions
-        {
-            Enabled = true,
-            ControlAddress = new Uri("http://plane.invalid:9997/"),
-            SignallingAddress = new Uri("http://plane.invalid:8889/"),
-            Username = "reeve",
         };
 
         var status = await Service(options: options).GetStatusAsync(Actor, CancellationToken.None);
 
         status.Deployment.PlaneConfigured.Should().BeTrue();
-        status.Deployment.RemuxConfigured.Should().BeFalse();
+        status.Deployment.RemuxConfigured.Should().BeTrue();
         status.Deployment.ServesIngest.Should().BeFalse();
-        status.Deployment.MissingSettings.Should().Equal(
-            "Cameras:MediaPlane:RemuxAddress",
-            "Cameras:MediaPlane:RtspAddress",
-            "Cameras:MediaPlane:IngestAddress",
-            "Cameras:MediaPlane:IngestSecret");
+        status.Deployment.MissingSettings.Should().Equal("Cameras:MediaPlane:IngestAddress");
     }
 
     [Fact]
     public async Task A_fully_configured_plane_is_missing_nothing()
     {
-        var options = new CameraMediaPlaneOptions
+        var options = new MediaPlaneSettings
         {
-            Enabled = true,
             ControlAddress = new Uri("http://plane.invalid:9997/"),
             SignallingAddress = new Uri("http://plane.invalid:8889/"),
             Username = "reeve",
@@ -430,51 +384,13 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_plane_that_is_switched_off_names_the_setting_that_would_deploy_it()
+    public async Task A_plane_that_is_not_deployed_names_no_setting_because_it_is_deployed_from_the_panel()
     {
-        var options = new CameraMediaPlaneOptions
-        {
-            Enabled = false,
-            ControlAddress = new Uri("http://plane.invalid:9997/"),
-            SignallingAddress = new Uri("http://plane.invalid:8889/"),
-            Username = "reeve",
-        };
-
-        var status = await Service(options: options).GetStatusAsync(Actor, CancellationToken.None);
+        var status = await Service(options: new MediaPlaneSettings { IngestAddress = new Uri("http://reeve.invalid:8080/") })
+            .GetStatusAsync(Actor, CancellationToken.None);
 
         status.Deployment.PlaneConfigured.Should().BeFalse();
-        status.Deployment.MissingSettings.Should().NotBeEmpty();
-        status.Deployment.MissingSettings.Should().Equal("Cameras:MediaPlane:Enabled");
-    }
-
-    [Fact]
-    public async Task A_plane_that_is_not_configured_always_names_something_to_set()
-    {
-        CameraMediaPlaneOptions[] notConfigured =
-        [
-            new()
-            {
-                Enabled = false,
-                ControlAddress = new Uri("http://plane.invalid:9997/"),
-                SignallingAddress = new Uri("http://plane.invalid:8889/"),
-                Username = "reeve",
-            },
-            new()
-            {
-                Enabled = true,
-                ControlAddress = new Uri("http://plane.invalid:9997/"),
-                Username = "reeve",
-            },
-        ];
-
-        foreach (var options in notConfigured)
-        {
-            var status = await Service(options: options).GetStatusAsync(Actor, CancellationToken.None);
-
-            status.Deployment.PlaneConfigured.Should().BeFalse();
-            status.Deployment.MissingSettings.Should().NotBeEmpty(
-                "an operator told the plane is not configured has to be told what to set");
-        }
+        status.Deployment.MissingSettings.Should().BeEmpty();
     }
 
     [Fact]
@@ -565,9 +481,8 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
     [Fact]
     public async Task The_switches_are_declared_on_and_effective_only_where_the_deployment_serves_them()
     {
-        var options = new CameraMediaPlaneOptions
+        var options = new MediaPlaneSettings
         {
-            Enabled = true,
             ControlAddress = new Uri("http://plane.invalid:9997/"),
             SignallingAddress = new Uri("http://plane.invalid:8889/"),
             Username = "reeve",
@@ -599,7 +514,7 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
     [Fact]
     public async Task With_no_plane_deployed_the_page_still_shows_what_the_operator_asked_for()
     {
-        var status = await Service(options: new CameraMediaPlaneOptions())
+        var status = await Service(options: new MediaPlaneSettings())
             .GetStatusAsync(Actor, CancellationToken.None);
 
         status.Switches.WebRtc.Declared.Should().BeTrue();
@@ -670,9 +585,8 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
     [Fact]
     public async Task Saving_answers_with_what_the_deployment_narrowed_the_request_to()
     {
-        var options = new CameraMediaPlaneOptions
+        var options = new MediaPlaneSettings
         {
-            Enabled = true,
             ControlAddress = new Uri("http://plane.invalid:9997/"),
             SignallingAddress = new Uri("http://plane.invalid:8889/"),
             Username = "reeve",
@@ -760,7 +674,7 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
     public async Task An_undeployed_plane_lists_no_cameras_and_is_never_dialled()
     {
         var plane = new PlaneApi();
-        var options = new CameraMediaPlaneOptions { Enabled = false };
+        var options = new MediaPlaneSettings ();
 
         var cameras = await Service(options: options, plane: plane).GetCamerasAsync(Actor, CancellationToken.None);
 
@@ -843,7 +757,7 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
     public async Task An_undeployed_remux_is_never_dialled_for_hardware()
     {
         var remux = new RemuxApi();
-        var options = new CameraMediaPlaneOptions { Enabled = false, EncoderHardware = "vaapi" };
+        var options = new MediaPlaneSettings { EncoderHardware = "vaapi" };
 
         var hardware = await Service(options: options, remux: remux)
             .GetHardwareAsync(Actor, false, CancellationToken.None);
@@ -853,11 +767,22 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
         hardware.ConfiguredEncoderHardware.Should().Be("vaapi");
     }
 
-    private static CameraMediaPlaneOptions AViewerStunPlane(params string[] urls)
+    private static MediaPlaneSettings AViewerStunPlane(params string[] urls)
     {
         var plane = ADeployedPlane();
-        plane.ViewerStunUrls.AddRange(urls);
-        return plane;
+        return new MediaPlaneSettings
+        {
+            ViewerStunUrls = urls,
+            ControlAddress = plane.ControlAddress,
+            SignallingAddress = plane.SignallingAddress,
+            RemuxAddress = plane.RemuxAddress,
+            RtspAddress = plane.RtspAddress,
+            Username = plane.Username,
+            Password = plane.Password,
+            IngestAddress = plane.IngestAddress,
+            IngestSecret = plane.IngestSecret,
+            PlaneReadTimeout = plane.PlaneReadTimeout,
+        };
     }
 
     [Fact]
@@ -922,11 +847,7 @@ public sealed class MediaPlaneAdministrationServiceTests : IDisposable
         bool planeConfigured, params string[] urls)
     {
         var store = Substitute.For<IViewerNegotiationStore>();
-        var options = planeConfigured ? AViewerStunPlane(urls) : new CameraMediaPlaneOptions();
-        if (!planeConfigured)
-        {
-            options.ViewerStunUrls.AddRange(urls);
-        }
+        var options = planeConfigured ? AViewerStunPlane(urls) : new MediaPlaneSettings { ViewerStunUrls = urls };
 
         var status = await Service(options: options, negotiations: store).GetStatusAsync(Actor, CancellationToken.None);
 

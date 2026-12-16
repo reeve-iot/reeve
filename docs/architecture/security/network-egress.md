@@ -388,8 +388,8 @@ does not; it only opens the connect-time private-address block.
 
 The camera proxy client and the media-plane control, WHEP and remux clients are built **without** the
 guard. The guard blocks RFC 1918 addresses at connect, and a Kubernetes ClusterIP is one; these clients
-exist to reach a plugin's workload or the operator's media plane, both in-cluster. The camera proxy's origin
-is named by the owning plugin; the media plane's address is the operator's own configuration. Each client
+exist to reach a plugin's workload or the media plane's workload, both on the provider's own network. The camera proxy's origin
+is named by the owning plugin; the media plane's address is derived from the workload Reeve deployed for it. Each client
 disables redirects, so the request goes only to the origin as named, and each has a bounded connect timeout.
 The residual risk, a plugin that controls its camera origin reaching internal addresses, is in
 [known limitations](known-limitations.md).

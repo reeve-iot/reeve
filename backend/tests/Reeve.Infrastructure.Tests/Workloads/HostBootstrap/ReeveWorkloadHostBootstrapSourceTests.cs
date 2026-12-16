@@ -13,6 +13,7 @@ using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
+using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Providers.Manual;
@@ -193,6 +194,22 @@ public sealed class ReeveWorkloadHostBootstrapSourceTests
         answer.Refusal.Should().Be(PluginPoolWorkload.PoolGoneText);
     }
 
+    [Theory]
+    [InlineData(WorkloadBootstrapAudience.Runtime)]
+    [InlineData(WorkloadBootstrapAudience.HandApplied)]
+    public async Task The_media_plane_workload_is_given_its_password_in_place_of_a_gateway_token(WorkloadBootstrapAudience audience)
+    {
+        var instances = Substitute.For<IWorkloadInstanceRepository>();
+        instances.GetByIdAsync(InstanceId, Arg.Any<CancellationToken>()).Returns(WorkloadInstance.Create(
+            InstanceId, Guid.NewGuid(), MediaPlaneApplication.TypeId, MediaPlaneApplication.WorkloadId, DateTimeOffset.UnixEpoch));
+
+        var answer = await Source(ManualRow(ValidManualUrl), instances: instances).GetAsync(Request(ManualProvider.Id, audience));
+
+        answer.Refusal.Should().BeNull();
+        answer.ProvisionedCredentials.Should().ContainSingle()
+            .Which.Should().Be(new ProvisionedCredential(MediaPlaneApplication.PasswordCredential, MediaPlaneApplication.PasswordEnv));
+    }
+
     [Fact]
     public async Task A_workload_of_no_pool_carries_no_pool_id()
     {
@@ -318,13 +335,15 @@ public sealed class ReeveWorkloadHostBootstrapSourceTests
     private static ReeveWorkloadHostBootstrapSource Source(
         string row = GatewaySettingsRowData.DockerRow,
         IOptions<TlsOptions>? trustedCaCertificates = null,
-        IPluginPoolWorkloads? pools = null)
+        IPluginPoolWorkloads? pools = null,
+        IWorkloadInstanceRepository? instances = null)
     {
         var gateway = new GatewayBaseUrlBuilder(Options.Create(new GatewayEndpointOptions { BackendNamespace = "reeve-backend" }));
         return new ReeveWorkloadHostBootstrapSource(
             GatewaySettingsDoubles.Json(row), gateway,
             trustedCaCertificates ?? Options.Create(new TlsOptions()),
-            pools ?? new FixedPluginPoolWorkloads());
+            pools ?? new FixedPluginPoolWorkloads(),
+            instances ?? Substitute.For<IWorkloadInstanceRepository>());
     }
 
     private static string CreateCaPem()

@@ -15,7 +15,7 @@ namespace Reeve.Api.Controllers;
 [AllowAnonymous]
 [Route(MediaPlaneIngestRoute.Prefix)]
 public sealed partial class CameraPlaneIngestController(
-    IOptions<CameraMediaPlaneOptions> options,
+    IMediaPlaneSettings mediaPlane,
     MediaPlaneIngestNegotiator negotiator,
     MediaPlaneIngestSessions sessions,
     ILogger<CameraPlaneIngestController> logger) : ControllerBase
@@ -81,7 +81,7 @@ public sealed partial class CameraPlaneIngestController(
         }
 
         Response.Headers.Location = new Uri(
-            options.Value.IngestAddress!,
+            mediaPlane.Current.IngestAddress!,
             MediaPlaneIngestRoute.SessionFor(pluginInstanceId, deviceSourceId, handle)).ToString();
 
         return new ContentResult
@@ -108,7 +108,7 @@ public sealed partial class CameraPlaneIngestController(
 
     private string? Camera(Guid pluginInstanceId, string reference)
     {
-        if (MediaPlaneIngestCredential.For(options.Value) is not { } credential
+        if (MediaPlaneIngestCredential.For(mediaPlane.Current) is not { } credential
             || !MediaPlaneIngestRoute.TryReadReference(reference, out var deviceSourceId))
         {
             return null;

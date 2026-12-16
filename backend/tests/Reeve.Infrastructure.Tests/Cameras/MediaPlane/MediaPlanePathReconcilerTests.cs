@@ -162,21 +162,20 @@ public class MediaPlanePathReconcilerTests
         return new MediaPlanePathReconciler(
             new MediaMtxControlClient(
                 new HttpClient(plane),
-                Options.Create(options),
+                FixedMediaPlaneSettings.Of(options),
                 new MediaPlaneAddRefusals(TimeProvider.System),
                 new MediaPlaneUnreadyPaths(TimeProvider.System),
                 new MediaPlaneRegisteredCredentials(),
                 NullLogger<MediaMtxControlClient>.Instance),
             database,
             MediaPlaneSwitchesTests.Over(options, asked ?? new StoredMediaPlaneSwitches(true, true, true)),
-            Options.Create(options),
+            FixedMediaPlaneSettings.Of(options),
             NullLogger<MediaPlanePathReconciler>.Instance);
     }
 
-    private static CameraMediaPlaneOptions Options_(bool configured) =>
+    private static MediaPlaneSettings Options_(bool configured) =>
         new()
         {
-            Enabled = configured,
             ControlAddress = new Uri("http://plane.invalid:9997/"),
             SignallingAddress = new Uri("http://plane.invalid:8889/"),
             Username = configured ? "reeve" : null,

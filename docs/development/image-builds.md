@@ -8,6 +8,7 @@ Dockerfile that builds everything from source in stages, so a checkout and Docke
 | `ghcr.io/reeve-iot/reeve-backend` | `backend/Dockerfile` | the repository root |
 | `ghcr.io/reeve-iot/reeve-frontend` | `frontend/Dockerfile` | `frontend/`, plus the repository root as the named context `repo` |
 | `ghcr.io/reeve-iot/reeve-matter-bridge` | `services/matter-bridge/Dockerfile` | the repository root |
+| `ghcr.io/reeve-iot/reeve-media-plane` | `services/media-plane/Dockerfile` | the repository root |
 
 All builds need BuildKit, which every current Docker with the buildx plugin has.
 
@@ -19,6 +20,7 @@ From the repository root:
 docker build -f backend/Dockerfile -t reeve-backend:local .
 docker build -f frontend/Dockerfile --build-context repo=. -t reeve-frontend:local frontend
 docker build -f services/matter-bridge/Dockerfile -t reeve-matter-bridge:local .
+docker build -f services/media-plane/Dockerfile -t reeve-media-plane:local .
 ```
 
 The frontend image takes the licence file and the operating-system package notices from the repository root, which

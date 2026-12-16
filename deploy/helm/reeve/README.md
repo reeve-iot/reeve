@@ -1,9 +1,11 @@
 # Reeve Helm chart
 
 Deploys Reeve to Kubernetes: the backend, the web frontend, a database migration Job and, optionally, a built-in
-Redis and the camera media plane. The chart runs against a PostgreSQL you provide. The Matter bridge is not part of
-the chart: Reeve deploys it as an [application](../../../docs/operations/matter-bridge.md#deploying-it). Reeve ships no
-MQTT broker; MQTT integrations connect to one you run (see [MQTT integrations](../../../docs/operations/helm-values.md#mqtt-integrations)).
+Redis. The chart runs against a PostgreSQL you provide. The Matter bridge and the camera media plane are not part of
+the chart: Reeve deploys each as an application, the bridge as described in
+[the Matter bridge guide](../../../docs/operations/matter-bridge.md#deploying-it) and the media plane from
+Integrations > Media Plane. Reeve ships no MQTT broker; MQTT integrations connect to one you run (see
+[MQTT integrations](../../../docs/operations/helm-values.md#mqtt-integrations)).
 
 The chart is published as an OCI artifact, `oci://ghcr.io/reeve-iot/charts/reeve`. Its version equals the Reeve
 version. Every value is listed in [Helm chart values](../../../docs/operations/configuration.md#helm-chart-values);

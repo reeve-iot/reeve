@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 1,
+  "workloads": [
+    {
+      "id": "media-plane",
+      "displayName": "Media plane",
+      "description": "Relays camera streams to viewers over WebRTC and remuxes them to fMP4 and still pictures, running MediaMTX and go2rtc in one container.",
+      "image": {
+        "component": "media-plane"
+      },
+      "kind": "service",
+      "health": {
+        "mode": "container"
+      },
+      "resources": {
+        "requests": {
+          "cpu": "100m",
+          "memory": "128Mi"
+        },
+        "limits": {
+          "cpu": "2000m",
+          "memory": "1024Mi"
+        }
+      },
+      "network": {
+        "ports": [
+          { "name": "media-udp", "port": 8189, "protocol": "udp", "external": true },
+          { "name": "media-tcp", "port": 8189, "protocol": "tcp", "external": true },
+          { "name": "signalling", "port": 8889, "protocol": "tcp" },
+          { "name": "control", "port": 9997, "protocol": "tcp" },
+          { "name": "remux", "port": 1984, "protocol": "tcp" }
+        ],
+        "attachments": [
+          {
+            "parameter": "camerasNetwork",
+            "description": "The network on which viewers and cameras reach the plane's media port, when it is not published another way."
+          }
+        ]
+      },
+      "privileges": {
+        "devices": [
+          {
+            "parameter": "gpu",
+            "deviceKind": "gpu-render",
+            "group": "auto"
+          }
+        ],
+        "deviceResources": [
+          {
+            "parameter": "gpuResource",
+            "description": "A GPU from the cluster's device plugin, for hardware transcoding on Kubernetes without privileged mode."
+          }
+        ]
+      },
+      "scratch": [
+        {
+          "mountPath": "/tmp",
+          "size": "64Mi"
+        },
+        {
+          "mountPath": "/config",
+          "size": "16Mi"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "security.runAsUser",
+          "type": "integer",
+          "required": true,
+          "default": 1000,
+          "displayName": "User ID",
+          "description": "The numeric user the plane runs as on this host."
+        },
+        {
+          "name": "security.readOnlyRootFilesystem",
+          "type": "boolean",
+          "default": "true",
+          "displayName": "Read-only root filesystem"
+        },
+        {
+          "name": "camerasNetwork",
+          "type": "networkAttachment",
+          "displayName": "Cameras network"
+        },
+        {
+          "name": "lanHost",
+          "type": "text",
+          "displayName": "LAN host",
+          "description": "A name or address on the local network that the plane announces to viewers, with no scheme, port or path."
+        },
+        {
+          "name": "publicHost",
+          "type": "text",
+          "displayName": "Public host",
+          "description": "A name or address outside the local network that the plane announces to viewers, with no scheme, port or path."
+        },
+        {
+          "name": "stunUrls",
+          "type": "text",
+          "displayName": "STUN servers",
+          "description": "STUN servers the plane asks for its public address, separated by commas, each written stun:<host or IP>[:<port>]."
+        },
+        {
+          "name": "stunGatherTimeout",
+          "type": "integer",
+          "default": 2,
+          "displayName": "STUN wait (seconds)",
+          "description": "How long the plane waits for the STUN servers, from 1 to 6 seconds."
+        },
+        {
+          "name": "trackGatherTimeout",
+          "type": "integer",
+          "default": 20,
+          "displayName": "Camera track wait (seconds)",
+          "description": "How long the plane waits for a publishing camera's tracks, at least 10 seconds."
+        },
+        {
+          "name": "readTimeout",
+          "type": "integer",
+          "default": 14,
+          "displayName": "Read timeout (seconds)",
+          "description": "How long the plane waits on a source, from 10 to 16 seconds. The backend derives its own deadlines from it."
+        },
+        {
+          "name": "encoder",
+          "type": "enum",
+          "default": "none",
+          "enumValues": ["none", "vaapi"],
+          "displayName": "Hardware encoder",
+          "description": "vaapi transcodes on the GPU given below; none transcodes in software."
+        },
+        {
+          "name": "gpu",
+          "type": "devicePath",
+          "displayName": "GPU render device",
+          "description": "The host's render node, such as /dev/dri/renderD128, handed to the plane directly."
+        },
+        {
+          "name": "gpuResource",
+          "type": "text",
+          "displayName": "GPU device-plugin resource",
+          "description": "On Kubernetes, the resource name of a GPU device plugin, such as gpu.intel.com/i915."
+        },
+        {
+          "name": "logLevel",
+          "type": "enum",
+          "default": "info",
+          "enumValues": ["error", "warn", "info", "debug"],
+          "displayName": "Log level"
+        }
+      ],
+      "env": [
+        { "name": "MEDIA_PLANE_LAN_HOST", "from": "parameter:lanHost" },
+        { "name": "MEDIA_PLANE_PUBLIC_HOST", "from": "parameter:publicHost" },
+        { "name": "MEDIA_PLANE_STUN_URLS", "from": "parameter:stunUrls" },
+        { "name": "MEDIA_PLANE_STUN_GATHER_TIMEOUT_SECONDS", "from": "parameter:stunGatherTimeout" },
+        { "name": "MEDIA_PLANE_TRACK_GATHER_TIMEOUT_SECONDS", "from": "parameter:trackGatherTimeout" },
+        { "name": "MEDIA_PLANE_READ_TIMEOUT_SECONDS", "from": "parameter:readTimeout" },
+        { "name": "MEDIA_PLANE_ENCODER", "from": "parameter:encoder" },
+        { "name": "MEDIA_PLANE_RENDER_DEVICE", "from": "parameter:gpu" },
+        { "name": "MEDIA_PLANE_LOG_LEVEL", "from": "parameter:logLevel" }
+      ],
+      "extensions": {
+        "reeve": {
+          "protocol": {
+            "version": "1",
+            "minSupported": "1"
+          }
+        }
+      }
+    }
+  ]
+}

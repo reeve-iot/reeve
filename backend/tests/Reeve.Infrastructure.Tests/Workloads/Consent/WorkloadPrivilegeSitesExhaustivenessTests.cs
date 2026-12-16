@@ -214,6 +214,10 @@ public sealed class WorkloadPrivilegeSitesExhaustivenessTests
             nameof(WorkloadPrivileges.FsGroup) => new WorkloadPrivileges { FsGroup = 4242 },
             nameof(WorkloadPrivileges.Capabilities) => new WorkloadPrivileges { Capabilities = [WorkloadCapability.NetAdmin] },
             nameof(WorkloadPrivileges.Devices) => new WorkloadPrivileges { Devices = [new WorkloadDevice { Parameter = "serialPort" }] },
+            nameof(WorkloadPrivileges.DeviceResources) => new WorkloadPrivileges
+            {
+                DeviceResources = [new WorkloadDeviceResource { Parameter = "gpuResource" }],
+            },
             nameof(WorkloadPrivileges.HostPaths) => new WorkloadPrivileges
             {
                 HostPaths = [new WorkloadHostPath { Parameter = "inspectPath", MountPath = "/host/etc" }],

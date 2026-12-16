@@ -8,7 +8,7 @@ namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
 public sealed class MediaPlaneTransportObstacles(
     IPluginInstanceManager pluginInstanceManager,
-    IOptions<CameraMediaPlaneOptions> options,
+    IMediaPlaneSettings mediaPlane,
     MediaPlaneSwitches switches,
     ILogger<MediaPlaneTransportObstacles> logger) : ICameraTransportObstacles
 {
@@ -22,7 +22,7 @@ public sealed class MediaPlaneTransportObstacles(
             return CameraTransportObstacle.Unknown;
         }
 
-        if (!options.Value.IsConfigured)
+        if (!mediaPlane.Current.IsConfigured)
         {
             return CameraTransportObstacle.MediaPlaneNotConfigured;
         }

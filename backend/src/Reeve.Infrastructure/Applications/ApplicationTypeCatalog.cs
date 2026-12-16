@@ -28,6 +28,7 @@ public sealed class ApplicationTypeCatalog : IApplicationTypeCatalog
     [
         ("matter-bridge", "Matter bridge", true),
         (PluginPoolApplication.TypeId, "Plugin pool", false),
+        (MediaPlaneApplication.TypeId, "Media plane", true),
     ];
 
     public ApplicationTypeCatalog()

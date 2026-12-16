@@ -13,11 +13,16 @@ public static class ApplicationProductImages
 
     public const string PluginPoolRef = "ghcr.io/reeve-iot/reeve-plugin-pool";
 
+    public const string MediaPlaneComponent = "media-plane";
+
+    public const string MediaPlaneRef = "ghcr.io/reeve-iot/reeve-media-plane";
+
     public static void Apply(ProductImageOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         Default(options, MatterBridgeComponent, MatterBridgeRef);
         Default(options, PluginPoolComponent, PluginPoolRef);
+        Default(options, MediaPlaneComponent, MediaPlaneRef);
     }
 
     private static void Default(ProductImageOptions options, string component, string reference)

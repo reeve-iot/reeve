@@ -155,11 +155,10 @@ public class MediaPlaneWebRtcSessionOpenerTests
         string ingestAddress = "http://198.51.100.4:8080/",
         MediaPlaneEffectiveSwitches? switches = null,
         StepClock? clock = null,
-        CameraMediaPlaneOptions? switchesSee = null)
+        MediaPlaneSettings? switchesSee = null)
     {
-        var options = Options.Create(new CameraMediaPlaneOptions
+        var options = FixedMediaPlaneSettings.Of(new MediaPlaneSettings
         {
-            Enabled = enabled,
             ControlAddress = enabled ? new Uri("http://plane.invalid:9997/") : null,
             SignallingAddress = enabled ? new Uri("http://plane.invalid:8889/") : null,
             Username = enabled ? "reeve" : null,
@@ -177,7 +176,7 @@ public class MediaPlaneWebRtcSessionOpenerTests
                 NullLogger<MediaPlaneCameraPaths>.Instance),
             new MediaPlaneWhepClient(new HttpClient(plane), options, NullLogger<MediaPlaneWhepClient>.Instance),
             held ?? NoSessions(),
-            MediaPlaneSwitchesTests.Over(switchesSee ?? options.Value, Asked(switches)),
+            MediaPlaneSwitchesTests.Over(switchesSee ?? options.Current, Asked(switches)),
             Substitute.For<IViewerNegotiationRecorder>(),
             Substitute.For<ISystemClock>(),
             NullLogger<MediaPlaneWebRtcSessionOpener>.Instance);
@@ -861,7 +860,7 @@ public class MediaPlaneWebRtcSessionOpenerTests
         var plane = new Plane();
         var opener = Opener(
             plane, APulledCamera(), AnInnerOpener(couldNegotiate: false),
-            switchesSee: new CameraMediaPlaneOptions());
+            switchesSee: new MediaPlaneSettings());
 
         (await opener.CanNegotiateAsync(Instance, "cam-1", CancellationToken.None))
             .Should().BeFalse("the stored reading says WebRTC is on for a plane nothing rendered");
@@ -874,7 +873,7 @@ public class MediaPlaneWebRtcSessionOpenerTests
         var plane = new Plane();
         var opener = Opener(
             plane, APulledCamera(), AnInnerOpener(),
-            switchesSee: new CameraMediaPlaneOptions());
+            switchesSee: new MediaPlaneSettings());
 
         var opening = await opener.OpenAsync(
             Instance, "cam-1", AnOffer(), Substitute.For<ICameraSignalSink>(), CancellationToken.None);

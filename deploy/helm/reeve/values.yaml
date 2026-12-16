@@ -100,13 +100,6 @@ resources:
     requests:
       cpu: 100m
       memory: 128Mi
-  adapters:
-    limits:
-      cpu: 500m
-      memory: 256Mi
-    requests:
-      cpu: 50m
-      memory: 64Mi
 
 coordination:
   clustered: null
@@ -222,79 +215,7 @@ backend:
     port: 1080
 
 cameras:
-
-  mediaPlane:
-    enabled: false
-    secretInitImage: busybox:1.38.0
-    extraVolumes: []
-    extraVolumeMounts: []
-    image:
-      repository: bluenviron/mediamtx
-      tag: "1.22.1"
-      pullPolicy: IfNotPresent
-    publicHost: ""
-    lanHost: ""
-    stunUrls: []
-    viewerStunUrls: []
-    stunGatherTimeout: "2s"
-    mediaPort: 8189
-    serviceType: LoadBalancer
-    loadBalancerIP: ""
-    externalTrafficPolicy: ""
-    serviceAnnotations: {}
-    networkAttachment: ""
-    signallingPort: 8889
-    controlPort: 9997
-    rtspPort: 8554
-    controlAllowedCidrs: []
-    auth:
-      username: reeve
-      password: ""
-      passwordSource: null
-      existingSecret: ""
-      existingSecretKey: password
-    trackGatherTimeout: "20s"
-    ingest:
-      enabled: false
-      secret: ""
-      secretSource: null
-      existingSecret: ""
-      existingSecretKey: ingest-secret
-    readTimeout: "14s"
-    logLevel: info
-    runAsUser: 1000
-    nodeSelector: {}
-    resources:
-      limits:
-        cpu: 1000m
-        memory: 512Mi
-      requests:
-        cpu: 100m
-        memory: 128Mi
-    remux:
-      enabled: true
-      image:
-        repository: alexxit/go2rtc
-        tag: "1.10.0"
-        pullPolicy: IfNotPresent
-      rtspPort: 8654
-      apiPort: 1984
-      gpu:
-        enabled: false
-        encoder: vaapi
-        ffmpeg: {}
-        devicePath: /dev/dri/renderD128
-        hostPath:
-          enabled: false
-          privileged: false
-          renderGroupId: 0
-      resources:
-        limits:
-          cpu: 1000m
-          memory: 512Mi
-        requests:
-          cpu: 50m
-          memory: 64Mi
+  viewerStunUrls: []
 
 observability:
   metrics:

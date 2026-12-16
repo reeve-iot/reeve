@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Cameras.MediaPlane;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -364,6 +365,32 @@ public sealed class WorkloadApplicationServiceTests
         (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Removing_the_media_plane_with_its_data_forgets_the_credentials_reeve_generated_for_it(
+        bool purgeData, bool credentialsKept)
+    {
+        await using var db = TestDbContextFactory.Create(
+            $"{nameof(Removing_the_media_plane_with_its_data_forgets_the_credentials_reeve_generated_for_it)}_{purgeData}");
+        var plane = new Reeve.Domain.Applications.WorkloadApplication(
+            Guid.NewGuid(), MediaPlaneApplication.TypeId, "Media plane",
+            new ConsentedDeploymentProfile(new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)),
+            ActorId, DateTimeOffset.UnixEpoch);
+        db.WorkloadApplications.Add(plane);
+        db.IntegrationSettings.Add(new Reeve.Domain.Entities.IntegrationSetting(
+            Guid.NewGuid(), MediaPlaneCredentials.IntegrationKey, MediaPlaneCredentials.SettingKey, "{}", DateTimeOffset.UnixEpoch));
+        db.IntegrationSettings.Add(new Reeve.Domain.Entities.IntegrationSetting(
+            Guid.NewGuid(), MediaPlaneCredentials.IntegrationKey, "switches", "{}", DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync();
+
+        await Service(db).RemoveAsync(ActorId, plane.Id, purgeData, CancellationToken.None);
+
+        (await db.IntegrationSettings.AnyAsync(setting => setting.SettingKey == MediaPlaneCredentials.SettingKey))
+            .Should().Be(credentialsKept);
+        (await db.IntegrationSettings.AnyAsync(setting => setting.SettingKey == "switches")).Should().BeTrue();
+    }
+
     [Fact]
     public async Task A_plugin_pool_is_refused_by_the_generic_deploy_and_writes_nothing()
     {
@@ -622,7 +649,7 @@ public sealed class WorkloadApplicationServiceTests
     {
         await using var db = TestDbContextFactory.Create(nameof(An_unknown_application_type_is_not_found));
 
-        var deploy = () => Service(db).DeployAsync(ActorId, "media-plane", Request(Fingerprint), CancellationToken.None);
+        var deploy = () => Service(db).DeployAsync(ActorId, "no-such-application", Request(Fingerprint), CancellationToken.None);
 
         await deploy.Should().ThrowAsync<ApplicationNotFoundException>();
     }
@@ -684,6 +711,26 @@ public sealed class WorkloadApplicationServiceTests
             Arg.Is<IReadOnlyDictionary<string, string?>?>(values =>
                 values!["deviceName"] == "Office bridge" && values["logLevel"] == "debug"),
             DockerProvider.Id, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_update_and_its_preview_refuse_a_value_the_type_does_not_accept_before_anything_starts()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_and_its_preview_refuse_a_value_the_type_does_not_accept_before_anything_starts));
+        var application = await SeedRunningAsync(db, RunningVersion);
+        var values = new Dictionary<string, string?> { ["workload.replicas"] = "2" };
+
+        var previewing = () => Service(db).PreviewUpdateAsync(
+            application.Id, new ApplicationUpdatePreviewRequest { Parameters = values }, CancellationToken.None);
+        var updating = () => Service(db).UpdateAsync(
+            ActorId, application.Id, new ApplicationUpdateRequest { RequirementsFingerprint = Fingerprint, Parameters = values },
+            CancellationToken.None);
+
+        (await previewing.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Invalid);
+        (await updating.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Invalid);
+        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

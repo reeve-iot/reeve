@@ -195,7 +195,7 @@ These clients must reach in-cluster addresses, which the guard blocks at connect
 without it (see [network egress](network-egress.md#clients-that-do-not-use-the-guard)). A plugin that
 controls its camera origin can therefore make the backend send requests to internal addresses. Mitigation:
 the plugin's grant model limits who can install such a plugin, the clients never follow redirects, and the
-media plane's address comes from operator configuration only. Operators should treat a camera plugin as able
+media plane's address is derived from the workload Reeve deployed for it, never from a plugin. Operators should treat a camera plugin as able
 to reach anything the backend can reach.
 
 ### Private-host allowlist entries open every port
@@ -460,20 +460,21 @@ Mitigation: when a removal must take effect at once, disable the viewer or revok
 
 ### The remux API takes no credential
 
-The go2rtc remux's API (port 1984 on the plane's `-control` Service, `media-plane:1984` under Compose) registers
-streams, serves stills and fMP4, and lists every registered source. Reeve configures no credential on it and the
-backend sends none, although go2rtc 1.9.15 enforces `api.username` and `api.password` for callers outside loopback.
-Any pod that reaches the Service, or any container on the Compose network, can therefore read every camera the
+The go2rtc remux's API (port 1984 of the media plane's workload) registers streams, serves stills and fMP4, and lists
+every registered source. Reeve configures no credential on it and the backend sends none, although the image's go2rtc
+enforces `api.username` and `api.password` for callers outside loopback. Any pod that reaches the plane's Service on
+Kubernetes, any container on the `reeve-workloads` network under Docker (other workloads and the plugin pools
+included), and, on the host network, anything that reaches the host on 1984 can therefore read every camera the
 remux carries and register sources of its own. That includes `ffmpeg:` sources, the kind the backend registers:
-go2rtc then starts ffmpeg in the plane's pod with the caller's input (a URL fetched from the plane's network
-position, or a file or device the remux container can read) and extra ffmpeg arguments of the caller's choosing,
+go2rtc then starts ffmpeg in the plane's container with the caller's input (a URL fetched from the plane's network
+position, or a file or device the container can read) and extra ffmpeg arguments of the caller's choosing,
 which can also make ffmpeg write files the container may write. go2rtc refuses `exec:`, `echo:` and `expr:`
 sources and any source containing whitespace from its API, so a caller cannot start another program. The source
 URLs it lists carry no password: the remux reads the plane anonymously from loopback.
 Mitigation: on Kubernetes add a network policy of your own (the chart creates none; it takes effect only on a CNI that
 enforces NetworkPolicy) that admits only the backend to the control, signalling and remux ports, see
-[Network policy](../../operations/deployment.md#network-policy); under Compose keep untrusted containers
-off the stack's network.
+[Network policy](../../operations/deployment.md#network-policy); under Docker keep untrusted containers off the
+`reeve-workloads` network; on the host network keep 1984 to the backend with a host firewall.
 
 ## Mobile client
 
