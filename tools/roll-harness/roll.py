@@ -847,7 +847,7 @@ def self_test_pool_environment(failures: list[str]) -> None:
     try:
         env = pool_environment(settings, secret_artifact(one_liner(token)))
         if env.splitlines() != ["REEVE_POOL_ID=roll", "REEVE_POOL_URL=http://balancer:8080/", f"REEVE_POOL_TOKEN={token}"]:
-            failures.append(f"the pool's environment is not the env artifact's settings and the revealed token: {env!r}")
+            failures.append("the pool's environment is not the env artifact's settings and the revealed token")
     except Fault as exc:
         failures.append(f"a pool artifact with one revealed token was refused: {exc}")
     for case, pair in (("no token", (settings, secret_artifact(one_liner()))),
@@ -905,7 +905,7 @@ def self_test_pool_follows_the_build(failures: list[str]) -> None:
             failures.append(f"the pool's artifacts were not read once from a replica of the new build: {reveals}")
         expected = ("up", "-d", "--no-deps", "--force-recreate", POOL_SERVICE, "new-pool", f"REEVE_POOL_ID=roll\nREEVE_POOL_TOKEN={token}\n")
         if started != [expected]:
-            failures.append(f"the pool was not started once with the new build's image and artifact: {started}")
+            failures.append(f"the pool was not started once with the new build's image and artifact: {len(started)} starts")
         if run.pool_build != "new" or os.stat(stack.pool_env_file).st_mode & 0o077:
             failures.append("the pool's build was not moved, or its environment file is readable by others")
         try:
