@@ -36,7 +36,7 @@ public sealed class ScriptingSwitchTests
     [Fact]
     public void A_registry_built_from_the_built_in_blocks_has_no_script_block_when_the_deployment_turned_it_off()
     {
-        var registry = new WorkflowBlockRegistry([], [new BuiltInWorkflowBlocks(Off)]);
+        var registry = new WorkflowBlockRegistry([], [new BuiltInWorkflowBlocks(Off)], true);
 
         registry.Find("CSharpScript").Should().BeNull();
         registry.GetAll().Should().NotBeEmpty().And.NotContain(f => f.BlockTypeId == "CSharpScript");
@@ -49,7 +49,7 @@ public sealed class ScriptingSwitchTests
     {
         var built = new BuiltInWorkflowBlocks(scriptingOn ? On : Off);
         var plugin = new ScriptIdFactory();
-        var registry = new WorkflowBlockRegistry([plugin], [built]);
+        var registry = new WorkflowBlockRegistry([plugin], [built], true);
 
         registry.Find("CSharpScript")?.Should().BeOfType<Reeve.Infrastructure.Automations.Blocks.CSharpScriptBlockFactory>();
         registry.GetAll().Should().NotContain(factory => factory is Reeve.Infrastructure.Plugins.IPluginScopedBlockFactory);

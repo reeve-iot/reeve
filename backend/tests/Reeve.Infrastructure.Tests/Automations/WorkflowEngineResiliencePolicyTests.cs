@@ -130,7 +130,7 @@ public sealed class WorkflowEngineResiliencePolicyTests : IDisposable
 
         var (plugin, factory) = AlwaysThrows(exception);
         factory.IsIdempotent.Returns(blockIsIdempotent);
-        await CreateEngine(new WorkflowBlockRegistry([factory], []), options).ExecuteAsync(workflow.Id, null, null);
+        await CreateEngine(new WorkflowBlockRegistry([factory], [], true), options).ExecuteAsync(workflow.Id, null, null);
 
         return plugin.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IWorkflowBlockPlugin.ExecuteAsync));
     }
@@ -249,7 +249,7 @@ public sealed class WorkflowEngineResiliencePolicyTests : IDisposable
         factory.Create().Returns(plugin);
 
         var clock = new ParkingClock();
-        var run = CreateEngine(new WorkflowBlockRegistry([factory], []), timeProvider: clock)
+        var run = CreateEngine(new WorkflowBlockRegistry([factory], [], true), timeProvider: clock)
             .ExecuteAsync(workflow.Id, null, null);
         await clock.UntilParkedAsync(1);
         await clock.AdvanceUntilAsync(run, TimeSpan.FromSeconds(1));
@@ -321,7 +321,7 @@ public sealed class WorkflowEngineResiliencePolicyTests : IDisposable
         consumerFactory.Inputs.Returns([new BlockPortDefinition("Observed", "Observed", PortValueType.String, false)]);
         consumerFactory.Create().Returns(consumer);
 
-        await CreateEngine(new WorkflowBlockRegistry([producerFactory, consumerFactory], []))
+        await CreateEngine(new WorkflowBlockRegistry([producerFactory, consumerFactory], [], true))
             .ExecuteAsync(workflow.Id, null, null);
 
         var inputs = (IReadOnlyDictionary<string, object?>)consumer.ReceivedCalls().Last().GetArguments()[0]!;
@@ -391,7 +391,7 @@ public sealed class WorkflowEngineResiliencePolicyTests : IDisposable
         consumerFactory.Inputs.Returns([new BlockPortDefinition("Observed", "Observed", PortValueType.String, false)]);
         consumerFactory.Create().Returns(consumer);
 
-        await CreateEngine(new WorkflowBlockRegistry([producerFactory, consumerFactory], []))
+        await CreateEngine(new WorkflowBlockRegistry([producerFactory, consumerFactory], [], true))
             .ExecuteAsync(workflow.Id, null, null);
 
         var inputs = (IReadOnlyDictionary<string, object?>)consumer.ReceivedCalls().Last().GetArguments()[0]!;

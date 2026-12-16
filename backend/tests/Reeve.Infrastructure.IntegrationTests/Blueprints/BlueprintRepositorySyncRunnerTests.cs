@@ -605,7 +605,7 @@ public sealed class BlueprintRepositorySyncRunnerTests
             {
                 var unitDb = OpenSecondContext(db);
                 return BuildService(unitDb, unitStorage(unitDb), handler, unitStorage);
-            }), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            }), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
     }
 
     private static IServiceScopeFactory ScopeFactoryFor(

@@ -18,7 +18,8 @@ internal static class BlockRig
             Guid.NewGuid(),
             [],
             null,
-            null);
+            null,
+            DateTimeOffset.UnixEpoch);
 
     public static BlockExecuteRequest Typed(this BlockExecuteRequest request, params (string Name, string Declaration)[] types) =>
         request with { InputTypes = types.ToDictionary(type => type.Name, type => type.Declaration, StringComparer.Ordinal) };

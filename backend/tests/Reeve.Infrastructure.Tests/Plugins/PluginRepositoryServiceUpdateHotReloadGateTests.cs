@@ -756,7 +756,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     private (Reeve.Infrastructure.Automations.WorkflowBlockRegistry Blocks, ReeveWorkflow.Abstractions.IWorkflowBlockFactory Booted)
         PrepareBlockSwap(bool instanceless, ReeveWorkflow.Abstractions.IWorkflowBlockFactory incoming)
     {
-        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []);
+        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true);
         var booted = TestBlockFactory.Int(DoorBlock, "Count");
         blocks.ReplaceOwnedBlocks(PluginTypeId, [booted]);
         var ledger = new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger();

@@ -40,7 +40,8 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles(
             new Microsoft.Extensions.Time.Testing.FakeTimeProvider(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>.Instance),
-        Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.BlockForwardingDoubles.Never());
+        Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.BlockForwardingDoubles.Never(),
+        new TestClock(DateTimeOffset.UnixEpoch));
 
     private static WorkflowBlockFacadeScope NewFacadeScope() =>
         new(NoPoolRuntime(), Microsoft.Extensions.Logging.Abstractions.NullLogger<WorkflowBlockFacadeScope>.Instance);
@@ -92,7 +93,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         var hostFactory = Substitute.For<IPluginHostServicesFactory>();
         _serviceProvider.GetService(typeof(IPluginHostServicesFactory)).Returns(hostFactory);
 
-        var engine = CreateEngine(new WorkflowBlockRegistry([builtInFactory], []));
+        var engine = CreateEngine(new WorkflowBlockRegistry([builtInFactory], [], true));
         await SeedWorkflowAsync(SingleBlockWorkflow(userId, "builtin-block"));
 
         await engine.ExecuteAsync((await _db.WorkflowStore().Workflows.SingleAsync()).Id, null, null);
@@ -474,7 +475,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         var pluginReg = Substitute.For<IWorkflowBlockRegistration>();
         pluginReg.GetWorkflowBlockFactories().Returns([(IWorkflowBlockFactory)pluginScoped]);
 
-        var registry = new WorkflowBlockRegistry([builtIn], [pluginReg]);
+        var registry = new WorkflowBlockRegistry([builtIn], [pluginReg], true);
 
         registry.Find("Shared.Id").Should().BeSameAs(builtIn, "a plugin block must not override an existing block id");
     }

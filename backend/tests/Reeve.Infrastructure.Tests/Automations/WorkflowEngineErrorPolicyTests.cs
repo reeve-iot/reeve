@@ -110,7 +110,7 @@ public sealed class WorkflowEngineErrorPolicyTests : IDisposable
         blockFactory.DisplayName.Returns("Fail Block");
         blockFactory.Create().Returns(blockPlugin);
 
-        var registry = new WorkflowBlockRegistry([blockFactory], []);
+        var registry = new WorkflowBlockRegistry([blockFactory], [], true);
         var engine = CreateEngine(registry);
 
         Func<Task> act = () => engine.ExecuteAsync(workflow.Id, null, null);
@@ -186,7 +186,7 @@ public sealed class WorkflowEngineErrorPolicyTests : IDisposable
         consumerFactory.Inputs.Returns([new BlockPortDefinition("InputValue", "Input value", PortValueType.Number, false)]);
         consumerFactory.Create().Returns(consumerPlugin);
 
-        var registry = new WorkflowBlockRegistry([failFactory, consumerFactory], []);
+        var registry = new WorkflowBlockRegistry([failFactory, consumerFactory], [], true);
         var engine = CreateEngine(registry);
 
         var result = await engine.ExecuteAsync(workflow.Id, null, null);
@@ -265,7 +265,7 @@ public sealed class WorkflowEngineErrorPolicyTests : IDisposable
         handlerFactory.Inputs.Returns([new BlockPortDefinition("ErrorMessage", "Error message", PortValueType.String, false)]);
         handlerFactory.Create().Returns(handlerPlugin);
 
-        var registry = new WorkflowBlockRegistry([failFactory, handlerFactory], []);
+        var registry = new WorkflowBlockRegistry([failFactory, handlerFactory], [], true);
         var engine = CreateEngine(registry);
 
         var result = await engine.ExecuteAsync(workflow.Id, null, null);
@@ -346,7 +346,7 @@ public sealed class WorkflowEngineErrorPolicyTests : IDisposable
         downstreamFactory.DisplayName.Returns("Downstream Block");
         downstreamFactory.Create().Returns(downstreamPlugin);
 
-        var registry = new WorkflowBlockRegistry([failFactory, downstreamFactory], []);
+        var registry = new WorkflowBlockRegistry([failFactory, downstreamFactory], [], true);
         var engine = CreateEngine(registry);
 
         var result = await engine.ExecuteAsync(workflow.Id, null, null);
@@ -409,7 +409,7 @@ public sealed class WorkflowEngineErrorPolicyTests : IDisposable
         blockFactory.Outputs.Returns([new BlockPortDefinition("Fallback", "Fallback", PortValueType.String, false)]);
         blockFactory.Create().Returns(blockPlugin);
 
-        var registry = new WorkflowBlockRegistry([blockFactory], []);
+        var registry = new WorkflowBlockRegistry([blockFactory], [], true);
         var engine = CreateEngine(registry);
 
         var result = await engine.ExecuteAsync(workflow.Id, null, null);

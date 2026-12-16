@@ -5,6 +5,7 @@ using NSubstitute;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
@@ -23,7 +24,7 @@ public sealed class ForwardedBlockExecutionTests
             Reeve.PluginHost.Protocol.PoolBuild.Current, "garage", Guid.NewGuid(), ScopeRig.TypeId, PoolTypeForwardOperations.BlockExecute,
             JsonSerializer.SerializeToElement(
                 new BlockExecuteRequest(
-                    blockTypeId, new Dictionary<string, JsonElement> { ["Text"] = JsonSerializer.SerializeToElement("hello") }, "n", Guid.NewGuid(), Guid.NewGuid(), ["Result"], null, new Dictionary<string, string> { ["Text"] = "String?" }),
+                    blockTypeId, new Dictionary<string, JsonElement> { ["Text"] = JsonSerializer.SerializeToElement("hello") }, "n", Guid.NewGuid(), Guid.NewGuid(), ["Result"], null, new Dictionary<string, string> { ["Text"] = "String?" }, DateTimeOffset.UnixEpoch),
                 PoolPluginJson.Default.BlockExecuteRequest),
             300_000);
 
@@ -51,6 +52,37 @@ public sealed class ForwardedBlockExecutionTests
         executed.Inputs["Text"].GetString().Should().Be("hello");
         executed.InputTypes.Should().Equal(new Dictionary<string, string> { ["Text"] = "String?" });
         rig.Scopes.Opened.Single().SubjectId.Should().Be(Reeve.Infrastructure.Plugins.PluginExtensionGrantScope.DeriveInstanceId(ScopeRig.TypeId));
+    }
+
+    [Fact]
+    public async Task A_forwarded_execute_s_scope_carries_no_run_so_a_script_host_call_on_it_is_refused()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        rig.GrantedPermissions = [PluginPermissions.WorkflowsScriptHost];
+        PoolCallException? refused = null;
+        rig.Scopes.OnExecute = async (_, context, _) =>
+        {
+            var binding = Guid.ParseExact(context.Meta[PoolRequestMeta.Binding], "N");
+            var subject = rig.Scopes.Opened.Last().SubjectId;
+            try
+            {
+                await rig.Scopes.Pool.CallHostAsync(
+                    ScriptHostTargets.HomeGet,
+                    JsonSerializer.SerializeToElement(new ScriptSubjectRequest(subject), PoolScriptJson.Default.ScriptSubjectRequest),
+                    BindingMeta.Of(binding));
+            }
+            catch (PoolCallException exception)
+            {
+                refused = exception;
+            }
+
+            return PooledWorkflowBlockPluginTests.Outputs();
+        };
+
+        await Operation(rig).RunAsync(Request(), CancellationToken.None).WaitAsync(HangGuard);
+
+        refused.Should().NotBeNull().And.Subject.As<PoolCallException>().Code.Should().Be(ScriptHostCodes.NoRunContext);
+        rig.Scopes.ScriptHosts.Created.Should().BeEmpty();
     }
 
     [Fact]

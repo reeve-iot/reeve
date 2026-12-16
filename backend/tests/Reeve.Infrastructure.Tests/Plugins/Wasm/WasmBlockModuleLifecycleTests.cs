@@ -59,7 +59,7 @@ public sealed class WasmBlockModuleLifecycleTests : IDisposable
             targetable ?? new FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private static WorkflowBlockRegistry EmptyBlocks() =>
-        new(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>());
+        new(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>(), true);
 
     private static WorkflowBlockContext Context() => new()
     {

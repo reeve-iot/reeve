@@ -252,7 +252,7 @@ public sealed class FireDedupScopeTests : IAsyncDisposable
 
         var engine = TestWorkflowEngine.Create(
             scopes,
-            new WorkflowBlockRegistry([counting], []),
+            new WorkflowBlockRegistry([counting], [], true),
             NullLoggerFactory.Instance,
             TestDomainMetrics.Create(),
             Substitute.For<IWorkflowExecutionNotifier>(),

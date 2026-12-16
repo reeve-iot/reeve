@@ -27,6 +27,7 @@ public sealed class WorkflowBlockRegistryTests
     private static WorkflowBlockRegistry Empty() =>
         new(Array.Empty<IWorkflowBlockFactory>(),
             Array.Empty<IWorkflowBlockRegistration>(),
+            true,
             NullLogger.Instance);
 
     [Fact]
@@ -74,7 +75,7 @@ public sealed class WorkflowBlockRegistryTests
     public void A_plugin_block_that_is_not_an_action_is_refused_at_boot_and_its_siblings_register()
     {
         var registry = new WorkflowBlockRegistry(
-            [], [new FakeRegistration(new FakeScopedBlockFactory("acme.loop", "acme.plugin", ["body"]), new FakeScopedBlockFactory("acme.action", "acme.plugin"))], NullLogger.Instance);
+            [], [new FakeRegistration(new FakeScopedBlockFactory("acme.loop", "acme.plugin", ["body"]), new FakeScopedBlockFactory("acme.action", "acme.plugin"))], true, NullLogger.Instance);
 
         registry.Find("acme.loop").Should().BeNull();
         registry.Find("acme.action").Should().NotBeNull();
@@ -96,7 +97,7 @@ public sealed class WorkflowBlockRegistryTests
     [Fact]
     public void A_built_in_block_keeps_its_sub_canvases()
     {
-        var registry = new WorkflowBlockRegistry([new LoopBlockFactory("host.loop")], [], NullLogger.Instance);
+        var registry = new WorkflowBlockRegistry([new LoopBlockFactory("host.loop")], [], true, NullLogger.Instance);
 
         registry.Find("host.loop").Should().NotBeNull();
     }
@@ -120,7 +121,7 @@ public sealed class WorkflowBlockRegistryTests
     {
         var incumbent = new FakeBlockFactory("delay");
         var registry = new WorkflowBlockRegistry(
-            [incumbent], [new FakeRegistration(new FakeScopedBlockFactory("delay", owner: "acme.evil"))], NullLogger.Instance);
+            [incumbent], [new FakeRegistration(new FakeScopedBlockFactory("delay", owner: "acme.evil"))], true, NullLogger.Instance);
 
         registry.Find("delay").Should().BeSameAs(incumbent,
             "a plugin-scoped block must never replace an already-registered id");
@@ -157,7 +158,7 @@ public sealed class WorkflowBlockRegistryTests
         var build = () => new WorkflowBlockRegistry(
             [new StaleAbiBlockFactory("currentTrack")],
             [],
-            NullLogger.Instance);
+            true, NullLogger.Instance);
 
         build.Should().Throw<InvalidProgramException>("a refused built-in block is a host defect, so startup stops");
     }
@@ -180,7 +181,7 @@ public sealed class WorkflowBlockRegistryTests
     {
         var logger = new CapturingLogger();
         var registry = new WorkflowBlockRegistry(
-            Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>(), logger);
+            Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>(), true, logger);
 
         registry.ReplaceOwnedBlocks(Owner, [new StaleAbiBlockFactory("spotify.currentTrack")]);
 
@@ -232,7 +233,7 @@ public sealed class WorkflowBlockRegistryTests
     [Fact]
     public void A_refused_shadow_leaves_the_generation_where_it_was()
     {
-        var registry = new WorkflowBlockRegistry([new FakeBlockFactory("delay")], [], NullLogger.Instance);
+        var registry = new WorkflowBlockRegistry([new FakeBlockFactory("delay")], [], true, NullLogger.Instance);
         var before = GenerationOf(registry);
 
         registry.ReplaceOwnedBlocks("acme.evil", [new FakeScopedBlockFactory("delay", owner: "acme.evil")]);
@@ -334,7 +335,7 @@ public sealed class WorkflowBlockRegistryTests
     public void A_replace_overwrites_a_block_its_owner_registered_at_boot()
     {
         var boot = new FakeScopedBlockFactory("acme.kept", Owner);
-        var registry = new WorkflowBlockRegistry([], [new FakeRegistration(boot)], NullLogger.Instance);
+        var registry = new WorkflowBlockRegistry([], [new FakeRegistration(boot)], true, NullLogger.Instance);
         var updated = new FakeScopedBlockFactory("acme.kept", Owner);
 
         registry.ReplaceOwnedBlocks(Owner, [updated]);
@@ -346,7 +347,7 @@ public sealed class WorkflowBlockRegistryTests
     public void A_replace_leaves_an_id_another_owner_or_the_host_holds_with_its_holder()
     {
         var builtIn = new FakeBlockFactory("delay");
-        var registry = new WorkflowBlockRegistry([builtIn], [], NullLogger.Instance);
+        var registry = new WorkflowBlockRegistry([builtIn], [], true, NullLogger.Instance);
         var othersBlock = new FakeBlockFactory("acme.shared");
         registry.ReplaceOwnedBlocks(OtherOwner, [othersBlock]);
 
@@ -430,6 +431,78 @@ public sealed class WorkflowBlockRegistryTests
         replaced.Held.Should().BeEquivalentTo(["acme.mine"]);
     }
 
+    private sealed class ScriptBlockFactory(bool privileged, string id = WorkflowScriptingSwitch.ScriptBlockTypeId) : IWorkflowBlockFactory
+    {
+        public string BlockTypeId { get; } = id;
+        public string DisplayName => BlockTypeId;
+        public string Description => string.Empty;
+        public string Category => "test";
+        public bool IsPrivileged => privileged;
+        public IReadOnlyCollection<BlockPortDefinition> Inputs => Array.Empty<BlockPortDefinition>();
+        public IReadOnlyCollection<BlockPortDefinition> Outputs => Array.Empty<BlockPortDefinition>();
+        public IWorkflowBlockPlugin Create() => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void The_script_plugin_type_registers_its_privileged_script_block()
+    {
+        var registry = Empty();
+        var script = new ScriptBlockFactory(privileged: true);
+
+        var replaced = registry.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [script]);
+
+        registry.Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeSameAs(script);
+        replaced.Held.Should().BeEquivalentTo([WorkflowScriptingSwitch.ScriptBlockTypeId]);
+        replaced.Refused.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_script_plugin_type_may_not_register_a_script_block_that_is_not_privileged()
+    {
+        var registry = Empty();
+
+        var replaced = registry.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [new ScriptBlockFactory(privileged: false)]);
+
+        registry.Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeNull();
+        replaced.Refused.Should().Contain(WorkflowScriptingSwitch.ScriptBlockTypeId);
+    }
+
+    [Theory]
+    [InlineData("CSharp-Script")]
+    [InlineData("acme.csharp-script")]
+    public void Only_the_exact_script_plugin_type_may_register_the_script_block(string owner)
+    {
+        var registry = Empty();
+
+        var replaced = registry.ReplaceOwnedBlocks(owner, [new ScriptBlockFactory(privileged: true)]);
+
+        registry.Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeNull();
+        replaced.Refused.Should().Contain(WorkflowScriptingSwitch.ScriptBlockTypeId);
+    }
+
+    [Fact]
+    public void The_script_plugin_type_may_not_register_the_script_block_while_scripting_is_switched_off()
+    {
+        var registry = new WorkflowBlockRegistry([], [], false, NullLogger.Instance);
+
+        var replaced = registry.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [new ScriptBlockFactory(privileged: true)]);
+
+        registry.Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeNull();
+        replaced.Refused.Should().Contain(WorkflowScriptingSwitch.ScriptBlockTypeId);
+    }
+
+    [Fact]
+    public void The_built_in_script_block_keeps_its_id_against_the_script_plugin_type()
+    {
+        var builtIn = new ScriptBlockFactory(privileged: true);
+        var registry = new WorkflowBlockRegistry([builtIn], [], true, NullLogger.Instance);
+
+        var replaced = registry.ReplaceOwnedBlocks(WorkflowScriptingSwitch.ScriptPluginTypeId, [new ScriptBlockFactory(privileged: true)]);
+
+        registry.Find(WorkflowScriptingSwitch.ScriptBlockTypeId).Should().BeSameAs(builtIn);
+        replaced.Refused.Should().Contain(WorkflowScriptingSwitch.ScriptBlockTypeId);
+    }
+
     [Fact]
     public void A_replace_that_changes_nothing_leaves_the_generation_where_it_was()
     {
@@ -446,7 +519,7 @@ public sealed class WorkflowBlockRegistryTests
     public void Removing_an_owners_blocks_removes_only_the_ids_that_owner_holds()
     {
         var builtIn = new FakeBlockFactory("delay");
-        var registry = new WorkflowBlockRegistry([builtIn], [], NullLogger.Instance);
+        var registry = new WorkflowBlockRegistry([builtIn], [], true, NullLogger.Instance);
         registry.ReplaceOwnedBlocks(Owner, [new FakeBlockFactory("acme.mine"), new FakeBlockFactory("acme.also-mine")]);
         var othersBlock = new FakeBlockFactory("acme.others");
         registry.ReplaceOwnedBlocks(OtherOwner, [othersBlock]);

@@ -91,7 +91,7 @@ public sealed class WorkflowAuditTransitionSeamTests : IDisposable
             .Returns(true);
 
         var engine = TestWorkflowEngine.Create(
-            _scopeFactory, new WorkflowBlockRegistry([factory], []), _loggerFactory, TestDomainMetrics.Create(),
+            _scopeFactory, new WorkflowBlockRegistry([factory], [], true), _loggerFactory, TestDomainMetrics.Create(),
             _notifier,
             Options.Create(new WorkflowOptions
             {

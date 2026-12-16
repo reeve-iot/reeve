@@ -21,7 +21,7 @@ public sealed class WasmHotInstallerCommitTests : IDisposable
     private readonly INativePluginTypeRegistrar _native = Substitute.For<INativePluginTypeRegistrar>();
     private readonly IPluginInstanceManager _instances = Substitute.For<IPluginInstanceManager>();
     private readonly FakeEnabledPluginInstanceIds _enabled = new();
-    private readonly Reeve.Infrastructure.Automations.WorkflowBlockRegistry _blocks = new([], []);
+    private readonly Reeve.Infrastructure.Automations.WorkflowBlockRegistry _blocks = new([], [], true);
     private readonly PluginRuntimeRecords _records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
     private const string Block = "acme.block";
 

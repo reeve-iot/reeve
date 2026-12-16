@@ -55,7 +55,7 @@ public sealed class WorkflowEngineClusterSeamsTests
         bool isMultiReplica, bool withClusterSeams) =>
         TestWorkflowEngine.Create(
             Substitute.For<IServiceScopeFactory>(),
-            new WorkflowBlockRegistry([], []),
+            new WorkflowBlockRegistry([], [], true),
             NullLoggerFactory.Instance,
             TestDomainMetrics.Create(),
             Substitute.For<IWorkflowExecutionNotifier>(),

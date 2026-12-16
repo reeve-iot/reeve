@@ -101,7 +101,7 @@ public abstract class PooledBlockResumeTests : IAsyncLifetime
             Guid.NewGuid(), "PooledBlockResume", null, definitionJson, null, declaredOutputs, true, userId, DateTimeOffset.UtcNow);
         await db.SeedWorkflowAsync(workflow);
         await db.SeedWaitableTriggerAsync(workflow.Id, userId, TriggerId);
-        var beforeTheRestart = Registrar(new WorkflowBlockRegistry([new WaitForTriggerBlockFactory()], []), out var firstRegistry);
+        var beforeTheRestart = Registrar(new WorkflowBlockRegistry([new WaitForTriggerBlockFactory()], [], true), out var firstRegistry);
         await beforeTheRestart.RegisterBootAsync(CancellationToken.None).WaitAsync(Guard);
         var suspended = await Engine(firstRegistry).ExecuteAsync(workflow.Id, null, null).WaitAsync(Guard);
         suspended.Should().BeEmpty("the run is parked at its wait");
@@ -118,7 +118,7 @@ public abstract class PooledBlockResumeTests : IAsyncLifetime
             StatePayloadJson = suspension.StatePayloadJson,
             SuspendedAtUtc = suspension.SuspendedAtUtc,
         };
-        var afterTheRestart = Registrar(new WorkflowBlockRegistry([new WaitForTriggerBlockFactory()], []), out var secondRegistry);
+        var afterTheRestart = Registrar(new WorkflowBlockRegistry([new WaitForTriggerBlockFactory()], [], true), out var secondRegistry);
         var gate = new ReeveWorkflowExecutionGate(new SafeModeState(false, null));
         var resumer = Resumer(secondRegistry, gate);
 

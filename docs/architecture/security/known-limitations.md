@@ -170,8 +170,9 @@ tab, and the container's stop timeout then ends the process.
 
 ### Workflow scripts run with full trust
 
-The C# scripting block compiles and runs user code in the backend process with the host's privileges. A
-sandbox is not achievable in process, because reflection defeats any allowlist. The whole safeguard is the
+The C# scripting block compiles and runs user code in the backend process with the host's privileges, or, when the
+plugin `csharp-script` provides it, in that plugin's pool with the pool's privileges. A sandbox is not achievable in
+process, because reflection defeats any allowlist. The whole safeguard is the
 Administrator-only `workflows.scripting` permission, checked when a workflow is authored and again when it
 runs against the workflow's owner. Treat that permission as deploy access to the host, and never feed
 untrusted input into a script.

@@ -30,7 +30,7 @@ internal static class TestBlockRetirements
     }
 
     internal static WorkflowBlockRegistry RegistryOwning(string owner, params string[] blockTypeIds) =>
-        new([], [new Registration(blockTypeIds.Select(id => (IWorkflowBlockFactory)new ScopedBlock(id, owner)).ToArray())], NullLogger.Instance);
+        new([], [new Registration(blockTypeIds.Select(id => (IWorkflowBlockFactory)new ScopedBlock(id, owner)).ToArray())], true, NullLogger.Instance);
 
     internal static LiveBlockRun Run(string workflowName) =>
         new(Guid.NewGuid(), Guid.NewGuid(), workflowName, WorkflowExecutionStateStatus.Running);

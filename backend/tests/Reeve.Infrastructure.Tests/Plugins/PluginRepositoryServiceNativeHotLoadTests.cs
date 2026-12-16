@@ -969,7 +969,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     private static (Reeve.Infrastructure.Automations.WorkflowBlockRegistry Registry, ReeveWorkflow.Abstractions.IWorkflowBlockFactory Booted, NativeRegisterOutcome Registration)
         PreparedBlocks(ReeveWorkflow.Abstractions.IWorkflowBlockFactory incoming)
     {
-        var registry = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []);
+        var registry = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true);
         var booted = TestBlockFactory.Int(SwapBlock, "Count");
         registry.ReplaceOwnedBlocks("com.example.native", [booted]);
         var ledger = new Rt.NativeBootLedger();

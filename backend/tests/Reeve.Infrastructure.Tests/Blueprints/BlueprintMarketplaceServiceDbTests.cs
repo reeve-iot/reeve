@@ -72,7 +72,7 @@ public sealed class BlueprintMarketplaceServiceDbTests
             RecentUpdatesDays = 30,
         });
         return new BlueprintMarketplaceService(db, null!, null!, NoOpAudit(), clock ?? Clock(), opts,
-            objectStorageProvider ?? CreateObjectStorageProvider(), Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []));
+            objectStorageProvider ?? CreateObjectStorageProvider(), Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true));
     }
 
     private static Guid SeedRepo(ReeveDbContext db, string url = "https://github.com/owner/repo", bool enabled = true)
@@ -370,7 +370,7 @@ public sealed class BlueprintMarketplaceServiceDbTests
             SeedCacheEntry(db, provider, repoId, $"bp-{i}", $"Blueprint {i:00}");
 
         var opts = Options.Create(new BlueprintMarketplaceOptions { MarketplacePageSize = 3, KeepLastVersions = 5, RecentUpdatesDays = 30 });
-        var svc = new BlueprintMarketplaceService(db, null!, null!, NoOpAudit(), Clock(), opts, provider, Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []));
+        var svc = new BlueprintMarketplaceService(db, null!, null!, NoOpAudit(), Clock(), opts, provider, Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true));
 
         var result = await svc.ListAsync(new BlueprintMarketplaceListRequest(null, null, null, null, Page: 1, PageSize: null));
 
@@ -434,7 +434,7 @@ public sealed class BlueprintMarketplaceServiceDbTests
             .Should().Be(5);
 
         var opts = Options.Create(new BlueprintMarketplaceOptions { KeepLastVersions = 5, MarketplacePageSize = 30, RecentUpdatesDays = 30 });
-        var svc = new BlueprintMarketplaceService(db, null!, null!, NoOpAudit(), Clock(now.AddDays(1)), opts, provider, Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []));
+        var svc = new BlueprintMarketplaceService(db, null!, null!, NoOpAudit(), Clock(now.AddDays(1)), opts, provider, Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true));
 
         await svc.RecordInstallAsync(repoId, "target-bp", "1.5.0", "{}", "{}", Installer);
 
@@ -554,7 +554,7 @@ public sealed class BlueprintMarketplaceServiceDbTests
 
     private static WorkflowService MakeRealWorkflowService(ReeveDbContext db, ISystemClock clock)
     {
-        var blocks = new WorkflowBlockRegistry([new Reeve.Infrastructure.Automations.Blocks.CSharpScriptBlockFactory()], []);
+        var blocks = new WorkflowBlockRegistry([new Reeve.Infrastructure.Automations.Blocks.CSharpScriptBlockFactory()], [], true);
         return new(
             db,
             db.WorkflowStore(),
@@ -581,8 +581,8 @@ public sealed class BlueprintMarketplaceServiceDbTests
             RecentUpdatesDays = 30,
         });
         return new BlueprintMarketplaceService(db, workflowService,
-            WorkflowContextForTests.DraftPublisherFor(db, new WorkflowBlockRegistry([new Reeve.Infrastructure.Automations.Blocks.CSharpScriptBlockFactory()], [])), NoOpAudit(), clock, opts,
-            objectStorageProvider, authorization ?? Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []));
+            WorkflowContextForTests.DraftPublisherFor(db, new WorkflowBlockRegistry([new Reeve.Infrastructure.Automations.Blocks.CSharpScriptBlockFactory()], [], true)), NoOpAudit(), clock, opts,
+            objectStorageProvider, authorization ?? Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true));
     }
 
     private static BlueprintInstall SeedPriorInstallWithSnapshot(

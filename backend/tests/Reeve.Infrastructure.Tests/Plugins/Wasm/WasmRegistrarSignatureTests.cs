@@ -77,7 +77,7 @@ public sealed class WasmRegistrarSignatureTests : IDisposable
         return new WasmRegistrar(
             runtime,
             registry,
-            new WorkflowBlockRegistry(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>()),
+            new WorkflowBlockRegistry(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>(), true),
             new TriggerPluginRegistry(Array.Empty<ITriggerPluginFactory>(), Array.Empty<ITriggerPluginRegistration>()),
             services.GetRequiredService<IServiceScopeFactory>(),
             NullLoggerFactory.Instance,

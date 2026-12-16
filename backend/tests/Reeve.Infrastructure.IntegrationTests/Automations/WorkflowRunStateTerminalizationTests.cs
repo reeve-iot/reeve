@@ -77,7 +77,7 @@ public sealed class WorkflowRunStateTerminalizationTests
             scopeFactory, Substitute.For<ILogger<WorkflowExecutionStateStore>>());
 
         var engine = TestWorkflowEngine.Create(
-            scopeFactory, new WorkflowBlockRegistry([factory], []),
+            scopeFactory, new WorkflowBlockRegistry([factory], [], true),
             Substitute.For<ILoggerFactory>(), TestDomainMetrics.Create(),
             Substitute.For<IWorkflowExecutionNotifier>(),
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()),

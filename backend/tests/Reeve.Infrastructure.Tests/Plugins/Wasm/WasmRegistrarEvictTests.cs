@@ -18,7 +18,7 @@ public sealed class WasmRegistrarEvictTests
 
     private readonly IWasmRuntime _runtime = Substitute.For<IWasmRuntime>();
     private readonly Dictionary<IWasmModule, WasmBlockDescriptor[]> _blocksByModule = [];
-    private readonly WorkflowBlockRegistry _blocks = new([], []);
+    private readonly WorkflowBlockRegistry _blocks = new([], [], true);
     private readonly WasmRegistrar _registrar;
 
     public WasmRegistrarEvictTests()

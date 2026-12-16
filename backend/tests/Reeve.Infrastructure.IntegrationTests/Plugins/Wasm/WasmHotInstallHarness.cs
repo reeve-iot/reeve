@@ -91,7 +91,7 @@ internal sealed class WasmHotInstallHarness : IDisposable
 
         var blockRegistry = new WorkflowBlockRegistry(
             Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>(),
-            NullLogger<WorkflowBlockRegistry>.Instance);
+            true, NullLogger<WorkflowBlockRegistry>.Instance);
         var triggerRegistry = new TriggerPluginRegistry(
             Array.Empty<ITriggerPluginFactory>(), Array.Empty<ITriggerPluginRegistration>());
         var pluginRegistry = new PluginRegistry(

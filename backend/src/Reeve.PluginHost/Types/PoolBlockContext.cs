@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
 using ReeveWorkflow.Abstractions;
@@ -7,7 +8,7 @@ namespace Reeve.PluginHost.Types;
 
 internal static class PoolBlockContext
 {
-    public static WorkflowBlockContext Build(PoolTypeScope scope, BlockExecuteRequest request) =>
+    public static WorkflowBlockContext Build(PoolTypeScope scope, BlockExecuteRequest request, CancellationToken cancellationToken) =>
         new()
         {
             ExecutionId = request.ExecutionId,
@@ -15,7 +16,7 @@ internal static class PoolBlockContext
             NodeId = request.NodeId,
             DeclaredOutputs = request.DeclaredOutputs,
             Logger = scope.HostServices.Logger,
-            HostServices = new PoolBlockHostServices(scope.HostServices),
+            HostServices = new PoolBlockHostServices(scope.HostServices, new PoolScriptHostServices(scope, request, cancellationToken)),
             Services = DenyAllServiceProvider.Instance,
             Types = new Dictionary<string, ClosedPortType>(),
             Expressions = ExpressionRefusal.Instance,
@@ -24,15 +25,18 @@ internal static class PoolBlockContext
         };
 }
 
-internal sealed class PoolBlockHostServices(PoolHostServices inner) : IWorkflowHostServices
+internal sealed class PoolBlockHostServices(PoolHostServices inner, IScriptHostServices script) : IWorkflowHostServices
 {
     public IReadOnlyCollection<string> GrantedPermissions => inner.GrantedPermissions;
 
     public T? TryGet<T>()
-        where T : class => inner.TryGet<T>();
+        where T : class =>
+        typeof(T) == typeof(IScriptHostServices)
+            ? inner.GrantedPermissions.Contains(PluginPermissions.WorkflowsScriptHost, StringComparer.Ordinal) ? (T)script : null
+            : inner.TryGet<T>();
 
     public bool Has<T>()
-        where T : class => inner.TryGet<T>() is not null;
+        where T : class => TryGet<T>() is not null;
 }
 
 internal sealed class PoolBlockSecrets(PoolTypeScope scope, Guid? revealHandle) : IWorkflowBlockSecrets

@@ -19,7 +19,7 @@ public sealed class AutomationServicesTests
 {
     private readonly ISystemClock _clock = Substitute.For<ISystemClock>();
     private readonly TriggerPluginRegistry _triggerRegistry = new([], []);
-    private readonly WorkflowBlockRegistry _blockRegistry = new([], []);
+    private readonly WorkflowBlockRegistry _blockRegistry = new([], [], true);
 
     public AutomationServicesTests()
     {

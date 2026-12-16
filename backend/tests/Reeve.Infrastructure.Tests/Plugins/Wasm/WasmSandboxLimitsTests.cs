@@ -95,7 +95,7 @@ public sealed class WasmSandboxLimitsTests : IDisposable
         string behaviour, bool completes)
     {
         using var runtime = Runtime();
-        var blocks = new WorkflowBlockRegistry(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>());
+        var blocks = new WorkflowBlockRegistry(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>(), true);
         var manifest = Install(WasmGuestModule.Build(
             new WasmGuestBehaviour.Answer(WasmGuestModule.BlockDescriptor(BlockTypeId)), Execute(behaviour)));
         (await Registrar(runtime, blocks).RegisterOrReplaceAsync(manifest, null, CancellationToken.None))

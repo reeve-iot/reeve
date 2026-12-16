@@ -246,7 +246,7 @@ public sealed class FireDedupGateTests
             countingFactory.Outputs.Returns(Array.Empty<BlockPortDefinition>());
             countingFactory.Create().Returns(countingPlugin);
 
-            var blockRegistry = new WorkflowBlockRegistry([countingFactory], []);
+            var blockRegistry = new WorkflowBlockRegistry([countingFactory], [], true);
             if (compilerBlocks is not null)
                 compilerBlocks.Inner = blockRegistry;
 

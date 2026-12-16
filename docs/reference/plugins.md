@@ -219,7 +219,10 @@ sub-canvas executor, and its expression evaluator throws. A block that declares 
 port is refused on its own: the plugin installs and its other blocks and types load, and the replica logs the refused
 block with every rule it breaks. The rule is the same for a WASM block descriptor. A native plugin's block may declare
 dynamic ports: the node's `InputPorts` and `OutputPorts` configuration lists them with their types, and the pool reads
-each input by the type the backend sends with it. `IsIdempotent` and `IsPrivileged` are allowed. See
+each input by the type the backend sends with it. `IsIdempotent` and `IsPrivileged` are allowed. The id `CSharpScript`
+is reserved for the C# script block: only a privileged block of the plugin type `csharp-script` may register it, while
+C# scripting is on and the built-in block is absent, and it reaches the backend as the run's owner through
+`IScriptHostServices` when its grant holds `workflows.script-host`. See
 [plugin authoring](../development/plugin-authoring.md#workflow-blocks-are-actions).
 
 ## Permissions

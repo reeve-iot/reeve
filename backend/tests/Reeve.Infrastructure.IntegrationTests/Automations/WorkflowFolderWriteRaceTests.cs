@@ -13,7 +13,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Automations;
 [Collection("InfrastructureIntegration")]
 public sealed class WorkflowFolderWriteRaceTests
 {
-    private static readonly WorkflowBlockRegistry NoBlocks = new([], []);
+    private static readonly WorkflowBlockRegistry NoBlocks = new([], [], true);
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 10, 11, 12, 0, 0, TimeSpan.Zero));
 
     private sealed record Setup(ReeveDbContext Db, string DbName, Guid UserId, AutomationFolder Doomed, Workflow Existing);

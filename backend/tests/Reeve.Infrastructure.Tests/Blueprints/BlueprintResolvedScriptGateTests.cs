@@ -52,7 +52,7 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
         shell.BlockTypeId.Returns(PluginShellBlock);
         shell.DisplayName.Returns("Shell");
         shell.IsPrivileged.Returns(true);
-        return new WorkflowBlockRegistry([new CSharpScriptBlockFactory(), shell], []);
+        return new WorkflowBlockRegistry([new CSharpScriptBlockFactory(), shell], [], true);
     }
 
     private BlueprintRepositoryService Service() => new(

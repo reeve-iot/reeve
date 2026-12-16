@@ -79,6 +79,7 @@ internal sealed class ScopeRig : IAsyncDisposable
             new DeviceHostEndpoints(hostEndpoints),
             new StorageHostEndpoints(hostEndpoints, Handles),
             new BlockHostEndpoints(hostEndpoints, Handles),
+            new ScriptHostEndpoints(hostEndpoints, ScriptHosts, NullLogger<ScriptHostEndpoints>.Instance),
             new TriggerHostEndpoints(hostEndpoints, Arms),
         ];
         source = poolSource = new ConnectingScopePool(endpoints, Lifetime);
@@ -87,6 +88,8 @@ internal sealed class ScopeRig : IAsyncDisposable
     }
 
     public FixedPoolHostRefusals Refusals { get; } = FixedPoolHostRefusals.Never();
+
+    public RecordingScriptHosts ScriptHosts { get; } = new();
 
     public PoolFailures Failures { get; }
 

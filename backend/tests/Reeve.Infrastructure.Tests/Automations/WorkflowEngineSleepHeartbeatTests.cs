@@ -107,7 +107,7 @@ public sealed class WorkflowEngineSleepHeartbeatTests : IDisposable
         var workflow = await SeedSleepWorkflowAsync(userId, durationMs);
 
         var store = new RenewTrackingStateStore();
-        var registry = new WorkflowBlockRegistry([new WaitForDurationBlockFactory()], []);
+        var registry = new WorkflowBlockRegistry([new WaitForDurationBlockFactory()], [], true);
         var clock = new TimerCountingClock();
         var engine = TestWorkflowEngine.Create(
             _scopeFactory, registry, _loggerFactory,
@@ -164,7 +164,7 @@ public sealed class WorkflowEngineSleepHeartbeatTests : IDisposable
         var workflow = await SeedSleepWorkflowAsync(userId, durationMs);
 
         var store = new PeerStealStateStore(stealOwnerId: "replica-peer");
-        var registry = new WorkflowBlockRegistry([new WaitForDurationBlockFactory()], []);
+        var registry = new WorkflowBlockRegistry([new WaitForDurationBlockFactory()], [], true);
         var clock = new TimerCountingClock();
         var engine = TestWorkflowEngine.Create(
             _scopeFactory, registry, _loggerFactory,

@@ -30,7 +30,7 @@ public sealed class WorkflowBlockRegistryGenerationTests
         """,
         null, null, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
 
-    private static WorkflowBlockRegistry Empty() => new([], []);
+    private static WorkflowBlockRegistry Empty() => new([], [], true);
 
     private static async Task<CompilationVerdict> CompileAsync(WorkflowCompilationService compiler, WorkflowVersion version) =>
         await compiler.EnsureAsync(version, null, CancellationToken.None);

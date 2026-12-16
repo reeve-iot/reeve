@@ -30,7 +30,7 @@ internal static class GateTestKit
             changeLog ?? Substitute.For<Reeve.Cluster.IChangeLog>(), time ?? TimeProvider.System, NullLogger<DeviceModelGate>.Instance);
 
     public static IWorkflowDraftRewriter Drafts(ReeveDbContext db) =>
-        new WorkflowDraftRewriter(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, new WorkflowBlockRegistry([], [])));
+        new WorkflowDraftRewriter(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, new WorkflowBlockRegistry([], [], true)));
 
     public static IServiceCollection AddGate(IServiceCollection services)
     {

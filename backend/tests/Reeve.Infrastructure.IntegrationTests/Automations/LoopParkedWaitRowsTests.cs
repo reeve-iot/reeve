@@ -70,7 +70,7 @@ public sealed class LoopParkedWaitRowsTests
         [
             new ForLoopBlockFactory(), new WaitTemplateBlockFactory(), new WaitForTriggerBlockFactory(),
             new AuthorizingSubWorkflowBlockFactory()
-        ], []);
+        ], [], true);
         var notifier = Substitute.For<Reeve.Application.Automations.IWorkflowExecutionNotifier>();
 
         var engine = TestWorkflowEngine.Create(

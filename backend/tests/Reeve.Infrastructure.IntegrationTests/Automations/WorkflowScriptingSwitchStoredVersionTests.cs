@@ -305,7 +305,7 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => DateTimeOffset.UtcNow);
-        var blocks = new WorkflowBlockRegistry([], []);
+        var blocks = new WorkflowBlockRegistry([], [], true);
         return new WorkflowService(
             db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, clock), WorkflowContextForTests.CatalogOver(db, blocks),
             clock, blocks, new TriggerPluginRegistry([], []), Substitute.For<IAuditWriter>(), Substitute.For<IDeviceModelRevalidator>(),

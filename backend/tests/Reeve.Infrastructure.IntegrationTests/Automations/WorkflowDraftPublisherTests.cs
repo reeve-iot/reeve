@@ -15,7 +15,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Automations;
 public sealed class WorkflowDraftPublisherTests
 {
     private static readonly WorkflowBlockRegistry Blocks =
-        new([new MathBlockFactory(), new AuthorizingSubWorkflowBlockFactory()], []);
+        new([new MathBlockFactory(), new AuthorizingSubWorkflowBlockFactory()], [], true);
 
     [Fact]
     public async Task A_chain_of_three_given_caller_first_is_published_callee_first()

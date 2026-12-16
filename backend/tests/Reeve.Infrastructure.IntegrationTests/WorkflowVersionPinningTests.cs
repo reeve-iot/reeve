@@ -121,7 +121,7 @@ public sealed class WorkflowVersionPinningTests
         var alphaF = Substitute.For<IWorkflowBlockFactory>(); alphaF.BlockTypeId.Returns("alpha"); alphaF.Create().Returns(alpha);
         var betaF = Substitute.For<IWorkflowBlockFactory>(); betaF.BlockTypeId.Returns("beta"); betaF.Create().Returns(beta);
 
-        var registry = new WorkflowBlockRegistry([new WaitForTriggerBlockFactory(), alphaF, betaF], []);
+        var registry = new WorkflowBlockRegistry([new WaitForTriggerBlockFactory(), alphaF, betaF], [], true);
         var resumer = TestWorkflowEngine.Resumer(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
@@ -178,7 +178,7 @@ public sealed class WorkflowVersionPinningTests
             .Returns(new Dictionary<string, object?> { ["ran"] = "beta" });
         var alphaF = Substitute.For<IWorkflowBlockFactory>(); alphaF.BlockTypeId.Returns("alpha"); alphaF.Create().Returns(alpha);
         var betaF = Substitute.For<IWorkflowBlockFactory>(); betaF.BlockTypeId.Returns("beta"); betaF.Create().Returns(beta);
-        var registry = new WorkflowBlockRegistry([alphaF, betaF], []);
+        var registry = new WorkflowBlockRegistry([alphaF, betaF], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()),
             runState: stateStore);
@@ -227,7 +227,7 @@ public sealed class WorkflowVersionPinningTests
         betaF.BlockTypeId.Returns("beta");
         betaF.Create().Returns(beta);
 
-        var registry = new WorkflowBlockRegistry([alphaF, betaF], []);
+        var registry = new WorkflowBlockRegistry([alphaF, betaF], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
@@ -259,7 +259,7 @@ public sealed class WorkflowVersionPinningTests
 
         var idemF = Substitute.For<IWorkflowBlockFactory>(); idemF.BlockTypeId.Returns("idem"); idemF.IsIdempotent.Returns(true);
         var nonF = Substitute.For<IWorkflowBlockFactory>(); nonF.BlockTypeId.Returns("nonidem"); nonF.IsIdempotent.Returns(false);
-        var registry = new WorkflowBlockRegistry([idemF, nonF], []);
+        var registry = new WorkflowBlockRegistry([idemF, nonF], [], true);
         var engine = TestWorkflowEngine.Create(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
@@ -313,7 +313,7 @@ public sealed class WorkflowVersionPinningTests
         };
         var payloadJson = JsonSerializer.Serialize(payload);
 
-        var registry = new WorkflowBlockRegistry([], []);
+        var registry = new WorkflowBlockRegistry([], [], true);
         var resumer = TestWorkflowEngine.Resumer(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
@@ -379,7 +379,7 @@ public sealed class WorkflowVersionPinningTests
         });
 
         var resumer = TestWorkflowEngine.Resumer(
-            _scopeFactory, new WorkflowBlockRegistry([], []), _loggerFactory, TestDomainMetrics.Create(), _notifier,
+            _scopeFactory, new WorkflowBlockRegistry([], [], true), _loggerFactory, TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
         var outcome = await resumer.ResumeFromSuspensionAsync(new ResumeContext
@@ -504,7 +504,7 @@ public sealed class WorkflowVersionPinningTests
         childbetaF.Create().Returns(childbetaBlock);
 
         var registry = new WorkflowBlockRegistry(
-            [new WaitForTriggerBlockFactory(), new AuthorizingSubWorkflowBlockFactory(), childalphaF, childbetaF], []);
+            [new WaitForTriggerBlockFactory(), new AuthorizingSubWorkflowBlockFactory(), childalphaF, childbetaF], [], true);
         var resumer = TestWorkflowEngine.Resumer(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
@@ -652,7 +652,7 @@ public sealed class WorkflowVersionPinningTests
         _serviceProvider.GetService(typeof(IWorkflowEngine)).Returns(innerEngine);
         _serviceProvider.GetService(typeof(Reeve.Infrastructure.Automations.IWorkflowEnabledGate)).Returns(TestWorkflowEnabledGate.AllEnabled);
 
-        var registry = new WorkflowBlockRegistry([new AuthorizingSubWorkflowBlockFactory(), childCurrentF], []);
+        var registry = new WorkflowBlockRegistry([new AuthorizingSubWorkflowBlockFactory(), childCurrentF], [], true);
 
         var engine = TestWorkflowEngine.Create(
             _scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
@@ -684,7 +684,7 @@ public sealed class WorkflowVersionPinningTests
     private void RegisterScopedServices(Reeve.Infrastructure.Persistence.ReeveDbContext db)
     {
         WorkflowContextForTests.ServedBy(_serviceProvider, db);
-        var blocks = new WorkflowBlockRegistry([], []);
+        var blocks = new WorkflowBlockRegistry([], [], true);
         _serviceProvider.GetService(typeof(IWorkflowService)).Returns(new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks), new TestClock(DateTimeOffset.UtcNow), blocks, new TriggerPluginRegistry([], []), Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All));
     }
 

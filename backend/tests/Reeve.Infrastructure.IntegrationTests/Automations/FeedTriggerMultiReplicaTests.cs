@@ -129,7 +129,7 @@ public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime, IClassFixture
         factory.Outputs.Returns(Array.Empty<BlockPortDefinition>());
         factory.Create().Returns(plugin);
 
-        var registry = new WorkflowBlockRegistry([factory], []);
+        var registry = new WorkflowBlockRegistry([factory], [], true);
 
         var engine = TestWorkflowEngine.Create(
             scopeFactory,

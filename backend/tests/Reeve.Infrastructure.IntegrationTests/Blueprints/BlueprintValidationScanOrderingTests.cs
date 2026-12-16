@@ -258,7 +258,7 @@ public sealed class BlueprintValidationScanOrderingTests
     {
         var entityResolver = Substitute.For<IBlueprintEntityResolver>();
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions()));
-        var blockRegistry = new WorkflowBlockRegistry([new MathBlockFactory()], []);
+        var blockRegistry = new WorkflowBlockRegistry([new MathBlockFactory()], [], true);
 
         return new BlueprintRepositoryService(
             db, db.WorkflowStore(), Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),

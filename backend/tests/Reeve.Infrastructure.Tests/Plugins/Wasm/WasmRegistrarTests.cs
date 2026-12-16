@@ -84,7 +84,7 @@ public sealed class WasmRegistrarTests
             new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()));
 
     private static WorkflowBlockRegistry EmptyBlockRegistry() =>
-        new(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>());
+        new(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>(), true);
 
     private static TriggerPluginRegistry EmptyTriggerRegistry() =>
         new(Array.Empty<ITriggerPluginFactory>(), Array.Empty<ITriggerPluginRegistration>());
@@ -539,7 +539,7 @@ public sealed class WasmRegistrarTests
         var builtInBlock = new FakeNativeBlockFactory("shared-block");
         var blockRegistry = new WorkflowBlockRegistry(
             new IWorkflowBlockFactory[] { builtInBlock },
-            Array.Empty<IWorkflowBlockRegistration>());
+            Array.Empty<IWorkflowBlockRegistration>(), true);
 
         var dir = CreateWasmInstall("wasm-block", "block.wasm");
         var runtime = Substitute.For<IWasmRuntime>();

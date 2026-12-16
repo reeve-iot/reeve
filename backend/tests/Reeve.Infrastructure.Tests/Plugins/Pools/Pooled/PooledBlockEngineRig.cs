@@ -51,7 +51,7 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
     {
         Container = container;
         Owners = owners;
-        Registry = new WorkflowBlockRegistry([Capture], [], NullLogger<WorkflowBlockRegistry>.Instance);
+        Registry = new WorkflowBlockRegistry([Capture], [], true, NullLogger<WorkflowBlockRegistry>.Instance);
         Live = live ? new PooledLiveParts(container) : null;
         if (live)
         {

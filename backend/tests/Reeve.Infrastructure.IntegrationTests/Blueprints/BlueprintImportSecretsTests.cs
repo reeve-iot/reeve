@@ -34,7 +34,7 @@ public sealed class BlueprintImportSecretsTests
         inputs = Array.Empty<object>(),
     });
 
-    private static WorkflowBlockRegistry Blocks() => new([new SsrfGuardedHttpRequestBlockFactory()], []);
+    private static WorkflowBlockRegistry Blocks() => new([new SsrfGuardedHttpRequestBlockFactory()], [], true);
 
     private static async Task<Dictionary<string, string>?> HeadersOfAsync(ReeveDbContext db, Guid workflowId)
     {

@@ -195,7 +195,7 @@ internal static class TestWorkflowEngine
     public static WorkflowRunResumer InertResumer(IWorkflowRunScopeFactory? runScopes = null) =>
         Resumer(
             new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            new WorkflowBlockRegistry([], []),
+            new WorkflowBlockRegistry([], [], true),
             NullLoggerFactory.Instance,
             new NullWorkflowMetrics(),
             new NullWorkflowNodeObserver(),

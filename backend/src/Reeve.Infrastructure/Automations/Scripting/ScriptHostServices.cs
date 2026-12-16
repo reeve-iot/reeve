@@ -91,7 +91,7 @@ internal sealed class ScriptHostServices : IScriptHostServices
                 openAlerts = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Security.OpenEgressAlerts>();
             }
             var sink = new Reeve.Infrastructure.Plugins.WorkflowHttpCallSink(
-                _httpCallRecorder, nodeId: $"script:{ExecutionId:N}", blockTypeId: "CSharpScript", openAlerts,
+                _httpCallRecorder, nodeId: $"script:{ExecutionId:N}", blockTypeId: WorkflowScriptingSwitch.ScriptBlockTypeId, openAlerts,
                 blockedEgress: blockedEgress, subsystem: "core:script",
                 workflowExecutionId: ExecutionId, actorUserId: OwnerUserId);
             var logging = new Reeve.Infrastructure.Plugins.LoggingHttpHandler(
@@ -145,6 +145,14 @@ internal sealed class ScriptHostServices : IScriptHostServices
 
     private const int MaxTriggerDepth = 10;
 
+    internal static ImmutableStack<Guid> CurrentTriggerChain => _triggerChain.Value ?? ImmutableStack<Guid>.Empty;
+
+    internal static async Task<TResult> WithTriggerChainAsync<TResult>(ImmutableStack<Guid> chain, Func<Task<TResult>> body)
+    {
+        _triggerChain.Value = chain;
+        return await body().ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyDictionary<string, object?>> TriggerWorkflowAsync(Guid workflowId, IReadOnlyDictionary<string, object?>? inputs = null, CancellationToken cancellationToken = default)
     {
         var ct = cancellationToken == default ? CancellationToken : cancellationToken;
@@ -164,7 +172,7 @@ internal sealed class ScriptHostServices : IScriptHostServices
             return null;
         }, ct);
 
-        var chain = _triggerChain.Value ?? ImmutableStack<Guid>.Empty;
+        var chain = CurrentTriggerChain;
         if (chain.Contains(workflowId))
             throw new InvalidOperationException(
                 $"Workflow trigger cycle detected: workflow '{workflowId}' is already running on this trigger chain.");

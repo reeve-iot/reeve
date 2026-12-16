@@ -177,7 +177,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         Options.Create(new BlueprintMarketplaceOptions()), provider,
         Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()),
         Substitute.For<Reeve.Cluster.IChangeLog>(), new IndexesConfigFromRows(db), DeploymentCapabilities.All,
-        new WorkflowBlockRegistry([], []));
+        new WorkflowBlockRegistry([], [], true));
 
     [Fact]
     public async Task A_repair_that_keeps_the_catalogue_version_adds_no_install_history_row()
@@ -1365,7 +1365,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         var credentialStore = Substitute.For<IRepositoryCredentialStore>();
         var ssrfGuard = new SsrfGuard(Options.Create(new SsrfGuardOptions()), NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
 
-        var blockRegistry = blocks ?? new WorkflowBlockRegistry([new MathBlockFactory(), new CSharpScriptBlockFactory()], []);
+        var blockRegistry = blocks ?? new WorkflowBlockRegistry([new MathBlockFactory(), new CSharpScriptBlockFactory()], [], true);
         var workflowService = BuildWorkflowService(db, clock, blockRegistry, codec);
 
         return new BlueprintRepositoryService(

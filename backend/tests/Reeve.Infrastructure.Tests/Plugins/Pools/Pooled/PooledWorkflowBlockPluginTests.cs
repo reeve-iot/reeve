@@ -766,7 +766,7 @@ public sealed partial class PooledWorkflowBlockPluginTests
 
         var failure = await FailureAsync(() => scope.CallAsync(
             BlockTargets.Execute,
-            new BlockExecuteRequest("b", new Dictionary<string, JsonElement>(), null, Guid.NewGuid(), Guid.NewGuid(), [], null, null),
+            new BlockExecuteRequest("b", new Dictionary<string, JsonElement>(), null, Guid.NewGuid(), Guid.NewGuid(), [], null, null, DateTimeOffset.UnixEpoch),
             PoolPluginJson.Default.BlockExecuteRequest,
             PoolPluginJson.Default.BlockExecuteResponse,
             null,

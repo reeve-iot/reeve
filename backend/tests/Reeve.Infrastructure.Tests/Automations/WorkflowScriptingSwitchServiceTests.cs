@@ -42,7 +42,7 @@ public sealed class WorkflowScriptingSwitchServiceTests
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var blocks = new WorkflowBlockRegistry([], []);
+        var blocks = new WorkflowBlockRegistry([], [], true);
         return new WorkflowService(
             db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks),
             clock, blocks, new TriggerPluginRegistry([], []), Substitute.For<IAuditWriter>(),
@@ -101,7 +101,7 @@ public sealed class WorkflowScriptingSwitchServiceTests
     private static Task<Reeve.Infrastructure.Blueprints.BlueprintGatedContent> GateAsync(
         Reeve.Application.Authorization.IAuthorizationService authorization) =>
         new Reeve.Infrastructure.Blueprints.BlueprintScriptGate(
-            authorization, Substitute.For<IAuditWriter>(), Off, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []))
+            authorization, Substitute.For<IAuditWriter>(), Off, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true))
             .GateContentAsync(
                 new Reeve.Infrastructure.Blueprints.BlueprintGateRequest(
                     Guid.NewGuid(), "scripted-bp", Reeve.Domain.Entities.BlueprintTrustLevel.Verified, ApproveScripts: true, "blueprint-install"),
@@ -144,7 +144,7 @@ public sealed class WorkflowScriptingSwitchServiceTests
 
         var gated = await new Reeve.Infrastructure.Blueprints.BlueprintScriptGate(
                 Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Substitute.For<IAuditWriter>(), Off,
-                new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []))
+                new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true))
             .GateContentAsync(
                 new Reeve.Infrastructure.Blueprints.BlueprintGateRequest(
                     Guid.NewGuid(), "plain-bp", Reeve.Domain.Entities.BlueprintTrustLevel.Verified, ApproveScripts: false, "blueprint-install"),

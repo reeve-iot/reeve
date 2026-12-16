@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Reeve.Contracts.Serialization;
+using Reeve.Infrastructure.Automations.Scripting;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -23,16 +24,18 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
         }
 
         RefuseInputsNamedAsOutputs(inputs);
+        var run = new PooledRunContext(context.UserId, context.ExecutionId, ScriptHostServices.CurrentTriggerChain);
         var written = WriteInputs(inputs, context);
         var forwarding = host.Scope.Runtime.Forwarding;
         return forwarding.DestinationOf(owner.PluginTypeId) is { } destination
-            ? await ForwardAsync(forwarding, destination, inputs, written, context, cancellationToken).ConfigureAwait(false)
-            : await ExecuteHereAsync(host, inputs, written, context, cancellationToken).ConfigureAwait(false);
+            ? await ForwardAsync(forwarding, destination, host.Scope.Runtime.Clock.UtcNow, inputs, written, context, cancellationToken).ConfigureAwait(false)
+            : await ExecuteHereAsync(host, run, inputs, written, context, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyDictionary<string, object?>> ForwardAsync(
         PooledBlockForwarding forwarding,
         PoolTypeForwardDestination destination,
+        DateTimeOffset hostTime,
         IReadOnlyDictionary<string, object?> inputs,
         Dictionary<string, JsonElement> written,
         WorkflowBlockContext context,
@@ -47,7 +50,7 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
                 destination,
                 new BlockExecuteRequest(
                     blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], reveal is null ? null : Guid.NewGuid(),
-                    PooledInputTypes.Of(context.Types, written.Keys)),
+                    PooledInputTypes.Of(context.Types, written.Keys), hostTime),
                 Guid.NewGuid(),
                 reveal,
                 cancellationToken).ConfigureAwait(false);
@@ -69,6 +72,7 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
 
     private async Task<IReadOnlyDictionary<string, object?>> ExecuteHereAsync(
         PooledBlockHostServices host,
+        PooledRunContext run,
         IReadOnlyDictionary<string, object?> inputs,
         Dictionary<string, JsonElement> written,
         WorkflowBlockContext context,
@@ -77,7 +81,7 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
         PooledScope scope;
         try
         {
-            scope = await host.Scope.PoolScopeAsync(owner, host.Facade, cancellationToken).ConfigureAwait(false);
+            scope = await host.Scope.PoolScopeAsync(owner, host.Facade, run, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not ObjectDisposedException)
         {
@@ -92,12 +96,13 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
                 BlockTargets.Execute,
                 new BlockExecuteRequest(
                     blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], reveal?.Handle,
-                    PooledInputTypes.Of(context.Types, written.Keys)),
+                    PooledInputTypes.Of(context.Types, written.Keys), runtime.Clock.UtcNow),
                 PoolPluginJson.Default.BlockExecuteRequest,
                 PoolPluginJson.Default.BlockExecuteResponse,
                 deadline: null,
                 cancellationToken,
-                PoolWork.Blocks).ConfigureAwait(false);
+                PoolWork.Blocks,
+                refuseWhenWorkPlacesTaken: !run.TriggerChain.IsEmpty).ConfigureAwait(false);
             return ReadOutputs(response, context);
         }
         catch (Exception exception) when (exception is not (PooledBlockCodedException or PooledBlockException))
@@ -243,6 +248,7 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
         return exception switch
         {
             PooledPluginCallException call => PooledBlockFailures.Map(call, blockTypeId),
+            PooledWorkPlacesTakenException => PooledBlockFailures.NestedPlacesTaken(blockTypeId, owner.PluginTypeId),
             NotSupportedException or TimeoutException => new PooledBlockException(PoolCallLimits.CutMessage(exception.Message)),
             OperationCanceledException => new PooledBlockException($"The pool call of the block '{blockTypeId}' was cancelled while its node was not."),
             _ => exception,

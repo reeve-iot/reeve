@@ -146,7 +146,7 @@ public sealed class ManagedCapabilitiesTests
         using var provider = services.BuildServiceProvider();
 
         var registry = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry(
-            [], provider.GetServices<ReeveWorkflow.Abstractions.IWorkflowBlockRegistration>());
+            [], provider.GetServices<ReeveWorkflow.Abstractions.IWorkflowBlockRegistration>(), true);
 
         (registry.Find("CSharpScript") is not null).Should().Be(scriptBlockExpected);
     }

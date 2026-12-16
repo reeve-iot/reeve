@@ -70,6 +70,13 @@ Upgrading:
 - A native plugin's workflow block may declare dynamic ports: the node lists them with their types, and every input
   reaches the pool with its port type, a dynamic port's included. A node whose input and output share a name fails
   with `plugin-block-port-name-shared`. A WASM block that declares dynamic ports is still refused.
+- **C# scripts in a plugin pool.** A native plugin of type `csharp-script` may register the block `CSharpScript` when
+  its block is privileged, C# scripting is on and the built-in block is not registered. Its scripts get the script host
+  when the plugin holds `workflows.script-host`: every call acts as the workflow owner in the run's execution, `Time`
+  reads the backend's clock, `TriggerWorkflowAsync` waits without a deadline and throws the same refusals as the
+  built-in block, and a block of the type in a workflow a script started fails with `plugin-block-nested-places-taken`
+  when all 16 places of the type, or all 32 block places the types share, are taken. A script host call is refused on an execution forwarded from another
+  backend ([plugins](docs/architecture/plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)).
 - **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
   and stop, removal that keeps the data by default, and boot-time enforcement. A type may be single per installation,
   and a plugin with an application type's id gets no instance ([applications](docs/architecture/applications.md)).

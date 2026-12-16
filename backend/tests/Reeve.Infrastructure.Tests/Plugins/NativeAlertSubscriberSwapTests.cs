@@ -22,7 +22,7 @@ public sealed class NativeAlertSubscriberSwapTests
     private readonly NativeBootLedger _ledger = new();
     private readonly PluginRuntimeRecords _records = TestPluginRuntimeRecords.Create();
     private readonly FakeAlertSubscriberSlots _slots = new();
-    private readonly WorkflowBlockRegistry _blocks = new([], []);
+    private readonly WorkflowBlockRegistry _blocks = new([], [], true);
 
     [Fact]
     public async Task A_plugin_with_blocks_and_an_alert_subscriber_that_both_swap_needs_no_restart()

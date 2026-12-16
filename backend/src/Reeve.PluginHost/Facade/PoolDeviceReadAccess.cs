@@ -69,10 +69,10 @@ internal sealed class PoolDeviceReadAccess(HostCallIdentity identity, HostCalls 
 
     private static T Read<T>(JsonElement element, string target) => PoolAnswers.Read<T>(element, target);
 
-    private static DeviceSummary WithClrValues(DeviceSummary device) =>
+    internal static DeviceSummary WithClrValues(DeviceSummary device) =>
         device with { UnmappedProperties = ClrValues(device.UnmappedProperties) };
 
-    private static DeviceDetail WithClrValues(DeviceDetail device) =>
+    internal static DeviceDetail WithClrValues(DeviceDetail device) =>
         device with { UnmappedProperties = ClrValues(device.UnmappedProperties) };
 
     private static List<DeviceUnmappedProperty> ClrValues(IReadOnlyCollection<DeviceUnmappedProperty> properties) =>
