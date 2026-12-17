@@ -22,10 +22,17 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
     [SingleNodeState("What this process last recorded of each pooled instance it saw observed or refused. A peer replica records what it observed itself, and a restarted process records again from the first observation.")]
     private readonly ConcurrentDictionary<Guid, Recorded> recorded = new();
 
+    [SingleNodeState("The instances each pool's latest observation lists as starting or running, so that this replica does not mark as faulted what a peer's set keeps running. A peer replica keeps its own, and a restarted process learns it from its first observation.")]
+    private readonly ConcurrentDictionary<string, IReadOnlySet<Guid>> live = new(StringComparer.Ordinal);
+
     public void Apply(string poolId, PoolObserved observed)
     {
         var manager = managerOf();
         var seen = observed.Instances.Select(instance => instance.InstanceId).ToHashSet();
+        live[poolId] = observed.Instances
+            .Where(instance => instance.State is InstanceState.Starting or InstanceState.Running)
+            .Select(instance => instance.InstanceId)
+            .ToHashSet();
         foreach (var instance in observed.Instances)
         {
             var typeId = TypeOf(instance.InstanceId);
@@ -46,7 +53,8 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
     {
         var manager = managerOf();
         var listed = refused.Select(instance => instance.InstanceId).ToHashSet();
-        foreach (var instance in refused)
+        var running = live.GetValueOrDefault(poolId) ?? new HashSet<Guid>();
+        foreach (var instance in refused.Where(instance => !running.Contains(instance.InstanceId)))
         {
             var before = recorded.GetValueOrDefault(instance.InstanceId);
             manager.FaultedPlugins[instance.InstanceId] = new StandingFault(instance.PluginTypeId, instance.Text);
@@ -59,7 +67,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
             recorded[instance.InstanceId] = new Recorded(poolId, instance.PluginTypeId, Phase.Refused, 0, instance.Text);
         }
 
-        foreach (var (instanceId, healed) in recorded.Where(pair => pair.Value.PoolId == poolId && pair.Value.Phase == Phase.Refused && !listed.Contains(pair.Key)).ToList())
+        foreach (var (instanceId, healed) in recorded.Where(pair => pair.Value.PoolId == poolId && pair.Value.Phase == Phase.Refused && (!listed.Contains(pair.Key) || running.Contains(pair.Key))).ToList())
         {
             Forget(manager, instanceId, healed);
             recorded.TryRemove(instanceId, out _);
@@ -81,12 +89,20 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         };
     }
 
-    private static void Forget(PluginInstanceManager manager, Guid instanceId, Recorded gone)
+    private void Forget(PluginInstanceManager manager, Guid instanceId, Recorded gone)
     {
         manager.FaultedPlugins.TryRemove(instanceId, out _);
-        if (gone.Phase != Phase.Refused)
+        if (TypeOf(instanceId) is null)
+        {
+            manager.RuntimeRecords.Remove(instanceId);
+        }
+        else
         {
             manager.RuntimeRecords.SetFinal(instanceId, gone.TypeId, null, InstanceStatus.Stopped);
+        }
+
+        if (gone.Phase != Phase.Refused)
+        {
             manager.RuntimeRecords.NoteStopCompleted(instanceId);
         }
     }

@@ -44,7 +44,7 @@ internal static class PoolDesiredSets
             .Where(row => row.Value.IsEnabled && inputs.Assignments.TryPoolOf(row.Value.PluginTypeId) == poolId)
             .Select(row => (Id: row.Key, Row: row.Value, Entry: inputs.Types.Types.GetValueOrDefault(PluginTypeState.Fold(row.Value.PluginTypeId))))
             .Where(member => !PluginTypeState.Uninstalled(member.Entry))
-            .Select(member => new Typed(member.Id, member.Row, member.Entry, builds.LoadOf(member.Row.PluginTypeId)))
+            .Select(member => new Typed(member.Id, member.Row, member.Entry, builds.LoadOf(member.Row.PluginTypeId, member.Entry?.InstalledVersion)))
             .ToList();
         var behind = members
             .Select(member => member.Row.PluginTypeId)

@@ -580,8 +580,8 @@ session ended may be admitted by another replica, which then is the host.
   media origin and plane ingest) goes from the replica that took it straight to the instance, whichever replica started
   it. The health of an instance is the health the supervisor observed on its last ensure. The live WebRTC viewing of a
   camera works on the replica that issued the instance's binding only until the viewer's replica carries the session.
-  The reload, stop and start of an instance by the REST routes still go through the instance manager of the replica that
-  took the call and complete when the next ensure has run. What still goes to the host of the pool's session: a
+  The reload, stop and start of an instance by the REST routes only ask the replica that took the call for an ensure: the
+  call answers at once and the change takes effect when that ensure has run. What still goes to the host of the pool's session: a
   replica that is not the host forwards the start of a configuration, options, repair or action flow (the
   host of the pool owns the flow and every later step of it goes there; where no host is known the start answers
   `not_pool_host`, 503, and a start the host took and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: the flow may have

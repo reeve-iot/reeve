@@ -190,7 +190,7 @@ public sealed class PoolDesiredSetsTests
 
         public string Sha { get; set; } = "sha-1";
 
-        PooledTypeLoad IPooledTypeBuilds.LoadOf(string pluginTypeId) => Loaded.GetValueOrDefault(pluginTypeId) ?? new PooledTypeLoad.Behind();
+        PooledTypeLoad IPooledTypeBuilds.LoadOf(string pluginTypeId, string? installedVersion) => Loaded.GetValueOrDefault(pluginTypeId) ?? new PooledTypeLoad.Behind();
 
         public Task<PooledTypeBuild> BuildAsync(string pluginTypeId, CancellationToken cancellationToken)
         {

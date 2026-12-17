@@ -23,6 +23,7 @@ public sealed class PoolObservationApplierTests
     private readonly Guid instance = Guid.NewGuid();
     private readonly PluginRuntimeRecords records = TestPluginRuntimeRecords.Create();
     private readonly List<Guid> stopCompleted = [];
+    private readonly Dictionary<Guid, PluginInstanceRowState> rows = [];
     private readonly PluginInstanceManager manager;
     private readonly PoolObservationApplier applier;
 
@@ -30,11 +31,14 @@ public sealed class PoolObservationApplierTests
     {
         manager = SupervisionManagers.Build(records);
         records.InstanceStopCompleted += stopCompleted.Add;
-        var generation = Substitute.For<IGeneration>();
-        generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType)
-            .Returns(new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 1) }.ToFrozenDictionary()));
+        rows[instance] = new PluginInstanceRowState(Type, true, 1);
         var generations = Substitute.For<IClusterGenerations>();
-        generations.Current.Returns(generation);
+        generations.Current.Returns(_ =>
+        {
+            var generation = Substitute.For<IGeneration>();
+            generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(rows.ToFrozenDictionary()));
+            return generation;
+        });
         applier = new PoolObservationApplier(() => manager, generations, NullLogger<PoolObservationApplier>.Instance);
     }
 
@@ -104,6 +108,56 @@ public sealed class PoolObservationApplierTests
 
         applier.Refuse(Pool, []);
 
+        manager.FaultedPlugins.Should().NotContainKey(instance);
+    }
+
+    [Fact]
+    public void A_type_refused_here_while_a_peers_set_keeps_the_instance_running_causes_no_fault_no_occurrence_and_no_outage_on_repeated_passes()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        var occurrences = records.Occurrences.ForType(Type).Count;
+
+        for (var pass = 0; pass < 3; pass++)
+        {
+            applier.Apply(Pool, Observed(Running(1)));
+            applier.Refuse(Pool, [new RefusedInstance(instance, Type, "The manifest is missing.")]);
+        }
+
+        manager.FaultedPlugins.Should().NotContainKey(instance);
+        records.Get(instance)!.Status.Should().Be(InstanceStatus.Running);
+        records.Occurrences.ForType(Type).Count.Should().Be(occurrences);
+        stopCompleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_type_refused_here_while_the_pool_lists_the_instance_starting_causes_no_fault()
+    {
+        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting(), [])));
+
+        applier.Refuse(Pool, [new RefusedInstance(instance, Type, "The manifest is missing.")]);
+
+        manager.FaultedPlugins.Should().NotContainKey(instance);
+    }
+
+    [Fact]
+    public void An_instance_whose_row_is_gone_loses_its_record_when_it_leaves_the_observation()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        rows.Clear();
+
+        applier.Apply(Pool, Observed());
+
+        records.Get(instance).Should().BeNull();
+    }
+
+    [Fact]
+    public void A_refusal_that_heals_leaves_the_instance_stopped_and_not_faulted_without_a_text()
+    {
+        applier.Refuse(Pool, [new RefusedInstance(instance, Type, "The manifest is missing.")]);
+
+        applier.Refuse(Pool, []);
+
+        records.Get(instance)!.Status.Should().Be(InstanceStatus.Stopped);
         manager.FaultedPlugins.Should().NotContainKey(instance);
     }
 

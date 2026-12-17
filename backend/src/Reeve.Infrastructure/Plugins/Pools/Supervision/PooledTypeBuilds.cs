@@ -23,7 +23,7 @@ internal sealed record PooledTypeBuild(string AssemblySha256, string FilesDigest
 
 internal interface IPooledTypeBuilds
 {
-    PooledTypeLoad LoadOf(string pluginTypeId);
+    PooledTypeLoad LoadOf(string pluginTypeId, string? installedVersion);
 
     Task<PooledTypeBuild> BuildAsync(string pluginTypeId, CancellationToken cancellationToken);
 }
@@ -41,16 +41,19 @@ internal sealed class RegistryPooledTypeBuilds(
             ? (registry.FindRegistered(pluginTypeId)?.Factory as PooledPluginFactory)?.AssemblyPath
             : null;
 
-    public PooledTypeLoad LoadOf(string pluginTypeId) => registry.FindRegistered(pluginTypeId) switch
+    public PooledTypeLoad LoadOf(string pluginTypeId, string? installedVersion) => registry.FindRegistered(pluginTypeId) switch
     {
         { Factory: PooledPluginFactory } registered => new PooledTypeLoad.Loaded(registered.Version),
         { } => new PooledTypeLoad.Refused($"The plugin type '{pluginTypeId}' does not run in a pool."),
-        null => RefusalRecorded(pluginTypeId) is { } text ? new PooledTypeLoad.Refused(text) : new PooledTypeLoad.Behind(),
+        null => RefusalRecorded(pluginTypeId, installedVersion) is { } text ? new PooledTypeLoad.Refused(text) : new PooledTypeLoad.Behind(),
     };
 
-    private string? RefusalRecorded(string pluginTypeId) =>
-        records().Read(pluginTypeId).Occurrences
-            .Where(occurrence => occurrence.Key.Subject is FaultSubject.Registration)
+    private string? RefusalRecorded(string pluginTypeId, string? installedVersion) =>
+        installedVersion is not null
+        && records().Read(pluginTypeId).Occurrences
+            .Where(occurrence => occurrence.Key.Subject is FaultSubject.Registration
+                && string.Equals(occurrence.Key.Version, installedVersion, StringComparison.Ordinal)
+                && NativePluginRefusals.CodeOf(occurrence.LatestReason) is not null)
             .MaxBy(occurrence => occurrence.LatestSequence) is { } latest
             ? NativePluginRefusals.ProblemOf(latest.LatestReason)
             : null;

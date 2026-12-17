@@ -51,11 +51,7 @@ internal sealed partial class PoolInstanceReconciler(
             var requested = resets.Requested;
             var connected = roster.Connected();
             proxies.Retain(connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal));
-            var settled = await Task.WhenAll(connected.Select(pool => ReconcileAsync(pool, inputs, requested > resets.Consumed, cancellationToken))).ConfigureAwait(false);
-            if (settled.All(done => done))
-            {
-                resets.Consume(requested);
-            }
+            await Task.WhenAll(connected.Select(pool => ReconcileAndSpendAsync(pool, inputs, requested, cancellationToken))).ConfigureAwait(false);
         }
         finally
         {
@@ -98,6 +94,14 @@ internal sealed partial class PoolInstanceReconciler(
         }
     }
 
+    private async Task ReconcileAndSpendAsync(ConnectedPool pool, DesiredInputs inputs, long requested, CancellationToken cancellationToken)
+    {
+        if (await ReconcileAsync(pool, inputs, resets.Pending(pool.PoolId, requested), cancellationToken).ConfigureAwait(false))
+        {
+            resets.Spend(pool.PoolId, requested);
+        }
+    }
+
     private async Task<bool> ReconcileAsync(ConnectedPool pool, DesiredInputs inputs, bool resetting, CancellationToken cancellationToken)
     {
         using var limit = new CancellationTokenSource(EnsureDeadline, clock);
@@ -109,11 +113,17 @@ internal sealed partial class PoolInstanceReconciler(
             {
                 case PoolDesired.Silent silent:
                     Report(pool.PoolId, $"silent: {silent.Reason}", () => LogSilent(logger, pool.PoolId, silent.Reason));
-                    return true;
+                    return false;
                 case PoolDesired.Ready ready:
                     reported.TryRemove(pool.PoolId, out _);
-                    applier.Refuse(pool.PoolId, ready.Refused);
-                    return await EnsureAsync(pool, ready.Set, resetting, bound.Token, cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        return await EnsureAsync(pool, ready.Set, resetting, bound.Token, cancellationToken).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        applier.Refuse(pool.PoolId, ready.Refused);
+                    }
                 default:
                     throw new InvalidOperationException("The desired set of a pool is not a known case.");
             }
@@ -156,7 +166,7 @@ internal sealed partial class PoolInstanceReconciler(
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            return true;
+            return false;
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
         {
@@ -186,14 +196,27 @@ internal sealed partial class PoolInstanceReconciler(
 
 internal sealed class PoolBackoffResets
 {
+    private readonly Lock gate = new();
+    private readonly Dictionary<string, long> spent = new(StringComparer.Ordinal);
     private long requested;
-    private long consumed;
 
     public long Requested => Volatile.Read(ref requested);
 
-    public long Consumed => Volatile.Read(ref consumed);
-
     public void Request() => Interlocked.Increment(ref requested);
 
-    public void Consume(long through) => Interlocked.Exchange(ref consumed, Math.Max(Consumed, through));
+    public bool Pending(string poolId, long through)
+    {
+        lock (gate)
+        {
+            return through > spent.GetValueOrDefault(poolId);
+        }
+    }
+
+    public void Spend(string poolId, long through)
+    {
+        lock (gate)
+        {
+            spent[poolId] = Math.Max(spent.GetValueOrDefault(poolId), through);
+        }
+    }
 }

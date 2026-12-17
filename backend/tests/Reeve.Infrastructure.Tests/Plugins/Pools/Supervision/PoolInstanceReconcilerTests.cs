@@ -243,6 +243,64 @@ public sealed class PoolInstanceReconcilerTests
         supervisors.Operated.Should().ContainSingle();
     }
 
+    private static ObservedInstance FailedInstance(Guid id) =>
+        new(id, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())), []);
+
+    [Fact]
+    public async Task A_pool_whose_ensure_keeps_failing_does_not_make_the_healthy_pools_start_their_failed_instances_on_every_pass()
+    {
+        roster.Add("pool-b");
+        supervisors.FailingPools.Add(PoolId);
+        supervisors.Observed = new PoolObserved(41, "b", [FailedInstance(Guid.NewGuid())]);
+        resets.Request();
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.PassAsync(CancellationToken.None);
+
+        supervisors.Operated.Should().ContainSingle("only the healthy pool spent its reset, once");
+        supervisors.FailingPools.Clear();
+        await reconciler.PassAsync(CancellationToken.None);
+        supervisors.Operated.Should().HaveCount(2, "the pool that failed spends its own reset when its ensure settles");
+    }
+
+    [Fact]
+    public async Task A_silent_pool_keeps_its_reset_until_it_sends()
+    {
+        Generation(42, installed: "2.0.0");
+        supervisors.Observed = new PoolObserved(42, "b", [FailedInstance(Guid.NewGuid())]);
+        resets.Request();
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        supervisors.Operated.Should().BeEmpty();
+        builds.Loaded[Type] = new PooledTypeLoad.Loaded("2.0.0");
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.PassAsync(CancellationToken.None);
+
+        supervisors.Operated.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_restart_that_times_out_is_not_spent_and_is_tried_once_in_the_next_pass()
+    {
+        supervisors.Observed = new PoolObserved(41, "b", [FailedInstance(Guid.NewGuid())]);
+        supervisors.HangOperate = true;
+        resets.Request();
+        var reconciler = Reconciler();
+
+        var first = reconciler.PassAsync(CancellationToken.None);
+        await supervisors.OperateStarted.Task.WaitAsync(Guard);
+        clock.Advance(PoolInstanceReconciler.OperateDeadline);
+        await first.WaitAsync(Guard);
+        supervisors.HangOperate = false;
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.PassAsync(CancellationToken.None);
+
+        supervisors.Operated.Should().HaveCount(2);
+    }
+
     [Fact]
     public async Task A_type_refused_here_is_reported_to_the_applier_while_the_pool_is_still_ensured()
     {
@@ -280,6 +338,12 @@ public sealed class PoolInstanceReconcilerTests
         public Action? WhenStale { get; set; }
 
         public bool FailEnsure { get; set; }
+
+        public HashSet<string> FailingPools { get; } = [];
+
+        public bool HangOperate { get; set; }
+
+        public TaskCompletionSource OperateStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IReadOnlyList<DesiredInstances> Ensured
         {
@@ -330,7 +394,7 @@ public sealed class PoolInstanceReconcilerTests
                 }
             }
 
-            if (FailEnsure)
+            if (FailEnsure || FailingPools.Contains(pool.PoolId))
             {
                 throw new InvalidOperationException("The supervisor could not be reached.");
             }
@@ -343,20 +407,26 @@ public sealed class PoolInstanceReconcilerTests
             return Observed;
         }
 
-        public Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, long generation, CancellationToken cancellationToken)
+        public async Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, long generation, CancellationToken cancellationToken)
         {
             lock (gate)
             {
                 operated.Add((instanceId, operation.GetType().Name, generation));
             }
 
+            OperateStarted.TrySetResult();
+            if (HangOperate)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+
             if (StaleAt is { } held && generation < held)
             {
                 WhenStale?.Invoke();
-                return Task.FromResult<OperatorAnswer>(new OperatorAnswer.Stale(held));
+                return new OperatorAnswer.Stale(held);
             }
 
-            return Task.FromResult<OperatorAnswer>(new OperatorAnswer.Accepted());
+            return new OperatorAnswer.Accepted();
         }
     }
 
@@ -399,13 +469,15 @@ public sealed class PoolInstanceReconcilerTests
         }
     }
 
-    private sealed class FakeRoster(string poolId) : IPoolClientRoster
+    private sealed class FakeRoster(params string[] poolIds) : IPoolClientRoster
     {
-        private readonly ConnectedPool pool = new(poolId, Substitute.For<IClusterClient>());
+        private readonly List<ConnectedPool> pools = [.. poolIds.Select(poolId => new ConnectedPool(poolId, Substitute.For<IClusterClient>()))];
 
-        public IReadOnlyList<ConnectedPool> Connected() => [pool];
+        public void Add(string poolId) => pools.Add(new ConnectedPool(poolId, Substitute.For<IClusterClient>()));
 
-        public IReadOnlySet<string> Known() => new HashSet<string> { poolId, "pool-unreachable" };
+        public IReadOnlyList<ConnectedPool> Connected() => [.. pools];
+
+        public IReadOnlySet<string> Known() => new HashSet<string>([.. poolIds, "pool-unreachable"]);
 
         public int Waiters { get; private set; }
 
@@ -420,7 +492,7 @@ public sealed class PoolInstanceReconcilerTests
     {
         public Dictionary<string, PooledTypeLoad> Loaded { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        PooledTypeLoad IPooledTypeBuilds.LoadOf(string pluginTypeId) => Loaded.GetValueOrDefault(pluginTypeId) ?? new PooledTypeLoad.Behind();
+        PooledTypeLoad IPooledTypeBuilds.LoadOf(string pluginTypeId, string? installedVersion) => Loaded.GetValueOrDefault(pluginTypeId) ?? new PooledTypeLoad.Behind();
 
         public Task<PooledTypeBuild> BuildAsync(string pluginTypeId, CancellationToken cancellationToken) =>
             Task.FromResult(new PooledTypeBuild("sha", "digest", "Plugin.dll"));
