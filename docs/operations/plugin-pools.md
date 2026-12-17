@@ -438,6 +438,12 @@ retryable `plugin-pool-lost`, an alert is dropped and a flow call is answered `R
 type: when the host of its pool is no longer the process that owns the flow, the flow's next step ends it with an error
 that says to start it again, and where no host is known the step answers `Retry` with the text of the refusal.
 
+**A pool that only its silo serves.** When this replica holds no session of the pool, no replica reports one, and its client
+of the pool's silo is connected, the assignment is made here and the type is not verified in the pool: a build that the
+pool refuses is not refused at the assignment (`verification_refused` is a session path). The verification happens when an
+instance starts, in `host.instance.spec`, and every instance of the type then reads Refused with the verification text
+until the type is installed again or moved.
+
 ## Network egress of a pool
 
 A plugin that holds `http.outbound` reaches the network through the backend's SOCKS5 proxy, where its grant applies. A
@@ -532,9 +538,13 @@ backend started, and from the moment its session ends.
   applies. An alert for a subscriber of such a type waits up to 30 seconds for the pool and is dropped, so the only
   notifier of a site does not belong in the pool whose absence it must announce. A flow step answers `Retry` or fails at
   once.
-- **A delete.** Deleting an instance whose pool is unreachable from the replica that took the request answers 409, because
-  the stop that precedes the teardown cannot be sent or confirmed. It succeeds once the pool is connected again or the
-  type has left the pool.
+- **A delete.** Deleting an instance whose pool this replica has no client for answers 409 ("delete unfinished"), and a
+  disable answers 503, unless the pool's Orleans membership table, which the backend stores, shows no live silo. A silo is
+  live while its row is Active and its `IAmAlive` (or start time) is not older than Orleans' own staleness bound for that
+  table, `IAmAliveTablePublishTimeout` times `NumMissedTableIAmAliveLimit` (1.5 minutes with Orleans' defaults). With no
+  live silo nothing can be running, so the stop is accepted at once. After a backend restart, while the client is still
+  connecting, a silo that keeps running its set makes the delete wait: it succeeds once the pool is connected again,
+  the silo has been silent for the bound, or the type has left the pool. A table that cannot be read counts as live.
 - **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
   verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
 

@@ -45,7 +45,7 @@ internal sealed class PoolOperations(
     PooledProxies proxies,
     Func<IPoolObservationSink> sink,
     PoolEnsureSignal signal,
-    IPoolInstanceActivity activity,
+    IPoolSiloLiveness silos,
     IOptions<ClusterOptions> cluster,
     TimeProvider clock) : IPoolOperations
 {
@@ -66,7 +66,7 @@ internal sealed class PoolOperations(
 
         if (roster().Connected().FirstOrDefault(pool => string.Equals(pool.PoolId, poolId, StringComparison.Ordinal)) is not { } connected)
         {
-            return kind == PoolOperationKind.Stop && !await activity.MayRunAsync(instanceId, cancellationToken).ConfigureAwait(false)
+            return kind == PoolOperationKind.Stop && !await silos.AnySiloAliveAsync(poolId, cancellationToken).ConfigureAwait(false)
                 ? new PoolOperation.Accepted()
                 : new PoolOperation.Unreachable($"The pool {poolId} is not connected to this replica, so nothing was sent.");
         }

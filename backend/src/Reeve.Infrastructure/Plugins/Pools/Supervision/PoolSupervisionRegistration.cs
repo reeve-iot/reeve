@@ -13,10 +13,8 @@ internal static class PoolSupervisionRegistration
         services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>>(sp => () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>());
         services.AddSingleton<Func<IPoolSupervisors>>(sp => () => sp.GetRequiredService<IPoolSupervisors>());
         services.AddSingleton<Func<IPoolObservationSink>>(sp => () => sp.GetRequiredService<IPoolObservationSink>());
-        services.AddSingleton<IPoolInstanceActivity>(sp => new PoolInstanceActivity(
-            sp.GetRequiredService<PooledProxies>(),
-            () => sp.GetRequiredService<Reeve.Application.ReplicaStatus.IReplicaRosterReader>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Cluster.IOwnershipCoordinationMode>()));
+        services.AddSingleton<IPoolSiloLiveness>(sp => new PoolSiloLiveness(
+            () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IPoolOperations, PoolOperations>();
         services.AddSingleton<IPoolBindingReaper>(sp => new PoolBindingReaper(
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IInstanceSpecSource>(),
