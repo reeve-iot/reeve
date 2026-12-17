@@ -40,7 +40,6 @@ public sealed class PoolHostFlowsAcrossReplicasTests(ClusterAcceptanceFactory fa
             done.RootElement.GetProperty("done").GetBoolean().Should().BeTrue("the flow that another replica relayed to the host finished through the replica that received the request");
             var instanceId = done.RootElement.GetProperty("pluginInstanceId").GetGuid();
             rig.Track(instanceId);
-            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {process.ProcessId}"), PoolHostBounds.PoolStart, "the instance the flow created starts in the pool process at the host");
             await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
         });
     }

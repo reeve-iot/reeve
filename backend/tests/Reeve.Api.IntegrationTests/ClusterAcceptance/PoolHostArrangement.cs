@@ -80,8 +80,8 @@ internal sealed class PoolHostArrangement
         PoolReplicaBridge? bridgeB = null;
         try
         {
-            b = await factory.StartReplicaAsync($"{name}-b", servicesAtB, settings);
-            c = await factory.StartReplicaAsync($"{name}-c", servicesAtC, settings);
+            b = await factory.StartReplicaAsync($"{name}-b", Quickly(servicesAtB), settings);
+            c = await factory.StartReplicaAsync($"{name}-c", Quickly(servicesAtC), settings);
             bridgeB = await PoolReplicaBridge.StartAsync(b.Server);
             var bridgeC = await PoolReplicaBridge.StartAsync(c.Server);
             return new PoolHostArrangement(factory, b, c, bridgeB, bridgeC);
@@ -106,6 +106,17 @@ internal sealed class PoolHostArrangement
             throw;
         }
     }
+
+    private static Action<IServiceCollection> Quickly(Action<IServiceCollection>? configure) => services =>
+    {
+        services.AddSingleton(Reeve.Infrastructure.Plugins.Pools.Clients.PoolClientSettings.Default with
+        {
+            RetryDelay = TimeSpan.FromMilliseconds(250),
+            MaxRetryDelay = TimeSpan.FromMilliseconds(250),
+            GatewayRefresh = TimeSpan.FromMilliseconds(250),
+        });
+        configure?.Invoke(services);
+    };
 
     public Task InstallAsync() => InstallAsync(PluginTypeId);
 
@@ -181,6 +192,10 @@ internal sealed class PoolHostArrangement
         await db.SaveChangesAsync();
         var hosted = new HostedPool(poolId, token);
         silos.Add(await StartSiloAsync(hosted));
+        await Task.WhenAll(new[] { B, C }.Select(replica => Waits.UntilAsync(
+            () => replica.Services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().Any(connected => connected.PoolId == poolId),
+            $"replica {replica.ReplicaId} connects its client to the silo of {poolId}",
+            PoolHostBounds.Admission)));
         return hosted;
     }
 
