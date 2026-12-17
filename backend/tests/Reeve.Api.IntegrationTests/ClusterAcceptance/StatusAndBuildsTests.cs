@@ -428,7 +428,7 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
             var skipId = long.Parse(OpenedSkip().Match(opened.Log).Groups[1].Value, CultureInfo.InvariantCulture);
             factory.OnRestore(async () => await CloseIfOpenAsync(skipId));
 
-            await Waits.UntilAsync(async () => await NewestSkipsReadListsAsync(skipId), "the newest skips read lists the open skip");
+            await Waits.UntilAsync(async () => await EveryMemberReadListsAsync(skipId, true), "every member's skips read lists the open skip");
             var listed = await RunSkipAsync("list");
             listed.ExitCode.Should().Be(0, listed.Log);
             listed.Log.Should().Contain($"Skip {skipId}: type {MediaPlaneReconciler.Type}, from seq {from}, opened by operator at ")
@@ -436,7 +436,7 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
 
             var closed = await RunSkipAsync("close", "--id", Text(skipId), "--by", "operator");
             closed.ExitCode.Should().Be(0, closed.Log);
-            await Waits.UntilAsync(async () => !await NewestSkipsReadListsAsync(skipId), "the newest skips read drops the closed skip");
+            await Waits.UntilAsync(async () => await EveryMemberReadListsAsync(skipId, false), "every member's skips read drops the closed skip");
             var after = await RunSkipAsync("list");
             after.ExitCode.Should().Be(0, after.Log);
             after.Log.Should().NotContain($"Skip {skipId}:");
@@ -671,23 +671,16 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
             member => member.GetProperty("replicaId").GetString()!, member => member.GetProperty("state").GetString()!, StringComparer.Ordinal);
     }
 
-    private async Task<bool> NewestSkipsReadListsAsync(long skipId)
+    private async Task<bool> EveryMemberReadListsAsync(long skipId, bool listed)
     {
         var read = await factory.Services.GetRequiredService<IClusterStatus>().ReadAsync(CancellationToken.None);
-        var newest = read.Members.SelectMany(member => member.Sections.Where(section => section.Name == "skips"))
+        var reads = read.Members.SelectMany(member => member.Sections.Where(section => section.Name == "skips"))
             .Where(section => section.Values.ValueKind == JsonValueKind.Object
-                && section.Values.TryGetProperty("open", out var open) && open.ValueKind != JsonValueKind.Null)
-            .OrderByDescending(section => SkipsReadAt(section) ?? DateTimeOffset.MinValue)
-            .ThenBy(section => section.Age)
-            .FirstOrDefault();
-        return newest is not null && newest.Values.GetProperty("open") is { ValueKind: JsonValueKind.Array } skips
-            && skips.EnumerateArray().Any(skip => skip.GetProperty("id").GetInt64() == skipId);
+                && section.Values.TryGetProperty("open", out var open) && open.ValueKind == JsonValueKind.Array)
+            .ToList();
+        return reads.Count > 0 && reads.All(section => section.Values.GetProperty("open").EnumerateArray()
+            .Any(skip => skip.GetProperty("id").GetInt64() == skipId) == listed);
     }
-
-    private static DateTimeOffset? SkipsReadAt(ClusterStatusSection section) =>
-        section.Values.TryGetProperty("readAt", out var at) && at.ValueKind == JsonValueKind.String && at.TryGetDateTimeOffset(out var value)
-            ? value
-            : null;
 
     private async Task CloseIfOpenAsync(long skipId)
     {
