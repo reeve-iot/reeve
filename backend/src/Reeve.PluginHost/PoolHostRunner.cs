@@ -97,17 +97,7 @@ public sealed partial class PoolHostRunner
         await using var meters = new PluginMeterForwarder(caller, timeProvider, loggerFactory.CreateLogger<PluginMeterForwarder>());
         await using var instances = new PoolInstanceHost(caller, files, timeProvider, loggerFactory);
         await using var types = new PoolTypeHost(caller, files, instances, timeProvider, loggerFactory);
-        instances.Register(session);
-        foreach (var endpoints in endpointSets)
-        {
-            endpoints.Register(session, instances);
-        }
-
-        types.Register(session);
-        foreach (var endpoints in typeEndpointSets)
-        {
-            endpoints.Register(session, types, instances);
-        }
+        PoolHandlerComposition.Register(session, instances, types, endpointSets, typeEndpointSets);
 
         meters.Start();
         var end = await session.RunAsync(cancellationToken).ConfigureAwait(false);

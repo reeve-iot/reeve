@@ -10,7 +10,7 @@ namespace Reeve.PluginHost.Types;
 
 internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
 {
-    public void Register(PoolSession session, PoolTypeHost types, PoolInstanceHost instances)
+    public void Register(IPoolHandlers session, PoolTypeHost types, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;

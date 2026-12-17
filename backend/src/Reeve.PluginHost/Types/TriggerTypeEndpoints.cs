@@ -18,7 +18,7 @@ internal sealed partial class TriggerTypeEndpoints : IPoolTypeEndpoints
     private readonly ConditionalWeakTable<PoolTypeContext, IReadOnlyList<ITriggerPluginFactory>> factories = new();
     private readonly ConditionalWeakTable<PoolTypeScope, ArmSlot> slots = new();
 
-    public void Register(PoolSession session, PoolTypeHost types, PoolInstanceHost instances)
+    public void Register(IPoolHandlers session, PoolTypeHost types, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;

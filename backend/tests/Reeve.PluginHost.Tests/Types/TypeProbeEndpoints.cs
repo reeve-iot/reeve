@@ -56,7 +56,7 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
         }
     }
 
-    public void Register(PoolSession session, PoolTypeHost types, PoolInstanceHost instances)
+    public void Register(IPoolHandlers session, PoolTypeHost types, PoolInstanceHost instances)
     {
         var empty = PoolProtocolJson.Default.PoolEmpty;
         var answer = TypeProbeJson.Default.ProbeAnswer;

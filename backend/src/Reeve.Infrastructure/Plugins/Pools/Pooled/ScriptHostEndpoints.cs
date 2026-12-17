@@ -14,7 +14,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class ScriptHostEndpoints(HostEndpoints endpoints, IScriptHostServicesFactory scripts, ILogger<ScriptHostEndpoints> logger) : IPoolHostEndpoints
 {
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
         var json = PoolScriptJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
@@ -73,7 +73,7 @@ internal sealed class ScriptHostEndpoints(HostEndpoints endpoints, IScriptHostSe
     }
 
     private void Handle<TRequest, TResponse>(
-        PoolSession session,
+        IPoolHandlers session,
         PoolReplicaId replicaId,
         string target,
         JsonTypeInfo<TRequest> requestInfo,

@@ -4000,9 +4000,9 @@ token ends the use of the certificates fetched under the old one.
 
 ### The pool's silo
 
-The pool process runs one Orleans silo next to its session (`PoolProcess` starts both). The silo hosts no Reeve grain
-yet; the session carries every plugin call. The backend reaches the silo through [its pool
-clients](#the-backends-pool-clients). The silo's cluster is the pool's: `ClusterId` and `ServiceId` are
+The pool process runs one Orleans silo next to its session (`PoolProcess` starts both). The silo hosts the grains of
+[the envelope transport](#the-envelope-transport), which no production caller uses yet; the session still carries every
+plugin call. The backend reaches the silo through [its pool clients](#the-backends-pool-clients). The silo's cluster is the pool's: `ClusterId` and `ServiceId` are
 `PoolClusterIds.ClusterIdOf(pool id)`, the id the backend's store uses ([the
 store](#the-pool-clusters-store-and-certificates)).
 
@@ -4104,6 +4104,74 @@ for a pool whose required process count is 1 once a fault is two minutes old. Th
 text has one sentence per gateway and replica (`PoolClientFaultText`): a gateway reachable from one replica and not
 from another names the second replica only. The alert clears when every replica reports the member and none lists the
 pool. Reachability is the operator's job: the replica connects, reports on failure and checks nothing in advance.
+
+### The envelope transport
+
+A capability call and a host call have a second transport next to the session: the **envelope**, a call on an Orleans
+grain whose payload is the JSON the session carries. Nothing in production sends a call through it yet; the session
+stays the path of every call until a later change moves the callers over and deletes the session.
+
+**One registry.** The handlers of the pool are kept in a `PoolHandlerRegistry` (`Reeve.PluginHost.Protocol`): a target
+maps to a `PoolRequestHandler`, a second handler for a target is refused, and a registry that is sealed takes no more.
+`IPoolHandlers` is what an endpoint set registers against, and both a `PoolSession` and a registry are one. The
+endpoint sets of the instance host and the type host (`PoolHandlerComposition`) and the backend's `IPoolHostEndpoints`
+register unchanged against either. `EnvelopeDispatcher` runs one call against a registry and answers a closed
+`EnvelopeOutcome`: `Ok(payload)` or `Failed(code, message, data)`. A target nobody registered, a payload that is not JSON,
+a deadline that is not positive, a handler fault, any other exception (answered as `handler_failed` without its detail)
+and an answer over `PoolPayloadLimits.MaxEnvelopeBytes` (1 MiB) each have their own code, and a handler still running at
+its deadline is cancelled and answers `deadline_exceeded`, also when it finishes just after. A caller that cancels gets a
+cancellation and no result.
+
+**Backend to pool.** `GrainPoolCaller` is an `IPoolCaller` for one pool. A call names its binding in
+`PoolCallOptions.Binding`; `PoolCallRoute` turns the binding into the grain it names: an instance binding into
+`IPluginInstanceGrain` keyed by the instance id, a type binding into `ITypeScopeGrain` keyed by
+`ScopeKeys.Of(type id, subject id)`. A call without a binding, with an unknown or abandoned one, or with one that has
+ended is refused without reaching a grain (`instance_unknown`, `session_ended`). The pool client comes from
+`IPoolClients.For`; a pool that is not connected, of another build or unknown is `session_ended` with the reason. On the
+pool, `PluginInstanceGrain` and `TypeScopeGrain` (both `[Reentrant]`) dispatch into the pool's registry. An instance
+call whose payload names another `instanceId` than the grain's key is refused as `malformed_request`; the dispatch hands
+the grain's subject and type to the type host, which finds the scope by its binding and refuses a scope of another
+subject or type. A scope grain that was never opened, was closed or is asked for another binding answers `NotRunning`.
+The lifecycle methods of the instance grain are not implemented yet and refuse with `NotSupportedException`; the scope
+grain's `Open` and `Close` only record and forget the binding's home.
+
+**Pool to backend.** `ObserverHostCaller` is the pool's `IPoolCaller`. It writes the request as JSON (a request over
+1 MiB is `request_too_large`), asks the pool's `IHostRegistryGrain` for the observer of the binding's home
+(`BindingHomes`; a call without a known home goes to `Any()`), and sends a `HostCall` to it. Calls that share a
+`PoolCallOptions.Lane` are sent one after the other: a call starts when the previous call of its lane has been answered,
+so the observer sees them in the order they were made, as the session's lanes did. A call that waits in its lane past its
+deadline fails with `deadline_exceeded` without being sent, and a caller that gives up while waiting does not hold back
+the calls behind it. `PoolHostObserver` is the backend's `IPoolHostObserver`, one per pool and replica
+(`PoolHostObservers`); it registers every `IPoolHostEndpoints` against a registry under one `PoolReplicaId` of its own, so
+`HostEndpoints` resolves the binding and checks its subject and kind exactly as it did for a session. The binding in the
+`HostCall` becomes the call's binding meta. The bindings a replica issues for a pool must carry that observer's replica id.
+
+**Registration.** `PoolObserverRegistrar` runs on every serving replica. Every 30 seconds (`HostRegistryTimings`) and at
+its start it registers the observer of each pool whose client is connected (`IPoolClientRoster`) with the pool's
+`HostRegistryGrain`, carrying the replica id and the egress proxy address (`host:port`, bracketed for an IPv6 host, absent
+without a proxy). The grain keeps the latest registration of each replica in memory and forgets one that is not renewed
+within 90 seconds; `Home(replica id)` answers a live replica's observer and `Any()` the live one that registered last. A
+registration that fails is logged at Warning and tried again in the next round, and a pool that is no longer connected
+loses its observer.
+
+**The result.** Each side maps a `CallResult` to the exception the session raised in one exhaustive `switch`:
+
+| Result | Backend calling a pool (`GrainPoolCaller`) | Pool calling the backend (`ObserverHostCaller`) |
+|---|---|---|
+| `Ok(payload)` | the response, read with the caller's type | the response, read with the caller's type |
+| `Failed(fault)` | `PoolCallException` with the fault's code, message and data | the same |
+| `NotRunning` | `instance_unknown` | `instance_unknown` |
+| `Unreachable` | `session_ended`: the call was not sent | `session_ended`: no observer could take it |
+| `Unconfirmed` | `deadline_exceeded`: the call was sent and not answered | `deadline_exceeded`: the same |
+
+`EnvelopeSend` produces `Unreachable` for a message the transport rejected, a gateway that is too busy and a failed
+connection, and `Unconfirmed` for a timeout and for any other failure after the send.
+
+**Deadlines.** Orleans cuts a call after its `ResponseTimeout`, 30 seconds by default. The silo (`SiloMessagingOptions`) and
+every pool client (`ClientMessagingOptions`) raise it to `EnvelopeTimeouts.ResponseCeiling`, 30 minutes, and
+`EnvelopeSend` enforces the call's own deadline on the `TimeProvider`: it cancels the grain call and answers
+`Unconfirmed` when the deadline passes, so a call with a deadline of two minutes is not cut at 30 seconds. A call without
+a deadline waits for the ceiling.
 
 ### What a pool does not get from the backend
 

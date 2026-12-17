@@ -8,7 +8,7 @@ namespace Reeve.PluginHost.Feeds;
 
 internal sealed class FeedInstanceEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(PoolSession session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers session, PoolInstanceHost instances)
     {
         var json = PoolFeedJson.Default;
         session.Handle(

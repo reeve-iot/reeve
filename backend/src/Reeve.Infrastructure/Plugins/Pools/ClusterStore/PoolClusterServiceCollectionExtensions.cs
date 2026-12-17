@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
 
 namespace Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 
@@ -22,6 +23,7 @@ public static class PoolClusterServiceCollectionExtensions
         services.AddSingleton<PoolClientSupervisor>();
         services.AddSingleton<IPoolClientIntake>(sp => sp.GetRequiredService<PoolClientSupervisor>());
         services.AddHostedService(sp => sp.GetRequiredService<PoolClientSupervisor>());
+        services.AddPoolEnvelope();
         return services;
     }
 }

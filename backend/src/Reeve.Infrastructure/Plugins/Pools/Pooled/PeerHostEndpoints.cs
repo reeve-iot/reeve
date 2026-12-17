@@ -9,7 +9,7 @@ internal sealed class PeerHostEndpoints(HostEndpoints endpoints) : IPoolHostEndp
 {
     public const int MaxPluginTypeIdLength = 512;
 
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
         var json = PoolPluginJson.Default;
 

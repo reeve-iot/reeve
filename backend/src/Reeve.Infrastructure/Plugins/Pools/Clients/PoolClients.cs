@@ -4,7 +4,7 @@ using Reeve.Application.ReplicaStatus;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
-public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSettings settings, TimeProvider clock, ILogger<PoolClients> logger) : IPoolClients, IPoolClientFaultSource, IAsyncDisposable
+public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSettings settings, TimeProvider clock, ILogger<PoolClients> logger) : IPoolClients, IPoolClientRoster, IPoolClientFaultSource, IAsyncDisposable
 {
     private abstract record Held(string Fingerprint)
     {
@@ -20,6 +20,15 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
     private ImmutableDictionary<string, Held> held = ImmutableDictionary.Create<string, Held>(StringComparer.Ordinal);
 
     public PoolClientResult For(string poolId) => ResultOf(Volatile.Read(ref held).GetValueOrDefault(poolId));
+
+    public IReadOnlyList<ConnectedPool> Connected() =>
+    [
+        .. Volatile.Read(ref held)
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => (pair.Key, Result: ResultOf(pair.Value)))
+            .Where(entry => entry.Result is PoolClientResult.Connected)
+            .Select(entry => new ConnectedPool(entry.Key, ((PoolClientResult.Connected)entry.Result).Client)),
+    ];
 
     public IReadOnlyList<PoolClientFaultStatus> Current() =>
     [

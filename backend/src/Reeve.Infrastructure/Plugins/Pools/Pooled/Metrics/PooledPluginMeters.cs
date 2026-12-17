@@ -12,7 +12,7 @@ internal sealed partial class PooledPluginMeters(ILogger<PooledPluginMeters> log
     [SingleNodeState("The mirrors of the meters of this process's own pool replica. A peer replica mirrors the meters of its own pool, and a restarted process starts with none and receives its pool's declarations again.")]
     private readonly ConcurrentDictionary<PoolReplicaId, MirroredMeters> replicas = new();
 
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
         var mirrors = new MirroredMeters();
         if (replicas.TryRemove(replicaId, out var previous))

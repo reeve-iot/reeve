@@ -172,6 +172,9 @@ internal sealed partial class PooledBindings
     public PooledBinding? Find(Guid bindingId, PoolReplicaId replicaId) =>
         bindings.TryGetValue(bindingId, out var binding) && binding.ReplicaId == replicaId && !binding.StartAbandoned ? binding : null;
 
+    public PooledBinding? Find(Guid bindingId) =>
+        bindings.TryGetValue(bindingId, out var binding) && !binding.StartAbandoned ? binding : null;
+
     public PooledBinding? FindInstance(Guid instanceId, PoolReplicaId replicaId) =>
         instanceBindings.TryGetValue(instanceId, out var binding) && binding.ReplicaId == replicaId && !binding.StartAbandoned ? binding : null;
 

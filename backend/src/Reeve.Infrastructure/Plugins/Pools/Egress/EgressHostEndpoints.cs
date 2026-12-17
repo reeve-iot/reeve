@@ -22,7 +22,7 @@ internal sealed class EgressHostEndpoints(
 
     private readonly Lazy<string> rootsPem = new(() => ListedRootsPem(tlsOptions.Value));
 
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
         var json = PoolEgressJson.Default;
 

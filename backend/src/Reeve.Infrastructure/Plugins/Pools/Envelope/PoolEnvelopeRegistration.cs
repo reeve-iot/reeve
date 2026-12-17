@@ -1,0 +1,26 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Envelope;
+
+internal static class PoolEnvelopeRegistration
+{
+    internal static IServiceCollection AddPoolEnvelope(this IServiceCollection services)
+    {
+        services.AddSingleton(sp => new PoolHostObservers(sp.GetServices<IPoolHostEndpoints>, sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILoggerFactory>()));
+        services.AddSingleton<GrainPoolCallers>();
+        services.AddSingleton<IPoolClientRoster>(sp => sp.GetRequiredService<PoolClients>());
+        services.AddSingleton(sp => new PoolObserverRegistrar(
+            sp.GetRequiredService<IPoolClientRoster>(),
+            sp.GetRequiredService<PoolHostObservers>(),
+            sp.GetRequiredService<IReplicaIdentity>(),
+            () => sp.GetRequiredService<PoolEgressProxy>().AdvertisedEndPoint,
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<PoolObserverRegistrar>>()));
+        services.AddHostedService(sp => sp.GetRequiredService<PoolObserverRegistrar>());
+        return services;
+    }
+}

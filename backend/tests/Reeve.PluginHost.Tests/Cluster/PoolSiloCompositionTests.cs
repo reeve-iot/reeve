@@ -10,6 +10,9 @@ using Orleans.Runtime;
 using Orleans.Runtime.MembershipService.SiloMetadata;
 using Orleans.Storage;
 using Reeve.PluginHost.Cluster;
+using Reeve.PluginHost.Envelope;
+using Reeve.PluginHost.Files;
+using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Grains.PoolCluster;
 using Reeve.PluginHost.Protocol;
 using Xunit;
@@ -92,6 +95,37 @@ public sealed class PoolSiloCompositionTests : IDisposable
         PoolSiloName.Of("1.2.3+a/b").Should().MatchRegex("^reeve-pool/1\\.2\\.3\\+a/b/[0-9a-f]{5}$");
         PoolSiloName.BuildOf(PoolSiloName.Of("1.2.3+a/b")).Should().Be("1.2.3+a/b");
         PoolSiloName.BuildOf("Silo_1234").Should().BeNull();
+    }
+
+    [Fact]
+    public void The_silo_waits_for_the_answer_of_a_call_longer_than_the_thirty_seconds_orleans_allows_by_default()
+    {
+        using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));
+
+        host.Services.GetRequiredService<IOptions<SiloMessagingOptions>>().Value.ResponseTimeout.Should().Be(EnvelopeTimeouts.ResponseCeiling);
+        EnvelopeTimeouts.ResponseCeiling.Should().BeGreaterThan(TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public void A_silo_planned_without_a_files_directory_refuses_to_build_the_envelope_runtime_with_a_text_for_the_operator()
+    {
+        using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));
+
+        var resolve = () => host.Services.GetRequiredService<PoolEnvelopeRuntime>();
+
+        resolve.Should().Throw<InvalidOperationException>().WithMessage("*files directory*");
+    }
+
+    [Fact]
+    public void A_silo_planned_with_a_files_directory_builds_the_envelope_runtime_once()
+    {
+        var directory = PoolFileDirectory.Resolve("garage", Path.GetTempPath());
+        var plan = new PoolSiloPlan(Identity(), new PoolBackendClient(http, new Uri("https://backend.example"), "rpt_token", _ => { }), new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000), "1.2.3+build", directory);
+        using var host = PoolSilo.Build(plan, NullLoggerFactory.Instance, new TaskCompletionSource());
+
+        var first = host.Services.GetRequiredService<PoolEnvelopeRuntime>();
+
+        host.Services.GetRequiredService<PoolEnvelopeRuntime>().Should().BeSameAs(first);
     }
 
     [Fact]

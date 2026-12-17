@@ -10,7 +10,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class DataHostEndpoints(HostEndpoints endpoints, PooledBindings bindings) : IPoolHostEndpoints
 {
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
         var empty = PoolProtocolJson.Default.PoolEmpty;
         var json = PoolPluginJson.Default;
