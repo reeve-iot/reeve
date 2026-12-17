@@ -21,32 +21,6 @@ internal sealed class PluginInstanceRecovery(PluginInstanceManager owner)
         return RequestRecoveryStarts(needingRecovery, cancellationToken);
     }
 
-    internal async Task<int> RecoverInstancesAsync(Func<string, bool> ofPluginType, CancellationToken cancellationToken)
-    {
-        if (!await owner.RuntimeRecords.WaitForBootAsync(cancellationToken).ConfigureAwait(false))
-        {
-            return 0;
-        }
-
-        var enabledInstances = await owner.InstanceRows.LoadEnabledAsync(cancellationToken).ConfigureAwait(false);
-        var ofType = enabledInstances.Where(instance => ofPluginType(instance.PluginTypeId)).ToList();
-        var due = owner.SelectInstancesNeedingRecovery(ofType).ToHashSet();
-        var runsInPoolByType = ofType
-            .Where(instance => due.Contains(instance.Id))
-            .Select(instance => instance.PluginTypeId)
-            .Distinct()
-            .ToDictionary(
-                pluginTypeId => pluginTypeId,
-                pluginTypeId => PluginInstanceManager.RunsInPool(
-                    owner.ResolveAssemblyPathAndPin(pluginTypeId), owner.Registry.FindRegistered(pluginTypeId)));
-        var waiting = ofType
-            .Where(instance => due.Contains(instance.Id) && runsInPoolByType[instance.PluginTypeId])
-            .Select(instance => instance.Id)
-            .Distinct()
-            .ToList();
-        return RequestRecoveryStarts(waiting, cancellationToken);
-    }
-
     private int RequestRecoveryStarts(IReadOnlyList<Guid> instanceIds, CancellationToken cancellationToken)
     {
         var requested = 0;

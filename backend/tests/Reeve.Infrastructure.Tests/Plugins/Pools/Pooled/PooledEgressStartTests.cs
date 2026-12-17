@@ -182,7 +182,7 @@ public sealed class PooledEgressStartTests
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Failed("restart is not part of this test", null)));
         var observed = new ObservedReplicas(rig.Publications);
-        using var recovery = new PoolLossRecovery(observed, rig.Bindings, manager, Substitute.For<IExternalPoolSessions>(), Substitute.For<IPoolLossOutage>(), NullLogger<PoolLossRecovery>.Instance);
+        using var recovery = new PoolSessionLossCleanup(observed, rig.Bindings, Substitute.For<IExternalPoolSessions>(), NullLogger<PoolSessionLossCleanup>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         try
         {

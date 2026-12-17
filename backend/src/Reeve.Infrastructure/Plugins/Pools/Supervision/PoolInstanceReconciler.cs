@@ -50,7 +50,8 @@ internal sealed partial class PoolInstanceReconciler(
             var inputs = DesiredInputs.Of(generation);
             var requested = resets.Requested;
             var connected = roster.Connected();
-            proxies.Retain(connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal));
+            proxies.Retain(roster.Known());
+            proxies.Reach(connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal));
             await Task.WhenAll(connected.Select(pool => ReconcileAndSpendAsync(pool, inputs, requested, cancellationToken))).ConfigureAwait(false);
         }
         finally
@@ -113,6 +114,7 @@ internal sealed partial class PoolInstanceReconciler(
             {
                 case PoolDesired.Silent silent:
                     Report(pool.PoolId, $"silent: {silent.Reason}", () => LogSilent(logger, pool.PoolId, silent.Reason));
+                    Observe(pool.PoolId, await supervisors.ObserveAsync(pool, bound.Token).ConfigureAwait(false));
                     return false;
                 case PoolDesired.Ready ready:
                     reported.TryRemove(pool.PoolId, out _);
@@ -138,9 +140,14 @@ internal sealed partial class PoolInstanceReconciler(
     private async Task<bool> EnsureAsync(ConnectedPool pool, DesiredInstances desired, bool resetting, CancellationToken bound, CancellationToken cancellationToken)
     {
         var observed = await supervisors.EnsureAsync(pool, desired, bound).ConfigureAwait(false);
-        proxies.Apply(pool.PoolId, observed);
-        applier.Apply(pool.PoolId, observed);
+        Observe(pool.PoolId, observed);
         return !resetting || await ResetAsync(pool, observed, desired.Generation, cancellationToken).ConfigureAwait(false);
+    }
+
+    private void Observe(string poolId, PoolObserved observed)
+    {
+        proxies.Apply(poolId, observed);
+        applier.Apply(poolId, observed);
     }
 
     private async Task<bool> ResetAsync(ConnectedPool pool, PoolObserved observed, long generation, CancellationToken cancellationToken)

@@ -212,7 +212,7 @@ public abstract class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLi
         var first = await container.ReplicaAsync();
         var before = await OpenAsync();
         var observed = new ObservedReplicas(container.PoolDirectory);
-        await container.NewLossRecovery(Substitute.For<IPluginInstanceManager>(), observed).StartAsync(CancellationToken.None);
+        await container.NewSessionLossCleanup(observed).StartAsync(CancellationToken.None);
         await observed.FirstServedAsync(HangGuard);
         var beforeEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         before.Ended.Register(() => beforeEnded.TrySetResult());
@@ -247,31 +247,14 @@ public abstract class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLi
         var gated = await OpenAsync(withEgressGate: true);
         var plain = await OpenAsync();
         container.Grants.Count.Should().Be(1);
-        var restarts = new List<Guid>();
-        var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var forwarding = Substitute.For<IPluginInstanceManager>();
-        forwarding.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
-            {
-                lock (restarts)
-                {
-                    restarts.Add(call.Arg<Guid>());
-                }
-
-                var result = await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
-                restarted.TrySetResult(result);
-                return result;
-            });
         var observed = new ObservedReplicas(container.PoolDirectory);
-        var recovery = container.NewLossRecovery(forwarding, observed);
+        var recovery = container.NewSessionLossCleanup(observed);
         await recovery.StartAsync(CancellationToken.None);
-        await container.StartPublishRecoveryAsync(manager, _records);
         await observed.FirstServedAsync(HangGuard);
 
         await container.LosePoolAsync();
         var second = await container.PoolReturnsAsync();
 
-        await restarted.Task.WaitAsync(HangGuard);
         await InstanceStartsOnTheReturnedPoolAsync(manager, probe, second);
         await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
         gated.Ended.IsCancellationRequested.Should().BeTrue();
@@ -279,10 +262,6 @@ public abstract class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLi
         container.Grants.Count.Should().Be(0);
         container.Bindings.Find(gated.BindingId, first.ReplicaId).Should().BeNull();
         container.Bindings.Find(plain.BindingId, first.ReplicaId).Should().BeNull();
-        lock (restarts)
-        {
-            restarts.Should().Equal(_instanceId);
-        }
     }
 }
 

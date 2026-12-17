@@ -11,7 +11,11 @@ namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCallers> callers) : IRemotePlugins
 {
     private readonly Lock gate = new();
+    public const string PoolUnreachable = "pool unreachable";
+
     private readonly Dictionary<Guid, Held> held = [];
+    private readonly Dictionary<Guid, (string PoolId, InstanceState State)> states = [];
+    private readonly List<(Guid InstanceId, TaskCompletionSource Signal)> waiting = [];
 
     public bool TableKnown => true;
 
@@ -23,6 +27,16 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
             .ToDictionary(instance => instance.InstanceId, instance => instance.State!);
         lock (gate)
         {
+            foreach (var gone in states.Where(pair => pair.Value.PoolId == poolId).Select(pair => pair.Key).ToList())
+            {
+                states.Remove(gone);
+            }
+
+            foreach (var instance in observed.Instances)
+            {
+                states[instance.InstanceId] = (poolId, instance.State);
+            }
+
             foreach (var gone in held.Where(pair => pair.Value.PoolId == poolId && !running.ContainsKey(pair.Key)).Select(pair => pair.Key).ToList())
             {
                 held.Remove(gone);
@@ -32,16 +46,38 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
             {
                 Keep(poolId, instanceId, state);
             }
+
+            foreach (var waiter in waiting.Where(waiter => held.ContainsKey(waiter.InstanceId)).ToList())
+            {
+                waiting.Remove(waiter);
+                waiter.Signal.TrySetResult();
+            }
         }
     }
 
-    public void Retain(IReadOnlySet<string> pools)
+    public void Retain(IReadOnlySet<string> known)
     {
         lock (gate)
         {
-            foreach (var gone in held.Where(pair => !pools.Contains(pair.Value.PoolId)).Select(pair => pair.Key).ToList())
+            foreach (var gone in held.Where(pair => !known.Contains(pair.Value.PoolId)).Select(pair => pair.Key).ToList())
             {
                 held.Remove(gone);
+            }
+
+            foreach (var gone in states.Where(pair => !known.Contains(pair.Value.PoolId)).Select(pair => pair.Key).ToList())
+            {
+                states.Remove(gone);
+            }
+        }
+    }
+
+    public void Reach(IReadOnlySet<string> connected)
+    {
+        lock (gate)
+        {
+            foreach (var proxy in held.Values)
+            {
+                proxy.Instance.Reach(connected.Contains(proxy.PoolId));
             }
         }
     }
@@ -50,7 +86,32 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
     {
         lock (gate)
         {
-            return held.ContainsKey(instanceId);
+            return held.TryGetValue(instanceId, out var found) && found.Instance.Reachable;
+        }
+    }
+
+    public Task WhenRunningAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource signal;
+        lock (gate)
+        {
+            if (held.TryGetValue(instanceId, out var found) && found.Instance.Reachable)
+            {
+                return Task.CompletedTask;
+            }
+
+            signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            waiting.Add((instanceId, signal));
+        }
+
+        return signal.Task.WaitAsync(cancellationToken);
+    }
+
+    public InstanceState? StateOf(Guid instanceId)
+    {
+        lock (gate)
+        {
+            return states.TryGetValue(instanceId, out var found) ? found.State : null;
         }
     }
 
@@ -58,7 +119,7 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
     {
         lock (gate)
         {
-            return held.TryGetValue(instanceId, out var found) ? found.Instance.GetHealth() : null;
+            return held.TryGetValue(instanceId, out var found) ? found.Instance.GetHealth() : StateHealth(instanceId);
         }
     }
 
@@ -66,7 +127,7 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
     {
         lock (gate)
         {
-            return [.. held.Select(pair => (pair.Key, pair.Value.Instance.PluginTypeId, pair.Value.PoolId))];
+            return [.. held.Where(pair => pair.Value.Instance.Reachable).Select(pair => (pair.Key, pair.Value.Instance.PluginTypeId, pair.Value.PoolId))];
         }
     }
 
@@ -85,6 +146,16 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
             return [.. held.Select(pair => Of(pair.Key, pair.Value))];
         }
     }
+
+    private PluginHealthReport? StateHealth(Guid instanceId) =>
+        states.TryGetValue(instanceId, out var found)
+            ? found.State switch
+            {
+                InstanceState.Starting => new PluginHealthReport(PluginHealthStatus.Unknown, "The instance is starting in its pool.", DateTimeOffset.UtcNow),
+                InstanceState.Stopping => new PluginHealthReport(PluginHealthStatus.Unknown, "The instance is stopping in its pool.", DateTimeOffset.UtcNow),
+                _ => null,
+            }
+            : null;
 
     private void Keep(string poolId, Guid instanceId, InstanceState.Running state)
     {

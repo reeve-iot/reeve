@@ -36,7 +36,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
     private readonly ConcurrentDictionary<Guid, PooledPlugin> running = new();
     private readonly ConcurrentQueue<(string Target, string Kind)> relayed = new();
     private readonly List<ProbeFile> probes = [];
-    private readonly PoolLossRecovery recovery;
+    private readonly PoolSessionLossCleanup recovery;
     private readonly PooledPluginFactory factory;
     private int lookups;
 
@@ -87,7 +87,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
                 replace?.Invoke(services);
             },
         });
-        recovery = Container.NewLossRecovery(Manager);
+        recovery = Container.NewSessionLossCleanup();
         var assemblyPath = PoolFixtureAssemblies.PathOf("PoolLeasePlugin");
         var descriptor = new PluginTypeDescriber().Describe(assemblyPath, LeaseCluster.PluginTypeId);
         factory = PooledFactories.Of(descriptor, assemblyPath, Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Container.Handles, 10_000, offers: OffersOf());

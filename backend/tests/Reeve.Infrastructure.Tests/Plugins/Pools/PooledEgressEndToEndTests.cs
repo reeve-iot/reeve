@@ -241,10 +241,9 @@ public abstract class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncL
         var firstSettings = container.Creates.Created[0].Grant.Egress!;
         (container.Grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is not null).Should().BeTrue("the running instance's credentials authenticate");
         var observed = new ObservedReplicas(container.PoolDirectory);
-        var recovery = container.NewLossRecovery(manager, observed);
+        var recovery = container.NewSessionLossCleanup(observed);
         await recovery.StartAsync(CancellationToken.None);
-        await container.StartPublishRecoveryAsync(manager, _records);
-        await Guarded(observed.FirstServedAsync(HangGuard), "the loss recovery to take the replica");
+        await Guarded(observed.FirstServedAsync(HangGuard), "the loss cleanup to take the replica");
 
         await container.LosePoolAsync();
 

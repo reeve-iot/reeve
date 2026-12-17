@@ -7,6 +7,8 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Application.Plugins;
+using Reeve.PluginHost.Grains.Supervision;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Automations;
@@ -30,28 +32,103 @@ public sealed class SupervisedInstanceManagerTests
         manager = SupervisionManagers.Build(Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), pooled);
     }
 
+    private void Answers(PoolOperationKind kind, PoolOperation answer) =>
+        pooled.OperateAsync(owned, kind, Arg.Any<CancellationToken>()).Returns(Task.FromResult(answer));
+
     [Fact]
-    public async Task A_start_of_an_instance_its_pool_supervisor_runs_asks_for_an_ensure_and_loads_nothing_in_process()
+    public async Task A_start_of_an_instance_its_pool_supervisor_runs_waits_for_its_proxy_and_loads_nothing_in_process()
     {
+        pooled.WhenRunningAsync(owned, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(true);
+
         var result = await manager.StartInstanceWithResultAsync(owned, CancellationToken.None);
 
         result.Should().BeOfType<CallResult.Ok>();
         pooled.Received().Ensure();
-        manager.IsInstanceRunning(owned).Should().BeFalse("only the pool's observation says it runs");
         ((IPluginFaultSnapshot)manager).StandingFaults().Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_reload_a_restart_and_a_stop_of_a_supervised_instance_leave_the_work_to_the_supervisor()
+    public async Task A_start_whose_proxy_does_not_appear_within_its_deadline_fails_as_unconfirmed()
     {
+        pooled.WhenRunningAsync(owned, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(false);
+
+        var start = () => manager.StartInstanceAsync(owned, CancellationToken.None);
+
+        (await manager.StartInstanceWithResultAsync(owned, CancellationToken.None)).Should().BeOfType<CallResult.Failed>();
+        await start.Should().ThrowAsync<PluginOperationUnconfirmedException>();
+    }
+
+    [Fact]
+    public async Task A_reload_and_a_restart_of_a_supervised_instance_are_an_operate_reload_and_an_accepted_one_answers_ok()
+    {
+        Answers(PoolOperationKind.Reload, new PoolOperation.Accepted());
+
         var reload = await manager.ReloadPluginInstanceWithResultAsync(owned, CancellationToken.None);
         var restart = await manager.RestartInstanceWithResultAsync(owned, CancellationToken.None);
-        var stop = await manager.StopInstanceWithResultAsync(owned, CancellationToken.None);
 
         reload.Should().BeOfType<CallResult.Ok>();
         restart.Should().BeOfType<CallResult.Ok>();
+        await pooled.Received(2).OperateAsync(owned, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_reload_the_supervisor_refuses_as_not_running_throws_the_not_running_exception_of_today()
+    {
+        Answers(PoolOperationKind.Reload, new PoolOperation.Refused(OperatorCodes.NotRunning, "Plugin instance is not running. Check its health for the reason."));
+
+        var reload = () => manager.ReloadPluginInstanceAsync(owned, CancellationToken.None);
+
+        await reload.Should().ThrowAsync<PluginInstanceNotRunningException>();
+    }
+
+    [Fact]
+    public async Task A_reload_the_supervisor_refuses_for_another_reason_throws_it_with_the_text_of_the_refusal()
+    {
+        Answers(PoolOperationKind.Reload, new PoolOperation.Refused("instance_start_failed", "The start failed."));
+
+        var reload = () => manager.ReloadPluginInstanceAsync(owned, CancellationToken.None);
+
+        (await reload.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Be("The start failed.");
+    }
+
+    [Fact]
+    public async Task A_reload_the_pool_does_not_answer_in_time_throws_the_unconfirmed_exception_and_not_a_refusal()
+    {
+        Answers(PoolOperationKind.Reload, new PoolOperation.Unconfirmed("The pool did not answer."));
+
+        var reload = () => manager.ReloadPluginInstanceAsync(owned, CancellationToken.None);
+
+        await reload.Should().ThrowAsync<PluginOperationUnconfirmedException>();
+    }
+
+    [Fact]
+    public async Task A_stop_of_a_supervised_instance_is_an_operate_stop_and_answers_stopped_only_when_the_supervisor_confirmed_it()
+    {
+        Answers(PoolOperationKind.Stop, new PoolOperation.Accepted());
+
+        var stop = await manager.StopInstanceWithResultAsync(owned, CancellationToken.None);
+
         stop.Should().BeOfType<CallResult.Stopped>();
-        pooled.Received(3).Ensure();
+    }
+
+    [Fact]
+    public async Task A_stop_the_supervisor_did_not_confirm_fails_to_stop_so_that_a_delete_does_not_tear_down()
+    {
+        Answers(PoolOperationKind.Stop, new PoolOperation.Unconfirmed("The instance still runs."));
+
+        var result = await manager.StopInstanceWithResultAsync(owned, CancellationToken.None);
+        var stop = () => manager.StopInstanceAsync(owned, CancellationToken.None);
+
+        result.Should().BeOfType<CallResult.FailedToStop>();
+        await stop.Should().ThrowAsync<PluginOperationUnconfirmedException>();
+    }
+
+    [Fact]
+    public async Task A_stop_of_an_instance_that_runs_in_no_pool_answers_stopped()
+    {
+        Answers(PoolOperationKind.Stop, new PoolOperation.NotPlaced("The plugin instance runs in no pool."));
+
+        (await manager.StopInstanceWithResultAsync(owned, CancellationToken.None)).Should().BeOfType<CallResult.Stopped>();
     }
 
     [Fact]

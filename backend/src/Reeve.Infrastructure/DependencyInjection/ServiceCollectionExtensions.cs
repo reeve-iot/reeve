@@ -824,7 +824,6 @@ public static class ServiceCollectionExtensions
             Reeve.Infrastructure.Plugins.InstalledAssemblyPaths>();
         services.AddSingleton<PluginInstanceManager>();
         services.AddSingleton<IPluginInstanceManager>(sp => sp.GetRequiredService<PluginInstanceManager>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IWaitingInstanceStarts>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<IRunningPluginGrants>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<IRunningPluginPools>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<IRunningPluginInstances>(sp => sp.GetRequiredService<PluginInstanceManager>());
@@ -932,8 +931,6 @@ public static class ServiceCollectionExtensions
             sp, new Lazy<Reeve.Cluster.IKeyedResources>(() => sp.GetRequiredService<Reeve.Cluster.IKeyedResources>()), sp.GetRequiredService<TimeProvider>()));
         services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.IPoolLossOutage>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstanceOutageDrain>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>());
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>());

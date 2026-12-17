@@ -116,6 +116,19 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
+    public async Task A_pool_the_replica_stays_silent_for_is_still_observed_so_that_proxies_and_health_stay_current()
+    {
+        Generation(42, installed: "2.0.0");
+        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])]);
+
+        await Reconciler().PassAsync(CancellationToken.None);
+
+        supervisors.Ensured.Should().BeEmpty();
+        supervisors.Observed_.Should().Equal(PoolId);
+        sink.Applied.Should().ContainSingle().Which.Should().BeSameAs(supervisors.Observed);
+    }
+
+    [Fact]
     public async Task A_replica_that_loads_the_named_build_later_sends_the_set_and_the_pool_is_no_longer_silent()
     {
         Generation(42, installed: "2.0.0");
@@ -176,7 +189,7 @@ public sealed class PoolInstanceReconcilerTests
         convergence.RunAsync(Arg.Any<IGeneration>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(gate.Task);
         var services = new ServiceCollection()
             .AddSingleton(convergence)
-            .AddSingleton<IPooledInstances>(new PooledInstances(generations, registry, proxies, signal, resets))
+            .AddSingleton<IPooledInstances>(new PooledInstances(generations, registry, proxies, signal, resets, Substitute.For<IPoolOperations>(), clock))
             .BuildServiceProvider();
         var state = new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 2) }.ToFrozenDictionary());
         var result = new PluginInstanceStateReconciler(null!, services).ResultOf(state, 1, true);
@@ -405,6 +418,18 @@ public sealed class PoolInstanceReconcilerTests
             }
 
             return Observed;
+        }
+
+        public List<string> Observed_ { get; } = [];
+
+        public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken)
+        {
+            lock (gate)
+            {
+                Observed_.Add(pool.PoolId);
+            }
+
+            return Task.FromResult(Observed);
         }
 
         public async Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, long generation, CancellationToken cancellationToken)

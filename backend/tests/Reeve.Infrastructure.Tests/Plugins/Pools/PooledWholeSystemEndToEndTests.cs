@@ -98,16 +98,11 @@ public abstract class PooledWholeSystemRig : IAsyncLifetime
         }
     }
 
-    private protected Task RestartsObserved()
+    private protected static Task EndOf(HeldInstance held)
     {
-        var restarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        backend.Manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                restarted.TrySetResult();
-                return Task.FromResult<CallResult>(new CallResult.Ok(null));
-            });
-        return restarted.Task;
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        held.Binding.Ended.Register(() => ended.TrySetResult());
+        return ended.Task;
     }
 
     private protected async Task<HeldInstance> StartHoldingAsync()
@@ -246,8 +241,8 @@ public sealed class PooledWholeSystemEndToEndTests : PooledWholeSystemRig
     [Fact]
     public async Task Losing_the_pool_releases_the_lease_at_the_time_to_live_and_everything_else_when_the_grace_has_passed()
     {
-        var restarted = RestartsObserved();
         var held = await StartHoldingAsync();
+        var restarted = EndOf(held);
         await AssertHeldAsync(held);
 
         await backend.Container.LosePoolAsync();
@@ -258,12 +253,12 @@ public sealed class PooledWholeSystemEndToEndTests : PooledWholeSystemRig
         await cluster.Observed.WhenReleasedAsync(held.LeaseKey).GuardedAsync("the lease slot to be released at the time to live");
         cluster.Observed.Events.Single(slot => slot.Kind == "release" && slot.Key == held.LeaseKey).ExitedProcessIds
             .Should().Contain(held.Replica.ProcessId, "the pool process had exited when the slot was released");
-        restarted.IsCompleted.Should().BeFalse("the instances stay bound until the grace has passed");
+        restarted.IsCompleted.Should().BeFalse("the bindings stay until the grace has passed");
         backend.Container.Handles.Count<object>(held.Binding).Should().Be(3, "the handles are released with the replica, at the end of the grace");
 
         var next = await backend.Container.PoolReturnsAsync(async () =>
         {
-            await restarted.GuardedAsync("the loss recovery to restart the bound instances");
+            await restarted.GuardedAsync("the loss cleanup to end the bindings of the lost replica");
             await AssertReleasedAsync(held);
         });
         next.ReplicaId.Should().NotBe(held.Replica.ReplicaId);
@@ -277,14 +272,14 @@ public sealed class PooledWholeSystemEndToEndTests : PooledWholeSystemRig
     [Fact]
     public async Task Abandoning_a_connecting_replica_releases_the_lease_at_the_time_to_live_and_everything_else_when_the_grace_has_passed()
     {
-        var restarted = RestartsObserved();
         var held = await StartHoldingAsync();
+        var restarted = EndOf(held);
         await AssertHeldAsync(held);
 
         await backend.Container.AbandonPoolAsync();
 
         held.Replica.Lost.IsCancellationRequested.Should().BeFalse("Lost is raised only when the grace has passed");
-        restarted.IsCompleted.Should().BeFalse("the instances stay bound until the grace has passed");
+        restarted.IsCompleted.Should().BeFalse("the bindings stay until the grace has passed");
         await cluster.PassAsync(LeaseCluster.TimeToLive - TimeSpan.FromMilliseconds(1));
         cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == held.LeaseKey, "no check listed the lease for less than the time to live");
         await cluster.PassAsync(TimeSpan.FromMilliseconds(1));
@@ -299,7 +294,7 @@ public sealed class PooledWholeSystemEndToEndTests : PooledWholeSystemRig
 
         await backend.Container.PassGraceOfLostPoolAsync();
 
-        await restarted.GuardedAsync("the loss recovery to restart the bound instances");
+        await restarted.GuardedAsync("the loss cleanup to end the bindings of the lost replica");
         await AssertReleasedAsync(held);
     }
 }

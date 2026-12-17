@@ -37,6 +37,7 @@ internal sealed class GrainPooledInstance : PooledInstance
     private readonly IPooledFunnel funnel;
     private readonly string? loadedSha;
     private volatile InstanceHealth health;
+    private volatile bool reachable = true;
 
     public GrainPooledInstance(
         Guid instanceId,
@@ -84,7 +85,11 @@ internal sealed class GrainPooledInstance : PooledInstance
 
     protected override IPooledFunnel Funnel => funnel;
 
+    public bool Reachable => reachable;
+
     public void Observe(InstanceHealth observed) => health = observed;
+
+    public void Reach(bool connected) => reachable = connected;
 
     public override Task StartAsync(CancellationToken cancellationToken) => throw NoLifecycle();
 
@@ -95,7 +100,9 @@ internal sealed class GrainPooledInstance : PooledInstance
     public override PluginHealthReport GetHealth()
     {
         var observed = health;
-        return new PluginHealthReport(HealthOf(observed.Status), observed.Message, observed.CheckedAtUtc);
+        return !reachable
+            ? new PluginHealthReport(PluginHealthStatus.Unknown, PooledProxies.PoolUnreachable, timeProvider.GetUtcNow())
+            : new PluginHealthReport(HealthOf(observed.Status), observed.Message, observed.CheckedAtUtc);
     }
 
     private static PluginHealthStatus HealthOf(InstanceHealthStatus status) => status switch

@@ -17,10 +17,14 @@ public interface IPooledInstances
 
     PluginHealthReport? HealthOf(Guid instanceId);
 
+    Task<PoolOperation> OperateAsync(Guid instanceId, PoolOperationKind kind, CancellationToken cancellationToken);
+
+    Task<bool> WhenRunningAsync(Guid instanceId, TimeSpan deadline, CancellationToken cancellationToken);
+
     IReadOnlyList<(Guid InstanceId, string PluginTypeId, string PoolId)> Running();
 }
 
-internal sealed class PooledInstances(IClusterGenerations generations, PluginRegistry registry, PooledProxies proxies, PoolEnsureSignal signal, PoolBackoffResets resets) : IPooledInstances
+internal sealed class PooledInstances(IClusterGenerations generations, PluginRegistry registry, PooledProxies proxies, PoolEnsureSignal signal, PoolBackoffResets resets, IPoolOperations operations, TimeProvider clock) : IPooledInstances
 {
     public bool Owns(Guid instanceId) =>
         generations.Current is { } generation
@@ -32,6 +36,24 @@ internal sealed class PooledInstances(IClusterGenerations generations, PluginReg
     public PluginHealthReport? HealthOf(Guid instanceId) => proxies.HealthOf(instanceId);
 
     public IReadOnlyList<(Guid InstanceId, string PluginTypeId, string PoolId)> Running() => proxies.Running();
+
+    public Task<PoolOperation> OperateAsync(Guid instanceId, PoolOperationKind kind, CancellationToken cancellationToken) =>
+        operations.OperateAsync(instanceId, kind, cancellationToken);
+
+    public async Task<bool> WhenRunningAsync(Guid instanceId, TimeSpan deadline, CancellationToken cancellationToken)
+    {
+        using var limit = new CancellationTokenSource(deadline, clock);
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+        try
+        {
+            await proxies.WhenRunningAsync(instanceId, bound.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
 
     public void Ensure() => signal.Notify();
 

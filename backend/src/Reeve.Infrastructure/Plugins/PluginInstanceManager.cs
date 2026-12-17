@@ -75,7 +75,7 @@ public sealed partial class PluginInstanceManager(
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
     IHostApplicationLifetime? lifetime = null,
-    Reeve.Infrastructure.Plugins.Pools.Supervision.IPooledInstances? pooledInstances = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginPools, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter, Reeve.Infrastructure.Plugins.Pools.Pooled.IWaitingInstanceStarts
+    Reeve.Infrastructure.Plugins.Pools.Supervision.IPooledInstances? pooledInstances = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginPools, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter
 {
     internal const string PluginInstanceEntityType = "PluginInstance";
     internal const string DrainFailedAction = "plugin.drain.failed";
@@ -207,9 +207,6 @@ public sealed partial class PluginInstanceManager(
 
     public Task<int> RecoverEnabledInstancesAsync(CancellationToken cancellationToken) =>
         new PluginInstanceRecovery(this).RecoverEnabledInstancesAsync(cancellationToken);
-
-    public Task<int> RecoverInstancesAsync(Func<string, bool> ofPluginType, CancellationToken cancellationToken) =>
-        new PluginInstanceRecovery(this).RecoverInstancesAsync(ofPluginType, cancellationToken);
 
     internal static bool RunsInPool(PluginAssemblyPathSelection resolved, RegisteredFactory? registered) =>
         resolved is not PluginAssemblyPathSelection.Missing

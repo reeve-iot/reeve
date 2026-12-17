@@ -107,14 +107,8 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
 
     private protected async Task InstanceStartsOnTheReturnedPoolAsync(PluginInstanceManager manager, ProbeFile probe, PoolReplica returned)
     {
+        RequireOk(await manager.RestartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(PoolHostContainer.Guard));
         await probe.WaitForLineAsync($"started {returned.ProcessId}");
-        var (how, completion) = manager.RequestStart(_instanceId);
-        if (how == PluginInstanceManager.StartRequest.Enqueued)
-        {
-            throw new InvalidOperationException("The plugin instance was not started by the recovery after the pool returned; the probe showed its start, yet no start was in flight and the instance was not running.");
-        }
-
-        RequireOk((await completion.WaitAsync(PoolHostContainer.Guard)).Result);
         manager.GetHealth(_instanceId).Status.Should().Be(PluginHealthStatus.Healthy);
     }
 

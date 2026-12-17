@@ -580,14 +580,16 @@ session ended may be admitted by another replica, which then is the host.
   media origin and plane ingest) goes from the replica that took it straight to the instance, whichever replica started
   it. The health of an instance is the health the supervisor observed on its last ensure. The live WebRTC viewing of a
   camera works on the replica that issued the instance's binding only until the viewer's replica carries the session.
-  The reload, stop and start of an instance by the REST routes only ask the replica that took the call for an ensure: the
-  call answers at once and the change takes effect when that ensure has run. What still goes to the host of the pool's session: a
+  The reload, stop and start of an instance by the REST routes go through the supervisor of its pool from the replica that
+  took the call, which audits them once: a refusal answers 409 with the supervisor's text, and a pool that does not
+  answer within 90 seconds answers 504 `plugin_operation_unconfirmed` while the supervisor carries on, so a proxy of your
+  own in front of the backend has to allow at least 100 seconds on those routes. What still goes to the host of the pool's session: a
   replica that is not the host forwards the start of a configuration, options, repair or action flow (the
   host of the pool owns the flow and every later step of it goes there; where no host is known the start answers
   `not_pool_host`, 503, and a start the host took and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: the flow may have
   been started and holds one of your active flow slots until it expires, a repair flow ends by itself 15 minutes after
   its last use), a peer call from a plugin of any replica to a plugin instance of the pool (instances of a type the
-  caller lists as peers are listed from every replica), and the reload of an instance the supervisor does not run by the REST route (the host runs
+  caller lists as peers are listed from every replica), and the reload of an instance that no supervisor runs by the REST route (the host runs
   the reload, writes its audit entries and answers with its own replica id; the reload dialogue then confirms from the
   fleet health that names that replica, whichever replica serves the page, and accepts only a report the host published
   after the reload ended, and shows the loaded and pending build of the host or says it cannot read them). A reload the
@@ -667,6 +669,8 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 
 | Symptom | Cause | What to do |
 |---|---|---|
+| An instance of a pooled type reads Unknown with "pool unreachable" on one replica and Healthy on another | The first replica holds a proxy of an instance of a pool whose gateway it cannot reach (the pool's client of that replica is not connected), so the instance does not count as running there | Open the gateway port of the pool to that replica ([what "not connected" means](#what-not-connected-means)); the proxy is current again at the replica's next pass |
+| An instance reads Unknown with "starting in its pool" or "stopping in its pool" | The supervisor of the pool reports that lifecycle step in flight | Wait; a step the pool does not finish within its budget ends as a failed start with its back-off |
 | An instance of a pooled type does not start or does not follow an upgrade, and a replica logs "This replica sends no desired set to the pool" at Information | That replica loaded another version of a type than the cluster installed, or has not loaded it, so it stays silent for the pool rather than send an old build; another replica that has loaded the build sends the set | Wait until the replica has applied the upgrade, or restart it. A pool no replica sends to keeps running what it ran |
 | The devices of a pooled instance read Offline while the instance runs | The host of the pool lost the pool's session and queued an outage record for its devices. When another replica admitted the pool and started the instance before that record was written, the record lands after the start's lift | The next report of the plugin or the next start of the instance brings the devices back. Restart the instance to bring them back at once |
 

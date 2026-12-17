@@ -61,6 +61,23 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     private static bool Holds(byte[] bytes, byte[] needle) => bytes.AsSpan().IndexOf(needle) >= 0;
 
     [Fact]
+    public async Task An_observe_answers_what_the_supervisor_holds_and_changes_nothing()
+    {
+        var id = Guid.NewGuid();
+        runtime.Hold("create");
+        var ensured = await supervisor.Ensure(Set(3, (id, 1))).WaitAsync(Guard);
+
+        var observed = await supervisor.Observe().WaitAsync(Guard);
+        var again = await supervisor.Observe().WaitAsync(Guard);
+
+        observed.Generation.Should().Be(3);
+        StateOf(observed, id).Should().BeOfType<InstanceState.Starting>();
+        again.Should().BeEquivalentTo(observed);
+        ensured.Generation.Should().Be(observed.Generation);
+        runtime.Let("create");
+    }
+
+    [Fact]
     public async Task An_ensure_starts_the_listed_instances_without_waiting_for_them_and_observes_them_running()
     {
         var id = Guid.NewGuid();

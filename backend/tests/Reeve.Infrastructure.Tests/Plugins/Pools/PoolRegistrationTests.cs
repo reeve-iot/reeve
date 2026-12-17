@@ -167,7 +167,6 @@ public sealed class PoolRegistrationTests
 
         _ = provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>();
         var manager = provider.GetRequiredService<PluginInstanceManager>();
-        provider.GetRequiredService<IWaitingInstanceStarts>().Should().BeSameAs(manager);
         _ = provider.GetRequiredService<IPluginVersionPruner>();
         var directoriesInUse = provider.GetRequiredService<PluginDirectoriesInUse>();
         provider.GetRequiredService<IPluginAssemblyHashes>().Should().BeSameAs(provider.GetRequiredService<PluginAssemblyHashes>());

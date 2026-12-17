@@ -10,6 +10,10 @@ internal static class PoolSupervisionRegistration
         services.AddSingleton(sp => new PooledProxies(sp.GetRequiredService<PluginRegistry>(), () => sp.GetRequiredService<GrainPoolCallers>()));
         services.AddSingleton<PoolEnsureSignal>();
         services.AddSingleton<PoolBackoffResets>();
+        services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>>(sp => () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>());
+        services.AddSingleton<Func<IPoolSupervisors>>(sp => () => sp.GetRequiredService<IPoolSupervisors>());
+        services.AddSingleton<Func<IPoolObservationSink>>(sp => () => sp.GetRequiredService<IPoolObservationSink>());
+        services.AddSingleton<IPoolOperations, PoolOperations>();
         services.AddSingleton<IPooledInstances, PooledInstances>();
         services.AddSingleton(sp => new RegistryPooledTypeBuilds(
             sp.GetRequiredService<PluginRegistry>(),

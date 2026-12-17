@@ -159,7 +159,7 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
 
             await container.StartAsync();
             await container.ReplicaAsync();
-            await container.NewLossRecovery(Substitute.For<IPluginInstanceManager>()).StartAsync(CancellationToken.None).WaitAsync(Guard);
+            await container.NewSessionLossCleanup().StartAsync(CancellationToken.None).WaitAsync(Guard);
             if (rig.Live is { } parts)
             {
                 await parts.StartRunnerAsync(rig.runs).WaitAsync(Guard);

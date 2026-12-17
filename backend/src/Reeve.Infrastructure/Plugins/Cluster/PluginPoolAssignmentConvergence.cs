@@ -12,7 +12,7 @@ namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public interface IPluginPoolAssignmentConvergence
 {
-    Task RunAsync(CancellationToken superseded, IReadOnlySet<string>? placed = null);
+    Task RunAsync(CancellationToken superseded);
 
     string? RefusalOf(Guid instanceId, string assignedPoolId);
 }
@@ -25,8 +25,7 @@ internal sealed partial class PluginPoolAssignmentConvergence(
     IOptions<PluginsOptions> options,
     TimeProvider timeProvider,
     ILogger<PluginPoolAssignmentConvergence> logger,
-    IHostApplicationLifetime lifetime,
-    IWaitingInstanceStarts starts) : IPluginPoolAssignmentConvergence
+    IHostApplicationLifetime lifetime) : IPluginPoolAssignmentConvergence
 {
     private readonly SemaphoreSlim passLock = new(1, 1);
     private readonly ConcurrentDictionary<Guid, MoveRefusal> refusals = new();
@@ -36,7 +35,7 @@ internal sealed partial class PluginPoolAssignmentConvergence(
             ? kept.Reason
             : null;
 
-    public async Task RunAsync(CancellationToken superseded, IReadOnlySet<string>? placed = null)
+    public async Task RunAsync(CancellationToken superseded)
     {
         if (safeMode.IsActive)
         {
@@ -50,7 +49,7 @@ internal sealed partial class PluginPoolAssignmentConvergence(
             if (!await runtimeRecords.WaitForBootAsync(interrupted.Token).ConfigureAwait(false))
                 return;
 
-            await DeferredWorkRetry.RunAsync(_ => WalkAsync(placed ?? FrozenSet<string>.Empty, interrupted.Token), options.Value, timeProvider, interrupted.Token)
+            await DeferredWorkRetry.RunAsync(_ => WalkAsync(interrupted.Token), options.Value, timeProvider, interrupted.Token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (superseded.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested)
@@ -58,17 +57,13 @@ internal sealed partial class PluginPoolAssignmentConvergence(
         }
     }
 
-    private async Task<bool> WalkAsync(IReadOnlySet<string> placed, CancellationToken interrupted)
+    private async Task<bool> WalkAsync(CancellationToken interrupted)
     {
         interrupted.ThrowIfCancellationRequested();
         try
         {
             var requested = await RequestMovesAsync(interrupted).ConfigureAwait(false);
             await Task.WhenAll(requested.Select(move => ObserveAsync(move.Instance, move.Completion, interrupted))).ConfigureAwait(false);
-            if (placed.Count > 0)
-            {
-                await starts.RecoverInstancesAsync(type => placed.Contains(PluginGrantState.Fold(type)), interrupted).ConfigureAwait(false);
-            }
 
             var left = instances.Misplaced();
             var stillMisplaced = left.Select(instance => instance.InstanceId).ToHashSet();

@@ -1606,6 +1606,11 @@ public sealed partial class PluginManagementService(
 
     private async Task<(bool BuildKnown, string? LoadedSha, string? PendingSha)> ReadBuildAsync(PluginInstance instance, CancellationToken ct)
     {
+        if (pluginInstanceManager.GetPlugin(instance.Id) is Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance supervised)
+        {
+            return (true, supervised.LoadedSha, null);
+        }
+
         if (pluginInstanceManager.GetPlugin(instance.Id) is PooledRemotePlugin remote)
         {
             return await ReadBuildAtHostAsync(remote, instance.Id, ct);
@@ -1658,7 +1663,12 @@ public sealed partial class PluginManagementService(
             return (pluginInstanceManager.GetLoadedAssemblySha(assemblyPath), assemblyChangeStore.GetPendingSha(assemblyPath));
         }
 
-        return pluginInstanceManager.GetPlugin(instanceId) is PooledRemotePlugin remote ? remote.Build : (null, null);
+        return pluginInstanceManager.GetPlugin(instanceId) switch
+        {
+            Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance supervised => (supervised.LoadedSha, null),
+            PooledRemotePlugin remote => remote.Build,
+            _ => (null, null),
+        };
     }
 
     private PluginInstanceResponse MapInstanceResponse(

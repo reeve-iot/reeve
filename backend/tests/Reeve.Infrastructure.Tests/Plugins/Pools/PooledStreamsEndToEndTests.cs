@@ -238,10 +238,9 @@ public abstract class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsync
         await feeds.PublishStateAsync("fixture-1", "{\"n\":1}");
         await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":1}"), "the first state to reach the plugin");
         var observed = new ObservedReplicas(container.PoolDirectory);
-        var recovery = container.NewLossRecovery(manager, observed);
+        var recovery = container.NewSessionLossCleanup(observed);
         await recovery.StartAsync(CancellationToken.None);
-        await container.StartPublishRecoveryAsync(manager, _records);
-        await Guarded(observed.FirstServedAsync(HangGuard), "the recovery to see the first pool replica");
+        await Guarded(observed.FirstServedAsync(HangGuard), "the cleanup to see the first pool replica");
 
         await container.LosePoolAsync();
 

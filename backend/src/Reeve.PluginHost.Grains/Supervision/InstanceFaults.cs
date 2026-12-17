@@ -15,3 +15,9 @@ public static class InstanceFaults
 
     public static bool IsUnknownOutcome(string code) => code is LifecycleTimeout or LifecycleUnconfirmed;
 }
+
+public static class OperatorCodes
+{
+    public const string NotEnabled = "instance_not_enabled";
+    public const string NotRunning = "instance_not_running";
+}

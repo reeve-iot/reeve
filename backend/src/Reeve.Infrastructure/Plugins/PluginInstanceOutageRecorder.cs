@@ -15,12 +15,7 @@ public interface IPluginInstanceOutageDrain
     Task WhenAppliedAsync(CancellationToken cancellationToken);
 }
 
-public interface IPoolLossOutage
-{
-    void NotePoolLost(Guid instanceId);
-}
-
-public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IPluginInstanceOutageDrain, IPoolLossOutage
+public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IPluginInstanceOutageDrain
 {
     private readonly Channel<Change> _changes =
         Channel.CreateUnbounded<Change>(new UnboundedChannelOptions { SingleReader = true });
@@ -43,18 +38,15 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
         records.InstanceStatusChanged += record =>
         {
             if (record.Status is InstanceStatus.Running or InstanceStatus.Faulted)
-                _changes.Writer.TryWrite(new Change(record.InstanceId, record.Status, null, record.PluginTypeId, record.Version, false));
+                _changes.Writer.TryWrite(new Change(record.InstanceId, record.Status, null, record.PluginTypeId, record.Version));
         };
-        records.InstanceStopCompleted += instanceId => _changes.Writer.TryWrite(new Change(instanceId, InstanceStatus.Stopped, null, string.Empty, null, false));
+        records.InstanceStopCompleted += instanceId => _changes.Writer.TryWrite(new Change(instanceId, InstanceStatus.Stopped, null, string.Empty, null));
     }
-
-    public void NotePoolLost(Guid instanceId) =>
-        _changes.Writer.TryWrite(new Change(instanceId, InstanceStatus.Faulted, null, string.Empty, null, true));
 
     public Task WhenAppliedAsync(CancellationToken cancellationToken)
     {
         var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        return _changes.Writer.TryWrite(new Change(Guid.Empty, default, drained, string.Empty, null, false))
+        return _changes.Writer.TryWrite(new Change(Guid.Empty, default, drained, string.Empty, null))
             ? drained.Task.WaitAsync(cancellationToken)
             : Task.CompletedTask;
     }
@@ -83,11 +75,11 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
     }
 
     private readonly record struct Change(
-        Guid InstanceId, InstanceStatus Status, TaskCompletionSource? Drained, string PluginTypeId, string? Version, bool PoolLost);
+        Guid InstanceId, InstanceStatus Status, TaskCompletionSource? Drained, string PluginTypeId, string? Version);
 
     private async Task ApplyAsync(Change change, CancellationToken cancellationToken)
     {
-        var (instanceId, status, _, _, _, _) = change;
+        var (instanceId, status, _, _, _) = change;
         using var scope = _scopes.CreateScope();
         var outage = scope.ServiceProvider.GetRequiredService<IPluginInstanceOutage>();
         switch (status)
@@ -105,7 +97,7 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
     }
 
     private bool RecordsFault(Change change) =>
-        !_clustered || change.PoolLost || _poolHostRule.SingleCopyFor(change.PluginTypeId);
+        !_clustered || _poolHostRule.SingleCopyFor(change.PluginTypeId);
 
     private async Task LiftOnStartAsync(
         IPluginInstanceOutage outage, IAdapterSessionPresence presence, Change change, CancellationToken cancellationToken)

@@ -108,6 +108,49 @@ public sealed class PooledProxiesTests
     }
 
     [Fact]
+    public void The_proxies_of_a_pool_this_replica_cannot_reach_do_not_count_as_running_and_read_unknown_with_the_reason()
+    {
+        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Healthy, null)));
+
+        proxies.Reach(new HashSet<string>());
+
+        proxies.IsRunning(instance).Should().BeFalse();
+        proxies.Running().Should().BeEmpty();
+        proxies.HealthOf(instance).Should().Match<PluginHealthReport>(report => report.Status == PluginHealthStatus.Unknown && report.Message == PooledProxies.PoolUnreachable);
+        proxies.Find(instance)!.Plugin.GetHealth().Message.Should().Be(PooledProxies.PoolUnreachable);
+
+        proxies.Reach(new HashSet<string> { Pool });
+
+        proxies.IsRunning(instance).Should().BeTrue();
+        proxies.HealthOf(instance)!.Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Theory]
+    [InlineData("starting", "starting")]
+    [InlineData("stopping", "stopping")]
+    public void An_instance_the_pool_lists_starting_or_stopping_reads_unknown_with_the_state_and_is_no_proxy(string state, string text)
+    {
+        InstanceState observed = state == "starting" ? new InstanceState.Starting() : new InstanceState.Stopping();
+
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, observed, [])));
+
+        proxies.IsRunning(instance).Should().BeFalse();
+        proxies.HealthOf(instance).Should().Match<PluginHealthReport>(report => report.Status == PluginHealthStatus.Unknown && report.Message!.Contains(text));
+    }
+
+    [Fact]
+    public async Task A_wait_for_a_running_proxy_ends_when_the_observation_lists_the_instance_running()
+    {
+        var waiting = proxies.WhenRunningAsync(instance, CancellationToken.None);
+        waiting.IsCompleted.Should().BeFalse();
+
+        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Healthy, null)));
+
+        await waiting.WaitAsync(TimeSpan.FromSeconds(10));
+        await proxies.WhenRunningAsync(instance, CancellationToken.None);
+    }
+
+    [Fact]
     public void A_type_this_replica_has_no_pooled_factory_for_gets_no_proxy()
     {
         proxies.Apply(Pool, Observed(new ObservedInstance(instance, 7, RunningState("unknown.plugin", 7, InstanceHealthStatus.Healthy, null), [])));
