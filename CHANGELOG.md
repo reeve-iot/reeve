@@ -7,6 +7,20 @@ checked against.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-17
+
+Upgrading from 1.5.0:
+
+- **A full stop.** `ReeveRollFrom` is 1.5.1, this release's own core, because the workloads library 1.11.0 changes the
+  spec hash of every workload and the roll across 1.5.0 and 1.5.1 was not proven: stop every replica and start the fleet
+  on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). With Helm, set
+  `cluster.fullStopUpgrade: true` for this upgrade.
+- Every workload (the plugin pools, the Matter bridge, the media plane and the adapters) restarts once on upgrade to gain
+  the identity labels `reeve-iot.dev/workload` and `reeve-iot.dev/module`.
+- A workload attached through a slot of `operatorNetwork` and an instance parked on 1.5.0 are covered in the
+  [upgrading notes](docs/operations/upgrading.md#the-workloads-library-is-1110) (the slot and `operatorNetwork`, and the
+  recovery of parked instances).
+
 ### Fixed
 
 - **A workload attached through a network slot no longer parks.** With `network.mode` set to `operatorNetwork`, a
