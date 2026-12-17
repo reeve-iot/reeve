@@ -79,7 +79,6 @@ public sealed class RemoteOwnerFramesTests
     }
 
     [Theory]
-    [InlineData("host_replaced")]
     [InlineData("plugin_failed")]
     [InlineData("too_large")]
     public async Task A_forward_that_fails_drops_one_frame_logs_one_error_and_the_next_frame_is_dispatched(string outcome)
@@ -88,9 +87,6 @@ public sealed class RemoteOwnerFramesTests
         var failing = JsonSerializer.SerializeToElement("payload");
         switch (outcome)
         {
-            case "host_replaced":
-                rig.Forward.Plugins.GetPluginIncarnation(rig.Forward.InstanceId).Returns((PluginIncarnation?)null);
-                break;
             case "plugin_failed":
                 rig.Forward.PoolFails(new PoolCallException("plugin_failed", "the plugin refused the frame"));
                 break;
@@ -108,6 +104,27 @@ public sealed class RemoteOwnerFramesTests
         await sink.OnDataAsync(WorkloadInstance, Data(failing));
 
         logger.Entries.Count(entry => entry.Level == LogLevel.Error).Should().Be(1);
+
+        rig.Forward.Plugins.GetPluginIncarnation(rig.Forward.InstanceId).Returns(new PluginIncarnation(rig.Forward.Plugin, PoolForwardRig.Incarnation));
+        rig.Forward.PoolAnswers("{}");
+        var before = Targets(rig).Length;
+        await sink.OnDataAsync(WorkloadInstance, Data(JsonSerializer.SerializeToElement("fits")));
+
+        Targets(rig).Length.Should().Be(before + 1);
+        Targets(rig).Last().Should().Be(AdapterTargets.DataFrame);
+    }
+
+    [Fact]
+    public async Task A_forward_to_a_host_that_replaced_the_incarnation_drops_one_frame_logs_one_warning_and_the_next_frame_is_dispatched()
+    {
+        var (sink, rig) = At(InstanceContracts.AdapterTelemetry, InstanceContracts.AdapterDataFrames);
+        rig.Forward.Plugins.GetPluginIncarnation(rig.Forward.InstanceId).Returns((PluginIncarnation?)null);
+
+        await sink.OnDataAsync(WorkloadInstance, Data(JsonSerializer.SerializeToElement("payload")));
+        await sink.OnDataAsync(WorkloadInstance, Data(JsonSerializer.SerializeToElement("payload")));
+
+        logger.Entries.Should().NotContain(entry => entry.Level == LogLevel.Error);
+        logger.Entries.Count(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("ingestor dispatch")).Should().Be(1);
 
         rig.Forward.Plugins.GetPluginIncarnation(rig.Forward.InstanceId).Returns(new PluginIncarnation(rig.Forward.Plugin, PoolForwardRig.Incarnation));
         rig.Forward.PoolAnswers("{}");
