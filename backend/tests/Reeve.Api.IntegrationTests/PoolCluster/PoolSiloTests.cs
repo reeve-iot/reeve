@@ -34,6 +34,27 @@ public sealed class PoolSiloProbeGrain : Grain, IPoolSiloProbeGrain
     public Task<string> Silo() => Task.FromResult(RuntimeIdentity);
 }
 
+public interface IPoolSiloStatefulGrain : IGrainWithStringKey
+{
+    Task Remember(string text);
+}
+
+[GenerateSerializer]
+public sealed class PoolSiloProbeState
+{
+    [Id(0)]
+    public string Text { get; set; } = string.Empty;
+}
+
+public sealed class PoolSiloStatefulGrain([PersistentState("probe")] IPersistentState<PoolSiloProbeState> state) : Grain, IPoolSiloStatefulGrain
+{
+    public async Task Remember(string text)
+    {
+        state.State.Text = text;
+        await state.WriteStateAsync();
+    }
+}
+
 [Collection("IntegrationTests")]
 public sealed class PoolSiloTests : IClassFixture<PoolClusterHost>
 {
@@ -62,6 +83,38 @@ public sealed class PoolSiloTests : IClassFixture<PoolClusterHost>
         member.Status.Should().Be(SiloStatus.Active);
         member.SiloAddress.Endpoint.Should().Be(new IPEndPoint(IPAddress.Loopback, pool.SiloPort));
         member.ProxyPort.Should().Be(pool.GatewayPort);
+    }
+
+    [Fact]
+    public async Task A_grain_with_persistent_state_writes_it_through_the_backend_endpoints()
+    {
+        await using var pool = await StartAsync();
+        using var backend = await BackendClientAsync(pool);
+        var grain = backend.Client.GetGrain<IPoolSiloStatefulGrain>("lamp");
+
+        await grain.Remember("lamp-is-on").WaitAsync(HangGuard);
+
+        var read = await pool.Deployed.Backend.PostAsync(PoolClusterRoutes.StorageRead, new GrainStateKey("probe", grain.GetGrainId().ToString()), PoolClusterJson.Default.GrainStateKey, CancellationToken.None);
+        var stored = read.Read(PoolClusterJson.Default.GrainStateRead);
+        stored.Exists.Should().BeTrue();
+        System.Text.Encoding.UTF8.GetString(stored.State!).Should().Contain("lamp-is-on");
+    }
+
+    [Fact]
+    public async Task A_second_silo_of_the_pool_joins_the_cluster_and_serves_calls_over_the_mtls_of_the_silo_port()
+    {
+        await using var first = await StartAsync();
+        await using var second = await StartAsync(first.Deployed);
+        using var backend = await BackendClientAsync(second);
+
+        var served = new List<string>();
+        for (var key = 0; key < 40; key++)
+        {
+            served.Add(await backend.Client.GetGrain<IPoolSiloProbeGrain>("probe-" + key).Silo().WaitAsync(HangGuard));
+        }
+
+        served.Should().Contain(silo => silo.StartsWith($"S127.0.0.1:{first.SiloPort}:", StringComparison.Ordinal), "the call crossed the silo port to the first silo");
+        (await second.Deployed.Membership.ReadAll()).Members.Should().HaveCount(2).And.OnlyContain(member => member.Item1.Status == SiloStatus.Active);
     }
 
     [Fact]
@@ -128,19 +181,20 @@ public sealed class PoolSiloTests : IClassFixture<PoolClusterHost>
         }
     }
 
-    private static int FreePort()
+    private static (int First, int Second) FreePortPair()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var first = new TcpListener(IPAddress.Loopback, 0);
+        using var second = new TcpListener(IPAddress.Loopback, 0);
+        first.Start();
+        second.Start();
+        return (((IPEndPoint)first.LocalEndpoint).Port, ((IPEndPoint)second.LocalEndpoint).Port);
     }
 
-    private async Task<StartedPoolSilo> StartAsync()
+    private async Task<StartedPoolSilo> StartAsync(PoolClusterRig.Pool? existing = null)
     {
-        var deployed = await rig.DeployAsync();
+        var deployed = existing ?? await rig.DeployAsync();
         var identity = await PoolCertificateFetch.FetchAsync(deployed.Backend, CancellationToken.None);
-        var siloPort = FreePort();
-        var gatewayPort = FreePort();
+        var (siloPort, gatewayPort) = FreePortPair();
         var endpoints = new PoolSiloEndpointSettings(siloPort, gatewayPort, IPAddress.Loopback, null, null);
         var plan = new PoolSiloPlan(identity, deployed.Backend, endpoints, new PoolAdvertisementChoice.Advertised(IPAddress.Loopback, siloPort, gatewayPort), PoolBuild.Current);
         var logs = new CapturingLogs();
@@ -204,7 +258,6 @@ public sealed class PoolSiloTests : IClassFixture<PoolClusterHost>
         public async ValueTask DisposeAsync()
         {
             await Silo.DisposeAsync();
-            Identity.Certificate.Dispose();
         }
     }
 

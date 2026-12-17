@@ -1,5 +1,7 @@
 using System.Net;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Grains.PoolCluster;
@@ -11,15 +13,20 @@ namespace Reeve.PluginHost.Tests;
 public sealed class PoolRevocationTests
 {
     [Fact]
-    public void A_revoked_token_reported_many_times_arms_the_exit_once_cancels_the_run_once_and_keeps_the_first_code()
+    public async Task A_revoked_token_reported_many_times_arms_the_exit_once_cancels_the_run_once_and_keeps_the_first_code()
     {
         var time = new FakeTimeProvider();
         var exits = new List<int>();
         using var bound = new PoolExitBound(time, exits.Add, TextWriter.Null);
         using var run = new CancellationTokenSource();
         var cancellations = 0;
-        using var registration = run.Token.Register(() => cancellations++);
-        var revocation = new PoolRevocation(bound, run);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = run.Token.Register(() =>
+        {
+            Interlocked.Increment(ref cancellations);
+            cancelled.TrySetResult();
+        });
+        var revocation = new PoolRevocation(bound, run, NullLogger.Instance);
 
         revocation.Request(PoolHostExitCodes.TokenRevoked);
         revocation.Request(PoolHostExitCodes.TokenRevoked);
@@ -27,8 +34,9 @@ public sealed class PoolRevocationTests
         time.Advance(PoolDeadlines.SessionEndExit);
         time.Advance(PoolDeadlines.SessionEndExit);
 
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(60));
         exits.Should().Equal(PoolHostExitCodes.TokenRevoked);
-        cancellations.Should().Be(1);
+        Volatile.Read(ref cancellations).Should().Be(1);
         revocation.ExitCode.Should().Be(PoolHostExitCodes.TokenRevoked);
     }
 
@@ -40,7 +48,7 @@ public sealed class PoolRevocationTests
         using var bound = new PoolExitBound(time, exits.Add, TextWriter.Null);
         using var run = new CancellationTokenSource();
 
-        new PoolRevocation(bound, run).Request(PoolHostExitCodes.TokenRevoked);
+        new PoolRevocation(bound, run, NullLogger.Instance).Request(PoolHostExitCodes.TokenRevoked);
         time.Advance(PoolDeadlines.SessionEndExit - TimeSpan.FromMilliseconds(1));
 
         exits.Should().BeEmpty();
@@ -52,12 +60,29 @@ public sealed class PoolRevocationTests
     {
         using var bound = new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null);
         using var run = new CancellationTokenSource();
-        var revocation = new PoolRevocation(bound, run);
+        var revocation = new PoolRevocation(bound, run, NullLogger.Instance);
 
         revocation.Resolve(PoolHostExitCodes.SessionLost).Should().Be(PoolHostExitCodes.SessionLost);
         revocation.Request(PoolHostExitCodes.TokenRevoked);
 
         revocation.Resolve(PoolHostExitCodes.Ok).Should().Be(PoolHostExitCodes.TokenRevoked);
+    }
+
+    [Fact]
+    public void A_revocation_requested_after_the_session_gave_its_code_still_decides_the_exit_code_and_logs_one_error()
+    {
+        using var bound = new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null);
+        using var run = new CancellationTokenSource();
+        var logs = new RecordingLoggerFactory();
+        var revocation = new PoolRevocation(bound, run, logs.CreateLogger("revocation"));
+        var sessionCode = PoolHostExitCodes.Ok;
+
+        revocation.Request(PoolHostExitCodes.TokenRevoked);
+        revocation.Request(PoolHostExitCodes.TokenRevoked);
+
+        revocation.Resolve(sessionCode).Should().Be(PoolHostExitCodes.TokenRevoked);
+        var errors = logs.Entries.Where(entry => entry.Level == LogLevel.Error).ToList();
+        errors.Should().ContainSingle().Which.Message.Should().Contain("refused the pool's token").And.Contain("exit code 5");
     }
 
     [Fact]
@@ -67,7 +92,7 @@ public sealed class PoolRevocationTests
         var exits = new List<int>();
         using var bound = new PoolExitBound(time, exits.Add, TextWriter.Null);
         using var run = new CancellationTokenSource();
-        var revocation = new PoolRevocation(bound, run);
+        var revocation = new PoolRevocation(bound, run, NullLogger.Instance);
         using var http = new HttpClient(new AnsweringHandler(HttpStatusCode.Unauthorized));
         var backend = new PoolBackendClient(http, new Uri("https://backend.example"), "rpt_token", revocation.Request);
         var table = new HttpMembershipTable(backend);

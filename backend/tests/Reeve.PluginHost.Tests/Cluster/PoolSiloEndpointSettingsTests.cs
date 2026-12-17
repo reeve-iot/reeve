@@ -56,6 +56,19 @@ public sealed class PoolSiloEndpointSettingsTests
         Read(variables).Error.Should().Contain(PoolSiloEndpointSettings.AdvertisedAddressVariable).And.Contain("IP address");
     }
 
+    [Theory]
+    [InlineData("1")]
+    [InlineData("10.1")]
+    [InlineData("010.004.000.007")]
+    [InlineData("0.0.0.0")]
+    public void An_advertised_address_that_is_not_written_in_full_or_is_a_wildcard_is_refused(string value)
+    {
+        var variables = Complete();
+        variables[PoolSiloEndpointSettings.AdvertisedAddressVariable] = value;
+
+        Read(variables).Error.Should().Contain(PoolSiloEndpointSettings.AdvertisedAddressVariable);
+    }
+
     [Fact]
     public void Advertised_ports_without_an_advertised_address_are_refused_because_they_would_change_nothing()
     {

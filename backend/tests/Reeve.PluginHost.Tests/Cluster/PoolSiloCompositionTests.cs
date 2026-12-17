@@ -11,6 +11,7 @@ using Orleans.Runtime.MembershipService.SiloMetadata;
 using Orleans.Storage;
 using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Grains.PoolCluster;
+using Reeve.PluginHost.Protocol;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Cluster;
@@ -61,6 +62,22 @@ public sealed class PoolSiloCompositionTests : IDisposable
 
         host.Services.GetRequiredService<IOptions<SiloMetadata>>().Value.Metadata
             .Should().Equal(new Dictionary<string, string> { [PoolSiloMetadata.BuildKey] = "1.2.3+build" });
+    }
+
+    [Fact]
+    public void A_fatal_error_of_the_silo_goes_to_the_pool_and_the_host_installs_no_console_lifetime()
+    {
+        using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));
+
+        host.Services.GetRequiredService<IFatalErrorHandler>().Should().BeOfType<PoolSiloFatalErrorHandler>();
+        host.Services.GetRequiredService<IHostLifetime>().Should().BeOfType<PoolSiloHostLifetime>();
+    }
+
+    [Fact]
+    public void The_stop_of_the_silo_fits_in_the_exit_bound_after_the_teardown_and_the_socket_close()
+    {
+        (PoolSilo.StopBudget + PoolDeadlines.SessionEndTeardown + PoolDeadlines.SocketClose + PoolSilo.StopMargin).Should().Be(PoolDeadlines.SessionEndExit);
+        PoolSilo.StopBudget.Should().BePositive();
     }
 
     [Fact]

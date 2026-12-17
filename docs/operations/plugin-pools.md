@@ -193,9 +193,10 @@ Reeve gives the workload its environment; none of it is a parameter.
 | `XDG_CACHE_HOME` | `/tmp/.cache` |
 
 The pool host also reads the optional `REEVE_POOL_ADVERTISED_ADDRESS`, with `REEVE_POOL_ADVERTISED_SILO_PORT` and
-`REEVE_POOL_ADVERTISED_GATEWAY_PORT`, and `REEVE_POOL_READY_FILE`; no workload sets them. The pool host reads them once at start. A setting that is wrong or missing ends the process with exit code 2 and a text
-on its standard error that names the variable and never the token. Every log line the pool writes starts with a UTC
-time. A dial that is not answered within its deadline is a failed attempt and is retried with the others ([the
+`REEVE_POOL_ADVERTISED_GATEWAY_PORT`, and `REEVE_POOL_READY_FILE`; no workload sets them. The pool host reads them once
+at start. A setting that is wrong or missing ends the process with exit code 2 and a text on its standard error that
+names the variable and never the token. Every log line the pool writes starts with a UTC time. A dial that is not
+answered within its deadline is a failed attempt and is retried with the others ([the
 dial](../architecture/plugins.md#what-the-pool-host-does-at-start)). The pool's own output is in its workload's log, not
 in the backend's.
 
@@ -204,9 +205,9 @@ in the backend's.
 Every pool process runs one Orleans silo that belongs to a cluster of its own, named by the pool's id, next to its
 session ([the pool's silo](../architecture/plugins.md#the-pools-silo)). The silo listens on the two ports of the
 workload (`REEVE_POOL_SILO_PORT`, `REEVE_POOL_GATEWAY_PORT`) on every interface and advertises the container's address
-(the first non-loopback IPv4 address) with those ports. Both ports speak TLS and require a certificate the backend issued
-for the pool's token: the gateway port accepts the pool's own replicas and the backend, the silo port only the pool's own
-replicas.
+(the first IPv4 address that is neither loopback nor link-local) with those ports. Both ports speak TLS and require a
+certificate the backend issued for the pool's token: the gateway port accepts the pool's own replicas and the backend,
+the silo port only the pool's own replicas.
 
 Reeve does not check reachability in advance. Make sure that:
 
@@ -214,13 +215,15 @@ Reeve does not check reachability in advance. Make sure that:
   every replica. A container network, a Kubernetes namespace or a Compose network does this by itself; a firewall or
   network policy of your own has to let these two ports through;
 - a pool that runs outside the network of the backend, with the Manual provider, sets `REEVE_POOL_ADVERTISED_ADDRESS` to
-  the IP address the backend and the other replicas reach it at, and `REEVE_POOL_ADVERTISED_SILO_PORT` and
-  `REEVE_POOL_ADVERTISED_GATEWAY_PORT` when a port is published as another one. The listen ports stay the two
-  variables above.
+  the IP address the backend and the other replicas reach it at, written in full (a host name or `10.1` is refused), and
+  `REEVE_POOL_ADVERTISED_SILO_PORT` and `REEVE_POOL_ADVERTISED_GATEWAY_PORT` when a port is published as another one.
+  The listen ports stay the two variables above.
 
-A pool whose silo cannot start (the backend does not answer, or the host has no usable address) stays connected over its
-session, logs a Warning with the reason and tries again with a growing delay; the container's ready file is not written
-meanwhile. A pool whose token was revoked ends with exit code 5 once, whichever call found out.
+A host with no usable address and no `REEVE_POOL_ADVERTISED_ADDRESS` ends the pool at start with exit code 2 and a text
+that names the variable. A pool whose silo cannot start for another reason (the backend does not answer) stays connected
+over its session, logs a Warning with the reason and tries again with a growing delay; the container's ready file is not
+written meanwhile. A silo that the cluster declares dead is replaced by a new one in the same process. A pool whose
+token was revoked ends with exit code 5 once, whichever call found out, and logs one Error line that says so.
 
 ## Updating the pools
 

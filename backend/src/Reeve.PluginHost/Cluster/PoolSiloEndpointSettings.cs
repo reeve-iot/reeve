@@ -4,7 +4,7 @@ using System.Net;
 
 namespace Reeve.PluginHost.Cluster;
 
-public sealed record PoolSiloEndpointSettings(int SiloPort, int GatewayPort, IPAddress? AdvertisedAddress, int? AdvertisedSiloPort, int? AdvertisedGatewayPort)
+internal sealed record PoolSiloEndpointSettings(int SiloPort, int GatewayPort, IPAddress? AdvertisedAddress, int? AdvertisedSiloPort, int? AdvertisedGatewayPort)
 {
     public const string SiloPortVariable = "REEVE_POOL_SILO_PORT";
     public const string GatewayPortVariable = "REEVE_POOL_GATEWAY_PORT";
@@ -76,12 +76,12 @@ public sealed record PoolSiloEndpointSettings(int SiloPort, int GatewayPort, IPA
             return true;
         }
 
-        if (IPAddress.TryParse(value, out address) && !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any))
+        if (IPAddress.TryParse(value, out address) && string.Equals(address.ToString(), value, StringComparison.OrdinalIgnoreCase) && !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any))
         {
             return true;
         }
 
-        error = $"{AdvertisedAddressVariable} must be an IP address that the other replicas and the backend reach this pool at, not a host name and not a wildcard address.";
+        error = $"{AdvertisedAddressVariable} must be an IP address written in full (such as 10.4.0.7) that the other replicas and the backend reach this pool at, not a host name, an abbreviated address or a wildcard address.";
         return false;
     }
 }

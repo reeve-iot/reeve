@@ -636,6 +636,7 @@ public sealed class ConnectedPoolHostTests
         private readonly CancellationTokenSource stop = new();
         private readonly PoolConnectSettings settings;
         private readonly FilesTestDirectory filesRoot;
+        private IDisposable? siloActive;
 
         private Rig(LoopbackPoolGateway gateway, PoolConnectSettings settings, string token, FilesTestDirectory filesRoot)
         {
@@ -688,7 +689,9 @@ public sealed class ConnectedPoolHostTests
             var bound = new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null);
             var directory = settings.FilesDirectory;
             directory.Prepare();
-            var runner = new PoolHostRunner(Time, Logs, bound, filesDirectory: directory, readiness: new PoolReadiness(settings.ReadyMarker, awaitsSilo: false));
+            var readiness = new PoolReadiness(settings.ReadyMarker);
+            siloActive = readiness.SiloActive();
+            var runner = new PoolHostRunner(Time, Logs, bound, filesDirectory: directory, readiness: readiness);
             Host = new ConnectedPoolHost(settings, Time, Logs, runner, new ReconnectBackoff(nextUnitSample: () => 0.5));
             Run = Host.RunAsync(stop.Token);
         }
@@ -712,6 +715,7 @@ public sealed class ConnectedPoolHostTests
         public async ValueTask DisposeAsync()
         {
             await stop.CancelAsync();
+            siloActive?.Dispose();
             if (Run is not null)
             {
                 await Run.WaitAsync(HangGuard);

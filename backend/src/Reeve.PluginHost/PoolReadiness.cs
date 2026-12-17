@@ -1,6 +1,6 @@
 namespace Reeve.PluginHost;
 
-internal sealed class PoolReadiness(PoolReadyMarker? marker, bool awaitsSilo)
+internal sealed class PoolReadiness(PoolReadyMarker? marker)
 {
     private readonly Lock gate = new();
     private bool sessionUp;
@@ -33,7 +33,7 @@ internal sealed class PoolReadiness(PoolReadyMarker? marker, bool awaitsSilo)
 
     private void Reconcile()
     {
-        var ready = sessionUp && (siloUp || !awaitsSilo);
+        var ready = sessionUp && siloUp;
         switch (ready, raised)
         {
             case (true, null):

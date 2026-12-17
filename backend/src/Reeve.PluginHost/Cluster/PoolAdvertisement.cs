@@ -2,25 +2,18 @@ using System.Net;
 
 namespace Reeve.PluginHost.Cluster;
 
-public abstract record PoolAdvertisementChoice
+internal abstract record PoolAdvertisementChoice
 {
     private PoolAdvertisementChoice()
     {
     }
 
-    public abstract Advertised Require();
-
-    public sealed record Advertised(IPAddress Address, int SiloPort, int GatewayPort) : PoolAdvertisementChoice
-    {
-        public override Advertised Require() => this;
-    }
+    public sealed record Advertised(IPAddress Address, int SiloPort, int GatewayPort) : PoolAdvertisementChoice;
 
     public sealed record NoAddress : PoolAdvertisementChoice
     {
-        public static readonly string Text =
-            $"The pool host has no non-loopback IPv4 address to advertise to the other replicas of its pool. Give the container a network, or set {PoolSiloEndpointSettings.AdvertisedAddressVariable} to the address the other replicas and the backend reach it at.";
-
-        public override Advertised Require() => throw new PoolSiloRefusedException(Text);
+        public const string Text =
+            $"The pool host has no non-loopback, non-link-local IPv4 address to advertise to the other replicas of its pool. Give the container a network, or set {PoolSiloEndpointSettings.AdvertisedAddressVariable} to the address the other replicas and the backend reach it at.";
     }
 }
 
@@ -44,5 +37,11 @@ internal static class PoolAdvertisement
             .ToList();
 
     private static bool IsContainerAddress(IPAddress address) =>
-        address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !IPAddress.IsLoopback(address);
+        address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !IPAddress.IsLoopback(address) && !IsLinkLocal(address);
+
+    private static bool IsLinkLocal(IPAddress address)
+    {
+        var octets = address.GetAddressBytes();
+        return octets[0] == 169 && octets[1] == 254;
+    }
 }

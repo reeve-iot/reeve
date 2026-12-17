@@ -1,6 +1,8 @@
+using Microsoft.Extensions.Logging;
+
 namespace Reeve.PluginHost;
 
-internal sealed class PoolRevocation(PoolExitBound exitBound, CancellationTokenSource stop)
+internal sealed partial class PoolRevocation(PoolExitBound exitBound, CancellationTokenSource stop, ILogger logger)
 {
     private const int NotRequested = -1;
 
@@ -12,10 +14,14 @@ internal sealed class PoolRevocation(PoolExitBound exitBound, CancellationTokenS
     {
         if (Interlocked.CompareExchange(ref requestedCode, code, NotRequested) == NotRequested)
         {
+            LogRefused(logger, code);
             exitBound.Arm(code);
-            stop.Cancel();
+            _ = stop.CancelAsync();
         }
     }
 
     public int Resolve(int sessionExitCode) => ExitCode ?? sessionExitCode;
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The backend refused the pool's token: it was revoked, rotated, or its pool was deleted. The pool ends with exit code {ExitCode}.")]
+    private static partial void LogRefused(ILogger logger, int exitCode);
 }

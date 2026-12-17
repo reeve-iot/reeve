@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Orleans;
@@ -15,32 +16,35 @@ using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Cluster;
 
-public sealed record PoolSiloPlan(PoolIdentity Identity, PoolBackendClient Backend, PoolSiloEndpointSettings Endpoints, PoolAdvertisementChoice.Advertised Advertisement, string Build);
+internal sealed record PoolSiloPlan(PoolIdentity Identity, PoolBackendClient Backend, PoolSiloEndpointSettings Endpoints, PoolAdvertisementChoice.Advertised Advertisement, string Build);
 
-public interface IPoolSiloRun : IAsyncDisposable
+internal interface IPoolSiloRun : IAsyncDisposable
 {
     Task Ended { get; }
 }
 
-public sealed partial class PoolSilo : IPoolSiloRun
+internal sealed partial class PoolSilo : IPoolSiloRun
 {
-    public static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan StopMargin = TimeSpan.FromSeconds(2);
+
+    public static readonly TimeSpan StopBudget = PoolDeadlines.SessionEndExit - PoolDeadlines.SessionEndTeardown - PoolDeadlines.SocketClose - StopMargin;
 
     private readonly IHost host;
+    private readonly PoolIdentity identity;
     private readonly ILogger logger;
 
-    private PoolSilo(IHost host, Task ended, ILogger logger)
+    private PoolSilo(IHost host, PoolIdentity identity, Task ended, ILogger logger)
     {
         this.host = host;
+        this.identity = identity;
         Ended = ended;
         this.logger = logger;
     }
 
     public Task Ended { get; }
 
-    public static async Task<IPoolSiloRun> LaunchAsync(PoolSiloEndpointSettings endpoints, PoolBackendClient backend, ILoggerFactory loggerFactory, CancellationToken cancellationToken)
+    public static async Task<IPoolSiloRun> LaunchAsync(PoolSiloEndpointSettings endpoints, PoolAdvertisementChoice.Advertised advertisement, PoolBackendClient backend, ILoggerFactory loggerFactory, CancellationToken cancellationToken)
     {
-        var advertisement = PoolAdvertisement.Choose(endpoints, PoolAdvertisement.ReadHostAddresses()).Require();
         var identity = await PoolCertificateFetch.FetchAsync(backend, cancellationToken).ConfigureAwait(false);
         return await StartAsync(new PoolSiloPlan(identity, backend, endpoints, advertisement, PoolBuild.Current), loggerFactory, cancellationToken).ConfigureAwait(false);
     }
@@ -56,25 +60,26 @@ public sealed partial class PoolSilo : IPoolSiloRun
         }
         catch
         {
-            await StopQuietlyAsync(host, logger).ConfigureAwait(false);
+            await StopQuietlyAsync(host, plan.Identity, logger).ConfigureAwait(false);
             throw;
         }
 
         LogActive(logger, plan.Identity.PoolId, plan.Advertisement.Address.ToString(), plan.Advertisement.SiloPort, plan.Advertisement.GatewayPort);
-        return new PoolSilo(host, ended.Task, logger);
+        return new PoolSilo(host, plan.Identity, ended.Task, logger);
     }
 
     internal static IHost Build(PoolSiloPlan plan, ILoggerFactory loggerFactory, TaskCompletionSource ended)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Services.AddSingleton(loggerFactory);
-        builder.UseOrleans(silo => Configure(silo, plan, ended, loggerFactory.CreateLogger(typeof(PoolSiloTls).FullName!)));
+        builder.Services.AddSingleton<IHostLifetime, PoolSiloHostLifetime>();
+        builder.UseOrleans(silo => Configure(silo, plan, ended, loggerFactory));
         return builder.Build();
     }
 
-    public ValueTask DisposeAsync() => new(StopQuietlyAsync(host, logger));
+    public ValueTask DisposeAsync() => new(StopQuietlyAsync(host, identity, logger));
 
-    private static void Configure(ISiloBuilder silo, PoolSiloPlan plan, TaskCompletionSource ended, ILogger tlsLogger)
+    private static void Configure(ISiloBuilder silo, PoolSiloPlan plan, TaskCompletionSource ended, ILoggerFactory loggerFactory)
     {
         var clusterId = PoolClusterIds.ClusterIdOf(plan.Identity.PoolId);
         var advertisement = plan.Advertisement;
@@ -98,11 +103,12 @@ public sealed partial class PoolSilo : IPoolSiloRun
             plan.Backend,
             services.GetRequiredService<IGrainStorageSerializer>(),
             services.GetRequiredService<Orleans.Serialization.Serializers.IActivatorProvider>()));
-        PoolSiloTls.Configure(silo, plan.Identity, tlsLogger);
+        PoolSiloTls.Configure(silo, plan.Identity, loggerFactory.CreateLogger(typeof(PoolSiloTls).FullName!));
+        silo.Services.Replace(ServiceDescriptor.Singleton<IFatalErrorHandler>(new PoolSiloFatalErrorHandler(ended, loggerFactory.CreateLogger<PoolSiloFatalErrorHandler>())));
         silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(new EndSignal(ended));
     }
 
-    private static async Task StopQuietlyAsync(IHost host, ILogger logger)
+    private static async Task StopQuietlyAsync(IHost host, PoolIdentity identity, ILogger logger)
     {
         try
         {
@@ -116,6 +122,7 @@ public sealed partial class PoolSilo : IPoolSiloRun
         finally
         {
             host.Dispose();
+            identity.Dispose();
         }
     }
 

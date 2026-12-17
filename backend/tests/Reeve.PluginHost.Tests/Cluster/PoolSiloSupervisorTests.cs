@@ -43,7 +43,7 @@ public sealed class PoolSiloSupervisorTests : IDisposable
     public async Task A_silo_that_is_active_marks_the_pool_ready_with_its_session_and_a_stop_ends_it_and_the_mark()
     {
         var marker = new PoolReadyMarker(directory.Combine("ready"));
-        var readiness = new PoolReadiness(marker, awaitsSilo: true);
+        var readiness = new PoolReadiness(marker);
         using var session = readiness.SessionConnected();
         var silo = new FakeRun();
         var run = Supervisor(new Launches(silo), readiness).RunAsync(stop.Token);
@@ -60,7 +60,7 @@ public sealed class PoolSiloSupervisorTests : IDisposable
     public async Task A_silo_that_stops_on_its_own_is_started_again_and_the_pool_is_not_ready_meanwhile()
     {
         var marker = new PoolReadyMarker(directory.Combine("ready"));
-        var readiness = new PoolReadiness(marker, awaitsSilo: true);
+        var readiness = new PoolReadiness(marker);
         using var session = readiness.SessionConnected();
         var first = new FakeRun();
         var launches = new Launches(first, new FakeRun());
@@ -78,6 +78,27 @@ public sealed class PoolSiloSupervisorTests : IDisposable
     }
 
     [Fact]
+    public async Task A_silo_the_cluster_declares_dead_reaches_the_supervisor_through_the_fatal_handler_and_is_replaced_by_a_new_one()
+    {
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new PoolSiloFatalErrorHandler(ended, logs.CreateLogger("fatal"));
+        var first = new FakeRun(ended);
+        var launches = new Launches(first, new FakeRun());
+        var run = Supervisor(launches, Readiness()).RunAsync(stop.Token);
+        await first.EndedRead.WaitAsync(HangGuard);
+
+        handler.OnFatalException(this, "KillMyselfLocally", new InvalidOperationException("declared dead"));
+        await time.WhenTimersCreated(1);
+        time.Advance(FirstDelay);
+        await launches.Started(2);
+
+        first.Disposed.Should().BeTrue();
+        var warnings = logs.Entries.Where(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("KillMyselfLocally", StringComparison.Ordinal)).ToList();
+        warnings.Should().ContainSingle().Which.Message.Should().Contain("declared dead");
+        await StopAsync(run);
+    }
+
+    [Fact]
     public async Task A_revoked_token_ends_the_supervisor_without_a_retry()
     {
         var launches = new Launches(new PoolTokenRevokedException());
@@ -91,7 +112,7 @@ public sealed class PoolSiloSupervisorTests : IDisposable
     private PoolSiloSupervisor Supervisor(Launches launches, PoolReadiness readiness) =>
         new(launches.LaunchAsync, readiness, () => new ReconnectBackoff(nextUnitSample: () => 0.5), time, logs.CreateLogger("supervisor"));
 
-    private static PoolReadiness Readiness() => new(null, awaitsSilo: true);
+    private static PoolReadiness Readiness() => new(null);
 
     private async Task StopAsync(Task run)
     {
@@ -145,8 +166,11 @@ public sealed class PoolSiloSupervisorTests : IDisposable
 
     private sealed class FakeRun : IPoolSiloRun
     {
-        private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource ended;
         private readonly TaskCompletionSource endedRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public FakeRun(TaskCompletionSource? ended = null) =>
+            this.ended = ended ?? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task Ended
         {

@@ -42,10 +42,39 @@ public sealed class PoolAdvertisementTests
     [Fact]
     public void A_host_with_no_usable_address_and_no_override_refuses_with_the_variable_the_operator_can_set()
     {
-        var choice = PoolAdvertisement.Choose(Listening, [IPAddress.Loopback, IPAddress.IPv6Loopback]);
+        var choice = PoolAdvertisement.Choose(Listening, [IPAddress.Loopback, IPAddress.IPv6Loopback, IPAddress.Parse("169.254.3.4")]);
 
         choice.Should().BeOfType<PoolAdvertisementChoice.NoAddress>();
-        var refused = () => choice.Require();
-        refused.Should().Throw<PoolSiloRefusedException>().WithMessage($"*{PoolSiloEndpointSettings.AdvertisedAddressVariable}*");
+        PoolAdvertisementChoice.NoAddress.Text.Should().Contain(PoolSiloEndpointSettings.AdvertisedAddressVariable);
+    }
+
+    [Fact]
+    public void A_link_local_address_is_never_chosen_while_a_routable_one_follows_it()
+    {
+        var choice = PoolAdvertisement.Choose(Listening, [IPAddress.Parse("169.254.3.4"), IPAddress.Parse("10.4.0.7")]);
+
+        choice.Should().Be(new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));
+    }
+
+    [Fact]
+    public void A_pool_with_no_usable_address_is_refused_once_at_start_with_the_text_the_operator_needs()
+    {
+        var variables = new Dictionary<string, string>
+        {
+            [PoolConnectSettings.PoolIdVariable] = "garage",
+            [PoolConnectSettings.UrlVariable] = "ws://backend.example:8080",
+            [PoolConnectSettings.TokenVariable] = "token-value",
+            [PoolConnectSettings.FilesDirectoryVariable] = Path.GetFullPath("pool-files"),
+            [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
+            [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
+        };
+        PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out _).Should().BeTrue();
+        using var bound = new PoolExitBound(TimeProvider.System, _ => { }, TextWriter.Null);
+
+        var created = PoolProcess.TryCreate(settings!, [IPAddress.Loopback], TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, bound, out var process, out var error);
+
+        created.Should().BeFalse();
+        process.Should().BeNull();
+        error.Should().Contain(PoolSiloEndpointSettings.AdvertisedAddressVariable).And.NotContain("token-value");
     }
 }

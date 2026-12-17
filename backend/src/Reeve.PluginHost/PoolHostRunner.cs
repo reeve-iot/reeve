@@ -24,14 +24,16 @@ public sealed partial class PoolHostRunner
     private readonly IReadOnlyList<IPoolTypeEndpoints> typeEndpointSets;
     private readonly PoolFileDirectory filesDirectory;
     private readonly PoolReadiness? readiness;
+    private readonly Action? sessionEnded;
     private readonly ILogger logger;
 
-    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, PoolFileDirectory filesDirectory, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null, PoolReadiness? readiness = null)
+    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, PoolFileDirectory filesDirectory, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null, PoolReadiness? readiness = null, Action? sessionEnded = null)
     {
         this.timeProvider = timeProvider;
         this.exitBound = exitBound;
         this.filesDirectory = filesDirectory;
         this.readiness = readiness;
+        this.sessionEnded = sessionEnded;
         this.loggerFactory = loggerFactory;
         this.endpointSets = endpointSets ?? PoolEndpointSets.All;
         this.typeEndpointSets = typeEndpointSets ?? PoolEndpointSets.Types;
@@ -113,6 +115,7 @@ public sealed partial class PoolHostRunner
             ? PoolHostExitCodes.Ok
             : PoolHostExitCodes.SessionLost;
         exitBound.Arm(exitCode);
+        sessionEnded?.Invoke();
         ready?.Dispose();
         var sessionEnd = new TeardownClock(PoolInstanceHost.ShutdownBudget, timeProvider);
         await types.CloseAllAsync(sessionEnd).ConfigureAwait(false);
