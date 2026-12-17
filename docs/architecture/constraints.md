@@ -28,6 +28,10 @@ The two lists for `Reeve.Egress` in `backend/Directory.Build.targets` allow it a
 (`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.Egress` and `Reeve.PluginPackaging`; `Reeve.Infrastructure`
 has no list.
 
+`Reeve.PluginHost.Grains` holds the Orleans grain interfaces and the `[GenerateSerializer]` records of a plugin pool's
+cluster. It references no `Reeve.*` project, only `Reeve.PluginHost` and `Reeve.Infrastructure` reference it, and no
+Orleans assembly is in the set shared with a plugin's load context.
+
 ### Core holds no plugin knowledge
 
 No backend project references a plugin project or package (`REEVE0003`). Plugins live in separate repositories
