@@ -69,8 +69,8 @@ public sealed class WorkflowReconcilerReplicaTests(ReeveApiFactory factory)
                     JsonElement.Parse(entry.MetadataJson!).GetProperty("workflowId").GetGuid() == workflowId);
             }, "the peer audits the run it held as cancelled by the delete, under the deleting user");
 
-            await run.Awaiting(pending => pending.WaitAsync(Promptly)).Should().ThrowExactlyAsync<OperationCanceledException>(
-                "the lease ends a run waiting for its retry, which neither times out nor reaches the foreign key");
+            await run.Awaiting(pending => pending.WaitAsync(Promptly)).Should().ThrowExactlyAsync<WorkflowRunCancelledException>(
+                "the lease ends a run waiting for its retry as cancelled, which neither times out nor reaches the foreign key");
 
             block.Walks.Should().Be(1, "the run ended in its backoff without another attempt");
         }
