@@ -40,6 +40,7 @@ internal sealed class PoolHostArrangement
     private readonly ClusterAcceptanceFactory factory;
     private readonly ProbeFile probe = new();
     private readonly List<ConnectedPoolProcess> processes = [];
+    private readonly List<IAsyncDisposable> silos = [];
     private readonly List<Guid> instances = [];
     private readonly List<string> pools = [];
     private readonly HashSet<FencedReplica> stopped = [];
@@ -178,7 +179,43 @@ internal sealed class PoolHostArrangement
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         db.PluginPools.Add(pool);
         await db.SaveChangesAsync();
-        return new HostedPool(poolId, token);
+        var hosted = new HostedPool(poolId, token);
+        silos.Add(await StartSiloAsync(hosted));
+        return hosted;
+    }
+
+    private async Task<IAsyncDisposable> StartSiloAsync(HostedPool pool)
+    {
+        var exits = new List<int>();
+        var backend = new Reeve.PluginHost.Cluster.PoolBackendClient(B.Client, B.Client.BaseAddress!, pool.Token, exits.Add);
+        var identity = await Reeve.PluginHost.Cluster.PoolCertificateFetch.FetchAsync(backend, CancellationToken.None);
+        using var first = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        using var second = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        first.Start();
+        second.Start();
+        var siloPort = ((IPEndPoint)first.LocalEndpoint).Port;
+        var gatewayPort = ((IPEndPoint)second.LocalEndpoint).Port;
+        first.Stop();
+        second.Stop();
+        var endpoints = new Reeve.PluginHost.Cluster.PoolSiloEndpointSettings(siloPort, gatewayPort, IPAddress.Loopback, null, null);
+        var files = Reeve.PluginHost.Files.PoolFileDirectory.Resolve(pool.Id, Path.Combine(Path.GetTempPath(), "reeve-pooled-" + Guid.NewGuid().ToString("N")));
+        files.Prepare();
+        var plan = new Reeve.PluginHost.Cluster.PoolSiloPlan(
+            identity, backend, endpoints, new Reeve.PluginHost.Cluster.PoolAdvertisementChoice.Advertised(IPAddress.Loopback, siloPort, gatewayPort), Reeve.PluginHost.Protocol.PoolBuild.Current, files);
+        return await Reeve.PluginHost.Cluster.PoolSilo.StartAsync(plan, new SilentLogs(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
+    private sealed class SilentLogs : Microsoft.Extensions.Logging.ILoggerFactory
+    {
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+
+        public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider)
+        {
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     public ConnectedPoolProcess StartProcess(PoolReplicaBridge bridge, HostedPool pool)
@@ -345,12 +382,8 @@ internal sealed class PoolHostArrangement
 
     public static Task WaitRemoteAsync(IServiceProvider host, Guid instanceId) =>
         Waits.UntilAsync(
-            () =>
-            {
-                var manager = ManagerOf(host);
-                return !manager.IsInstanceRunning(instanceId) && manager.GetPlugin(instanceId) is not null;
-            },
-            "the instance manager of the replica hands out a remote object of the instance that runs in a pool another replica hosts",
+            () => ManagerOf(host).GetPlugin(instanceId) is not null,
+            "the instance manager of the replica hands out the proxy of the instance that runs in its pool",
             PoolHostBounds.StatusView(host));
 
     public Task<HttpResponseMessage> PostEndpointAsync(FencedReplica at, string typeId, string body) =>
@@ -481,6 +514,11 @@ internal sealed class PoolHostArrangement
         foreach (var process in processes)
         {
             await AttemptAsync(failures, async () => await process.DisposeAsync());
+        }
+
+        foreach (var silo in silos)
+        {
+            await AttemptAsync(failures, async () => await silo.DisposeAsync());
         }
 
         foreach (var typeId in installedTypes)

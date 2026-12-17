@@ -214,14 +214,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             UnitKinds.Remove(services, UnitsThisSuiteMustNotRun.Contains);
 
-            foreach (var reconciler in services
-                .Where(descriptor => descriptor.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
-                    && descriptor.ImplementationType == typeof(Reeve.Infrastructure.Plugins.Pools.Supervision.PoolInstanceReconciler))
-                .ToList())
-            {
-                services.Remove(reconciler);
-            }
-
             services.RemoveAll<Reeve.Infrastructure.Security.IEgressAllowlistProvider>();
             services.AddSingleton<Reeve.Infrastructure.Security.IEgressAllowlistProvider>(sp =>
                 new LoopbackAllowedEgress(sp.GetRequiredService<Reeve.Infrastructure.Security.EgressAllowlistProvider>()));

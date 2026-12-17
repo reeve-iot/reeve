@@ -58,9 +58,12 @@ internal sealed class PoolClusterRig(ReeveApiFactory factory, Func<WebApplicatio
                     MaxRetryDelay = TimeSpan.FromMilliseconds(250),
                     GatewayRefresh = TimeSpan.FromMilliseconds(250),
                 });
-                if (reconcile)
+                if (!reconcile)
                 {
-                    services.AddHostedService<Reeve.Infrastructure.Plugins.Pools.Supervision.PoolInstanceReconciler>();
+                    foreach (var descriptor in services.Where(descriptor => descriptor.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService) && descriptor.ImplementationType == typeof(Reeve.Infrastructure.Plugins.Pools.Supervision.PoolInstanceReconciler)).ToList())
+                    {
+                        services.Remove(descriptor);
+                    }
                 }
 
                 configure?.Invoke(services);

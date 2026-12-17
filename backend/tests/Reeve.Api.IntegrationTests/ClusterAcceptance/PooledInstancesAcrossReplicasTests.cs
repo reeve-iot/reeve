@@ -6,9 +6,6 @@ using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Cluster;
-using Reeve.PluginHost.Files;
-using Reeve.PluginHost.Protocol;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -90,10 +87,9 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
     {
         var rig = await PoolHostArrangement.StartAsync(factory, name);
         Exception? failure = null;
-        var pool = await rig.CreatePoolAsync();
-        await using var silo = await StartSiloAsync(rig, pool);
         try
         {
+            var pool = await rig.CreatePoolAsync();
             await rig.InstallAsync();
             await rig.AssignAsync(rig.B, pool);
             await rig.WaitAssignedEverywhereAsync(pool);
@@ -111,41 +107,6 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
         finally
         {
             await rig.FinishAsync(failure);
-        }
-    }
-
-    private static async Task<IAsyncDisposable> StartSiloAsync(PoolHostArrangement rig, PoolHostArrangement.HostedPool pool)
-    {
-        var exits = new List<int>();
-        var backend = new PoolBackendClient(rig.B.Client, rig.B.Client.BaseAddress!, pool.Token, exits.Add);
-        var identity = await PoolCertificateFetch.FetchAsync(backend, CancellationToken.None);
-        var (siloPort, gatewayPort) = FreePorts();
-        var endpoints = new PoolSiloEndpointSettings(siloPort, gatewayPort, System.Net.IPAddress.Loopback, null, null);
-        var files = PoolFileDirectory.Resolve(pool.Id, Path.Combine(Path.GetTempPath(), "reeve-pooled-" + Guid.NewGuid().ToString("N")));
-        files.Prepare();
-        var plan = new PoolSiloPlan(identity, backend, endpoints, new PoolAdvertisementChoice.Advertised(System.Net.IPAddress.Loopback, siloPort, gatewayPort), PoolBuild.Current, files);
-        return await PoolSilo.StartAsync(plan, new SilentLogs(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
-    }
-
-    private static (int Silo, int Gateway) FreePorts()
-    {
-        using var first = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        using var second = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        first.Start();
-        second.Start();
-        return (((System.Net.IPEndPoint)first.LocalEndpoint).Port, ((System.Net.IPEndPoint)second.LocalEndpoint).Port);
-    }
-
-    private sealed class SilentLogs : Microsoft.Extensions.Logging.ILoggerFactory
-    {
-        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
-
-        public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider)
-        {
-        }
-
-        public void Dispose()
-        {
         }
     }
 }
