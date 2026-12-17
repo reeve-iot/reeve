@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Orleans;
@@ -8,6 +9,7 @@ using Orleans.Serialization;
 using Orleans.Serialization.Serializers;
 using Orleans.Storage;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginHost;
 using Reeve.PluginHost.Cluster;
@@ -43,6 +45,12 @@ internal sealed class PoolClusterRig(ReeveApiFactory factory, PoolClusterHost ro
         {
             builder.UseSetting("Workloads:Gateway:HandshakeRateLimitPermits", permits.ToString(System.Globalization.CultureInfo.InvariantCulture));
             builder.UseSetting("Workloads:Gateway:HandshakeRateLimitWindowSeconds", "3600");
+            builder.ConfigureTestServices(services => services.AddSingleton(PoolClientSettings.Default with
+            {
+                RetryDelay = TimeSpan.FromMilliseconds(250),
+                MaxRetryDelay = TimeSpan.FromMilliseconds(250),
+                GatewayRefresh = TimeSpan.FromMilliseconds(250),
+            }));
         });
 
     public sealed record Pool(string Id, string Token, List<int> Exits, PoolBackendClient Backend)

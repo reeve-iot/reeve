@@ -89,6 +89,7 @@ internal sealed partial class PoolSilo : IPoolSiloRun
             options.ClusterId = clusterId;
             options.ServiceId = clusterId;
         });
+        silo.Configure<SiloOptions>(options => options.SiloName = PoolSiloName.Of(plan.Build));
         silo.Configure<EndpointOptions>(options =>
         {
             options.AdvertisedIPAddress = advertisement.Address;

@@ -6,6 +6,30 @@ public sealed record FaultedPluginStatus(Guid InstanceId, string PluginTypeId, s
 
 public sealed record PoolNotConnectedStatus(string PoolId, DateTimeOffset? LastSessionEndedAtUtc, int WaitingInstances);
 
+public enum PoolClientFaultKind
+{
+    NoGateway = 0,
+    GatewayUnreachable = 1,
+    BuildMismatch = 2,
+    MembershipUnreadable = 3,
+    ClientNotCreated = 4,
+    CertificateRefused = 5,
+}
+
+public sealed record PoolClientFaultStatus(
+    string PoolId,
+    PoolClientFaultKind Kind,
+    DateTimeOffset SinceUtc,
+    IReadOnlyList<string> Gateways,
+    string? Reason = null,
+    string? ExpectedBuild = null,
+    string? ActualBuild = null);
+
+public interface IPoolClientFaultSource
+{
+    IReadOnlyList<PoolClientFaultStatus> Current();
+}
+
 public sealed record HostedInstanceStatus(
     Guid InstanceId,
     long Incarnation,
@@ -90,4 +114,5 @@ public sealed record ReplicaStatusReport(
     IReadOnlyList<DeclaredSnapshotStatus>? DeclaredSnapshots = null,
     IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationAwaitingRestart = null,
     IReadOnlyList<PoolNotConnectedStatus>? PoolsNotConnected = null,
-    IReadOnlyList<HostedPoolStatus>? HostedPools = null);
+    IReadOnlyList<HostedPoolStatus>? HostedPools = null,
+    IReadOnlyList<PoolClientFaultStatus>? PoolClientFaults = null);

@@ -225,6 +225,36 @@ over its session, logs a Warning with the reason and tries again with a growing 
 written meanwhile. A silo that the cluster declares dead is replaced by a new one in the same process. A pool whose
 token was revoked ends with exit code 5 once, whichever call found out, and logs one Error line that says so.
 
+### What the backend does with a pool's gateways
+
+Every serving replica of the backend holds one Orleans client per pool, built from the pool rows, never from a count
+you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). A replica that does not serve, is
+fenced or is in safe mode holds none. The client reads the pool's gateways from the pool's membership rows, connects
+with the backend's certificate and accepts only a silo whose certificate carries the pool row's current token. A
+rotated token rebuilds the client at once, and a pool whose silo is started with the new token is reachable again
+without a restart of the backend. The backend's certificate is valid for a year and a client is rebuilt with a new one
+30 days before it ends. The replica writes one Warning when a pool's fault changes and one Information line when the
+pool connects again.
+
+A replica that cannot connect raises `plugin.pool_not_connected` for a pool whose [required process
+count](#a-pools-required-process-count) is 1, two minutes after the fault began, so a pool that is starting or being
+updated raises nothing. The text is written by the replica that sees the fault, one sentence per gateway and replica:
+
+- "The gateway 10.0.0.7:30000 of pool 'garage' cannot be reached from replica reeve-1." The gateway is listed in the
+  pool's membership and the replica could not open a connection to it. A gateway that one
+  replica reaches and another does not names the second replica only; check the network between that replica and the
+  address.
+- "Replica reeve-0 refuses the certificate of a silo of pool 'garage': StaleToken ..." The silo still runs on a token
+  that was rotated out, or its certificate expired. Restart the pool so it fetches a new certificate.
+- "Replica reeve-0 finds no active gateway of pool 'garage'." No silo of the pool is registered as active.
+- "Replica reeve-0 refuses pool 'garage': build_mismatch. The pool is build X, this backend is build Y." A silo of the
+  pool runs another build than the replica ([updating the pools](#updating-the-pools)).
+- "Replica reeve-0 cannot read the membership of pool 'garage': ..." The Orleans database does not answer.
+- "Replica reeve-0 could not create the client of pool 'garage': ..." The certificate authority could not issue the
+  backend's certificate; the replica tries again every 30 seconds.
+
+The alert clears at the first pass after every replica reports the pool without a fault.
+
 ## Updating the pools
 
 A pool must run the backend's build. Its image follows the backend on its own: the default of the product image

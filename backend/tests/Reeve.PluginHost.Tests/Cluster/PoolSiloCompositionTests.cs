@@ -65,6 +65,36 @@ public sealed class PoolSiloCompositionTests : IDisposable
     }
 
     [Fact]
+    public void The_membership_row_of_the_silo_names_its_build_so_a_backend_client_can_read_it()
+    {
+        using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));
+
+        var siloName = host.Services.GetRequiredService<IOptions<SiloOptions>>().Value.SiloName;
+
+        PoolSiloName.BuildOf(siloName).Should().Be("1.2.3+build");
+    }
+
+    [Fact]
+    public void A_build_longer_than_the_silo_name_can_carry_is_refused_with_a_text_for_the_operator()
+    {
+        var plan = new PoolSiloPlan(Identity(), new PoolBackendClient(http, new Uri("https://backend.example"), "rpt_token", _ => { }), new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000), new string('x', PoolSiloName.MaxBuildLength + 1));
+
+        using var host = PoolSilo.Build(plan, NullLoggerFactory.Instance, new TaskCompletionSource());
+
+        var resolve = () => host.Services.GetRequiredService<IOptions<SiloOptions>>().Value;
+
+        resolve.Should().Throw<ArgumentException>().WithMessage("*shorter version*");
+    }
+
+    [Fact]
+    public void A_silo_name_is_the_prefix_the_build_and_five_hex_digits_and_the_build_is_read_up_to_the_last_slash()
+    {
+        PoolSiloName.Of("1.2.3+a/b").Should().MatchRegex("^reeve-pool/1\\.2\\.3\\+a/b/[0-9a-f]{5}$");
+        PoolSiloName.BuildOf(PoolSiloName.Of("1.2.3+a/b")).Should().Be("1.2.3+a/b");
+        PoolSiloName.BuildOf("Silo_1234").Should().BeNull();
+    }
+
+    [Fact]
     public void A_fatal_error_of_the_silo_goes_to_the_pool_and_the_host_installs_no_console_lifetime()
     {
         using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));

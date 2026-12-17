@@ -32,7 +32,8 @@ public sealed class ReeveStatusSectionStorageTests(PlainPostgresFixture fixture)
             new Reeve.Infrastructure.Configuration.Managed.ManagedConfigurationReporter(TimeProvider.System),
             new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]),
             new Reeve.Infrastructure.Plugins.PoolAbsenceRule(new Reeve.Infrastructure.Plugins.PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), new Reeve.Tests.Shared.FixedPoolAssignments(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(), TimeProvider.System, Reeve.Tests.Shared.StartedHosts.StartedNow(TimeProvider.System)),
-            new Reeve.Infrastructure.Plugins.Pools.LocalHostedPools(NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolPlacements>(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginInstanceManager>(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginAssemblyChangeStore>()));
+            new Reeve.Infrastructure.Plugins.Pools.LocalHostedPools(NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolPlacements>(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginInstanceManager>(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginAssemblyChangeStore>()),
+            new Reeve.Tests.Shared.FixedPoolClientFaults());
 
         var collected = await section.CollectAsync(CancellationToken.None);
         var payload = JsonSerializer.Serialize(collected.Values);

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Generations;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.External;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
@@ -19,6 +20,10 @@ public sealed class PluginPoolStateReconciler(ReconcileDbContextFactory dbFactor
 
     internal ReconcileResult ResultOf(PluginPoolState state) => new(state)
     {
-        Deferred = (_, superseded) => services.GetRequiredService<IExternalPoolSessions>().CloseRevokedAsync(state.TokenHashes, superseded),
+        Deferred = (_, superseded) =>
+        {
+            services.GetRequiredService<IPoolClientIntake>().Offer();
+            return services.GetRequiredService<IExternalPoolSessions>().CloseRevokedAsync(state.TokenHashes, superseded);
+        },
     };
 }

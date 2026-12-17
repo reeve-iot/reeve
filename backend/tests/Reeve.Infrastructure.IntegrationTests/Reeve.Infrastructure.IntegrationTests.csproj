@@ -88,6 +88,7 @@
     <Compile Include="..\Shared\PluginInstanceManagerExitTestCore.cs" Link="Shared\PluginInstanceManagerExitTestCore.cs" />
     <Compile Include="..\Shared\PermissivePluginGenerationGuard.cs" Link="Shared\PermissivePluginGenerationGuard.cs" />
     <Compile Include="..\Shared\Pools\FixedPoolAssignments.cs" Link="Shared\Pools\FixedPoolAssignments.cs" />
+    <Compile Include="..\Shared\Pools\FixedPoolClientFaults.cs" Link="Shared\Pools\FixedPoolClientFaults.cs" />
     <Compile Include="..\Shared\Pools\FixedPartsPlacement.cs" Link="Shared\Pools\FixedPartsPlacement.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\TestPoolRows.cs" Link="Shared\Pools\TestPoolRows.cs" />
     <Compile Include="..\Shared\Pools\FixedPoolHostRule.cs" Link="Shared\Pools\FixedPoolHostRule.cs" />
