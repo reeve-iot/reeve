@@ -52,7 +52,7 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     private PoolInstanceReconciler Reconciler() =>
-        new(roster, supervisors, registrations, builds, generations, proxies, sink, signal, resets, phase, safeMode, clock, log);
+        new(roster, supervisors, registrations, builds, generations, proxies, sink, signal, resets, Substitute.For<IPoolBindingReaper>(), phase, safeMode, clock, log);
 
     private void Generation(long head, string? installed)
     {

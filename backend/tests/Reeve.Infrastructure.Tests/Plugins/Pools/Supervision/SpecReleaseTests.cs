@@ -59,9 +59,28 @@ public sealed class SpecReleaseTests
         bindings.FindInstance(instance, replicaId).Should().NotBeNull("the newer binding stands");
     }
 
-    private PooledBinding Bind(PoolReplicaId replicaId)
+    [Fact]
+    public async Task Releasing_every_binding_of_a_lost_pool_ends_the_instance_bindings_of_its_observer_and_retires_their_ingestion_and_leaves_other_replicas_alone()
     {
-        var binding = new PooledBinding(PooledBindingKind.Instance, Type, instance, replicaId, Substitute.For<IPluginHostServices>());
+        var replicaId = observers.For("pool-a").ReplicaId;
+        var elsewhere = observers.For("pool-b").ReplicaId;
+        var other = Guid.NewGuid();
+        var first = Bind(replicaId);
+        var second = Bind(replicaId, other);
+        var standing = Bind(elsewhere, Guid.NewGuid());
+
+        await specs.ReleaseAllAsync(replicaId);
+
+        first.Ended.IsCancellationRequested.Should().BeTrue();
+        second.Ended.IsCancellationRequested.Should().BeTrue();
+        standing.Ended.IsCancellationRequested.Should().BeFalse();
+        await ingestion.Received(1).RetirePluginInstanceAsync(instance, false);
+        await ingestion.Received(1).RetirePluginInstanceAsync(other, false);
+    }
+
+    private PooledBinding Bind(PoolReplicaId replicaId, Guid? instanceId = null)
+    {
+        var binding = new PooledBinding(PooledBindingKind.Instance, Type, instanceId ?? instance, replicaId, Substitute.For<IPluginHostServices>());
         bindings.Bind(binding);
         return binding;
     }

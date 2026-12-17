@@ -14,6 +14,10 @@ internal static class PoolSupervisionRegistration
         services.AddSingleton<Func<IPoolSupervisors>>(sp => () => sp.GetRequiredService<IPoolSupervisors>());
         services.AddSingleton<Func<IPoolObservationSink>>(sp => () => sp.GetRequiredService<IPoolObservationSink>());
         services.AddSingleton<IPoolOperations, PoolOperations>();
+        services.AddSingleton<IPoolBindingReaper>(sp => new PoolBindingReaper(
+            () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IInstanceSpecSource>(),
+            () => sp.GetRequiredService<PoolHostObservers>(),
+            sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IPooledInstances, PooledInstances>();
         services.AddSingleton(sp => new RegistryPooledTypeBuilds(
             sp.GetRequiredService<PluginRegistry>(),

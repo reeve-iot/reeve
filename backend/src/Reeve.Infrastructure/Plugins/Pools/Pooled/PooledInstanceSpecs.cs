@@ -16,6 +16,8 @@ internal interface IInstanceSpecSource
     Task<InstanceSpecResponse> AssembleAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken);
 
     Task ReleaseAsync(InstanceReleaseRequest request, PoolReplicaId observer);
+
+    Task ReleaseAllAsync(PoolReplicaId observer);
 }
 
 internal readonly record struct SpecRow(Reeve.Cluster.IGeneration? BuiltOn, PluginInstanceRow? Row);
@@ -123,6 +125,17 @@ internal sealed partial class PooledInstanceSpecs(
         if (current)
         {
             await manager.WorkloadIngestion.RetireAsync(request.InstanceId, blockFutureResolutions: false).ConfigureAwait(false);
+        }
+    }
+
+    public async Task ReleaseAllAsync(PoolReplicaId observer)
+    {
+        foreach (var instanceId in bindings.InstancesBoundTo(observer))
+        {
+            if (bindings.FindInstance(instanceId, observer) is { } binding)
+            {
+                await ReleaseAsync(new InstanceReleaseRequest(instanceId, binding.BindingId), observer).ConfigureAwait(false);
+            }
         }
     }
 

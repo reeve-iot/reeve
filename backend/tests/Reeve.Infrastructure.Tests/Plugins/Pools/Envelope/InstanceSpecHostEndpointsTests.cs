@@ -69,6 +69,8 @@ public sealed class InstanceSpecHostEndpointsTests
 
     private sealed class RecordingSource : IInstanceSpecSource
     {
+        public Task ReleaseAllAsync(PoolReplicaId observer) => Task.CompletedTask;
+
         public InstanceSpecResponse? Response { get; set; }
 
         public PoolCallException? Refusal { get; set; }

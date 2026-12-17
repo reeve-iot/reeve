@@ -22,6 +22,7 @@ internal sealed partial class PoolInstanceReconciler(
     IPoolObservationSink applier,
     PoolEnsureSignal signal,
     PoolBackoffResets resets,
+    IPoolBindingReaper reaper,
     IReplicaPhase phase,
     ISafeModeState safeMode,
     TimeProvider clock,
@@ -51,7 +52,9 @@ internal sealed partial class PoolInstanceReconciler(
             var requested = resets.Requested;
             var connected = roster.Connected();
             proxies.Retain(roster.Known());
-            proxies.Reach(connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal));
+            var connectedIds = connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal);
+            proxies.Reach(connectedIds);
+            await reaper.PassAsync(roster.Known(), connectedIds, cancellationToken).ConfigureAwait(false);
             await Task.WhenAll(connected.Select(pool => ReconcileAndSpendAsync(pool, inputs, requested, cancellationToken))).ConfigureAwait(false);
         }
         finally
