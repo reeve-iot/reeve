@@ -18,6 +18,11 @@ internal static partial class ActivationStart
         CancellationToken cancellationToken)
     {
         var subject = new FaultSubject.Instance(instanceId);
+        if (instances.IsSupervised(instanceId))
+        {
+            return new ActivationStartAnswer(new ActivationCall(CallKind.Start, subject, new CallResult.NotApplicable()), false);
+        }
+
         var started = await instances.StartInstanceWithResultAsync(instanceId, cancellationToken).ConfigureAwait(false);
         if (!AnsweredByAnotherBuild(started, target, out var answeredAt))
             return new ActivationStartAnswer(new ActivationCall(CallKind.Start, subject, started), false);

@@ -132,6 +132,13 @@ public sealed class SupervisedInstanceManagerTests
     }
 
     [Fact]
+    public void An_instance_is_supervised_when_its_pool_supervisor_owns_it()
+    {
+        manager.IsSupervised(owned).Should().BeTrue();
+        manager.IsSupervised(foreign).Should().BeFalse();
+    }
+
+    [Fact]
     public void The_recovery_sweep_never_selects_an_instance_the_supervisor_owns()
     {
         var selected = manager.SelectInstancesNeedingRecovery([(owned, Type), (foreign, Type)]);

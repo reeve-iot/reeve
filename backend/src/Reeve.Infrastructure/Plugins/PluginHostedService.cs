@@ -130,6 +130,11 @@ internal sealed partial class PluginHostedService(
 
     private async Task StartOneAsync(Guid instanceId, string pluginTypeId, CancellationToken stopping)
     {
+        if (pluginInstanceManager.IsSupervised(instanceId))
+        {
+            return;
+        }
+
         var start = Task.CompletedTask;
         try
         {

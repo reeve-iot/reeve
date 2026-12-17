@@ -69,6 +69,8 @@ public interface IPluginInstanceManager
 
     IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) => GetLoadedPlugin(instanceId);
 
+    bool IsSupervised(Guid instanceId) => false;
+
     bool HasRemoteInstanceOf(string pluginTypeId) => false;
 
     bool IsSingleCopy(Guid instanceId) => false;

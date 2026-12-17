@@ -241,6 +241,8 @@ public sealed partial class PluginInstanceManager(
             .Distinct()
             .ToList();
 
+    public bool IsSupervised(Guid instanceId) => OwnedBySupervisor(instanceId);
+
     internal bool OwnedBySupervisor(Guid instanceId) => pooledInstances?.Owns(instanceId) ?? false;
 
     internal void EnsurePooledInstances() => pooledInstances?.Ensure();
