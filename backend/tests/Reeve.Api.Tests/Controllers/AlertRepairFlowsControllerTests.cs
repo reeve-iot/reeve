@@ -16,6 +16,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Api.Tests.Controllers;
 
@@ -140,6 +141,21 @@ public sealed class AlertRepairFlowsControllerTests
         (await controller.SubmitRepairFlow(FlowAlertId, "expired", Submission(), CancellationToken.None))
             .Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status410Gone);
         (await controller.SubmitRepairFlow(FlowAlertId, "foreign", Submission(), CancellationToken.None)).Should().BeOfType<NotFoundObjectResult>();
+    }
+
+    [Fact]
+    public async Task Starting_a_repair_flow_answers_with_the_first_step_the_flow_shows()
+    {
+        orchestrator.StartAsync(UserId, FlowAlertId, Arg.Any<CancellationToken>())
+            .Returns(new RepairFlowStartResult(FlowId, ConfigFlowStep.Form("confirm", "Confirm the repair", [])));
+
+        var result = await AlertRepairFlowsController.StartRepairFlowHereAsync(orchestrator, UserId, FlowAlertId, CancellationToken.None);
+
+        var body = result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<RepairFlowStartResponse>().Subject;
+        body.FlowId.Should().Be(FlowId);
+        body.Step.Id.Should().Be("confirm");
+        body.Step.Title.Should().Be("Confirm the repair");
+        body.Step.Mode.Should().Be(nameof(ConfigFlowStepMode.Form));
     }
 
     [Fact]

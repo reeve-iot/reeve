@@ -56,7 +56,7 @@ public sealed class PluginOptionsFlowController(
         try
         {
             var (flowId, firstStep) = await orchestrator.StartOptionsFlowAsync(userId, instanceId, cancellationToken);
-            return new OkObjectResult(new ConfigFlowStartResponse(flowId, StepToDto(firstStep)));
+            return new OkObjectResult(new ConfigFlowStartResponse(flowId, firstStep.ToResponse()));
         }
         catch (PluginInstanceNotFoundException)
         {
@@ -71,19 +71,4 @@ public sealed class PluginOptionsFlowController(
             return mapped;
         }
     }
-
-    private static ConfigFlowStepDto StepToDto(ConfigFlowStep step) =>
-        new ConfigFlowStepDto
-        {
-            Id = step.Id,
-            Title = step.Title,
-            Description = step.Description,
-            Mode = step.Mode.ToString(),
-            Fields = step.Fields?.Select(f => f.ToResponse()).ToArray(),
-            OAuthAuthorizationUrl = step.OAuthAuthorizationUrl,
-            PollIntervalMs = step.PollIntervalMs,
-            AllowBack = step.AllowBack,
-            ClientValueKind = step.ClientValueKind,
-            ClientValueHints = step.ClientValueHints,
-        };
 }

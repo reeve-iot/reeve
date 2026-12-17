@@ -59,7 +59,7 @@ public sealed class AlertRepairFlowsController(
         try
         {
             var result = await orchestrator.StartAsync(userId, alertId, cancellationToken);
-            return new OkObjectResult(new RepairFlowStartResponse(result.FlowId, StepToDto(result.FirstStep)));
+            return new OkObjectResult(new RepairFlowStartResponse(result.FlowId, result.FirstStep.ToResponse()));
         }
         catch (ArgumentException ex)
         {
@@ -210,23 +210,9 @@ public sealed class AlertRepairFlowsController(
             : ForbiddenFromPermission(new UnauthorizedAccessException($"alert {alertId}: the act permission of its kind is missing"), httpContext);
     }
 
-    private static ConfigFlowStepDto StepToDto(ConfigFlowStep step) => new()
-    {
-        Id = step.Id,
-        Title = step.Title,
-        Description = step.Description,
-        Mode = step.Mode.ToString(),
-        Fields = step.Fields?.Select(f => f.ToResponse()).ToArray(),
-        OAuthAuthorizationUrl = step.OAuthAuthorizationUrl,
-        PollIntervalMs = step.PollIntervalMs,
-        AllowBack = step.AllowBack,
-        ClientValueKind = step.ClientValueKind,
-        ClientValueHints = step.ClientValueHints,
-    };
-
     private static RepairFlowSubmitResponse MapSubmit(RepairFlowSubmitResult result) => result switch
     {
-        RepairFlowSubmitResult.NextStep next => new RepairFlowSubmitResponse { Step = StepToDto(next.Step) },
+        RepairFlowSubmitResult.NextStep next => new RepairFlowSubmitResponse { Step = next.Step.ToResponse() },
         RepairFlowSubmitResult.Done => new RepairFlowSubmitResponse { Done = true },
         RepairFlowSubmitResult.Retry retry => new RepairFlowSubmitResponse { Retry = true, Message = retry.Message },
         RepairFlowSubmitResult.Error error => new RepairFlowSubmitResponse { Error = true, Message = error.Message },
