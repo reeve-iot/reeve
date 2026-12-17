@@ -66,6 +66,7 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
         await RunAsync("pooled-status", async (rig, instanceId, _) =>
         {
             var running = await HealthAsync(rig.C.Services, instanceId);
+            var runningHere = await HealthAsync(rig.B.Services, instanceId);
             using var disabled = await rig.B.Client.PutAsJsonAsync($"/api/plugins/instances/{instanceId}/enabled", new SetPluginInstanceEnabledRequest(false));
             disabled.StatusCode.Should().Be(HttpStatusCode.OK, await disabled.Content.ReadAsStringAsync());
             await Waits.UntilAsync(
@@ -76,7 +77,10 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
             var stopped = await HealthAsync(rig.C.Services, instanceId);
 
             running.Status.Should().NotBe("Unknown");
+            running.SupervisorState.Should().Be("Running");
+            runningHere.SupervisorState.Should().Be("Running");
             stopped.Status.Should().Be("Unknown");
+            stopped.SupervisorState.Should().BeNull();
         });
     }
 

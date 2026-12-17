@@ -15,6 +15,8 @@ internal interface IPoolObservationSink
     void Apply(string poolId, PoolObserved observed);
 
     void Refuse(string poolId, IReadOnlyList<RefusedInstance> refused);
+
+    void Lose(IReadOnlySet<string> poolIds);
 }
 
 internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager> managerOf, IClusterGenerations generations, ILogger<PoolObservationApplier> logger) : IPoolObservationSink
@@ -24,6 +26,9 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
 
     [SingleNodeState("The instances each pool's latest observation lists as starting or running, so that this replica does not mark as faulted what a peer's set keeps running. A peer replica keeps its own, and a restarted process learns it from its first observation.")]
     private readonly ConcurrentDictionary<string, IReadOnlySet<Guid>> live = new(StringComparer.Ordinal);
+
+    [SingleNodeState("The pools whose not-connected alert was open at the latest pass. A peer replica reads the alert itself, and a restarted process reads it again on its first pass.")]
+    private IReadOnlySet<string> lost = new HashSet<string>(StringComparer.Ordinal);
 
     public void Apply(string poolId, PoolObserved observed)
     {
@@ -49,6 +54,19 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         }
     }
 
+    public void Lose(IReadOnlySet<string> poolIds)
+    {
+        lost = poolIds;
+        var manager = managerOf();
+        foreach (var (id, before) in recorded.Where(pair => poolIds.Contains(pair.Value.PoolId) && pair.Value.Phase is Phase.Starting or Phase.Running or Phase.Stopping).ToList())
+        {
+            manager.FaultedPlugins[id] = new StandingFault(before.TypeId, PooledProxies.PoolUnreachable);
+            manager.SupervisorStates[id] = SupervisorState.Unknown;
+            manager.RuntimeRecords.SetFinal(id, before.TypeId, null, InstanceStatus.Faulted);
+            recorded[id] = new Recorded(before.PoolId, before.TypeId, Phase.Unreachable, 0, PooledProxies.PoolUnreachable);
+        }
+    }
+
     public void Refuse(string poolId, IReadOnlyList<RefusedInstance> refused)
     {
         var manager = managerOf();
@@ -58,6 +76,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         {
             var before = recorded.GetValueOrDefault(instance.InstanceId);
             manager.FaultedPlugins[instance.InstanceId] = new StandingFault(instance.PluginTypeId, instance.Text);
+            manager.SupervisorStates[instance.InstanceId] = SupervisorState.Refused;
             if (before is not { Phase: Phase.Refused } || before.Message != instance.Text)
             {
                 manager.RuntimeRecords.SetFinal(instance.InstanceId, instance.PluginTypeId, null, InstanceStatus.Faulted);
@@ -78,6 +97,12 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
     {
         var id = instance.InstanceId;
         var before = recorded.GetValueOrDefault(id);
+        if (before is { Phase: Phase.Unreachable } && lost.Contains(poolId) && instance.State is InstanceState.Starting or InstanceState.Running)
+        {
+            return;
+        }
+
+        PublishState(manager, id, SupervisorStates.Of(instance.State));
         recorded[id] = instance.State switch
         {
             InstanceState.Running running => OnRunning(manager, poolId, id, typeId, running, before),
@@ -89,9 +114,22 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         };
     }
 
+    private static void PublishState(PluginInstanceManager manager, Guid id, SupervisorState? state)
+    {
+        if (state is { } published)
+        {
+            manager.SupervisorStates[id] = published;
+        }
+        else
+        {
+            manager.SupervisorStates.TryRemove(id, out _);
+        }
+    }
+
     private void Forget(PluginInstanceManager manager, Guid instanceId, Recorded gone)
     {
         manager.FaultedPlugins.TryRemove(instanceId, out _);
+        manager.SupervisorStates.TryRemove(instanceId, out _);
         if (TypeOf(instanceId) is null)
         {
             manager.RuntimeRecords.Remove(instanceId);
@@ -168,6 +206,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         Stopping,
         Stopped,
         Refused,
+        Unreachable,
     }
 
     private sealed record Recorded(string PoolId, string TypeId, Phase Phase, long Incarnation, string? Message);

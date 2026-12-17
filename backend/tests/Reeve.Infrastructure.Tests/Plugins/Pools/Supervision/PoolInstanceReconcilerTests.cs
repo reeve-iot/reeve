@@ -30,6 +30,7 @@ public sealed class PoolInstanceReconcilerTests
     private readonly FakeTimeProvider clock = new();
     private readonly FakeSupervisors supervisors = new();
     private readonly FakeSink sink = new();
+    private readonly FakeLossAlerts lossAlerts = new();
     private readonly FakeRegistrations registrations = new();
     private readonly FakeRoster roster = new(PoolId);
     private readonly CollectedLog log = new();
@@ -52,7 +53,7 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     private PoolInstanceReconciler Reconciler() =>
-        new(roster, supervisors, registrations, builds, generations, proxies, sink, signal, resets, Substitute.For<IPoolBindingReaper>(), phase, safeMode, clock, log);
+        new(roster, supervisors, registrations, builds, generations, proxies, sink, lossAlerts, signal, resets, Substitute.For<IPoolBindingReaper>(), phase, safeMode, clock, log);
 
     private void Generation(long head, string? installed)
     {
@@ -90,6 +91,34 @@ public sealed class PoolInstanceReconcilerTests
 
         supervisors.Ensured.Should().BeEmpty();
         sink.Applied.Should().BeEmpty();
+        sink.Lost.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_pools_with_an_open_not_connected_alert_are_handed_to_the_applier_on_every_pass()
+    {
+        lossAlerts.Open = new HashSet<string> { PoolId };
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        lossAlerts.Open = new HashSet<string>();
+        await reconciler.PassAsync(CancellationToken.None);
+
+        sink.Lost.Should().HaveCount(2);
+        sink.Lost[0].Should().Equal(PoolId);
+        sink.Lost[1].Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_alert_that_cannot_be_read_hands_nothing_over_and_the_pass_still_ensures_the_pool()
+    {
+        lossAlerts.Unreadable = true;
+
+        await Reconciler().PassAsync(CancellationToken.None);
+
+        sink.Lost.Should().BeEmpty();
+        supervisors.Ensured.Should().ContainSingle();
+        log.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
     }
 
     [Fact]
@@ -481,6 +510,20 @@ public sealed class PoolInstanceReconcilerTests
         }
 
         public void Refuse(string poolId, IReadOnlyList<RefusedInstance> refused) => Refused.Add(refused);
+
+        public List<IReadOnlySet<string>> Lost { get; } = [];
+
+        public void Lose(IReadOnlySet<string> poolIds) => Lost.Add(poolIds);
+    }
+
+    private sealed class FakeLossAlerts : IPoolLossAlerts
+    {
+        public IReadOnlySet<string> Open { get; set; } = new HashSet<string>();
+
+        public bool Unreadable { get; set; }
+
+        public Task<IReadOnlySet<string>> OpenAsync(CancellationToken cancellationToken) =>
+            Unreadable ? throw new InvalidOperationException("The alerts are unreadable.") : Task.FromResult(Open);
     }
 
     private sealed class FakeRegistrations : IPoolObserverRegistrations

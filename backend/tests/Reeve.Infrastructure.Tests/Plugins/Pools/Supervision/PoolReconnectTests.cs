@@ -62,8 +62,15 @@ public sealed class PoolReconnectTests
         var registrations = Substitute.For<IPoolObserverRegistrations>();
         registrations.WhenRegisteredAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         reconciler = new PoolInstanceReconciler(
-            roster, supervisors, registrations, builds, generations, proxies, Substitute.For<IPoolObservationSink>(), new PoolEnsureSignal(), new PoolBackoffResets(), Substitute.For<IPoolBindingReaper>(),
+            roster, supervisors, registrations, builds, generations, proxies, Substitute.For<IPoolObservationSink>(), NoLosses(), new PoolEnsureSignal(), new PoolBackoffResets(), Substitute.For<IPoolBindingReaper>(),
             phase, Substitute.For<ISafeModeState>(), new FakeTimeProvider(), NullLogger<PoolInstanceReconciler>.Instance);
+    }
+
+    private static IPoolLossAlerts NoLosses()
+    {
+        var alerts = Substitute.For<IPoolLossAlerts>();
+        alerts.OpenAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlySet<string>>(new HashSet<string>()));
+        return alerts;
     }
 
     [Fact]

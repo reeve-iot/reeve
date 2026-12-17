@@ -23,6 +23,7 @@ public sealed class PoolObservationApplierTests
     private readonly Guid instance = Guid.NewGuid();
     private readonly PluginRuntimeRecords records = TestPluginRuntimeRecords.Create();
     private readonly List<Guid> stopCompleted = [];
+    private readonly List<InstanceStatus> statuses = [];
     private readonly Dictionary<Guid, PluginInstanceRowState> rows = [];
     private readonly PluginInstanceManager manager;
     private readonly PoolObservationApplier applier;
@@ -31,6 +32,7 @@ public sealed class PoolObservationApplierTests
     {
         manager = SupervisionManagers.Build(records);
         records.InstanceStopCompleted += stopCompleted.Add;
+        records.InstanceStatusChanged += record => statuses.Add(record.Status);
         rows[instance] = new PluginInstanceRowState(Type, true, 1);
         var generations = Substitute.For<IClusterGenerations>();
         generations.Current.Returns(_ =>
@@ -160,6 +162,115 @@ public sealed class PoolObservationApplierTests
         records.Get(instance)!.Status.Should().Be(InstanceStatus.Stopped);
         manager.FaultedPlugins.Should().NotContainKey(instance);
     }
+
+    [Fact]
+    public void An_open_not_connected_alert_of_the_pool_faults_its_running_instances_with_the_unreachable_text_and_the_outage_recorder_sees_it()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        statuses.Clear();
+
+        applier.Lose(Lost(Pool));
+
+        manager.FaultedPlugins[instance].ErrorMessage.Should().Be(PooledProxies.PoolUnreachable);
+        records.Get(instance)!.Status.Should().Be(InstanceStatus.Faulted);
+        statuses.Should().Equal(InstanceStatus.Faulted);
+        manager.SupervisorStates[instance].Should().Be(SupervisorState.Unknown);
+    }
+
+    [Fact]
+    public void The_alert_staying_open_keeps_the_fault_through_passes_that_still_list_the_instance_running()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        applier.Lose(Lost(Pool));
+        statuses.Clear();
+
+        applier.Apply(Pool, Observed(Running(1)));
+        applier.Lose(Lost(Pool));
+        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting(), [])));
+
+        records.Get(instance)!.Status.Should().Be(InstanceStatus.Faulted);
+        manager.FaultedPlugins.Should().ContainKey(instance);
+        statuses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_alert_clearing_and_the_next_observation_listing_the_instance_running_lifts_the_fault_and_the_outage()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        applier.Lose(Lost(Pool));
+        statuses.Clear();
+
+        applier.Lose(Lost());
+        applier.Apply(Pool, Observed(Running(1)));
+
+        manager.FaultedPlugins.Should().NotContainKey(instance);
+        records.Get(instance)!.Status.Should().Be(InstanceStatus.Running);
+        statuses.Should().Equal(InstanceStatus.Running);
+        manager.SupervisorStates[instance].Should().Be(SupervisorState.Running);
+    }
+
+    [Fact]
+    public void Without_an_open_alert_nothing_changes_however_often_the_pass_runs()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        statuses.Clear();
+
+        for (var pass = 0; pass < 3; pass++)
+        {
+            applier.Lose(Lost());
+            applier.Apply(Pool, Observed(Running(1)));
+        }
+
+        manager.FaultedPlugins.Should().NotContainKey(instance);
+        records.Get(instance)!.Status.Should().Be(InstanceStatus.Running);
+        statuses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_alert_of_another_pool_changes_nothing_here()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        statuses.Clear();
+
+        applier.Lose(Lost("pool-b"));
+
+        manager.FaultedPlugins.Should().NotContainKey(instance);
+        statuses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void An_instance_that_is_stopped_or_failed_in_a_lost_pool_keeps_its_own_state()
+    {
+        applier.Apply(Pool, Observed(Failed("broke")));
+        statuses.Clear();
+
+        applier.Lose(Lost(Pool));
+
+        manager.FaultedPlugins[instance].ErrorMessage.Should().Be("broke");
+        manager.SupervisorStates[instance].Should().Be(SupervisorState.BackingOff);
+        statuses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_supervisor_state_follows_the_observation_and_goes_with_the_instance()
+    {
+        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting(), [])));
+        manager.SupervisorStates[instance].Should().Be(SupervisorState.Starting);
+
+        applier.Apply(Pool, Observed(Running(1)));
+        manager.SupervisorStates[instance].Should().Be(SupervisorState.Running);
+
+        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])));
+        manager.SupervisorStates.Should().NotContainKey(instance);
+
+        applier.Refuse(Pool, [new RefusedInstance(instance, Type, "The manifest is missing.")]);
+        manager.SupervisorStates[instance].Should().Be(SupervisorState.Refused);
+
+        applier.Refuse(Pool, []);
+        manager.SupervisorStates.Should().NotContainKey(instance);
+    }
+
+    private static IReadOnlySet<string> Lost(params string[] pools) => new HashSet<string>(pools);
 
     private ObservedInstance Failed(string message) =>
         new(instance, 0, new InstanceState.Failed(new Fault("x", message, new Dictionary<string, string>())), []);

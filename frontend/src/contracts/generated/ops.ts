@@ -377,6 +377,7 @@ export const systemPluginFaultSchema = z.object({
   instanceId: guidSchema,
   pluginTypeId: z.string(),
   message: z.string(),
+  supervisorState: z.string().nullable().optional(),
 })
 export type SystemPluginFault = z.infer<typeof systemPluginFaultSchema>
 
@@ -386,6 +387,7 @@ export const systemPluginHealthIssueSchema = z.object({
   healthStatus: z.string(),
   message: z.string().nullable(),
   cause: z.string(),
+  supervisorState: z.string().nullable().optional(),
 })
 export type SystemPluginHealthIssue = z.infer<typeof systemPluginHealthIssueSchema>
 

@@ -78,6 +78,10 @@ public sealed class PoolReconcilerTests : IAsyncLifetime
         public void Refuse(string poolId, IReadOnlyList<RefusedInstance> refused)
         {
         }
+
+        public void Lose(IReadOnlySet<string> poolIds)
+        {
+        }
     }
 
     private sealed record StartedSilo(PoolSilo Silo) : IAsyncDisposable

@@ -116,6 +116,7 @@ public sealed partial class PluginInstanceManager(
 
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> lastStartedAtUtc = new();
     private readonly ConcurrentDictionary<Guid, int> restartCounts = new();
+    private readonly ConcurrentDictionary<Guid, Reeve.Infrastructure.Plugins.Pools.Supervision.SupervisorState> supervisorStates = new();
 
     internal ILogger Logger => logger;
     internal PluginRuntimeRecords RuntimeRecords => runtimeRecords;
@@ -131,6 +132,7 @@ public sealed partial class PluginInstanceManager(
     internal IPluginReloadGuard ReloadGuard => reloadGuard ?? IPluginReloadGuard.None;
     internal ConcurrentDictionary<Guid, RunningEntry> RunningPlugins => runningPlugins;
     internal ConcurrentDictionary<Guid, StandingFault> FaultedPlugins => faultedPlugins;
+    internal ConcurrentDictionary<Guid, Reeve.Infrastructure.Plugins.Pools.Supervision.SupervisorState> SupervisorStates => supervisorStates;
     internal PluginAbandonedCalls AbandonedCalls => abandonedCalls;
     internal SecretReferenceWaitTracker SecretWaits => secretWaits;
     internal Reeve.Infrastructure.Plugins.Pools.IPoolHostRule PoolHostRule => poolHostRule;
@@ -941,17 +943,21 @@ public sealed partial class PluginInstanceManager(
     IReadOnlyList<SecretWaitStatus> IPluginFaultSnapshot.WaitingForSecret() => secretWaits.Snapshot()
         .Select(entry => new SecretWaitStatus(entry.Key, entry.Value.Reason)).OrderBy(wait => wait.InstanceId).ToArray();
 
-    Task<IReadOnlyList<PluginInstanceHealthStatus>> IPluginFaultSnapshot.HealthAsync(CancellationToken cancellationToken) =>
-        BoundedHealth.ReadAsync(KnownInstanceIds().ToArray(), cancellationToken);
+    async Task<IReadOnlyList<PluginInstanceHealthStatus>> IPluginFaultSnapshot.HealthAsync(CancellationToken cancellationToken) =>
+        WithSupervisorStates(await BoundedHealth.ReadAsync(KnownInstanceIds().ToArray(), cancellationToken).ConfigureAwait(false));
 
-    Task<IReadOnlyList<PluginInstanceHealthStatus>> IPluginFaultSnapshot.HealthOfAsync(
+    async Task<IReadOnlyList<PluginInstanceHealthStatus>> IPluginFaultSnapshot.HealthOfAsync(
         IReadOnlyCollection<Guid> instanceIds, CancellationToken cancellationToken) =>
-        BoundedHealth.ReadAsync(KnownInstanceIds().Where(instanceIds.Contains).ToArray(), cancellationToken);
+        WithSupervisorStates(await BoundedHealth.ReadAsync(KnownInstanceIds().Where(instanceIds.Contains).ToArray(), cancellationToken).ConfigureAwait(false));
+
+    private PluginInstanceHealthStatus[] WithSupervisorStates(IReadOnlyList<PluginInstanceHealthStatus> health) =>
+        [.. health.Select(status => SupervisorStates.TryGetValue(status.InstanceId, out var state) ? status with { SupervisorState = state.ToString() } : status)];
 
     private IEnumerable<Guid> KnownInstanceIds() =>
         runningPlugins.Keys
             .Concat(faultedPlugins.Keys)
             .Concat(secretWaits.Snapshot().Select(entry => entry.Key))
+            .Concat(SupervisorStates.Keys)
             .Concat(pooledInstances?.Running().Select(running => running.InstanceId) ?? [])
             .Distinct();
 

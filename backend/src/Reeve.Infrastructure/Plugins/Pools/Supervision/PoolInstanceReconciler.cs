@@ -20,6 +20,7 @@ internal sealed partial class PoolInstanceReconciler(
     IClusterGenerations generations,
     PooledProxies proxies,
     IPoolObservationSink applier,
+    IPoolLossAlerts lossAlerts,
     PoolEnsureSignal signal,
     PoolBackoffResets resets,
     IPoolBindingReaper reaper,
@@ -48,6 +49,7 @@ internal sealed partial class PoolInstanceReconciler(
                 return;
             }
 
+            await RecordLossesAsync(cancellationToken).ConfigureAwait(false);
             var inputs = DesiredInputs.Of(generation);
             var requested = resets.Requested;
             var connected = roster.Connected();
@@ -60,6 +62,18 @@ internal sealed partial class PoolInstanceReconciler(
         finally
         {
             round.Release();
+        }
+    }
+
+    private async Task RecordLossesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            applier.Lose(await lossAlerts.OpenAsync(cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
+        {
+            LogLossesUnread(logger, exception);
         }
     }
 
@@ -193,6 +207,9 @@ internal sealed partial class PoolInstanceReconciler(
             log();
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The open pool alerts could not be read; the instances of an unreachable pool keep their recorded state until the next pass.")]
+    private static partial void LogLossesUnread(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "This replica sends no desired set to the pool {PoolId}: {Reason}.")]
     private static partial void LogSilent(ILogger logger, string poolId, string reason);

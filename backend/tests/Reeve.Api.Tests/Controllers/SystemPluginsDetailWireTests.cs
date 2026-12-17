@@ -29,4 +29,17 @@ public sealed class SystemPluginsDetailWireTests
 
         detail.GetProperty("unhealthy").GetArrayLength().Should().Be(1);
     }
+
+    [Fact]
+    public void The_supervisor_state_of_an_instance_is_sent_only_when_a_supervisor_holds_one()
+    {
+        var plain = new SystemPluginHealthIssue(null, Guid.NewGuid(), "Unhealthy", null, "Plugin");
+        var supervised = plain with { SupervisorState = "BackingOff" };
+        var fault = new SystemPluginFault("backend-0", Guid.NewGuid(), "type", "broke");
+
+        JsonSerializer.SerializeToElement(plain, Web).TryGetProperty("supervisorState", out _).Should().BeFalse();
+        JsonSerializer.SerializeToElement(supervised, Web).GetProperty("supervisorState").GetString().Should().Be("BackingOff");
+        JsonSerializer.SerializeToElement(fault, Web).TryGetProperty("supervisorState", out _).Should().BeFalse();
+        JsonSerializer.SerializeToElement(fault with { SupervisorState = "Refused" }, Web).GetProperty("supervisorState").GetString().Should().Be("Refused");
+    }
 }
