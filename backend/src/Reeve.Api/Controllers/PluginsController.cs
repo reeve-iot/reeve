@@ -190,6 +190,8 @@ public sealed class PluginsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<PluginInstanceResponse>> UpdateInstance(Guid id, [FromBody] UpdatePluginInstanceRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
@@ -320,10 +322,6 @@ public sealed class PluginsController(
         }
     }
 
-    private const string PluginOperationUnconfirmedCode = "plugin_operation_unconfirmed";
-
-    private const string PluginPoolUnreachableCode = "plugin_pool_unreachable";
-
     [HttpPut("instances/{id:guid}/enabled")]
     [ProducesResponseType<PluginInstanceResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -341,14 +339,6 @@ public sealed class PluginsController(
         try
         {
             return Ok(await pluginManagementService.SetEnabledAsync(userId, id, request.IsEnabled, cancellationToken));
-        }
-        catch (PluginOperationUnconfirmedException exception)
-        {
-            return StatusCode(StatusCodes.Status504GatewayTimeout, CreateProblemWithCode(StatusCodes.Status504GatewayTimeout, PluginOperationUnconfirmedCode, exception.Message));
-        }
-        catch (PluginPoolUnreachableException exception)
-        {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, CreateProblemWithCode(StatusCodes.Status503ServiceUnavailable, PluginPoolUnreachableCode, exception.Message));
         }
         catch (PluginInstanceNotFoundException)
         {
@@ -442,14 +432,6 @@ public sealed class PluginsController(
         {
             var result = await pluginManagementService.ReloadInstanceAsync(userId, id, cancellationToken);
             return Ok(result);
-        }
-        catch (PluginOperationUnconfirmedException exception)
-        {
-            return StatusCode(StatusCodes.Status504GatewayTimeout, CreateProblemWithCode(StatusCodes.Status504GatewayTimeout, PluginOperationUnconfirmedCode, exception.Message));
-        }
-        catch (PluginPoolUnreachableException exception)
-        {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, CreateProblemWithCode(StatusCodes.Status503ServiceUnavailable, PluginPoolUnreachableCode, exception.Message));
         }
         catch (PluginInstanceNotFoundException)
         {

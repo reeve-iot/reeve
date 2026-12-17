@@ -41,9 +41,15 @@ public sealed class PluginInstanceForwardRefusedException(string errorCode, stri
 
 public sealed class PluginInstanceNotReloadableException(string message) : InvalidOperationException(message);
 
-public sealed class PluginOperationUnconfirmedException(string message) : Exception(message);
+public sealed class PluginOperationUnconfirmedException(string message) : Exception(message)
+{
+    public const string ErrorCode = "plugin_operation_unconfirmed";
+}
 
-public sealed class PluginPoolUnreachableException(string message) : Exception(message);
+public sealed class PluginPoolUnreachableException(string message) : Exception(message)
+{
+    public const string ErrorCode = "plugin_pool_unreachable";
+}
 
 public sealed class PluginInstanceNotRunningException(Guid instanceId)
     : Exception($"Plugin instance '{instanceId}' is not running.");
