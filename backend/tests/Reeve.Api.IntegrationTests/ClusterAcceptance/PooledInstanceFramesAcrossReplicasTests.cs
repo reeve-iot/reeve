@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Adapters.Protocol;
@@ -59,6 +60,43 @@ public sealed class PooledInstanceFramesAcrossReplicasTests(ClusterAcceptanceFac
             await PoolHostArrangement.Within(
                 rig.Probe.WaitForLineAsync("ingest:data:vendor.frame|{\"nodeId\":42}"), PoolHostBounds.Settled, "the data frame reaches the plugin in the silo");
         });
+    }
+
+    [Theory]
+    [InlineData("B")]
+    [InlineData("C")]
+    public async Task A_session_connected_before_the_instance_runs_is_asked_to_reconnect_for_a_fresh_snapshot_and_its_frames_then_reach_the_plugin(string replicaName)
+    {
+        var rig = await PoolHostArrangement.StartAsync(factory, "pooled-resync-" + replicaName);
+        Exception? failure = null;
+        try
+        {
+            var pool = await rig.CreatePoolAsync();
+            await rig.InstallAsync();
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var instanceId = await rig.CreateInstanceAsync(enabled: false);
+            var replica = replicaName == "B" ? rig.B : rig.C;
+            var workload = await rig.SeedWorkloadAsync(replica, instanceId, PoolHostArrangement.PluginTypeId, WorkloadId);
+            using var first = await PoolHostArrangement.ConnectGatewayAsync(replica, workload);
+
+            using var enable = await rig.B.Client.PutAsJsonAsync($"/api/plugins/instances/{instanceId}/enabled", new Reeve.Contracts.SetPluginInstanceEnabledRequest(true));
+            enable.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, await enable.Content.ReadAsStringAsync());
+            await first.WaitForCloseFrameAsync("reconnect for a fresh snapshot", PoolHostBounds.PoolStart);
+            using var second = await PoolHostArrangement.ConnectGatewayAsync(replica, workload);
+            await second.SendSnapshotAsync([Discovered("dev-a")], [State("dev-a")], PoolHostBounds.Rest);
+
+            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync(StateLine("dev-a")), PoolHostBounds.Settled, "the snapshot of the reconnected session reaches the plugin in the silo");
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+            throw;
+        }
+        finally
+        {
+            await rig.FinishAsync(failure);
+        }
     }
 
     private async Task RunAsync(string name, Func<PoolHostArrangement, Guid, Task> history)

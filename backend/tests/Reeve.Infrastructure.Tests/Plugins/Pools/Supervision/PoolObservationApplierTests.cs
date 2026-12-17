@@ -2,7 +2,9 @@ using System.Collections.Frozen;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using Reeve.Application.Workloads;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -26,11 +28,15 @@ public sealed class PoolObservationApplierTests
     private readonly List<InstanceStatus> statuses = [];
     private readonly Dictionary<Guid, PluginInstanceRowState> rows = [];
     private readonly PluginInstanceManager manager;
+    private readonly ResyncRequests resyncs;
     private readonly PoolObservationApplier applier;
 
     public PoolObservationApplierTests()
     {
-        manager = SupervisionManagers.Build(records);
+        resyncs = new ResyncRequests();
+        manager = SupervisionManagers.Build(records, scopes: new ServiceCollection()
+            .AddSingleton<IWorkloadSessionResyncRequester>(resyncs)
+            .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
         records.InstanceStopCompleted += stopCompleted.Add;
         records.InstanceStatusChanged += record => statuses.Add(record.Status);
         rows[instance] = new PluginInstanceRowState(Type, true, 1);
@@ -288,6 +294,48 @@ public sealed class PoolObservationApplierTests
 
         applier.Refuse(Pool, []);
         manager.SupervisorStates.Should().NotContainKey(instance);
+    }
+
+    [Fact]
+    public async Task An_instance_observed_running_for_the_first_time_asks_its_workload_sessions_to_reconnect_for_a_fresh_snapshot()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+
+        (await resyncs.NextAsync()).Should().Be(instance);
+    }
+
+    [Fact]
+    public async Task The_same_incarnation_observed_again_and_a_lifted_pool_loss_ask_for_nothing_and_a_new_incarnation_asks_again()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        await resyncs.NextAsync();
+        applier.Apply(Pool, Observed(Running(1)));
+        applier.Lose(Lost(Pool));
+        applier.Lose(Lost());
+        applier.Apply(Pool, Observed(Running(1)));
+        resyncs.Asked.Should().Be(1);
+
+        applier.Apply(Pool, Observed(Running(2)));
+
+        (await resyncs.NextAsync()).Should().Be(instance);
+        resyncs.Asked.Should().Be(2);
+    }
+
+    private sealed class ResyncRequests : IWorkloadSessionResyncRequester
+    {
+        private readonly System.Threading.Channels.Channel<Guid> asked = System.Threading.Channels.Channel.CreateUnbounded<Guid>();
+        private int count;
+
+        public int Asked => Volatile.Read(ref count);
+
+        public ValueTask<int> RequestResyncAsync(Guid pluginInstanceId, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref count);
+            asked.Writer.TryWrite(pluginInstanceId);
+            return ValueTask.FromResult(1);
+        }
+
+        public async Task<Guid> NextAsync() => await asked.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     private static IReadOnlySet<string> Lost(params string[] pools) => new HashSet<string>(pools);

@@ -163,6 +163,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         var version = JsonSerializer.Deserialize(running.Facts.Span, PoolPluginJson.Default.InstanceFacts)?.PluginVersion;
         manager.RuntimeRecords.SetFinal(id, typeId, version, InstanceStatus.Running);
         LogRunning(logger, id, typeId);
+        _ = manager.RequestSessionResyncAsync(id);
         return new Recorded(poolId, typeId, Phase.Running, running.Incarnation, null);
     }
 
