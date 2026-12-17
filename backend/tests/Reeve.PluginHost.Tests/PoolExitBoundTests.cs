@@ -109,4 +109,31 @@ public sealed class PoolExitBoundTests
             return new FakeTimeProvider().CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
     }
+
+    [Fact]
+    public void A_replaced_code_is_the_one_the_armed_bound_exits_with()
+    {
+        var time = new FakeTimeProvider();
+        var exits = new List<int>();
+        using var bound = new PoolExitBound(time, exits.Add, new StringWriter());
+
+        bound.Arm(PoolHostExitCodes.SessionLost);
+        bound.Replace(PoolHostExitCodes.TokenRevoked);
+        time.Advance(PoolDeadlines.SessionEndExit);
+
+        exits.Should().Equal(PoolHostExitCodes.TokenRevoked);
+    }
+
+    [Fact]
+    public void Replacing_the_code_of_a_bound_that_is_not_armed_arms_it()
+    {
+        var time = new FakeTimeProvider();
+        var exits = new List<int>();
+        using var bound = new PoolExitBound(time, exits.Add, new StringWriter());
+
+        bound.Replace(PoolHostExitCodes.TokenRevoked);
+        time.Advance(PoolDeadlines.SessionEndExit);
+
+        exits.Should().Equal(PoolHostExitCodes.TokenRevoked);
+    }
 }

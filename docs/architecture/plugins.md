@@ -834,7 +834,7 @@ pool process exits after its teardown, within the bound below, so it never keeps
 ends through `Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. A budget of 5 s
 (`PoolDeadlines.SessionEndTeardown`) covers the close of the scopes and the stop and dispose of the instances, and ends
 the wait for plugin code, never the code. The remaining disposals (the meter forwarder, the session and what `Program`
-disposes) have no budget of their own and are covered only by the bound. One hard bound,
+disposes) have no budget of their own and are covered only by the bound. The pool's Orleans silo starts to stop when the session ends, in parallel with that teardown, with a budget of `PoolDeadlines.SessionEndExit` less the teardown budget, the socket close and a margin of 2 s (`PoolSilo.StopBudget`, 6 s). One hard bound,
 `PoolDeadlines.SessionEndExit` (15 s), covers every wait from the session's end to the last disposal: `PoolHostRunner`
 arms the `PoolExitBound` that `Program` owns with the exit code it will return, and `Program` disposes the bound as its
 last statement. When it fires before the process has ended, it writes one line to the standard error stream and ends
@@ -3676,7 +3676,7 @@ The backend logs the exit code with the pool id when the process ends.
 |---|---|
 | 0 | The session was closed or the pool was asked to shut down |
 | 1 | The pool failed with an unexpected error |
-| 2 | An argument was given, or a connect setting was wrong or missing |
+| 2 | An argument was given, or a connect setting was wrong or missing, or the host has no address to advertise for the silo |
 | 4 | The session was lost (the socket broke, no whole frame arrived for three intervals or the protocol was violated), or the backend asked for a heartbeat interval out of range |
 | 5 | The backend answered 401 to a call of the pool cluster's store: the token was revoked, rotated, or its pool was deleted |
 
@@ -3872,9 +3872,9 @@ Started with no argument and with `REEVE_POOL_ID` set, `Reeve.PluginHost` dials 
 takes the working directory of its image and the environment of its container, and reads its settings once at start.
 The names of the variables live in one class, `PoolConnectSettings`. Started with an argument, or with no argument and
 without `REEVE_POOL_ID`, it says that no argument is taken and that `REEVE_POOL_ID`, `REEVE_POOL_URL`,
-`REEVE_POOL_FILES_DIR` and a token make it dial the backend as that pool, and exits with 2, the code the image
-build's check relies on. Every log line starts with a UTC time. The pool application sets `REEVE_POOL_ID`,
-`REEVE_POOL_URL`, `REEVE_POOL_TOKEN` and `REEVE_POOL_FILES_DIR` on the pool's workload ([settings of the
+`REEVE_POOL_FILES_DIR`, `REEVE_POOL_SILO_PORT`, `REEVE_POOL_GATEWAY_PORT` and a token make it dial the backend as that
+pool, and exits with 2, the code the image build's check relies on. Every log line starts with a UTC time. The pool application sets `REEVE_POOL_ID`,
+`REEVE_POOL_URL`, `REEVE_POOL_TOKEN`, `REEVE_POOL_FILES_DIR`, `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT` on the pool's workload ([settings of the
 pool](../operations/plugin-pools.md#settings-of-the-pool)); the file forms below are read by the program and set by no
 workload Reeve deploys.
 
@@ -3885,7 +3885,11 @@ workload Reeve deploys.
 | `REEVE_POOL_TOKEN` | The pool's token |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token; it is read once and one trailing newline is stripped |
 | `REEVE_POOL_FILES_DIR` | An absolute path below which the pool keeps the plugin files it fetches (below) |
-| `REEVE_POOL_READY_FILE` | Optional, an absolute path: the file the pool writes while it holds an accepted session |
+| `REEVE_POOL_SILO_PORT` | The TCP port of the pool's Orleans silo, between the replicas of the pool ([the pool's silo](#the-pools-silo)) |
+| `REEVE_POOL_GATEWAY_PORT` | The TCP port of the silo's gateway, which the backend's clients of the pool dial |
+| `REEVE_POOL_ADVERTISED_ADDRESS` | Optional, an IP address: what the silo advertises in place of the container's address |
+| `REEVE_POOL_ADVERTISED_SILO_PORT`, `REEVE_POOL_ADVERTISED_GATEWAY_PORT` | Optional, with the advertised address only: the ports advertised, each defaulting to its listen port |
+| `REEVE_POOL_READY_FILE` | Optional, an absolute path: the file the pool writes while it holds an accepted session and its silo is active |
 
 Exactly one of the two token variables is set, and a token has only visible ASCII characters. A
 `REEVE_POOL_FILES_DIR` that is not set, or is not an absolute path, is a setting that is wrong. A setting that is wrong
@@ -3919,7 +3923,7 @@ policy starts a fresh process, which mints a fresh replica id.
 |---|---|
 | 0 | A stop signal, or a shutdown the backend requested: a rotation, a deletion or the backend's own stop (the pool logs one Information line for either, and for a requested shutdown it names the reason) |
 | 1 | The pool failed with an unexpected error |
-| 2 | A setting is wrong or missing |
+| 2 | A setting is wrong or missing, or the host has no address to advertise for the silo |
 | 4 | A session that was accepted ended otherwise (the socket closed or broke, no whole frame arrived for three intervals, a protocol error, or a close of the session that sent no shutdown request), or the backend asked for a heartbeat interval out of range |
 | 5 | The backend answered 401 to a call of the pool cluster's store: the token was revoked, rotated, or its pool was deleted ([the pool cluster's store](#the-pool-clusters-store-and-certificates)) |
 
@@ -3993,6 +3997,59 @@ decides what a TLS peer may be. On a silo it accepts `pool:{its own pool id}` ca
 fingerprint. In both cases the certificate must chain to the authority, be inside its validity, and allow client and
 server authentication without being a CA. A leaf issued for an earlier token is refused as `StaleToken`, so a rotated
 token ends the use of the certificates fetched under the old one.
+
+### The pool's silo
+
+The pool process runs one Orleans silo next to its session (`PoolProcess` starts both). The silo hosts no Reeve grain
+yet; the session carries every plugin call. The silo's cluster is the pool's: `ClusterId` and `ServiceId` are
+`PoolClusterIds.ClusterIdOf(pool id)`, the id the backend's store uses ([the
+store](#the-pool-clusters-store-and-certificates)).
+
+**Ports and address.** The silo port and the gateway port are the variables `REEVE_POOL_SILO_PORT` and
+`REEVE_POOL_GATEWAY_PORT`, required like the other connect settings: a missing, non-numeric or out-of-range value, or
+the same port twice, ends the process with exit code 2 and a text that names the variable. The silo listens on every
+interface. It advertises the container's address, the first IPv4 address of the host that is neither loopback nor
+link-local (169.254.0.0/16), with the listen ports. `REEVE_POOL_ADVERTISED_ADDRESS` replaces the address by an IP
+address written in full, which must read back unchanged (a host name, `1`, `10.1` and a wildcard are refused), and with
+it `REEVE_POOL_ADVERTISED_SILO_PORT` and `REEVE_POOL_ADVERTISED_GATEWAY_PORT` replace the ports, each defaulting to its
+listen port; the two port variables without the address are refused. The choice is `PoolAdvertisement.Choose`, a pure
+function of the settings and the host's addresses. A host with no usable address and no override is a configuration
+fact: the process says so once on its standard error, with the variable to set, and ends with exit code 2 instead of
+retrying. Whether the replicas of a pool and the backend can reach what the silo advertises is the operator's job: Reeve
+checks nothing in advance, and a silo that cannot be reached shows as a failed connect of the backend's client.
+
+**Certificates.** At every start of the silo the pool fetches its certificate (`PoolCertificateFetch`) and both ports
+require TLS with a client certificate. The silo disposes the certificate when it stops. The gateway port accepts
+`PoolCertificateValidator.ForSilo`: `pool:{its own id}` with the current token fingerprint, or `backend`. The silo port,
+which carries the traffic between the replicas of the pool, accepts only `pool:{its own id}` with the current
+fingerprint and never `backend`; the silo's own connections to its peers validate the remote the same way. The two ports
+are configured apart through `SiloConnectionOptions` (gateway inbound, silo inbound, silo outbound). A refused
+certificate logs one Warning that names the port, the reason and the subject.
+
+**Storage.** Membership is `HttpMembershipTable` and the default grain storage is `HttpGrainStorage`, both through one
+`PoolBackendClient` whose `HttpClient` times out after 15 s: a call the backend does not answer in that time is a
+failure Orleans retries, and it stays well under the 100 s default, which would hold a silo's start and its membership
+updates for more than a minute and a half. There are no reminders. The pool's build string is the one entry of the silo
+metadata, under `PoolSiloMetadata.BuildKey`. The silo's host installs no console lifetime, so it prints no prompt and
+registers no signal handler: the process owns its signals.
+
+**Start, failure and readiness.** `PoolSiloSupervisor` starts the silo and, when it cannot start or ends on its own,
+logs one Warning with the reason and starts it again after a `ReconnectBackoff` delay. A backend that is down at start
+therefore never ends the process, and the session keeps dialling on its own. A silo that the cluster declares dead does
+not take the process with it: the silo's `IFatalErrorHandler` (`PoolSiloFatalErrorHandler`) replaces Orleans' own, which
+would call `Environment.FailFast`. It logs one Warning that names the context and the reason and completes the silo's
+end signal, and the supervisor then disposes that silo and starts a new one. The ready file is written while the session
+is accepted and the silo is active, and removed as soon as either ends. Orleans logs at Warning and above; the pool's
+own lines stay at Information.
+
+**A revoked token.** The 401 of any call of the silo, a graceful stop's last membership update included, goes to
+`PoolRevocation`. On the first one it logs one Error (the backend refused the token and the pool ends with exit code 5),
+arms `PoolExitBound` with exit code 5, requests the cancellation of the process's run without running its callbacks on
+the calling thread, and remembers the code. Once the session and the silo have stopped, `PoolProcess` reads the
+remembered code again, so a 401 during the silo's own stop counts, and ends with 5 whatever the session's result. It
+logs the final exit code once, after everything has stopped; the line of a stop signal states no code. `PoolExitBound`
+ends the process after `PoolDeadlines.SessionEndExit` if the teardown hangs. No Orleans call exits the process itself: a
+revoked token goes through the bound, and a fatal error of the silo goes through its handler.
 
 ### What a pool does not get from the backend
 

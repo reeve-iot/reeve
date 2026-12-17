@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
+using Reeve.PluginHost.Cluster;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests;
@@ -280,6 +281,8 @@ public sealed partial class PoolConnectSettingsTests
             [PoolIdVariable] = "garage",
             [UrlVariable] = "ws://backend.example:8080/base",
             [FilesDirectoryVariable] = Path.GetFullPath("pool-files"),
+            [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
+            [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
         };
         if (token is not null)
         {

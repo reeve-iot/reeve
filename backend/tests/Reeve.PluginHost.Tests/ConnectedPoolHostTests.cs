@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Adapters.Protocol.Session.Client;
+using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Frames;
@@ -635,6 +636,7 @@ public sealed class ConnectedPoolHostTests
         private readonly CancellationTokenSource stop = new();
         private readonly PoolConnectSettings settings;
         private readonly FilesTestDirectory filesRoot;
+        private IDisposable? siloActive;
 
         private Rig(LoopbackPoolGateway gateway, PoolConnectSettings settings, string token, FilesTestDirectory filesRoot)
         {
@@ -670,6 +672,8 @@ public sealed class ConnectedPoolHostTests
                 [PoolConnectSettings.UrlVariable] = url,
                 [PoolConnectSettings.TokenVariable] = token,
                 [PoolConnectSettings.FilesDirectoryVariable] = filesRoot.Root,
+                [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
+                [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
             };
             if (withReadyMarker)
             {
@@ -685,7 +689,9 @@ public sealed class ConnectedPoolHostTests
             var bound = new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null);
             var directory = settings.FilesDirectory;
             directory.Prepare();
-            var runner = new PoolHostRunner(Time, Logs, bound, filesDirectory: directory, readyMarker: settings.ReadyMarker);
+            var readiness = new PoolReadiness(settings.ReadyMarker);
+            siloActive = readiness.SiloActive();
+            var runner = new PoolHostRunner(Time, Logs, bound, filesDirectory: directory, readiness: readiness);
             Host = new ConnectedPoolHost(settings, Time, Logs, runner, new ReconnectBackoff(nextUnitSample: () => 0.5));
             Run = Host.RunAsync(stop.Token);
         }
@@ -709,6 +715,7 @@ public sealed class ConnectedPoolHostTests
         public async ValueTask DisposeAsync()
         {
             await stop.CancelAsync();
+            siloActive?.Dispose();
             if (Run is not null)
             {
                 await Run.WaitAsync(HangGuard);

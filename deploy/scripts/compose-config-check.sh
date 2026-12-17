@@ -228,6 +228,8 @@ if not pool.get("read_only") or pool.get("cap_drop") != ["ALL"] or "no-new-privi
     sys.exit("the e2e pool is not read-only without capabilities and privilege gain")
 if pool["tmpfs"] != ["/tmp"] or "/var/lib/reeve" not in [volume["target"] for volume in pool["volumes"]]:
     sys.exit("the e2e pool lacks its tmpfs or its files volume")
+if pool["environment"]["REEVE_POOL_SILO_PORT"] == pool["environment"]["REEVE_POOL_GATEWAY_PORT"]:
+    sys.exit("the e2e pool listens on one port for its silo and its gateway")
 ready = pool["environment"]["REEVE_POOL_READY_FILE"]
 if pool["healthcheck"]["test"][-1] != "test -f " + ready:
     sys.exit("the e2e pool healthcheck does not read the readiness file: %r" % pool["healthcheck"]["test"])

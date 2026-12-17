@@ -19,6 +19,12 @@ Upgrading:
   (run `bootstrap-secrets.sh`); an existing volume needs the role and the database created by hand, and the chart builds
   the string and takes the password from the sources of `postgresql.orleans.password`
   ([the Orleans database](docs/operations/deployment.md#the-orleans-database)).
+- **A pool runs an Orleans silo and needs two ports.** `Reeve.PluginHost` now requires `REEVE_POOL_SILO_PORT` and
+  `REEVE_POOL_GATEWAY_PORT` and ends with exit code 2 without them. The `plugin-pool` workload sets them (11111 and
+  30000) and exposes both ports, so a pool Reeve deploys needs nothing more; a Manual pool is applied again from its
+  revealed artifact, and the other replicas of a pool and the backend have to reach the two ports. A pool that runs
+  outside the backend's network sets `REEVE_POOL_ADVERTISED_ADDRESS`
+  ([the pool's silo and its ports](docs/operations/plugin-pools.md#the-pools-silo-and-its-ports)).
 - **Remove `Managed:WorkloadOrchestrator:AllowUnpinnedImages`.** The setting no longer exists. A declaration that
   still names it is refused with "AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the key", and the
   version already applied keeps serving until the key is deleted. The selection endpoint ignores an

@@ -72,6 +72,12 @@ public sealed class LoopbackPoolGateway : IAsyncDisposable
 
     private async Task HandleAsync(HttpContext context)
     {
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
         var connection = new LoopbackPoolConnection(context);
         if (serve is not null)
         {

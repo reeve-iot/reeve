@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using AwesomeAssertions;
+using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Files;
 using Xunit;
 
@@ -134,6 +135,8 @@ public sealed class PoolFileDirectoryTests
             [PoolConnectSettings.UrlVariable] = "ws://backend.example:8080",
             [PoolConnectSettings.TokenVariable] = "token-value",
             [PoolConnectSettings.FilesDirectoryVariable] = "relative/files",
+            [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
+            [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
         };
 
         var read = PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error);
@@ -153,6 +156,8 @@ public sealed class PoolFileDirectoryTests
             [PoolConnectSettings.UrlVariable] = "ws://backend.example:8080",
             [PoolConnectSettings.TokenVariable] = "token-value",
             [PoolConnectSettings.FilesDirectoryVariable] = root.Root,
+            [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
+            [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
         };
 
         PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error).Should().BeTrue(error);

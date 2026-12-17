@@ -23,15 +23,17 @@ public sealed partial class PoolHostRunner
     private readonly IReadOnlyList<IPoolInstanceEndpoints> endpointSets;
     private readonly IReadOnlyList<IPoolTypeEndpoints> typeEndpointSets;
     private readonly PoolFileDirectory filesDirectory;
-    private readonly PoolReadyMarker? readyMarker;
+    private readonly PoolReadiness? readiness;
+    private readonly Action? sessionEnded;
     private readonly ILogger logger;
 
-    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, PoolFileDirectory filesDirectory, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null, PoolReadyMarker? readyMarker = null)
+    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, PoolFileDirectory filesDirectory, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null, PoolReadiness? readiness = null, Action? sessionEnded = null)
     {
         this.timeProvider = timeProvider;
         this.exitBound = exitBound;
         this.filesDirectory = filesDirectory;
-        this.readyMarker = readyMarker;
+        this.readiness = readiness;
+        this.sessionEnded = sessionEnded;
         this.loggerFactory = loggerFactory;
         this.endpointSets = endpointSets ?? PoolEndpointSets.All;
         this.typeEndpointSets = typeEndpointSets ?? PoolEndpointSets.Types;
@@ -66,7 +68,7 @@ public sealed partial class PoolHostRunner
             return new PoolHostRun(PoolHostExitCodes.SessionLost, true, null);
         }
 
-        using var ready = readyMarker?.Raise();
+        using var ready = readiness?.SessionConnected();
         accepted?.Invoke(ack.HostBuild);
         var heartbeat = TimeSpan.FromSeconds(ack.HeartbeatSeconds);
         var options = new PoolSessionOptions { HeartbeatInterval = heartbeat, LivenessTimeout = heartbeat * PoolLiveness.Multiple };
@@ -113,6 +115,7 @@ public sealed partial class PoolHostRunner
             ? PoolHostExitCodes.Ok
             : PoolHostExitCodes.SessionLost;
         exitBound.Arm(exitCode);
+        sessionEnded?.Invoke();
         ready?.Dispose();
         var sessionEnd = new TeardownClock(PoolInstanceHost.ShutdownBudget, timeProvider);
         await types.CloseAllAsync(sessionEnd).ConfigureAwait(false);

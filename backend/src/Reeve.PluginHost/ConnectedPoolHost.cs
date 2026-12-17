@@ -200,7 +200,7 @@ internal sealed partial class ConnectedPoolHost
     [LoggerMessage(Level = LogLevel.Information, Message = "The backend accepted the handshake of the pool {PoolId} replica {ReplicaId}. The backend is build {BackendBuild}.")]
     private static partial void LogAccepted(ILogger logger, string poolId, Guid replicaId, string backendBuild);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The pool {PoolId} received a stop signal. The pool ends with exit code 0.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "The pool {PoolId} received a stop signal.")]
     private static partial void LogStopSignal(ILogger logger, string poolId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool did not get a session with the backend: {Reason}. The next attempt is in {DelayMilliseconds} ms.")]

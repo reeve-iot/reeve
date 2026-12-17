@@ -10,6 +10,9 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
     public const string UrlVariable = "REEVE_POOL_URL";
     public const string TokenVariable = "REEVE_POOL_TOKEN";
     public const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
+    public const string SiloPortVariable = "REEVE_POOL_SILO_PORT";
+    public const string GatewayPortVariable = "REEVE_POOL_GATEWAY_PORT";
+    public const string AdvertisedAddressVariable = "REEVE_POOL_ADVERTISED_ADDRESS";
 
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
@@ -41,6 +44,15 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
                 ? Path.Combine(folders[0], poolId)
                 : throw new InvalidOperationException($"The pool has not prepared its files directory under '{filesRoot}' ({folders.Length} folders).");
         }
+    }
+
+    private static (int First, int Second) FreePortPair()
+    {
+        using var first = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        using var second = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        first.Start();
+        second.Start();
+        return (((System.Net.IPEndPoint)first.LocalEndpoint).Port, ((System.Net.IPEndPoint)second.LocalEndpoint).Port);
     }
 
     public static IReadOnlyList<string> BuildsIn(string poolFiles) =>
@@ -125,6 +137,22 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         foreach (var variable in variables)
         {
             startInfo.Environment[variable.Key] = variable.Value;
+        }
+
+        var (siloPort, gatewayPort) = FreePortPair();
+        if (!variables.ContainsKey(SiloPortVariable))
+        {
+            startInfo.Environment[SiloPortVariable] = siloPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (!variables.ContainsKey(GatewayPortVariable))
+        {
+            startInfo.Environment[GatewayPortVariable] = gatewayPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (!variables.ContainsKey(AdvertisedAddressVariable))
+        {
+            startInfo.Environment[AdvertisedAddressVariable] = "127.0.0.1";
         }
 
         string? filesBase = null;
