@@ -109,7 +109,7 @@ public abstract class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLi
         var failure = await OpenRefusedLazyPluginAsync(dependency: null);
 
         failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
-        failure.Message.Should().Contain("LazyDependencyTriggers").And.Contain("Newtonsoft.Json");
+        failure.Message.Should().Contain("LazyDependencyTriggers").And.Contain("Otp.NET");
         failure.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
     }
 
@@ -119,7 +119,7 @@ public abstract class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLi
         var failure = await OpenRefusedLazyPluginAsync(dependency: "not an assembly"u8.ToArray());
 
         failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
-        failure.Message.Should().Contain("LazyDependencyTriggers").And.Contain("BadImageFormatException").And.Contain("Newtonsoft.Json");
+        failure.Message.Should().Contain("LazyDependencyTriggers").And.Contain("BadImageFormatException").And.Contain("Otp.NET");
         failure.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
         failure.Message.Should().NotContain(Path.GetTempPath());
     }
@@ -130,14 +130,14 @@ public abstract class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLi
         var staged = Directory.CreateTempSubdirectory("lazy-dependency-").FullName;
         stagedDirectories.Add(staged);
         var source = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf("PluginWithLazyDependency"))!;
-        foreach (var file in Directory.GetFiles(source).Where(file => !Path.GetFileName(file).StartsWith("Newtonsoft.Json", StringComparison.Ordinal)))
+        foreach (var file in Directory.GetFiles(source).Where(file => !Path.GetFileName(file).StartsWith("Otp.NET", StringComparison.Ordinal)))
         {
             File.Copy(file, Path.Combine(staged, Path.GetFileName(file)));
         }
 
         if (dependency is not null)
         {
-            await File.WriteAllBytesAsync(Path.Combine(staged, "Newtonsoft.Json.dll"), dependency, TestContext.Current.CancellationToken);
+            await File.WriteAllBytesAsync(Path.Combine(staged, "Otp.NET.dll"), dependency, TestContext.Current.CancellationToken);
         }
 
         var open = () => OpenAsync(

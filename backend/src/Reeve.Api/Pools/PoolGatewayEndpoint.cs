@@ -71,7 +71,7 @@ public static partial class PoolGatewayEndpoint
 
         var sessions = context.RequestServices.GetRequiredService<IExternalPoolSessions>();
         var closeStamp = sessions.CloseStamp(poolId);
-        var match = await FindOwnerAsync(context, poolId, rawToken);
+        var match = await PoolTokenOwners.FindAsync(context.RequestServices.GetRequiredService<ReeveDbContext>(), rawToken, context.RequestAborted);
         if (match is not { } found)
         {
             LogCredentialInvalid(logger, poolId);
@@ -102,30 +102,6 @@ public static partial class PoolGatewayEndpoint
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
         }
-    }
-
-    private readonly struct PoolMatch(string poolId, string tokenHash)
-    {
-        internal string PoolId { get; } = poolId;
-
-        internal string TokenHash { get; } = tokenHash;
-    }
-
-    private static async Task<PoolMatch?> FindOwnerAsync(HttpContext context, string poolId, string rawToken)
-    {
-        if (!PoolTokens.TryParse(rawToken))
-        {
-            return null;
-        }
-
-        var hash = PoolTokens.Hash(rawToken);
-        var database = context.RequestServices.GetRequiredService<ReeveDbContext>();
-        var owner = await database.PluginPools
-            .AsNoTracking()
-            .Where(pool => pool.TokenHash == hash && pool.ApplicationId != null)
-            .Select(pool => pool.Id)
-            .SingleOrDefaultAsync(context.RequestAborted);
-        return owner is null ? null : new PoolMatch(owner, hash);
     }
 
     private static Task<string?> CurrentTokenHashAsync(HttpContext context, string poolId, CancellationToken cancellationToken) =>

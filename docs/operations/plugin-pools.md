@@ -282,6 +282,7 @@ The workload provider restarts the pool after every exit.
 | 1 | The pool failed with an unexpected error |
 | 2 | A setting is wrong or missing, or the files directory cannot be prepared |
 | 4 | A session that was accepted ended otherwise: the socket broke, no frame arrived for three heartbeats, or the protocol was violated |
+| 5 | The backend answered 401 to a call of the pool's cluster store: the pool's token was revoked or rotated, or the pool was deleted |
 
 Code 3 does not occur in this mode: a refused handshake is retried until a session is accepted. A pool that has never
 been accepted does not exit at all; it logs one Warning per failed dial with its reason and waits, with a growing delay
@@ -297,7 +298,10 @@ that tops out at 30 seconds.
   the two settings the workload gateway uses (`Workloads:Gateway:HandshakeRateLimitPermits`, 20, and
   `HandshakeRateLimitWindowSeconds`, 60; [workloads configuration](workloads-configuration.md#the-workload-gateway)).
   An attempt past the limit is answered 429 before its credential is read, and an accepted handshake gives its
-  attempt back. The Warning is written each time a source passes its limit, and not for the refusals that follow, so a
+  attempt back. The calls a pool makes to the backend's cluster store (`/api/pool-cluster/`) count in the same bucket: only
+  a call whose token is refused keeps its attempt, and every other call, a failed lookup included, gives it back. A source
+  that has used up the bucket with refused tokens is answered 429 on both routes. Behind a reverse proxy that is not in
+  `ForwardedHeaders:TrustedNetworks`, every client has the proxy's address, so they share one bucket. The Warning is written each time a source passes its limit, and not for the refusals that follow, so a
   pool that retries in a loop does not write one line per attempt. The address counted is the one the forwarded header
   names when the peer is inside `ForwardedHeaders:TrustedNetworks`, and with that list empty every private range is
   trusted. A caller inside a trusted network, a pool among them, can therefore name the address that the handshake

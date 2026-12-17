@@ -27,6 +27,8 @@
     <ProjectReference Include="..\Reeve.PluginHost.Protocol\Reeve.PluginHost.Protocol.csproj" />
     <ProjectReference Include="..\Reeve.PluginHost.Grains\Reeve.PluginHost.Grains.csproj" />
     <PackageReference Include="Reeve.Adapters.Protocol" />
+    <PackageReference Include="Microsoft.Orleans.Clustering.AdoNet" />
+    <PackageReference Include="Microsoft.Orleans.Persistence.AdoNet" />
     <ProjectReference Include="..\..\..\services\adapter-protocol\Reeve.MatterBridge.Protocol\Reeve.MatterBridge.Protocol.csproj" />
     <PackageReference Include="Reeve.EntityFrameworkCore.AdvisoryLocks" />
     <PackageReference Include="Reeve.Cluster" />

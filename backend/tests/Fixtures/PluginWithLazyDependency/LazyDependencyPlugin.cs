@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using Cronos;
 using Microsoft.AspNetCore.Routing;
-using Newtonsoft.Json;
+using OtpNet;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
 using ReeveWorkflow.Abstractions;
@@ -13,7 +13,7 @@ namespace PluginWithLazyDependency;
 public static class PrivateDependency
 {
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static string Touch() => JsonConvert.SerializeObject(new { loaded = true });
+    public static string Touch() => Base32Encoding.ToString(new byte[] { 1, 2, 3, 4, 5 });
 }
 
 public static class HealthDependency

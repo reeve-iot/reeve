@@ -37,6 +37,7 @@ using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Bootstrap;
 using Reeve.Infrastructure.Cluster.HostWindow;
 using Reeve.Infrastructure.OrleansStore;
+using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.HealthChecks;
 using Reeve.Infrastructure.Devices;
@@ -401,6 +402,7 @@ ManagedBootRefusal.Guard(
     Environment.Exit);
 E2ESurface.AddWhenDeclared(builder.Services, builder.Environment, AppContext.BaseDirectory);
 builder.Services.AddOrleansStore();
+builder.Services.AddPoolClusterStore();
 
 var startupWatchdog = new StartupWatchdog(TimeProvider.System);
 builder.Services.AddSingleton(startupWatchdog);
@@ -782,6 +784,7 @@ app.MapHub<AdminUpdatesHub>(AdminUpdatesHub.Route, options => options.Transports
     .DisableRateLimiting();
 app.MapWorkloadGateway();
 app.MapPoolGateway();
+app.MapPoolCluster();
 app.MapMatterBridgeMedia();
 app.MapHub<WorkflowDebugHub>(WorkflowDebugHub.Route, options => options.Transports = HttpTransportType.WebSockets)
     .DisableRateLimiting();

@@ -7,4 +7,5 @@ public static class PoolHostExitCodes
     public const int BadArguments = 2;
     public const int HandshakeRefused = 3;
     public const int SessionLost = 4;
+    public const int TokenRevoked = 5;
 }

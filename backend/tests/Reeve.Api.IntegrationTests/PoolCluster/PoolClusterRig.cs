@@ -1,0 +1,114 @@
+using System.Net.Http.Headers;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Orleans;
+using Orleans.Serialization;
+using Orleans.Serialization.Serializers;
+using Orleans.Storage;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Pools.External;
+using Reeve.PluginHost;
+using Reeve.PluginHost.Cluster;
+
+namespace Reeve.Api.IntegrationTests.PoolCluster;
+
+public sealed class PoolClusterHost(ReeveApiFactory factory) : IAsyncLifetime
+{
+    public WebApplicationFactory<Program> Roomy { get; private set; } = null!;
+
+    public ValueTask InitializeAsync()
+    {
+        Roomy = PoolClusterRig.WithPermits(factory, 1_000_000);
+        _ = Roomy.Services;
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask DisposeAsync() => Roomy.DisposeAsync();
+}
+
+internal sealed class PoolClusterRig(ReeveApiFactory factory, PoolClusterHost roomyHost)
+{
+    private static readonly IActivatorProvider Activators = new ServiceCollection().AddSerializer().BuildServiceProvider().GetRequiredService<IActivatorProvider>();
+
+    public WebApplicationFactory<Program> Host => roomyHost.Roomy;
+
+    public string OrleansConnectionString => factory.OrleansConnectionString;
+
+    public WebApplicationFactory<Program> WithPermits(int permits) => WithPermits(factory, permits);
+
+    internal static WebApplicationFactory<Program> WithPermits(ReeveApiFactory factory, int permits) =>
+        factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Workloads:Gateway:HandshakeRateLimitPermits", permits.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            builder.UseSetting("Workloads:Gateway:HandshakeRateLimitWindowSeconds", "3600");
+        });
+
+    public sealed record Pool(string Id, string Token, List<int> Exits, PoolBackendClient Backend)
+    {
+        public HttpMembershipTable Membership => new(Backend);
+
+        public HttpGrainStorage Storage => new(Backend, new JsonStateSerializer(), Activators);
+    }
+
+    public async Task<Pool> DeployAsync()
+    {
+        var poolId = PoolDial.NewPoolId();
+        using var scope = Host.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var (row, token) = DeployedPoolRows.New(scope.ServiceProvider, poolId, poolId);
+        database.PluginPools.Add(row);
+        await database.SaveChangesAsync();
+        return ClientFor(poolId, token);
+    }
+
+    public Pool ClientFor(string poolId, string token)
+    {
+        var exits = new List<int>();
+        var http = Host.CreateClient();
+        return new Pool(poolId, token, exits, new PoolBackendClient(http, http.BaseAddress!, token, exits.Add));
+    }
+
+    public async Task<string> RotateTokenAsync(string poolId)
+    {
+        using var scope = Host.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var row = await database.PluginPools.SingleAsync(pool => pool.Id == poolId);
+        var token = PoolTokens.Generate();
+        row.ReplaceTokenHash(token.Hash);
+        await database.SaveChangesAsync();
+        return token.Raw;
+    }
+
+    public async Task DeleteAsync(string poolId)
+    {
+        using var scope = Host.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        database.PluginPools.RemoveRange(await database.PluginPools.Where(pool => pool.Id == poolId).ToListAsync());
+        await database.SaveChangesAsync();
+    }
+
+    public async Task<HttpResponseMessage> RawPostAsync(string route, string? token, string json = "{}", WebApplicationFactory<Program>? host = null)
+    {
+        using var http = (host ?? Host).CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, route)
+        {
+            Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = token is null ? null : new AuthenticationHeaderValue("Bearer", token);
+        return await http.SendAsync(request);
+    }
+
+    private sealed class JsonStateSerializer : IGrainStorageSerializer
+    {
+        public BinaryData Serialize<T>(T? input) => BinaryData.FromObjectAsJson(input);
+
+        public T Deserialize<T>(BinaryData input) => input.ToObjectFromJson<T>()!;
+    }
+}
+
+public sealed class SampleState
+{
+    public string Text { get; set; } = string.Empty;
+}
