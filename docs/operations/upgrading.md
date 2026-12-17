@@ -269,7 +269,8 @@ plane; a camera the plane alone carried, such as a Matter camera, has only what 
    multi-replica Compose install cannot deploy the plane.
 2. Open Integrations, Media Plane, Overview and carry the old values over as parameters: `lanHost`, `publicHost`,
    `stunUrls` (comma-separated now), `stunGatherTimeout`, `trackGatherTimeout` and `readTimeout` (whole seconds now),
-   `logLevel`, and `camerasNetwork` for the old `networkAttachment`. Hardware encoding is `encoder` `vaapi` with `gpu`
+   `logLevel`, and for the old `networkAttachment` set `network.mode` to `operatorNetwork` and pick the network in
+   `camerasNetwork`. Hardware encoding is `encoder` `vaapi` with `gpu`
    or, on Kubernetes, `gpuResource` for the device plugin's resource the old remux requested
    ([hardware transcoding](media-plane.md#hardware-transcoding)).
 3. Publish port 8189 for viewers with `network.externalService`: `host` on Docker, `loadBalancer` on Kubernetes, with
@@ -286,6 +287,22 @@ plane; a camera the plane alone carried, such as a Matter camera, has only what 
 After the upgrade, delete what the chart left behind that Reeve no longer reads, if your tooling kept it: the plane's
 Secret with its password and ingest secret, and any PersistentVolumeClaim or Service named for the old `media-plane`
 component.
+
+### The workloads library is 1.11.0
+
+Every Kubernetes resource of a workload gains the labels `reeve-iot.dev/workload` and `reeve-iot.dev/module`, which
+re-applies each workload once, so each restarts once on upgrade ([network policy](deployment.md#network-policy)). A
+workload deployed with `network.mode` set to `operatorNetwork` and only an attachment slot filled is accepted and
+pinned under the slot's network. A slot filled under `cluster` or `hostNetwork` is not applied, and the workload shows a
+degradation.
+
+- **Every workload re-applies once.** This happens on Kubernetes and on Docker alike; Docker containers are recreated
+  once.
+- **Recovery for parked instances.** An instance in `operatorNetwork` mode with both the reserved `network.attachments`
+  and a slot filled was parked on 1.5.0 and stays parked. Recover it with two parameter edits that each change the
+  network: clear the slot and save, then set it again and save. Alternatively, put the same name only in the slot.
+- **Rollback to 1.5.0.** A slot-only `operatorNetwork` workload created on 1.5.1 is halted by 1.5.0 until its reserved
+  `network.attachments` is set, and every workload re-applies once more.
 
 ### The workloads library is 1.10.0
 

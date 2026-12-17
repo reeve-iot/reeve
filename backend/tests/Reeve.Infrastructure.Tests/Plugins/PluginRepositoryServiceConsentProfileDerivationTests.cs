@@ -42,6 +42,59 @@ public sealed class PluginRepositoryServiceConsentProfileDerivationTests
     private static DeploymentManifest Deployment(params WorkloadManifest[] workloads)
         => new() { SchemaVersion = 1, Workloads = workloads };
 
+    private static DeploymentManifest SlotDeployment() => Deployment(Workload(
+        "camera-plane",
+        network: new WorkloadNetwork
+        {
+            Attachments = [new WorkloadNetworkAttachmentSlot { Parameter = "camerasNetwork" }],
+        },
+        parameters:
+        [
+            new WorkloadParameter { Name = "camerasNetwork", Type = WorkloadParameterType.NetworkAttachment },
+        ]));
+
+    [Fact]
+    public void An_operator_network_deploy_with_only_a_slot_filled_consents_the_slot_name()
+    {
+        var parameters = new Dictionary<string, string?>
+        {
+            ["network.mode"] = "operatorNetwork",
+            ["camerasNetwork"] = "cameras-vlan",
+        };
+
+        var profile = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
+            SlotDeployment(), parameters, KubernetesProvider.Descriptor);
+
+        profile.AttachmentNames["camera-plane"].Should().Equal("cameras-vlan");
+    }
+
+    [Fact]
+    public void A_reserved_list_and_a_slot_are_consented_together_in_applied_order()
+    {
+        var parameters = new Dictionary<string, string?>
+        {
+            ["network.mode"] = "operatorNetwork",
+            ["network.attachments"] = "lan-a",
+            ["camerasNetwork"] = "cameras-vlan,lan-a",
+        };
+
+        var profile = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
+            SlotDeployment(), parameters, KubernetesProvider.Descriptor);
+
+        profile.AttachmentNames["camera-plane"].Should().Equal("lan-a", "cameras-vlan");
+    }
+
+    [Fact]
+    public void A_slot_filled_outside_operator_network_mode_consents_no_name()
+    {
+        var parameters = new Dictionary<string, string?> { ["camerasNetwork"] = "cameras-vlan" };
+
+        var profile = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
+            SlotDeployment(), parameters, KubernetesProvider.Descriptor);
+
+        profile.AttachmentNames.Should().NotContainKey("camera-plane");
+    }
+
     [Fact]
     public void Derives_the_security_axis_and_the_param_resolved_device_path_for_a_privileged_workload()
     {

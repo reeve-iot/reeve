@@ -222,6 +222,32 @@ public sealed class WorkloadNetworkAttachmentInstallGateApiTests : IDisposable
         enumeration.Calls.Should().BeGreaterThan(0, "the install observed the attachment through the enumeration");
     }
 
+    [Fact]
+    public async Task A_slot_only_operatorNetwork_install_has_the_slot_name_checked_by_the_gate()
+    {
+        await SeedAdministratorAsync();
+        var (repoId, dll) = await SeedDeploymentReleaseAsync("octocat/slot-only-plugin", "1.0.0");
+        ConfigureAssetDownload(dll);
+
+        var evaluator = ScriptedEvaluator(_ => Existing());
+        var enumeration = ScriptedEnumeration(new WorkloadNetworkAttachmentListResponse
+        {
+            Provider = KubernetesProvider.Id,
+            Items = [new WorkloadNetworkAttachmentDto { Name = AttachmentName }],
+        });
+        using var gate = CreateGateFactory(evaluator, enumeration);
+
+        var response = await InstallAsync(gate, repoId, "1.0.0", new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            [WorkloadNetworkAttachmentGrammar.NetworkModeParameter] = WorkloadNetworkAttachmentGrammar.OperatorNetworkMode,
+            ["net.iot"] = AttachmentName,
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        evaluator.Requests.Should().ContainSingle().Which.Attachments.Select(attachment => attachment.Name)
+            .Should().Equal(AttachmentName);
+    }
+
     [Theory]
     [InlineData("exists")]
     [InlineData("manual-not-applicable")]

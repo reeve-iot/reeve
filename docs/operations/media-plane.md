@@ -143,6 +143,9 @@ Two alternatives publish nothing through a Service:
   it there; the provider's own network stays beside it, so the backend reaches it as before. The plane announces the
   addresses of all its interfaces. An attachment that does not exist parks the plane rather than run it on another
   network ([network posture](deployment.md#network-posture-for-a-workload)). It needs the `privileged-install` switch.
+  To attach it, set `network.mode` to `operatorNetwork` and pick the network in the `camerasNetwork` slot; the slot alone
+  names the attachment. A `camerasNetwork` filled under any other network mode is not applied, and the workload panel and
+  the preflight report the degradation.
 
 ## The addresses the plane announces
 
