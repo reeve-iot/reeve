@@ -706,16 +706,21 @@ A failed `Host` call arrives in the script as one of these exceptions:
 | Failure | Exception |
 |---|---|
 | The plugin lacks `workflows.script-host` | `PluginPermissionDeniedException` |
-| An argument the host refuses, or a value that cannot cross as JSON | `ArgumentException` |
-| An operation the host refuses, such as `TriggerWorkflowAsync` on a workflow that does not exist or belongs to another owner, or a call outside a run | `InvalidOperationException` |
+| An argument the host refuses, such as a command the device does not accept or a value a helper refuses, or a value that cannot cross as JSON | `ArgumentException` |
+| An object that does not exist or that the owner may not use (a device, scene, workflow or helper), a device that is offline, a device whose plugin takes no canonical commands, a helper that is not a counter, or a call outside a run | `InvalidOperationException` |
 | A call that outlived its deadline | `TimeoutException` |
 | A start of `TriggerWorkflowAsync` the gate refuses | `WorkflowStartRefusedException`, `WorkflowVersionRefusedException` or `WorkflowParkedException` |
-| Any other facade failure, such as a device that does not exist | `HostCallFailedException` |
+| An unexpected failure of the host, which the backend logs at Error; a device adapter that does not answer in time is one, logged at Warning | `HostCallFailedException` |
 
 A script reads its inputs from `Input` and writes its results to `Output`, both keyed by port name. A `Device` or
 `Room` port, a device subtype port included, carries a `DeviceRef` or a `RoomRef` whose `Id` is the device's or room's
 id: `var lamp = (DeviceRef)Input["Lamp"]!;` and then `await Host.GetDeviceAsync(lamp.Id)`. A `Scene` port carries the
-scene's `Guid`. An output port declared without a type comes back as a JSON value.
+scene's `Guid`. An output crosses back from the pool as JSON and is read as its port's declared type; a value that does not read as that type fails the node with `block-output-type-mismatch`, a port typed `Json` holds a `JsonElement`, and a key written to `Output` that names no declared port is dropped.
+
+A script runs in the pool process and is stopped only through its `CancellationToken`. When the node times out or the
+run is cancelled, a script that ignores the token keeps running in the pool and using its CPU until the pool restarts,
+and the pool's other plugins share that CPU, so write loops that check `CancellationToken`. Restarting the pool, from
+the panel or by deleting its pod, stops it ([plugin pools](../operations/plugin-pools.md)).
 
 The inputs and outputs of `Host.TriggerWorkflowAsync` cross as JSON values: a whole number arrives as a `long`, any
 other number as a `double`, text, a date or an id as a `string`, a list or an object as a `JsonElement`, so a script
