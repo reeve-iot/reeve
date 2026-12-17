@@ -45,7 +45,7 @@ public sealed class PoolInstanceReconcilerTests
 
     public PoolInstanceReconcilerTests()
     {
-        proxies = new PooledProxies(registry, () => throw new InvalidOperationException());
+        proxies = new PooledProxies(registry, () => throw new InvalidOperationException(), generations, TimeProvider.System);
         phase.Current.Returns(ReplicaPhase.Serving);
         safeMode.IsActive.Returns(false);
         builds.Loaded[Type] = new PooledTypeLoad.Loaded("1.0.0");

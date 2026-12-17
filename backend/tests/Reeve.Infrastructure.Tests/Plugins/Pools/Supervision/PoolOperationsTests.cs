@@ -28,7 +28,7 @@ public sealed class PoolOperationsTests
     private readonly Scripted supervisors = new();
     private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
     private readonly List<string> connected = [PoolId];
-    private readonly PooledProxies proxies = new(new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), () => throw new InvalidOperationException());
+    private readonly PooledProxies proxies = new(new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), () => throw new InvalidOperationException(), Substitute.For<IClusterGenerations>(), TimeProvider.System);
     private readonly IPoolObservationSink sink = Substitute.For<IPoolObservationSink>();
     private readonly PoolEnsureSignal signal = new();
     private static readonly TimeSpan ActionBudget = TimeSpan.FromSeconds(55);

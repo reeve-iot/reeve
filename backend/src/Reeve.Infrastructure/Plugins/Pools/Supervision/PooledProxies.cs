@@ -1,3 +1,4 @@
+using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -8,7 +9,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
-internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCallers> callers, TimeProvider? time = null) : IRemotePlugins
+internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCallers> callers, IClusterGenerations generations, TimeProvider time) : IRemotePlugins
 {
     private readonly Lock gate = new();
     public const string PoolUnreachable = "pool unreachable";
@@ -172,7 +173,7 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         }
     }
 
-    private DateTimeOffset Now() => (time ?? TimeProvider.System).GetUtcNow();
+    private DateTimeOffset Now() => time.GetUtcNow();
 
     private PluginHealthReport? StateHealth(Guid instanceId) =>
         states.TryGetValue(instanceId, out var found)
@@ -202,8 +203,12 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         }
     }
 
-    private static RemotePlugin Of(Guid instanceId, Held found) =>
-        new(instanceId, found.Instance.PluginTypeId, found.PoolId, found.Instance.Has(InstanceContracts.HttpEndpoint), found.Instance);
+    private RemotePlugin Of(Guid instanceId, Held found) =>
+        new(instanceId, found.Instance.PluginTypeId, found.PoolId, ExposesEndpoints(found.Instance), found.Instance);
+
+    private bool ExposesEndpoints(GrainPooledInstance instance) =>
+        instance.Has(InstanceContracts.HttpEndpoint)
+        && PooledGrants.Allows(generations.Current, registry.FindRegistered(instance.PluginTypeId)?.Factory, instance.PluginTypeId, PluginPermissions.HttpEndpoints);
 
     private sealed record Held(string PoolId, GrainPooledInstance Instance);
 }

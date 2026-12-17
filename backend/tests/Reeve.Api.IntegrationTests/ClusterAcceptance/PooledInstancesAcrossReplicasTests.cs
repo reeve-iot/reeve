@@ -84,8 +84,60 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
         });
     }
 
+    [Fact]
+    public async Task The_plugin_endpoint_answers_from_either_replica_for_an_instance_with_the_endpoint_grant_and_404_for_one_without()
+    {
+        await RunRigAsync("pooled-endpoint-grant", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            await rig.InstallAsync(PoolHostArrangement.RemoteTypeId);
+            await rig.InstallAsync();
+            await rig.AssignAsync(rig.B, pool, PoolHostArrangement.RemoteTypeId);
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool, PoolHostArrangement.RemoteTypeId);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var granted = await rig.CreateInstanceAsync(enabled: true, PoolHostArrangement.RemoteTypeId, new Dictionary<string, string> { ["http"] = "length" });
+            var ungranted = await rig.CreateInstanceAsync(enabled: true);
+            foreach (var replica in new[] { rig.B, rig.C })
+            {
+                await PoolHostArrangement.WaitRunningAsync(replica.Services, granted);
+                await PoolHostArrangement.WaitRunningAsync(replica.Services, ungranted);
+            }
+
+            using var fromB = await rig.PostEndpointAsync(rig.B, PoolHostArrangement.RemoteTypeId, "abc");
+            using var fromC = await rig.PostEndpointAsync(rig.C, PoolHostArrangement.RemoteTypeId, "abc");
+            using var withoutGrantOnB = await rig.PostEndpointAsync(rig.B, PoolHostArrangement.PluginTypeId, "x");
+            using var withoutGrantOnC = await rig.PostEndpointAsync(rig.C, PoolHostArrangement.PluginTypeId, "x");
+
+            fromB.StatusCode.Should().Be(HttpStatusCode.OK, await fromB.Content.ReadAsStringAsync());
+            (await fromB.Content.ReadAsStringAsync()).Should().Be("3");
+            fromC.StatusCode.Should().Be(HttpStatusCode.OK, await fromC.Content.ReadAsStringAsync());
+            withoutGrantOnB.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            withoutGrantOnC.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        });
+    }
+
     private static async Task<Reeve.Application.ReplicaStatus.PluginInstanceHealthStatus> HealthAsync(IServiceProvider host, Guid instanceId) =>
         (await host.GetRequiredService<IPluginFaultSnapshot>().HealthOfAsync([instanceId], CancellationToken.None)).Single();
+
+    private async Task RunRigAsync(string name, Func<PoolHostArrangement, Task> history)
+    {
+        var rig = await PoolHostArrangement.StartAsync(factory, name);
+        Exception? failure = null;
+        try
+        {
+            await history(rig);
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+            throw;
+        }
+        finally
+        {
+            await rig.FinishAsync(failure);
+        }
+    }
 
     private async Task RunAsync(string name, Func<PoolHostArrangement, Guid, Guid, Task> history)
     {

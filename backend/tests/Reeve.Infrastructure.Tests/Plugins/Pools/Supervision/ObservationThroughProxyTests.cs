@@ -43,7 +43,7 @@ public sealed class ObservationThroughProxyTests
         var clients = Substitute.For<IPoolClients>();
         clients.For(Pool).Returns(new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
         var callers = new GrainPoolCallers(clients, bindings, TimeProvider.System, _ => grains);
-        var proxies = new PooledProxies(registry, () => callers);
+        var proxies = new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
         proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, Incarnation, Running(), [])]));
         manager = SupervisionManagers.Build(TestPluginRuntimeRecords.Create(), remote: proxies);
         router = new PluginDataFrameRouter(manager, () => Substitute.For<IPoolHostRefusals>());
