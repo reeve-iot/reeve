@@ -186,6 +186,41 @@ public sealed class WorkloadDeviceIngestionResolverTests
     }
 
     [Fact]
+    public async Task Activating_an_instance_that_is_not_blocked_neither_reports_a_lift_nor_disposes_its_sink()
+    {
+        var workload = Guid.NewGuid();
+        var (resolver, _) = Build(Row(workload, PluginInstanceA));
+        await using var _ = resolver;
+        var first = await resolver.ResolveAsync(workload);
+        var generation = resolver.LifecycleGenerationOf(PluginInstanceA);
+
+        var lifted = await resolver.TryActivatePluginInstanceAsync(PluginInstanceA);
+
+        lifted.Should().BeFalse();
+        resolver.LifecycleGenerationOf(PluginInstanceA).Should().Be(generation);
+        (await resolver.ResolveAsync(workload)).Should().BeSameAs(first);
+    }
+
+    [Fact]
+    public async Task Activating_a_blocked_instance_lifts_the_block_once_and_resolves_again()
+    {
+        var workload = Guid.NewGuid();
+        var (resolver, _) = Build(Row(workload, PluginInstanceA));
+        await using var _ = resolver;
+        await resolver.ResolveAsync(workload);
+        await resolver.RetirePluginInstanceAsync(PluginInstanceA);
+        var generation = resolver.LifecycleGenerationOf(PluginInstanceA);
+
+        var first = await resolver.TryActivatePluginInstanceAsync(PluginInstanceA);
+        var second = await resolver.TryActivatePluginInstanceAsync(PluginInstanceA);
+
+        first.Should().BeTrue();
+        second.Should().BeFalse();
+        resolver.LifecycleGenerationOf(PluginInstanceA).Should().Be(generation + 1);
+        (await resolver.ResolveAsync(workload)).Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task RetirePluginInstance_disposes_and_evicts_sink_and_owner_mapping()
     {
         var workload = Guid.NewGuid();

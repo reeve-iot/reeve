@@ -418,7 +418,14 @@ with a full snapshot. For a pooled plugin the host sends it for the sessions it 
 its own sessions when its host table first shows a new incarnation of the instance, one or two status intervals after the start;
 the host cannot ask, because its message would arrive before the other replica's table knows the new incarnation, and the
 re-asserted snapshot would be answered `gone`. The frames that reach a host while a plugin is reloading or restarting there end
-`gone` and are dropped with the sink's rate-limited error, and the resync that follows the start re-asserts them. How the swap is placed across replicas is on [cluster](cluster.md).
+`gone` and are dropped with the sink's rate-limited error, and the resync that follows the start re-asserts them. A replica
+that stopped a pooled instance because its pool was lost keeps that instance's workload frames blocked until it is told
+otherwise: its own start that ends not hosting the pool lifts the block on this replica, and so does the status table
+showing another host's new incarnation, which lifts the block before it asks the sessions to reconnect. The restart
+that follows the lost pool is a reload, so it evacuates the sessions this replica holds first: when the pool moves to
+another replica, a session the former host holds is asked to reconnect at that restart, and again when the table shows
+the new incarnation if it is connected by then. The lift
+asks no session to reconnect when it comes from a local start, because the table decides when another host's copy runs. How the swap is placed across replicas is on [cluster](cluster.md).
 
 ### Presence is shared; the socket is local
 
@@ -486,7 +493,8 @@ never mis-attributed.
   inside the 270 s after which the gateway closes a stalled session. A snapshot is one dispatch: when a hanging host makes
   its entries each wait their 30 s, the gateway closes the session after the stall bound and the reconnect sends the
   snapshot again. A failed call drops its frame, logs one error per
-  plugin instance every 10 minutes and leaves the session open.
+  plugin instance every 10 minutes, and again after the instance's lifecycle changes on this replica (a local start or
+  stop, or a new incarnation at the host), and leaves the session open.
 - A frame for an instance whose pool has no host this replica knows is dropped with a warning that names the pool and says
   no replica hosts it or the host is not known. When another replica hosts the pool but this replica's table does not yet
   hold the instance, the warning says the instance is not running.

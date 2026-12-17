@@ -1058,6 +1058,8 @@ public sealed class ObservationReaderServiceTests(RedisContainerFixture redis)
 
     private sealed class FakeTargets : IWorkloadDeviceIngestionResolver
     {
+        public long LifecycleGenerationOf(Guid moduleInstanceId) => 0;
+
         private readonly IDeviceEventSink _sink = Substitute.For<IDeviceEventSink>();
 
         public Dictionary<Guid, string> Map { get; } = [];

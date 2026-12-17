@@ -3,6 +3,8 @@ using System.Text.Json;
 using Reeve.Adapters.Protocol;
 using Reeve.PluginAbstractions;
 using AwesomeAssertions;
+using Reeve.Domain.Entities;
+using Reeve.Api.IntegrationTests.ClusterHost;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -122,6 +124,77 @@ public sealed class PoolHostAdapterFramesAcrossReplicasTests(ClusterAcceptanceFa
             var lines = rig.Probe.Lines();
             lines.ToList().IndexOf(StateLine("dev-b")).Should().BeGreaterThan(lines.ToList().IndexOf($"started {second.ProcessId}"));
         });
+    }
+
+    [Fact]
+    public async Task After_the_pool_moves_to_the_other_replica_a_session_held_by_the_former_host_reconnects_and_its_frames_reach_the_plugin()
+    {
+        await RunAsync("pool-host-move-former-host-session", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            var first = rig.StartProcess(rig.BridgeB, pool);
+            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, first, pool, PoolHostBounds.Admission));
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var instanceId = await rig.CreateInstanceAsync(enabled: true, settings: new Dictionary<string, string> { ["ingested-state"] = "report" });
+            var deviceId = await rig.SeedDeviceAsync(instanceId);
+            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {first.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the first host");
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            var workload = await rig.SeedWorkloadAsync(rig.B, instanceId, PoolHostArrangement.PluginTypeId, WorkloadId);
+            using var session = await PoolHostArrangement.ConnectGatewayAsync(rig.B, workload);
+
+            await first.DisposeAsync();
+            var second = rig.StartProcess(rig.BridgeC, pool);
+            await rig.WaitAdmittedAsync(rig.C, second, pool, PoolHostBounds.AdmissionAfterLoss(rig.C.Services));
+            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {second.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the new host");
+            var closeFrames = await session.WaitUntilClosedAsync(PoolHostBounds.StatusView(rig.B.Services) + PoolHostBounds.PoolStart);
+            closeFrames.Should().Contain(frame => frame.Contains("reconnect", StringComparison.Ordinal), "the former host asks its session to reconnect");
+            await PoolHostArrangement.WaitRemoteAsync(rig.B.Services, instanceId);
+            await PoolHostArrangement.WaitUnfencedAsync(rig.B, workload);
+
+            await ReconnectingUntilAsync(rig.B, workload, async () =>
+            {
+                await PoolHostArrangement.Within(
+                    rig.Probe.WaitForLineAsync(StateLine(PoolHostArrangement.DeviceSourceId)), PoolHostBounds.Settled, "the snapshot sent to the former host reaches the plugin at the new host");
+                await Waits.UntilAsync(
+                    async () => await rig.SourceOfAsync(deviceId) is { Health: SourceHealth.Online, OfflineByHost: false, Availability: DeviceAvailability.Online },
+                    "the device of the session at the former host is online",
+                    PoolHostBounds.Settled);
+            });
+        });
+    }
+
+    private const int SessionsAskedToReconnectAtMost = 3;
+
+    private static async Task ReconnectingUntilAsync(FencedReplica at, Guid workload, Func<Task> settle)
+    {
+        var settled = settle();
+        var asked = new List<string>();
+        for (var connection = 1; connection <= SessionsAskedToReconnectAtMost; connection++)
+        {
+            using var session = await PoolHostArrangement.ConnectGatewayAsync(at, workload);
+            await session.SendSnapshotAsync([Discovered(PoolHostArrangement.DeviceSourceId)], [State(PoolHostArrangement.DeviceSourceId)], PoolHostBounds.Rest);
+            using var stop = new CancellationTokenSource();
+            var closed = session.WaitUntilClosedAsync(2 * PoolHostBounds.Settled, stop.Token);
+            try
+            {
+                if (await Task.WhenAny(settled, closed) == settled)
+                {
+                    await settled;
+                    return;
+                }
+
+                asked.AddRange(await closed);
+            }
+            finally
+            {
+                await stop.CancelAsync();
+                await closed.ContinueWith(_ => { }, TaskScheduler.Default);
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"The former host closed the session {SessionsAskedToReconnectAtMost} times before its frames reached the plugin; the close frames: [{string.Join(" | ", asked)}].");
     }
 
     private async Task RunAsync(string name, Func<PoolHostArrangement, Task> history)

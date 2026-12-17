@@ -76,7 +76,7 @@ internal sealed class PluginInstanceStartAttempt(
             return unstartable;
         if (await ResolveFactoryAsync().ConfigureAwait(false) is { } unresolved)
             return unresolved;
-        if (SkipNotPoolHost() is { } hostedElsewhere)
+        if (await SkipNotPoolHostAsync().ConfigureAwait(false) is { } hostedElsewhere)
             return hostedElsewhere;
 
         owner.RuntimeRecords.SetStartingVersion(instanceId, pluginTypeId, loadedVersion);
@@ -199,7 +199,7 @@ internal sealed class PluginInstanceStartAttempt(
         return new PluginInstanceManager.CallExit(new CallResult.NotApplicable(), null);
     }
 
-    private PluginInstanceManager.CallExit? SkipNotPoolHost()
+    private async Task<PluginInstanceManager.CallExit?> SkipNotPoolHostAsync()
     {
         if (owner.PoolHostRule.HeldPoolOf(pluginTypeId) is not { } poolId)
             return null;
@@ -209,6 +209,7 @@ internal sealed class PluginInstanceStartAttempt(
         owner.RecoveryBackoff.Reset(instanceId);
         owner.RuntimeRecords.Remove(instanceId);
         PluginInstanceManager.LogSkippedNotPoolHost(Logger, instanceId, pluginTypeId, poolId);
+        await owner.WorkloadIngestion.TryActivateAsync(instanceId).ConfigureAwait(false);
         return new PluginInstanceManager.CallExit(new CallResult.NotStarted(NotStartedReason.NotPoolHost), null);
     }
 
