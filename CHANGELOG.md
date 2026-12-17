@@ -176,6 +176,9 @@ Upgrading:
 
 ### Changed
 
+- A `SubWorkflow` node whose child timed out or was cancelled elsewhere fails in the parent: the node's error policy
+  applies, and the parent fails like any run whose node failed unless the parent itself was cancelled (ReeveWorkflow
+  1.5.0).
 - `AllowUnpinnedImages` is on when nothing is configured. Reeve's own images (`plugin-pool`, `media-plane`,
   `matter-bridge`) resolve to the running version's tag without a digest, so with the former default of off a fresh
   installation could not deploy its own applications. An installation that already saved the setting as off, in the
@@ -215,6 +218,10 @@ Upgrading:
 
 ### Fixed
 
+- `POST /api/workflows/{id}/execute` answered 500, and the host logged an error, for a run cancelled while a block ran
+  and for a run its own timeout stopped. A cancelled run now stops within one heartbeat and answers 499 while the
+  request is open, a timed-out run answers 200 with an empty body like a failed run, and a trigger run that ended either
+  way is logged at Information (ReeveWorkflow 1.5.0, `@reeve-iot/workflow-*` 1.5.0).
 - A workload parameter form shows a manifest's integer and boolean defaults. It showed only text defaults, so an
   integer parameter started empty.
 - A workflow expression's `${now}` and its fields read the backend's clock, in a run and in the expression preview,
