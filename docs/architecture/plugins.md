@@ -3677,9 +3677,10 @@ The backend logs the exit code with the pool id when the process ends.
 | 0 | The session was closed or the pool was asked to shut down |
 | 1 | The pool failed with an unexpected error |
 | 2 | An argument was given, or a connect setting was wrong or missing |
+| 3 | The backend answered 401 to a call of the pool cluster's store (the token was revoked, rotated, or its pool deleted) |
 | 4 | The session was lost (the socket broke, no whole frame arrived for three intervals or the protocol was violated), or the backend asked for a heartbeat interval out of range |
 
-Code 3 does not occur: a refused or failed handshake is retried until a session is accepted.
+A refused or failed handshake does not end the process: it is retried until a session is accepted.
 
 ## The connection of a pool
 
@@ -3919,9 +3920,10 @@ policy starts a fresh process, which mints a fresh replica id.
 | 0 | A stop signal, or a shutdown the backend requested: a rotation, a deletion or the backend's own stop (the pool logs one Information line for either, and for a requested shutdown it names the reason) |
 | 1 | The pool failed with an unexpected error |
 | 2 | A setting is wrong or missing |
+| 3 | The backend answered 401 to a call of the pool cluster's store: the token was revoked, rotated, or its pool deleted ([the pool cluster's store](#the-pool-clusters-store-and-certificates)) |
 | 4 | A session that was accepted ended otherwise (the socket closed or broke, no whole frame arrived for three intervals, a protocol error, or a close of the session that sent no shutdown request), or the backend asked for a heartbeat interval out of range |
 
-Code 3 does not occur: a refused handshake is retried. Only the container's runtime reads the codes, so its restart
+A refused handshake does not end the process with code 3: it is retried. Only the container's runtime reads the codes, so its restart
 policy must restart the container on every code, 0 included. The teardown after a session is bounded by
 `PoolDeadlines.SessionEndExit` (15 s), armed through `PoolExitBound` when the session ends and disposed as the last
 statement of `Program`, so a plugin member that never returns does not keep the container from restarting; the
@@ -3929,6 +3931,51 @@ statement of `Program`, so a plugin member that never returns does not keep the 
 ends the process](#a-lost-session-ends-the-process);
 [the known limitation](security/known-limitations.md#a-plugins-own-processexit-handler-is-not-covered-by-the-exit-bound)
 says what an operator does about a process that stays).
+
+### The pool cluster's store and certificates
+
+Every pool is becoming an Orleans cluster of its own, and its silos keep their membership table and their grain state
+through the backend, never in a database of their own: a pool holds no database credentials. The WebSocket session
+described above still carries everything else, and it stays the only carrier of plugin calls until later tasks of the
+move to Orleans replace it. What this section describes is the store and the certificates only; no silo runs yet.
+
+**The endpoints.** All are `POST` under `/api/pool-cluster/` (`PoolClusterRoutes`), so the proxies that already forward
+`/api/` carry them. They are anonymous to the session and authenticated by the pool token in the `Authorization: Bearer`
+header, the token the pool already presents at `/ws/pools/{pool id}` (`PoolTokenOwners` is the one lookup both routes
+use). A missing, malformed, unknown or revoked token, and the token of a deleted pool, answer 401.
+
+| Group | Routes | Backed by |
+|---|---|---|
+| Membership | `membership/initialize`, `read-row`, `read-all`, `insert`, `update`, `i-am-alive`, `cleanup`, `delete-all` | Orleans' `AdoNetClusteringTable` on the Orleans database |
+| Grain state | `storage/read`, `write`, `clear` | Orleans' `AdoNetGrainStorage` on the Orleans database; the state is opaque bytes plus an ETag, and a stale ETag answers 409 |
+| Certificate | `certificate` | The pool certificate authority |
+
+**The scope is the token's and nothing else.** The pool id comes from the token. No request carries a cluster id, a
+service id or a pool id, and a field a request adds is ignored. `PoolClusterStores` builds one membership table and one
+grain storage per pool id, each constructed with that pool's `ClusterId` (the pool id) and `ServiceId` (`pool:` and the
+pool id, so a pool id can never equal the service id of another Orleans service in the same database), and Orleans'
+own SQL puts those two values in every statement. A request cannot name another pool's rows or state, because the
+only value that selects them is not in the request. `membership/delete-all` deletes the rows of the token's cluster
+whatever cluster id the silo passes.
+
+**The membership wire** is the records of `MembershipWire` serialized by the source-generated `PoolClusterJson`: a
+`MembershipEntry`, a `TableVersion` and a `MembershipTableData` map to plain strings, numbers and UTC times and back
+without loss. A failure other than 401 reaches Orleans as an exception, which retries.
+
+**The pool side.** `HttpMembershipTable` (an `IMembershipTable`) and `HttpGrainStorage` (an `IGrainStorage`) in
+`Reeve.PluginHost` call the endpoints through `PoolBackendClient`, which sends the token to the backend base URL the pool
+already uses (`REEVE_POOL_URL` with the scheme `http` or `https`). A 401 from any call ends the process with exit code 3,
+through an exit seam the process supplies, and every other failure is an exception.
+
+**The certificate authority.** The backend keeps one authority, an ECDSA P-256 CA of ten years. Its PKCS#12 is stored
+protected by the purpose `Reeve.PluginPools.CertificateAuthority.v1` in `integration.integration_settings`
+(`poolCluster` / `ca`) and is created at the first use, under a transaction-scoped advisory lock (`reeve.pool-cluster.ca`),
+so replicas that start together create it once. `IPoolCertificateAuthority` issues a leaf of one year: `IssueForPoolAsync`
+with the subject `pool:{pool id}` and `IssueBackendClientAsync` with the subject `backend`. `certificate` returns the
+pool's own, as PKCS#12 without a password with its private key, and the CA's public certificate; every fetch issues a new
+leaf. `PoolCertificateValidator` decides what a TLS peer may be: on a silo, `pool:{its own pool id}` or `backend`; on the
+backend's client of a pool, `pool:{that pool id}` only; and in both cases only a certificate that chains to the CA. A
+silo's certificate is valid for a year, so a pool process that runs longer has to be restarted; nothing renews it yet.
 
 ### What a pool does not get from the backend
 

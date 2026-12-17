@@ -35,6 +35,8 @@ internal sealed partial class PoolConnectSettings
 
     public string Token { get; }
 
+    public Uri BackendHttpBase => new UriBuilder(Url) { Scheme = Url.Scheme == "wss" ? Uri.UriSchemeHttps : Uri.UriSchemeHttp }.Uri;
+
     public PoolFileDirectory FilesDirectory { get; }
 
     public PoolReadyMarker? ReadyMarker { get; private init; }

@@ -359,6 +359,15 @@ scopes](plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instanc
 serializer options or a resolver that keep the pool's own calls out of the cache: the plugin's calls fill the same
 caches ([the release](plugins.md#the-pool-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)).
 
+### A pool's cluster store is scoped by its token and nothing the request says
+
+The endpoints a pool uses for its Orleans membership table and its grain state take the pool id from the
+authenticated pool token alone, and build the Orleans table and storage of a pool with that id as `ClusterId` and
+`pool:{id}` as `ServiceId`. A request type carries no cluster, service or pool id, so none can be trusted by mistake;
+a new endpoint of that group takes its scope from `PoolClusterAuthentication` and from nowhere else. A certificate the
+backend issues names its pool in the subject, and a silo or a backend client accepts only the subjects
+`PoolCertificateValidator` allows.
+
 ### A pool process ends with its session
 
 A pool process that loses its session exits; it never runs detached from a backend. The backend, for its part, starts
