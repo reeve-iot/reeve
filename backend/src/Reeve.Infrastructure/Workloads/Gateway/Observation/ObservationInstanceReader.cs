@@ -35,7 +35,7 @@ internal sealed class ObservationDrain
     }
 }
 
-internal sealed class ObservationInstanceReader : IAsyncDisposable
+internal sealed partial class ObservationInstanceReader : IAsyncDisposable
 {
     public static readonly TimeSpan HintInterval = TimeSpan.FromSeconds(10);
 
@@ -534,8 +534,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.Log(PooledCallFailures.MetPoolAbsence(ex) ? LogLevel.Warning : LogLevel.Error, ex, "The plugin owning workload instance {InstanceId} failed to restore an observation " +
-                                 "checkpoint; its gap stays open", _instanceId);
+            LogCheckpointRestoreFailed(_logger, PluginFailureLevel(ex), ex, _instanceId);
             BackOffRecovery();
             return ObservationRestoreOutcome.Failed;
         }
@@ -624,11 +623,12 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
             if (delivery.Entry is { } failed) RecordObserverHole(failed.Id, delivery.Generation);
             if (_consumerFaulted) return;
             _consumerFaulted = true;
-            _logger.Log(PooledCallFailures.MetPoolAbsence(ex) ? LogLevel.Warning : LogLevel.Error, ex, "The plugin owning workload instance {InstanceId} threw while applying a replicated " +
-                                 "observation; it was skipped, and this replica's view stays incomplete until a checkpoint " +
-                                 "holding it is restored", _instanceId);
+            LogObservationApplyFailed(_logger, PluginFailureLevel(ex), ex, _instanceId);
         }
     }
+
+    private static LogLevel PluginFailureLevel(Exception ex) =>
+        PooledCallFailures.MetPoolAbsence(ex) ? LogLevel.Warning : LogLevel.Error;
 
     private void RecordObserverHole(StreamId at, long generation, bool recover = true)
     {
@@ -781,4 +781,10 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
 
     private static TimeSpan Doubled(TimeSpan interval) =>
         interval >= MaxHintInterval / 2 ? MaxHintInterval : interval + interval;
+
+    [LoggerMessage(Message = "The plugin owning workload instance {InstanceId} failed to restore an observation checkpoint; its gap stays open")]
+    private static partial void LogCheckpointRestoreFailed(ILogger logger, LogLevel level, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Message = "The plugin owning workload instance {InstanceId} threw while applying a replicated observation; it was skipped, and this replica's view stays incomplete until a checkpoint holding it is restored")]
+    private static partial void LogObservationApplyFailed(ILogger logger, LogLevel level, Exception exception, Guid instanceId);
 }

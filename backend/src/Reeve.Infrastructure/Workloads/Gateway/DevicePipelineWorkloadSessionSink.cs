@@ -20,7 +20,6 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
     internal const int MaxUnclaimedDataKindWarnings = 64;
     internal const int MaxUnclaimedDataKindLength = 256;
-    private static readonly EventId IngestorDispatchErrorEvent = new(8811, "WorkloadIngestorDispatchError");
     private readonly ConcurrentDictionary<Guid, byte> unresolvedWarned = new();
 
     private readonly ConcurrentDictionary<(Guid InstanceId, string What), byte> ownerStoppedWarned = new();
@@ -368,14 +367,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
             resolver.LifecycleGenerationOf(target.ModuleInstanceId));
         if (claimed)
         {
-            logger.Log(
-                poolAbsent ? LogLevel.Warning : LogLevel.Error,
-                IngestorDispatchErrorEvent, ex,
-                "Workload {InstanceId} ingestor dispatch of a {FrameType} frame failed for plugin "
-                + "{ModuleId}/{ModuleInstanceId}; frame dropped WITHOUT generic re-feed (single-emission preserved) "
-                + "and the session read-loop continues. Further dispatch errors of this plugin instance are logged "
-                + "at Trace for {Interval}.",
-                instanceId, frameType, target.ModuleId, target.ModuleInstanceId, IngestorErrorLogInterval);
+            LogIngestorDispatchError(logger, poolAbsent ? LogLevel.Warning : LogLevel.Error, ex, instanceId, frameType, target.ModuleId, target.ModuleInstanceId, IngestorErrorLogInterval);
         }
         else
         {
@@ -449,8 +441,13 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
             : sink.DeviceStateChangedAsync(state.ExternalId, json, cancellationToken);
     }
 
+#pragma warning disable SYSLIB1025
+    [LoggerMessage(EventId = 8811, EventName = "WorkloadIngestorDispatchError", Message = "Workload {InstanceId} ingestor dispatch of a {FrameType} frame failed for plugin {ModuleId}/{ModuleInstanceId}; frame dropped WITHOUT generic re-feed (single-emission preserved) and the session read-loop continues. Further dispatch errors of this plugin instance are logged at Trace for {Interval}.")]
+    private static partial void LogIngestorDispatchError(ILogger logger, LogLevel level, Exception exception, Guid instanceId, string frameType, string moduleId, Guid moduleInstanceId, TimeSpan interval);
+
     [LoggerMessage(EventId = 8811, EventName = "WorkloadIngestorDispatchError", Level = LogLevel.Trace, Message = "Workload {InstanceId} ingestor dispatch of a {FrameType} frame failed for plugin {ModuleId}/{ModuleInstanceId} (suppressed; an error of this plugin instance was logged at Error less than {Interval} ago).")]
     private static partial void LogIngestorDispatchErrorSuppressed(ILogger logger, Exception exception, Guid instanceId, string frameType, string moduleId, Guid moduleInstanceId, TimeSpan interval);
+#pragma warning restore SYSLIB1025
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not tell whether the pool of plugin instance {ModuleInstanceId} has a host this replica can reach.")]
     private static partial void LogOwnerReachCheckFailed(ILogger logger, Exception exception, Guid moduleInstanceId);
