@@ -79,9 +79,11 @@ public sealed class PoolSiloCompositionTests : IDisposable
     {
         var plan = new PoolSiloPlan(Identity(), new PoolBackendClient(http, new Uri("https://backend.example"), "rpt_token", _ => { }), new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000), new string('x', PoolSiloName.MaxBuildLength + 1));
 
-        var build = () => PoolSilo.Build(plan, NullLoggerFactory.Instance, new TaskCompletionSource());
+        using var host = PoolSilo.Build(plan, NullLoggerFactory.Instance, new TaskCompletionSource());
 
-        build.Should().Throw<ArgumentException>().WithMessage("*shorter version*");
+        var resolve = () => host.Services.GetRequiredService<IOptions<SiloOptions>>().Value;
+
+        resolve.Should().Throw<ArgumentException>().WithMessage("*shorter version*");
     }
 
     [Fact]
