@@ -34,6 +34,7 @@ public sealed class WorkloadConsentRenewalService(
     IDeploymentConsentStore consentStore,
     IWorkloadRequirementsService requirements,
     IWorkloadInstanceRepository workloadInstances,
+    IWorkloadReconcileInputsProvider inputsProvider,
     IWorkloadConsentEnforcer consentEnforcer,
     IAuthorizationService authorization,
     IDeploymentCapabilities capabilities,
@@ -152,7 +153,7 @@ public sealed class WorkloadConsentRenewalService(
         WorkloadPrivilegeRequirements Required,
         WorkloadPrivilegeRequirements? ToRecord,
         string? Reason,
-        IReadOnlyDictionary<string, string?> Resolved,
+        IReadOnlyList<string> AttachmentNames,
         IReadOnlyList<string> Violations);
 
     private sealed record Judged(PluginGrant? Grant, IReadOnlyList<UncoveredWorkload> Uncovered)
@@ -181,7 +182,7 @@ public sealed class WorkloadConsentRenewalService(
         }
 
         var members = new List<IReadOnlyDictionary<string, WorkloadPrivilegeRequirements>>();
-        var resolvedByWorkload = new Dictionary<string, IReadOnlyDictionary<string, string?>>(StringComparer.Ordinal);
+        var attachmentNamesByWorkload = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         foreach (var instanceId in instanceIds)
         {
             var rows = await workloadInstances.ListByPluginInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false);
@@ -195,7 +196,12 @@ public sealed class WorkloadConsentRenewalService(
                 }
 
                 members.Add(new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal) { [row.WorkloadId] = desired });
-                resolvedByWorkload.TryAdd(row.WorkloadId, row.GetResolvedParameters());
+                var inputs = await inputsProvider.GetInputsAsync(row, cancellationToken).ConfigureAwait(false);
+                attachmentNamesByWorkload.TryAdd(
+                    row.WorkloadId,
+                    inputs.Inputs is { } resolvedInputs
+                        ? ConsentedAttachmentNames.Applied(resolvedInputs.WorkloadManifest, row.GetResolvedParameters())
+                        : []);
             }
         }
 
@@ -210,7 +216,7 @@ public sealed class WorkloadConsentRenewalService(
 
             var reason = ReinstallReason(consented, desired);
             var toRecord = reason is null ? TypeWorkloadRequirementsJoin.Join(consented, desired) : null;
-            uncovered.Add(new UncoveredWorkload(workloadId, desired, toRecord, reason, resolvedByWorkload[workloadId], violations));
+            uncovered.Add(new UncoveredWorkload(workloadId, desired, toRecord, reason, attachmentNamesByWorkload[workloadId], violations));
         }
 
         return new Judged(grant, uncovered);
@@ -222,7 +228,7 @@ public sealed class WorkloadConsentRenewalService(
         Workloads = judged.Uncovered.Select(entry => new WorkloadConsentRenewalWorkload
         {
             WorkloadId = entry.WorkloadId,
-            Privileges = ConsentPrivilegeCatalog.Project(entry.Required, entry.Resolved),
+            Privileges = ConsentPrivilegeCatalog.Project(entry.Required, entry.AttachmentNames),
             Uncovered = entry.Violations,
             ReinstallReason = entry.Reason,
         }).ToList(),

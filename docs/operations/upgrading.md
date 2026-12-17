@@ -287,6 +287,13 @@ After the upgrade, delete what the chart left behind that Reeve no longer reads,
 Secret with its password and ingest secret, and any PersistentVolumeClaim or Service named for the old `media-plane`
 component.
 
+### The workloads library is 1.11.0
+
+Every Kubernetes resource of a workload gains the labels `reeve-iot.dev/workload` and `reeve-iot.dev/module`, which
+re-applies each workload once, so each restarts once on upgrade ([network policy](deployment.md#network-policy)). A
+workload deployed with `network.mode` set to `operatorNetwork` and only an attachment slot filled is accepted and
+pinned under the slot's network.
+
 ### The workloads library is 1.10.0
 
 The library never refuses a product image for having no digest, and its `AllowUnpinnedImages` setting is gone from

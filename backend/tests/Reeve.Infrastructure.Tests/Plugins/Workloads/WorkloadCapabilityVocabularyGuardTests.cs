@@ -16,7 +16,7 @@ public sealed class WorkloadCapabilityVocabularyGuardTests
 {
     private static readonly IReadOnlyList<IWorkloadExtensionValidator> NoValidators = [];
 
-    private static readonly IReadOnlyDictionary<string, string?> NoParameters = new Dictionary<string, string?>();
+    private static readonly IReadOnlyList<string> NoAttachmentNames = [];
 
     private const string Digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
     public static TheoryData<WorkloadCapability> AllCapabilities => new(Enum.GetValues<WorkloadCapability>());
@@ -51,7 +51,7 @@ public sealed class WorkloadCapabilityVocabularyGuardTests
 
         var summary = WorkloadDeploymentSummaryBuilder.Build(model);
         var requirements = WorkloadPrivilegeRequirements.FromWorkload(model!.Workloads.Single(), new Dictionary<string, string>());
-        var lines = ConsentPrivilegeCatalog.Project(requirements, NoParameters);
+        var lines = ConsentPrivilegeCatalog.Project(requirements, NoAttachmentNames);
 
         summary!.Privileges.Should().Contain($"capability:{wire}");
         lines.Should().ContainSingle(l => l.Code == $"capability.{wire}")
@@ -78,7 +78,7 @@ public sealed class WorkloadCapabilityVocabularyGuardTests
         var model = DeploymentManifestParser.Parse(doc.RootElement, NoValidators, out _);
         var requirements = WorkloadPrivilegeRequirements.FromWorkload(model!.Workloads.Single(), new Dictionary<string, string>());
 
-        var line = ConsentPrivilegeCatalog.Project(requirements, NoParameters).Single(l => l.Code == $"capability.{wire}");
+        var line = ConsentPrivilegeCatalog.Project(requirements, NoAttachmentNames).Single(l => l.Code == $"capability.{wire}");
 
         line.Severity.Should().Be(ConsentSeverity.Danger);
         line.Label.Should().Contain(reach).And.Contain("any user or group on the node");

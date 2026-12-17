@@ -43,12 +43,12 @@ public sealed class ConsentItemizerParityTests
     [Fact]
     public async Task Both_itemizers_emit_the_same_code_set_for_the_same_pair()
     {
-        var (profile, resolvedParameters) = ResolvePair();
+        var (profile, attachmentNames) = ResolvePair();
 
         var previewCodes = await PreviewCodesAsync();
 
         var diffCodes = ConsentPrivilegeCatalog
-            .Project(profile, resolvedParameters)
+            .Project(profile, attachmentNames)
             .Select(i => i.Code)
             .ToList();
 
@@ -56,18 +56,18 @@ public sealed class ConsentItemizerParityTests
         diffCodes.Should().BeEquivalentTo(
             previewCodes,
             "both itemizers project from the ONE shared ConsentPrivilegeCatalog — for the SAME "
-            + "(profile, resolvedParameters) pair they cannot disagree about a single code");
+            + "(profile, attachmentNames) pair they cannot disagree about a single code");
     }
 
     [Fact]
     public async Task Both_itemizers_agree_on_the_SEVERITY_of_every_shared_code()
     {
-        var (profile, resolvedParameters) = ResolvePair();
+        var (profile, attachmentNames) = ResolvePair();
 
         var previewBySeverity = (await PreviewItemsAsync())
             .ToDictionary(i => i.Code, i => i.Severity, StringComparer.Ordinal);
         var diffBySeverity = ConsentPrivilegeCatalog
-            .Project(profile, resolvedParameters)
+            .Project(profile, attachmentNames)
             .ToDictionary(i => i.Code, i => i.Severity, StringComparer.Ordinal);
 
         diffBySeverity.Should().BeEquivalentTo(
@@ -87,7 +87,7 @@ public sealed class ConsentItemizerParityTests
         previewCodes.Should().Contain(ConsentPrivilegeCodes.Ipv6Required);
     }
 
-    private static (WorkloadPrivilegeRequirements Profile, IReadOnlyDictionary<string, string?> ResolvedParameters)
+    private static (WorkloadPrivilegeRequirements Profile, IReadOnlyList<string> AttachmentNames)
         ResolvePair()
     {
         using var doc = JsonDocument.Parse(ManifestJson);
@@ -102,7 +102,7 @@ public sealed class ConsentItemizerParityTests
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value!, StringComparer.Ordinal);
         var profile = WorkloadPrivilegeRequirements.FromWorkload(workload, nonNull);
 
-        return (profile, resolved);
+        return (profile, ConsentedAttachmentNames.Applied(workload, resolved));
     }
 
     private static async Task<IReadOnlyList<string>> PreviewCodesAsync()

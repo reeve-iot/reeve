@@ -7,6 +7,20 @@ checked against.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A workload attached through a network slot no longer parks.** With `network.mode` set to `operatorNetwork`, a
+  deploy that fills only an attachment slot (the media plane's `camerasNetwork`, the Matter bridge's `lanNetwork`) is
+  accepted, its network is pinned and consented under that name, and the parameter edit gate judges the same names. A
+  slot filled under another network mode is still not applied and shows a degradation.
+
+### Changed
+
+- **The workloads library is 1.11.0.** Every Kubernetes resource of a workload carries the labels
+  `reeve-iot.dev/workload` and `reeve-iot.dev/module`, so a network policy can select a workload
+  ([network policy](docs/operations/deployment.md#network-policy)). Every workload is applied again once on upgrade to
+  gain them, so each restarts once.
+
 ## [1.5.0] - 2026-12-17
 
 Upgrading from 1.4.x:

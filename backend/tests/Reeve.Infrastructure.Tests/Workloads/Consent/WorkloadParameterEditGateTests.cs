@@ -955,6 +955,27 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
     }
 
     [Fact]
+    public async Task A_name_change_through_the_manifest_slot_alone_pins_and_records_the_slot_name()
+    {
+        var instance = SeedAttached();
+        evaluator.Script = _ => Satisfied();
+        var values = Values(
+            (WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter, string.Empty),
+            ("net.iot", ProductionLanAttachment));
+        ScriptEdit(instance, AttachableManifest(), values);
+
+        var result = await EditAsync(instance, values, approve: true);
+
+        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.Success);
+        edits.Calls.Single().Precondition.AttachmentPins[WorkloadId].Should().BeEquivalentTo(new
+        {
+            Mode = WorkloadNetworkMode.OperatorNetwork,
+            AttachmentNames = new[] { ProductionLanAttachment },
+        });
+        StoredGrant().ConsentedProfile!.AttachmentNames[WorkloadId].Should().Equal(ProductionLanAttachment);
+    }
+
+    [Fact]
     public async Task An_attachment_swap_without_approve_is_refused_before_any_provider_read()
     {
         var instance = SeedAttached();
