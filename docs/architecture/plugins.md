@@ -813,7 +813,7 @@ record prints its secret also lists the records that carry one without an overri
 `CreateInstanceRequest` through its `Grant`, carry the egress settings, `PushDeviceListResponse` the device tokens), and
 fails for a wire record with a member whose name says secret, password, token or credential that is not on its list.
 
-The target names are constants of the protocol library, in 36 static classes named `*Targets`, which hold 72 `host.*`
+The target names are constants of the protocol library, in 38 static classes named `*Targets`, which hold 90 `host.*`
 targets the backend answers. A class holds the targets of one feature, and a feature has one class or two. A feature
 whose targets all run one way has one class (`LifecycleTargets`, `InputTargets`, `SinkTargets`, `BaselineTargets`,
 `DeviceTargets`, `SceneTargets`, `SettingsTargets`, `OAuthTargets`, `CacheTargets`, `PushTargets`, `WorkloadTargets`,
@@ -1452,8 +1452,13 @@ manager's instance lane orders an instance's lifecycle calls, and the other call
 respect to each other. A pooled plugin's log lines are not host calls: the pool writes them to its own output through its logger factory, under
 the category `Plugin.<plugin type id>.<instance id in N format>` (for a type scope the subject id stands for the instance
 id), and drops a line below the lowest level the backend's logger for the binding had enabled when the instance was
-created or the scope opened, and never follows a later change. The logger is not enabled for `LogLevel.None`. The
-backend does not see them, so its secret masking does not apply to them (see [secret
+created or the scope opened, and never follows a later change. That level is read from the backend's category of the
+binding: `Plugin.<plugin type id>.<instance id>` for an instance, `WorkflowTrigger.<plugin type id>` for a trigger scope
+and `WorkflowBlock.<plugin type id>` for a block scope; a flow scope has a logger that writes nothing, so its level is
+`None` and the pool writes none of its lines. The pool's console filter lets every `Plugin.` category through down to
+Trace, so the grant alone gates a line. The logger is not enabled for `LogLevel.None` or for a level `LogLevel` does not
+define, and such a line is written nowhere. The pool's console queue drops a line when it is full instead of holding
+the plugin back. The backend does not see these lines, so its secret masking does not apply to them (see [secret
 masking](../operations/observability.md#secret-masking)). Data protection blocks
 the calling thread, because the plugin contract is synchronous. When the session ends the pool waits at most 5 s for its
 scopes and instances together to stop and dispose before it exits.
@@ -1492,7 +1497,7 @@ the last seconds are lost, and a pool that restarts starts its counters from zer
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
-The backend answers the 72 `host.*` targets: the six baseline targets by calling the binding's own host services:
+The backend answers the 90 `host.*` targets: the six baseline targets by calling the binding's own host services:
 `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its
 kind names, `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect`
 call the binding's data protector. The gated targets are listed in [a pooled plugin's host
@@ -1659,8 +1664,7 @@ build](#what-a-pool-is-told-about-a-build-and-the-two-calls-that-serve-it)) afte
 that cannot be listed fails the start with the text that names the file, with nothing bound or granted. It then opens
 the instance's egress credentials, binds the instance to the replica before it calls `plugin.create` with the 30 s
 lifecycle budget, so host calls made while the plugin is created are accepted, then calls `plugin.start` with the same
-budget; a failure attempts `plugin.dispose` once while the instance is still bound, so the plugin's log of the failure
-and the host calls of its dispose are served, and unbinds the instance afterwards. A start that is cancelled, which
+budget; a failure attempts `plugin.dispose` once while the instance is still bound, so the host calls of its dispose are served, and unbinds the instance afterwards. A start that is cancelled, which
 includes one that hit its 30 s bound, unbinds first: the plugin manager disposes the host services as soon as it stops
 waiting, so the binding refuses every host call that arrives after the start's token is cancelled, and the dispose of
 that copy gets no host services. A start whose pool answer arrives after its token was cancelled ends cancelled the same
@@ -2999,7 +3003,7 @@ The class is constructed with `ActivatorUtilities.CreateInstance` over a provide
 `IPluginHostServices` is the scope's: its audit sink, issue registry, cache and the rest write through the scope's
 binding, and a facade is reached only where the grant names it. The logger factory and the typed logger do not create
 loggers of their own: every line a subscriber writes through either goes through the scope's logger, so it carries the
-category of the slot the backend gave the subscriber, whatever category the class asks for. A factory refuses
+category `Plugin.<plugin type id>.<derived subject id>` of the scope's logger, whatever category the class asks for. A factory refuses
 `AddProvider`. A class the activator cannot construct (no public constructor whose
 parameters the provider answers) is refused `factory_failed` with `The alert subscriber <class> cannot be constructed
 (<exception type>: <message>).`, which carries the base exception's type and message, or its type and simple name for a
@@ -3214,9 +3218,9 @@ bindings of the replica the call came from, and a request that names another sub
 `instance_unknown`. The backend cannot tell which instance or scope in the process made a call, so the pool process is
 the boundary.
 
-The baseline calls that carry the binding's lane are the log, audit, device event and issue calls. A gated call carries
+The baseline calls that carry the binding's lane are the audit, device event and issue calls. A gated call carries
 the owner and no lane: the plugin awaits it and orders its own calls, and a long call, such as a peer call or an awaited
-workload command, cannot hold up the binding's log entries and device events, or wait on its own lane for a plugin that
+workload command, cannot hold up the binding's device events, or wait on its own lane for a plugin that
 calls back. A call has a deadline of 30 s that covers the time it waits at the gate; the lease and holder calls have the
 deadlines of [the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend), `host.tls.roots`
 has 5 s, and the opening of a read and the commit of an upload of the object storage have 2 minutes. A call that carries

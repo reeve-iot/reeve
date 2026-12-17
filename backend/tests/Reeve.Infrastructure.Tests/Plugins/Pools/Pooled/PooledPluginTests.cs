@@ -305,22 +305,6 @@ public sealed class PooledPluginTests
     }
 
     [Fact]
-    public async Task The_log_of_a_start_that_fails_reaches_the_instance()
-    {
-        await using var rig = await PooledRig.StartAsync();
-        var instance = rig.NewInstance(("start", "logthrow"), ("dispose-emit", "log"));
-
-        var start = () => instance.Plugin.StartAsync(CancellationToken.None);
-
-        await start.Should().ThrowAsync<PooledPluginCallException>();
-        await Spin.UntilAsync(
-            () => instance.Logger.Entries.Any(entry => entry.Message == "fixture start failing")
-                && instance.Logger.Entries.Any(entry => entry.Message == "fixture dispose line"),
-            HangGuard,
-            "the entries the plugin wrote while it failed to start and while it was disposed never reached the instance's logger");
-    }
-
-    [Fact]
     public async Task A_failed_start_disposes_the_instance_in_the_pool_before_it_unbinds()
     {
         using var probe = new ProbeFile();

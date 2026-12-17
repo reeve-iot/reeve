@@ -7,7 +7,7 @@ internal sealed class MinimumLevelLogger(ILogger inner, LogLevel minimumLevel) :
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => inner.BeginScope(state);
 
-    public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None && logLevel >= minimumLevel && inner.IsEnabled(logLevel);
+    public bool IsEnabled(LogLevel logLevel) => (uint)logLevel < (uint)LogLevel.None && logLevel >= minimumLevel && inner.IsEnabled(logLevel);
 
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {

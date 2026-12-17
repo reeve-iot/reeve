@@ -707,7 +707,7 @@ The blocks of a native plugin run in the pool, and the backend registers them fr
 - Each attempt gets a new block object, because each attempt is one call and the pool calls `Create()` of your factory
   for it, so a block that keeps state between retries in its own fields loses it.
 - A plugin block cannot suspend a run, so a suspend exception it throws is an ordinary failure.
-- A block's log lines reach the replica log through the logger it gets and carry no workflow execution or node scope
+- A block's log lines go to the pool's log through the logger it gets, under `Plugin.<plugin type id>.<subject id>`, and carry no workflow execution or node scope
   property.
 - A host call a block makes after its run ended is refused, because the run's host services end with the run and its
   binding can outlive it by up to 30 s.
@@ -1225,9 +1225,9 @@ meter, instrument and tag names. What the pool does:
   strictly ascending, as numbers of double precision, is not collected either. What is over a limit is left out, never
   cut: an instrument over a limit is not collected, and the pool logs a warning that names it and the reason; a
   measurement over a limit is counted, and the backend logs a warning with the count of the measurements the pool
-  dropped (`The pool dropped <n> plugin measurements before they reached the backend.`). The pool's own warnings reach
-  the backend's log as lines of the pool's output at Information, each prefixed `Pool default:`, so an installation
-  that keeps Warning and above sees only the backend's warning; see [the troubleshooting entry for a pool's
+  dropped (`The pool dropped <n> plugin measurements before they reached the backend.`). The pool's own warnings are
+  lines of the pool's own output, not of the backend's log, so an installation that keeps Warning and above in the
+  backend sees only the backend's warning; see [the troubleshooting entry for a pool's
   output](../operations/troubleshooting.md#plugins).
 - **Your own copy of the framework assembly.** The pool hears the instruments of the framework's
   `System.Diagnostics.DiagnosticSource`. A plugin that ships its own copy of that assembly creates instruments the pool

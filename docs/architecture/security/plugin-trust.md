@@ -90,10 +90,8 @@ admitted:
 | That it is alive | A frame of any kind within three heartbeat intervals, else the session ends | `PoolSession` |
 | The shape of a payload | A record that does not match its type is answered `malformed_request` and no handler runs | `PoolSession`, the serializer contexts of the protocol library |
 
-Six things the backend takes on trust without a bound:
+Five things the backend takes on trust without a bound:
 
-- The count of log entries in a frame. Each entry is cut, and the frame is at most 1 MiB, but the backend writes every
-  entry to the log of the instance's binding, so a pool can fill that log at the speed of the session.
 - The mirrored meters' cap is net of completions. The backend counts an instrument that the pool completed as gone, and
   completing it clears its observed values only: the meter keeps the instrument, and a meter is disposed only with its
   last one. A pool that completes and recreates instruments in a meter that keeps another grows the backend's meters

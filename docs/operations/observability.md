@@ -277,7 +277,8 @@ reaches the exporters up to five seconds after the plugin records it.
   lost n measurements since its last report: a measurement over a limit (a whole-number value beyond 2^53 included), a
   value that is not finite, a negative delta on a counter, or a report the backend did not receive or refused.
 - **A pooled plugin's log.** The pool writes the plugin's log lines to its output under the plugin's category, and they
-  are not in the backend's log: read them in the log of the pool's own workload, shown in the UI's workload logs.
+  are not in the backend's log: read them in the log of the pool's own workload, shown in the UI's workload logs, or, for
+  a Manual pool, in the output of the container where you run it. The pool drops a line when its console queue is full.
 - **The pool's own warnings.** A pool writes them to its output, which is not in the backend's log: it is in the log of
   the pool's own workload, the container or pod the workload provider runs for it. An installation that keeps Warning and above
   in the backend sees none of them, only the backend's warning above; read the pool's own log for the cause (see
@@ -549,7 +550,8 @@ The matcher cannot recover a hashed, truncated or split value, workload containe
 memory dumps, and two safe-mode start-up writes to standard error bypass Serilog. Masking is a safety net:
 code still avoids logging secrets, and workflow payload key masking stays in force. A pooled plugin's log lines are
 written by the pool to its own output and never pass the backend's sinks, so they are not masked: a plugin that logs a
-secret has a bug.
+secret has a bug. Whoever can read the pool's workload log reads them unmasked, which takes `integrations.manage`
+(workload logs); the diagnostics log needs `users.manage` and the replica log `home.manage`.
 
 ## The audit trail
 

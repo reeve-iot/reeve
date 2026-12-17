@@ -227,6 +227,23 @@ public sealed class PoolHostServicesTests
         logs.Entries.Should().NotContain(entry => entry.Message.Contains("minimum", StringComparison.Ordinal) && entry.Level < LogLevel.Warning);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(6)]
+    [InlineData(42)]
+    public async Task A_line_at_no_level_or_an_undefined_one_is_written_nowhere_and_does_not_throw(int level)
+    {
+        var logs = new RecordingLoggerFactory();
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), TestIdentity.GrantOf([]) with { MinimumLogLevel = (int)LogLevel.Trace });
+        await using var services = TestIdentity.Services(request, new UnusedCaller(), TimeProvider.System, logs);
+
+        var write = () => services.Logger.Log((LogLevel)level, "never written");
+
+        write.Should().NotThrow();
+        services.Logger.IsEnabled((LogLevel)level).Should().BeFalse();
+        logs.Entries.Should().BeEmpty();
+    }
+
     private static readonly PoolEgressSettings Settings = new("127.0.0.1", 1080, "user", "password", 5000, 1_048_576);
 
     private static PoolHostServices NewServices(IReadOnlyList<string> facades, ILoggerFactory? logs = null, PoolEgressSettings? egress = null, int cacheMaxEntries = 10_000)

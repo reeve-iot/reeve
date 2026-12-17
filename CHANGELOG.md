@@ -10,8 +10,10 @@ checked against.
 Upgrading:
 
 - **A pooled plugin's log lines are in the pool's own log.** The pool writes them to its output under the plugin's
-  category (`Plugin.<plugin type id>.<instance id>`) instead of sending them to the backend, so read them in the log of
-  the pool's workload, shown in the UI's workload logs, and not in the backend's log. The backend's secret masking no
+  category (`Plugin.<plugin type id>.<subject id>`) instead of sending them to the backend, so read them in the log of
+  the pool's workload, shown in the UI's workload logs (for a Manual pool, in the output of the container where you run
+  it), and not in the backend's log. The lines of a trigger and of a block moved from `WorkflowTrigger.<plugin type id>`
+  and `WorkflowBlock.<plugin type id>` to that category. The pool drops a line when its console queue is full. The backend's secret masking no
   longer applies to them: a plugin that logs a secret has a bug
   ([observability](docs/operations/observability.md#secret-masking)).
 - **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
