@@ -334,7 +334,7 @@ public abstract class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncL
     }
 
     [Fact]
-    public async Task Instances_restart_on_the_next_replica_after_the_pool_is_lost()
+    public async Task An_instance_works_again_on_the_pool_that_returned_after_a_loss_when_it_is_restarted()
     {
         var probe = NewProbe();
         SetConfig(("probe", probe.Path));
@@ -376,7 +376,9 @@ public abstract class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncL
 
         await container.LosePoolAsync();
         var second = await Awaited(container.PoolReturnsAsync(), "the returned pool replica to serve", probe);
+        await Awaited(container.Logs.WhenLoggedAsync((_, message) => message.StartsWith($"The session of pool {PoolIds.Default} was ", StringComparison.Ordinal)), "the cleanup of the lost session to end its bindings", probe);
 
+        PluginOAuthRefreshContexts.TryGet(_instanceId, out _).Should().BeFalse("the cleanup of the lost session removed the refresh context with the binding");
         await Awaited(InstanceStartsOnTheReturnedPoolAsync(manager, probe, second), "the instance to start in the returned pool", probe);
         second.ProcessId.Should().NotBe(first.ProcessId);
         var lines = probe.Lines();

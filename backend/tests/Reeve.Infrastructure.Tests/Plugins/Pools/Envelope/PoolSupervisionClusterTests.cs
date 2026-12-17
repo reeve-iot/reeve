@@ -61,6 +61,25 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     private static bool Holds(byte[] bytes, byte[] needle) => bytes.AsSpan().IndexOf(needle) >= 0;
 
     [Fact]
+    public async Task An_instance_the_pool_lost_with_its_silo_is_started_again_by_the_next_ensure_of_a_new_silo_on_the_same_storage()
+    {
+        var id = Guid.NewGuid();
+        await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+        (await Settled(id)).Should().BeOfType<OperatorAnswer.Accepted>();
+        StateOf(await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard), id).Should().BeOfType<InstanceState.Running>();
+        var survivor = new ScriptedInstanceRuntime();
+
+        await cluster.RestartSiloAsync(new PoolLifecycle(survivor, new ScriptedInstanceSpecs(), "build-1"));
+        var observed = await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+        (await Settled(id)).Should().BeOfType<OperatorAnswer.Accepted>();
+        var again = await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+
+        survivor.Steps(id).Should().Contain("create").And.Contain("start");
+        StateOf(again, id).Should().BeOfType<InstanceState.Running>();
+        observed.Instances.Should().ContainSingle(instance => instance.InstanceId == id);
+    }
+
+    [Fact]
     public async Task An_observe_answers_what_the_supervisor_holds_and_changes_nothing()
     {
         var id = Guid.NewGuid();
