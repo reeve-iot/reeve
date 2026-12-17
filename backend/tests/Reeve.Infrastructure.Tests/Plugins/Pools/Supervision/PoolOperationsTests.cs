@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -106,11 +107,43 @@ public sealed class PoolOperationsTests
         supervisors.Operated.Should().BeEmpty();
 
         Head(11, enabled: false);
-        signal.Notify();
+        await CommitInstanceChangeAsync();
         var answer = await operation.WaitAsync(Guard);
 
         answer.Should().BeOfType<PoolOperation.Accepted>();
         supervisors.Operated.Should().Equal((instance, nameof(InstanceOperation.Stop), 11L));
+    }
+
+    [Fact]
+    public async Task A_committed_assignment_change_wakes_a_waiting_stop_as_well()
+    {
+        Head(10, enabled: true);
+        supervisors.Observed = new PoolObserved(11, "b", []);
+        var operation = Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
+
+        Head(11, enabled: false);
+        var assignments = new PluginPoolAssignmentStateReconciler(null!, Committed()).ResultOf(new PluginPoolAssignmentState(new Dictionary<string, string> { [Type] = PoolId }.ToFrozenDictionary()));
+        await assignments.Deferred!(generations.Current!, CancellationToken.None);
+        var answer = await operation.WaitAsync(Guard);
+
+        answer.Should().BeOfType<PoolOperation.Accepted>();
+    }
+
+    private Task CommitInstanceChangeAsync()
+    {
+        var state = new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, false, 1) }.ToFrozenDictionary());
+        return new PluginInstanceStateReconciler(null!, Committed()).ResultOf(state, 1, false).Deferred!(generations.Current!, CancellationToken.None);
+    }
+
+    private IServiceProvider Committed()
+    {
+        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
+        var pooled = new PooledInstances(generations, registry, proxies, signal, new PoolBackoffResets(), Substitute.For<IPoolOperations>(), clock);
+        return new ServiceCollection()
+            .AddSingleton<IPooledInstances>(pooled)
+            .AddSingleton(Substitute.For<IPluginInstanceConvergence>())
+            .AddSingleton(Substitute.For<IPluginPoolAssignmentConvergence>())
+            .BuildServiceProvider();
     }
 
     [Fact]
