@@ -1520,7 +1520,8 @@ public sealed partial class PluginManagementService(
         catch (PluginInstanceNotRunningException)
         {
             stopwatch.Stop();
-            var refusal = await poolHostRefusals.ForInstanceAsync(instanceId, pluginTypeId, ct);
+            var supervised = pluginInstanceManager.IsSupervised(instanceId);
+            var refusal = supervised ? null : await poolHostRefusals.ForInstanceAsync(instanceId, pluginTypeId, ct);
             await auditWriter.WriteAsync(new ApplicationAuditEntry(
                 actorUserId,
                 "plugin.reload.failed",
@@ -1535,7 +1536,9 @@ public sealed partial class PluginManagementService(
 
             throw new PluginInstanceNotReloadableException(
                 instance.IsEnabled
-                    ? $"Plugin instance '{instanceId}' is not running on this replica. Check its health for the reason."
+                    ? (supervised
+                        ? $"Plugin instance '{instanceId}' is not running. Check its health for the reason."
+                        : $"Plugin instance '{instanceId}' is not running on this replica. Check its health for the reason.")
                     : $"Plugin instance '{instanceId}' is not running. Enable it before attempting reload.");
         }
         catch (Exception ex)

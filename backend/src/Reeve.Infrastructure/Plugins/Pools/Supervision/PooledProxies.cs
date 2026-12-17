@@ -8,7 +8,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
-internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCallers> callers) : IRemotePlugins
+internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCallers> callers, TimeProvider? time = null) : IRemotePlugins
 {
     private readonly Lock gate = new();
     public const string PoolUnreachable = "pool unreachable";
@@ -104,7 +104,32 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
             waiting.Add((instanceId, signal));
         }
 
-        return signal.Task.WaitAsync(cancellationToken);
+        return AwaitAsync(instanceId, signal, cancellationToken);
+    }
+
+    private async Task AwaitAsync(Guid instanceId, TaskCompletionSource signal, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await signal.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            lock (gate)
+            {
+                waiting.RemoveAll(waiter => ReferenceEquals(waiter.Signal, signal));
+            }
+
+            throw;
+        }
+    }
+
+    public string? PoolOf(Guid instanceId)
+    {
+        lock (gate)
+        {
+            return held.TryGetValue(instanceId, out var found) ? found.PoolId : states.TryGetValue(instanceId, out var state) ? state.PoolId : null;
+        }
     }
 
     public InstanceState? StateOf(Guid instanceId)
@@ -147,12 +172,14 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         }
     }
 
+    private DateTimeOffset Now() => (time ?? TimeProvider.System).GetUtcNow();
+
     private PluginHealthReport? StateHealth(Guid instanceId) =>
         states.TryGetValue(instanceId, out var found)
             ? found.State switch
             {
-                InstanceState.Starting => new PluginHealthReport(PluginHealthStatus.Unknown, "The instance is starting in its pool.", DateTimeOffset.UtcNow),
-                InstanceState.Stopping => new PluginHealthReport(PluginHealthStatus.Unknown, "The instance is stopping in its pool.", DateTimeOffset.UtcNow),
+                InstanceState.Starting => new PluginHealthReport(PluginHealthStatus.Unknown, "The instance is starting in its pool.", Now()),
+                InstanceState.Stopping => new PluginHealthReport(PluginHealthStatus.Unknown, "The instance is stopping in its pool.", Now()),
                 _ => null,
             }
             : null;

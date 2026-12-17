@@ -124,6 +124,39 @@ public sealed class SupervisedInstanceManagerTests
     }
 
     [Fact]
+    public async Task A_stop_or_a_reload_toward_a_pool_this_replica_cannot_reach_fails_as_unreachable_and_not_as_unconfirmed()
+    {
+        Answers(PoolOperationKind.Stop, new PoolOperation.Unreachable("The pool is not connected to this replica, so nothing was sent."));
+        Answers(PoolOperationKind.Reload, new PoolOperation.Unreachable("The pool is not connected to this replica, so nothing was sent."));
+
+        var stop = () => manager.StopInstanceAsync(owned, CancellationToken.None);
+        var reload = () => manager.ReloadPluginInstanceAsync(owned, CancellationToken.None);
+
+        await stop.Should().ThrowAsync<PluginPoolUnreachableException>();
+        await reload.Should().ThrowAsync<PluginPoolUnreachableException>();
+    }
+
+    [Fact]
+    public async Task A_stop_the_supervisor_refuses_is_a_stop_that_did_not_finish_and_not_an_error_nobody_maps()
+    {
+        Answers(PoolOperationKind.Stop, new PoolOperation.Refused("instance_lifecycle_timeout", "A step did not finish."));
+
+        var stop = () => manager.StopInstanceAsync(owned, CancellationToken.None);
+
+        await stop.Should().ThrowAsync<PluginOperationUnconfirmedException>();
+    }
+
+    [Fact]
+    public async Task A_reload_of_an_instance_that_runs_in_no_pool_is_a_refusal_the_api_answers_as_409()
+    {
+        Answers(PoolOperationKind.Reload, new PoolOperation.NotPlaced("The plugin instance runs in no pool."));
+
+        var reload = () => manager.ReloadPluginInstanceAsync(owned, CancellationToken.None);
+
+        await reload.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
     public async Task A_stop_of_an_instance_that_runs_in_no_pool_answers_stopped()
     {
         Answers(PoolOperationKind.Stop, new PoolOperation.NotPlaced("The plugin instance runs in no pool."));

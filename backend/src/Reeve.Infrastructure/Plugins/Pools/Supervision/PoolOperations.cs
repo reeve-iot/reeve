@@ -1,8 +1,9 @@
+using Microsoft.Extensions.Options;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Grains.Supervision;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
@@ -28,6 +29,8 @@ public abstract record PoolOperation
     public sealed record NotPlaced(string Reason) : PoolOperation;
 
     public sealed record Unreachable(string Reason) : PoolOperation;
+
+    internal sealed record Stale : PoolOperation;
 }
 
 internal interface IPoolOperations
@@ -41,37 +44,38 @@ internal sealed class PoolOperations(
     Func<IPoolSupervisors> supervisors,
     PooledProxies proxies,
     Func<IPoolObservationSink> sink,
+    PoolEnsureSignal signal,
+    IOptions<ClusterOptions> cluster,
     TimeProvider clock) : IPoolOperations
 {
-    public static readonly TimeSpan Deadline = PoolForwardBudget.Reload;
+    public static readonly TimeSpan DefaultActionBudget = TimeSpan.FromSeconds(55);
+
+    public static readonly TimeSpan Margin = TimeSpan.FromSeconds(2);
 
     public const string Stale = "instance_stale";
 
+    public TimeSpan Deadline => (cluster.Value.ActionTimeBudget ?? DefaultActionBudget) - Margin;
+
     public async Task<PoolOperation> OperateAsync(Guid instanceId, PoolOperationKind kind, CancellationToken cancellationToken)
     {
-        if (generations.Current is not { } generation)
-        {
-            return new PoolOperation.Unreachable("This replica has not committed a generation yet.");
-        }
-
-        var inputs = DesiredInputs.Of(generation);
-        if (!inputs.Instances.Rows.TryGetValue(instanceId, out var row) || inputs.Assignments.TryPoolOf(row.PluginTypeId) is not { } poolId)
+        if (PoolOf(instanceId) is not { } poolId)
         {
             return new PoolOperation.NotPlaced($"The plugin instance {instanceId} runs in no pool.");
         }
 
         if (roster().Connected().FirstOrDefault(pool => string.Equals(pool.PoolId, poolId, StringComparison.Ordinal)) is not { } connected)
         {
-            return new PoolOperation.Unreachable($"The pool {poolId} is not connected to this replica.");
+            return new PoolOperation.Unreachable($"The pool {poolId} is not connected to this replica, so nothing was sent.");
         }
 
         using var limit = new CancellationTokenSource(Deadline, clock);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
-            var answered = await SendAsync(connected, instanceId, kind, generation.Head, bound.Token).ConfigureAwait(false);
-            return answered is PoolOperation.Accepted && kind == PoolOperationKind.Stop
-                ? await ConfirmStoppedAsync(connected, instanceId, bound.Token).ConfigureAwait(false)
+            var head = kind == PoolOperationKind.Stop ? await HeadOfRowChangeAsync(instanceId, bound.Token).ConfigureAwait(false) : generations.Current!.Head;
+            var answered = await SendAsync(connected, instanceId, kind, head, bound.Token).ConfigureAwait(false);
+            return kind == PoolOperationKind.Stop && answered is PoolOperation.Accepted or PoolOperation.Stale
+                ? await ConfirmStoppedAsync(connected, instanceId, head, bound.Token).ConfigureAwait(false)
                 : answered;
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
@@ -84,31 +88,70 @@ internal sealed class PoolOperations(
         }
     }
 
+    private string? PoolOf(Guid instanceId)
+    {
+        if (generations.Current is not { } generation)
+        {
+            return proxies.PoolOf(instanceId);
+        }
+
+        var inputs = DesiredInputs.Of(generation);
+        return inputs.Instances.Rows.TryGetValue(instanceId, out var row) && inputs.Assignments.TryPoolOf(row.PluginTypeId) is { } poolId
+            ? poolId
+            : proxies.PoolOf(instanceId);
+    }
+
+    private async Task<long> HeadOfRowChangeAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var next = signal.NextChangeAsync(cancellationToken);
+            if (generations.Current is { } generation && !IsEnabled(generation, instanceId))
+            {
+                return generation.Head;
+            }
+
+            await next.ConfigureAwait(false);
+        }
+    }
+
+    private static bool IsEnabled(IGeneration generation, Guid instanceId) =>
+        DesiredInputs.Of(generation).Instances.Rows.TryGetValue(instanceId, out var row) && row.IsEnabled;
+
     private async Task<PoolOperation> SendAsync(ConnectedPool pool, Guid instanceId, PoolOperationKind kind, long head, CancellationToken cancellationToken)
     {
         var answer = await supervisors().OperateAsync(pool, instanceId, OperationOf(kind), head, cancellationToken).ConfigureAwait(false);
-        if (answer is OperatorAnswer.Stale && generations.Current is { } current)
+        if (answer is OperatorAnswer.Stale && kind != PoolOperationKind.Stop && generations.Current is { } current)
         {
             answer = await supervisors().OperateAsync(pool, instanceId, OperationOf(kind), current.Head, cancellationToken).ConfigureAwait(false);
         }
 
-        return answer switch
+        return (answer, kind) switch
         {
-            OperatorAnswer.Accepted => new PoolOperation.Accepted(),
-            OperatorAnswer.Refused refused => new PoolOperation.Refused(refused.Code, refused.Message),
-            OperatorAnswer.Stale => new PoolOperation.Refused(Stale, "The configuration of the instance changed while the operation was sent. Try again."),
+            (OperatorAnswer.Accepted, _) => new PoolOperation.Accepted(),
+            (OperatorAnswer.Stale, PoolOperationKind.Stop) => new PoolOperation.Stale(),
+            (OperatorAnswer.Refused refused, PoolOperationKind.Stop) => new PoolOperation.Unconfirmed($"The instance {instanceId} may not have stopped: {refused.Message}"),
+            (OperatorAnswer.Refused refused, _) => new PoolOperation.Refused(refused.Code, refused.Message),
+            (OperatorAnswer.Stale, _) => new PoolOperation.Refused(Stale, "The configuration of the instance changed while the operation was sent. Try again."),
             _ => throw new InvalidOperationException($"The operator answer {answer.GetType().Name} is not a known case."),
         };
     }
 
-    private async Task<PoolOperation> ConfirmStoppedAsync(ConnectedPool pool, Guid instanceId, CancellationToken cancellationToken)
+    private async Task<PoolOperation> ConfirmStoppedAsync(ConnectedPool pool, Guid instanceId, long head, CancellationToken cancellationToken)
     {
         var observed = await supervisors().ObserveAsync(pool, cancellationToken).ConfigureAwait(false);
         proxies.Apply(pool.PoolId, observed);
         sink().Apply(pool.PoolId, observed);
-        return observed.Instances.FirstOrDefault(instance => instance.InstanceId == instanceId)?.State is null or InstanceState.Stopped or InstanceState.Failed
+        var stopped = observed.Generation >= head
+            && observed.Instances.FirstOrDefault(instance => instance.InstanceId == instanceId)?.State switch
+            {
+                null or InstanceState.Stopped => true,
+                InstanceState.Failed failed => !InstanceFaults.IsUnknownOutcome(failed.Fault.Code),
+                _ => false,
+            };
+        return stopped
             ? new PoolOperation.Accepted()
-            : new PoolOperation.Unconfirmed($"The instance {instanceId} still runs in its pool after the stop; the supervisor carries on.");
+            : new PoolOperation.Unconfirmed($"The instance {instanceId} is not known to have stopped in its pool; the supervisor carries on.");
     }
 
     private static InstanceOperation OperationOf(PoolOperationKind kind) => kind switch

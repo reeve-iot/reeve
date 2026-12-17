@@ -474,10 +474,11 @@ public sealed partial class PluginInstanceManager
         (PoolOperation.Accepted, _) => new CallExit(new CallResult.Ok(null), null),
         (PoolOperation.NotPlaced, PoolOperationKind.Stop) => new CallExit(new CallResult.Stopped(), null),
         (PoolOperation.Refused { Code: OperatorCodes.NotRunning }, _) => new CallExit(new CallResult.Gone(), ExceptionDispatchInfo.Capture(new PluginInstanceNotRunningException(id))),
+        (PoolOperation.Refused refused, PoolOperationKind.Stop) => FailedSupervised(kind, refused.Message, new PluginOperationUnconfirmedException(refused.Message)),
         (PoolOperation.Refused refused, _) => FailedSupervised(kind, refused.Message, new InvalidOperationException(refused.Message)),
         (PoolOperation.Unconfirmed unconfirmed, _) => FailedSupervised(kind, unconfirmed.Reason, new PluginOperationUnconfirmedException(unconfirmed.Reason)),
         (PoolOperation.NotPlaced notPlaced, _) => FailedSupervised(kind, notPlaced.Reason, new InvalidOperationException(notPlaced.Reason)),
-        (PoolOperation.Unreachable unreachable, _) => FailedSupervised(kind, unreachable.Reason, new PluginOperationUnconfirmedException(unreachable.Reason)),
+        (PoolOperation.Unreachable unreachable, _) => FailedSupervised(kind, unreachable.Reason, new PluginPoolUnreachableException(unreachable.Reason)),
         _ => throw new InvalidOperationException($"The pool operation answer {answer.GetType().Name} is not a known case."),
     };
 

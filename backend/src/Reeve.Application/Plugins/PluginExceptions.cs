@@ -43,6 +43,8 @@ public sealed class PluginInstanceNotReloadableException(string message) : Inval
 
 public sealed class PluginOperationUnconfirmedException(string message) : Exception(message);
 
+public sealed class PluginPoolUnreachableException(string message) : Exception(message);
+
 public sealed class PluginInstanceNotRunningException(Guid instanceId)
     : Exception($"Plugin instance '{instanceId}' is not running.");
 
