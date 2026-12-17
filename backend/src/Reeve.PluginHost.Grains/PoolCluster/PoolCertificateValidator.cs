@@ -69,10 +69,11 @@ public sealed class PoolCertificateValidator
         chain.ChainPolicy.DisableCertificateDownloads = true;
         chain.ChainPolicy.VerificationTime = clock.GetUtcNow().UtcDateTime;
         var built = chain.Build(certificate);
+        var endsAtCa = chain.ChainElements.Count == 2 && chain.ChainElements[1].Certificate.Thumbprint == ca.Thumbprint;
         return built switch
         {
-            true when chain.ChainElements.Count == 2 && chain.ChainElements[1].Certificate.Thumbprint == ca.Thumbprint => ChainResult.Trusted,
-            false when chain.ChainStatus.Any(status => status.Status.HasFlag(X509ChainStatusFlags.NotTimeValid)) => ChainResult.Expired,
+            true when endsAtCa => ChainResult.Trusted,
+            false when endsAtCa && chain.ChainStatus.All(status => status.Status == X509ChainStatusFlags.NotTimeValid) => ChainResult.Expired,
             _ => ChainResult.Untrusted,
         };
     }

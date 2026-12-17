@@ -9,14 +9,14 @@ using Xunit;
 namespace Reeve.Api.IntegrationTests.PoolCluster;
 
 [Collection("IntegrationTests")]
-public sealed class PoolClusterMembershipTests
+public sealed class PoolClusterMembershipTests : IClassFixture<PoolClusterHost>
 {
     private readonly PoolClusterRig rig;
 
-    public PoolClusterMembershipTests(ReeveApiFactory factory)
+    public PoolClusterMembershipTests(ReeveApiFactory factory, PoolClusterHost host)
     {
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
-        rig = new PoolClusterRig(factory);
+        rig = new PoolClusterRig(factory, host);
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class PoolClusterMembershipTests
         await using var command = new Npgsql.NpgsqlCommand(
             "DELETE FROM orleansmembershiptable WHERE deploymentid = @cluster; DELETE FROM orleansmembershipversiontable WHERE deploymentid = @cluster;",
             connection);
-        command.Parameters.AddWithValue("cluster", "pool:" + poolId);
+        command.Parameters.AddWithValue("cluster", PoolClusterIds.ClusterIdOf(poolId));
         await command.ExecuteNonQueryAsync();
     }
 

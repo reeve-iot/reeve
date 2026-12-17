@@ -2,6 +2,7 @@ using System.Security.Cryptography.X509Certificates;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools.External;
@@ -13,14 +14,14 @@ using Xunit;
 namespace Reeve.Api.IntegrationTests.PoolCluster;
 
 [Collection("IntegrationTests")]
-public sealed class PoolClusterCertificateTests
+public sealed class PoolClusterCertificateTests : IClassFixture<PoolClusterHost>
 {
     private readonly PoolClusterRig rig;
 
-    public PoolClusterCertificateTests(ReeveApiFactory factory)
+    public PoolClusterCertificateTests(ReeveApiFactory factory, PoolClusterHost host)
     {
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
-        rig = new PoolClusterRig(factory);
+        rig = new PoolClusterRig(factory, host);
     }
 
     [Fact]
@@ -29,8 +30,8 @@ public sealed class PoolClusterCertificateTests
         var garage = await rig.DeployAsync();
         var orchard = await rig.DeployAsync();
 
-        var garageIdentity = await PoolCertificateFetch.FetchAsync(garage.Backend, garage.Token, CancellationToken.None);
-        var orchardIdentity = await PoolCertificateFetch.FetchAsync(orchard.Backend, orchard.Token, CancellationToken.None);
+        var garageIdentity = await PoolCertificateFetch.FetchAsync(garage.Backend, CancellationToken.None);
+        var orchardIdentity = await PoolCertificateFetch.FetchAsync(orchard.Backend, CancellationToken.None);
 
         garageIdentity.PoolId.Should().Be(garage.Id);
         garageIdentity.Certificate.HasPrivateKey.Should().BeTrue();
@@ -47,10 +48,10 @@ public sealed class PoolClusterCertificateTests
     public async Task A_certificate_fetched_before_a_token_rotation_is_refused_by_both_validators_afterwards()
     {
         var pool = await rig.DeployAsync();
-        var before = await PoolCertificateFetch.FetchAsync(pool.Backend, pool.Token, CancellationToken.None);
+        var before = await PoolCertificateFetch.FetchAsync(pool.Backend, CancellationToken.None);
         var newToken = await rig.RotateTokenAsync(pool.Id);
         var fresh = rig.ClientFor(pool.Id, newToken);
-        var after = await PoolCertificateFetch.FetchAsync(fresh.Backend, newToken, CancellationToken.None);
+        var after = await PoolCertificateFetch.FetchAsync(fresh.Backend, CancellationToken.None);
         var currentFingerprint = PoolTokenFingerprint.OfHash(PoolTokens.Hash(newToken));
 
         after.TokenFingerprint.Should().Be(currentFingerprint);
@@ -65,8 +66,8 @@ public sealed class PoolClusterCertificateTests
     public async Task Two_leaves_fetched_for_the_same_token_are_interchangeable()
     {
         var pool = await rig.DeployAsync();
-        var first = await PoolCertificateFetch.FetchAsync(pool.Backend, pool.Token, CancellationToken.None);
-        var second = await PoolCertificateFetch.FetchAsync(pool.Backend, pool.Token, CancellationToken.None);
+        var first = await PoolCertificateFetch.FetchAsync(pool.Backend, CancellationToken.None);
+        var second = await PoolCertificateFetch.FetchAsync(pool.Backend, CancellationToken.None);
 
         first.Certificate.Thumbprint.Should().NotBe(second.Certificate.Thumbprint);
         first.SiloValidator().IsAccepted(second.Certificate).Should().BeTrue();
@@ -76,7 +77,7 @@ public sealed class PoolClusterCertificateTests
     public async Task The_backend_client_certificate_is_accepted_by_a_silo_and_is_not_a_pool_certificate()
     {
         var pool = await rig.DeployAsync();
-        var identity = await PoolCertificateFetch.FetchAsync(pool.Backend, pool.Token, CancellationToken.None);
+        var identity = await PoolCertificateFetch.FetchAsync(pool.Backend, CancellationToken.None);
         var authority = rig.Host.Services.GetRequiredService<IPoolCertificateAuthority>();
 
         var issued = await authority.IssueBackendClientAsync(CancellationToken.None);
@@ -105,6 +106,26 @@ public sealed class PoolClusterCertificateTests
     }
 
     [Fact]
+    public async Task A_leaf_never_outlives_the_authority_and_an_expired_authority_refuses_to_issue()
+    {
+        await ClearAuthorityAsync();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var authority = new PoolCertificateAuthority(NewStore(clock), clock);
+        using var ca = (await authority.IssueBackendClientAsync(CancellationToken.None)).LoadCaCertificate();
+        var authorityEnds = new DateTimeOffset(ca.NotAfter.ToUniversalTime());
+
+        using var farFromTheEnd = (await authority.IssueForPoolAsync("garage", "0123456789abcdef", CancellationToken.None)).LoadCertificate();
+        clock.SetUtcNow(authorityEnds.AddDays(-10));
+        using var nearTheEnd = (await authority.IssueForPoolAsync("garage", "0123456789abcdef", CancellationToken.None)).LoadCertificate();
+        clock.SetUtcNow(authorityEnds.AddDays(1));
+        var past = () => authority.IssueForPoolAsync("garage", "0123456789abcdef", CancellationToken.None);
+
+        farFromTheEnd.NotAfter.Should().BeBefore(ca.NotAfter);
+        nearTheEnd.NotAfter.Should().Be(ca.NotAfter);
+        await past.Should().ThrowAsync<PoolCaExpiredException>();
+    }
+
+    [Fact]
     public async Task The_authority_is_stored_encrypted()
     {
         await ClearAuthorityAsync();
@@ -117,10 +138,10 @@ public sealed class PoolClusterCertificateTests
         stored.Should().NotContain(Convert.ToBase64String(ca.Export(X509ContentType.Cert)));
     }
 
-    private PoolCaStore NewStore() => new(
+    private PoolCaStore NewStore(TimeProvider? clock = null) => new(
         rig.Host.Services.GetRequiredService<IServiceScopeFactory>(),
         rig.Host.Services.GetRequiredService<IDataProtectionProvider>(),
-        TimeProvider.System);
+        clock ?? TimeProvider.System);
 
     private async Task ClearAuthorityAsync()
     {

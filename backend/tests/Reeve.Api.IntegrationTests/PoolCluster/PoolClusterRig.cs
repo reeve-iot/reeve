@@ -14,28 +14,31 @@ using Reeve.PluginHost.Cluster;
 
 namespace Reeve.Api.IntegrationTests.PoolCluster;
 
-internal sealed class PoolClusterRig(ReeveApiFactory factory)
+public sealed class PoolClusterHost(ReeveApiFactory factory) : IAsyncLifetime
 {
-    private static readonly Lock RoomyGate = new();
+    public WebApplicationFactory<Program> Roomy { get; private set; } = null!;
 
-    private static WebApplicationFactory<Program>? roomy;
+    public ValueTask InitializeAsync()
+    {
+        Roomy = PoolClusterRig.WithPermits(factory, 1_000_000);
+        _ = Roomy.Services;
+        return ValueTask.CompletedTask;
+    }
 
+    public ValueTask DisposeAsync() => Roomy.DisposeAsync();
+}
+
+internal sealed class PoolClusterRig(ReeveApiFactory factory, PoolClusterHost roomyHost)
+{
     private static readonly IActivatorProvider Activators = new ServiceCollection().AddSerializer().BuildServiceProvider().GetRequiredService<IActivatorProvider>();
 
-    public WebApplicationFactory<Program> Host
-    {
-        get
-        {
-            lock (RoomyGate)
-            {
-                return roomy ??= WithPermits(1_000_000);
-            }
-        }
-    }
+    public WebApplicationFactory<Program> Host => roomyHost.Roomy;
 
     public string OrleansConnectionString => factory.OrleansConnectionString;
 
-    public WebApplicationFactory<Program> WithPermits(int permits) =>
+    public WebApplicationFactory<Program> WithPermits(int permits) => WithPermits(factory, permits);
+
+    internal static WebApplicationFactory<Program> WithPermits(ReeveApiFactory factory, int permits) =>
         factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Workloads:Gateway:HandshakeRateLimitPermits", permits.ToString(System.Globalization.CultureInfo.InvariantCulture));

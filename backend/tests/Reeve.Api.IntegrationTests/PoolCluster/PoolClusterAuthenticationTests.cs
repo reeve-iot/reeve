@@ -9,14 +9,14 @@ using Xunit;
 namespace Reeve.Api.IntegrationTests.PoolCluster;
 
 [Collection("IntegrationTests")]
-public sealed class PoolClusterAuthenticationTests
+public sealed class PoolClusterAuthenticationTests : IClassFixture<PoolClusterHost>
 {
     private readonly PoolClusterRig rig;
 
-    public PoolClusterAuthenticationTests(ReeveApiFactory factory)
+    public PoolClusterAuthenticationTests(ReeveApiFactory factory, PoolClusterHost host)
     {
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
-        rig = new PoolClusterRig(factory);
+        rig = new PoolClusterRig(factory, host);
     }
 
     public static TheoryData<string> Routes() => new()

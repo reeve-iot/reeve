@@ -26,16 +26,29 @@ internal sealed class PoolClusterAuthentication : IEndpointFilter
             return Results.StatusCode(StatusCodes.Status429TooManyRequests);
         }
 
-        var owner = await PoolTokenOwners.FindAsync(
-            http.RequestServices.GetRequiredService<ReeveDbContext>(),
-            WorkloadGatewayEndpoint.ExtractBearerFromHeaderOnly(http),
-            http.RequestAborted).ConfigureAwait(false);
+        var refused = false;
+        PoolOwner? owner;
+        try
+        {
+            owner = await PoolTokenOwners.FindAsync(
+                http.RequestServices.GetRequiredService<ReeveDbContext>(),
+                WorkloadGatewayEndpoint.ExtractBearerFromHeaderOnly(http),
+                http.RequestAborted).ConfigureAwait(false);
+            refused = owner is null;
+        }
+        finally
+        {
+            if (!refused)
+            {
+                await limiter.ReleaseAsync(source, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+
         if (owner is null)
         {
             return Results.Unauthorized();
         }
 
-        await limiter.ReleaseAsync(source, CancellationToken.None).ConfigureAwait(false);
         http.Items[OwnerItem] = owner;
         return await next(context).ConfigureAwait(false);
     }

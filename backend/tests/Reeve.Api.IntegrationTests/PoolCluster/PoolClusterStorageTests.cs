@@ -9,16 +9,16 @@ using Xunit;
 namespace Reeve.Api.IntegrationTests.PoolCluster;
 
 [Collection("IntegrationTests")]
-public sealed class PoolClusterStorageTests
+public sealed class PoolClusterStorageTests : IClassFixture<PoolClusterHost>
 {
     private const string GrainType = "pool-instance";
 
     private readonly PoolClusterRig rig;
 
-    public PoolClusterStorageTests(ReeveApiFactory factory)
+    public PoolClusterStorageTests(ReeveApiFactory factory, PoolClusterHost host)
     {
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
-        rig = new PoolClusterRig(factory);
+        rig = new PoolClusterRig(factory, host);
     }
 
     [Fact]

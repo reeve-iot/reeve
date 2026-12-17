@@ -4,7 +4,5 @@ public static class PoolCertificateSubjects
 {
     public const string Backend = "backend";
 
-    private const string PoolPrefix = "pool:";
-
-    public static string ForPool(string poolId) => PoolPrefix + poolId;
+    public static string ForPool(string poolId) => PoolClusterIds.ClusterIdOf(poolId);
 }

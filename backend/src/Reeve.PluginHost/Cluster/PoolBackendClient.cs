@@ -2,12 +2,15 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Serialization.Metadata;
+using Reeve.PluginHost.Grains.PoolCluster;
 
 namespace Reeve.PluginHost.Cluster;
 
 public sealed class PoolBackendClient(HttpClient http, Uri backend, string token, Action<int> exit)
 {
     private readonly AuthenticationHeaderValue authorization = new("Bearer", token);
+
+    public string TokenFingerprint { get; } = PoolTokenFingerprint.OfToken(token);
 
     internal static PoolBackendClient ForSettings(PoolConnectSettings settings, HttpClient http, Action<int> exit) =>
         new(http, settings.BackendHttpBase, settings.Token, exit);

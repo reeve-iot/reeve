@@ -298,7 +298,10 @@ that tops out at 30 seconds.
   the two settings the workload gateway uses (`Workloads:Gateway:HandshakeRateLimitPermits`, 20, and
   `HandshakeRateLimitWindowSeconds`, 60; [workloads configuration](workloads-configuration.md#the-workload-gateway)).
   An attempt past the limit is answered 429 before its credential is read, and an accepted handshake gives its
-  attempt back. The Warning is written each time a source passes its limit, and not for the refusals that follow, so a
+  attempt back. The calls a pool makes to the backend's cluster store (`/api/pool-cluster/`) count in the same bucket: only
+  a call whose token is refused keeps its attempt, and every other call, a failed lookup included, gives it back. A source
+  that has used up the bucket with refused tokens is answered 429 on both routes. Behind a reverse proxy that is not in
+  `ForwardedHeaders:TrustedNetworks`, every client has the proxy's address, so they share one bucket. The Warning is written each time a source passes its limit, and not for the refusals that follow, so a
   pool that retries in a loop does not write one line per attempt. The address counted is the one the forwarded header
   names when the peer is inside `ForwardedHeaders:TrustedNetworks`, and with that list empty every private range is
   trusted. A caller inside a trusted network, a pool among them, can therefore name the address that the handshake
