@@ -25,12 +25,18 @@ certificate, the cap of a request's HTTP version at HTTP/2, so no request leaves
 (`TcpHttpVersionHandler`), and the helper that builds client TLS options without session resumption (`OutboundTls`).
 The two lists for `Reeve.Egress` in `backend/Directory.Build.targets` allow it a project reference to
 `Reeve.PluginAbstractions` only and a compile closure of the `Reeve.*` assemblies that project reaches
-(`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.Egress` and `Reeve.PluginPackaging`; `Reeve.Infrastructure`
+(`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.PluginHost.Protocol`, `Reeve.PluginHost.Grains`, `Reeve.Egress` and `Reeve.PluginPackaging`; `Reeve.Infrastructure`
 has no list.
 
 `Reeve.PluginHost.Grains` holds the Orleans grain interfaces and the `[GenerateSerializer]` records of a plugin pool's
-cluster. It references no `Reeve.*` project, only `Reeve.PluginHost` and `Reeve.Infrastructure` reference it, and no
-Orleans assembly is in the set shared with a plugin's load context.
+cluster. The build enforces its own references: it takes no `Reeve.*` project and compiles against no `Reeve.*`
+assembly (`REEVE0001`, `REEVE0002`). That only `Reeve.PluginHost` and `Reeve.Infrastructure` reference it is a rule
+held at review.
+
+The plugin SDK's reference closure contains no Orleans assembly and no `Reeve.PluginHost.Grains`, so the SDK can
+compile to a native library; a test walks the references of every SDK assembly a plugin compiles against and fails on
+any such name. Orleans is not in the set shared with a plugin's load context. A plugin that names an Orleans assembly
+anyway gets the host's copy through the default-context fallback, and that is not a dependency of the SDK.
 
 ### Core holds no plugin knowledge
 

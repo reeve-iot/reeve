@@ -1,12 +1,17 @@
 using Orleans;
+using Orleans.Concurrency;
 
 namespace Reeve.PluginHost.Grains;
 
+[Alias("reeve.pool.ITypeScopeGrain")]
 public interface ITypeScopeGrain : IGrainWithStringKey
 {
+    [Alias("Open")]
     Task Open(ScopeOpen open);
 
+    [AlwaysInterleave, Alias("Close")]
     Task Close();
 
-    Task<CallResult> Call(PoolCall call);
+    [Alias("Call")]
+    Task<CallResult> Call(PoolCall call, CancellationToken cancellationToken = default);
 }

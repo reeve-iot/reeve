@@ -2,7 +2,7 @@ using Orleans;
 
 namespace Reeve.PluginHost.Grains;
 
-[GenerateSerializer, Immutable]
+[GenerateSerializer, Immutable, Alias("reeve.pool.PoolCall")]
 public sealed record PoolCall(
     [property: Id(0)] string Target,
     [property: Id(1)] ReadOnlyMemory<byte> Payload,

@@ -16,7 +16,7 @@ public sealed class PluginContextOrleansBoundaryTests
     [InlineData("Orleans.Serialization")]
     [InlineData("Orleans.Runtime")]
     [InlineData("Reeve.PluginHost.Grains")]
-    public void A_plugin_context_never_loads_an_Orleans_assembly_into_itself_while_the_plugin_runs(string assemblyName)
+    public void A_plugin_context_never_loads_an_Orleans_assembly_into_itself_once_the_plugin_assembly_is_loaded(string assemblyName)
     {
         var path = PoolFixtureAssemblies.PathOf("PluginForPool");
         var context = new PluginLoadContext(path, "boundary-" + Guid.NewGuid());
@@ -26,9 +26,14 @@ public sealed class PluginContextOrleansBoundaryTests
         var resolved = Resolve(context, assemblyName);
 
         factory.PluginTypeId.Should().Be("pool-fixture");
-        HostSharedAssemblies.IsShared(assemblyName).Should().BeFalse();
         resolved.Should().Match<Assembly?>(assembly => assembly == null || AssemblyLoadContext.GetLoadContext(assembly) != context);
         context.Assemblies.Select(assembly => assembly.GetName().Name).Should().NotContain(name => IsOrleansBoundary(name));
+    }
+
+    [Fact]
+    public void No_assembly_shared_with_a_plugin_context_is_an_Orleans_assembly()
+    {
+        HostSharedAssemblies.Names.Should().NotContain(name => name.StartsWith("Orleans", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Reeve.PluginHost.Grains", StringComparison.OrdinalIgnoreCase));
     }
 
     private static Assembly? Resolve(AssemblyLoadContext context, string assemblyName)

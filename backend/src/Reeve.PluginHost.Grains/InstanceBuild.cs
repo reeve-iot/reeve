@@ -2,7 +2,7 @@ using Orleans;
 
 namespace Reeve.PluginHost.Grains;
 
-[GenerateSerializer, Immutable]
+[GenerateSerializer, Immutable, Alias("reeve.pool.InstanceBuild")]
 public sealed record InstanceBuild(
     [property: Id(0)] string PluginTypeId,
     [property: Id(1)] string AssemblySha256,

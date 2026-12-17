@@ -20,6 +20,13 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="Reeve.Contracts" />
+    <PackageReference Include="Reeve.Discovery.Contracts" />
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.PluginAuthoring" />
+    <PackageReference Include="Reeve.PluginDeployment" />
+    <PackageReference Include="Reeve.PluginObservation" />
+    <PackageReference Include="Reeve.PluginPackaging" />
   </ItemGroup>
 
   <ItemGroup>

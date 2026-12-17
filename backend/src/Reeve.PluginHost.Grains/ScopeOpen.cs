@@ -2,7 +2,8 @@ using Orleans;
 
 namespace Reeve.PluginHost.Grains;
 
-[GenerateSerializer, Immutable]
+[GenerateSerializer, Immutable, Alias("reeve.pool.ScopeOpen")]
 public sealed record ScopeOpen(
     [property: Id(0)] Guid Binding,
-    [property: Id(1)] ScopeKind Kind);
+    [property: Id(1)] ScopeKind Kind,
+    [property: Id(2)] string HomeReplicaId);

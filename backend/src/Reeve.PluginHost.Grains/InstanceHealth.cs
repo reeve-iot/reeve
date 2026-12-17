@@ -2,22 +2,19 @@ using Orleans;
 
 namespace Reeve.PluginHost.Grains;
 
-[GenerateSerializer, Immutable]
-public abstract record InstanceHealth
+[GenerateSerializer, Alias("reeve.pool.InstanceHealthStatus")]
+public enum InstanceHealthStatus
 {
-    private protected InstanceHealth()
-    {
-    }
-
-    [GenerateSerializer, Immutable]
-    public sealed record Healthy : InstanceHealth;
-
-    [GenerateSerializer, Immutable]
-    public sealed record Degraded([property: Id(0)] string Reason) : InstanceHealth;
-
-    [GenerateSerializer, Immutable]
-    public sealed record Unhealthy([property: Id(0)] string Reason) : InstanceHealth;
-
-    [GenerateSerializer, Immutable]
-    public sealed record NotRunning : InstanceHealth;
+    Unknown,
+    Healthy,
+    Degraded,
+    Unhealthy,
+    Faulted,
+    NotConfigured,
 }
+
+[GenerateSerializer, Immutable, Alias("reeve.pool.InstanceHealth")]
+public sealed record InstanceHealth(
+    [property: Id(0)] InstanceHealthStatus Status,
+    [property: Id(1)] string Message,
+    [property: Id(2)] DateTimeOffset CheckedAtUtc);

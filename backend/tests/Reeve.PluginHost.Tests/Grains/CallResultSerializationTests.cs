@@ -17,8 +17,8 @@ public sealed class CallResultSerializationTests
     {
         new CallResult.Ok(new byte[] { 1, 2, 3, 250 }),
         new CallResult.Ok(ReadOnlyMemory<byte>.Empty),
-        new CallResult.Failed("plugin.failed", "It broke.", new Dictionary<string, string> { ["device"] = "lamp", ["attempt"] = "2" }),
-        new CallResult.Failed("plugin.failed", "It broke.", null),
+        new CallResult.Failed(new Fault("plugin.failed", "It broke.", new Dictionary<string, string> { ["device"] = "lamp", ["attempt"] = "2" })),
+        new CallResult.Failed(new Fault("plugin.failed", "It broke.", new Dictionary<string, string>())),
         new CallResult.NotRunning(),
         new CallResult.Unreachable(),
         new CallResult.Unconfirmed(),
@@ -37,13 +37,13 @@ public sealed class CallResultSerializationTests
     private static string Describe(CallResult result) => result switch
     {
         CallResult.Ok ok => $"ok:{Convert.ToHexString(ok.Payload.Span)}",
-        CallResult.Failed failed => $"failed:{failed.Code}:{failed.Message}:{DescribeData(failed.Data)}",
+        CallResult.Failed failed => $"failed:{failed.Fault.Code}:{failed.Fault.Message}:{DescribeData(failed.Fault.Data)}",
         CallResult.NotRunning => "not-running",
         CallResult.Unreachable => "unreachable",
         CallResult.Unconfirmed => "unconfirmed",
         _ => throw new ArgumentOutOfRangeException(nameof(result), result, "The result is not a known case."),
     };
 
-    private static string DescribeData(IReadOnlyDictionary<string, string>? data) =>
-        data is null ? "none" : string.Join(",", data.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
+    private static string DescribeData(IReadOnlyDictionary<string, string> data) =>
+        string.Join(",", data.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
 }

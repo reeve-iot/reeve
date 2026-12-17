@@ -1,10 +1,17 @@
 using Orleans;
+using Orleans.Concurrency;
 
 namespace Reeve.PluginHost.Grains;
 
+[Alias("reeve.pool.IHostRegistryGrain")]
 public interface IHostRegistryGrain : IGrainWithStringKey
 {
+    [Alias("Register")]
     Task Register(BackendRegistration registration);
 
-    Task<IPoolHostObserver?> Home(Guid binding, string? homeHint);
+    [ReadOnly, Alias("Home")]
+    Task<IPoolHostObserver?> Home(string replicaId);
+
+    [ReadOnly, Alias("Any")]
+    Task<IPoolHostObserver?> Any();
 }

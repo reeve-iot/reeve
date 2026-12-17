@@ -2,7 +2,7 @@ using Orleans;
 
 namespace Reeve.PluginHost.Grains;
 
-[GenerateSerializer]
+[GenerateSerializer, Alias("reeve.pool.ScopeKind")]
 public enum ScopeKind
 {
     Run,

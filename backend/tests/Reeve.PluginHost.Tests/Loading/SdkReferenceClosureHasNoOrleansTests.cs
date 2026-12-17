@@ -1,45 +1,55 @@
 using System.Reflection;
 using AwesomeAssertions;
+using Reeve.Contracts.Scenes;
+using Reeve.Discovery.Contracts;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAuthoring.Building;
+using Reeve.PluginDeployment;
+using Reeve.PluginObservation;
 using Reeve.PluginPackaging.Loading;
-using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Loading;
 
 public sealed class SdkReferenceClosureHasNoOrleansTests
 {
+    private static readonly Assembly[] SdkAssemblies =
+    [
+        typeof(IPluginFactory).Assembly,
+        typeof(CanonicalDeviceBuilder).Assembly,
+        typeof(PluginLoadContext).Assembly,
+        typeof(ObservationReplay).Assembly,
+        typeof(DiscoveryCandidateEnvelope).Assembly,
+        typeof(PluginDeploymentRule).Assembly,
+        typeof(SceneSummary).Assembly,
+    ];
+
     [Fact]
-    public void SdkReferenceClosureHasNoOrleans()
+    public void The_reference_closure_of_the_SDK_assemblies_resolves_and_holds_no_Orleans_assembly()
     {
-        var path = PoolFixtureAssemblies.PathOf("PluginForPool");
-        var plugin = new PluginLoadContext(path, "closure-" + Guid.NewGuid()).LoadFromAssemblyPath(path);
-        var roots = plugin.GetReferencedAssemblies()
-            .Where(reference => reference.Name!.StartsWith("Reeve", StringComparison.Ordinal))
-            .ToArray();
+        var closure = ClosureOf(SdkAssemblies.Select(assembly => assembly.GetName()));
 
-        var closure = ClosureOf(roots);
-
-        roots.Should().NotBeEmpty();
-        closure.Should().Contain(roots.Select(root => root.Name!));
-        closure.Should().NotContain(name => name.StartsWith("Orleans", StringComparison.Ordinal) || name.StartsWith("Reeve.PluginHost.Grains", StringComparison.Ordinal));
+        closure.Unresolved.Should().BeEmpty();
+        closure.Names.Should().NotContain(name => name.StartsWith("Orleans", StringComparison.Ordinal) || name.StartsWith("Reeve.PluginHost.Grains", StringComparison.Ordinal));
     }
 
-    private static HashSet<string> ClosureOf(IEnumerable<AssemblyName> roots)
+    private static (HashSet<string> Names, List<string> Unresolved) ClosureOf(IEnumerable<AssemblyName> roots)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var unresolved = new List<string>();
         var pending = new Stack<AssemblyName>(roots);
         while (pending.TryPop(out var current))
         {
-            if (seen.Add(current.Name!))
+            if (names.Add(current.Name!))
             {
-                ReferencesOf(current).ToList().ForEach(pending.Push);
+                Resolve(current, unresolved).ToList().ForEach(pending.Push);
             }
         }
 
-        return seen;
+        return (names, unresolved);
     }
 
-    private static AssemblyName[] ReferencesOf(AssemblyName name)
+    private static AssemblyName[] Resolve(AssemblyName name, List<string> unresolved)
     {
         try
         {
@@ -47,6 +57,7 @@ public sealed class SdkReferenceClosureHasNoOrleansTests
         }
         catch (FileNotFoundException)
         {
+            unresolved.Add(name.Name!);
             return [];
         }
     }
