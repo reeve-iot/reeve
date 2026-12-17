@@ -21,6 +21,7 @@ internal static class ChildHostEnvironment
         {
             ["ASPNETCORE_ENVIRONMENT"] = "Production",
             ["ConnectionStrings__PrimaryDatabase"] = services.PostgresConnectionString,
+            ["ConnectionStrings__Orleans"] = OrleansTestDatabase.ConnectionStringFor(services.PostgresConnectionString),
             ["BootstrapAdmin__InitialPassword"] = "ClusterStartupPassword123!",
             ["BootstrapAdmin__UserName"] = "admin",
             ["BootstrapAdmin__DisplayName"] = "Administrator",

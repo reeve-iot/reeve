@@ -11,6 +11,7 @@ services:
       - "127.0.0.1:${POSTGRES_PORT-5434}:5432"
     volumes:
       - e2e_db_data:/var/lib/postgresql
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U reeve -d reeve_e2e"]
       interval: 10s
@@ -80,6 +81,7 @@ services:
       - Hosting__ShutdownTimeoutSeconds=204
       - REPLICA_ID=reeve-e2e-backend
       - ConnectionStrings__PrimaryDatabase=Host=timescaledb;Port=5432;Database=reeve_e2e;Username=reeve;Password=reeve
+      - ConnectionStrings__Orleans=Host=timescaledb;Port=5432;Database=reeve_orleans;Username=reeve_orleans;Password=reeve
       - Authentication__Jwt__SigningKey=ReeveE2EJwtSigningKey-ChangeMe-AtLeast32Bytes
       - Authentication__Oidc__StateSigningKey=ReeveE2EOidcStateSigningKey-ChangeMe-AtLeast32Bytes
       - Authentication__Oidc__CallbackBaseUrl=${E2E_OIDC_CALLBACK_BASE_URL:-http://127.0.0.1:5173}

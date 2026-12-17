@@ -167,6 +167,19 @@ Analyzer severities come from the root `.editorconfig`, which does not set `Trea
   and `tools/`. Production code keeps every rule. A new test project outside those folders is added
   to the section's glob.
 
+## The Orleans store
+
+`backend/src/Reeve.Infrastructure/Orleans/` installs the database of the plugin pools' Orleans clusters
+(`ConnectionStrings:Orleans`) and has no migration chain. `Scripts/` holds Orleans' own PostgreSQL scripts
+(`PostgreSQL-Main.sql`, `PostgreSQL-Clustering.sql` and `PostgreSQL-Persistence.sql`) as the upstream repository ships
+them at the tag of the Orleans package in `Directory.Packages.props`, because the NuGet packages do not carry them;
+they are embedded in the assembly and never edited. `OrleansStoreDecision.Decide` turns the version found in the store
+(the one-row table `reeve_orleans_store`) and the version this build expects (the Orleans package version plus
+`StoreVersion.Revision`) into `Install`, `Keep` or `Recreate`, and `OrleansStoreInstaller` carries it out in one
+transaction behind an advisory lock of the Orleans database, so concurrent replicas install once. Raise
+`StoreVersion.Revision` when a change of Reeve needs a store built again without an Orleans upgrade, and replace the
+scripts together with the Orleans package version.
+
 ## Database migrations
 
 EF Core migrations for the host live in `backend/src/Reeve.Infrastructure/Migrations/`, together with the model

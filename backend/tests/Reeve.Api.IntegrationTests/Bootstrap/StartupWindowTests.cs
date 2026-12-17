@@ -347,6 +347,7 @@ public sealed class StartupWindowTests(MultiReplicaTotpTestFixture fixture, ITes
             await connection.OpenAsync();
             await using var create = new NpgsqlCommand($"CREATE DATABASE \"{name}\"", connection);
             await create.ExecuteNonQueryAsync();
+            await OrleansTestDatabase.RecreateAsync(connection, name);
         }
 
         return new TestDatabase(fixture, name);

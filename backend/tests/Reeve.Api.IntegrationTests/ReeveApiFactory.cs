@@ -29,6 +29,7 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Discovery.Mdns;
 using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.OrleansStore;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
@@ -105,6 +106,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         PostgresUser,
         PostgresPassword);
 
+    public string OrleansConnectionString => OrleansTestDatabase.ConnectionStringFor(PostgresConnectionString);
+
     private string PostgresAdminConnectionString => string.Format(
         CultureInfo.InvariantCulture,
         "Host={0};Port={1};Database=postgres;Username={2};Password={3};Include Error Detail=true;Command Timeout=120",
@@ -124,6 +127,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Authentication:Jwt:SigningKey", "SuperSecretSigningKeyForIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("Authentication:Oidc:StateSigningKey", "VerySecretStateSigningKeyForOidcFlowInIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", PostgresConnectionString);
+        builder.UseSetting("ConnectionStrings:Orleans", OrleansConnectionString);
         builder.UseSetting("Redis:ConnectionString", RedisConnectionString);
         builder.UseSetting("Cluster:Redis:AskAuthenticationKey", "IntegrationTestAskAuthenticationKeyAtLeast32BytesLong0123");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-{Guid.NewGuid():N}");
@@ -705,7 +709,11 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 var initializer = scope.ServiceProvider.GetRequiredService<ReeveDatabaseInitializer>();
                 await initializer.InitializeAsync();
 
-                if (!firstTime)
+                if (firstTime)
+                {
+                    await scope.ServiceProvider.GetRequiredService<OrleansStoreInstaller>().EnsureAsync();
+                }
+                else
                 {
                     await RestoreMigrationSeededRowsAsync();
                 }
@@ -804,6 +812,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await TerminateConnectionsAsync(connection, database);
         await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE);", connection);
         await drop.ExecuteNonQueryAsync();
+        await OrleansTestDatabase.DropAsync(connection, database);
     }
 
     private async Task RecreateEmptyDatabaseAsync(string database)
@@ -817,8 +826,12 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             await drop.ExecuteNonQueryAsync();
         }
 
-        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\";", connection);
-        await create.ExecuteNonQueryAsync();
+        await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\";", connection))
+        {
+            await create.ExecuteNonQueryAsync();
+        }
+
+        await OrleansTestDatabase.RecreateAsync(connection, database);
     }
 
     private async Task CaptureMigrationSeededRowsAsync()

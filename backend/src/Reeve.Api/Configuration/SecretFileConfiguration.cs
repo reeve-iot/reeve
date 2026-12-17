@@ -150,6 +150,8 @@ internal static class SecretFileConfiguration
         return contents;
     }
 
+    private const string OrleansConnectionKey = "ConnectionStrings:Orleans";
+
     private static void ApplyPasswords(ConfigurationManager configuration, Dictionary<string, string?> data,
         Dictionary<string, (string Form, string Value)> selected)
     {
@@ -158,10 +160,13 @@ internal static class SecretFileConfiguration
 
         if (Password("Database:Password") is { } databasePassword)
         {
-            foreach (var key in new[] { "ConnectionStrings:PrimaryDatabase", "ConnectionStrings:ReplicaDatabase" })
+            foreach (var key in new[] { "ConnectionStrings:PrimaryDatabase", "ConnectionStrings:ReplicaDatabase", OrleansConnectionKey })
             {
                 if (string.IsNullOrEmpty(configuration[key])) continue;
-                data[key] = new NpgsqlConnectionStringBuilder(configuration[key]) { Password = databasePassword }.ConnectionString;
+                var connection = new NpgsqlConnectionStringBuilder(configuration[key]);
+                if (key == OrleansConnectionKey && !string.IsNullOrEmpty(connection.Password)) continue;
+                connection.Password = databasePassword;
+                data[key] = connection.ConnectionString;
             }
         }
         if (Password("Redis:Password") is { } redisPassword && !string.IsNullOrEmpty(configuration["Redis:ConnectionString"]))

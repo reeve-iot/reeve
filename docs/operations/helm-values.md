@@ -75,6 +75,75 @@ database:
 
 A superuser must create the TimescaleDB extension before the first start.
 
+### The Orleans database
+
+The backend and the migration Job also need `ConnectionStrings__Orleans`, the connection string of the Orleans database
+that holds the plugin pools' clusters. It is a database of its own with its own role on the same server, never the
+application database. The chart reads the whole string from the Secret named by `postgresql.orleans.existingSecret`,
+under `postgresql.orleans.existingSecretKey`. The defaults are:
+
+```yaml
+postgresql:
+  orleans:
+    existingSecret: "reeve-orleans"
+    existingSecretKey: connection-string
+```
+
+With the default CloudNativePG install, add a `Database` resource and a managed role beside the cluster, and a Secret
+with the string. The password Secret of the role is of type `kubernetes.io/basic-auth`:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: reeve-orleans
+spec:
+  name: reeve_orleans
+  owner: reeve_orleans
+  cluster:
+    name: reeve-db
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: reeve-orleans-role
+type: kubernetes.io/basic-auth
+stringData:
+  username: reeve_orleans
+  password: "<password>"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: reeve-orleans
+stringData:
+  connection-string: "Host=reeve-db-rw;Port=5432;Database=reeve_orleans;Username=reeve_orleans;Password=<password>"
+```
+
+and in the `Cluster`:
+
+```yaml
+spec:
+  managed:
+    roles:
+      - name: reeve_orleans
+        ensure: present
+        login: true
+        passwordSecret:
+          name: reeve-orleans-role
+```
+
+On an external server, an operator runs two statements and puts the string in the same Secret:
+
+```sql
+CREATE ROLE reeve_orleans LOGIN PASSWORD '<password>';
+CREATE DATABASE reeve_orleans OWNER reeve_orleans;
+```
+
+The migration Job installs the store, and a backend that the Job did not prepare refuses to start. Everything in the
+database is disposable, so it needs no backup. When the Orleans package or the Reeve store revision changes, the next
+migration drops the schema of this database and installs it again.
+
 ### Read-replica routing
 
 Off by default. With `postgresql.external.readReplica.enabled`, the backend also receives a

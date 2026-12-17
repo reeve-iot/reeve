@@ -246,6 +246,12 @@ postgresql:
     readReplica:
       enabled: false
       host: "reeve-db-ro"
+  # The Orleans database holds the clusters of the plugin pools. It is a database of its own with its own role, never
+  # the application database. The Secret named here carries the whole connection string under the key below; create it
+  # beside the database (docs/operations/helm-values.md).
+  orleans:
+    existingSecret: "reeve-orleans"
+    existingSecretKey: connection-string
 
 redis:
   builtin:

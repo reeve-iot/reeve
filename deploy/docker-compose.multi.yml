@@ -4,6 +4,7 @@ services:
     environment:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
+      ConnectionStrings__Orleans: Host=timescaledb;Port=5432;Database=reeve_orleans;Username=reeve_orleans;Password=
       Redis__ConnectionString: redis:6379,abortConnect=false
       Redis__Password_FILE: /run/secrets/redis_password
       Cluster__Redis__AskAuthenticationKey_FILE: /run/secrets/cluster_ask_key
@@ -74,6 +75,7 @@ services:
       Hosting__ShutdownTimeoutSeconds: "204"
       Database__Password_FILE: /run/secrets/postgres_password
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
+      ConnectionStrings__Orleans: Host=timescaledb;Port=5432;Database=reeve_orleans;Username=reeve_orleans;Password=
       Redis__ConnectionString: redis:6379,abortConnect=false
       Redis__Password_FILE: /run/secrets/redis_password
       Cluster__Redis__AskAuthenticationKey_FILE: /run/secrets/cluster_ask_key
@@ -141,6 +143,7 @@ services:
       Hosting__ShutdownTimeoutSeconds: "204"
       Database__Password_FILE: /run/secrets/postgres_password
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
+      ConnectionStrings__Orleans: Host=timescaledb;Port=5432;Database=reeve_orleans;Username=reeve_orleans;Password=
       Redis__ConnectionString: redis:6379,abortConnect=false
       Redis__Password_FILE: /run/secrets/redis_password
       Cluster__Redis__AskAuthenticationKey_FILE: /run/secrets/cluster_ask_key

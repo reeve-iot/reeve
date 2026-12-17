@@ -9,6 +9,13 @@ checked against.
 
 Upgrading:
 
+- **Create the Orleans database before you upgrade.** `ConnectionStrings:Orleans` is a new required setting: a database
+  of its own, with its own role, on the PostgreSQL server (never the application database). The backend refuses to start
+  without it and prints the two statements that create it. The migration job installs Orleans' tables in it and every
+  later upgrade of Orleans or of Reeve's store revision drops and installs them again, so it needs no backup. The
+  Compose stacks create it on the first start of an empty data volume; an existing volume needs the role and the
+  database created by hand, and the chart reads the connection string from the Secret `postgresql.orleans.existingSecret`
+  ([the Orleans database](docs/operations/deployment.md#the-orleans-database)).
 - **Remove `Managed:WorkloadOrchestrator:AllowUnpinnedImages`.** The setting no longer exists. A declaration that
   still names it is refused with "AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the key", and the
   version already applied keeps serving until the key is deleted. The selection endpoint ignores an

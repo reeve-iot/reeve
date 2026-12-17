@@ -36,6 +36,7 @@ using Reeve.Infrastructure.Automations;
 using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Bootstrap;
 using Reeve.Infrastructure.Cluster.HostWindow;
+using Reeve.Infrastructure.OrleansStore;
 using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.HealthChecks;
 using Reeve.Infrastructure.Devices;
@@ -399,6 +400,7 @@ ManagedBootRefusal.Guard(
     ManagedBootRefusal.ExitsProcess(bootstrapOptions.WatchdogEnabled),
     Environment.Exit);
 E2ESurface.AddWhenDeclared(builder.Services, builder.Environment, AppContext.BaseDirectory);
+builder.Services.AddOrleansStore();
 
 var startupWatchdog = new StartupWatchdog(TimeProvider.System);
 builder.Services.AddSingleton(startupWatchdog);
@@ -502,6 +504,7 @@ static async Task InitializeDatabasesAsync(WebApplication host)
             var initializer = scope.ServiceProvider.GetRequiredService<ReeveDatabaseInitializer>();
             await initializer.InitializeAsync();
         });
+    await host.Services.GetRequiredService<OrleansStoreInstaller>().EnsureAsync();
 }
 
 if (args.Contains(migrateOnlyFlag))
@@ -630,6 +633,7 @@ try
             await StartupWindow.RunAsync(app.Services.GetRequiredService<IHostWindowCheck>(), null, null);
 
             await app.Services.EnsureWorkflowsDatabaseAsync(WorkflowDatabaseMode.VerifyOnly);
+            await app.Services.GetRequiredService<OrleansStoreInstaller>().VerifyAsync();
         }
     });
 }

@@ -433,6 +433,30 @@ public sealed class SecretFileConfigurationTests
     }
 
     [Fact]
+    public void An_orleans_connection_without_a_password_takes_the_database_password()
+    {
+        using var env = new SecretEnvironment("Database__Password", "ConnectionStrings__Orleans");
+        Environment.SetEnvironmentVariable("Database__Password", "db-literal");
+        Environment.SetEnvironmentVariable("ConnectionStrings__Orleans", "Host=localhost;Database=reeve_orleans;Username=reeve_orleans;Password=");
+        using var config = new ConfigurationManager();
+        config.AddEnvironmentVariables();
+        config.AddSecretFiles();
+        config["ConnectionStrings:Orleans"].Should().Contain("Password=db-literal");
+    }
+
+    [Fact]
+    public void An_orleans_connection_with_its_own_password_keeps_it()
+    {
+        using var env = new SecretEnvironment("Database__Password", "ConnectionStrings__Orleans");
+        Environment.SetEnvironmentVariable("Database__Password", "db-literal");
+        Environment.SetEnvironmentVariable("ConnectionStrings__Orleans", "Host=localhost;Database=reeve_orleans;Username=reeve_orleans;Password=orleans-own");
+        using var config = new ConfigurationManager();
+        config.AddEnvironmentVariables();
+        config.AddSecretFiles();
+        config["ConnectionStrings:Orleans"].Should().Contain("Password=orleans-own");
+    }
+
+    [Fact]
     public void Redis_password_merge_keeps_the_chart_abort_connect_setting()
     {
         using var env = new SecretEnvironment("Redis__Password", "Redis__ConnectionString");

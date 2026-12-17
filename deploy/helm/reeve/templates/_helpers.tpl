@@ -368,6 +368,7 @@ template:
           {{- end }}
           - name: ConnectionStrings__PrimaryDatabase
             value: "{{ include "reeve.postgresql.connectionString" . | trim }}"
+          {{- include "reeve.postgresql.orleansEnv" . | nindent 10 }}
           {{- if .Values.postgresql.external.readReplica.enabled }}
           {{- if .Values.postgresql.external.useCnpgSecret }}
           {{- include "reeve.postgresql.replicaEnv" . | nindent 10 }}
@@ -1197,6 +1198,18 @@ in reeve.postgresql.connectionString.
     secretKeyRef:
       name: {{ .Values.postgresql.external.existingSecret }}
       key: user
+{{- end }}
+
+{{/*
+The Orleans database connection string, read whole from the Secret named by postgresql.orleans.existingSecret.
+Rendered into the backend pods and the migration Job, which installs the Orleans store.
+*/}}
+{{- define "reeve.postgresql.orleansEnv" -}}
+- name: ConnectionStrings__Orleans
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.postgresql.orleans.existingSecret | quote }}
+      key: {{ .Values.postgresql.orleans.existingSecretKey | quote }}
 {{- end }}
 
 {{/*
