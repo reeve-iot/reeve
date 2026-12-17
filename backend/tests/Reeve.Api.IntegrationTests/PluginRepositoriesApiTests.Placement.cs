@@ -192,7 +192,7 @@ public sealed partial class PluginRepositoriesApiTests
             }));
         using var slowClient = onlyTheAssignmentStarts.CreateClient();
         await factory.AwaitAppliedAsync(onlyTheAssignmentStarts.Services);
-        await using var defaultPool = await ConnectedDefaultPool.StartAsync(onlyTheAssignmentStarts, waitForTheGrace: true);
+        await using var defaultPool = await HostedDefaultSilo.StartAsync(factory, onlyTheAssignmentStarts);
 
         var create = await slowClient.PostAsJsonAsync(
             "/api/plugins/instances",
@@ -207,8 +207,6 @@ public sealed partial class PluginRepositoriesApiTests
         var pluginManager = onlyTheAssignmentStarts.Services.GetRequiredService<IPluginInstanceManager>();
         pluginManager.GetPlugin(created.Id).Should().BeNull("the type is unplaced and this host runs no sweep that could start it");
 
-        await onlyTheAssignmentStarts.Services.GetRequiredService<IPoolReplicas>()
-            .WaitForLocalAsync(PoolSeeding.DefaultPoolId, CancellationToken.None).WaitAsync(PoolStart);
         var assign = await slowClient.PutAsync($"/api/plugins/pools/{PoolSeeding.DefaultPoolId}/types/{FactoryDeclaredPluginTypeId}", null);
         assign.StatusCode.Should().Be(HttpStatusCode.NoContent);
 

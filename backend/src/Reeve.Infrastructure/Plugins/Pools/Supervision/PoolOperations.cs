@@ -45,6 +45,7 @@ internal sealed class PoolOperations(
     PooledProxies proxies,
     Func<IPoolObservationSink> sink,
     PoolEnsureSignal signal,
+    IPoolInstanceActivity activity,
     IOptions<ClusterOptions> cluster,
     TimeProvider clock) : IPoolOperations
 {
@@ -65,7 +66,9 @@ internal sealed class PoolOperations(
 
         if (roster().Connected().FirstOrDefault(pool => string.Equals(pool.PoolId, poolId, StringComparison.Ordinal)) is not { } connected)
         {
-            return new PoolOperation.Unreachable($"The pool {poolId} is not connected to this replica, so nothing was sent.");
+            return kind == PoolOperationKind.Stop && !await activity.MayRunAsync(instanceId, cancellationToken).ConfigureAwait(false)
+                ? new PoolOperation.Accepted()
+                : new PoolOperation.Unreachable($"The pool {poolId} is not connected to this replica, so nothing was sent.");
         }
 
         if (kind != PoolOperationKind.Stop && generations.Current is null)

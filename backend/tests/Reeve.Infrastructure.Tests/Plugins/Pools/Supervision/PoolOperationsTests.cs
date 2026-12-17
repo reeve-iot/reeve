@@ -31,9 +31,14 @@ public sealed class PoolOperationsTests
     private readonly PooledProxies proxies = new(new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), () => throw new InvalidOperationException(), Substitute.For<IClusterGenerations>(), TimeProvider.System);
     private readonly IPoolObservationSink sink = Substitute.For<IPoolObservationSink>();
     private readonly PoolEnsureSignal signal = new();
+    private readonly IPoolInstanceActivity activity = Substitute.For<IPoolInstanceActivity>();
     private static readonly TimeSpan ActionBudget = TimeSpan.FromSeconds(55);
 
-    public PoolOperationsTests() => Head(10);
+    public PoolOperationsTests()
+    {
+        Head(10);
+        activity.MayRunAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
+    }
 
     private TimeSpan Deadline => Operations().Deadline;
 
@@ -41,7 +46,7 @@ public sealed class PoolOperationsTests
     {
         var roster = Substitute.For<IPoolClientRoster>();
         roster.Connected().Returns(_ => connected.Select(id => new ConnectedPool(id, Substitute.For<IClusterClient>())).ToList());
-        return new PoolOperations(generations, () => roster, () => supervisors, proxies, () => sink, signal, Options.Create(new ClusterOptions { ActionTimeBudget = ActionBudget }), clock);
+        return new PoolOperations(generations, () => roster, () => supervisors, proxies, () => sink, signal, activity, Options.Create(new ClusterOptions { ActionTimeBudget = ActionBudget }), clock);
     }
 
     private void Head(long head, bool assigned = true, bool enabled = false)
@@ -293,6 +298,22 @@ public sealed class PoolOperationsTests
 
         notPlaced.Should().BeOfType<PoolOperation.NotPlaced>();
         unreachable.Should().BeOfType<PoolOperation.Unreachable>();
+        supervisors.Operated.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_stop_for_an_instance_that_may_not_run_anywhere_needs_no_connected_pool_and_a_start_or_reload_still_does()
+    {
+        connected.Clear();
+        activity.MayRunAsync(instance, Arg.Any<CancellationToken>()).Returns(false);
+
+        var stop = await Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
+        var start = await Operations().OperateAsync(instance, PoolOperationKind.Start, CancellationToken.None);
+        var reload = await Operations().OperateAsync(instance, PoolOperationKind.Reload, CancellationToken.None);
+
+        stop.Should().BeOfType<PoolOperation.Accepted>();
+        start.Should().BeOfType<PoolOperation.Unreachable>();
+        reload.Should().BeOfType<PoolOperation.Unreachable>();
         supervisors.Operated.Should().BeEmpty();
     }
 

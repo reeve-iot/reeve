@@ -45,7 +45,7 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
     }
 
-    private ConnectedDefaultPool? defaultPool;
+    private HostedDefaultSilo? defaultPool;
 
     public void Dispose()
     {
@@ -408,7 +408,7 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
     {
         const string impostorTypeId = "impostor-type";
         await SeedAdministratorAsync();
-        defaultPool = await ConnectedDefaultPool.StartAsync(factory, waitForTheGrace: true);
+        defaultPool = await HostedDefaultSilo.StartAsync(factory, factory);
 
         var dllBytes = await File.ReadAllBytesAsync(HelloWorldManifest.DllPath);
         var (repoId, version, _, _) = await SeedRepoWithCustomReleaseAsync(
@@ -459,7 +459,7 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
     public async Task EnabledInstance_OfAPluginWithANonConventionDllName_StartsSuccessfully()
     {
         await SeedAdministratorAsync();
-        defaultPool = await ConnectedDefaultPool.StartAsync(factory, waitForTheGrace: true);
+        defaultPool = await HostedDefaultSilo.StartAsync(factory, factory);
 
         var (repoId, version, dllBytes, _) = await SeedRepoWithReleaseAsync(
             useCorrectSha256: true, pluginTypeId: FactoryDeclaredPluginTypeId);
