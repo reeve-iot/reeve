@@ -16,11 +16,7 @@ public static class ManagedWorkloadWrites
 
         if (managed.OrchestratorManaged)
         {
-            judged = judged with
-            {
-                Provider = served.Provider,
-                Mirrors = served.Mirrors,
-            };
+            judged = judged.WithSelection(served.Selection());
         }
 
         return judged;

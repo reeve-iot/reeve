@@ -31,9 +31,5 @@ public sealed class WorkloadSettingsFeatureConfig<TConfig>(
     public static WorkloadProvidersConfig Providers(WorkloadOrchestratorSettings document) =>
         new() { Providers = document.Providers };
 
-    public static WorkloadOrchestratorConfig Orchestrator(WorkloadOrchestratorSettings document) => new()
-    {
-        Provider = document.Provider,
-        Mirrors = document.Mirrors,
-    };
+    public static WorkloadOrchestratorConfig Orchestrator(WorkloadOrchestratorSettings document) => document.Selection();
 }

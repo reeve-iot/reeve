@@ -38,14 +38,7 @@ public static class WorkloadSettingsChange
         IWorkloadOrchestratorSettingsRules rules, WorkloadOrchestratorSettings stored, WorkloadOrchestratorConfig selection) =>
         selection.Mirrors is null
             ? throw new ArgumentException("The selection needs a mirrors list; send an empty one for none.")
-            : WorkloadSettingsSubmission.Resolve(
-            rules,
-            stored with
-            {
-                Provider = selection.Provider,
-                Mirrors = selection.Mirrors,
-            },
-            stored);
+            : WorkloadSettingsSubmission.Resolve(rules, stored.WithSelection(selection), stored);
 
     public static WorkloadOrchestratorSettings SetPaused(WorkloadOrchestratorSettings stored, bool paused) =>
         stored with { ReconciliationPaused = paused };

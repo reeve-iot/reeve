@@ -27,12 +27,12 @@ public static class WorkloadSettingsSubmission
     private static WorkloadOrchestratorSettings ChangedParts(
         WorkloadOrchestratorSettings submitted, WorkloadOrchestratorSettings resolved, WorkloadOrchestratorSettings stored)
     {
-        var selectionChanged = resolved.Provider != stored.Provider
-            || !SameValue(resolved.Mirrors, stored.Mirrors);
-        return new WorkloadOrchestratorSettings
+        var selection = resolved.Selection();
+        var changed = SameValue(selection, stored.Selection())
+            ? new WorkloadOrchestratorSettings()
+            : new WorkloadOrchestratorSettings().WithSelection(selection);
+        return changed with
         {
-            Provider = selectionChanged ? resolved.Provider : null,
-            Mirrors = selectionChanged ? resolved.Mirrors : [],
             Providers = resolved.Providers
                 .Where(pair => !Same(submitted.Entry(pair.Key), stored.Entry(pair.Key)))
                 .ToDictionary(pair => pair.Key, pair => pair.Value),

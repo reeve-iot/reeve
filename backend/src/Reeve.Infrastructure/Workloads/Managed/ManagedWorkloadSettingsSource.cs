@@ -209,12 +209,7 @@ public sealed class ManagedWorkloadSettingsSource(
 
         if (orchestrator is not null)
         {
-            var selection = ManagedWorkloadProjection.Selection(orchestrator);
-            library = library with
-            {
-                Provider = selection.Provider,
-                Mirrors = selection.Mirrors,
-            };
+            library = library.WithSelection(ManagedWorkloadProjection.Selection(orchestrator));
         }
 
         return new WorkloadSettingsSnapshot(library, gateway);

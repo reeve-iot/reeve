@@ -19,7 +19,7 @@ import type { WorkloadOrchestratorSettingsWritable } from '../../../contracts/wo
 
 function draftWithCredential(cred: SettingsDraft['docker']['registryCredentials'][number]): SettingsDraft {
   return {
-    provider: 'docker',
+    selection: { provider: 'docker', mirrors: [] },
     kubernetes: {
       namespace: 'reeve',
       connectionMode: 'inCluster',
@@ -39,7 +39,6 @@ function draftWithCredential(cred: SettingsDraft['docker']['registryCredentials'
       registryCredentials: [cred],
     },
     manual: { externalGatewayUrl: '' },
-    mirrors: [],
   }
 }
 
@@ -180,7 +179,7 @@ describe('settingsDraft — the selection carries only its own keys', () => {
 
   it('sends a null provider for auto-detect and drops a half-empty mirror row', () => {
     const draft = draftFromSettings({ provider: null })
-    draft.mirrors = [{ matchRegistry: '', mirrorRegistry: '' }]
+    draft.selection.mirrors = [{ matchRegistry: '', mirrorRegistry: '' }]
 
     expect(buildSelection(draft).provider).toBeNull()
     expect(buildSelection(draft).mirrors).toEqual([])

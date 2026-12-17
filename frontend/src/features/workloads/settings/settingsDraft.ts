@@ -49,8 +49,13 @@ export interface MirrorDraft {
   mirrorRegistry: string
 }
 
-export interface SettingsDraft {
+export interface SelectionDraft {
   provider: WorkloadProvider | null
+  mirrors: MirrorDraft[]
+}
+
+export interface SettingsDraft {
+  selection: SelectionDraft
   kubernetes: {
     namespace: string
     connectionMode: KubernetesConnectionMode
@@ -73,7 +78,6 @@ export interface SettingsDraft {
   manual: {
     externalGatewayUrl: string
   }
-  mirrors: MirrorDraft[]
 }
 
 export function draftFromSettings(settings: WorkloadOrchestratorSettingsWritable): SettingsDraft {
@@ -81,7 +85,13 @@ export function draftFromSettings(settings: WorkloadOrchestratorSettingsWritable
   const d = settings.providers?.docker ?? {}
   const m = settings.providers?.manual ?? {}
   return {
-    provider: settings.provider ?? null,
+    selection: {
+      provider: settings.provider ?? null,
+      mirrors: (settings.mirrors ?? []).map((mi) => ({
+        matchRegistry: mi.matchRegistry,
+        mirrorRegistry: mi.mirrorRegistry,
+      })),
+    },
     kubernetes: {
       namespace: k.namespace ?? '',
       connectionMode: k.connectionMode ?? 'inCluster',
@@ -112,10 +122,6 @@ export function draftFromSettings(settings: WorkloadOrchestratorSettingsWritable
       }),
     },
     manual: { externalGatewayUrl: m.externalGatewayUrl ?? '' },
-    mirrors: (settings.mirrors ?? []).map((mi) => ({
-      matchRegistry: mi.matchRegistry,
-      mirrorRegistry: mi.mirrorRegistry,
-    })),
   }
 }
 
@@ -151,8 +157,8 @@ export function registryCredentialsAreValid(draft: SettingsDraft): boolean {
 
 export function buildSelection(draft: SettingsDraft): WorkloadOrchestratorConfig {
   return {
-    provider: draft.provider,
-    mirrors: draft.mirrors
+    provider: draft.selection.provider,
+    mirrors: draft.selection.mirrors
       .filter((m) => m.matchRegistry.trim().length > 0 || m.mirrorRegistry.trim().length > 0)
       .map((m) => ({ matchRegistry: m.matchRegistry.trim(), mirrorRegistry: m.mirrorRegistry.trim() })),
   }
