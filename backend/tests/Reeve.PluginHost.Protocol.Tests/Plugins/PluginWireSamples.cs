@@ -100,8 +100,6 @@ internal static class PluginWireSamples
         Add("populated", new NotifyRequest(InstanceId, "title", "message", "info", InstanceId), json.NotifyRequest);
         Add("unaddressed", new NotifyRequest(InstanceId, "title", "message", null, null), json.NotifyRequest);
         Add("populated", new TestNotifyResponse([new NotificationChannelResult("push", true, null)]), json.TestNotifyResponse);
-        Add("populated", new LogBatch(InstanceId, [new LogEntry(2, 7, "Started", "message", null), new LogEntry(4, 8, null, "failed", "trace")], 3), json.LogBatch);
-        Add("empty", new LogBatch(InstanceId, [], 0), json.LogBatch);
         Add("populated", new AuditRequest(InstanceId, "created", "device", InstanceId, InstanceId, JsonElement.Parse("""{"a":1}""")), json.AuditRequest);
         Add("unattributed", new AuditRequest(InstanceId, "created", "device", null, null, null), json.AuditRequest);
         Add("availability", DeviceEventRequest.Create(InstanceId, DeviceEventRequest.Availability, "src", online: true, observedAtUtc: At), json.DeviceEventRequest);

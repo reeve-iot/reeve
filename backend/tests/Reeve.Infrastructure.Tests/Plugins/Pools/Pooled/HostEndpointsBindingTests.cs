@@ -100,7 +100,7 @@ public sealed class HostEndpointsBindingTests
         var subject = Guid.NewGuid();
         var type = rig.BindType(subject);
 
-        await rig.CallJsonAsync(type.Binding, BaselineTargets.Log, JsonSerializer.SerializeToElement(new LogBatch(subject, [], 0), PoolPluginJson.Default.LogBatch));
+        await rig.CallJsonAsync(type.Binding, BaselineTargets.Audit, JsonSerializer.SerializeToElement(new AuditRequest(subject, "created", "device", null, null, null), PoolPluginJson.Default.AuditRequest));
         await rig.CallAsync(type, Probe, new InstanceRef(subject), PoolPluginJson.Default.InstanceRef);
 
         rig.Probed.Should().ContainSingle().Which.Should().BeSameAs(type.Binding);

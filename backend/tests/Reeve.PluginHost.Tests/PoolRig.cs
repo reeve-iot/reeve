@@ -37,7 +37,6 @@ internal sealed class PoolRig : IAsyncDisposable
     private readonly PoolFileDirectory filesDirectory;
     private bool plugsHang;
     private Hold? heldDeviceEvents;
-    private Hold? heldLogs;
 
     private PoolRig(Action<PluginLoadContext>? contextCreated, PoolSessionOptions? sessionOptions, Action<PluginLoadContext>? typeContextCreated, Action<string, string>? typeContextRetired)
     {
@@ -335,10 +334,13 @@ internal sealed class PoolRig : IAsyncDisposable
     public Task WaitForAsync<T>(int count) => WaitUntilAsync(() => recorded.OfType<T>().Count() >= count);
 
     public Task WaitForLogAsync(string message, int count = 1) =>
-        WaitUntilAsync(() => recorded.OfType<LogBatch>().SelectMany(batch => batch.Entries).Count(entry => entry.Message == message) >= count);
+        WaitUntilAsync(() => PluginLogs().Count(entry => entry.Message == message) >= count);
 
     public IReadOnlyList<string> LogMessages() =>
-        Recorded<LogBatch>().SelectMany(batch => batch.Entries).Select(entry => entry.Message).ToList();
+        PluginLogs().Select(entry => entry.Message).ToList();
+
+    public IReadOnlyList<RecordingLoggerFactory.Entry> PluginLogs() =>
+        Logs.Entries.Where(entry => entry.Category.StartsWith("Plugin.", StringComparison.Ordinal)).ToList();
 
     public IReadOnlyList<string?> Lanes
     {
@@ -368,8 +370,6 @@ internal sealed class PoolRig : IAsyncDisposable
     public Hold HoldDeviceEvents() => heldDeviceEvents = new Hold();
 
     public TeardownClock SessionEnd() => new(PoolInstanceHost.ShutdownBudget, HostTime);
-
-    public Hold HoldLogs() => heldLogs = new Hold();
 
     public async ValueTask DisposeAsync()
     {
@@ -447,16 +447,6 @@ internal sealed class PoolRig : IAsyncDisposable
     private void RegisterBackend()
     {
         Files.Register(Pair.A);
-        Pair.A.Handle(BaselineTargets.Log, PoolPluginJson.Default.LogBatch, PoolProtocolJson.Default.PoolEmpty, async (request, _, _) =>
-        {
-            Record(request);
-            if (Volatile.Read(ref heldLogs) is { } held)
-            {
-                await held.PassAsync();
-            }
-
-            return new PoolEmpty();
-        });
         Pair.A.Handle(BaselineTargets.DeviceEvent, PoolPluginJson.Default.DeviceEventRequest, PoolProtocolJson.Default.PoolEmpty, async (request, context, _) =>
         {
             if (Volatile.Read(ref heldDeviceEvents) is { } held)
