@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.PluginHost.Grains;
@@ -13,8 +14,7 @@ public sealed class SupervisorCoreTests
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
-    private static readonly IReadOnlyList<string> Contracts = ["input"];
-
+    
     private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero));
     private readonly ScriptedControl control = new();
     private static readonly OrderLog Order = new();
@@ -31,10 +31,10 @@ public sealed class SupervisorCoreTests
 
     public SupervisorCoreTests() => Order.Clear();
 
-    private SupervisorCore Core() => new(control, store, clock, "build-1", NullLogger.Instance);
+    private SupervisorCore Core(ILogger? logger = null) => new(control, store, clock, "build-1", logger ?? NullLogger.Instance);
 
     private static InstanceState.Running Running(long version) =>
-        new(Contracts, Build(version), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch));
+        new(["input"], Build(version), new byte[] { 1, 2 }, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 7);
 
     [Fact]
     public async Task An_older_set_sent_after_a_newer_one_starts_and_stops_nothing()
@@ -42,7 +42,7 @@ public sealed class SupervisorCoreTests
         var kept = Guid.NewGuid();
         var lagging = Guid.NewGuid();
         var core = Core();
-        control.Answer(kept, Running(1));
+        control.Answer(kept, () => Running(1));
         await core.EnsureAsync(Set(2, (kept, 1)));
         await control.Calls(1);
 
@@ -60,7 +60,7 @@ public sealed class SupervisorCoreTests
         var id = Guid.NewGuid();
         var core = Core();
         control.Hold(id, "start");
-        control.Answer(id, Running(1));
+        control.Answer(id, () => Running(1));
         await core.EnsureAsync(Set(2, (id, 1)));
         await control.Calls(1);
 
@@ -82,7 +82,7 @@ public sealed class SupervisorCoreTests
         control.Answer(id, new InstanceState.Failed(new Fault(InstanceFaults.StartFailed, "It broke.", NoData)));
         await core.EnsureAsync(Set(1, (id, 1)));
         await store.WhenWritten(state => state.Instances.Any(instance => instance.Phase == PersistedPhase.BackingOff));
-        control.Answer(id, Running(1));
+        control.Answer(id, () => Running(1));
 
         await core.EnsureAsync(Set(1, (id, 1)));
         await control.Calls(2);
@@ -107,7 +107,7 @@ public sealed class SupervisorCoreTests
         await core.EnsureAsync(Set(1, (id, 1)));
         control.Log.Should().HaveCount(2);
 
-        control.Answer(id, Running(1));
+        control.Answer(id, () => Running(1));
         clock.Advance(TimeSpan.FromSeconds(1));
         await core.EnsureAsync(Set(1, (id, 1)));
         await control.Calls(3);
@@ -130,7 +130,7 @@ public sealed class SupervisorCoreTests
                 new PersistedInstance(waiting, PersistedWant.Wanted, Build(1), PersistedPhase.BackingOff, 2, retryAt, 1, InstanceFaults.StartFailed, 7, 0, 0),
             ],
         };
-        control.Answer(wanted, Running(1));
+        control.Answer(wanted, () => Running(1));
         var core = Core();
 
         await core.ResumeAsync(persisted);
@@ -147,7 +147,7 @@ public sealed class SupervisorCoreTests
     {
         var id = Guid.NewGuid();
         var core = Core();
-        control.Answer(id, Running(1));
+        control.Answer(id, () => Running(1));
         await core.EnsureAsync(Set(1, (id, 1)));
         (await Operate(core, id, new InstanceOperation.Start())).Should().BeOfType<OperatorAnswer.Accepted>();
         control.Hold(id, "reload");
@@ -169,7 +169,7 @@ public sealed class SupervisorCoreTests
     {
         var id = Guid.NewGuid();
         var core = Core();
-        control.Answer(id, Running(1));
+        control.Answer(id, () => Running(1));
         store.Hold();
 
         var ensure = core.EnsureAsync(Set(1, (id, 1)));
@@ -187,8 +187,8 @@ public sealed class SupervisorCoreTests
         var kept = Guid.NewGuid();
         var refused = Guid.NewGuid();
         var core = Core();
-        control.Answer(kept, Running(1));
-        control.Answer(refused, Running(1));
+        control.Answer(kept, () => Running(1));
+        control.Answer(refused, () => Running(1));
         await core.EnsureAsync(Set(1, (kept, 1)));
         await control.Calls(1);
         store.FailNext = true;
@@ -209,7 +209,7 @@ public sealed class SupervisorCoreTests
     {
         var id = Guid.NewGuid();
         var core = Core();
-        control.Answer(id, Running(1));
+        control.Answer(id, () => Running(1));
         await core.EnsureAsync(Set(1, (id, 1)));
         await Operate(core, id, new InstanceOperation.Start());
         store.FailNext = true;
@@ -226,7 +226,7 @@ public sealed class SupervisorCoreTests
     {
         var id = Guid.NewGuid();
         var core = Core();
-        control.Answer(id, Running(1));
+        control.Answer(id, () => Running(1));
         await core.EnsureAsync(Set(6, (id, 1)));
         await Operate(core, id, new InstanceOperation.Start());
 
@@ -242,7 +242,7 @@ public sealed class SupervisorCoreTests
     {
         var id = Guid.NewGuid();
         var core = Core();
-        control.Answer(id, Running(1));
+        control.Answer(id, () => Running(1));
         await core.EnsureAsync(Set(1, (id, 1)));
         await Operate(core, id, new InstanceOperation.Start());
 
@@ -263,7 +263,7 @@ public sealed class SupervisorCoreTests
     {
         var id = Guid.NewGuid();
         var core = Core();
-        control.Answer(id, Running(1));
+        control.Answer(id, () => Running(1));
         await core.EnsureAsync(Set(6, (id, 1)));
         await Operate(core, id, new InstanceOperation.Start());
 
@@ -297,7 +297,7 @@ public sealed class SupervisorCoreTests
     {
         var id = Guid.NewGuid();
         var core = Core();
-        control.Answer(id, Running(1));
+        control.Answer(id, () => Running(1));
         await core.EnsureAsync(Set(1, (id, 1)));
         await Operate(core, id, new InstanceOperation.Start());
         var incarnation = core.Observed().Instances.Single().Incarnation;
@@ -309,6 +309,81 @@ public sealed class SupervisorCoreTests
         swept.Instances.Single().State.Should().BeOfType<InstanceState.Running>();
         core.Observed().Instances.Single().Incarnation.Should().Be(incarnation);
         control.Log.Should().Equal($"start:{id}", $"start:{id}");
+    }
+
+    [Fact]
+    public async Task A_reload_is_not_ordered_against_the_set_so_a_replica_one_entry_behind_can_still_reload()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        control.Answer(id, () => Running(1));
+        await core.EnsureAsync(Set(6, (id, 1)));
+        await Operate(core, id, new InstanceOperation.Start());
+
+        var reload = await core.OperateAsync(id, new InstanceOperation.Reload(), 5);
+        var stop = await core.OperateAsync(id, new InstanceOperation.Stop(), 5);
+        var start = await core.OperateAsync(id, new InstanceOperation.Start(), 5);
+
+        reload.Should().BeOfType<OperatorAnswer.Accepted>();
+        stop.Should().BeOfType<OperatorAnswer.Stale>();
+        start.Should().BeOfType<OperatorAnswer.Stale>();
+        control.Log.Should().Equal($"start:{id}", $"reload:{id}");
+    }
+
+    [Fact]
+    public async Task An_ignored_older_set_is_warned_about_once_for_each_pair_of_generations()
+    {
+        var logs = new RecordingLoggerFactory();
+        var core = Core(logs.CreateLogger("supervisor"));
+        await core.EnsureAsync(Set(5));
+
+        await core.EnsureAsync(Set(3));
+        await core.EnsureAsync(Set(3));
+        await core.EnsureAsync(Set(2));
+
+        var warnings = logs.Entries.Where(entry => entry.Level == LogLevel.Warning).Select(entry => entry.Message).ToList();
+        warnings.Should().HaveCount(2);
+        warnings[0].Should().Contain("3").And.Contain("5");
+        warnings[1].Should().Contain("2").And.Contain("5");
+    }
+
+    [Fact]
+    public async Task An_unreadable_secret_backs_off_and_is_tried_again_at_the_sweep()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        control.Answer(id, new InstanceState.Failed(new Fault(InstanceFaults.SecretsUnreadable, "The key ring cannot read them.", NoData)));
+        await core.EnsureAsync(Set(1, (id, 1)));
+        await store.WhenWritten(state => state.Instances.Any(instance => instance.Phase == PersistedPhase.BackingOff));
+        control.Answer(id, () => Running(1));
+
+        var swept = await core.EnsureAsync(Set(1, (id, 1)));
+        await control.Calls(2);
+        await Operate(core, id, new InstanceOperation.Start());
+
+        swept.Instances.Single().State.Should().BeOfType<InstanceState.Starting>();
+        core.Observed().Instances.Single().State.Should().BeOfType<InstanceState.Running>();
+    }
+
+    [Fact]
+    public async Task A_resumed_instance_that_was_stopping_after_a_failed_start_is_stopped_and_then_waits_out_its_back_off()
+    {
+        var id = Guid.NewGuid();
+        var retryAt = clock.GetUtcNow() + SupervisorTimings.EnsureInterval;
+        var persisted = new SupervisorState
+        {
+            Generation = 3,
+            Instances = [new PersistedInstance(id, PersistedWant.Wanted, Build(1), PersistedPhase.Unknown, 2, retryAt, 1, null, 3, 0, 0)],
+        };
+        control.Answer(id, () => Running(1));
+        var core = Core();
+
+        await core.ResumeAsync(persisted);
+        await control.Calls(1);
+        var early = await core.EnsureAsync(Set(3, (id, 1)));
+
+        control.Log.Should().Equal($"stop:{id}");
+        early.Instances.Single().State.Should().NotBeOfType<InstanceState.Starting>();
     }
 
     private sealed class OrderLog
@@ -418,7 +493,7 @@ public sealed class SupervisorCoreTests
     {
         private readonly object gate = new();
         private readonly List<string> log = [];
-        private readonly Dictionary<Guid, InstanceState> answers = [];
+        private readonly Dictionary<Guid, Func<InstanceState>> answers = [];
         private readonly Dictionary<(Guid, string), TaskCompletionSource> holds = [];
         private readonly HashSet<(Guid, string)> overruns = [];
         private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
@@ -434,7 +509,9 @@ public sealed class SupervisorCoreTests
             }
         }
 
-        public void Answer(Guid id, InstanceState state)
+        public void Answer(Guid id, InstanceState state) => Answer(id, () => state);
+
+        public void Answer(Guid id, Func<InstanceState> state)
         {
             lock (gate)
             {
@@ -516,7 +593,7 @@ public sealed class SupervisorCoreTests
             {
                 return overruns.Contains((instanceId, step))
                     ? throw new TimeoutException("The call overran.")
-                    : step == "stop" ? new InstanceState.Stopped() : answers[instanceId];
+                    : step == "stop" ? new InstanceState.Stopped() : answers[instanceId]();
             }
         }
     }

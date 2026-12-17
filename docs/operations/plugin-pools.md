@@ -540,6 +540,16 @@ The pool and the backend are always the same build. After an upgrade a pool of t
 release is the backup taken before the upgrade ([upgrading](upgrading.md#the-full-stop)); the pools then run the image
 that release recorded.
 
+## After a restore of the application database
+
+A pool's supervisor keeps the generation of the last desired set it took, in the Orleans database. A restore of the
+application database that keeps the Orleans database sets the backend's generation back below it, and the supervisor then
+ignores every set the backend sends: no instance of the pool starts, stops or reloads, and the backend logs a Warning that
+names both generations ("A desired set of generation ... was ignored"). After restoring the application database, empty
+the Orleans database as well: drop it and create it again as at the first deployment, then restart the backend, which
+installs the Orleans scripts into an empty database at its start. Nothing in it needs a backup, because the pools'
+memberships, the supervisors' sets and the instances' drain states are rebuilt or lost at the cost of one drain.
+
 ## Reverse proxies
 
 The frontend's nginx proxies `/ws/pools/` to the backend with the upgrade headers and the one-hour timeouts of

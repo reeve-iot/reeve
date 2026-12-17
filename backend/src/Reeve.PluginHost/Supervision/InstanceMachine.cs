@@ -46,10 +46,7 @@ internal static class InstanceMachine
         InstanceOperation.Start => entry is { Want: not Want.Unwanted } ? null : NotEnabled(instanceId, "starting it"),
         InstanceOperation.Reload => entry switch
         {
-            { Want: not Want.Unwanted, Phase: InstancePhase.Running or InstancePhase.Reloading } => null,
-            { Want: not Want.Unwanted, Phase: InstancePhase.Confirming } => new OperatorAnswer.Refused(
-                OperatorCodes.Busy,
-                $"Plugin instance '{instanceId}' is verifying that it runs. Try the reload again in a moment."),
+            { Want: not Want.Unwanted, Phase: InstancePhase.Running or InstancePhase.Reloading or InstancePhase.Confirming } => null,
             { Want: not Want.Unwanted } => new OperatorAnswer.Refused(
                 OperatorCodes.NotRunning,
                 $"Plugin instance '{instanceId}' is not running. Check its health for the reason."),
@@ -78,6 +75,7 @@ internal static class InstanceMachine
     {
         (_, InstancePhase.Starting or InstancePhase.Reloading or InstancePhase.Stopping) => new Verdict.Pending(),
         (OperatorGoal.Stopped, InstancePhase.Confirming) => new Verdict.Pending(),
+        (OperatorGoal.Reloaded, InstancePhase.Confirming { ReloadAfter: true }) => new Verdict.Pending(),
         (OperatorGoal.Stopped, InstancePhase.Unknown unknown) => Answer(Refused(unknown.Fault)),
         (OperatorGoal.Stopped, _) => Answer(new OperatorAnswer.Accepted()),
         (_, InstancePhase.Running or InstancePhase.Confirming) => Answer(new OperatorAnswer.Accepted()),
@@ -106,8 +104,8 @@ internal static class InstanceMachine
 
     public static long IncarnationOf(InstanceEntry entry) => entry.Phase switch
     {
-        InstancePhase.Running running => running.Incarnation,
-        InstancePhase.Confirming confirming => confirming.Previous.Incarnation,
+        InstancePhase.Running running => running.Observed.Incarnation,
+        InstancePhase.Confirming confirming => confirming.Previous.Observed.Incarnation,
         _ => 0,
     };
 
@@ -156,21 +154,19 @@ internal static class InstanceMachine
 
     private static InstanceStep StartSettled(InstanceEntry entry, InstanceState result, DateTimeOffset now) => entry.Phase switch
     {
-        InstancePhase.Starting starting => Settle(entry, starting.On, starting.At, starting.Attempts, null, result, now),
-        InstancePhase.Reloading reloading => Settle(entry, reloading.On, reloading.At, 0, null, result, now),
-        InstancePhase.Confirming confirming => Settle(entry, confirming.Previous.Observed.LoadedBuild, entry.Generation, 0, confirming.Previous, result, now),
+        InstancePhase.Starting starting => Settle(entry, starting.On, starting.At, starting.Attempts, false, result, now),
+        InstancePhase.Reloading reloading => Settle(entry, reloading.On, reloading.At, 0, false, result, now),
+        InstancePhase.Confirming confirming => Settle(entry, confirming.Previous.Observed.LoadedBuild, entry.Generation, 0, confirming.ReloadAfter, result, now),
         _ => Keep(entry),
     };
 
-    private static InstanceStep Settle(InstanceEntry entry, InstanceBuild started, long at, int attempts, InstancePhase.Running? previous, InstanceState result, DateTimeOffset now) => result switch
+    private static InstanceStep Settle(InstanceEntry entry, InstanceBuild started, long at, int attempts, bool reloadAfter, InstanceState result, DateTimeOffset now) => result switch
     {
-        InstanceState.Running running => Reconcile(entry with { Phase = new InstancePhase.Running(running, IncarnationAfter(previous, running, now)) }, now, sweep: false),
+        InstanceState.Running running when reloadAfter && entry.Want == Want.Wanted => Restart(entry with { Phase = new InstancePhase.Running(running) }),
+        InstanceState.Running running => Reconcile(entry with { Phase = new InstancePhase.Running(running) }, now, sweep: false),
         InstanceState.Failed failed => Reconcile(entry with { Phase = Failure(started, at, attempts, failed.Fault, now) }, now, sweep: false),
         _ => Reconcile(entry with { Phase = Failure(started, at, attempts, Unexpected(result), now) }, now, sweep: false),
     };
-
-    private static long IncarnationAfter(InstancePhase.Running? previous, InstanceState.Running running, DateTimeOffset now) =>
-        previous is not null && previous.Observed == running ? previous.Incarnation : now.UtcTicks;
 
     private static InstanceStep StopSettled(InstanceEntry entry, Fault? failure, DateTimeOffset now) => (entry.Phase, failure) switch
     {
@@ -179,8 +175,12 @@ internal static class InstanceMachine
         _ => Keep(entry),
     };
 
-    private static InstanceStep Reload(InstanceEntry entry) =>
-        entry.Phase is InstancePhase.Running ? Restart(entry) : Keep(entry);
+    private static InstanceStep Reload(InstanceEntry entry) => entry.Phase switch
+    {
+        InstancePhase.Running => Restart(entry),
+        InstancePhase.Confirming confirming => Keep(entry with { Phase = confirming with { ReloadAfter = true } }),
+        _ => Keep(entry),
+    };
 
     private static InstancePhase Failure(InstanceBuild build, long at, int attempts, Fault fault, DateTimeOffset now)
     {
@@ -252,5 +252,4 @@ internal static class OperatorCodes
 {
     public const string NotEnabled = "instance_not_enabled";
     public const string NotRunning = "instance_not_running";
-    public const string Busy = "instance_busy";
 }

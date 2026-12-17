@@ -4,12 +4,12 @@ public static class SupervisorTimings
 {
     public const int StepSeconds = 30;
     public const int CaptureSeconds = 5;
-    public const int StepsInWorstReload = 6;
+    public const int StepsInWorstReload = 9;
     public const int MarginSeconds = 30;
     public const int WorstReloadSeconds = CaptureSeconds + (StepsInWorstReload * StepSeconds);
 
-    public const string LifecycleCeiling = "00:04:00";
-    public const string OperateCeiling = "00:08:00";
+    public const string LifecycleCeiling = "00:06:00";
+    public const string OperateCeiling = "00:11:00";
 
     public static readonly TimeSpan EnsureInterval = TimeSpan.FromSeconds(30);
 

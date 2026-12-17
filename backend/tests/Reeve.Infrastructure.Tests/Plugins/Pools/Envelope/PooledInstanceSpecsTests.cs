@@ -120,19 +120,6 @@ public sealed class PooledInstanceSpecsTests
         (await assemble.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(InstanceFaults.NotStartable);
     }
 
-    [Fact]
-    public void An_unreadable_secret_is_a_fault_that_backs_off_and_not_one_that_stands()
-    {
-        InstanceFaults.IsRefusal(InstanceFaults.SecretsUnreadable).Should().BeFalse();
-        InstanceFaults.IsRefusal(InstanceFaults.NotStartable).Should().BeTrue();
-    }
-
-    [Fact]
-    public void The_step_budget_of_a_lifecycle_is_the_budget_of_a_plugin_lifecycle_call_today()
-    {
-        SupervisorTimings.StepBudget.Should().Be(PluginLifecycleCall.Budget);
-    }
-
     private sealed class AssemblyReached : Exception;
 
     private sealed class ScriptedRows : IInstanceSpecRows

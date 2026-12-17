@@ -370,4 +370,30 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
         running.Should().BeOfType<OperatorAnswer.Accepted>();
         runtime.Count("create").Should().Be(2);
     }
+
+    [Fact]
+    public async Task A_healthy_instance_keeps_its_incarnation_through_sweeps_and_a_reload_gives_it_a_new_one()
+    {
+        var id = Guid.NewGuid();
+        await supervisor.Ensure(Set(1, (id, 1)));
+        await Settled(id);
+        var first = IncarnationOf(await supervisor.Ensure(Set(0)), id);
+
+        await supervisor.Ensure(Set(1, (id, 1)));
+        await Settled(id);
+        await supervisor.Ensure(Set(1, (id, 1)));
+        await Settled(id);
+        var swept = IncarnationOf(await supervisor.Ensure(Set(0)), id);
+        await supervisor.Ensure(Set(2, (id, 2)));
+        await runtime.Reached("create", 2).WaitAsync(Guard);
+        await Settled(id);
+        var reloaded = IncarnationOf(await supervisor.Ensure(Set(0)), id);
+
+        first.Should().BeGreaterThan(0);
+        swept.Should().Be(first);
+        reloaded.Should().NotBe(first);
+        runtime.Count("create").Should().Be(2);
+    }
+
+    private static long IncarnationOf(PoolObserved observed, Guid id) => observed.Instances.Single(instance => instance.InstanceId == id).Incarnation;
 }

@@ -16,6 +16,7 @@ public sealed class InstanceMachineTests
     private static readonly InstanceBuild V3 = new("fixture.plugin", "sha-1", null, 3);
     private static readonly IReadOnlyList<string> Contracts = ["input"];
     private static readonly Fault Transient = new(InstanceFaults.StartFailed, "It broke.", NoData);
+    private static readonly Fault Secrets = new(InstanceFaults.SecretsUnreadable, "The key ring cannot read them.", NoData);
     private static readonly Fault Overrun = new(InstanceFaults.LifecycleTimeout, "It overran.", NoData);
     private static readonly Fault Refusal = new(InstanceFaults.NotStartable, "It is not startable.", NoData);
 
@@ -87,8 +88,14 @@ public sealed class InstanceMachineTests
         new("an operator start during a stop starts after it", Entry(Want.Held, V1, Stopping()), new InstanceEvent.OperatorStart(), Entry(Want.Wanted, V1, Stopping())),
         new("an operator reload reloads a running instance", Entry(Want.Wanted, V1, Running(V1)), new InstanceEvent.OperatorReload(), Entry(Want.Wanted, V1, Reloading()), Reload(V1)),
         new("a sweep confirms a running instance with an idempotent start", Entry(Want.Wanted, V1, Running(V1)), new InstanceEvent.Sweep(), Entry(Want.Wanted, V1, Confirming(V1)), Start(V1)),
-        new("a confirmed instance keeps its incarnation", Entry(Want.Wanted, V1, Confirming(V1, 77)), new InstanceEvent.StartSettled(RunningState(V1)), Entry(Want.Wanted, V1, Running(V1, 77))),
-        new("a confirmation that finds another state takes a new incarnation", Entry(Want.Wanted, V1, Confirming(V1, 77)), new InstanceEvent.StartSettled(RunningState(V1, "other")), Entry(Want.Wanted, V1, new InstancePhase.Running(RunningState(V1, "other"), T0.UtcTicks))),
+        new("a confirmed instance keeps its incarnation", Entry(Want.Wanted, V1, Confirming(V1, 77)), new InstanceEvent.StartSettled(RunningState(V1, "", 77)), Entry(Want.Wanted, V1, Running(V1, 77))),
+        new("a confirmation of the same incarnation refreshes the health and keeps it", Entry(Want.Wanted, V1, Confirming(V1, 77)), new InstanceEvent.StartSettled(RunningState(V1, "fresh", 77)), Entry(Want.Wanted, V1, new InstancePhase.Running(RunningState(V1, "fresh", 77)))),
+        new("a confirmation that finds another incarnation takes it", Entry(Want.Wanted, V1, Confirming(V1, 77)), new InstanceEvent.StartSettled(RunningState(V1, "", 78)), Entry(Want.Wanted, V1, Running(V1, 78))),
+        new("a reload that lands during a confirmation waits for it", Entry(Want.Wanted, V1, Confirming(V1)), new InstanceEvent.OperatorReload(), Entry(Want.Wanted, V1, Confirming(V1, 1, true))),
+        new("a confirmation that settles runs the reload that waited", Entry(Want.Wanted, V1, Confirming(V1, 1, true)), new InstanceEvent.StartSettled(RunningState(V1)), Entry(Want.Wanted, V1, Reloading(V1)), Reload(V1)),
+        new("a dismissed instance does not reload after its confirmation", Entry(Want.Unwanted, V1, Confirming(V1, 1, true)), new InstanceEvent.StartSettled(RunningState(V1)), Entry(Want.Unwanted, V1, Stopping()), new InstanceEffect.Stop()),
+        new("an unreadable secret backs off like any failed start", Entry(Want.Wanted, V1, Starting()), new InstanceEvent.StartSettled(Failed(Secrets)), Entry(Want.Wanted, V1, BackingOff(1, T0, 1, Secrets))),
+        new("an unreadable secret is tried again at the sweep that finds it due", Entry(Want.Wanted, V1, BackingOff(1, T0, 1, Secrets)), new InstanceEvent.Sweep(), Entry(Want.Wanted, V1, Starting(1)), Start(V1)),
         new("a confirmation that fails backs off", Entry(Want.Wanted, V1, Confirming(V1)), new InstanceEvent.StartSettled(Failed(Transient)), Entry(Want.Wanted, V1, BackingOff(1, T0, 1))),
         new("a dismissal during a confirmation waits for it", Entry(Want.Wanted, V1, Confirming(V1)), new InstanceEvent.Dismiss(), Entry(Want.Unwanted, V1, Confirming(V1))),
         new("a start that outruns its budget leaves the instance unknown until it is stopped", Entry(Want.Wanted, V1, Starting()), new InstanceEvent.StartSettled(Failed(Overrun)), Entry(Want.Wanted, V1, Unknown(Overrun, BackingOff(1, T0, 1, Overrun)))),
@@ -161,7 +168,7 @@ public sealed class InstanceMachineTests
         (Entry(Want.Wanted, V1, Running(V1)), new InstanceOperation.Reload(), null),
         (Entry(Want.Wanted, V1, Reloading()), new InstanceOperation.Reload(), null),
         (Entry(Want.Wanted, V1, Starting()), new InstanceOperation.Reload(), OperatorCodes.NotRunning),
-        (Entry(Want.Wanted, V1, Confirming(V1)), new InstanceOperation.Reload(), OperatorCodes.Busy),
+        (Entry(Want.Wanted, V1, Confirming(V1)), new InstanceOperation.Reload(), null),
         (Entry(Want.Wanted, V1, BackingOff(1, T0, 1)), new InstanceOperation.Reload(), OperatorCodes.NotRunning),
         (Entry(Want.Wanted, V1, Refused(V1)), new InstanceOperation.Reload(), OperatorCodes.NotRunning),
         (Entry(Want.Held, V1, Absent()), new InstanceOperation.Reload(), OperatorCodes.NotRunning),
@@ -199,6 +206,7 @@ public sealed class InstanceMachineTests
         (OperatorGoal.Stopped, Entry(Want.Held, V1, Unknown(Transient)), InstanceFaults.StartFailed),
         (OperatorGoal.Started, Entry(Want.Wanted, V1, Starting()), "pending"),
         (OperatorGoal.Reloaded, Entry(Want.Wanted, V1, Confirming(V1)), nameof(OperatorAnswer.Accepted)),
+        (OperatorGoal.Reloaded, Entry(Want.Wanted, V1, Confirming(V1, 1, true)), "pending"),
         (OperatorGoal.Stopped, Entry(Want.Held, V1, Confirming(V1)), "pending"),
         (OperatorGoal.Started, Entry(Want.Wanted, V1, Reloading()), "pending"),
         (OperatorGoal.Started, Entry(Want.Wanted, V1, Running(V1)), nameof(OperatorAnswer.Accepted)),
@@ -258,7 +266,7 @@ public sealed class InstanceMachineTests
 
     private static InstancePhase Refused(InstanceBuild build, long at = 1) => new InstancePhase.Refused(Refusal, build, at);
 
-    private static InstancePhase Confirming(InstanceBuild build, long incarnation = 0) => new InstancePhase.Confirming(new InstancePhase.Running(RunningState(build), incarnation == 0 ? T0.UtcTicks : incarnation));
+    private static InstancePhase Confirming(InstanceBuild build, long incarnation = 1, bool reloadAfter = false) => new InstancePhase.Confirming(new InstancePhase.Running(RunningState(build, "", incarnation)), reloadAfter);
 
     private static InstancePhase Absent() => new InstancePhase.Absent();
 
@@ -266,13 +274,13 @@ public sealed class InstanceMachineTests
 
     private static InstancePhase Reloading(InstanceBuild? on = null) => new InstancePhase.Reloading(on ?? V1, 1);
 
-    private static InstancePhase Running(InstanceBuild build, long incarnation = 0) => new InstancePhase.Running(RunningState(build), incarnation == 0 ? T0.UtcTicks : incarnation);
+    private static InstancePhase Running(InstanceBuild build, long incarnation = 1) => new InstancePhase.Running(RunningState(build, "", incarnation));
 
     private static InstancePhase BackingOff(int attempts, DateTimeOffset retryAt, long failedOn, Fault? fault = null) =>
         new InstancePhase.BackingOff(attempts, retryAt, failedOn, fault ?? Transient);
 
-    private static InstanceState.Running RunningState(InstanceBuild build, string message = "") =>
-        new(Contracts, build, ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, message.Length == 0 ? null : message, T0));
+    private static InstanceState.Running RunningState(InstanceBuild build, string message = "", long incarnation = 1) =>
+        new(Contracts, build, ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, message.Length == 0 ? null : message, T0), incarnation);
 
     private static InstanceState.Failed Failed(Fault fault) => new(fault);
 

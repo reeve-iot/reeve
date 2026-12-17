@@ -71,6 +71,9 @@ internal static class SupervisorSnapshots
             persisted.FailedOnVersion,
             ResumedFault(persisted.FaultCode)),
         (PersistedWant.Wanted, PersistedPhase.Refused) => new InstancePhase.Refused(ResumedFault(persisted.FaultCode), persisted.Build, persisted.RefusedAt),
+        (PersistedWant.Wanted, PersistedPhase.Unknown) when persisted.RetryAt is { } retryAt => new InstancePhase.Unknown(
+            ResumedFault(persisted.FaultCode),
+            new InstancePhase.BackingOff(persisted.Attempts, retryAt, persisted.FailedOnVersion, ResumedFault(persisted.FaultCode))),
         _ => new InstancePhase.Unknown(ResumedFault(persisted.FaultCode), new InstancePhase.Absent()),
     };
 
@@ -78,9 +81,14 @@ internal static class SupervisorSnapshots
     {
         InstancePhase.BackingOff backingOff => Record(instanceId, entry, PersistedPhase.BackingOff, backingOff.Attempts, backingOff.RetryAt, backingOff.FailedOnVersion, backingOff.Fault.Code, 0),
         InstancePhase.Refused refused => Record(instanceId, entry, PersistedPhase.Refused, 0, null, 0, refused.Fault.Code, refused.At),
-        InstancePhase.Unknown or InstancePhase.Stopping => Record(instanceId, entry, PersistedPhase.Unknown, 0, null, 0, null, 0),
+        InstancePhase.Unknown unknown => Unfinished(instanceId, entry, unknown.After),
+        InstancePhase.Stopping stopping => Unfinished(instanceId, entry, stopping.After),
         _ => Record(instanceId, entry, PersistedPhase.Idle, 0, null, 0, null, 0),
     };
+
+    private static PersistedInstance Unfinished(Guid instanceId, InstanceEntry entry, InstancePhase after) => after is InstancePhase.BackingOff backingOff
+        ? Record(instanceId, entry, PersistedPhase.Unknown, backingOff.Attempts, backingOff.RetryAt, backingOff.FailedOnVersion, backingOff.Fault.Code, 0)
+        : Record(instanceId, entry, PersistedPhase.Unknown, 0, null, 0, null, 0);
 
     private static PersistedInstance Record(Guid instanceId, InstanceEntry entry, PersistedPhase phase, int attempts, DateTimeOffset? retryAt, long failedOnVersion, string? faultCode, long refusedAt) =>
         new(instanceId, WantOf(entry.Want), entry.Build, phase, attempts, retryAt, failedOnVersion, faultCode, entry.Generation, entry.HeldAt, refusedAt);

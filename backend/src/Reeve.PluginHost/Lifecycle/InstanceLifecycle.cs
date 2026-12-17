@@ -18,13 +18,15 @@ internal sealed partial class InstanceLifecycle(
 {
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
+    private static long tokens = DateTime.UtcNow.Ticks;
+
     private readonly SemaphoreSlim gate = new(1, 1);
     private Live? live;
 
     public bool IsRunning => Volatile.Read(ref live) is not null;
 
     public Task<InstanceState> StartAsync(InstanceBuild build, long generation) =>
-        SerializedAsync(async () => live is { } running ? RunningState(running) : await BeginAsync(build, generation, null).ConfigureAwait(true));
+        SerializedAsync(async () => live is { } running ? RunningState(await RefreshedAsync(running).ConfigureAwait(true)) : await BeginAsync(build, generation, null).ConfigureAwait(true));
 
     public Task<InstanceState> StopAsync() =>
         SerializedAsync(async () => live is null ? new InstanceState.Stopped() : await StopLiveAsync().ConfigureAwait(true));
@@ -53,6 +55,21 @@ internal sealed partial class InstanceLifecycle(
         }
     }
 
+    private async Task<Live> RefreshedAsync(Live running)
+    {
+        try
+        {
+            var refreshed = running with { Health = HealthOf(await BoundAsync(token => runtime.HealthAsync(instanceId, token)).ConfigureAwait(true)) };
+            Volatile.Write(ref live, refreshed);
+            return refreshed;
+        }
+        catch (Exception exception)
+        {
+            LogCleanupFailed(logger, exception, instanceId);
+            return running;
+        }
+    }
+
     private async Task<InstanceState> StopLiveAsync()
     {
         var captured = await CaptureAsync().ConfigureAwait(true);
@@ -61,7 +78,7 @@ internal sealed partial class InstanceLifecycle(
             return failed;
         }
 
-        await QuietlyAsync(KeepAsync(captured)).ConfigureAwait(true);
+        await QuietlyAsync(BoundAsync(_ => KeepAsync(captured))).ConfigureAwait(true);
         return new InstanceState.Stopped();
     }
 
@@ -76,7 +93,7 @@ internal sealed partial class InstanceLifecycle(
         var began = await BeginAsync(build, generation, captured).ConfigureAwait(true);
         if (began is InstanceState.Failed && captured is not null)
         {
-            await QuietlyAsync(KeepAsync(captured)).ConfigureAwait(true);
+            await QuietlyAsync(BoundAsync(_ => KeepAsync(captured))).ConfigureAwait(true);
         }
 
         return began;
@@ -98,7 +115,7 @@ internal sealed partial class InstanceLifecycle(
             attempted = true;
             var capabilities = await BoundAsync(token => runtime.CreateAsync(spec, token)).ConfigureAwait(true);
             var health = await BoundAsync(token => runtime.StartAsync(instanceId, token)).ConfigureAwait(true);
-            var running = new Live(build, spec.BindingId, capabilities, HealthOf(health));
+            var running = new Live(build, spec.BindingId, capabilities, HealthOf(health), Interlocked.Increment(ref tokens));
             Volatile.Write(ref live, running);
             await RestoreAsync(carried).ConfigureAwait(true);
             return RunningState(running);
@@ -200,7 +217,7 @@ internal sealed partial class InstanceLifecycle(
             LogRestoreFailed(logger, exception, instanceId);
         }
 
-        await QuietlyAsync(DiscardAsync()).ConfigureAwait(true);
+        await QuietlyAsync(BoundAsync(_ => DiscardAsync())).ConfigureAwait(true);
     }
 
     private Task KeepAsync(byte[]? captured) => captured switch
@@ -235,7 +252,8 @@ internal sealed partial class InstanceLifecycle(
             running.Capabilities.Contracts,
             running.Build,
             JsonSerializer.SerializeToUtf8Bytes(running.Capabilities.Facts, PoolPluginJson.Default.InstanceFacts),
-            running.Health);
+            running.Health,
+            running.Incarnation);
 
     private static InstanceHealth HealthOf(PluginHealthReport report) =>
         new(Enum.Parse<InstanceHealthStatus>(report.Status.ToString()), report.Message, report.CheckedAtUtc);
@@ -266,7 +284,7 @@ internal sealed partial class InstanceLifecycle(
     [LoggerMessage(Level = LogLevel.Debug, Message = "A cleanup step of the instance {InstanceId} failed.")]
     private static partial void LogCleanupFailed(ILogger logger, Exception exception, Guid instanceId);
 
-    private sealed record Live(InstanceBuild Build, Guid Binding, InstanceCapabilities Capabilities, InstanceHealth Health);
+    private sealed record Live(InstanceBuild Build, Guid Binding, InstanceCapabilities Capabilities, InstanceHealth Health, long Incarnation);
 
     private sealed class StartRefused(Fault fault) : Exception(fault.Message)
     {

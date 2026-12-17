@@ -6,11 +6,14 @@ namespace Reeve.PluginHost.Supervision;
 
 internal sealed partial class SupervisorCore(IInstanceControl control, ISupervisorStore store, TimeProvider clock, string poolBuild, ILogger logger)
 {
+    private const int MaxWarnedPairs = 64;
+
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
     private readonly SemaphoreSlim mutation = new(1, 1);
     private readonly Lock gate = new();
     private readonly Dictionary<Guid, List<Waiter>> waiters = [];
+    private readonly HashSet<(long Held, long Incoming)> staleWarned = [];
 
     private Dictionary<Guid, InstanceEntry> entries = [];
     private long generation;
@@ -40,7 +43,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         {
             if (desired.Generation < generation)
             {
-                LogStaleSet(logger, desired.Generation, generation);
+                WarnStale(desired.Generation);
                 return Observed();
             }
 
@@ -70,7 +73,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         await mutation.WaitAsync().ConfigureAwait(true);
         try
         {
-            if (operatorGeneration < generation)
+            if (operation is not InstanceOperation.Reload && operatorGeneration < generation)
             {
                 return new OperatorAnswer.Stale(generation);
             }
@@ -126,6 +129,26 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
             }
 
             waiters.Clear();
+        }
+    }
+
+    private void WarnStale(long incoming)
+    {
+        var pair = (generation, incoming);
+        bool first;
+        lock (gate)
+        {
+            first = staleWarned.Add(pair);
+            if (staleWarned.Count > MaxWarnedPairs)
+            {
+                staleWarned.Clear();
+                staleWarned.Add(pair);
+            }
+        }
+
+        if (first)
+        {
+            LogStaleSet(logger, incoming, pair.generation);
         }
     }
 
@@ -265,7 +288,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "A desired set of generation {Generation} was ignored; the supervisor holds generation {Held}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A desired set of generation {Generation} was ignored; the supervisor holds generation {Held}. If the application database was restored while the Orleans database was kept, clear the Orleans database.")]
     private static partial void LogStaleSet(ILogger logger, long generation, long held);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A lifecycle call ({Effect}) of the instance {InstanceId} failed.")]

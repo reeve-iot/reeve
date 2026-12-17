@@ -295,6 +295,41 @@ public sealed class InstanceLifecycleTests
     }
 
     [Fact]
+    public async Task A_step_is_cut_after_thirty_seconds_and_not_before()
+    {
+        runtime.Hold("create");
+        var start = Lifecycle().StartAsync(V1, 1);
+        await runtime.Reached("create");
+
+        clock.Advance(TimeSpan.FromSeconds(29));
+        var before = start.IsCompleted;
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var state = await start.WaitAsync(Guard);
+
+        before.Should().BeFalse();
+        state.Should().BeOfType<InstanceState.Failed>().Which.Fault.Code.Should().Be(InstanceFaults.LifecycleTimeout);
+    }
+
+    [Fact]
+    public async Task An_instance_keeps_its_incarnation_while_it_runs_and_a_reload_gives_it_a_new_one_and_a_confirmation_refreshes_the_health()
+    {
+        var lifecycle = Lifecycle();
+        var first = (await lifecycle.StartAsync(V1, 1)).Should().BeOfType<InstanceState.Running>().Subject;
+        runtime.HealthMessage = "fresh";
+
+        var again = (await lifecycle.StartAsync(V1, 1)).Should().BeOfType<InstanceState.Running>().Subject;
+        var third = (await lifecycle.StartAsync(V1, 1)).Should().BeOfType<InstanceState.Running>().Subject;
+        var reloaded = (await lifecycle.ReloadAsync(V2, 1)).Should().BeOfType<InstanceState.Running>().Subject;
+
+        again.Incarnation.Should().Be(first.Incarnation);
+        third.Incarnation.Should().Be(first.Incarnation);
+        again.Facts.ToArray().Should().Equal(first.Facts.ToArray());
+        again.Health.Message.Should().Be("fresh");
+        first.Health.Message.Should().BeNull();
+        reloaded.Incarnation.Should().NotBe(first.Incarnation);
+    }
+
+    [Fact]
     public void The_budgets_of_a_lifecycle_derive_from_its_steps_and_the_waits_above_them_cover_the_worst_case()
     {
         var worstReload = SupervisorTimings.CaptureBudget + (SupervisorTimings.StepsInWorstReload * SupervisorTimings.StepBudget);
@@ -447,8 +482,10 @@ public sealed class InstanceLifecycleTests
 
         public Task DisposeAsync(Guid instanceId, CancellationToken cancellationToken) => StepAsync("dispose", () => 0, cancellationToken);
 
+        public string? HealthMessage { get; set; }
+
         public Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken) =>
-            Task.FromResult(new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch));
+            Task.FromResult(new PluginHealthReport(PluginHealthStatus.Healthy, HealthMessage, DateTimeOffset.UnixEpoch));
 
         private TaskCompletionSource ReachedSignal(string step)
         {

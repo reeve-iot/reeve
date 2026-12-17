@@ -4198,9 +4198,9 @@ id), and each instance is `IPluginInstanceGrain` (keyed by the instance id). The
 its caller sends it on every change and every 30 seconds (`SupervisorTimings.EnsureInterval`). An
 instance's lifecycle methods (`Start`, `Stop`, `Reload`, `Health`) are called by the supervisor only, because the lifecycle
 targets stay out of reach of `Call`. Any typed grain call that a caller awaits goes through `EnvelopeSend` or a `WaitAsync` on its
-own deadline and clock, so a dead silo is noticed at that deadline and not at Orleans' 30 seconds. `Start`, `Stop` and `Reload` carry `[ResponseTimeout("00:04:00")]` and `Operate`
-`[ResponseTimeout("00:08:00")]`. The supervisor bounds each of its lifecycle calls at `SupervisorTimings.LifecycleBudget`, which
-is derived: the worst reload (the capture, then a disposal, a spec pull, a create, a start, a restore and a cleanup of 30 seconds each) plus a margin of 30 seconds.
+own deadline and clock, so a dead silo is noticed at that deadline and not at Orleans' 30 seconds. `Start`, `Stop` and `Reload` carry `[ResponseTimeout("00:06:00")]` and `Operate`
+`[ResponseTimeout("00:11:00")]`. The supervisor bounds each of its lifecycle calls at `SupervisorTimings.LifecycleBudget`, which
+is derived: the worst failing reload (the capture, then nine steps of 30 seconds: the disposal, the release, the spec pull, the create, the start, and the cleanup after a failed start with its disposal, release and drain write) plus a margin of 30 seconds.
 The ceilings lie above it, and `Operate` above two budgets, because an operator's start can wait for a stop in flight first.
 
 **The desired set.** `DesiredInstances` is the set of enabled instances of the pool's types, each with its
@@ -4208,7 +4208,7 @@ The ceilings lie above it, and `Operate` above two budgets, because an operator'
 it was read from. The supervisor holds one generation. A set with a lower generation is ignored in full: nothing it lists is
 started and nothing it omits is stopped, and the answer is the supervisor's own `PoolObserved`. A set with the held
 generation applies nothing new and is the 30-second sweep: it retries what is due and asks the grain of every running instance for an idempotent `Start`, so an activation that was lost is made again. A set with a higher generation replaces the
-held one: each listed instance is desired with its build and each known instance that is not listed is dismissed.
+held one: each listed instance is desired with its build and each known instance that is not listed is dismissed. A set that is ignored is logged at Warning with both generations, once for each pair of them ([after a restore](../operations/plugin-pools.md#after-a-restore-of-the-application-database)).
 
 **One transition function.** `InstanceMachine.Transition(entry, event, now)` is a pure function from an instance's state and
 an event to its new state and the effects to run (`Start`, `Reload`, `Stop`); the grain only runs the effects and feeds each
@@ -4220,11 +4220,11 @@ phase:
 | `Absent` | No instance runs |
 | `Starting`, `Reloading` | A lifecycle step is in flight; it records the build and the generation it started with |
 | `Running` | The instance runs the build it reports |
-| `Confirming` | A running instance is asked for an idempotent `Start` at a sweep; it is observed as running meanwhile and keeps its incarnation when the answer is the same |
+| `Confirming` | A running instance is asked for an idempotent `Start` at a sweep; it is observed as running meanwhile. The answer refreshes the health and keeps the incarnation: the instance grain stamps an incarnation token when it begins an instance (a start or a reload) and every `Running` answer carries it, so a healthy instance keeps its incarnation across sweeps and a reload gives it a new one. A reload that lands meanwhile waits for the confirmation and then runs |
 | `BackingOff` | The last start failed; the next try is due at `RetryAt` |
 | `Refused` | The spec was refused for good (`instance_not_startable`); it stands until the build changes, a set of a newer generation lists the instance, or an operator starts it |
 | `Stopping` | A stop is in flight; it records the phase that follows it |
-| `Unknown` | The outcome of a step is not known (a lifecycle timeout or an unconfirmed call) or a stop failed; the next sweep, dismissal or operator stop issues an idempotent `Stop` first, and the phase that follows is the back-off of the failed start |
+| `Unknown` | The outcome of a step is not known (a lifecycle timeout or an unconfirmed call) or a stop failed; the next sweep, dismissal or operator stop issues an idempotent `Stop` first, and the phase that follows is the back-off of the failed start, which is stored with it and resumed after a restart |
 
 At most one effect is in flight per instance: an event that arrives meanwhile only changes the want or the build, and the
 completion decides what follows from the want at that moment, so a set that arrived during a start decides what the start's
@@ -4239,7 +4239,7 @@ ran on ends the back-off at once and resets the attempts. A started instance res
 and `Refused(code, message)` otherwise, with today's refusals: a start or a reload of an instance that is not in the desired
 set is `instance_not_enabled` ("Enable it before ..."), a reload of an instance that is in the set and is not running is
 `instance_not_running` ("Check its health for the reason"), and a start or reload that ends in a failure answers that failure's code and
-message. A reload of an instance that is verifying that it runs answers `instance_busy`. A stop of an instance that does not run is `Accepted`. A start ends a back-off and a refusal. A stop holds the
+message. A reload is not ordered against the desired sets, so a replica one entry behind can still reload; only a stop and a start can be stale. A stop of an instance that does not run is `Accepted`. A start ends a back-off and a refusal. A stop holds the
 instance stopped at the generation it was read at, until an operator starts it or a desired set of a strictly newer generation lists it again; a disable followed by an enable cannot be undone by the late stop. `Operate` waits for the instance to settle, so the backend replica that took the API call
 can write its audit entries from the answer.
 
