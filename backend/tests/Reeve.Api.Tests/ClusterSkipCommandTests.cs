@@ -160,11 +160,11 @@ public sealed class ClusterSkipCommandTests
     private static string Skip(long id, string reason = "poisoned row") =>
         $$"""{"id":{{id}},"aggregateType":"device","fromSeq":42,"reason":"{{reason}}","openedBy":"ops","openedAt":"2026-11-02T10:00:00+00:00"}""";
 
-    private static ClusterMemberStatus Member(string id, double ageSeconds, string? skipsValues, string sectionName = "skips") => new()
+    private static ClusterMemberStatus Member(string id, double ageSeconds, string? skipsValues, string sectionName = "skips", string state = "active") => new()
     {
         ReplicaId = id,
         Epoch = 1,
-        State = "active",
+        State = state,
         LeaseExpiresAt = DateTimeOffset.UnixEpoch,
         LeaseValid = true,
         AppliedSeq = 1,
@@ -187,6 +187,30 @@ public sealed class ClusterSkipCommandTests
         exitCode.Should().Be(0);
         error.Should().BeEmpty();
         output.Should().Contain("9").And.Contain("device").And.Contain("42").And.Contain("ops").And.Contain("poisoned row");
+    }
+
+    [Fact]
+    public async Task List_ignores_the_skips_read_of_a_draining_member()
+    {
+        var status = new FakeClusterStatus(
+            Member("a", 5, $$"""{"open":[{{Skip(11, "live read")}}],"readAt":"2026-11-02T10:00:00+00:00"}"""),
+            Member("b", 1, """{"open":[],"readAt":"2026-11-02T10:00:00+00:00"}""", state: "draining"));
+
+        var (exitCode, output, _) = await ListAsync(status);
+
+        exitCode.Should().Be(0);
+        output.Should().Contain("live read");
+    }
+
+    [Fact]
+    public async Task List_refuses_when_only_a_draining_member_reports_the_skips()
+    {
+        var status = new FakeClusterStatus(Member("a", 1, """{"open":[],"readAt":"2026-11-02T10:00:00+00:00"}""", state: "draining"));
+
+        var (exitCode, _, error) = await ListAsync(status);
+
+        exitCode.Should().Be(1);
+        error.Should().Contain("No member reports a skips section");
     }
 
     [Fact]
