@@ -11,6 +11,11 @@ internal sealed class HostRegistryGrain(TimeProvider clock) : Grain, IHostRegist
 
     public Task Register(BackendRegistration registration)
     {
+        foreach (var expired in entries.Where(pair => !Live(pair.Value)).Select(pair => pair.Key).ToList())
+        {
+            entries.Remove(expired);
+        }
+
         entries[registration.ReplicaId] = new Entry(registration, clock.GetUtcNow());
         return Task.CompletedTask;
     }

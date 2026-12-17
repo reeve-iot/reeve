@@ -23,16 +23,21 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
         cancellationToken.ThrowIfCancellationRequested();
         var payload = Write(request, requestInfo);
         var home = options.Binding is { } binding ? homes.HomeOf(binding) : null;
+        if (options.Binding is not null && home is null)
+        {
+            return Read(new CallResult.Unreachable(), responseInfo);
+        }
+
         var result = await lanes.RunAsync(
             options.Lane,
             options.Deadline,
             clock,
             cancellationToken,
-            remaining => EnvelopeSend.RunAsync(
-                token => SendAsync(new HostCall(options.Binding, target, payload, remaining, home), home, token),
-                remaining,
-                clock,
-                cancellationToken)).ConfigureAwait(false);
+            remaining =>
+            {
+                var call = EnvelopeSend.Start(token => SendAsync(new HostCall(options.Binding, target, payload, remaining, home), home, token), remaining, clock, cancellationToken);
+                return (call.Result, call.Settled);
+            }).ConfigureAwait(false);
         return Read(result, responseInfo);
     }
 

@@ -188,6 +188,23 @@ public sealed class GrainPoolCallerTests
     }
 
     [Fact]
+    public async Task A_call_without_a_deadline_is_unconfirmed_when_the_client_of_its_pool_loses_the_connection_and_a_call_with_a_deadline_is_left_to_its_deadline()
+    {
+        using var lost = new CancellationTokenSource();
+        var rig = new Rig { Script = async (_, token) => { await Task.Delay(Timeout.InfiniteTimeSpan, token); return new CallResult.Unreachable(); }, Lost = lost.Token };
+        var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
+        var unbounded = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Binding: binding.BindingId), CancellationToken.None);
+        var bounded = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(45), Binding: binding.BindingId), CancellationToken.None);
+
+        await lost.CancelAsync();
+
+        (await ((Func<Task>)(() => unbounded)).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        bounded.IsCompleted.Should().BeFalse();
+        rig.Clock.Advance(TimeSpan.FromSeconds(46));
+        (await ((Func<Task>)(() => bounded)).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+    }
+
+    [Fact]
     public async Task A_caller_that_cancels_gets_a_cancellation_and_not_a_result()
     {
         var rig = new Rig { Script = async (_, token) => { await Task.Delay(Timeout.InfiniteTimeSpan, token); return new CallResult.Unreachable(); } };
@@ -243,6 +260,8 @@ public sealed class GrainPoolCallerTests
 
         public PoolClientResult? Result { get; set; }
 
+        public CancellationToken Lost { get; set; }
+
         public PooledBinding Bind(PooledBindingKind kind, string pluginTypeId, Guid subject)
         {
             var binding = new PooledBinding(kind, pluginTypeId, subject, PoolReplicaId.New(), Substitute.For<Reeve.PluginAbstractions.IPluginHostServices>());
@@ -253,7 +272,7 @@ public sealed class GrainPoolCallerTests
         public GrainPoolCaller Caller()
         {
             var clients = Substitute.For<IPoolClients>();
-            clients.For(PoolId).Returns(_ => Result ?? new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
+            clients.For(PoolId).Returns(_ => Result ?? new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>(), Lost));
             return new GrainPoolCaller(PoolId, clients, bindings, Clock, _ => Grains);
         }
     }

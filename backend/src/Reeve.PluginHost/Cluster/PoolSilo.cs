@@ -18,7 +18,7 @@ using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Cluster;
 
-internal sealed record PoolSiloPlan(PoolIdentity Identity, PoolBackendClient Backend, PoolSiloEndpointSettings Endpoints, PoolAdvertisementChoice.Advertised Advertisement, string Build, PoolFileDirectory? FilesDirectory = null);
+internal sealed record PoolSiloPlan(PoolIdentity Identity, PoolBackendClient Backend, PoolSiloEndpointSettings Endpoints, PoolAdvertisementChoice.Advertised Advertisement, string Build, PoolFileDirectory FilesDirectory);
 
 internal interface IPoolSiloRun : IAsyncDisposable
 {
@@ -109,7 +109,7 @@ internal sealed partial class PoolSilo : IPoolSiloRun
         PoolSiloTls.Configure(silo, plan.Identity, loggerFactory.CreateLogger(typeof(PoolSiloTls).FullName!));
         silo.AddPoolEnvelope(services => PoolEnvelopeRuntime.ForPool(
             new RegistryHostObservers(services.GetRequiredService<IGrainFactory>(), plan.Identity.PoolId),
-            plan.FilesDirectory ?? throw new InvalidOperationException("The silo plan names no files directory for the plugin builds the pool fetches."),
+            plan.FilesDirectory,
             TimeProvider.System,
             loggerFactory));
         silo.Services.Replace(ServiceDescriptor.Singleton<IFatalErrorHandler>(new PoolSiloFatalErrorHandler(ended, loggerFactory.CreateLogger<PoolSiloFatalErrorHandler>())));

@@ -8,6 +8,10 @@ public interface IPoolClient : IAsyncDisposable
 
     PoolClientStatus Status { get; }
 
+    CancellationToken Lost { get; }
+
+    event Action? BecameConnected;
+
     DateTimeOffset CertificateNotAfter { get; }
 
     DateTimeOffset AuthorityNotAfter { get; }

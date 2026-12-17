@@ -165,5 +165,38 @@ public sealed class EnvelopeDispatcherTests
         outcome.Should().BeOfType<EnvelopeOutcome.Failed>().Which.Code.Should().Be(PoolCallCodes.ResponseTooLarge);
     }
 
+    [Fact]
+    public async Task A_request_over_the_limit_is_refused_before_it_is_read_as_json_and_before_the_target_is_looked_up()
+    {
+        var oversized = new byte[PoolPayloadLimits.MaxEnvelopeBytes + 1];
+
+        var outcome = await Dispatcher().RunAsync(new PoolRequestContext("no.such.target", new Dictionary<string, string>()), oversized, null, CancellationToken.None);
+
+        outcome.Should().BeOfType<EnvelopeOutcome.Failed>().Which.Code.Should().Be(PoolCallCodes.RequestTooLarge);
+    }
+
+    [Fact]
+    public async Task A_call_over_the_concurrency_limit_is_answered_busy_and_a_slot_that_frees_is_used_again()
+    {
+        var release = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        handlers.Handle("a.target", (_, _, _) =>
+        {
+            entered.TrySetResult();
+            return release.Task;
+        });
+        var dispatcher = new EnvelopeDispatcher(handlers, clock, NullLogger.Instance, 1);
+        var first = dispatcher.RunAsync(Context, Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None);
+        await entered.Task;
+
+        var second = await dispatcher.RunAsync(Context, Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None);
+        release.SetResult(JsonSerializer.SerializeToElement(1));
+        await first;
+        var third = await dispatcher.RunAsync(Context, Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None);
+
+        second.Should().BeOfType<EnvelopeOutcome.Failed>().Which.Code.Should().Be(PoolCallCodes.Busy);
+        third.Should().BeOfType<EnvelopeOutcome.Ok>();
+    }
+
     private EnvelopeDispatcher Dispatcher() => new(handlers, clock, NullLogger.Instance);
 }

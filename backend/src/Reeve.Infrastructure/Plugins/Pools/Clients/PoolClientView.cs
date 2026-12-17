@@ -16,6 +16,8 @@ public sealed partial class PoolClientView(string poolId, TimeProvider clock, IL
 
     private DateTimeOffset since = clock.GetUtcNow();
 
+    private CancellationTokenSource? connection;
+
     public PoolClientStatus Status
     {
         get
@@ -23,6 +25,19 @@ public sealed partial class PoolClientView(string poolId, TimeProvider clock, IL
             lock (gate)
             {
                 return new PoolClientStatus(state, since);
+            }
+        }
+    }
+
+    public event Action? BecameConnected;
+
+    public CancellationToken Lost
+    {
+        get
+        {
+            lock (gate)
+            {
+                return connection?.Token ?? new CancellationToken(true);
             }
         }
     }
@@ -42,6 +57,8 @@ public sealed partial class PoolClientView(string poolId, TimeProvider clock, IL
 
     private void Update(Action change)
     {
+        CancellationTokenSource? ended = null;
+        var connected = false;
         lock (gate)
         {
             change();
@@ -50,7 +67,27 @@ public sealed partial class PoolClientView(string poolId, TimeProvider clock, IL
             since = next.Fault == previous.Fault ? since : clock.GetUtcNow();
             state = next;
             Report(previous, next);
+            (ended, connected) = Track(next is PoolClientState.Connected);
         }
+
+        ended?.Cancel();
+        ended?.Dispose();
+        if (connected)
+        {
+            BecameConnected?.Invoke();
+        }
+    }
+
+    private (CancellationTokenSource? Ended, bool Connected) Track(bool isConnected)
+    {
+        if (isConnected == (connection is not null))
+        {
+            return (null, false);
+        }
+
+        var ended = connection;
+        connection = isConnected ? new CancellationTokenSource() : null;
+        return (ended, isConnected);
     }
 
     private void Report(PoolClientState previous, PoolClientState next)

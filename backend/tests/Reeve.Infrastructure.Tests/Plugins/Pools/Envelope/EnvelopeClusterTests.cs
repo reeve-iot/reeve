@@ -2,7 +2,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orleans;
-using Orleans.Configuration;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -20,6 +19,8 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Envelope;
 public sealed class EnvelopeClusterTests : IAsyncLifetime
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan ResponseTimeout = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan SlowCall = TimeSpan.FromSeconds(2.5);
 
     private readonly List<(string Replica, Guid Binding)> hostCalls = [];
     private readonly List<(string Replica, int Index)> numbered = [];
@@ -29,14 +30,24 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     private string seenOnPool = string.Empty;
 
     public async ValueTask InitializeAsync() =>
-        cluster = await EnvelopeCluster.StartAsync(handlers =>
+        cluster = await EnvelopeCluster.StartAsync(RegisterInstanceTargets, RegisterScopeTargets, ResponseTimeout);
+
+    private static void RegisterScopeTargets(PoolHandlerRegistry handlers) =>
+        handlers.Handle("test.scope.probe", PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, (_, context, _) =>
+            Task.FromResult(new PoolPingResponse(1, $"{context.Meta[PoolRequestMeta.Binding]}|{context.Meta[PoolRequestMeta.Subject]}|{context.Meta[PoolRequestMeta.Type]}")));
+
+    private void RegisterInstanceTargets(PoolHandlerRegistry handlers)
+    {
         {
             var empty = PoolProtocolJson.Default.PoolEmpty;
             var ping = PoolProtocolJson.Default.PoolPingResponse;
             handlers.Handle("test.instance.probe", PoolPluginJson.Default.InstanceRef, ping, (request, context, _) =>
                 Task.FromResult(new PoolPingResponse(1, $"{context.Meta[PoolRequestMeta.Binding]}|{context.Meta[PoolRequestMeta.Subject]:N}|{request.InstanceId:N}")));
-            handlers.Handle("test.scope.probe", empty, ping, (_, context, _) =>
-                Task.FromResult(new PoolPingResponse(1, $"{context.Meta[PoolRequestMeta.Binding]}|{context.Meta[PoolRequestMeta.Subject]}|{context.Meta[PoolRequestMeta.Type]}")));
+            handlers.Handle("test.slow", PoolPluginJson.Default.InstanceRef, empty, async (_, _, token) =>
+            {
+                await Task.Delay(SlowCall, token);
+                return new PoolEmpty();
+            });
             handlers.Handle("test.throws", empty, empty, (_, _, _) => throw new InvalidOperationException("secret detail"));
             handlers.Handle("test.coded", empty, empty, (_, _, _) => throw new PoolCallException("custom_code", "custom message", new Dictionary<string, string> { ["a"] = "b" }));
             handlers.Handle("test.instance.count", PoolPluginJson.Default.InstanceRef, empty, (_, _, _) =>
@@ -60,7 +71,8 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
                 await Task.WhenAll(sent);
                 return new PoolEmpty();
             });
-        });
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -233,15 +245,45 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_transport_waits_longer_than_the_thirty_seconds_orleans_allows_by_default()
+    public async Task An_envelope_call_with_a_deadline_outlives_the_default_response_timeout_of_the_transport()
+    {
+        var instance = Guid.NewGuid();
+        var replica = await BackendAsync("replica-a");
+        var binding = replica.Bind(PooledBindingKind.Instance, "fixture.plugin", instance);
+
+        var slow = () => replica.Caller().CallAsync("test.slow", new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromMinutes(1), Binding: binding.BindingId), CancellationToken.None).WaitAsync(Guard);
+
+        await slow.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task An_envelope_call_that_overruns_its_deadline_is_cut_at_the_deadline_and_not_at_the_response_timeout()
+    {
+        var instance = Guid.NewGuid();
+        var replica = await BackendAsync("replica-a");
+        var binding = replica.Bind(PooledBindingKind.Instance, "fixture.plugin", instance);
+
+        var slow = () => replica.Caller().CallAsync("test.slow", new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromMilliseconds(300), Binding: binding.BindingId), CancellationToken.None).WaitAsync(Guard);
+
+        (await slow.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+    }
+
+    [Fact]
+    public async Task A_scope_that_is_opened_again_with_another_binding_forgets_the_home_of_the_old_one_and_a_closed_scope_forgets_its_home()
     {
         var replica = await BackendAsync("replica-a");
+        var grain = replica.Client.GetGrain<ITypeScopeGrain>(ScopeKeys.Of("Fixture.Plugin", Guid.NewGuid()));
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
 
-        var silo = cluster.SiloServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<SiloMessagingOptions>>().Value;
-        var client = replica.Client.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<ClientMessagingOptions>>().Value;
+        await grain.Open(new ScopeOpen(first, ScopeKind.Run, "replica-a"));
+        cluster.Runtime.Homes.HomeOf(first).Should().Be("replica-a");
+        await grain.Open(new ScopeOpen(second, ScopeKind.Run, "replica-b"));
+        cluster.Runtime.Homes.HomeOf(first).Should().BeNull();
+        cluster.Runtime.Homes.HomeOf(second).Should().Be("replica-b");
+        await grain.Close();
 
-        silo.ResponseTimeout.Should().BeGreaterThan(TimeSpan.FromSeconds(30));
-        client.ResponseTimeout.Should().BeGreaterThan(TimeSpan.FromSeconds(30));
+        cluster.Runtime.Homes.HomeOf(second).Should().BeNull();
     }
 
     private Task<PoolPingResponse> Probe(BackendReplica replica, PooledBinding binding, Guid instance, string target = "test.instance.probe") =>

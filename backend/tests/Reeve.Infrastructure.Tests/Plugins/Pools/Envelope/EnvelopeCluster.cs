@@ -13,7 +13,6 @@ using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Envelope;
-using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Envelope;
@@ -27,14 +26,16 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
     private readonly IHost silo;
     private readonly List<IHost> clientHosts = [];
     private readonly int gatewayPort;
+    private readonly TimeSpan? responseTimeout;
 
-    private EnvelopeCluster(IHost silo, PoolHandlerRegistry handlers, PoolEnvelopeRuntime runtime, ObserverHostCaller host, int gatewayPort)
+    private EnvelopeCluster(IHost silo, PoolHandlerRegistry handlers, PoolEnvelopeRuntime runtime, ObserverHostCaller host, int gatewayPort, TimeSpan? responseTimeout)
     {
         this.silo = silo;
         Handlers = handlers;
         Runtime = runtime;
         Host = host;
         this.gatewayPort = gatewayPort;
+        this.responseTimeout = responseTimeout;
     }
 
     public PoolHandlerRegistry Handlers { get; }
@@ -45,12 +46,17 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
 
     public IServiceProvider SiloServices => silo.Services;
 
-    public static async Task<EnvelopeCluster> StartAsync(Action<PoolHandlerRegistry> register)
+    public static async Task<EnvelopeCluster> StartAsync(Action<PoolHandlerRegistry> registerInstance, Action<PoolHandlerRegistry> registerScope, TimeSpan? responseTimeout = null)
     {
         var (siloPort, gatewayPort) = FreePortPair();
         var handlers = new PoolHandlerRegistry();
-        register(handlers);
+        registerInstance(handlers);
         handlers.Seal();
+        var scopeHandlers = new PoolHandlerRegistry();
+        registerScope(scopeHandlers);
+        scopeHandlers.Seal();
+        var lifecycleHandlers = new PoolHandlerRegistry();
+        lifecycleHandlers.Seal();
         ObserverHostCaller? host = null;
         PoolEnvelopeRuntime? runtime = null;
         var builder = Microsoft.Extensions.Hosting.Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
@@ -58,18 +64,19 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         builder.UseOrleans(orleans =>
         {
             orleans.UseLocalhostClustering(siloPort, gatewayPort, null, Cluster, Cluster);
+            orleans.Configure<SiloMessagingOptions>(options => options.ResponseTimeout = responseTimeout ?? options.ResponseTimeout);
             orleans.AddPoolEnvelope(services =>
             {
                 var homes = new BindingHomes();
                 host = new ObserverHostCaller(new RegistryHostObservers(services.GetRequiredService<IGrainFactory>(), PoolId), homes, TimeProvider.System);
-                runtime = new PoolEnvelopeRuntime(handlers, homes, TimeProvider.System, NullLogger.Instance);
+                runtime = new PoolEnvelopeRuntime(handlers, scopeHandlers, lifecycleHandlers, homes, TimeProvider.System, NullLogger.Instance);
                 return runtime;
             });
         });
         var silo = builder.Build();
         await silo.StartAsync();
         _ = silo.Services.GetRequiredService<PoolEnvelopeRuntime>();
-        return new EnvelopeCluster(silo, handlers, runtime!, host!, gatewayPort);
+        return new EnvelopeCluster(silo, handlers, runtime!, host!, gatewayPort, responseTimeout);
     }
 
     public async Task<IClusterClient> ClientAsync()
@@ -79,7 +86,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         builder.UseOrleansClient(client =>
         {
             client.UseLocalhostClustering(gatewayPort, Cluster, Cluster);
-            client.Configure<ClientMessagingOptions>(options => options.ResponseTimeout = EnvelopeTimeouts.ResponseCeiling);
+            client.Configure<ClientMessagingOptions>(options => options.ResponseTimeout = responseTimeout ?? options.ResponseTimeout);
         });
         var host = builder.Build();
         await host.StartAsync();

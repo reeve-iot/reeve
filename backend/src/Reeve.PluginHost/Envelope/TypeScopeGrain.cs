@@ -12,6 +12,7 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
 
     public Task Open(ScopeOpen open)
     {
+        Forget();
         opened = open;
         runtime.Homes.Remember(open.Binding, open.HomeReplicaId);
         return Task.CompletedTask;
@@ -19,12 +20,13 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
 
     public Task Close()
     {
-        if (opened is { } closing)
-        {
-            runtime.Homes.Forget(closing.Binding);
-            opened = null;
-        }
+        Forget();
+        return Task.CompletedTask;
+    }
 
+    public override Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
+    {
+        Forget();
         return Task.CompletedTask;
     }
 
@@ -37,5 +39,14 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
 
         var (pluginTypeId, subjectId) = ScopeKeys.Parse(this.GetPrimaryKeyString());
         return runtime.CallScopeAsync(pluginTypeId, subjectId, call, cancellationToken);
+    }
+
+    private void Forget()
+    {
+        if (opened is { } previous)
+        {
+            runtime.Homes.Forget(previous.Binding);
+            opened = null;
+        }
     }
 }

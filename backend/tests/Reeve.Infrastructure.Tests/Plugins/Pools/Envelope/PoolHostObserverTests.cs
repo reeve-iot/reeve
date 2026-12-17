@@ -122,6 +122,44 @@ public sealed class PoolHostObserverTests
         await ((Func<Task>)(() => pending)).Should().ThrowAsync<OperationCanceledException>();
     }
 
+    [Fact]
+    public async Task A_host_call_beyond_the_inbound_limit_of_a_session_is_answered_busy()
+    {
+        var limit = new PoolSessionOptions().MaxConcurrentInbound;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new SemaphoreSlim(0);
+        var observer = Observer(async (_, _) =>
+        {
+            entered.Release();
+            await release.Task;
+        });
+        var binding = Bind(PooledBindingKind.Instance, Guid.NewGuid());
+        var pending = Enumerable.Range(0, limit).Select(_ => observer.HostCall(new HostCall(binding.BindingId, Probe, Payload(binding.SubjectId), null, null))).ToList();
+        for (var index = 0; index < limit; index++)
+        {
+            await entered.WaitAsync(TimeSpan.FromSeconds(60));
+        }
+
+        var over = await observer.HostCall(new HostCall(binding.BindingId, Probe, Payload(binding.SubjectId), null, null));
+        release.SetResult();
+        await Task.WhenAll(pending);
+
+        over.Should().BeOfType<CallResult.Failed>().Which.Fault.Code.Should().Be(PoolCallCodes.Busy);
+        pending.Select(task => task.Result).Should().AllBeOfType<CallResult.Ok>();
+    }
+
+    [Fact]
+    public async Task A_host_call_whose_payload_is_larger_than_one_call_is_refused_before_any_endpoint_runs()
+    {
+        var observer = Observer();
+        var binding = Bind(PooledBindingKind.Instance, Guid.NewGuid());
+
+        var result = await observer.HostCall(new HostCall(binding.BindingId, Probe, new byte[PoolPayloadLimits.MaxEnvelopeBytes + 1], null, null));
+
+        result.Should().BeOfType<CallResult.Failed>().Which.Fault.Code.Should().Be(PoolCallCodes.RequestTooLarge);
+        probed.Should().BeEmpty();
+    }
+
     private static ReadOnlyMemory<byte> Payload(Guid subject) =>
         JsonSerializer.SerializeToUtf8Bytes(new InstanceRef(subject), PoolPluginJson.Default.InstanceRef);
 

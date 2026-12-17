@@ -15,6 +15,7 @@ using Orleans.Placement;
 using Orleans.Runtime;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.PluginHost.Cluster;
+using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Grains.PoolCluster;
 using Reeve.PluginHost.Protocol;
 using Xunit;
@@ -208,7 +209,7 @@ public sealed class PoolSiloTests : IClassFixture<PoolClusterHost>
         var identity = await PoolCertificateFetch.FetchAsync(deployed.Backend, CancellationToken.None);
         var (siloPort, gatewayPort) = FreePortPair();
         var endpoints = new PoolSiloEndpointSettings(siloPort, gatewayPort, IPAddress.Loopback, null, null);
-        var plan = new PoolSiloPlan(identity, deployed.Backend, endpoints, new PoolAdvertisementChoice.Advertised(IPAddress.Loopback, siloPort, gatewayPort), PoolBuild.Current);
+        var plan = new PoolSiloPlan(identity, deployed.Backend, endpoints, new PoolAdvertisementChoice.Advertised(IPAddress.Loopback, siloPort, gatewayPort), PoolBuild.Current, PoolFileDirectory.Resolve(deployed.Id, Path.Combine(Path.GetTempPath(), "reeve-silo-" + Guid.NewGuid().ToString("N"))));
         var logs = new CapturingLogs();
         var silo = await PoolSilo.StartAsync(plan, logs, CancellationToken.None).WaitAsync(HangGuard);
         return new StartedPoolSilo(deployed, identity, silo, logs, siloPort, gatewayPort);

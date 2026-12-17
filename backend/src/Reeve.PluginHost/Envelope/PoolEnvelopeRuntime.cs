@@ -10,17 +10,22 @@ namespace Reeve.PluginHost.Envelope;
 
 internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
 {
-    private readonly EnvelopeDispatcher dispatcher;
-    private readonly IReadOnlyList<IAsyncDisposable> owned;
+    private readonly EnvelopeDispatcher instanceDispatcher;
+    private readonly EnvelopeDispatcher scopeDispatcher;
+    private readonly IReadOnlyList<object> owned;
 
-    public PoolEnvelopeRuntime(PoolHandlerRegistry handlers, BindingHomes homes, TimeProvider clock, ILogger logger, IReadOnlyList<IAsyncDisposable>? owned = null)
+    public PoolEnvelopeRuntime(PoolHandlerRegistry instanceHandlers, PoolHandlerRegistry scopeHandlers, PoolHandlerRegistry lifecycleHandlers, BindingHomes homes, TimeProvider clock, ILogger logger, IReadOnlyList<object>? owned = null)
     {
         Homes = homes;
-        dispatcher = new EnvelopeDispatcher(handlers, clock, logger);
+        LifecycleHandlers = lifecycleHandlers;
+        instanceDispatcher = new EnvelopeDispatcher(instanceHandlers, clock, logger);
+        scopeDispatcher = new EnvelopeDispatcher(scopeHandlers, clock, logger);
         this.owned = owned ?? [];
     }
 
     public BindingHomes Homes { get; }
+
+    public PoolHandlerRegistry LifecycleHandlers { get; }
 
     public static PoolEnvelopeRuntime ForPool(
         IHostObservers observers,
@@ -31,34 +36,42 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
     {
         var homes = new BindingHomes();
-        var caller = new ObserverHostCaller(observers, homes, clock);
+        var caller = new GatedPoolCaller(new ObserverHostCaller(observers, homes, clock), clock);
         var files = new PoolPluginFiles(filesDirectory, caller, clock, loggerFactory.CreateLogger<PoolPluginFiles>());
         var instances = new PoolInstanceHost(caller, files, clock, loggerFactory);
         var types = new PoolTypeHost(caller, files, instances, clock, loggerFactory);
-        var handlers = new PoolHandlerRegistry();
-        PoolHandlerComposition.Register(handlers, instances, types, endpointSets ?? PoolEndpointSets.All, typeEndpointSets ?? PoolEndpointSets.Types);
-        handlers.Seal();
-        return new PoolEnvelopeRuntime(handlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), [types, instances, files]);
+        var instanceHandlers = new PoolHandlerRegistry();
+        var scopeHandlers = new PoolHandlerRegistry();
+        var lifecycleHandlers = new PoolHandlerRegistry();
+        PoolHandlerComposition.RegisterInstanceSide(new RoutedHandlers(instanceHandlers, lifecycleHandlers, EnvelopeTargets.InstanceLifecycle), instances, endpointSets ?? PoolEndpointSets.All);
+        PoolHandlerComposition.RegisterTypeSide(new RoutedHandlers(scopeHandlers, lifecycleHandlers, EnvelopeTargets.ScopeManagement), instances, types, typeEndpointSets ?? PoolEndpointSets.Types);
+        instanceHandlers.Seal();
+        scopeHandlers.Seal();
+        lifecycleHandlers.Seal();
+        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), [types, instances, files, caller]);
     }
 
-    public async Task<CallResult> CallInstanceAsync(Guid instanceId, PoolCall call, CancellationToken cancellationToken)
-    {
-        if (!InstanceSubject.Names(call.Payload, instanceId))
-        {
-            return Refused("The call names another instance than the one it was sent to.");
-        }
-
-        return Answer(await dispatcher.RunAsync(ContextOf(call, instanceId, null), call.Payload, call.Deadline, cancellationToken).ConfigureAwait(false));
-    }
+    public async Task<CallResult> CallInstanceAsync(Guid instanceId, PoolCall call, CancellationToken cancellationToken) =>
+        InstanceSubject.TryBind(call.Payload, instanceId, out var bound)
+            ? Answer(await instanceDispatcher.RunAsync(ContextOf(call, instanceId, null), bound, call.Deadline, cancellationToken).ConfigureAwait(false))
+            : Refused("The call names another instance than the one it was sent to.");
 
     public async Task<CallResult> CallScopeAsync(string pluginTypeId, Guid subjectId, PoolCall call, CancellationToken cancellationToken) =>
-        Answer(await dispatcher.RunAsync(ContextOf(call, subjectId, pluginTypeId), call.Payload, call.Deadline, cancellationToken).ConfigureAwait(false));
+        Answer(await scopeDispatcher.RunAsync(ContextOf(call, subjectId, pluginTypeId), call.Payload, call.Deadline, cancellationToken).ConfigureAwait(false));
 
     public async ValueTask DisposeAsync()
     {
         foreach (var resource in owned)
         {
-            await resource.DisposeAsync().ConfigureAwait(false);
+            switch (resource)
+            {
+                case IAsyncDisposable asynchronous:
+                    await asynchronous.DisposeAsync().ConfigureAwait(false);
+                    break;
+                case IDisposable synchronous:
+                    synchronous.Dispose();
+                    break;
+            }
         }
     }
 

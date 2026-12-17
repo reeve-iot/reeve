@@ -17,9 +17,14 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
 
     private readonly HashSet<string> warned = [];
 
+    private TaskCompletionSource connectedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private ImmutableDictionary<string, Held> held = ImmutableDictionary.Create<string, Held>(StringComparer.Ordinal);
 
     public PoolClientResult For(string poolId) => ResultOf(Volatile.Read(ref held).GetValueOrDefault(poolId));
+
+    public Task NextConnectionAsync(CancellationToken cancellationToken) =>
+        Volatile.Read(ref connectedSignal).Task.WaitAsync(cancellationToken);
 
     public IReadOnlyList<ConnectedPool> Connected() =>
     [
@@ -87,7 +92,14 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
         Held next;
         try
         {
-            next = new Held.Running(fingerprint, await factory.CreateAsync(poolId, fingerprint, cancellationToken).ConfigureAwait(false));
+            var created = await factory.CreateAsync(poolId, fingerprint, cancellationToken).ConfigureAwait(false);
+            created.BecameConnected += SignalConnection;
+            if (created.Status.State is PoolClientState.Connected)
+            {
+                SignalConnection();
+            }
+
+            next = new Held.Running(fingerprint, created);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -116,6 +128,7 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
     {
         if (previous is Held.Running running)
         {
+            running.Client.BecameConnected -= SignalConnection;
             try
             {
                 await running.Client.DisposeAsync().ConfigureAwait(false);
@@ -126,6 +139,8 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
             }
         }
     }
+
+    private void SignalConnection() => Interlocked.Exchange(ref connectedSignal, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
 
     private static HeldClient HeldOf(Held held) => held switch
     {
@@ -151,7 +166,7 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
 
     private static PoolClientResult ResultOf(IPoolClient client) => client.Status.State switch
     {
-        PoolClientState.Connected => new PoolClientResult.Connected(client.Client),
+        PoolClientState.Connected => new PoolClientResult.Connected(client.Client, client.Lost),
         PoolClientState.BuildMismatch mismatch => new PoolClientResult.BuildMismatch(mismatch.Expected, mismatch.Actual),
         var state => new PoolClientResult.NotConnected(state.Describe()),
     };

@@ -1,10 +1,15 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Orleans;
+using Reeve.Application.Bootstrap;
+using Reeve.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
+using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Envelope;
 
@@ -13,41 +18,91 @@ internal sealed partial class PoolObserverRegistrar(
     PoolHostObservers observers,
     IReplicaIdentity replica,
     Func<(string Host, int Port)?> egressEndpoint,
+    IReplicaPhase phase,
+    ISafeModeState safeMode,
     TimeProvider clock,
     ILogger<PoolObserverRegistrar> logger) : BackgroundService
 {
-    private readonly Dictionary<string, Published> published = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim round = new(1, 1);
+
+    [SingleNodeState("The observer reference this process published to each pool client. A peer replica publishes its own, and a restarted process publishes again in its first round.")]
+    private readonly ConcurrentDictionary<string, Published> published = new(StringComparer.Ordinal);
+
+    [SingleNodeState("Signals for callers that wait for this process's registration with a pool; nothing else reads them.")]
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> registered = new(StringComparer.Ordinal);
+
+    public Task WhenRegisteredAsync(string poolId, CancellationToken cancellationToken) =>
+        registered.GetOrAdd(poolId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task.WaitAsync(cancellationToken);
 
     public async Task RoundAsync(CancellationToken cancellationToken)
     {
-        var connected = roster.Connected();
-        foreach (var pool in connected)
+        await round.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            await RegisterAsync(pool, cancellationToken).ConfigureAwait(false);
+            var connected = PoolClientDemand.Serves(phase.Current, safeMode.IsActive) ? roster.Connected() : [];
+            await Task.WhenAll(connected.Select(pool => RegisterAsync(pool, cancellationToken))).ConfigureAwait(false);
+            Retire(connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal));
         }
-
-        var present = connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal);
-        foreach (var gone in published.Keys.Where(poolId => !present.Contains(poolId)).ToList())
+        finally
         {
-            published.Remove(gone);
+            round.Release();
         }
-
-        observers.Retain(present);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(HostRegistryTimings.RegisterInterval, clock);
+        Task<bool>? tick = null;
         try
         {
-            do
+            while (true)
             {
+                var connection = roster.NextConnectionAsync(stoppingToken);
                 await RoundAsync(stoppingToken).ConfigureAwait(false);
+                tick ??= timer.WaitForNextTickAsync(stoppingToken).AsTask();
+                var first = await Task.WhenAny(tick, connection).ConfigureAwait(false);
+                if (first == tick)
+                {
+                    tick = null;
+                    await first.ConfigureAwait(false);
+                }
+                else
+                {
+                    await connection.ConfigureAwait(false);
+                }
             }
-            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
+        }
+    }
+
+    private void Retire(IReadOnlySet<string> present)
+    {
+        foreach (var poolId in published.Keys.Where(poolId => !present.Contains(poolId)).ToList())
+        {
+            if (published.TryRemove(poolId, out var gone))
+            {
+                Delete(gone);
+            }
+        }
+
+        foreach (var poolId in observers.Pools.Where(poolId => !present.Contains(poolId)))
+        {
+            observers.Retire(poolId);
+            registered.TryRemove(poolId, out _);
+        }
+    }
+
+    private void Delete(Published gone)
+    {
+        try
+        {
+            gone.Client.DeleteObjectReference<IPoolHostObserver>(gone.Reference);
+        }
+        catch (Exception exception)
+        {
+            LogNotDeleted(logger, exception.Message);
         }
     }
 
@@ -55,14 +110,15 @@ internal sealed partial class PoolObserverRegistrar(
     {
         try
         {
-            var observer = observers.For(pool.PoolId);
-            var reference = ReferenceFor(pool, observer);
+            using var limit = new CancellationTokenSource(HostRegistryTimings.RegisterInterval, clock);
+            using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+            var reference = ReferenceFor(pool, observers.For(pool.PoolId));
             var registration = new BackendRegistration(replica.ReplicaId, AddressOf(egressEndpoint()), reference);
-            await pool.Client.GetGrain<IHostRegistryGrain>(pool.PoolId).Register(registration).WaitAsync(cancellationToken).ConfigureAwait(false);
+            await pool.Client.GetGrain<IHostRegistryGrain>(pool.PoolId).Register(registration).WaitAsync(bound.Token).ConfigureAwait(false);
+            registered.GetOrAdd(pool.PoolId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            published.Remove(pool.PoolId);
             LogNotRegistered(logger, pool.PoolId, exception.Message);
         }
     }
@@ -88,6 +144,9 @@ internal sealed partial class PoolObserverRegistrar(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The host observer could not be registered with the pool {PoolId}; the next round tries again: {Reason}")]
     private static partial void LogNotRegistered(ILogger logger, string poolId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The observer reference of a retired pool client could not be deleted: {Reason}")]
+    private static partial void LogNotDeleted(ILogger logger, string reason);
 
     private sealed record Published(IClusterClient Client, PoolHostObserver Observer, IPoolHostObserver Reference);
 }

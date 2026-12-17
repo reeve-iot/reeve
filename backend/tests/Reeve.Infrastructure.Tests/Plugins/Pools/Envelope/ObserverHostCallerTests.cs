@@ -68,7 +68,7 @@ public sealed class ObserverHostCallerTests
     }
 
     [Fact]
-    public async Task A_call_of_a_binding_goes_to_the_home_of_that_binding_and_a_call_without_one_to_any_observer()
+    public async Task A_call_of_a_binding_goes_to_the_home_of_that_binding_a_call_without_a_binding_to_any_observer_and_a_binding_without_a_home_is_unreachable()
     {
         var homes = new BindingHomes();
         var bound = Guid.NewGuid();
@@ -78,9 +78,10 @@ public sealed class ObserverHostCallerTests
 
         await Ping(caller, new PoolCallOptions(Binding: bound));
         await Ping(caller, new PoolCallOptions());
-        await Ping(caller, new PoolCallOptions(Binding: Guid.NewGuid()));
+        var homeless = () => Ping(caller, new PoolCallOptions(Binding: Guid.NewGuid()));
 
-        observers.Homes.Should().Equal("replica-b", null, null);
+        (await homeless.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        observers.Homes.Should().Equal("replica-b", null);
     }
 
     [Fact]
@@ -88,7 +89,9 @@ public sealed class ObserverHostCallerTests
     {
         var bound = Guid.NewGuid();
         var observer = new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(EmptyAnswer)));
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
+        var homes = new BindingHomes();
+        homes.Remember(bound, "replica-a");
+        var caller = new ObserverHostCaller(new FixedObservers(observer), homes, TimeProvider.System);
         var instance = Guid.NewGuid();
 
         await caller.CallAsync(Target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Binding: bound), CancellationToken.None);
@@ -181,6 +184,34 @@ public sealed class ObserverHostCallerTests
         await last.WaitAsync(Guard);
 
         observer.Calls.Select(call => JsonDocument.Parse(call.Payload).RootElement.GetProperty("processId").GetInt32()).Should().Equal(1, 3);
+    }
+
+    [Fact]
+    public async Task A_send_that_overruns_its_deadline_holds_its_lane_until_the_send_has_finished()
+    {
+        var clock = new FakeTimeProvider();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observer = new ScriptedObserver(async (call, _) =>
+        {
+            if (JsonDocument.Parse(call.Payload).RootElement.GetProperty("processId").GetInt32() == 1)
+            {
+                await release.Task;
+            }
+
+            return new CallResult.Ok(EmptyAnswer);
+        });
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), clock);
+        var overrun = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(5), Lane: "lane"), CancellationToken.None);
+        var next = caller.CallAsync(Target, new PoolPingResponse(2, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
+
+        clock.Advance(TimeSpan.FromSeconds(6));
+        (await ((Func<Task>)(() => overrun)).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        observer.Calls.Should().HaveCount(1);
+        next.IsCompleted.Should().BeFalse();
+        release.SetResult();
+        await next.WaitAsync(Guard);
+
+        observer.Calls.Should().HaveCount(2);
     }
 
     [Fact]

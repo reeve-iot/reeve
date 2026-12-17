@@ -8,7 +8,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
     private const int Started = 1;
     private const int Abandoned = 2;
 
-    private readonly PoolSession session;
+    private readonly IPoolCaller inner;
     private readonly TimeProvider timeProvider;
     private readonly int maxOutstanding;
     private readonly object sync = new();
@@ -26,13 +26,18 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
     private bool draining;
 
     public GatedPoolCaller(PoolSession session, TimeProvider timeProvider, int maxOutstanding = PoolCallLimits.MaxOutstanding)
+        : this(new SessionPoolCaller(session), timeProvider, maxOutstanding)
+    {
+    }
+
+    public GatedPoolCaller(IPoolCaller inner, TimeProvider timeProvider, int maxOutstanding = PoolCallLimits.MaxOutstanding)
     {
         if (maxOutstanding < 1 || maxOutstanding + PoolCallLimits.MaxUrgentOutstanding + PoolCallLimits.MaxReservedOutstanding >= new PoolSessionOptions().MaxConcurrentInbound)
         {
             throw new ArgumentOutOfRangeException(nameof(maxOutstanding), "The limit plus the urgent and reserved limits must stay below the default inbound limit of the peer.");
         }
 
-        this.session = session;
+        this.inner = inner;
         this.timeProvider = timeProvider;
         this.maxOutstanding = maxOutstanding;
         lanes = [urgent, reserved];
@@ -73,7 +78,6 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             return Task.FromCanceled<TResponse>(cancellationToken);
         }
 
-        var meta = MetaOf(options);
         var completion = new TaskCompletionSource<TResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         Pending? pending = null;
         pending = new Pending(
@@ -92,7 +96,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
                 completion,
                 remaining is { } left && left <= TimeSpan.Zero
                     ? Task.FromException<TResponse>(DeadlineExceeded())
-                    : session.CallAsync(target, request, requestInfo, responseInfo, remaining, meta, cancellationToken)));
+                    : inner.CallAsync(target, request, requestInfo, responseInfo, options with { Deadline = remaining }, cancellationToken)));
         pending.Registration = cancellationToken.Register(() => Abandon(pending, () => completion.TrySetCanceled(cancellationToken)));
         pending.Fail = exception => completion.TrySetException(exception);
 
@@ -218,27 +222,6 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             pending.Timer?.Dispose();
             pending.Registration.Dispose();
         }
-    }
-
-    private static Dictionary<string, string>? MetaOf(PoolCallOptions options)
-    {
-        if (options.Lane is null && options.Binding is null)
-        {
-            return null;
-        }
-
-        var meta = new Dictionary<string, string>(2);
-        if (options.Lane is { } lane)
-        {
-            meta[PoolRequestMeta.Lane] = lane;
-        }
-
-        if (options.Binding is { } binding)
-        {
-            meta[PoolRequestMeta.Binding] = binding.ToString("N");
-        }
-
-        return meta;
     }
 
     private static PoolCallException DeadlineExceeded() => new(PoolCallCodes.DeadlineExceeded, "The call exceeded its deadline.");

@@ -74,12 +74,11 @@ public sealed partial class PoolSession : IAsyncDisposable, IPoolHandlers
 
     public async Task<PoolSessionEnd> RunAsync(CancellationToken cancellationToken)
     {
+        handlers.Seal();
         if (Interlocked.CompareExchange(ref state, Running, NotStarted) != NotStarted)
         {
             throw new InvalidOperationException("The session has already run.");
         }
-
-        handlers.Seal();
 
         await using var registration = cancellationToken.Register(() => End(PoolSessionEnd.Closed));
         await using var heartbeat = timeProvider.CreateTimer(_ => SendHeartbeat(), null, options.HeartbeatInterval, options.HeartbeatInterval);

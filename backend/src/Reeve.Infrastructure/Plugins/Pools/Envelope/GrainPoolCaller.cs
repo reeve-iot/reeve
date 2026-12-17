@@ -25,12 +25,12 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
     {
         cancellationToken.ThrowIfCancellationRequested();
         var binding = BindingOf(options);
-        var client = ClientOf(clients.For(poolId));
+        var connected = ConnectedOf(clients.For(poolId));
         var call = new PoolCall(target, Write(request, requestInfo), binding.BindingId, options.Deadline);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, binding.Ended);
         try
         {
-            var result = await EnvelopeSend.RunAsync(token => grainsOf(client).CallAsync(PoolCallRoute.Of(binding), call, token), options.Deadline, clock, bound.Token).ConfigureAwait(false);
+            var result = await EnvelopeSend.RunAsync(token => grainsOf(connected.Client).CallAsync(PoolCallRoute.Of(binding), call, token), options.Deadline, clock, bound.Token, connected.Lost).ConfigureAwait(false);
             return Read(result, responseInfo);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && binding.Ended.IsCancellationRequested)
@@ -50,9 +50,9 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
         return binding.Ended.IsCancellationRequested ? throw BindingEnded(binding) : binding;
     }
 
-    private IClusterClient ClientOf(PoolClientResult result) => result switch
+    private PoolClientResult.Connected ConnectedOf(PoolClientResult result) => result switch
     {
-        PoolClientResult.Connected connected => connected.Client,
+        PoolClientResult.Connected connected => connected,
         PoolClientResult.NotConnected notConnected => throw new PoolCallException(PoolCallCodes.SessionEnded, $"The pool {poolId} is not connected: {notConnected.Reason}"),
         PoolClientResult.BuildMismatch mismatch => throw new PoolCallException(PoolCallCodes.SessionEnded, $"The pool {poolId} runs build {mismatch.Actual}, and this replica is build {mismatch.Expected}."),
         PoolClientResult.Unknown => throw new PoolCallException(PoolCallCodes.SessionEnded, $"This replica holds no client for the pool {poolId}."),

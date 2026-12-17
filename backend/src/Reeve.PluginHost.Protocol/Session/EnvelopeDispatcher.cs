@@ -3,17 +3,42 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.PluginHost.Protocol.Session;
 
-public sealed partial class EnvelopeDispatcher(PoolHandlerRegistry handlers, TimeProvider clock, ILogger logger)
+public sealed partial class EnvelopeDispatcher(PoolHandlerRegistry handlers, TimeProvider clock, ILogger logger, int maxConcurrent = int.MaxValue)
 {
     private const string HandlerFailedMessage = "The handler failed.";
 
+    private int running;
+
     public async Task<EnvelopeOutcome> RunAsync(PoolRequestContext context, ReadOnlyMemory<byte> payload, TimeSpan? deadline, CancellationToken cancellationToken)
     {
+        if (payload.Length > PoolPayloadLimits.MaxEnvelopeBytes)
+        {
+            return EnvelopeOutcome.Failed.Of(PoolCallCodes.RequestTooLarge, $"The request does not fit into one call of {PoolPayloadLimits.MaxEnvelopeBytes} bytes.");
+        }
+
         if (!handlers.TryFind(context.Target, out var handler))
         {
             return EnvelopeOutcome.Failed.Of(PoolCallCodes.TargetUnknown, $"No handler is registered for '{context.Target}'.");
         }
 
+        if (Interlocked.Increment(ref running) > maxConcurrent)
+        {
+            Interlocked.Decrement(ref running);
+            return EnvelopeOutcome.Failed.Of(PoolCallCodes.Busy, "The session is handling too many requests.");
+        }
+
+        try
+        {
+            return await RunLimitedAsync(handler, context, payload, deadline, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref running);
+        }
+    }
+
+    private async Task<EnvelopeOutcome> RunLimitedAsync(PoolRequestHandler handler, PoolRequestContext context, ReadOnlyMemory<byte> payload, TimeSpan? deadline, CancellationToken cancellationToken)
+    {
         if (deadline is { } limit && limit <= TimeSpan.Zero)
         {
             return DeadlineExceeded();

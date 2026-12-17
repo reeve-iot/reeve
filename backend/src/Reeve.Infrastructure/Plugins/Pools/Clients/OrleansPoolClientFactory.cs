@@ -9,7 +9,6 @@ using Orleans.Connections.Security;
 using Orleans.Hosting;
 using Orleans.Messaging;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
-using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Grains.PoolCluster;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
@@ -46,7 +45,6 @@ public sealed class OrleansPoolClientFactory(
                 options.ServiceId = clusterId;
             });
             client.Configure<GatewayOptions>(options => options.GatewayListRefreshPeriod = settings.GatewayRefresh);
-            client.Configure<ClientMessagingOptions>(options => options.ResponseTimeout = EnvelopeTimeouts.ResponseCeiling);
             var attempts = 0;
             client.UseConnectionRetryFilter(async (_, token) =>
             {

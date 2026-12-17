@@ -19,7 +19,7 @@ internal sealed class PoolHostObserver : IPoolHostObserver, IDisposable
         }
 
         handlers.Seal();
-        dispatcher = new EnvelopeDispatcher(handlers, clock, logger);
+        dispatcher = new EnvelopeDispatcher(handlers, clock, logger, new PoolSessionOptions().MaxConcurrentInbound);
     }
 
     public PoolReplicaId ReplicaId { get; }

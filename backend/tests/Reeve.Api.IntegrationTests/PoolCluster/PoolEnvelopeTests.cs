@@ -79,7 +79,8 @@ public sealed class PoolEnvelopeTests : IClassFixture<PoolClusterHost>
         var pool = await rig.DeployAsync();
         await using var silo = await StartSiloAsync(pool);
         var connected = await ConnectedAsync(pool.Id);
-        await Services.GetRequiredService<PoolObserverRegistrar>().RoundAsync(CancellationToken.None);
+        using var guard = new CancellationTokenSource(HangGuard);
+        await Services.GetRequiredService<PoolObserverRegistrar>().WhenRegisteredAsync(pool.Id, guard.Token);
         var replica = Services.GetRequiredService<IReplicaIdentity>().ReplicaId;
         var registry = connected.Client.GetGrain<IHostRegistryGrain>(pool.Id);
 
@@ -91,18 +92,6 @@ public sealed class PoolEnvelopeTests : IClassFixture<PoolClusterHost>
         var payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new PluginFilesListRequest("fixture.plugin", new string('0', 64)), PoolPluginJson.Default.PluginFilesListRequest);
         var answer = await home!.HostCall(new HostCall(null, PluginFilesTargets.List, payload, TimeSpan.FromSeconds(30), replica), CancellationToken.None).WaitAsync(HangGuard);
         answer.Should().BeOfType<CallResult.Failed>();
-    }
-
-    [Fact]
-    public async Task A_backend_client_waits_for_a_call_longer_than_the_thirty_seconds_orleans_allows_by_default()
-    {
-        var pool = await rig.DeployAsync();
-        await using var silo = await StartSiloAsync(pool);
-        var connected = await ConnectedAsync(pool.Id);
-
-        var options = connected.Client.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<Orleans.Configuration.ClientMessagingOptions>>().Value;
-
-        options.ResponseTimeout.Should().BeGreaterThan(TimeSpan.FromSeconds(30));
     }
 
     private IPoolClients Clients => Services.GetRequiredService<IPoolClients>();
