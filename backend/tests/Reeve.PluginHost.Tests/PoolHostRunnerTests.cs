@@ -385,7 +385,7 @@ public sealed class PoolHostRunnerTests
         var marker = new PoolReadyMarker(directory.Combine("ready"));
         await using var streams = new DuplexStreams();
         var endpoints = new FailingEndpoints(marker.Path);
-        var runner = new PoolHostRunner(new FakeTimeProvider(), NullLoggerFactory.Instance, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), UnusedFilesDirectory(), [endpoints], readyMarker: marker);
+        var runner = new PoolHostRunner(new FakeTimeProvider(), NullLoggerFactory.Instance, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), UnusedFilesDirectory(), [endpoints], readiness: new PoolReadiness(marker, awaitsSilo: false));
         var run = runner.RunOnceAsync(streams.AInput, streams.AOutput, "garage", ReplicaId, CancellationToken.None);
 
         await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);

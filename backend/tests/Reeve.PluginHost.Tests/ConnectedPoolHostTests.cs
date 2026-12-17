@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Adapters.Protocol.Session.Client;
+using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Frames;
@@ -670,6 +671,8 @@ public sealed class ConnectedPoolHostTests
                 [PoolConnectSettings.UrlVariable] = url,
                 [PoolConnectSettings.TokenVariable] = token,
                 [PoolConnectSettings.FilesDirectoryVariable] = filesRoot.Root,
+                [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
+                [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
             };
             if (withReadyMarker)
             {
@@ -685,7 +688,7 @@ public sealed class ConnectedPoolHostTests
             var bound = new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null);
             var directory = settings.FilesDirectory;
             directory.Prepare();
-            var runner = new PoolHostRunner(Time, Logs, bound, filesDirectory: directory, readyMarker: settings.ReadyMarker);
+            var runner = new PoolHostRunner(Time, Logs, bound, filesDirectory: directory, readiness: new PoolReadiness(settings.ReadyMarker, awaitsSilo: false));
             Host = new ConnectedPoolHost(settings, Time, Logs, runner, new ReconnectBackoff(nextUnitSample: () => 0.5));
             Run = Host.RunAsync(stop.Token);
         }

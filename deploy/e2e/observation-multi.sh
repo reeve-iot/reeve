@@ -321,7 +321,8 @@ docker rm -f "${POOL_CONTAINER}" >/dev/null 2>&1 || true
 REEVE_POOL_TOKEN="${POOL_TOKEN}" docker run --detach --init --restart unless-stopped --name "${POOL_CONTAINER}" \
   --network "${COMPOSE_PROJECT_NAME}_default" \
   --env "REEVE_POOL_ID=${POOL_ID}" --env "REEVE_POOL_URL=http://backend:8080" --env REEVE_POOL_TOKEN \
-  --env "REEVE_POOL_FILES_DIR=/var/lib/reeve" --env "XDG_CACHE_HOME=/tmp/.cache" \
+  --env "REEVE_POOL_FILES_DIR=/var/lib/reeve" --env "REEVE_POOL_SILO_PORT=11111" --env "REEVE_POOL_GATEWAY_PORT=30000" \
+  --env "XDG_CACHE_HOME=/tmp/.cache" \
   "${POOL_IMAGE}" >/dev/null || fail "the pool container did not start"
 unset POOL_TOKEN
 deadline=$((SECONDS + 120))

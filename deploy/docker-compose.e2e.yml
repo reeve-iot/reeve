@@ -141,6 +141,8 @@ services:
       - REEVE_POOL_URL=http://backend:8080
       - REEVE_POOL_TOKEN=${E2E_POOL_TOKEN:-rpt_e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e}
       - REEVE_POOL_FILES_DIR=/var/lib/reeve
+      - REEVE_POOL_SILO_PORT=11111
+      - REEVE_POOL_GATEWAY_PORT=30000
       - REEVE_POOL_READY_FILE=/tmp/reeve-pool-ready
       - XDG_CACHE_HOME=/tmp/.cache
     read_only: true

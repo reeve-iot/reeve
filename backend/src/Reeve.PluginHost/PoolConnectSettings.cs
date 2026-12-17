@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
+using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Files;
 
 namespace Reeve.PluginHost;
@@ -16,13 +17,14 @@ internal sealed partial class PoolConnectSettings
     internal const string PoolIdShape = @"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z";
 
     internal static readonly string RefusedStartText =
-        $"Reeve.PluginHost takes no arguments and runs only as a pool that connects to a backend: set {PoolIdVariable}, {UrlVariable}, {FilesDirectoryVariable} and a token ({TokenVariable} or {TokenFileVariable}) to start it.";
+        $"Reeve.PluginHost takes no arguments and runs only as a pool that connects to a backend: set {PoolIdVariable}, {UrlVariable}, {FilesDirectoryVariable}, {PoolSiloEndpointSettings.SiloPortVariable}, {PoolSiloEndpointSettings.GatewayPortVariable} and a token ({TokenVariable} or {TokenFileVariable}) to start it.";
 
     private const char FirstVisibleAscii = '!';
     private const char LastVisibleAscii = '~';
 
-    private PoolConnectSettings(string poolId, Uri url, string token, PoolFileDirectory filesDirectory)
+    private PoolConnectSettings(string poolId, Uri url, string token, PoolFileDirectory filesDirectory, PoolSiloEndpointSettings silo)
     {
+        Silo = silo;
         PoolId = poolId;
         Url = url;
         Token = token;
@@ -38,6 +40,8 @@ internal sealed partial class PoolConnectSettings
     public Uri BackendHttpBase => new UriBuilder(Url) { Scheme = Url.Scheme == "wss" ? Uri.UriSchemeHttps : Uri.UriSchemeHttp }.Uri;
 
     public PoolFileDirectory FilesDirectory { get; }
+
+    public PoolSiloEndpointSettings Silo { get; }
 
     public PoolReadyMarker? ReadyMarker { get; private init; }
 
@@ -82,7 +86,12 @@ internal sealed partial class PoolConnectSettings
             return false;
         }
 
-        settings = new PoolConnectSettings(poolId, url, token, PoolFileDirectory.Resolve(poolId, filesBase))
+        if (!PoolSiloEndpointSettings.TryRead(lookup, out var silo, out error))
+        {
+            return false;
+        }
+
+        settings = new PoolConnectSettings(poolId, url, token, PoolFileDirectory.Resolve(poolId, filesBase), silo)
         {
             ReadyMarker = readyFile is null ? null : new PoolReadyMarker(readyFile),
         };

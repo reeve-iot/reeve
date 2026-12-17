@@ -9,6 +9,7 @@ internal static class PoolConsoleLogging
 
     public static ILoggerFactory Create(bool utcTimestamp) => LoggerFactory.Create(logging => logging
         .AddFilter("Plugin.", LogLevel.Trace)
+        .AddFilter("Orleans", LogLevel.Warning)
         .AddSimpleConsole(options =>
         {
             options.SingleLine = true;

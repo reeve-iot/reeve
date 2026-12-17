@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
-using Reeve.Adapters.Protocol.Session.Client;
 using Reeve.PluginHost;
 using Reeve.PluginHost.Files;
 
@@ -48,10 +47,7 @@ static async Task<int> RunConnectedAsync(PoolExitBound exitBound)
     }
 
     return await RunUntilStoppedAsync(utcTimestamp: true, (loggerFactory, stop) =>
-    {
-        var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, settings.FilesDirectory, readyMarker: settings.ReadyMarker);
-        return new ConnectedPoolHost(settings, TimeProvider.System, loggerFactory, runner, new ReconnectBackoff()).RunAsync(stop);
-    });
+        new PoolProcess(settings, TimeProvider.System, loggerFactory, exitBound).RunAsync(stop));
 }
 
 static async Task<int> RunUntilStoppedAsync(bool utcTimestamp, Func<ILoggerFactory, CancellationToken, Task<int>> run)

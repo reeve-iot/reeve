@@ -10,6 +10,8 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
     public const string UrlVariable = "REEVE_POOL_URL";
     public const string TokenVariable = "REEVE_POOL_TOKEN";
     public const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
+    public const string SiloPortVariable = "REEVE_POOL_SILO_PORT";
+    public const string GatewayPortVariable = "REEVE_POOL_GATEWAY_PORT";
 
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
@@ -41,6 +43,13 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
                 ? Path.Combine(folders[0], poolId)
                 : throw new InvalidOperationException($"The pool has not prepared its files directory under '{filesRoot}' ({folders.Length} folders).");
         }
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     public static IReadOnlyList<string> BuildsIn(string poolFiles) =>
@@ -125,6 +134,14 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         foreach (var variable in variables)
         {
             startInfo.Environment[variable.Key] = variable.Value;
+        }
+
+        foreach (var portVariable in new[] { SiloPortVariable, GatewayPortVariable })
+        {
+            if (!variables.ContainsKey(portVariable))
+            {
+                startInfo.Environment[portVariable] = FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
         }
 
         string? filesBase = null;

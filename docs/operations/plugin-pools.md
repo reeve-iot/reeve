@@ -188,13 +188,39 @@ Reeve gives the workload its environment; none of it is a parameter.
 | `REEVE_POOL_URL` | `bootstrap:backendBaseUrl`, the provider's gateway URL. The scheme is `http`, `https`, `ws` or `wss`; `http` and `https` are dialled as `ws` and `wss`, and the path of the URL is kept below the route `/ws/pools/<id>` |
 | `REEVE_POOL_TOKEN` | The pool's token, the provisioned credential `pool-token`. The provider writes it when it applies the workload: Docker into the container's environment, Kubernetes into the instance Secret, which the pod reads it from. The value is outside the workload's spec hash. A revealed `env`, `compose` or `helm-values` artifact holds it, and the `kubernetes` artifact's secret one-liner creates the Secret with it |
 | `REEVE_POOL_FILES_DIR` | `/var/lib/reeve`, the files volume |
+| `REEVE_POOL_SILO_PORT` | `11111`, the port of the pool's Orleans silo. The workload exposes it |
+| `REEVE_POOL_GATEWAY_PORT` | `30000`, the port of the silo's gateway. The workload exposes it |
 | `XDG_CACHE_HOME` | `/tmp/.cache` |
 
-The pool host reads them once at start. A setting that is wrong or missing ends the process with exit code 2 and a text
+The pool host also reads the optional `REEVE_POOL_ADVERTISED_ADDRESS`, with `REEVE_POOL_ADVERTISED_SILO_PORT` and
+`REEVE_POOL_ADVERTISED_GATEWAY_PORT`, and `REEVE_POOL_READY_FILE`; no workload sets them. The pool host reads them once at start. A setting that is wrong or missing ends the process with exit code 2 and a text
 on its standard error that names the variable and never the token. Every log line the pool writes starts with a UTC
 time. A dial that is not answered within its deadline is a failed attempt and is retried with the others ([the
 dial](../architecture/plugins.md#what-the-pool-host-does-at-start)). The pool's own output is in its workload's log, not
 in the backend's.
+
+## The pool's silo and its ports
+
+Every pool process runs one Orleans silo that belongs to a cluster of its own, named by the pool's id, next to its
+session ([the pool's silo](../architecture/plugins.md#the-pools-silo)). The silo listens on the two ports of the
+workload (`REEVE_POOL_SILO_PORT`, `REEVE_POOL_GATEWAY_PORT`) on every interface and advertises the container's address
+(the first non-loopback IPv4 address) with those ports. Both ports speak TLS and require a certificate the backend issued
+for the pool's token: the gateway port accepts the pool's own replicas and the backend, the silo port only the pool's own
+replicas.
+
+Reeve does not check reachability in advance. Make sure that:
+
+- the replicas of one pool reach each other's silo port and gateway port, and the backend reaches the gateway port of
+  every replica. A container network, a Kubernetes namespace or a Compose network does this by itself; a firewall or
+  network policy of your own has to let these two ports through;
+- a pool that runs outside the network of the backend, with the Manual provider, sets `REEVE_POOL_ADVERTISED_ADDRESS` to
+  the IP address the backend and the other replicas reach it at, and `REEVE_POOL_ADVERTISED_SILO_PORT` and
+  `REEVE_POOL_ADVERTISED_GATEWAY_PORT` when a port is published as another one. The listen ports stay the two
+  variables above.
+
+A pool whose silo cannot start (the backend does not answer, or the host has no usable address) stays connected over its
+session, logs a Warning with the reason and tries again with a growing delay; the container's ready file is not written
+meanwhile. A pool whose token was revoked ends with exit code 5 once, whichever call found out.
 
 ## Updating the pools
 

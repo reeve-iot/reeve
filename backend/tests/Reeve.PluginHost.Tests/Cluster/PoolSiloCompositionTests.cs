@@ -1,0 +1,90 @@
+using System.Net;
+using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Orleans.Configuration;
+using Orleans.Providers;
+using Orleans.Runtime;
+using Orleans.Runtime.MembershipService.SiloMetadata;
+using Orleans.Storage;
+using Reeve.PluginHost.Cluster;
+using Reeve.PluginHost.Grains.PoolCluster;
+using Xunit;
+
+namespace Reeve.PluginHost.Tests.Cluster;
+
+public sealed class PoolSiloCompositionTests : IDisposable
+{
+    private const string Fingerprint = "0123456789abcdef";
+
+    private readonly TestAuthority authority = new();
+    private readonly HttpClient http = new();
+
+    public void Dispose()
+    {
+        http.Dispose();
+        authority.Dispose();
+    }
+
+    [Fact]
+    public void The_silo_is_configured_for_the_cluster_of_its_pool_with_the_endpoints_the_plan_names()
+    {
+        using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 41111, 40000));
+
+        var cluster = host.Services.GetRequiredService<IOptions<ClusterOptions>>().Value;
+        var endpoints = host.Services.GetRequiredService<IOptions<EndpointOptions>>().Value;
+
+        cluster.ClusterId.Should().Be("pool:garage");
+        cluster.ServiceId.Should().Be("pool:garage");
+        endpoints.AdvertisedIPAddress.Should().Be(IPAddress.Parse("10.4.0.7"));
+        endpoints.SiloPort.Should().Be(41111);
+        endpoints.GatewayPort.Should().Be(40000);
+        endpoints.SiloListeningEndpoint.Should().Be(new IPEndPoint(IPAddress.Any, 11111));
+        endpoints.GatewayListeningEndpoint.Should().Be(new IPEndPoint(IPAddress.Any, 30000));
+    }
+
+    [Fact]
+    public void Membership_and_the_default_grain_storage_go_through_the_backend()
+    {
+        using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));
+
+        host.Services.GetRequiredService<IMembershipTable>().Should().BeOfType<HttpMembershipTable>();
+        host.Services.GetRequiredKeyedService<IGrainStorage>(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME).Should().BeOfType<HttpGrainStorage>();
+    }
+
+    [Fact]
+    public void The_build_of_the_pool_is_one_entry_of_the_silo_metadata()
+    {
+        using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));
+
+        host.Services.GetRequiredService<IOptions<SiloMetadata>>().Value.Metadata
+            .Should().Equal(new Dictionary<string, string> { [PoolSiloMetadata.BuildKey] = "1.2.3+build" });
+    }
+
+    [Fact]
+    public void The_validator_of_the_silo_port_accepts_only_its_own_pool_and_the_one_of_the_gateway_port_accepts_the_backend_too()
+    {
+        using var own = authority.Issue(PoolCertificateSubjects.ForPool("garage"), Fingerprint);
+        using var backend = authority.Issue(PoolCertificateSubjects.Backend, null);
+        using var other = authority.Issue(PoolCertificateSubjects.ForPool("orchard"), Fingerprint);
+        var identity = Identity();
+
+        identity.PeerValidator().IsAccepted(own).Should().BeTrue();
+        identity.PeerValidator().IsAccepted(backend).Should().BeFalse();
+        identity.PeerValidator().IsAccepted(other).Should().BeFalse();
+        identity.SiloValidator().IsAccepted(own).Should().BeTrue();
+        identity.SiloValidator().IsAccepted(backend).Should().BeTrue();
+        identity.SiloValidator().IsAccepted(other).Should().BeFalse();
+    }
+
+    private PoolIdentity Identity() => new("garage", Fingerprint, authority.Issue(PoolCertificateSubjects.ForPool("garage"), Fingerprint), authority.Certificate);
+
+    private IHost Build(PoolSiloEndpointSettings endpoints, PoolAdvertisementChoice.Advertised advertisement)
+    {
+        var backend = new PoolBackendClient(http, new Uri("https://backend.example"), "rpt_token", _ => { });
+        var plan = new PoolSiloPlan(Identity(), backend, endpoints, advertisement, "1.2.3+build");
+        return PoolSilo.Build(plan, NullLoggerFactory.Instance, new TaskCompletionSource());
+    }
+}
