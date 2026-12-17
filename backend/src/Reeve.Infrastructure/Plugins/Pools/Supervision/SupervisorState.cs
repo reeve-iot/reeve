@@ -11,6 +11,7 @@ internal enum SupervisorState
     BackingOff,
     Refused,
     Unknown,
+    PoolUnreachable,
 }
 
 internal static class SupervisorStates

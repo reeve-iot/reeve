@@ -5,6 +5,7 @@ const SUPERVISOR_STATE_LABELS: Record<string, string> = {
   BackingOff: 'Backing off',
   Refused: 'Refused',
   Unknown: 'Outcome unknown',
+  PoolUnreachable: 'Pool unreachable',
 }
 
 export function supervisorStateLabel(state: string): string {

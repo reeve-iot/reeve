@@ -68,6 +68,11 @@ internal sealed class PoolOperations(
             return new PoolOperation.Unreachable($"The pool {poolId} is not connected to this replica, so nothing was sent.");
         }
 
+        if (kind != PoolOperationKind.Stop && generations.Current is null)
+        {
+            return new PoolOperation.Unreachable("This replica has not read the configuration yet, so nothing was sent.");
+        }
+
         using var limit = new CancellationTokenSource(Deadline, clock);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try

@@ -268,6 +268,20 @@ public sealed class PoolOperationsTests
         sink.Received(1).Apply(PoolId, supervisors.Observed);
     }
 
+    [Theory]
+    [InlineData(PoolOperationKind.Reload)]
+    [InlineData(PoolOperationKind.Start)]
+    public async Task A_reload_or_start_on_a_replica_that_has_read_no_generation_is_unreachable_and_throws_nothing(PoolOperationKind kind)
+    {
+        proxies.Apply(PoolId, new PoolObserved(1, "b", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])]));
+        generations.Current.Returns((IGeneration?)null);
+
+        var answer = await Operations().OperateAsync(instance, kind, CancellationToken.None);
+
+        answer.Should().BeOfType<PoolOperation.Unreachable>();
+        supervisors.Operated.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task An_instance_that_runs_in_no_pool_is_not_placed_and_a_pool_this_replica_has_no_client_for_is_unreachable()
     {

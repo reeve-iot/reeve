@@ -174,7 +174,7 @@ public sealed class PoolObservationApplierTests
         manager.FaultedPlugins[instance].ErrorMessage.Should().Be(PooledProxies.PoolUnreachable);
         records.Get(instance)!.Status.Should().Be(InstanceStatus.Faulted);
         statuses.Should().Equal(InstanceStatus.Faulted);
-        manager.SupervisorStates[instance].Should().Be(SupervisorState.Unknown);
+        manager.SupervisorStates[instance].Should().Be(SupervisorState.PoolUnreachable);
     }
 
     [Fact]
@@ -207,6 +207,26 @@ public sealed class PoolObservationApplierTests
         records.Get(instance)!.Status.Should().Be(InstanceStatus.Running);
         statuses.Should().Equal(InstanceStatus.Running);
         manager.SupervisorStates[instance].Should().Be(SupervisorState.Running);
+    }
+
+    [Fact]
+    public void An_instance_that_returns_in_the_incarnation_it_had_keeps_its_record_and_counts_no_restart_and_another_incarnation_counts_one()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        var started = manager.GetHealthSnapshot(instance).RestartCount;
+        applier.Lose(Lost(Pool));
+        applier.Lose(Lost());
+
+        applier.Apply(Pool, Observed(Running(1)));
+
+        manager.GetHealthSnapshot(instance).RestartCount.Should().Be(started);
+        records.Get(instance)!.Status.Should().Be(InstanceStatus.Running);
+
+        applier.Lose(Lost(Pool));
+        applier.Lose(Lost());
+        applier.Apply(Pool, Observed(Running(2)));
+
+        manager.GetHealthSnapshot(instance).RestartCount.Should().Be(started + 1);
     }
 
     [Fact]
