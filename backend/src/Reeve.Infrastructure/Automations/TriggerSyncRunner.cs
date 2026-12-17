@@ -843,6 +843,14 @@ public sealed partial class TriggerSyncRunner(
         {
             throw;
         }
+        catch (WorkflowRunCancelledException)
+        {
+            LogRunCancelled(logger, start.WorkflowId, start.TriggerId);
+        }
+        catch (WorkflowRunTimedOutException ex)
+        {
+            LogRunTimedOut(logger, start.WorkflowId, start.TriggerId, ex.TimeoutSeconds);
+        }
         catch (Exception ex) when (RemovedTargetRunFailure.Of(ex) is { } removed)
         {
             logger.LogWarning("Workflow {WorkflowId} for trigger {TriggerId} failed at node {NodeId}: {Reason} Re-point or remove the reference in the automation, or in the scene it activates.",
@@ -1046,6 +1054,12 @@ public sealed partial class TriggerSyncRunner(
 
     private sealed record ArmFailureOwner(
         string TriggerTypeId, Guid AutomationId, DateTimeOffset FirstFailedAtUtc, TriggerLane Lane, string? PoolId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workflow {WorkflowId} for trigger {TriggerId} was cancelled before it finished.")]
+    private static partial void LogRunCancelled(ILogger logger, Guid workflowId, Guid triggerId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workflow {WorkflowId} for trigger {TriggerId} was stopped by its timeout of {TimeoutSeconds} seconds.")]
+    private static partial void LogRunTimedOut(ILogger logger, Guid workflowId, Guid triggerId, int? timeoutSeconds);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Skipping trigger {TriggerId}; its previous start is still pending.")]
     private static partial void LogStartStillPending(ILogger logger, Guid triggerId);
