@@ -8,3 +8,8 @@ internal interface IPluginFileLists
 internal sealed record PluginFileList(string Digest, string EntryPath, IReadOnlyList<PluginListedFile> Files);
 
 internal sealed record PluginListedFile(string Path, long Size, string Sha256, string FullPath);
+
+internal interface IPooledTypePaths
+{
+    string? PathOf(string pluginTypeId);
+}

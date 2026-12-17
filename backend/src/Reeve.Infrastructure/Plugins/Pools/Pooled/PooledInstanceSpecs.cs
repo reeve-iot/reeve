@@ -56,9 +56,31 @@ internal static class InstanceSpecAdmission
 
     public static PoolCallException Unavailable(string message) => new(InstanceFaults.SpecUnavailable, message);
 
+    public static PoolCallException VerificationRefusal(SpecRow read, long generation, string problem) =>
+        Refused(read.BuiltOn is { } built && built.Head >= generation, problem);
+
     private static PoolCallException Refused(bool caughtUp, string message) => caughtUp
         ? new PoolCallException(InstanceFaults.NotStartable, message)
         : Unavailable($"{message} The backend has not caught up with the desired set yet.");
+}
+
+internal static class SpecVerification
+{
+    public static void Check(IPooledTypeJudge judge, InstanceSpecRequest request, SpecRow read, PooledTypeSource source, string poolId)
+    {
+        if (!string.Equals(source.AssemblySha256, request.AssemblySha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw InstanceSpecAdmission.Unavailable(
+                $"This replica holds another build of '{request.PluginTypeId}' than the desired set names; the next ensure asks again.");
+        }
+
+        var described = request.Described
+            ?? throw InstanceSpecAdmission.Unavailable($"The start of plugin instance {request.InstanceId} carries no description of '{request.PluginTypeId}'.");
+        if (judge.Judge(poolId, source, described) is { } refusal)
+        {
+            throw InstanceSpecAdmission.VerificationRefusal(read, request.Generation, refusal.Problem);
+        }
+    }
 }
 
 internal sealed partial class PooledInstanceSpecs(
@@ -68,6 +90,7 @@ internal sealed partial class PooledInstanceSpecs(
     Func<PoolHostObservers> observersOf,
     Func<IPoolAssignments> assignmentsOf,
     IReplicaIdentity replica,
+    IPooledTypeJudge judge,
     ILogger<PooledInstanceSpecs> logger) : IInstanceSpecSource
 {
     private PluginInstanceManager manager => managerOf();
@@ -96,13 +119,15 @@ internal sealed partial class PooledInstanceSpecs(
 
         bindings.Unbind(binding);
         await DisposeAsync(binding.HostServices, sinks.TryRemove(request.BindingId, out var sink) ? sink : null).ConfigureAwait(false);
+        await manager.WorkloadIngestion.RetireAsync(request.InstanceId, blockFutureResolutions: false).ConfigureAwait(false);
     }
 
     private async Task<InstanceSpecResponse> AssembleCoreAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)
     {
         var instanceId = request.InstanceId;
         var read = await rows.ReadAsync(instanceId, cancellationToken).ConfigureAwait(false);
-        if (InstanceSpecAdmission.Refusal(request, read, assignmentsOf().PoolOf(request.PluginTypeId), observersOf().PoolOf(observer)) is { } refusal)
+        var askingPoolId = observersOf().PoolOf(observer);
+        if (InstanceSpecAdmission.Refusal(request, read, assignmentsOf().PoolOf(request.PluginTypeId), askingPoolId) is { } refusal)
         {
             throw refusal;
         }
@@ -110,6 +135,8 @@ internal sealed partial class PooledInstanceSpecs(
         var builtOn = read.BuiltOn;
 
         var factory = FactoryOf(instanceId, request.PluginTypeId);
+        await VerifyAsync(request, read, factory, askingPoolId!, cancellationToken).ConfigureAwait(false);
+        manager.RuntimeRecords.SetStartingVersion(instanceId, request.PluginTypeId, factory.Version);
         var sensitiveFields = factory.ConfigurationSchema
             .Where(field => field.Sensitive)
             .Select(field => field.Name)
@@ -134,17 +161,27 @@ internal sealed partial class PooledInstanceSpecs(
         {
             host = await PluginInstanceStartInputs.CreateHostServicesAsync(
                 manager, instanceId, request.PluginTypeId, repositoryId, requested, systemUserId, sink, issues, builtOn, config.Config, factory.ConfigurationSchema, cancellationToken).ConfigureAwait(false);
+            if (!manager.GenerationGuard.TryRegister(instanceId, builtOn, static () => true))
+            {
+                throw InstanceSpecAdmission.Unavailable($"Plugin instance {instanceId} changed while its spec was assembled; the next ensure asks again.");
+            }
+
             var assembled = await factory.AssembleSpecAsync(instanceId, config.Config, host, observer, cancellationToken).ConfigureAwait(false);
             sinks[assembled.Binding.BindingId] = sink;
             await PluginInstanceStartInputs.ClearUnreadableSecretsIssueAsync(instanceId, issues, logger).ConfigureAwait(false);
+            await manager.WorkloadIngestion.ActivateAsync(instanceId).ConfigureAwait(false);
             return new InstanceSpecResponse(assembled.Request, replica.ReplicaId);
         }
         catch
         {
             await DisposeAsync(host, sink).ConfigureAwait(false);
+            await manager.WorkloadIngestion.RetireAsync(instanceId, blockFutureResolutions: false).ConfigureAwait(false);
             throw;
         }
     }
+
+    private async Task VerifyAsync(InstanceSpecRequest request, SpecRow read, PooledPluginFactory factory, string poolId, CancellationToken cancellationToken) =>
+        SpecVerification.Check(judge, request, read, await factory.SourceAsync(cancellationToken).ConfigureAwait(false), poolId);
 
     private PooledPluginFactory FactoryOf(Guid instanceId, string pluginTypeId)
     {

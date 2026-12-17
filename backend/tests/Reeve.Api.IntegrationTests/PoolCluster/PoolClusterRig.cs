@@ -30,27 +30,44 @@ public sealed class PoolClusterHost(ReeveApiFactory factory) : IAsyncLifetime
     public ValueTask DisposeAsync() => Roomy.DisposeAsync();
 }
 
-internal sealed class PoolClusterRig(ReeveApiFactory factory, PoolClusterHost roomyHost)
+internal sealed class PoolClusterRig(ReeveApiFactory factory, Func<WebApplicationFactory<Program>> hostOf)
 {
+    public PoolClusterRig(ReeveApiFactory factory, PoolClusterHost roomyHost)
+        : this(factory, () => roomyHost.Roomy)
+    {
+    }
+
     private static readonly IActivatorProvider Activators = new ServiceCollection().AddSerializer().BuildServiceProvider().GetRequiredService<IActivatorProvider>();
 
-    public WebApplicationFactory<Program> Host => roomyHost.Roomy;
+    public WebApplicationFactory<Program> Host => hostOf();
 
     public string OrleansConnectionString => factory.OrleansConnectionString;
 
     public WebApplicationFactory<Program> WithPermits(int permits) => WithPermits(factory, permits);
 
-    internal static WebApplicationFactory<Program> WithPermits(ReeveApiFactory factory, int permits) =>
+    internal static WebApplicationFactory<Program> WithPermits(ReeveApiFactory factory, int permits, Action<IServiceCollection>? configure = null, bool reconcile = false) =>
         factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Workloads:Gateway:HandshakeRateLimitPermits", permits.ToString(System.Globalization.CultureInfo.InvariantCulture));
             builder.UseSetting("Workloads:Gateway:HandshakeRateLimitWindowSeconds", "3600");
-            builder.ConfigureTestServices(services => services.AddSingleton(PoolClientSettings.Default with
+            builder.ConfigureTestServices(services =>
             {
-                RetryDelay = TimeSpan.FromMilliseconds(250),
-                MaxRetryDelay = TimeSpan.FromMilliseconds(250),
-                GatewayRefresh = TimeSpan.FromMilliseconds(250),
-            }));
+                services.AddSingleton(PoolClientSettings.Default with
+                {
+                    RetryDelay = TimeSpan.FromMilliseconds(250),
+                    MaxRetryDelay = TimeSpan.FromMilliseconds(250),
+                    GatewayRefresh = TimeSpan.FromMilliseconds(250),
+                });
+                if (!reconcile)
+                {
+                    foreach (var descriptor in services.Where(descriptor => descriptor.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService) && descriptor.ImplementationType == typeof(Reeve.Infrastructure.Plugins.Pools.Supervision.PoolInstanceReconciler)).ToList())
+                    {
+                        services.Remove(descriptor);
+                    }
+                }
+
+                configure?.Invoke(services);
+            });
         });
 
     public sealed record Pool(string Id, string Token, List<int> Exits, PoolBackendClient Backend)

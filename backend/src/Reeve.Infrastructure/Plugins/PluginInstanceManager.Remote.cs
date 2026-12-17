@@ -47,7 +47,10 @@ public sealed partial class PluginInstanceManager
     private bool IsHandedOut(RemotePlugin remote) =>
         eligibility.IsEligible
         && !runningPlugins.ContainsKey(remote.InstanceId)
-        && poolHostRule.Holds(remote.PoolId)
-        && remote.Plugin is PooledInstance pooled
-        && pooled.AssignedElsewhere() is null;
+        && remote.Plugin switch
+        {
+            Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance supervised => supervised.AssignedElsewhere() is null,
+            PooledInstance forwarded => poolHostRule.Holds(remote.PoolId) && forwarded.AssignedElsewhere() is null,
+            _ => false,
+        };
 }

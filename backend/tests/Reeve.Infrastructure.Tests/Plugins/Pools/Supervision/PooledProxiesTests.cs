@@ -1,0 +1,132 @@
+using System.Text.Json;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Protocol.Plugins;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools.Supervision;
+
+public sealed class PooledProxiesTests
+{
+    private const string Pool = "pool-a";
+    private const string Type = "fixture.plugin";
+
+    private readonly Guid instance = Guid.NewGuid();
+    private readonly PooledProxies proxies;
+
+    public PooledProxiesTests()
+    {
+        var replicas = Substitute.For<IPoolReplicas>();
+        var calls = new PoolCalls(() => replicas);
+        var bindings = new PooledBindings();
+        var factory = PooledFactories.FactoriesOver(replicas, calls, bindings, TimeProvider.System).Create(Type, "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration);
+        var registry = new PluginRegistry(
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
+            versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
+        var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
+        proxies = new PooledProxies(registry, () => callers);
+    }
+
+    [Fact]
+    public void A_running_instance_of_the_pool_gets_a_proxy_every_replica_can_find_with_the_health_the_supervisor_observed()
+    {
+        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Degraded, "slow")));
+
+        var found = proxies.Find(instance).Should().NotBeNull().And.Subject.As<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePlugin>();
+        found.PoolId.Should().Be(Pool);
+        found.PluginTypeId.Should().Be(Type);
+        found.Plugin.GetHealth().Should().Match<PluginHealthReport>(report => report.Status == PluginHealthStatus.Degraded && report.Message == "slow");
+        proxies.IsRunning(instance).Should().BeTrue();
+    }
+
+    [Fact]
+    public void The_same_incarnation_keeps_the_proxy_and_only_refreshes_its_health()
+    {
+        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Healthy, null)));
+        var before = proxies.Find(instance)!.Plugin;
+
+        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Unhealthy, "late")));
+
+        proxies.Find(instance)!.Plugin.Should().BeSameAs(before);
+        before.GetHealth().Status.Should().Be(PluginHealthStatus.Unhealthy);
+    }
+
+    [Theory]
+    [InlineData(8L)]
+    [InlineData(3L)]
+    public void Any_other_incarnation_than_the_held_one_replaces_the_proxy_whether_it_is_higher_or_lower(long incarnation)
+    {
+        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Healthy, null)));
+        var before = proxies.Find(instance)!.Plugin;
+
+        proxies.Apply(Pool, Observed(Running(incarnation, InstanceHealthStatus.Healthy, null)));
+
+        proxies.Find(instance)!.Plugin.Should().NotBeSameAs(before);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stopped")]
+    [InlineData("absent")]
+    public void An_instance_that_is_no_longer_running_in_the_pool_loses_its_proxy(string state)
+    {
+        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Healthy, null)));
+
+        proxies.Apply(Pool, state switch
+        {
+            "failed" => Observed(new ObservedInstance(instance, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())), [])),
+            "stopped" => Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])),
+            _ => Observed(),
+        });
+
+        proxies.Find(instance).Should().BeNull();
+        proxies.IsRunning(instance).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_pool_the_replica_no_longer_knows_takes_its_proxies_with_it_and_another_pool_keeps_its_own()
+    {
+        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Healthy, null)));
+        var other = Guid.NewGuid();
+        proxies.Apply("pool-b", Observed(RunningOf(other, 1, InstanceHealthStatus.Healthy, null)));
+
+        proxies.Retain(new HashSet<string> { "pool-b" });
+
+        proxies.Find(instance).Should().BeNull();
+        proxies.Find(other).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void A_type_this_replica_has_no_pooled_factory_for_gets_no_proxy()
+    {
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 7, RunningState("unknown.plugin", 7, InstanceHealthStatus.Healthy, null), [])));
+
+        proxies.Find(instance).Should().BeNull();
+    }
+
+    private PoolObserved Observed(params ObservedInstance[] instances) => new(1, "build", instances);
+
+    private ObservedInstance Running(long incarnation, InstanceHealthStatus status, string? message) => RunningOf(instance, incarnation, status, message);
+
+    private static ObservedInstance RunningOf(Guid id, long incarnation, InstanceHealthStatus status, string? message) =>
+        new(id, incarnation, RunningState(Type, incarnation, status, message), []);
+
+    private static InstanceState.Running RunningState(string type, long incarnation, InstanceHealthStatus status, string? message) =>
+        new(
+            [],
+            new InstanceBuild(type, "sha", "digest", 1),
+            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
+            new InstanceHealth(status, message, DateTimeOffset.UnixEpoch),
+            incarnation);
+}

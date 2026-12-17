@@ -178,6 +178,9 @@ internal sealed partial class PooledBindings
     public PooledBinding? FindInstance(Guid instanceId, PoolReplicaId replicaId) =>
         instanceBindings.TryGetValue(instanceId, out var binding) && binding.ReplicaId == replicaId && !binding.StartAbandoned ? binding : null;
 
+    public PooledBinding? FindInstance(Guid instanceId) =>
+        instanceBindings.TryGetValue(instanceId, out var binding) && !binding.StartAbandoned ? binding : null;
+
     public IReadOnlyList<Guid> InstancesBoundTo(PoolReplicaId replicaId) =>
         instanceBindings.Values.Where(binding => binding.ReplicaId == replicaId).Select(binding => binding.SubjectId).ToList();
 

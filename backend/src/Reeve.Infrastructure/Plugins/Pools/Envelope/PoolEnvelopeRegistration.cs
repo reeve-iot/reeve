@@ -6,6 +6,7 @@ using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Envelope;
 
@@ -26,6 +27,7 @@ internal static class PoolEnvelopeRegistration
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<PoolObserverRegistrar>>()));
         services.AddHostedService(sp => sp.GetRequiredService<PoolObserverRegistrar>());
+        services.AddPoolReconciler();
         return services;
     }
 }

@@ -31,7 +31,7 @@ public sealed class PoolTlsReportsTests
         call.Request.Should().BeEquivalentTo(new TlsRejectedRequest(
             rig.InstanceId, "granted.test", 8443, "CN=Some CA", (int)SslPolicyErrors.RemoteCertificateChainErrors, ["UntrustedRoot"],
             "CN=granted.test", NotBefore, NotAfter, "ABCDEF"));
-        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(rig.InstanceId)));
+        (call.Options with { Route = null }).Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(rig.InstanceId)));
     }
 
     [Fact]

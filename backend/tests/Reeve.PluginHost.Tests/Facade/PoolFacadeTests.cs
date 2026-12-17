@@ -57,7 +57,7 @@ public sealed class PoolFacadeTests
 
         services.DataProtector.Protect([1, 2]);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(id), Class: PoolCallClass.Urgent, Binding: bindingId));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(id), Class: PoolCallClass.Urgent, Route: bindingId));
     }
 
     [Fact]

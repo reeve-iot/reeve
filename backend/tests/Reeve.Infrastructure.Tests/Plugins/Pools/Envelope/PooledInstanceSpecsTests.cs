@@ -30,10 +30,10 @@ public sealed class PooledInstanceSpecsTests
     {
         var replica = Substitute.For<IReplicaIdentity>();
         replica.ReplicaId.Returns("replica-a");
-        return new PooledInstanceSpecs(() => throw new AssemblyReached(), rows, new PooledBindings(), () => observers, () => assignments, replica, NullLogger<PooledInstanceSpecs>.Instance);
+        return new PooledInstanceSpecs(() => throw new AssemblyReached(), rows, new PooledBindings(), () => observers, () => assignments, replica, Substitute.For<IPooledTypeJudge>(), NullLogger<PooledInstanceSpecs>.Instance);
     }
 
-    private InstanceSpecRequest Request(string typeId = TypeId, long generation = 5) => new(instanceId, typeId, generation);
+    private InstanceSpecRequest Request(string typeId = TypeId, long generation = 5) => new(instanceId, typeId, generation, "sha", null);
 
     private static Reeve.Cluster.IGeneration Head(long head)
     {

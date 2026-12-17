@@ -1,12 +1,15 @@
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginHost.Lifecycle;
 
 internal interface IInstanceRuntime
 {
     Task<InstanceCapabilities> CreateAsync(CreateInstanceRequest spec, CancellationToken cancellationToken);
+
+    Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, CancellationToken cancellationToken);
 
     Task<PluginHealthReport> StartAsync(Guid instanceId, CancellationToken cancellationToken);
 
@@ -32,7 +35,7 @@ internal abstract record InstanceSpecResult
 
 internal interface IInstanceSpecs
 {
-    Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, CancellationToken cancellationToken);
+    Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, PluginTypeDescriptor? described, CancellationToken cancellationToken);
 
     Task ReleaseAsync(Guid instanceId, Guid bindingId, CancellationToken cancellationToken);
 }

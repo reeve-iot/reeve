@@ -119,7 +119,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
     internal bool IsDrainable(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) && slot.TryLive() is { } live && live.Capabilities.Contracts.Contains(InstanceContracts.Drain);
 
-    private async Task<PluginTypeDescriptor> DescribeAsync(DescribeTypeRequest request, CancellationToken cancellationToken)
+    internal async Task<PluginTypeDescriptor> DescribeAsync(DescribeTypeRequest request, CancellationToken cancellationToken)
     {
         var build = await files.EnsureAsync(request.PluginTypeId, request.FilesDigest, cancellationToken).ConfigureAwait(false);
         return await PluginCalls.RunAsync(

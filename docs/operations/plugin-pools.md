@@ -569,8 +569,13 @@ the database, admits the session, and a second dial is refused with `pool_hosted
 ([the session and the gateway's limits](#the-session-and-the-gateways-limits)). A pool that dials again after its
 session ended may be admitted by another replica, which then is the host.
 
-- **What runs where.** The plugin instances of a type that runs in a pool start on the host of the pool
-  only. A replica that is not the host skips the start without a fault, a back-off or an alert, and forwards what a
+- **What runs where.** The plugin instances of a type that runs in a pool are started, stopped and reloaded by the
+  pool's supervisor inside the pool, and every serving replica of the backend sends it the set of instances to run
+  ([who drives the supervisor](../architecture/plugins.md#who-drives-the-supervisor)): there is no host of the instances,
+  any replica reaches a running instance directly, and a replica that has not yet loaded the build the cluster
+  installed sends nothing for the pool and logs that once at Information. The status page and the health of an instance
+  show the state the supervisor observed. What follows describes what still goes to the host of the pool's session: a
+  replica that is not the host forwards what a
   person, an automation or another plugin does with the running instance to the host: device commands, a resync, a
   redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of actions and the start and
   the end of an action, diagnostics, onboarding and notification sinks, and a camera's snapshots, streams, media origin
@@ -659,6 +664,7 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 
 | Symptom | Cause | What to do |
 |---|---|---|
+| An instance of a pooled type does not start or does not follow an upgrade, and a replica logs "This replica sends no desired set to the pool" at Information | That replica loaded another version of a type than the cluster installed, or has not loaded it, so it stays silent for the pool rather than send an old build; another replica that has loaded the build sends the set | Wait until the replica has applied the upgrade, or restart it. A pool no replica sends to keeps running what it ran |
 | The devices of a pooled instance read Offline while the instance runs | The host of the pool lost the pool's session and queued an outage record for its devices. When another replica admitted the pool and started the instance before that record was written, the record lands after the start's lift | The next report of the plugin or the next start of the instance brings the devices back. Restart the instance to bring them back at once |
 
 [clustered]: running-multiple-replicas.md#plugin-pools

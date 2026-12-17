@@ -74,7 +74,8 @@ public sealed partial class PluginInstanceManager(
     Func<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins> remotePlugins,
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
-    IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginPools, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter, Reeve.Infrastructure.Plugins.Pools.Pooled.IWaitingInstanceStarts
+    IHostApplicationLifetime? lifetime = null,
+    Reeve.Infrastructure.Plugins.Pools.Supervision.IPooledInstances? pooledInstances = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginPools, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter, Reeve.Infrastructure.Plugins.Pools.Pooled.IWaitingInstanceStarts
 {
     internal const string PluginInstanceEntityType = "PluginInstance";
     internal const string DrainFailedAction = "plugin.drain.failed";
@@ -237,10 +238,15 @@ public sealed partial class PluginInstanceManager(
             .Where(instance => secretWaits.IsRetryDue(instance.Id, systemClock.UtcNow))
             .Where(instance => recoveryBackoff.IsRetryDue(instance.Id, systemClock.UtcNow))
             .Where(instance => !pluginRegistry.IsInstanceless(instance.PluginTypeId))
+            .Where(instance => !OwnedBySupervisor(instance.Id))
             .Where(instance => !IsHostedElsewhere(instance.Id, instance.PluginTypeId))
             .Select(instance => instance.Id)
             .Distinct()
             .ToList();
+
+    internal bool OwnedBySupervisor(Guid instanceId) => pooledInstances?.Owns(instanceId) ?? false;
+
+    internal void EnsurePooledInstances() => pooledInstances?.Ensure();
 
     private bool IsHostedElsewhere(Guid instanceId, string pluginTypeId) =>
         poolHostRule.HoldsFor(pluginTypeId) && !faultedPlugins.ContainsKey(instanceId);
@@ -738,7 +744,8 @@ public sealed partial class PluginInstanceManager(
     public IDeviceEventSink? GetDeviceEventSink(Guid instanceId)
         => TryGetAdmitted(instanceId, out var entry) ? entry.EventSink : null;
 
-    public bool IsInstanceRunning(Guid instanceId) => runningPlugins.ContainsKey(instanceId);
+    public bool IsInstanceRunning(Guid instanceId) =>
+        runningPlugins.ContainsKey(instanceId) || (pooledInstances?.IsRunning(instanceId) ?? false);
 
     internal Task AbandonedCallsSettled(Guid instanceId) => abandonedCalls.Settled(instanceId);
 
@@ -825,7 +832,8 @@ public sealed partial class PluginInstanceManager(
 
         if (!runningPlugins.TryGetValue(instanceId, out var entry))
         {
-            return new PluginHealthReport(PluginHealthStatus.Unknown, "Instance is not running.", DateTimeOffset.UtcNow);
+            return pooledInstances?.HealthOf(instanceId)
+                ?? new PluginHealthReport(PluginHealthStatus.Unknown, "Instance is not running.", DateTimeOffset.UtcNow);
         }
 
         return entry.Plugin.GetHealth();
@@ -843,7 +851,11 @@ public sealed partial class PluginInstanceManager(
             .Select(kvp => kvp.Key)
             .ToArray();
 
-    void IRunningPluginGrants.ResetRecoveryBackoffs() => recoveryBackoff.ResetAll();
+    void IRunningPluginGrants.ResetRecoveryBackoffs()
+    {
+        recoveryBackoff.ResetAll();
+        pooledInstances?.ResetBackoffs();
+    }
 
     IReadOnlyList<RunningPluginGrant> IRunningPluginGrants.RunningGrants() =>
         instanceGrantSnapshots.Select(entry => new RunningPluginGrant(entry.Key, entry.Value)).ToArray();
@@ -865,6 +877,11 @@ public sealed partial class PluginInstanceManager(
             {
                 running[instanceId] = poolId;
             }
+        }
+
+        foreach (var (instanceId, _, poolId) in pooledInstances?.Running() ?? [])
+        {
+            running.TryAdd(instanceId, poolId);
         }
 
         return running;
@@ -931,7 +948,11 @@ public sealed partial class PluginInstanceManager(
         BoundedHealth.ReadAsync(KnownInstanceIds().Where(instanceIds.Contains).ToArray(), cancellationToken);
 
     private IEnumerable<Guid> KnownInstanceIds() =>
-        runningPlugins.Keys.Concat(faultedPlugins.Keys).Concat(secretWaits.Snapshot().Select(entry => entry.Key)).Distinct();
+        runningPlugins.Keys
+            .Concat(faultedPlugins.Keys)
+            .Concat(secretWaits.Snapshot().Select(entry => entry.Key))
+            .Concat(pooledInstances?.Running().Select(running => running.InstanceId) ?? [])
+            .Distinct();
 
     private BoundedHealthReads BoundedHealth =>
         LazyInitializer.EnsureInitialized(ref _boundedHealthReads, () => new BoundedHealthReads(ReadHealthUnbounded, RunningIncarnationOf, _timeProvider, logger));

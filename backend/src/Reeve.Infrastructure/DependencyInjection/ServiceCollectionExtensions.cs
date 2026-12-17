@@ -764,9 +764,14 @@ public static class ServiceCollectionExtensions
             () => sp.GetServices<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePoolInstances>();
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePoolInstances>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>(sp =>
+        services.AddSingleton(sp =>
             ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePlugins>(
                 sp, (Func<PluginRegistry>)(() => sp.GetRequiredService<PluginRegistry>())));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>(sp =>
+            new Reeve.Infrastructure.Plugins.Pools.Supervision.CompositeRemotePlugins(
+                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePlugins>(),
+                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Supervision.PooledProxies>()));
+        Reeve.Infrastructure.Plugins.Pools.Supervision.PoolSupervisionRegistration.AddPoolSupervision(services);
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolCallbackSessions>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>(sp =>
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolCallbackSessions>());
@@ -916,6 +921,7 @@ public static class ServiceCollectionExtensions
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.PoolHostObservers>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
             sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeJudge>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledInstanceSpecs>>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.InstanceSpecHostEndpoints(sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IInstanceSpecSource>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledBindingCleanup, Reeve.Infrastructure.Plugins.Pools.Pooled.OAuthRefreshContextCleanup>();
@@ -2576,13 +2582,15 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.PluginFileHashCache>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists, Reeve.Infrastructure.Plugins.Pools.Files.PluginFileLists>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification(
+        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification(
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolCalls>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.IPoolFileOffers>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
             sp.GetRequiredService<IServiceScopeFactory>(),
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification>>()));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification>());
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeJudge>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories>();
         services.AddSingleton<NativePluginBoot>(sp => NativePluginBootReader.Read(
             sp.GetRequiredService<IOptions<PluginsOptions>>().Value,

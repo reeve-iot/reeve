@@ -88,7 +88,7 @@ internal static class PluginWireSamples
         Add("populated", new ActionFlowEntry("pair", "Pair", "camera"), json.ActionFlowEntry);
         Add("populated", new MenuFailure(MenuFailure.Views, "TimeoutException"), json.MenuFailure);
         Add("populated", new InstanceRef(InstanceId), json.InstanceRef);
-        Add("populated", new InstanceSpecRequest(InstanceId, "reeve.demo", 4), json.InstanceSpecRequest);
+        Add("populated", new InstanceSpecRequest(InstanceId, "reeve.demo", 4, "ab12", null), json.InstanceSpecRequest);
         Add("populated", new InstanceSpecResponse(new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null)), "replica-a"), json.InstanceSpecResponse);
         Add("populated", new InstanceReleaseRequest(InstanceId, Guid.NewGuid()), json.InstanceReleaseRequest);
         Add("populated", new OpenScopeRequest(InstanceId, Guid.NewGuid(), new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null)), json.OpenScopeRequest);

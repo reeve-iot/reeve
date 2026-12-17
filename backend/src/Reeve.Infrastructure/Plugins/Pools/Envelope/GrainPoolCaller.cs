@@ -24,16 +24,16 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var binding = BindingOf(options);
+        var resolved = Resolve(options);
         var connected = ConnectedOf(clients.For(poolId));
-        var call = new PoolCall(target, Write(request, requestInfo), binding.BindingId, options.Deadline);
-        using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, binding.Ended);
+        var call = new PoolCall(target, Write(request, requestInfo), resolved.Binding?.BindingId, options.Deadline);
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, resolved.Ended);
         try
         {
-            var result = await EnvelopeSend.RunAsync(token => grainsOf(connected.Client).CallAsync(PoolCallRoute.Of(binding), call, token), options.Deadline, clock, bound.Token, connected.Lost).ConfigureAwait(false);
+            var result = await EnvelopeSend.RunAsync(token => grainsOf(connected.Client).CallAsync(resolved.Route, call, token), options.Deadline, clock, bound.Token, connected.Lost).ConfigureAwait(false);
             return Read(result, responseInfo, connected.Lost.IsCancellationRequested);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && binding.Ended.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && resolved.Binding is { } binding && binding.Ended.IsCancellationRequested)
         {
             throw BindingEnded(binding);
         }
@@ -42,12 +42,20 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
     private static PoolCallException BindingEnded(PooledBinding binding) =>
         new(PoolCallCodes.SessionEnded, $"The binding {binding.BindingId:N} has ended.");
 
-    private PooledBinding BindingOf(PoolCallOptions options)
+    private readonly record struct Resolved(PoolCallRoute Route, PooledBinding? Binding, CancellationToken Ended);
+
+    private Resolved Resolve(PoolCallOptions options) => options.Route switch
     {
-        var binding = options.Binding is { } id
-            ? bindings.Find(id) ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding {id:N} is not open.")
-            : throw new PoolCallException(PluginCallCodes.InstanceUnknown, "The call names no binding.");
-        return binding.Ended.IsCancellationRequested ? throw BindingEnded(binding) : binding;
+        PoolRoute.Instance instance => new Resolved(new PoolCallRoute.Instance(instance.InstanceId), null, CancellationToken.None),
+        PoolRoute.Binding binding => ResolveBinding(binding.BindingId),
+        null => throw new PoolCallException(PluginCallCodes.InstanceUnknown, "The call names no instance and no binding."),
+        _ => throw new InvalidOperationException($"The pool route {options.Route.GetType().Name} is not a known case."),
+    };
+
+    private Resolved ResolveBinding(Guid id)
+    {
+        var binding = bindings.Find(id) ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding {id:N} is not open.");
+        return binding.Ended.IsCancellationRequested ? throw BindingEnded(binding) : new Resolved(PoolCallRoute.Of(binding), binding, binding.Ended);
     }
 
     private PoolClientResult.Connected ConnectedOf(PoolClientResult result) => result switch

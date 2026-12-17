@@ -29,7 +29,7 @@ public sealed class PluginGrantStateReconciler(ReconcileDbContextFactory dbFacto
             List<Exception> failures = [];
             try { matter.Raise(); }
             catch (Exception exception) { failures.Add(exception); }
-            try { await run.ConfigureAwait(false); }
+            try { await run.AfterAsync(services).ConfigureAwait(false); }
             catch (Exception exception) { failures.Add(exception); }
             if (failures.Count > 0) throw new AggregateException(failures).Flatten();
         },

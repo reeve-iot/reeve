@@ -119,7 +119,7 @@ public sealed class PoolHolderCallTests
                 break;
         }
 
-        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolLeaseLimits.HolderCallDeadline, null, PoolOwners.Instance(rig.InstanceId)));
+        (call.Options with { Route = null }).Should().Be(new PoolCallOptions(PoolLeaseLimits.HolderCallDeadline, null, PoolOwners.Instance(rig.InstanceId)));
         call.Options.Class.Should().Be(PoolCallClass.Normal);
         rig.Plugin.Runs.Should().BeEmpty();
     }

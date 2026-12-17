@@ -5,18 +5,19 @@ using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginHost.Lifecycle;
 
 internal sealed class HostInstanceSpecs(IPoolCaller host, BindingHomes homes) : IInstanceSpecs
 {
-    public async Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, CancellationToken cancellationToken)
+    public async Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, PluginTypeDescriptor? described, CancellationToken cancellationToken)
     {
         try
         {
             var response = await host.CallAsync(
                 HostInstanceTargets.Spec,
-                new InstanceSpecRequest(instanceId, build.PluginTypeId, generation),
+                new InstanceSpecRequest(instanceId, build.PluginTypeId, generation, build.AssemblySha256, described),
                 PoolPluginJson.Default.InstanceSpecRequest,
                 PoolPluginJson.Default.InstanceSpecResponse,
                 new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Urgent),
@@ -39,7 +40,7 @@ internal sealed class HostInstanceSpecs(IPoolCaller host, BindingHomes homes) : 
                 new InstanceReleaseRequest(instanceId, bindingId),
                 PoolPluginJson.Default.InstanceReleaseRequest,
                 PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Urgent, Binding: bindingId),
+                new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Urgent, Route: bindingId),
                 cancellationToken).ConfigureAwait(false);
         }
         finally

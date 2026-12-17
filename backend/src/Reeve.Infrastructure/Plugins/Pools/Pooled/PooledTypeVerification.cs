@@ -26,13 +26,18 @@ internal interface IPooledTypeVerification
     event Action<PooledTypeRefusal>? Refused;
 }
 
+internal interface IPooledTypeJudge
+{
+    PooledTypeRefusal? Judge(string poolId, PooledTypeSource source, PluginTypeDescriptor described);
+}
+
 internal sealed class PooledTypeVerification(
     TimeProvider timeProvider,
     PoolCalls calls,
     IPoolFileOffers offers,
     Func<PluginRuntimeRecords> records,
     IServiceScopeFactory scopeFactory,
-    ILogger<PooledTypeVerification> logger) : IPooledTypeVerification
+    ILogger<PooledTypeVerification> logger) : IPooledTypeVerification, IPooledTypeJudge
 {
     public static readonly TimeSpan DescribeBudget = TimeSpan.FromSeconds(30);
 
@@ -97,6 +102,39 @@ internal sealed class PooledTypeVerification(
         }
 
         return shared.WaitAsync(cancellationToken);
+    }
+
+    public PooledTypeRefusal? Judge(string poolId, PooledTypeSource source, PluginTypeDescriptor described)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(described);
+        var key = KeyOf(source, poolId);
+        if (PluginDeclarations.FirstDifference(source.Declared, PluginDeclarations.Of(described)) is not { } difference)
+        {
+            ClearRefusal(key);
+            return null;
+        }
+
+        var refusal = new PooledTypeRefusal(
+            poolId,
+            source.PluginTypeId,
+            source.Version,
+            source.AssemblyPath,
+            PluginCallCodes.DeclarationMismatch,
+            PooledCallFailures.RefusedInPool(
+                NativePluginRefusals.DeclarationMismatchProblem(source.PluginTypeId, source.Version, difference), poolId));
+        bool raised;
+        lock (sync)
+        {
+            raised = refusals.TryAdd(key, refusal);
+        }
+
+        if (raised)
+        {
+            Report(refusal);
+        }
+
+        return refusal;
     }
 
     public void Forget(string pluginTypeId)
@@ -326,6 +364,8 @@ internal sealed class PooledTypeVerification(
 
     private static string KeyPrefix(string pluginTypeId) => pluginTypeId.ToLowerInvariant() + "\n";
 
-    private string KeyOf(PooledTypeSource source, PoolReplica replica) =>
-        KeyPrefix(source.PluginTypeId) + replica.PoolId + "\n" + source.AssemblySha256.ToLowerInvariant() + "\n" + canonicalForms.GetValue(source.Declared, PluginDeclarations.Canonical);
+    private string KeyOf(PooledTypeSource source, PoolReplica replica) => KeyOf(source, replica.PoolId);
+
+    private string KeyOf(PooledTypeSource source, string poolId) =>
+        KeyPrefix(source.PluginTypeId) + poolId + "\n" + source.AssemblySha256.ToLowerInvariant() + "\n" + canonicalForms.GetValue(source.Declared, PluginDeclarations.Canonical);
 }

@@ -5,6 +5,7 @@ using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginHost.Lifecycle;
 
@@ -112,7 +113,8 @@ internal sealed partial class InstanceLifecycle(
         var attempted = false;
         try
         {
-            var spec = await BoundAsync(token => specs.PullAsync(instanceId, build, generation, token)).ConfigureAwait(true) switch
+            var described = await DescribeAsync(build).ConfigureAwait(true);
+            var spec = await BoundAsync(token => specs.PullAsync(instanceId, build, generation, described, token)).ConfigureAwait(true) switch
             {
                 InstanceSpecResult.Spec pulled => pulled.Create,
                 InstanceSpecResult.Refused refused => throw new StartRefused(refused.Fault),
@@ -133,6 +135,18 @@ internal sealed partial class InstanceLifecycle(
             Volatile.Write(ref live, null);
             await AbandonAsync(attempted, binding).ConfigureAwait(true);
             return new InstanceState.Failed(FaultOf(exception));
+        }
+    }
+
+    private async Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build)
+    {
+        try
+        {
+            return await BoundAsync(token => runtime.DescribeAsync(build, token)).ConfigureAwait(true);
+        }
+        catch (PoolCallException exception) when (DescribeFaults.Judges(exception.Code))
+        {
+            throw new StartRefused(new Fault(InstanceFaults.NotStartable, exception.Message, exception.Data));
         }
     }
 

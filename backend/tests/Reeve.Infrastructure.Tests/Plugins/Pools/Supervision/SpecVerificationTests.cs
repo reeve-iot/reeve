@@ -1,0 +1,117 @@
+using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Application.Auditing;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Grains.Supervision;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
+using Reeve.Tests.Shared;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools.Supervision;
+
+public sealed class SpecVerificationTests
+{
+    private const string TypeId = "verified-type";
+    private const string Pool = "pool-a";
+    private const string Sha = "a1b2c3";
+
+    private readonly Guid instanceId = Guid.NewGuid();
+    private readonly List<PooledTypeRefusal> raised = [];
+    private readonly PooledTypeVerification verification;
+
+    public SpecVerificationTests()
+    {
+        var provider = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
+        verification = new PooledTypeVerification(
+            TimeProvider.System,
+            new PoolCalls(() => Substitute.For<IPoolReplicas>()),
+            Substitute.For<Reeve.Infrastructure.Plugins.Pools.Files.IPoolFileOffers>(),
+            () => TestPluginRuntimeRecords.Create(),
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<PooledTypeVerification>.Instance);
+        verification.Refused += raised.Add;
+    }
+
+    [Fact]
+    public void A_description_that_matches_the_declaration_passes_and_raises_nothing()
+    {
+        var check = () => SpecVerification.Check(verification, Request(Described(PooledFactories.MinimalDeclaration)), Read(caughtUp: true), Source(), Pool);
+
+        check.Should().NotThrow();
+        raised.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_description_that_differs_is_refused_for_good_at_a_head_that_has_caught_up_and_is_raised_once()
+    {
+        var other = Described(PooledFactories.MinimalDeclaration with { Factory = PooledFactories.MinimalDeclaration.Factory with { DisplayName = "Another" } });
+        var request = Request(other);
+
+        var first = Record.Exception(() => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool));
+        var second = Record.Exception(() => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool));
+
+        first.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
+        second.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
+        raised.Should().ContainSingle().Which.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
+    }
+
+    [Fact]
+    public void A_description_that_differs_is_only_retried_while_the_backend_is_behind_the_requested_generation()
+    {
+        var other = Described(PooledFactories.MinimalDeclaration with { Factory = PooledFactories.MinimalDeclaration.Factory with { DisplayName = "Another" } });
+
+        var check = () => SpecVerification.Check(verification, Request(other), Read(caughtUp: false), Source(), Pool);
+
+        check.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.SpecUnavailable);
+    }
+
+    [Fact]
+    public void A_start_whose_build_is_not_the_build_this_replica_holds_is_retried_before_anything_is_compared()
+    {
+        var request = Request(Described(PooledFactories.MinimalDeclaration)) with { AssemblySha256 = "another-build" };
+
+        var check = () => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool);
+
+        check.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.SpecUnavailable);
+        raised.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_start_that_carries_no_description_is_retried()
+    {
+        var check = () => SpecVerification.Check(verification, Request(null), Read(caughtUp: true), Source(), Pool);
+
+        check.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.SpecUnavailable);
+    }
+
+    [Fact]
+    public void A_refusal_ends_when_a_later_description_of_the_same_build_matches_again()
+    {
+        var other = Described(PooledFactories.MinimalDeclaration with { Factory = PooledFactories.MinimalDeclaration.Factory with { DisplayName = "Another" } });
+        Record.Exception(() => SpecVerification.Check(verification, Request(other), Read(caughtUp: true), Source(), Pool));
+
+        var check = () => SpecVerification.Check(verification, Request(Described(PooledFactories.MinimalDeclaration)), Read(caughtUp: true), Source(), Pool);
+
+        check.Should().NotThrow();
+    }
+
+    private InstanceSpecRequest Request(PluginTypeDescriptor? described) => new(instanceId, TypeId, 5, Sha, described);
+
+    private static SpecRow Read(bool caughtUp)
+    {
+        var generation = Substitute.For<Reeve.Cluster.IGeneration>();
+        generation.Head.Returns(caughtUp ? 5L : 4L);
+        return new SpecRow(generation, new PluginInstanceRow(TypeId, true, 1));
+    }
+
+    private static PooledTypeSource Source() => new(TypeId, "1.2.0", "/plugins/verified/Verified.dll", Sha, PooledFactories.MinimalDeclaration);
+
+    private static PluginTypeDescriptor Described(PluginDeclaration declaration) => new(TypeId, declaration.Factory, declaration.Parts);
+}

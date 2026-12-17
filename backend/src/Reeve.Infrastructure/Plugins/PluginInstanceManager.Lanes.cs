@@ -436,7 +436,22 @@ public sealed partial class PluginInstanceManager
         }
     }
 
-    private Task<CallExit> ExecuteAsync(Guid id, InstanceLane lane, LaneOperation operation) => operation.Kind switch
+    private Task<CallExit> ExecuteAsync(Guid id, InstanceLane lane, LaneOperation operation) =>
+        operation.Kind != LaneRequestKind.Forget && OwnedBySupervisor(id) ? Task.FromResult(SupervisedExit(operation.Kind)) : ExecuteInProcessAsync(id, lane, operation);
+
+    private CallExit SupervisedExit(LaneRequestKind kind)
+    {
+        EnsurePooledInstances();
+        return kind switch
+        {
+            LaneRequestKind.Start or LaneRequestKind.Restart or LaneRequestKind.Reload => new CallExit(new CallResult.Ok(null), null),
+            LaneRequestKind.Stop => new CallExit(new CallResult.Stopped(), null),
+            LaneRequestKind.ReloadForGrant or LaneRequestKind.ReloadForPool => new CallExit(new CallResult.NotApplicable(), null),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+    }
+
+    private Task<CallExit> ExecuteInProcessAsync(Guid id, InstanceLane lane, LaneOperation operation) => operation.Kind switch
     {
         LaneRequestKind.Start => operation.MayStart
             ? StartInstanceInternalAsync(id, lane, operation)

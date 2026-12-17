@@ -7,6 +7,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Lifecycle;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Envelope;
 
@@ -85,6 +86,9 @@ internal sealed class ScriptedInstanceRuntime : IInstanceRuntime
             failures.Remove(step);
         }
     }
+
+    public Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, CancellationToken cancellationToken) =>
+        Task.FromResult<PluginTypeDescriptor?>(null);
 
     public Task<InstanceCapabilities> CreateAsync(CreateInstanceRequest spec, CancellationToken cancellationToken) =>
         StepAsync("create", spec.InstanceId, () => new InstanceCapabilities(["input", "drain"], new InstanceFacts(null, null, null, null, null, "1.0.0")));
@@ -196,7 +200,7 @@ internal sealed class ScriptedInstanceSpecs : IInstanceSpecs
 
     public Task WhenPulled => pulled.Task;
 
-    public async Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, CancellationToken cancellationToken)
+    public async Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, PluginTypeDescriptor? described, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref pulls);
         pulled.TrySetResult();

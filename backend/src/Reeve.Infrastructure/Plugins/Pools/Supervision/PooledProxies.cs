@@ -1,0 +1,125 @@
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Grains.Supervision;
+using Reeve.PluginHost.Protocol.Plugins;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
+
+internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCallers> callers) : IRemotePlugins
+{
+    private readonly Lock gate = new();
+    private readonly Dictionary<Guid, Held> held = [];
+
+    public bool TableKnown => true;
+
+    public void Apply(string poolId, PoolObserved observed)
+    {
+        var running = observed.Instances
+            .Select(instance => (instance.InstanceId, State: instance.State as InstanceState.Running))
+            .Where(instance => instance.State is not null)
+            .ToDictionary(instance => instance.InstanceId, instance => instance.State!);
+        lock (gate)
+        {
+            foreach (var gone in held.Where(pair => pair.Value.PoolId == poolId && !running.ContainsKey(pair.Key)).Select(pair => pair.Key).ToList())
+            {
+                held.Remove(gone);
+            }
+
+            foreach (var (instanceId, state) in running)
+            {
+                Keep(poolId, instanceId, state);
+            }
+        }
+    }
+
+    public void Retain(IReadOnlySet<string> pools)
+    {
+        lock (gate)
+        {
+            foreach (var gone in held.Where(pair => !pools.Contains(pair.Value.PoolId)).Select(pair => pair.Key).ToList())
+            {
+                held.Remove(gone);
+            }
+        }
+    }
+
+    public bool IsRunning(Guid instanceId)
+    {
+        lock (gate)
+        {
+            return held.ContainsKey(instanceId);
+        }
+    }
+
+    public PluginHealthReport? HealthOf(Guid instanceId)
+    {
+        lock (gate)
+        {
+            return held.TryGetValue(instanceId, out var found) ? found.Instance.GetHealth() : null;
+        }
+    }
+
+    public IReadOnlyList<(Guid InstanceId, string PluginTypeId, string PoolId)> Running()
+    {
+        lock (gate)
+        {
+            return [.. held.Select(pair => (pair.Key, pair.Value.Instance.PluginTypeId, pair.Value.PoolId))];
+        }
+    }
+
+    public RemotePlugin? Find(Guid instanceId)
+    {
+        lock (gate)
+        {
+            return held.TryGetValue(instanceId, out var found) ? Of(instanceId, found) : null;
+        }
+    }
+
+    public IReadOnlyList<RemotePlugin> All()
+    {
+        lock (gate)
+        {
+            return [.. held.Select(pair => Of(pair.Key, pair.Value))];
+        }
+    }
+
+    private void Keep(string poolId, Guid instanceId, InstanceState.Running state)
+    {
+        if (held.TryGetValue(instanceId, out var current) && current.PoolId == poolId && current.Instance.Incarnation == state.Incarnation)
+        {
+            current.Instance.Observe(state.Health);
+            return;
+        }
+
+        if (registry.FindRegistered(state.LoadedBuild.PluginTypeId)?.Factory is PooledPluginFactory factory)
+        {
+            held[instanceId] = new Held(poolId, factory.CreateProxy(poolId, instanceId, state, callers().For(poolId), SupervisorTimings.EnsureInterval));
+        }
+        else
+        {
+            held.Remove(instanceId);
+        }
+    }
+
+    private static RemotePlugin Of(Guid instanceId, Held found) =>
+        new(instanceId, found.Instance.PluginTypeId, found.PoolId, found.Instance.Has(InstanceContracts.HttpEndpoint), found.Instance);
+
+    private sealed record Held(string PoolId, GrainPooledInstance Instance);
+}
+
+internal sealed class CompositeRemotePlugins(IRemotePlugins forwarded, IRemotePlugins supervised) : IRemotePlugins
+{
+    public bool TableKnown => forwarded.TableKnown;
+
+    public RemotePlugin? Find(Guid instanceId) => supervised.Find(instanceId) ?? forwarded.Find(instanceId);
+
+    public IReadOnlyList<RemotePlugin> All()
+    {
+        var own = supervised.All();
+        var seen = own.Select(remote => remote.InstanceId).ToHashSet();
+        return [.. own, .. forwarded.All().Where(remote => !seen.Contains(remote.InstanceId))];
+    }
+}

@@ -1,0 +1,31 @@
+using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
+
+internal static class PoolSupervisionRegistration
+{
+    internal static IServiceCollection AddPoolSupervision(this IServiceCollection services)
+    {
+        services.AddSingleton(sp => new PooledProxies(sp.GetRequiredService<PluginRegistry>(), () => sp.GetRequiredService<GrainPoolCallers>()));
+        services.AddSingleton<PoolEnsureSignal>();
+        services.AddSingleton<PoolBackoffResets>();
+        services.AddSingleton<IPooledInstances, PooledInstances>();
+        services.AddSingleton<RegistryPooledTypeBuilds>();
+        services.AddSingleton<IPooledTypeBuilds>(sp => sp.GetRequiredService<RegistryPooledTypeBuilds>());
+        services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.Files.IPooledTypePaths>>(sp => () => sp.GetRequiredService<RegistryPooledTypeBuilds>());
+        services.AddSingleton<IPoolObservationSink>(sp => new PoolObservationApplier(
+            () => sp.GetRequiredService<PluginInstanceManager>(),
+            sp.GetRequiredService<Reeve.Cluster.IClusterGenerations>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<PoolObservationApplier>>()));
+        return services;
+    }
+
+    internal static IServiceCollection AddPoolReconciler(this IServiceCollection services)
+    {
+        services.AddSingleton<IPoolSupervisors, ClusterPoolSupervisors>();
+        services.AddSingleton<IPoolObserverRegistrations>(sp => sp.GetRequiredService<PoolObserverRegistrar>());
+        services.AddHostedService<PoolInstanceReconciler>();
+        return services;
+    }
+}

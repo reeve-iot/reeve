@@ -7,6 +7,7 @@ using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Lifecycle;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Lifecycle;
@@ -311,6 +312,47 @@ public sealed class InstanceLifecycleTests
     }
 
     [Fact]
+    public async Task The_description_of_the_type_the_pool_took_is_sent_with_the_spec_request_of_every_start_and_reload()
+    {
+        var described = new PluginTypeDescriptor("fixture.plugin", null, new PluginPartsDescriptor([], [], []));
+        runtime.Described = described;
+        var lifecycle = Lifecycle();
+
+        await lifecycle.StartAsync(V1, 1);
+        specs.LastDescribed.Should().BeSameAs(described);
+        runtime.Described = null;
+        await lifecycle.ReloadAsync(V2, 2);
+
+        specs.LastDescribed.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(PluginCallCodes.AssemblyNotLoadable)]
+    [InlineData(PluginCallCodes.TypeNotFound)]
+    [InlineData(PluginCallCodes.FactoryFailed)]
+    public async Task A_description_the_pool_cannot_take_because_the_build_is_not_loadable_is_a_refusal_and_asks_for_no_spec(string code)
+    {
+        runtime.FailWith("describe", new PoolCallException(code, "The assembly cannot be loaded."));
+
+        var state = await Lifecycle().StartAsync(V1, 1);
+
+        state.Should().BeOfType<InstanceState.Failed>().Which.Fault.Code.Should().Be(InstanceFaults.NotStartable);
+        specs.Pulls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_description_that_fails_for_another_reason_is_a_failure_that_is_retried_and_asks_for_no_spec()
+    {
+        runtime.FailWith("describe", new PoolCallException(PoolCallCodes.SessionEnded, "The call was cut."));
+
+        var state = await Lifecycle().StartAsync(V1, 1);
+
+        var failed = state.Should().BeOfType<InstanceState.Failed>().Subject;
+        InstanceFaults.IsRefusal(failed.Fault.Code).Should().BeFalse();
+        specs.Pulls.Should().Be(0);
+    }
+
+    [Fact]
     public async Task An_instance_keeps_its_incarnation_while_it_runs_and_a_reload_gives_it_a_new_one_and_a_confirmation_refreshes_the_health()
     {
         var lifecycle = Lifecycle();
@@ -396,9 +438,12 @@ public sealed class InstanceLifecycleTests
 
         public Fault? Refusal { get; set; }
 
-        public Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, CancellationToken cancellationToken)
+        public PluginTypeDescriptor? LastDescribed { get; private set; }
+
+        public Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, PluginTypeDescriptor? described, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref pulls);
+            LastDescribed = described;
             Volatile.Write(ref lastGeneration, generation);
             InstanceSpecResult result = Refusal is { } fault
                 ? new InstanceSpecResult.Refused(fault)
@@ -476,6 +521,18 @@ public sealed class InstanceLifecycleTests
                 {
                     failures[step] = exception;
                 }
+            }
+        }
+
+        public PluginTypeDescriptor? Described { get; set; }
+
+        public Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, CancellationToken cancellationToken)
+        {
+            lock (gate)
+            {
+                return failures.TryGetValue("describe", out var failure)
+                    ? Task.FromException<PluginTypeDescriptor?>(failure)
+                    : Task.FromResult(Described);
             }
         }
 

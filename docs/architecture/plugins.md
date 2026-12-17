@@ -4267,8 +4267,27 @@ warning that names its size, is not kept, and the next start has none. A drain c
 
 **The backend side of the spec.** `host.instance.spec` and `host.instance.release` are host calls served by
 `InstanceSpecHostEndpoints` over `PooledInstanceSpecs`. Both bind through `PooledSpecs.Bind` (the egress credentials and the binding) and build the request with
-`PooledSpecs.Request`, as `PooledPlugin` does for a session start, and a release unbinds the binding and disposes the
-instance's host services and event sink.
+`PooledSpecs.Request`, as `PooledPlugin` does for a session start. A spec answers in this order, and the first step that fails ends it:
+
+1. Admission: the row is known, enabled, of the requested type, and the type is assigned to the pool whose observer asked.
+2. The type is loaded here as a pooled type, and its assembly digest equals the build the request names; a replica that holds another build answers a code that retries.
+3. Verification. The instance grain describes the type inside the pool before it asks for the spec (`DescribeTypeRequest` over the build's entry path and files digest, the same describe a session start used) and sends the description in `InstanceSpecRequest.Described`. The backend compares it with the declaration it holds (`PluginDeclarations.FirstDifference`). A mismatch answers `instance_not_startable` with the verification text when the backend's head has caught up with the request, and a retrying code otherwise; it raises the `plugin.load.rejected` audit entry and the type's refusal once, and it issues no binding and touches no runtime record. A description the pool cannot take (the assembly does not load, the type or factory is missing) ends in the pool as `instance_not_startable` without a spec request. A request without a description is retried.
+4. The runtime record of the instance is set to starting; the configuration is read; the host services and the event sink are built; the generation guard confirms that the row did not change since the read (`TryRegister`), and a row that moved answers a code that retries.
+5. The binding is issued, and the workload ingestion of the instance is activated. A failure after this point retires the ingestion again and disposes the services and the sink.
+
+A release unbinds the binding, disposes the instance's host services and event sink, and retires the workload ingestion of the instance.
+
+The pool reads the files of a build by digest through `plugin.files.list` and `plugin.files.read`, which a host call without a binding may route to any replica. A replica serves a digest it has an offer for, and otherwise the digest of the build it has loaded for that type.
+
+### Who drives the supervisor
+
+Every serving backend replica runs `PoolInstanceReconciler`. For each connected pool, on each change of the configuration generation (instances, assignments, plugin types or grants), when a pool client connects, and every 30 seconds, it waits until its own observer is registered with the pool and then sends `Ensure`. A replica that is not serving, is fenced or is in safe mode sends nothing, and nothing in the backend starts or stops a pooled instance except this loop and the operator's `Operate`.
+
+**The generation of a set.** A set is built from one `IGeneration` and carries its `Head`. The set holds the enabled instances of the types the generation assigns to the pool; an instance's build is the type's assembly digest, the digest and the entry path of its files, the instance's configuration revision, and a fingerprint of the grants of the type, so that a change of configuration or of a grant is a different build and reloads the instance. An install or an upgrade commits the `plugin_type` aggregate with the installed version, so the head moves. A replica sends a set for a pool only when, for every installed type in it, the version it loaded equals the version the generation names, and when it has loaded every type of the set; otherwise it sends nothing for that pool and says why once at Information, so that a replica that has not yet applied an upgrade stays silent and never moves an instance back to an old build. A type the generation names as uninstalled leaves the set. When the replica finishes applying a generation (the type catch-up, the grant convergence, the assignment and instance convergence) it sends again.
+
+**The proxies.** The answer of `Ensure` is the supervisor's `PoolObserved`. From it each replica keeps one proxy per instance that runs (`GrainPooledInstance`, handed out through `IRemotePlugins`), keyed by the instance id. A capability call of a proxy is a call on the instance grain of that key (`PoolRoute.Instance`): it carries no binding and needs none, so any replica reaches the instance, and the grain pins the call to its key. A scope's call keeps `PoolRoute.Binding`. A proxy is replaced when the instance's incarnation differs from the held one, whether it is higher or lower, and is dropped when the instance is no longer running. Its health is the health the supervisor last observed. The same observation records what the instance manager records for an in-process plugin: the runtime record (starting, running, faulted, stopped) and the standing fault of a failed instance.
+
+**The instance manager.** For an instance of a type that is assigned to a pool or loaded as a pooled type, a start, a restart, a reload or a stop on a lane only asks for an ensure; the recovery sweep, the row reconciler and the grant and assignment convergences leave the instance to the supervisor. After the grants converge, the instances that the supervisor reports as failed are started again through `Operate(Start)`, which ends their back-off as `ResetAll` does for an in-process plugin.
 
 ### What a pool does not get from the backend
 
