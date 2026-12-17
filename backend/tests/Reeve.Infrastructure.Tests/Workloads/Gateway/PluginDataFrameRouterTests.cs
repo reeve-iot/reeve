@@ -12,6 +12,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
@@ -284,11 +285,17 @@ public sealed class PluginDataFrameRouterTests
         { "another replica hosts the pool", () => PooledCallFailures.NotPoolHost(new PoolHostRefusal("Another replica hosts the pool 'pool'.", true)) },
         { "the pool session ended", () => new PoolFailures().PoolNotRunning("pool") },
         { "the pool is not connected", () => new PoolFailures().PoolNotRunningForOpen("pool") },
+        { "the instance no longer runs in the pool as this replica saw it", () => new PooledPluginCallException(PoolForwardCodes.Gone, "The plugin instance no longer runs in the pool.") },
+        { "the replica that took the call no longer hosts the pool", () => new PooledPluginCallException(PoolForwardCodes.NotHost, "The replica no longer hosts the pool.") },
+        { "the host replica is fenced", () => new PooledPluginCallException(PoolForwardCodes.HostFenced, "The host is not serving the cluster now.") },
+        { "the host replica does not admit the call yet", () => new PooledPluginCallException(PoolForwardCodes.NotAdmitted, "The host does not admit calls now.") },
+        { "the forward was not taken", () => new PooledPluginCallException(PoolForwardCodes.NotTaken, "The call was not delivered.") },
+        { "the host replica runs another build", () => new PooledPluginCallException(PoolForwardCodes.BuildMismatch, "The host runs another build.") },
     };
 
     [Theory]
     [MemberData(nameof(PoolAbsentFailures))]
-    public async Task A_dispatch_failure_caused_by_the_pool_having_no_host_is_logged_at_Warning(string reason, Func<Exception> failure)
+    public async Task A_dispatch_failure_caused_by_pool_absence_or_a_roll_refusal_is_logged_at_Warning(string reason, Func<Exception> failure)
     {
         var throwing = Substitute.For<IAdapterTelemetryIngestor>();
         throwing.When(i => i.IngestDeviceStateAsync(Arg.Any<DeviceStateMessage>(), Arg.Any<CancellationToken>()))
@@ -320,6 +327,28 @@ public sealed class PluginDataFrameRouterTests
 
         logger.Entries.Count(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Warning).Should().Be(1);
         logger.Entries.Count(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Error).Should().Be(1);
+    }
+
+    public static TheoryData<string, string> GenuineForwardFailureCodes() => new()
+    {
+        { "the call does not fit in the relay", PoolForwardCodes.TooLarge },
+        { "the call is of a kind that is not forwarded", PoolForwardCodes.Refused },
+        { "the relay or its answer failed", PoolForwardCodes.Failed },
+    };
+
+    [Theory]
+    [MemberData(nameof(GenuineForwardFailureCodes))]
+    public async Task A_forward_failure_that_is_not_a_roll_refusal_is_still_logged_at_Error(string reason, string code)
+    {
+        var throwing = Substitute.For<IAdapterTelemetryIngestor>();
+        throwing.When(i => i.IngestDeviceStateAsync(Arg.Any<DeviceStateMessage>(), Arg.Any<CancellationToken>()))
+            .Do(_ => throw new PooledPluginCallException(code, reason));
+        var (sink, _, _, _, logger, _) = Build(ingestor: throwing);
+
+        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+
+        logger.Entries.Should().ContainSingle(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Error);
+        logger.Entries.Should().NotContain(e => e.Level == LogLevel.Warning);
     }
 
     [Fact]
