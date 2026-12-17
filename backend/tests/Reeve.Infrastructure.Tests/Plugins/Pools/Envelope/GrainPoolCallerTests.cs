@@ -37,7 +37,7 @@ public sealed class GrainPoolCallerTests
         var rig = new Rig();
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
 
-        await rig.Caller().CallAsync("plugin.test", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(9), Route: binding.BindingId), CancellationToken.None);
+        await rig.Caller().CallAsync("plugin.test", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(9), Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         var (route, call) = rig.Grains.Calls.Should().ContainSingle().Which;
         route.Should().Be(new PoolCallRoute.Instance(binding.SubjectId));
@@ -77,7 +77,7 @@ public sealed class GrainPoolCallerTests
         var subject = Guid.NewGuid();
         var binding = rig.Bind(PooledBindingKind.Type, "Fixture.Plugin", subject);
 
-        await rig.Caller().CallAsync("plugin.block.execute", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None);
+        await rig.Caller().CallAsync("plugin.block.execute", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         rig.Grains.Calls.Should().ContainSingle().Which.Route.Should().Be(new PoolCallRoute.Scope($"fixture.plugin/{subject:N}"));
     }
@@ -87,7 +87,7 @@ public sealed class GrainPoolCallerTests
     {
         var rig = new Rig();
 
-        var unknown = () => rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: Guid.NewGuid()), CancellationToken.None);
+        var unknown = () => rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(Guid.NewGuid())), CancellationToken.None);
         var absent = () => rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(), CancellationToken.None);
 
         (await unknown.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
@@ -102,7 +102,7 @@ public sealed class GrainPoolCallerTests
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
         binding.End();
 
-        var call = () => rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None);
+        var call = () => rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         rig.Grains.Calls.Should().BeEmpty();
@@ -113,7 +113,7 @@ public sealed class GrainPoolCallerTests
     {
         var rig = new Rig { Script = async (_, token) => { await Task.Delay(Timeout.InfiniteTimeSpan, token); return new CallResult.Unreachable(); } };
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
-        var call = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None);
+        var call = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         binding.End();
 
@@ -126,7 +126,7 @@ public sealed class GrainPoolCallerTests
         var rig = new Rig { Script = (_, _) => Task.FromResult<CallResult>(new CallResult.Ok(Encoding.UTF8.GetBytes("{\"processId\":3,\"build\":\"b\"}"))) };
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
 
-        var answer = await rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None);
+        var answer = await rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         answer.Should().Be(new PoolPingResponse(3, "b"));
     }
@@ -138,7 +138,7 @@ public sealed class GrainPoolCallerTests
         var rig = new Rig { Script = (_, _) => Task.FromResult(result) };
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
 
-        var call = () => rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None);
+        var call = () => rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         var raised = (await call.Should().ThrowAsync<PoolCallException>()).Which;
         raised.Code.Should().Be(code);
@@ -154,7 +154,7 @@ public sealed class GrainPoolCallerTests
     {
         var rig = new Rig();
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
-        var options = new PoolCallOptions(Route: binding.BindingId);
+        var options = new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId));
 
         rig.Script = (_, _) => throw new GatewayTooBusyException();
         await Raised(rig, options, PoolCallCodes.SessionEnded);
@@ -181,7 +181,7 @@ public sealed class GrainPoolCallerTests
             return new CallResult.Ok(EmptyAnswer);
         };
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
-        var call = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromMinutes(2), Route: binding.BindingId), CancellationToken.None);
+        var call = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromMinutes(2), Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         rig.Clock.Advance(TimeSpan.FromSeconds(31));
         await Task.Yield();
@@ -203,7 +203,7 @@ public sealed class GrainPoolCallerTests
             return new CallResult.Ok(EmptyAnswer);
         };
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
-        var call = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(45), Route: binding.BindingId), CancellationToken.None);
+        var call = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(45), Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         rig.Clock.Advance(TimeSpan.FromSeconds(46));
 
@@ -217,8 +217,8 @@ public sealed class GrainPoolCallerTests
         using var lost = new CancellationTokenSource();
         var rig = new Rig { Script = async (_, token) => { await Task.Delay(Timeout.InfiniteTimeSpan, token); return new CallResult.Unreachable(); }, Lost = lost.Token };
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
-        var unbounded = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None);
-        var bounded = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(45), Route: binding.BindingId), CancellationToken.None);
+        var unbounded = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
+        var bounded = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(45), Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         await lost.CancelAsync();
 
@@ -236,7 +236,7 @@ public sealed class GrainPoolCallerTests
         var rig = new Rig { Script = async (_, token) => { await Task.Delay(Timeout.InfiniteTimeSpan, token); return new CallResult.Unreachable(); } };
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
         using var cancel = new CancellationTokenSource();
-        var call = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: binding.BindingId), cancel.Token);
+        var call = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), cancel.Token);
 
         await cancel.CancelAsync();
 
@@ -249,7 +249,7 @@ public sealed class GrainPoolCallerTests
         var rig = new Rig { Result = new PoolClientResult.NotConnected("no gateway answers") };
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
 
-        var call = () => rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None);
+        var call = () => rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         var raised = (await call.Should().ThrowAsync<PoolCallException>()).Which;
         raised.Code.Should().Be(PoolCallCodes.SessionEnded);
@@ -265,7 +265,7 @@ public sealed class GrainPoolCallerTests
         var rig = new Rig { Result = result == typeof(PoolClientResult.Unknown) ? new PoolClientResult.Unknown() : new PoolClientResult.BuildMismatch("1", "2") };
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
 
-        var call = () => rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None);
+        var call = () => rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
     }

@@ -8,7 +8,7 @@ namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 internal static class ForwardPlacement
 {
     public static bool RunsHere(IPluginInstanceManager plugins, PoolForwardRequest request) =>
-        plugins.GetPluginIncarnation(request.InstanceId) is { } running && running.Number == request.Incarnation;
+        plugins.GetPluginIncarnation(request.InstanceId) is { Plugin: not Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance } running && running.Number == request.Incarnation;
 
     public static bool BoundHere(IPluginInstanceManager plugins, PoolForwardRequest request) =>
         plugins.GetPluginIncarnation(request.InstanceId) is { Plugin: IPooledInstance pooled }

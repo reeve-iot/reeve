@@ -21,35 +21,49 @@ internal sealed record DesiredInputs(
         generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType));
 }
 
+internal sealed record RefusedInstance(Guid InstanceId, string PluginTypeId, string Text);
+
 internal abstract record PoolDesired
 {
     private PoolDesired()
     {
     }
 
-    public sealed record Ready(DesiredInstances Set) : PoolDesired;
+    public sealed record Ready(DesiredInstances Set, IReadOnlyList<RefusedInstance> Refused) : PoolDesired;
 
     public sealed record Silent(string Reason) : PoolDesired;
 }
 
 internal static class PoolDesiredSets
 {
+    private sealed record Typed(Guid Id, PluginInstanceRowState Row, PluginTypeEntry? Entry, PooledTypeLoad Load);
+
     public static async Task<PoolDesired> BuildAsync(string poolId, DesiredInputs inputs, IPooledTypeBuilds builds, CancellationToken cancellationToken)
     {
         var members = inputs.Instances.Rows
             .Where(row => row.Value.IsEnabled && inputs.Assignments.TryPoolOf(row.Value.PluginTypeId) == poolId)
             .Select(row => (Id: row.Key, Row: row.Value, Entry: inputs.Types.Types.GetValueOrDefault(PluginTypeState.Fold(row.Value.PluginTypeId))))
             .Where(member => !PluginTypeState.Uninstalled(member.Entry))
+            .Select(member => new Typed(member.Id, member.Row, member.Entry, builds.LoadOf(member.Row.PluginTypeId)))
             .ToList();
-        var stale = members
+        var behind = members
             .Select(member => member.Row.PluginTypeId)
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Select(typeId => StalenessOf(typeId, inputs, builds))
+            .Select(typeId => BehindOf(typeId, members.First(member => string.Equals(member.Row.PluginTypeId, typeId, StringComparison.OrdinalIgnoreCase))))
             .OfType<string>()
             .FirstOrDefault();
-        return stale is not null
-            ? new PoolDesired.Silent(stale)
-            : new PoolDesired.Ready(new DesiredInstances(inputs.Head, await InstancesAsync(members, inputs, builds, cancellationToken).ConfigureAwait(false)));
+        if (behind is not null)
+        {
+            return new PoolDesired.Silent(behind);
+        }
+
+        var runnable = members.Where(member => member.Load is PooledTypeLoad.Loaded).ToList();
+        var refused = members
+            .Where(member => member.Load is PooledTypeLoad.Refused)
+            .Select(member => new RefusedInstance(member.Id, member.Row.PluginTypeId, ((PooledTypeLoad.Refused)member.Load).Text))
+            .OrderBy(instance => instance.InstanceId)
+            .ToList();
+        return new PoolDesired.Ready(new DesiredInstances(inputs.Head, await InstancesAsync(runnable, inputs, builds, cancellationToken).ConfigureAwait(false)), refused);
     }
 
     public static string GrantFingerprintOf(PluginGrantTypeState state)
@@ -62,22 +76,16 @@ internal static class PoolDesiredSets
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
     }
 
-    private static string? StalenessOf(string typeId, DesiredInputs inputs, IPooledTypeBuilds builds)
+    private static string? BehindOf(string typeId, Typed member) => (member.Entry, member.Load) switch
     {
-        var entry = inputs.Types.Types.GetValueOrDefault(PluginTypeState.Fold(typeId));
-        var loaded = builds.Loaded(typeId);
-        return (entry, loaded) switch
-        {
-            (_, null) => $"the plugin type '{typeId}' is not loaded as a pooled type on this replica",
-            (null, _) => null,
-            ({ InstalledVersion: { } named }, { Version: { } held }) when !string.Equals(named, held, StringComparison.Ordinal) =>
-                $"the plugin type '{typeId}' is loaded at version {held} on this replica and the committed generation names version {named}",
-            _ => null,
-        };
-    }
+        (_, PooledTypeLoad.Behind) => $"the plugin type '{typeId}' is not loaded on this replica yet",
+        ({ InstalledVersion: { } named }, PooledTypeLoad.Loaded { Version: { } held }) when !string.Equals(named, held, StringComparison.Ordinal) =>
+            $"the plugin type '{typeId}' is loaded at version {held} on this replica and the committed generation names version {named}",
+        _ => null,
+    };
 
     private static async Task<IReadOnlyList<DesiredInstance>> InstancesAsync(
-        List<(Guid Id, PluginInstanceRowState Row, PluginTypeEntry? Entry)> members, DesiredInputs inputs, IPooledTypeBuilds builds, CancellationToken cancellationToken)
+        List<Typed> members, DesiredInputs inputs, IPooledTypeBuilds builds, CancellationToken cancellationToken)
     {
         var built = new Dictionary<string, PooledTypeBuild>(StringComparer.OrdinalIgnoreCase);
         var desired = new List<DesiredInstance>(members.Count);

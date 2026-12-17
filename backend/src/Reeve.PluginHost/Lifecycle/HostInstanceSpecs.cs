@@ -25,6 +25,13 @@ internal sealed class HostInstanceSpecs(IPoolCaller host, BindingHomes homes) : 
             homes.Remember(response.Create.BindingId, response.HomeReplicaId);
             return new InstanceSpecResult.Spec(response.Create);
         }
+        catch (PoolCallException exception) when (exception.Code == PoolCallCodes.RequestTooLarge)
+        {
+            return new InstanceSpecResult.Refused(new Fault(
+                InstanceFaults.NotStartable,
+                $"The description of the plugin type '{build.PluginTypeId}' does not fit into one call of {PoolPayloadLimits.MaxEnvelopeBytes} bytes, so the instance cannot start in a pool.",
+                new Dictionary<string, string>()));
+        }
         catch (PoolCallException exception) when (InstanceFaults.IsRefusal(exception.Code))
         {
             return new InstanceSpecResult.Refused(new Fault(exception.Code, exception.Message, exception.Data));
@@ -40,7 +47,7 @@ internal sealed class HostInstanceSpecs(IPoolCaller host, BindingHomes homes) : 
                 new InstanceReleaseRequest(instanceId, bindingId),
                 PoolPluginJson.Default.InstanceReleaseRequest,
                 PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Urgent, Route: bindingId),
+                new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Urgent, Route: new PoolRoute.Binding(bindingId)),
                 cancellationToken).ConfigureAwait(false);
         }
         finally

@@ -11,5 +11,5 @@ internal sealed record PluginListedFile(string Path, long Size, string Sha256, s
 
 internal interface IPooledTypePaths
 {
-    string? PathOf(string pluginTypeId);
+    string? PathOf(string pluginTypeId, PoolReplicaId asking);
 }

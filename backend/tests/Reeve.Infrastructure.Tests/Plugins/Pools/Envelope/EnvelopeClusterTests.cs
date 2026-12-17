@@ -65,13 +65,13 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
             handlers.Handle("test.host.emit", PoolPluginJson.Default.InstanceRef, empty, async (request, context, token) =>
             {
                 var binding = Guid.ParseExact(context.Meta[PoolRequestMeta.Binding], "N");
-                await cluster.Host.CallAsync("host.probe", request, PoolPluginJson.Default.InstanceRef, empty, new PoolCallOptions(Route: binding), token);
+                await cluster.Host.CallAsync("host.probe", request, PoolPluginJson.Default.InstanceRef, empty, new PoolCallOptions(Route: new PoolRoute.Binding(binding)), token);
                 return new PoolEmpty();
             });
             handlers.Handle("test.host.burst", PoolPluginJson.Default.InstanceRef, empty, async (request, context, token) =>
             {
                 var binding = Guid.ParseExact(context.Meta[PoolRequestMeta.Binding], "N");
-                var options = new PoolCallOptions(Lane: PoolOwners.Lane(binding), Route: binding);
+                var options = new PoolCallOptions(Lane: PoolOwners.Lane(binding), Route: new PoolRoute.Binding(binding));
                 var sent = Enumerable.Range(0, 1000)
                     .Select(index => cluster.Host.CallAsync("host.number", new Numbered(request.InstanceId, index), EnvelopeTestJson.Default.Numbered, empty, options, token))
                     .ToList();
@@ -167,7 +167,7 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         var instance = Guid.NewGuid();
         var binding = replica.Bind(PooledBindingKind.Instance, "fixture.plugin", instance);
         var caller = replica.Caller();
-        var options = new PoolCallOptions(Route: binding.BindingId);
+        var options = new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId));
         var empty = PoolProtocolJson.Default.PoolEmpty;
 
         var unknown = () => caller.CallAsync("test.nothing", new PoolEmpty(), empty, empty, options, CancellationToken.None);
@@ -224,7 +224,7 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         cluster.Runtime.Homes.Remember(binding.BindingId, "replica-a");
         var other = Guid.NewGuid();
 
-        var call = () => cluster.Host.CallAsync("host.probe", new InstanceRef(other), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None);
+        var call = () => cluster.Host.CallAsync("host.probe", new InstanceRef(other), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         hostCalls.Should().BeEmpty();
@@ -310,10 +310,10 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         var binding = Guid.NewGuid();
         cluster.Runtime.Homes.Remember(binding, "replica-lane");
         var empty = PoolProtocolJson.Default.PoolEmpty;
-        var first = cluster.Host.CallAsync("host.x", new Numbered(Guid.NewGuid(), 1), EnvelopeTestJson.Default.Numbered, empty, new PoolCallOptions(Lane: "one", Route: binding), CancellationToken.None);
+        var first = cluster.Host.CallAsync("host.x", new Numbered(Guid.NewGuid(), 1), EnvelopeTestJson.Default.Numbered, empty, new PoolCallOptions(Lane: "one", Route: new PoolRoute.Binding(binding)), CancellationToken.None);
         await entered.Task.WaitAsync(Guard);
 
-        await cluster.Host.CallAsync("host.x", new Numbered(Guid.NewGuid(), 2), EnvelopeTestJson.Default.Numbered, empty, new PoolCallOptions(Lane: "two", Route: binding), CancellationToken.None).WaitAsync(Guard);
+        await cluster.Host.CallAsync("host.x", new Numbered(Guid.NewGuid(), 2), EnvelopeTestJson.Default.Numbered, empty, new PoolCallOptions(Lane: "two", Route: new PoolRoute.Binding(binding)), CancellationToken.None).WaitAsync(Guard);
 
         first.IsCompleted.Should().BeFalse();
         release.SetResult();
@@ -356,8 +356,8 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         cluster.Runtime.Homes.Remember(binding, "replica-lane");
         var instance = Guid.NewGuid();
         var empty = PoolProtocolJson.Default.PoolEmpty;
-        var overrun = cluster.Host.CallAsync("host.x", new Numbered(instance, 1), EnvelopeTestJson.Default.Numbered, empty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(5), Lane: "lane", Route: binding), CancellationToken.None);
-        var next = cluster.Host.CallAsync("host.x", new Numbered(instance, 2), EnvelopeTestJson.Default.Numbered, empty, new PoolCallOptions(Lane: "lane", Route: binding), CancellationToken.None);
+        var overrun = cluster.Host.CallAsync("host.x", new Numbered(instance, 1), EnvelopeTestJson.Default.Numbered, empty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(5), Lane: "lane", Route: new PoolRoute.Binding(binding)), CancellationToken.None);
+        var next = cluster.Host.CallAsync("host.x", new Numbered(instance, 2), EnvelopeTestJson.Default.Numbered, empty, new PoolCallOptions(Lane: "lane", Route: new PoolRoute.Binding(binding)), CancellationToken.None);
         await entered.Task.WaitAsync(Guard);
 
         hostClock.Advance(TimeSpan.FromSeconds(6));
@@ -389,16 +389,16 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     }
 
     private Task<PoolPingResponse> Probe(BackendReplica replica, PooledBinding binding, Guid instance, string target = "test.instance.probe") =>
-        replica.Caller().CallAsync(target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolPingResponse, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None).WaitAsync(Guard);
+        replica.Caller().CallAsync(target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(Guard);
 
     private Task Drive(BackendReplica replica, PooledBinding binding, Guid instance, string target) =>
-        replica.Caller().CallAsync(target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None).WaitAsync(Guard);
+        replica.Caller().CallAsync(target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(Guard);
 
     private Task Blocked(BackendReplica replica, PooledBinding binding, Guid instance, TimeSpan? deadline) =>
-        replica.Caller(messagingClock).CallAsync("test.blocked", new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: deadline, Route: binding.BindingId), CancellationToken.None);
+        replica.Caller(messagingClock).CallAsync("test.blocked", new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: deadline, Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
     private Task<PoolPingResponse> ScopeProbe(BackendReplica replica, PooledBinding binding) =>
-        replica.Caller().CallAsync("test.scope.probe", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None).WaitAsync(Guard);
+        replica.Caller().CallAsync("test.scope.probe", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(Guard);
 
     private async Task<BackendReplica> BackendAsync(string replicaId, TimeProvider? clock = null)
     {

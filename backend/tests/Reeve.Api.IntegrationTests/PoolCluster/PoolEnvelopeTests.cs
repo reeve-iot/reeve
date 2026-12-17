@@ -48,8 +48,8 @@ public sealed class PoolEnvelopeTests : IClassFixture<PoolClusterHost>
         bindings.Bind(binding);
         var caller = Services.GetRequiredService<GrainPoolCallers>().For(pool.Id);
 
-        var health = () => caller.CallAsync(LifecycleTargets.Health, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None).WaitAsync(HangGuard);
-        var unknown = () => caller.CallAsync("plugin.nothing", new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None).WaitAsync(HangGuard);
+        var health = () => caller.CallAsync(LifecycleTargets.Health, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(HangGuard);
+        var unknown = () => caller.CallAsync("plugin.nothing", new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(HangGuard);
 
         (await health.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         (await unknown.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.TargetUnknown);
@@ -67,7 +67,7 @@ public sealed class PoolEnvelopeTests : IClassFixture<PoolClusterHost>
         bindings.Bind(binding);
         var caller = Services.GetRequiredService<GrainPoolCallers>().For(pool.Id);
 
-        var call = () => caller.CallAsync("plugin.block.execute", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: binding.BindingId), CancellationToken.None).WaitAsync(HangGuard);
+        var call = () => caller.CallAsync("plugin.block.execute", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(HangGuard);
 
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         bindings.Unbind(binding);

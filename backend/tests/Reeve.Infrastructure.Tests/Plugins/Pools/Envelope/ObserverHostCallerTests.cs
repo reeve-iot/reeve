@@ -76,9 +76,9 @@ public sealed class ObserverHostCallerTests
         var observers = new FixedObservers(new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(EmptyAnswer))));
         var caller = new ObserverHostCaller(observers, homes, TimeProvider.System);
 
-        await Ping(caller, new PoolCallOptions(Route: bound));
+        await Ping(caller, new PoolCallOptions(Route: new PoolRoute.Binding(bound)));
         await Ping(caller, new PoolCallOptions());
-        var homeless = () => Ping(caller, new PoolCallOptions(Route: Guid.NewGuid()));
+        var homeless = () => Ping(caller, new PoolCallOptions(Route: new PoolRoute.Binding(Guid.NewGuid())));
 
         (await homeless.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         observers.Homes.Should().Equal("replica-b", null);
@@ -94,7 +94,7 @@ public sealed class ObserverHostCallerTests
         var caller = new ObserverHostCaller(new FixedObservers(observer), homes, TimeProvider.System);
         var instance = Guid.NewGuid();
 
-        await caller.CallAsync(Target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: bound), CancellationToken.None);
+        await caller.CallAsync(Target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(bound)), CancellationToken.None);
 
         var sent = observer.Calls.Should().ContainSingle().Which;
         sent.Binding.Should().Be(bound);

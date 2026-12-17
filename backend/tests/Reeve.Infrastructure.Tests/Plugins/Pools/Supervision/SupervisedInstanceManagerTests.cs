@@ -27,31 +27,7 @@ public sealed class SupervisedInstanceManagerTests
     public SupervisedInstanceManagerTests()
     {
         pooled.Owns(owned).Returns(true);
-        manager = new PluginInstanceManager(
-            new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
-            Options.Create(new PluginsOptions()),
-            new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
-            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
-            Substitute.For<IPluginDeviceOwnershipIndex>(),
-            Substitute.For<IServiceScopeFactory>(),
-            NullLoggerFactory.Instance,
-            Substitute.For<IPluginHostServicesFactory>(),
-            Substitute.For<IPluginSystemUserResolver>(),
-            Substitute.For<ISystemClock>(),
-            NullLogger<PluginInstanceManager>.Instance,
-            TestDomainMetrics.Create(),
-            Substitute.For<IPluginInstanceRowStore>(),
-            TimeProvider.System,
-            new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
-            Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance,
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            poolHostRule: Reeve.Tests.Shared.FixedPoolHostRule.Never(),
-            assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), Substitute.For<IServiceScopeFactory>(), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance),
-            pooledTypes: Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(),
-            assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance),
-            remotePlugins: Reeve.Tests.Shared.NoRemotePlugins.Lookup,
-            pooledInstances: pooled);
+        manager = SupervisionManagers.Build(Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), pooled);
     }
 
     [Fact]

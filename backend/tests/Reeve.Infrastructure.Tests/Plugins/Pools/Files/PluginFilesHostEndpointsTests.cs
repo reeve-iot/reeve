@@ -89,11 +89,30 @@ public sealed class PluginFilesHostEndpointsTests
         (await RefusalOf(unloaded)).Code.Should().Be(PluginFilesCodes.NotOffered);
     }
 
+    [Fact]
+    public async Task A_digest_is_not_served_to_a_pool_the_type_is_not_assigned_to()
+    {
+        var paths = new Paths();
+        await using var rig = new FilesRig(paths: () => paths);
+        rig.Write(Entry, "entry");
+        paths.Of[FilesRig.TypeId] = rig.EntryPath;
+        var digest = (await rig.Lists.OfAsync(rig.EntryPath, CancellationToken.None)).Digest;
+        var other = FilesRig.ReplicaOf("another-pool");
+        paths.Barred.Add(other.ReplicaId);
+        var pair = await rig.ConnectAsync(other);
+
+        var list = () => FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
+
+        (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered);
+    }
+
     private sealed class Paths : IPooledTypePaths
     {
         public Dictionary<string, string> Of { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public string? PathOf(string pluginTypeId) => Of.GetValueOrDefault(pluginTypeId);
+        public HashSet<PoolReplicaId> Barred { get; } = [];
+
+        public string? PathOf(string pluginTypeId, PoolReplicaId asking) => Barred.Contains(asking) ? null : Of.GetValueOrDefault(pluginTypeId);
     }
 
     [Fact]

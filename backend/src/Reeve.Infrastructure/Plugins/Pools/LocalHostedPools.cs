@@ -27,7 +27,7 @@ public sealed class LocalHostedPools(
             foreach (var (instanceId, poolId) in running)
             {
                 if (string.Equals(poolId, replica.PoolId, StringComparison.Ordinal)
-                    && manager.GetPluginIncarnation(instanceId) is { } incarnation)
+                    && manager.GetPluginIncarnation(instanceId) is { Plugin: not Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance } incarnation)
                 {
                     instances.Add(Entry(instanceId, incarnation));
                 }

@@ -1,25 +1,59 @@
+using Reeve.Infrastructure.Plugins.Catalogue;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Files;
+using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
-internal sealed record LoadedPooledType(string? Version);
+internal abstract record PooledTypeLoad
+{
+    private PooledTypeLoad()
+    {
+    }
+
+    public sealed record Loaded(string? Version) : PooledTypeLoad;
+
+    public sealed record Behind : PooledTypeLoad;
+
+    public sealed record Refused(string Text) : PooledTypeLoad;
+}
 
 internal sealed record PooledTypeBuild(string AssemblySha256, string FilesDigest, string EntryPath);
 
 internal interface IPooledTypeBuilds
 {
-    LoadedPooledType? Loaded(string pluginTypeId);
+    PooledTypeLoad LoadOf(string pluginTypeId);
 
     Task<PooledTypeBuild> BuildAsync(string pluginTypeId, CancellationToken cancellationToken);
 }
 
-internal sealed class RegistryPooledTypeBuilds(PluginRegistry registry, IPluginAssemblyHashes hashes, IPluginFileLists lists) : IPooledTypeBuilds, IPooledTypePaths
+internal sealed class RegistryPooledTypeBuilds(
+    PluginRegistry registry,
+    IPluginAssemblyHashes hashes,
+    IPluginFileLists lists,
+    Func<PluginRuntimeRecords> records,
+    IPoolAssignments assignments,
+    Func<PoolHostObservers> observers) : IPooledTypeBuilds, IPooledTypePaths
 {
-    public string? PathOf(string pluginTypeId) => (registry.FindRegistered(pluginTypeId)?.Factory as PooledPluginFactory)?.AssemblyPath;
+    public string? PathOf(string pluginTypeId, PoolReplicaId asking) =>
+        observers().PoolOf(asking) is { } poolId && string.Equals(assignments.PoolOf(pluginTypeId), poolId, StringComparison.Ordinal)
+            ? (registry.FindRegistered(pluginTypeId)?.Factory as PooledPluginFactory)?.AssemblyPath
+            : null;
 
-    public LoadedPooledType? Loaded(string pluginTypeId) =>
-        registry.FindRegistered(pluginTypeId) is { Factory: PooledPluginFactory } registered ? new LoadedPooledType(registered.Version) : null;
+    public PooledTypeLoad LoadOf(string pluginTypeId) => registry.FindRegistered(pluginTypeId) switch
+    {
+        { Factory: PooledPluginFactory } registered => new PooledTypeLoad.Loaded(registered.Version),
+        { } => new PooledTypeLoad.Refused($"The plugin type '{pluginTypeId}' does not run in a pool."),
+        null => RefusalRecorded(pluginTypeId) is { } text ? new PooledTypeLoad.Refused(text) : new PooledTypeLoad.Behind(),
+    };
+
+    private string? RefusalRecorded(string pluginTypeId) =>
+        records().Read(pluginTypeId).Occurrences
+            .Where(occurrence => occurrence.Key.Subject is FaultSubject.Registration)
+            .MaxBy(occurrence => occurrence.LatestSequence) is { } latest
+            ? NativePluginRefusals.ProblemOf(latest.LatestReason)
+            : null;
 
     public async Task<PooledTypeBuild> BuildAsync(string pluginTypeId, CancellationToken cancellationToken)
     {

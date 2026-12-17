@@ -84,11 +84,13 @@ public sealed class SpecVerificationTests
     }
 
     [Fact]
-    public void A_start_that_carries_no_description_is_retried()
+    public void A_start_that_carries_no_description_is_refused_for_good_at_any_head()
     {
-        var check = () => SpecVerification.Check(verification, Request(null), Read(caughtUp: true), Source(), Pool);
+        var caughtUp = () => SpecVerification.Check(verification, Request(null), Read(caughtUp: true), Source(), Pool);
+        var behind = () => SpecVerification.Check(verification, Request(null), Read(caughtUp: false), Source(), Pool);
 
-        check.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.SpecUnavailable);
+        caughtUp.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
+        behind.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
     }
 
     [Fact]

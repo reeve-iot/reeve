@@ -73,7 +73,11 @@ public sealed class PoolReconcilerTests : IAsyncLifetime
 
         public Task<PoolObserved> FirstAsync(CancellationToken cancellationToken) => first.Task.WaitAsync(cancellationToken);
 
-        public void Apply(PoolObserved observed) => first.TrySetResult(observed);
+        public void Apply(string poolId, PoolObserved observed) => first.TrySetResult(observed);
+
+        public void Refuse(string poolId, IReadOnlyList<RefusedInstance> refused)
+        {
+        }
     }
 
     private sealed record StartedSilo(PoolSilo Silo) : IAsyncDisposable

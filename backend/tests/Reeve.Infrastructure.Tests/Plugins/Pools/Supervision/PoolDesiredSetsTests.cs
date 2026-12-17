@@ -46,7 +46,7 @@ public sealed class PoolDesiredSetsTests
     public async Task A_type_the_committed_generation_names_at_another_version_than_this_replica_loaded_keeps_the_replica_silent()
     {
         var inputs = Inputs(41, new() { [first] = Row(Type, true, 1) }, new() { [Type] = PoolA }, installed: new() { [Type] = "2.0.0" });
-        builds.Loaded[Type] = new LoadedPooledType("1.0.0");
+        builds.Loaded[Type] = new PooledTypeLoad.Loaded("1.0.0");
 
         var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
 
@@ -58,7 +58,7 @@ public sealed class PoolDesiredSetsTests
     public async Task A_replica_that_loaded_the_version_the_generation_names_sends_the_build_it_holds()
     {
         var inputs = Inputs(41, new() { [first] = Row(Type, true, 1) }, new() { [Type] = PoolA }, installed: new() { [Type] = "2.0.0" });
-        builds.Loaded[Type] = new LoadedPooledType("2.0.0");
+        builds.Loaded[Type] = new PooledTypeLoad.Loaded("2.0.0");
 
         var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
 
@@ -77,10 +77,36 @@ public sealed class PoolDesiredSetsTests
     }
 
     [Fact]
+    public async Task A_type_refused_on_this_replica_leaves_its_instances_out_names_the_cause_and_does_not_silence_the_other_types_of_the_pool()
+    {
+        var inputs = Inputs(41, new() { [first] = Row(Type, true, 1), [second] = Row("kept.plugin", true, 1) }, new() { [Type] = PoolA, ["kept.plugin"] = PoolA });
+        builds.Loaded[Type] = new PooledTypeLoad.Refused("The manifest of the plugin is missing.");
+        builds.Loaded["kept.plugin"] = new PooledTypeLoad.Loaded("1.0.0");
+
+        var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
+
+        var ready = desired.Should().BeOfType<PoolDesired.Ready>().Subject;
+        ready.Set.Instances.Select(instance => instance.InstanceId).Should().Equal(second);
+        ready.Refused.Should().ContainSingle().Which.Should().Be(new RefusedInstance(first, Type, "The manifest of the plugin is missing."));
+    }
+
+    [Fact]
+    public async Task A_type_that_is_behind_on_this_replica_still_silences_the_pool_beside_a_type_that_is_refused()
+    {
+        var inputs = Inputs(41, new() { [first] = Row(Type, true, 1), [second] = Row("kept.plugin", true, 1) }, new() { [Type] = PoolA, ["kept.plugin"] = PoolA });
+        builds.Loaded[Type] = new PooledTypeLoad.Refused("refused");
+        builds.Loaded.Remove("kept.plugin");
+
+        var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
+
+        desired.Should().BeOfType<PoolDesired.Silent>();
+    }
+
+    [Fact]
     public async Task An_uninstalled_type_leaves_the_set_and_does_not_silence_the_pool()
     {
         var inputs = Inputs(41, new() { [first] = Row(Type, true, 1), [second] = Row("kept.plugin", true, 1) }, new() { [Type] = PoolA, ["kept.plugin"] = PoolA }, uninstalled: [Type]);
-        builds.Loaded["kept.plugin"] = new LoadedPooledType("1.0.0");
+        builds.Loaded["kept.plugin"] = new PooledTypeLoad.Loaded("1.0.0");
 
         var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
 
@@ -134,7 +160,7 @@ public sealed class PoolDesiredSetsTests
     {
         foreach (var typeId in rows.Values.Select(row => row.PluginTypeId).Distinct())
         {
-            builds.Loaded.TryAdd(typeId, new LoadedPooledType("1.0.0"));
+            builds.Loaded.TryAdd(typeId, new PooledTypeLoad.Loaded("1.0.0"));
         }
 
         var types = new Dictionary<string, PluginTypeEntry>();
@@ -158,13 +184,13 @@ public sealed class PoolDesiredSetsTests
 
     private sealed class FakeBuilds : IPooledTypeBuilds
     {
-        public Dictionary<string, LoadedPooledType> Loaded { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, PooledTypeLoad> Loaded { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public List<string> Built { get; } = [];
 
         public string Sha { get; set; } = "sha-1";
 
-        LoadedPooledType? IPooledTypeBuilds.Loaded(string pluginTypeId) => Loaded.GetValueOrDefault(pluginTypeId);
+        PooledTypeLoad IPooledTypeBuilds.LoadOf(string pluginTypeId) => Loaded.GetValueOrDefault(pluginTypeId) ?? new PooledTypeLoad.Behind();
 
         public Task<PooledTypeBuild> BuildAsync(string pluginTypeId, CancellationToken cancellationToken)
         {

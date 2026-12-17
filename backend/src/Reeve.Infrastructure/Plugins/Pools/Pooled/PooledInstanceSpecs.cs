@@ -75,7 +75,7 @@ internal static class SpecVerification
         }
 
         var described = request.Described
-            ?? throw InstanceSpecAdmission.Unavailable($"The start of plugin instance {request.InstanceId} carries no description of '{request.PluginTypeId}'.");
+            ?? throw new PoolCallException(InstanceFaults.NotStartable, $"The start of plugin instance {request.InstanceId} carries no description of '{request.PluginTypeId}'.");
         if (judge.Judge(poolId, source, described) is { } refusal)
         {
             throw InstanceSpecAdmission.VerificationRefusal(read, request.Generation, refusal.Problem);
@@ -117,9 +117,13 @@ internal sealed partial class PooledInstanceSpecs(
             return;
         }
 
+        var current = bindings.FindInstance(request.InstanceId, observer)?.BindingId == binding.BindingId;
         bindings.Unbind(binding);
         await DisposeAsync(binding.HostServices, sinks.TryRemove(request.BindingId, out var sink) ? sink : null).ConfigureAwait(false);
-        await manager.WorkloadIngestion.RetireAsync(request.InstanceId, blockFutureResolutions: false).ConfigureAwait(false);
+        if (current)
+        {
+            await manager.WorkloadIngestion.RetireAsync(request.InstanceId, blockFutureResolutions: false).ConfigureAwait(false);
+        }
     }
 
     private async Task<InstanceSpecResponse> AssembleCoreAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)
@@ -135,7 +139,8 @@ internal sealed partial class PooledInstanceSpecs(
         var builtOn = read.BuiltOn;
 
         var factory = FactoryOf(instanceId, request.PluginTypeId);
-        await VerifyAsync(request, read, factory, askingPoolId!, cancellationToken).ConfigureAwait(false);
+        var source = await factory.SourceAsync(cancellationToken).ConfigureAwait(false);
+        SpecVerification.Check(judge, request, read, source, askingPoolId!);
         manager.RuntimeRecords.SetStartingVersion(instanceId, request.PluginTypeId, factory.Version);
         var sensitiveFields = factory.ConfigurationSchema
             .Where(field => field.Sensitive)
@@ -157,6 +162,7 @@ internal sealed partial class PooledInstanceSpecs(
         using var scope = manager.ScopeFactory.CreateScope();
         var sink = manager.CreateEventSink(instanceId, request.PluginTypeId, scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>());
         IPluginHostServices? host = null;
+        AssembledSpec? assembled = null;
         try
         {
             host = await PluginInstanceStartInputs.CreateHostServicesAsync(
@@ -166,22 +172,31 @@ internal sealed partial class PooledInstanceSpecs(
                 throw InstanceSpecAdmission.Unavailable($"Plugin instance {instanceId} changed while its spec was assembled; the next ensure asks again.");
             }
 
-            var assembled = await factory.AssembleSpecAsync(instanceId, config.Config, host, observer, cancellationToken).ConfigureAwait(false);
-            sinks[assembled.Binding.BindingId] = sink;
+            assembled = await factory.AssembleSpecAsync(instanceId, config.Config, host, observer, source.AssemblySha256, cancellationToken).ConfigureAwait(false);
+            sinks[assembled.Value.Binding.BindingId] = sink;
             await PluginInstanceStartInputs.ClearUnreadableSecretsIssueAsync(instanceId, issues, logger).ConfigureAwait(false);
             await manager.WorkloadIngestion.ActivateAsync(instanceId).ConfigureAwait(false);
-            return new InstanceSpecResponse(assembled.Request, replica.ReplicaId);
+            return new InstanceSpecResponse(assembled.Value.Request, replica.ReplicaId);
         }
         catch
         {
+            var issued = assembled?.Binding;
+            var current = issued is not null && bindings.FindInstance(instanceId, observer)?.BindingId == issued.BindingId;
+            if (issued is not null)
+            {
+                bindings.Unbind(issued);
+                sinks.TryRemove(issued.BindingId, out _);
+            }
+
             await DisposeAsync(host, sink).ConfigureAwait(false);
-            await manager.WorkloadIngestion.RetireAsync(instanceId, blockFutureResolutions: false).ConfigureAwait(false);
+            if (current)
+            {
+                await manager.WorkloadIngestion.RetireAsync(instanceId, blockFutureResolutions: false).ConfigureAwait(false);
+            }
+
             throw;
         }
     }
-
-    private async Task VerifyAsync(InstanceSpecRequest request, SpecRow read, PooledPluginFactory factory, string poolId, CancellationToken cancellationToken) =>
-        SpecVerification.Check(judge, request, read, await factory.SourceAsync(cancellationToken).ConfigureAwait(false), poolId);
 
     private PooledPluginFactory FactoryOf(Guid instanceId, string pluginTypeId)
     {

@@ -40,16 +40,16 @@ internal sealed partial class PoolFileOffers(IPluginFileLists lists, ILogger<Poo
     [SingleNodeState("The newest list this process computed for each loaded plugin type, so that a pool can read a build by its digest from any replica. A peer replica computes its own, and a restarted process computes again on the next read.")]
     private readonly ConcurrentDictionary<string, PluginFileList> computed = new(StringComparer.OrdinalIgnoreCase);
 
-    internal async ValueTask<PluginFileList?> FindByDigestAsync(string pluginTypeId, string digest, CancellationToken cancellationToken)
+    internal async ValueTask<PluginFileList?> FindByDigestAsync(PoolReplicaId asking, string pluginTypeId, string digest, CancellationToken cancellationToken)
     {
+        if (paths?.Invoke().PathOf(pluginTypeId, asking) is not { } path)
+        {
+            return null;
+        }
+
         if (computed.TryGetValue(pluginTypeId, out var held) && held.Digest == digest)
         {
             return held;
-        }
-
-        if (paths?.Invoke().PathOf(pluginTypeId) is not { } path)
-        {
-            return null;
         }
 
         var list = await lists.OfAsync(path, cancellationToken).ConfigureAwait(false);

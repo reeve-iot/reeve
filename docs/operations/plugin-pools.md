@@ -573,18 +573,21 @@ session ended may be admitted by another replica, which then is the host.
   pool's supervisor inside the pool, and every serving replica of the backend sends it the set of instances to run
   ([who drives the supervisor](../architecture/plugins.md#who-drives-the-supervisor)): there is no host of the instances,
   any replica reaches a running instance directly, and a replica that has not yet loaded the build the cluster
-  installed sends nothing for the pool and logs that once at Information. The status page and the health of an instance
-  show the state the supervisor observed. What follows describes what still goes to the host of the pool's session: a
-  replica that is not the host forwards what a
-  person, an automation or another plugin does with the running instance to the host: device commands, a resync, a
-  redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of actions and the start and
-  the end of an action, diagnostics, onboarding and notification sinks, and a camera's snapshots, streams, media origin
-  and plane ingest and the live WebRTC viewing of it, the start of a configuration, options, repair or action flow (the
+  installed sends nothing for the pool and logs that once at Information. Every replica holds a proxy for each running
+  instance of a pool it is connected to, built from what the supervisor observed, and a call to the instance (a device
+  command, a resync, a redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of
+  actions, diagnostics, onboarding, notification sinks, the observation of a workload, and a camera's snapshots, streams,
+  media origin and plane ingest) goes from the replica that took it straight to the instance, whichever replica started
+  it. The health of an instance is the health the supervisor observed on its last ensure. The live WebRTC viewing of a
+  camera works on the replica that issued the instance's binding only until the viewer's replica carries the session.
+  The reload, stop and start of an instance by the REST routes still go through the instance manager of the replica that
+  took the call and complete when the next ensure has run. What still goes to the host of the pool's session: a
+  replica that is not the host forwards the start of a configuration, options, repair or action flow (the
   host of the pool owns the flow and every later step of it goes there; where no host is known the start answers
   `not_pool_host`, 503, and a start the host took and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: the flow may have
   been started and holds one of your active flow slots until it expires, a repair flow ends by itself 15 minutes after
   its last use), a peer call from a plugin of any replica to a plugin instance of the pool (instances of a type the
-  caller lists as peers are listed from every replica), and the reload of an instance by the REST route (the host runs
+  caller lists as peers are listed from every replica), and the reload of an instance the supervisor does not run by the REST route (the host runs
   the reload, writes its audit entries and answers with its own replica id; the reload dialogue then confirms from the
   fleet health that names that replica, whichever replica serves the page, and accepts only a report the host published
   after the reload ended, and shows the loaded and pending build of the host or says it cannot read them). A reload the

@@ -84,7 +84,7 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         CancellationToken cancellationToken)
     {
         ThrowIfClosed();
-        var options = new PoolCallOptions(null, null, PoolOwners.Work(identity.Owner, work), PoolCallClass.Normal, identity.BindingId, work);
+        var options = new PoolCallOptions(null, null, PoolOwners.Work(identity.Owner, work), PoolCallClass.Normal, new PoolRoute.Binding(identity.BindingId), work);
         return SendAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
     }
 
@@ -133,7 +133,7 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
             ordered ? PoolOwners.Lane(identity.BindingId) : null,
             identity.Owner,
             callClass,
-            identity.BindingId);
+            new PoolRoute.Binding(identity.BindingId));
 
     private static TRequest Build<TRequest>(string target, Func<TRequest> build)
     {

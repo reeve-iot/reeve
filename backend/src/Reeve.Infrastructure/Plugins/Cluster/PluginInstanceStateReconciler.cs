@@ -22,10 +22,12 @@ public sealed class PluginInstanceStateReconciler(ReconcileDbContextFactory dbFa
 
         var readSeq = services.GetRequiredService<IRunningPluginInstances>().NextReadSequence();
         var membershipChanged = state.MembershipDiffers(previous);
-        return new ReconcileResult(state)
-        {
-            Deferred = (generation, superseded) =>
-                services.GetRequiredService<IPluginInstanceConvergence>().RunAsync(generation, readSeq, membershipChanged, superseded).AfterAsync(services),
-        };
+        return ResultOf(state, readSeq, membershipChanged);
     }
+
+    internal ReconcileResult ResultOf(PluginInstanceState state, long readSeq, bool membershipChanged) => new(state)
+    {
+        Deferred = (generation, superseded) =>
+            ((Func<Task>)(() => services.GetRequiredService<IPluginInstanceConvergence>().RunAsync(generation, readSeq, membershipChanged, superseded))).AroundAsync(services),
+    };
 }

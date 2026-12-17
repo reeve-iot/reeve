@@ -15,6 +15,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Supervision;
 using System.Collections.Frozen;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Supervision;
@@ -38,13 +39,15 @@ public sealed class PoolInstanceReconcilerTests
     private readonly ISafeModeState safeMode = Substitute.For<ISafeModeState>();
     private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
     private readonly FakeBuilds builds = new();
-    private readonly PooledProxies proxies = new(new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), () => throw new InvalidOperationException());
+    private readonly PluginRegistry registry = new(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
+    private readonly PooledProxies proxies;
 
     public PoolInstanceReconcilerTests()
     {
+        proxies = new PooledProxies(registry, () => throw new InvalidOperationException());
         phase.Current.Returns(ReplicaPhase.Serving);
         safeMode.IsActive.Returns(false);
-        builds.Loaded[Type] = new LoadedPooledType("1.0.0");
+        builds.Loaded[Type] = new PooledTypeLoad.Loaded("1.0.0");
         Generation(41, installed: "1.0.0");
     }
 
@@ -119,7 +122,7 @@ public sealed class PoolInstanceReconcilerTests
         var reconciler = Reconciler();
         await reconciler.PassAsync(CancellationToken.None);
 
-        builds.Loaded[Type] = new LoadedPooledType("2.0.0");
+        builds.Loaded[Type] = new PooledTypeLoad.Loaded("2.0.0");
         await reconciler.PassAsync(CancellationToken.None);
 
         supervisors.Ensured.Should().ContainSingle().Which.Generation.Should().Be(42);
@@ -157,6 +160,37 @@ public sealed class PoolInstanceReconcilerTests
             await supervisors.WaitForAsync(3).WaitAsync(Guard);
 
             supervisors.Ensured.Should().HaveCount(3);
+            roster.Waiters.Should().Be(1, "one waiter for the next connection lasts across the turns of the loop");
+        }
+        finally
+        {
+            await reconciler.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task A_committed_instance_change_leads_to_an_ensure_before_the_thirty_second_tick_and_again_when_its_convergence_ends_even_in_failure()
+    {
+        var convergence = Substitute.For<IPluginInstanceConvergence>();
+        var gate = new TaskCompletionSource();
+        convergence.RunAsync(Arg.Any<IGeneration>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(gate.Task);
+        var services = new ServiceCollection()
+            .AddSingleton(convergence)
+            .AddSingleton<IPooledInstances>(new PooledInstances(generations, registry, proxies, signal, resets))
+            .BuildServiceProvider();
+        var state = new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 2) }.ToFrozenDictionary());
+        var result = new PluginInstanceStateReconciler(null!, services).ResultOf(state, 1, true);
+        var reconciler = Reconciler();
+        await reconciler.StartAsync(CancellationToken.None);
+        try
+        {
+            await supervisors.WaitForAsync(1).WaitAsync(Guard);
+
+            var deferred = result.Deferred!(generations.Current!, CancellationToken.None);
+            await supervisors.WaitForAsync(2).WaitAsync(Guard);
+            gate.SetException(new InvalidOperationException("The convergence failed."));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => deferred);
+            await supervisors.WaitForAsync(3).WaitAsync(Guard);
         }
         finally
         {
@@ -179,16 +213,45 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
-    public async Task A_stale_answer_to_the_restart_is_retried_once_with_the_generation_the_supervisor_holds()
+    public async Task A_stale_answer_to_the_restart_is_retried_once_with_the_head_this_replica_reads_now_and_never_the_held_generation()
     {
         var failed = Guid.NewGuid();
         supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(failed, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())), [])]);
         supervisors.StaleAt = 50;
+        supervisors.WhenStale = () => Generation(55, installed: "1.0.0");
         resets.Request();
 
         await Reconciler().PassAsync(CancellationToken.None);
 
-        supervisors.Operated.Should().Equal((failed, "Start", 41L), (failed, "Start", 50L));
+        supervisors.Operated.Should().Equal((failed, "Start", 41L), (failed, "Start", 55L));
+    }
+
+    [Fact]
+    public async Task A_reset_that_met_a_failed_ensure_stays_requested_until_a_pass_settles_it_and_is_then_spent()
+    {
+        var failed = Guid.NewGuid();
+        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(failed, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())), [])]);
+        supervisors.FailEnsure = true;
+        resets.Request();
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        supervisors.FailEnsure = false;
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.PassAsync(CancellationToken.None);
+
+        supervisors.Operated.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_type_refused_here_is_reported_to_the_applier_while_the_pool_is_still_ensured()
+    {
+        builds.Loaded[Type] = new PooledTypeLoad.Refused("The manifest is missing.");
+
+        await Reconciler().PassAsync(CancellationToken.None);
+
+        supervisors.Ensured.Should().ContainSingle().Which.Instances.Should().BeEmpty();
+        sink.Refused.Should().ContainSingle().Which.Should().ContainSingle().Which.Text.Should().Be("The manifest is missing.");
     }
 
     [Fact]
@@ -213,6 +276,10 @@ public sealed class PoolInstanceReconcilerTests
         public PoolObserved Observed { get; set; } = new(41, "build", []);
 
         public long? StaleAt { get; set; }
+
+        public Action? WhenStale { get; set; }
+
+        public bool FailEnsure { get; set; }
 
         public IReadOnlyList<DesiredInstances> Ensured
         {
@@ -263,6 +330,11 @@ public sealed class PoolInstanceReconcilerTests
                 }
             }
 
+            if (FailEnsure)
+            {
+                throw new InvalidOperationException("The supervisor could not be reached.");
+            }
+
             if (Hang)
             {
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
@@ -278,7 +350,13 @@ public sealed class PoolInstanceReconcilerTests
                 operated.Add((instanceId, operation.GetType().Name, generation));
             }
 
-            return Task.FromResult<OperatorAnswer>(StaleAt is { } held && generation < held ? new OperatorAnswer.Stale(held) : new OperatorAnswer.Accepted());
+            if (StaleAt is { } held && generation < held)
+            {
+                WhenStale?.Invoke();
+                return Task.FromResult<OperatorAnswer>(new OperatorAnswer.Stale(held));
+            }
+
+            return Task.FromResult<OperatorAnswer>(new OperatorAnswer.Accepted());
         }
     }
 
@@ -297,13 +375,17 @@ public sealed class PoolInstanceReconcilerTests
             }
         }
 
-        public void Apply(PoolObserved observed)
+        public List<IReadOnlyList<RefusedInstance>> Refused { get; } = [];
+
+        public void Apply(string poolId, PoolObserved observed)
         {
             lock (applied)
             {
                 applied.Add(observed);
             }
         }
+
+        public void Refuse(string poolId, IReadOnlyList<RefusedInstance> refused) => Refused.Add(refused);
     }
 
     private sealed class FakeRegistrations : IPoolObserverRegistrations
@@ -323,16 +405,22 @@ public sealed class PoolInstanceReconcilerTests
 
         public IReadOnlyList<ConnectedPool> Connected() => [pool];
 
-        public IReadOnlySet<string> Known() => new HashSet<string> { poolId };
+        public IReadOnlySet<string> Known() => new HashSet<string> { poolId, "pool-unreachable" };
 
-        public Task NextConnectionAsync(CancellationToken cancellationToken) => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        public int Waiters { get; private set; }
+
+        public Task NextConnectionAsync(CancellationToken cancellationToken)
+        {
+            Waiters++;
+            return Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
     }
 
     private sealed class FakeBuilds : IPooledTypeBuilds
     {
-        public Dictionary<string, LoadedPooledType> Loaded { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, PooledTypeLoad> Loaded { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        LoadedPooledType? IPooledTypeBuilds.Loaded(string pluginTypeId) => Loaded.GetValueOrDefault(pluginTypeId);
+        PooledTypeLoad IPooledTypeBuilds.LoadOf(string pluginTypeId) => Loaded.GetValueOrDefault(pluginTypeId) ?? new PooledTypeLoad.Behind();
 
         public Task<PooledTypeBuild> BuildAsync(string pluginTypeId, CancellationToken cancellationToken) =>
             Task.FromResult(new PooledTypeBuild("sha", "digest", "Plugin.dll"));

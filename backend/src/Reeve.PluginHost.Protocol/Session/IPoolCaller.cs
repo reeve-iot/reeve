@@ -18,8 +18,6 @@ public abstract record PoolRoute
     public sealed record Instance(Guid InstanceId) : PoolRoute;
 
     public sealed record Binding(Guid BindingId) : PoolRoute;
-
-    public static implicit operator PoolRoute(Guid bindingId) => new Binding(bindingId);
 }
 
 public readonly record struct PoolCallOptions(TimeSpan? Deadline = null, string? Lane = null, string? Owner = null, PoolCallClass Class = PoolCallClass.Normal, PoolRoute? Route = null, string? Work = null)

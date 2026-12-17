@@ -82,7 +82,7 @@ internal sealed partial class PluginFilesHostEndpoints(PoolFileOffers offers, IL
         }
 
         return offers.Find(replicaId, pluginTypeId, digest)
-            ?? await offers.FindByDigestAsync(pluginTypeId, digest, cancellationToken).ConfigureAwait(false)
+            ?? await offers.FindByDigestAsync(replicaId, pluginTypeId, digest, cancellationToken).ConfigureAwait(false)
             ?? throw Refused(replicaId);
     }
 

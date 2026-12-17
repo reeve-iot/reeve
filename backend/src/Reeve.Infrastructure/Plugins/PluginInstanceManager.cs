@@ -1025,7 +1025,10 @@ public sealed partial class PluginInstanceManager(
         instanceGrantedCodes.TryGetValue(instanceId, out var codes) && codes.Contains(permission);
 
     public IReevePlugin? GetLoadedPlugin(Guid instanceId) =>
-        runningPlugins.TryGetValue(instanceId, out var entry) ? entry.Plugin : null;
+        runningPlugins.TryGetValue(instanceId, out var entry) ? entry.Plugin : SupervisedOf(instanceId);
+
+    private Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance? SupervisedOf(Guid instanceId) =>
+        RemoteOf(instanceId)?.Plugin as Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance;
 
     public IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) =>
         GetLoadedPlugin(instanceId) ?? RemoteOf(instanceId)?.Plugin;
@@ -1033,7 +1036,7 @@ public sealed partial class PluginInstanceManager(
     public PluginIncarnation? GetPluginIncarnation(Guid instanceId) =>
         runningPlugins.TryGetValue(instanceId, out var entry)
             ? new PluginIncarnation(entry.Plugin, entry.Incarnation)
-            : null;
+            : SupervisedOf(instanceId) is { } proxy ? new PluginIncarnation(proxy, proxy.Incarnation) : null;
 
     internal void RegisterTestPlugin(Guid instanceId, IReevePlugin plugin, string pluginTypeId, long configRevision = 0)
     {
