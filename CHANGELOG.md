@@ -17,7 +17,7 @@ Upgrading:
   installs them again and is a full stop: a build that meets the old store while other replicas run refuses to start.
   The Compose stacks create the database on the first start of an empty data volume and read `secrets/orleans-password`
   (run `bootstrap-secrets.sh`); an existing volume needs the role and the database created by hand, and the chart builds
-  the string from the Secret `postgresql.orleans.existingSecret`
+  the string and takes the password from the sources of `postgresql.orleans.password`
   ([the Orleans database](docs/operations/deployment.md#the-orleans-database)).
 - **Remove `Managed:WorkloadOrchestrator:AllowUnpinnedImages`.** The setting no longer exists. A declaration that
   still names it is refused with "AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the key", and the

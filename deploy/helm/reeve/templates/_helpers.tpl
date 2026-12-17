@@ -754,9 +754,9 @@ template:
 {{- $askPreviousKeySource := .Values.cluster.ask.previousKeySource | default dict -}}
 {{- if and (or $askPreviousKeySource.value $askPreviousKeySource.existingSecret $askPreviousKeySource.externalSecret $askPreviousKeySource.file $askPreviousKeySource.ref) (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.previousKeySource only verifies during a rotation and needs a key: remove cluster.ask.allowNoKey." -}}{{- end -}}
 {{- if and .Values.cluster.ask.acceptUnauthenticated (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.acceptUnauthenticated only applies while introducing the Ask key: remove cluster.ask.allowNoKey, or the flag." -}}{{- end -}}
-{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "cluster.ask.keySource" $askKeySource "cluster.ask.previousKeySource" $askPreviousKeySource -}}
+{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password "postgresql.orleans.password" .Values.postgresql.orleans.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "cluster.ask.keySource" $askKeySource "cluster.ask.previousKeySource" $askPreviousKeySource -}}
 {{- range $name, $source := $sources }}
-{{- if and $source.ref (not (has $name (list "database.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek" "cluster.ask.keySource" "cluster.ask.previousKeySource"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
+{{- if and $source.ref (not (has $name (list "database.password" "postgresql.orleans.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek" "cluster.ask.keySource" "cluster.ask.previousKeySource"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
 {{- $count := 0 -}}
 {{- $set := list -}}
 {{- range $key := list "value" "existingSecret" "externalSecret" "file" "ref" -}}
@@ -799,13 +799,14 @@ Call with (dict "root" $ "id" "<setting id>"); prints one of ref, file, existing
 {{- else if eq .id "dataprotection-kek" }}{{ $s = $r.Values.dataProtection.kek }}
 {{- else if eq .id "dataprotection-kek-previous" }}{{ $s = $r.Values.dataProtection.kekPrevious }}
 {{- else if eq .id "database-password" }}{{ $s = $r.Values.database.password }}
+{{- else if eq .id "orleans-password" }}{{ $s = $r.Values.postgresql.orleans.password }}
 {{- else if eq .id "redis-password" }}{{ $s = include "reeve.redis.passwordSource" $r | fromYaml }}
 {{- else if eq .id "metrics-token" }}{{ $s = include "reeve.metrics.bearerTokenSource" $r | fromYaml }}
 {{- else if eq .id "cluster-ask-key" }}{{ $s = include "reeve.clusterAsk.keySource" $r | fromYaml }}
 {{- else if eq .id "cluster-ask-previous-key" }}{{ $s = $r.Values.cluster.ask.previousKeySource | default dict }}
 {{- else }}{{ fail (printf "reeve.secret.mode: unknown secret id %q" .id) }}
 {{- end -}}
-{{- if $s.ref }}{{- if has .id (list "jwt" "bootstrap" "oidc-state" "database-password" "dataprotection-kek" "dataprotection-kek-previous" "cluster-ask-key" "cluster-ask-previous-key") }}ref{{- else }}{{- fail (printf "secret id %q does not support a provider ref." .id) }}{{- end }}
+{{- if $s.ref }}{{- if has .id (list "jwt" "bootstrap" "oidc-state" "database-password" "orleans-password" "dataprotection-kek" "dataprotection-kek-previous" "cluster-ask-key" "cluster-ask-previous-key") }}ref{{- else }}{{- fail (printf "secret id %q does not support a provider ref." .id) }}{{- end }}
 {{- else if $s.file }}file
 {{- else if $s.existingSecret }}existingSecret
 {{- else if $s.externalSecret }}externalSecret
@@ -840,6 +841,24 @@ Call with (dict "root" $ "id" "<setting id>"); prints one of ref, file, existing
 {{- if or $s.externalSecret $s.existingSecret $s.value }}{{ include "reeve.secret.key" (dict "source" $s "fallback" "password") }}
 {{- else if .Values.postgresql.external.existingSecret }}{{ .Values.postgresql.external.existingSecretPasswordKey }}
 {{- else }}password{{ end -}}
+{{- end -}}
+
+{{- define "reeve.orleans.passwordSecretName" -}}
+{{- $s := .Values.postgresql.orleans.password -}}
+{{- if or $s.externalSecret $s.existingSecret $s.value }}{{ include "reeve.secret.name" (dict "root" . "source" $s "fallback" (printf "%s-orleans-password" (include "reeve.fullname" .)) "existingName" "") }}
+{{- else }}{{ .Values.postgresql.orleans.existingSecret }}{{ end -}}
+{{- end -}}
+
+{{- define "reeve.orleans.passwordSecretKey" -}}
+{{- $s := .Values.postgresql.orleans.password -}}
+{{- if or $s.externalSecret $s.existingSecret $s.value }}{{ include "reeve.secret.key" (dict "source" $s "fallback" "password") }}
+{{- else }}{{ .Values.postgresql.orleans.existingSecretPasswordKey }}{{ end -}}
+{{- end -}}
+
+{{- define "reeve.backend.migrationOrleansSecretName" -}}
+{{- $r := .root -}}
+{{- $mode := include "reeve.secret.mode" (dict "root" $r "id" "orleans-password") -}}
+{{- if or (eq $mode "value") (eq $mode "externalSecret") }}{{- printf "%s-db-migrate-orleans" (include "reeve.fullname" $r) }}{{- else }}{{- include "reeve.orleans.passwordSecretName" $r }}{{- end -}}
 {{- end -}}
 
 {{- define "reeve.backend.migrationDatabaseSecretName" -}}
@@ -1048,9 +1067,11 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
 {{- define "reeve.backend.hostSecretMounts" -}}
 {{- $r := .root -}}
 {{- include "reeve.backend.secretProviderMounts" $r }}
+{{- if and (not $r.Values.postgresql.orleans.password.file) (not $r.Values.postgresql.orleans.password.ref) }}
 - name: secret-orleans-password
   mountPath: /run/reeve-secrets/orleans
   readOnly: true
+{{- end }}
 {{- if and (include "reeve.database.passwordConfigured" $r) (not $r.Values.database.password.file) (not $r.Values.database.password.ref) }}
 - name: secret-database-password
   mountPath: /run/reeve-secrets/database-password
@@ -1097,12 +1118,14 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
 {{- $r := .root -}}
 {{- $full := include "reeve.fullname" $r -}}
 {{- include "reeve.backend.secretProviderVolumes" $r }}
+{{- if and (not $r.Values.postgresql.orleans.password.file) (not $r.Values.postgresql.orleans.password.ref) }}
 - name: secret-orleans-password
   secret:
-    secretName: {{ $r.Values.postgresql.orleans.existingSecret | quote }}
+    secretName: {{ if .migration }}{{ include "reeve.backend.migrationOrleansSecretName" (dict "root" $r) }}{{ else }}{{ include "reeve.orleans.passwordSecretName" $r }}{{ end }}
     items:
-      - key: {{ $r.Values.postgresql.orleans.passwordKey | quote }}
+      - key: {{ if and .migration (eq (include "reeve.backend.migrationOrleansSecretName" (dict "root" $r)) (printf "%s-db-migrate-orleans" $full)) }}password{{ else }}{{ include "reeve.orleans.passwordSecretKey" $r }}{{ end }}
         path: password
+{{- end }}
 {{- if and (include "reeve.database.passwordConfigured" $r) (not $r.Values.database.password.file) (not $r.Values.database.password.ref) }}
 - name: secret-database-password
   secret:
@@ -1210,25 +1233,25 @@ in reeve.postgresql.connectionString.
 {{- end }}
 
 {{/*
-The Orleans database connection string. The user name comes from the Secret named by
-postgresql.orleans.existingSecret and is expanded into the string through $(VAR), the way the application's CNPG
-string is built; the password is mounted from the same Secret as a file and merged by the backend through
-Orleans__Password_FILE; the server is the one of postgresql.external. Rendered into the backend pods and the migration Job,
+The Orleans database connection string, without a password: the backend merges the password in through
+Orleans__Password_FILE or Orleans__Password_REF, from the sources of postgresql.orleans.password; the server is the
+one of postgresql.external. Rendered into the backend pods and the migration Job,
 which installs the Orleans store.
 */}}
 {{- define "reeve.postgresql.orleansEnv" -}}
-- name: ORLEANS_DB_USER
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.postgresql.orleans.existingSecret | quote }}
-      key: {{ .Values.postgresql.orleans.usernameKey | quote }}
+{{- $source := .Values.postgresql.orleans.password }}
+{{- if $source.ref }}
+- name: Orleans__Password_REF
+  value: {{ $source.ref | quote }}
+{{- else }}
 - name: Orleans__Password_FILE
-  value: "/run/reeve-secrets/orleans/password"
+  value: {{ if $source.file }}{{ $source.file | quote }}{{ else }}"/run/reeve-secrets/orleans/password"{{ end }}
+{{- end }}
 - name: ConnectionStrings__Orleans
   {{- if .Values.postgresql.external.useCnpgSecret }}
-  value: "Host=$(DB_HOST);Port=$(DB_PORT);Database={{ .Values.postgresql.orleans.database }};Username=$(ORLEANS_DB_USER)"
+  value: "Host=$(DB_HOST);Port=$(DB_PORT);Database={{ .Values.postgresql.orleans.database }};Username={{ .Values.postgresql.orleans.username }}"
   {{- else }}
-  value: "Host={{ .Values.postgresql.external.host }};Port={{ include "reeve.postgresql.port" . }};Database={{ .Values.postgresql.orleans.database }};Username=$(ORLEANS_DB_USER)"
+  value: "Host={{ .Values.postgresql.external.host }};Port={{ include "reeve.postgresql.port" . }};Database={{ .Values.postgresql.orleans.database }};Username={{ .Values.postgresql.orleans.username }}"
   {{- end }}
 {{- end }}
 

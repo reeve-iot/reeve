@@ -79,20 +79,25 @@ A superuser must create the TimescaleDB extension before the first start.
 
 The backend and the migration Job also need `ConnectionStrings__Orleans`, the connection string of the Orleans database
 that holds the plugin pools' clusters. It is a database of its own with its own role on the same server, never the
-application database and never with the application's password. The chart builds the string from the server of
-`postgresql.external` and from the role's user name and password, which it reads from the Secret named by
-`postgresql.orleans.existingSecret`. The user name is expanded into the string through `$(VAR)`, the way the chart builds
-the application's CloudNativePG string, and the password is mounted from the same Secret as a file and set as
-`Orleans__Password_FILE`, so it never travels in an environment variable and the backend merges it into the string
-whatever characters it holds. The password lives in that one Secret:
+application database and never with the application's password. The chart builds the string without a password from
+the server of `postgresql.external`, `postgresql.orleans.database` and `postgresql.orleans.username`, and hands the
+backend the role's password the way it hands it the application's: mounted as a file and set as
+`Orleans__Password_FILE`, or as `Orleans__Password_REF`, so it never travels in an environment variable and the backend
+merges it into the string whatever characters it holds.
+
+`postgresql.orleans.password` takes the same sources as `database.password`, exactly one of `value`, `existingSecret`,
+`externalSecret`, `file` or `ref` (a `value` or an `externalSecret` also creates the copy the migration Job reads
+before the release's own Secrets exist). With none of them set, the password comes from the Secret
+`postgresql.orleans.existingSecret` under `postgresql.orleans.existingSecretPasswordKey`, which is the basic-auth Secret
+of the CloudNativePG managed role below, the counterpart of `reeve-db-app` for the application role:
 
 ```yaml
 postgresql:
   orleans:
     database: reeve_orleans
+    username: reeve_orleans
     existingSecret: "reeve-orleans-role"
-    usernameKey: username
-    passwordKey: password
+    existingSecretPasswordKey: password
 ```
 
 A pod whose Secret does not exist stays in `CreateContainerConfigError`; create the Secret before the install.
@@ -135,7 +140,7 @@ spec:
           name: reeve-orleans-role
 ```
 
-On an external server, an operator runs two statements and puts the role's name and password in the same Secret:
+On an external server, an operator runs two statements and puts the role's password in a Secret that the chart reads, or sets another source of `postgresql.orleans.password`:
 
 ```sql
 CREATE ROLE reeve_orleans LOGIN PASSWORD '<password>';
