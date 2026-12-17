@@ -94,7 +94,7 @@ internal sealed class EfWorkloadRowsSeedSession : IWorkloadRowsSeedSession
     public Task LockAsync(CancellationToken cancellationToken) => new WorkloadSettingsWriteLock(db).RunAsync(cancellationToken);
 
     public async Task<WorkloadOrchestratorSettings> LoadAsync(CancellationToken cancellationToken) =>
-        await store.LoadAsync(cancellationToken).ConfigureAwait(false) ?? new WorkloadOrchestratorSettings();
+        await store.LoadAsync(cancellationToken).ConfigureAwait(false) ?? WorkloadSettingsDefaults.Initial();
 
     public Task SaveAsync(WorkloadOrchestratorSettings document, WorkloadSettingsParts parts, CancellationToken cancellationToken) =>
         store.SaveAsync(document, parts, cancellationToken);

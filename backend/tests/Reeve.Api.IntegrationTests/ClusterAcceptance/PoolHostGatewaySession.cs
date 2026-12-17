@@ -55,6 +55,36 @@ internal sealed class PoolHostGatewaySession : IDisposable
     public Task WaitForCloseFrameAsync(string reasonText, TimeSpan bound) =>
         ReadUntilAsync(text => text.Contains(reasonText, StringComparison.Ordinal), bound);
 
+    public async Task<IReadOnlyList<string>> WaitUntilClosedAsync(TimeSpan bound, CancellationToken stop = default)
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        cancellation.CancelAfter(bound);
+        var closeFrames = new List<string>();
+        var buffer = new byte[64 * 1024];
+        while (true)
+        {
+            using var message = new MemoryStream();
+            WebSocketReceiveResult received;
+            do
+            {
+                received = await socket.ReceiveAsync(buffer, cancellation.Token);
+                if (received.MessageType == WebSocketMessageType.Close)
+                {
+                    return closeFrames;
+                }
+
+                message.Write(buffer, 0, received.Count);
+            }
+            while (!received.EndOfMessage);
+
+            var text = Encoding.UTF8.GetString(message.ToArray());
+            if (IsCloseFrame(text))
+            {
+                closeFrames.Add(text);
+            }
+        }
+    }
+
     public void Dispose() => socket.Dispose();
 
     private async Task SendAsync(SessionEnvelope envelope, TimeSpan bound)
@@ -66,6 +96,7 @@ internal sealed class PoolHostGatewaySession : IDisposable
     private async Task ReadUntilAsync(Func<string, bool> wanted, TimeSpan bound)
     {
         using var cancellation = new CancellationTokenSource(bound);
+        var closeFrames = new List<string>();
         var buffer = new byte[64 * 1024];
         while (true)
         {
@@ -76,17 +107,28 @@ internal sealed class PoolHostGatewaySession : IDisposable
                 received = await socket.ReceiveAsync(buffer, cancellation.Token);
                 if (received.MessageType == WebSocketMessageType.Close)
                 {
-                    throw new InvalidOperationException("The gateway socket was closed before the frame the fact waits for.");
+                    throw new InvalidOperationException(
+                        $"The gateway socket was closed ({received.CloseStatus}: {received.CloseStatusDescription}) before the frame the fact waits for; "
+                        + $"the close frames read before it: [{string.Join(" | ", closeFrames)}].");
                 }
 
                 message.Write(buffer, 0, received.Count);
             }
             while (!received.EndOfMessage);
 
-            if (wanted(Encoding.UTF8.GetString(message.ToArray())))
+            var text = Encoding.UTF8.GetString(message.ToArray());
+            if (wanted(text))
             {
                 return;
             }
+
+            if (IsCloseFrame(text))
+            {
+                closeFrames.Add(text);
+            }
         }
     }
+
+    private static bool IsCloseFrame(string text) =>
+        SessionProtocol.Parse(Encoding.UTF8.GetBytes(text)) is { IsSuccess: true, Envelope.Type: SessionFrameType.Close };
 }

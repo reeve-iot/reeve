@@ -23,7 +23,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
     private readonly ConcurrentDictionary<Guid, byte> unresolvedWarned = new();
 
     private readonly ConcurrentDictionary<(Guid InstanceId, string What), byte> ownerStoppedWarned = new();
-    private readonly ConcurrentDictionary<Guid, long> ingestorErrorLoggedAt = new();
+    private readonly ConcurrentDictionary<Guid, (long Timestamp, long Generation)> ingestorErrorLoggedAt = new();
     private readonly Dictionary<Guid, HashSet<string>> unclaimedDataKindWarned = new();
     private readonly HashSet<Guid> unclaimedDataKindSuppressed = new();
     private readonly HashSet<Guid> overlongDataKindWarned = new();
@@ -359,7 +359,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
     private void LogIngestorDispatchError(Guid instanceId, WorkloadIngestionTarget target, string frameType, Exception ex)
     {
-        if (TryClaimIngestorErrorLog(target.ModuleInstanceId))
+        if (TryClaimIngestorErrorLog(target.ModuleInstanceId, resolver.LifecycleGenerationOf(target.ModuleInstanceId)))
         {
             logger.LogError(
                 IngestorDispatchErrorEvent, ex,
@@ -375,19 +375,20 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
         }
     }
 
-    private bool TryClaimIngestorErrorLog(Guid moduleInstanceId)
+    private bool TryClaimIngestorErrorLog(Guid moduleInstanceId, long generation)
     {
         var now = time.GetTimestamp();
         while (true)
         {
             if (!ingestorErrorLoggedAt.TryGetValue(moduleInstanceId, out var last))
             {
-                if (ingestorErrorLoggedAt.TryAdd(moduleInstanceId, now)) return true;
+                if (ingestorErrorLoggedAt.TryAdd(moduleInstanceId, (now, generation))) return true;
                 continue;
             }
 
-            if (time.GetElapsedTime(last, now) < IngestorErrorLogInterval) return false;
-            if (ingestorErrorLoggedAt.TryUpdate(moduleInstanceId, now, last)) return true;
+            if (generation < last.Generation) return false;
+            if (last.Generation == generation && time.GetElapsedTime(last.Timestamp, now) < IngestorErrorLogInterval) return false;
+            if (ingestorErrorLoggedAt.TryUpdate(moduleInstanceId, (now, generation), last)) return true;
         }
     }
 

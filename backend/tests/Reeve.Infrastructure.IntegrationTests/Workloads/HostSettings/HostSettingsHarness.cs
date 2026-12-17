@@ -222,7 +222,7 @@ internal sealed class GatewayUrlsWriter(WorkloadSettingsWriteScope scope, IWorkl
     public async Task<GatewaySettingsRow> ReplaceAsync(GatewaySettingsRow urls, CancellationToken cancellationToken = default)
     {
         await using var write = await scope.BeginAsync(cancellationToken);
-        var stored = await store.LoadAsync(cancellationToken) ?? new WorkloadOrchestratorSettings();
+        var stored = await store.LoadAsync(cancellationToken) ?? WorkloadSettingsDefaults.Initial();
         await store.SaveAsync(GatewayUrlsInDocument.With(stored, urls), cancellationToken);
         await write.CommitAsync(appendChangeEntry: true, cancellationToken);
         return urls;

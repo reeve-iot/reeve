@@ -10,6 +10,10 @@ public interface IWorkloadDeviceIngestionResolver
 
     ValueTask ActivatePluginInstanceAsync(Guid moduleInstanceId) => ValueTask.CompletedTask;
 
+    ValueTask<bool> TryActivatePluginInstanceAsync(Guid moduleInstanceId) => ValueTask.FromResult(false);
+
+    long LifecycleGenerationOf(Guid moduleInstanceId);
+
     ValueTask ForgetPluginInstanceAsync(Guid moduleInstanceId) => ValueTask.CompletedTask;
 
     ValueTask<Guid?> FindStoppedOwnerAsync(Guid workloadInstanceId, CancellationToken cancellationToken = default) =>

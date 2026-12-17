@@ -7,6 +7,7 @@ using Reeve.Contracts.Workloads;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Workloads.Abstractions;
+using Reeve.Infrastructure.Workloads.HostSettings;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Providers.Kubernetes;
 
@@ -53,6 +54,6 @@ public sealed partial class WorkloadStorageClassSeedJob(
 internal static class WorkloadStorageClassSeed
 {
     public static WorkloadOrchestratorSettings Initial(string storageClassName) =>
-        new WorkloadOrchestratorSettings().WithProvider(
+        WorkloadSettingsDefaults.Initial().WithProvider(
             KubernetesProvider.Id, new JsonObject { ["defaultStorageClassName"] = storageClassName });
 }

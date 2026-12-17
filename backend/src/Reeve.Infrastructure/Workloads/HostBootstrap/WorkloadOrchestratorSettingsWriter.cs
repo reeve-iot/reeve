@@ -71,7 +71,7 @@ public sealed class WorkloadOrchestratorSettingsWriter(
         try
         {
             await using var write = await writeScope.BeginAsync(cancellationToken).ConfigureAwait(false);
-            var stored = await store.LoadAsync(cancellationToken).ConfigureAwait(false) ?? new WorkloadOrchestratorSettings();
+            var stored = await store.LoadAsync(cancellationToken).ConfigureAwait(false) ?? WorkloadSettingsDefaults.Initial();
             var proposed = change(stored);
             if (judged)
             {

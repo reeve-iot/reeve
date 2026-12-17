@@ -706,16 +706,21 @@ A failed `Host` call arrives in the script as one of these exceptions:
 | Failure | Exception |
 |---|---|
 | The plugin lacks `workflows.script-host` | `PluginPermissionDeniedException` |
-| An argument the host refuses, or a value that cannot cross as JSON | `ArgumentException` |
-| An operation the host refuses, such as `TriggerWorkflowAsync` on a workflow that does not exist or belongs to another owner, or a call outside a run | `InvalidOperationException` |
+| An argument the host refuses, such as a command the device does not accept or a value a helper refuses, or a value that cannot cross as JSON | `ArgumentException` |
+| An object that does not exist or that the owner may not use (a device, scene, workflow or helper), a device that is offline, a device whose plugin takes no canonical commands, a helper that is not a counter, or a call outside a run | `InvalidOperationException` |
 | A call that outlived its deadline | `TimeoutException` |
 | A start of `TriggerWorkflowAsync` the gate refuses | `WorkflowStartRefusedException`, `WorkflowVersionRefusedException` or `WorkflowParkedException` |
-| Any other facade failure, such as a device that does not exist | `HostCallFailedException` |
+| An unexpected failure of the host, which the backend logs at Error; a device adapter that does not answer in time is one, logged at Warning | `HostCallFailedException` |
 
 A script reads its inputs from `Input` and writes its results to `Output`, both keyed by port name. A `Device` or
 `Room` port, a device subtype port included, carries a `DeviceRef` or a `RoomRef` whose `Id` is the device's or room's
 id: `var lamp = (DeviceRef)Input["Lamp"]!;` and then `await Host.GetDeviceAsync(lamp.Id)`. A `Scene` port carries the
-scene's `Guid`. An output port declared without a type comes back as a JSON value.
+scene's `Guid`. An output crosses back from the pool as JSON and is read as its port's declared type; a value that does not read as that type fails the node with `block-output-type-mismatch`, a port typed `Json` holds a `JsonElement`, and a key written to `Output` that names no declared port is dropped.
+
+A script runs in the pool process and is stopped only through its `CancellationToken`. When the node times out or the
+run is cancelled, a script that ignores the token keeps running in the pool and using its CPU until the pool restarts,
+and the pool's other plugins share that CPU, so write loops that check `CancellationToken`. Restarting the pool, from
+the panel or by deleting its pod, stops it ([plugin pools](../operations/plugin-pools.md)).
 
 The inputs and outputs of `Host.TriggerWorkflowAsync` cross as JSON values: a whole number arrives as a `long`, any
 other number as a `double`, text, a date or an id as a `string`, a list or an object as a `JsonElement`, so a script
@@ -779,6 +784,8 @@ does not start a run immediately (skipped, restarted, queued, dropped) writes no
 | The version, or a sub-workflow it calls, holds the C# script block and the deployment turned scripting off | `403` | Problem details with `code: "scripting-switched-off"` |
 | The version, or a sub-workflow it calls, holds the C# script block and the plugin `csharp-script` is not installed | `403` | Problem details with `code: "script-plugin-missing"`, naming the plugin |
 | The version, or a sub-workflow it calls, holds a block of a native plugin whose uninstall this replica is retiring | `403` | Problem details with `code: "plugin-uninstalled"`, naming the plugin |
+| The run was cancelled while the request was open, by the cancel endpoint or because its workflow was torn down | `499` | Empty |
+| The workflow's own timeout stopped the run | `200` | An empty map, like a run whose node failed |
 | A newer restart-mode trigger claimed the single permit (host shutdown and client disconnect are not mapped to `499`) | `499` | Empty |
 
 **Deleting a workflow** removes finished execution state and suspensions first, then the workflow, in one
@@ -796,7 +803,8 @@ ownership. Another user's workflow, or a run of another workflow, is a `404`. An
 A cancel moves the run to Cancelled (`409` when it already ended or moved meanwhile), ends every wait the run is
 parked on and closes its journal entry, so the workflow can then be deleted. A live run started through a sub-workflow
 block is cancelled down the whole chain. A wake that lands after the cancel writes nothing, so the remaining blocks
-never execute. The web app shows runs in progress with a Cancel button above a workflow's history and refreshes the
+never execute. A block that is running is stopped within one heartbeat of the cancel. A sub-workflow child that timed
+out or was cancelled fails the `SubWorkflow` node in its parent, and the node's error policy applies. The web app shows runs in progress with a Cancel button above a workflow's history and refreshes the
 list every 15 seconds and after each cancel.
 
 **Crash recovery.** Every replica runs the library's recovery sweep, and a row two replicas see is taken by exactly

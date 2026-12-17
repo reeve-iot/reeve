@@ -101,16 +101,16 @@ public sealed class GatewayUrlsInDocumentTests
     [Fact]
     public void A_document_of_urls_alone_holds_only_urls()
     {
-        var urls = GatewayUrlsInDocument.With(new WorkloadOrchestratorSettings(), new GatewaySettingsRow("ws://d", "ws://k", null, "ws://m"));
+        var urls = GatewayUrlsInDocument.With(WorkloadSettingsDefaults.Initial(), new GatewaySettingsRow("ws://d", "ws://k", null, "ws://m"));
 
         GatewayUrlsInDocument.HoldsOnlyUrls(urls).Should().BeTrue();
-        GatewayUrlsInDocument.HoldsOnlyUrls(new WorkloadOrchestratorSettings()).Should().BeTrue();
+        GatewayUrlsInDocument.HoldsOnlyUrls(WorkloadSettingsDefaults.Initial()).Should().BeTrue();
     }
 
     [Theory]
     [InlineData("""{"provider":"manual"}""")]
     [InlineData("""{"providers":{"docker":{"networkName":"net","gatewayUrl":"ws://d"}}}""")]
-    [InlineData("""{"allowUnpinnedImages":true}""")]
+    [InlineData("""{"allowUnpinnedImages":false}""")]
     [InlineData("""{"reconciliationPaused":true}""")]
     [InlineData("""{"mirrors":[{"matchRegistry":"a","mirrorRegistry":"b"}]}""")]
     public void A_document_with_any_other_setting_holds_more_than_urls(string json)

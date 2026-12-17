@@ -239,6 +239,44 @@ public sealed class PluginDataFrameRouterTests
     }
 
     [Fact]
+    public async Task A_dispatch_error_after_the_plugin_instance_was_started_again_is_logged_at_Error_within_the_interval()
+    {
+        var throwing = Substitute.For<IAdapterTelemetryIngestor>();
+        throwing.When(i => i.IngestDeviceStateAsync(Arg.Any<DeviceStateMessage>(), Arg.Any<CancellationToken>()))
+            .Do(_ => throw new InvalidOperationException("ingestor parse blew up"));
+        var (sink, _, _, _, logger, resolver) = Build(ingestor: throwing, time: new FakeTimeProvider());
+        int DispatchErrors() =>
+            logger.Entries.Count(e => e.Level == LogLevel.Error && e.EventId.Name == "WorkloadIngestorDispatchError");
+
+        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        DispatchErrors().Should().Be(1);
+
+        resolver.LifecycleGenerationOf(ModuleInstanceId).Returns(1);
+        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+
+        DispatchErrors().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_dispatch_error_seen_under_an_older_lifecycle_generation_is_not_logged_again()
+    {
+        var throwing = Substitute.For<IAdapterTelemetryIngestor>();
+        throwing.When(i => i.IngestDeviceStateAsync(Arg.Any<DeviceStateMessage>(), Arg.Any<CancellationToken>()))
+            .Do(_ => throw new InvalidOperationException("ingestor parse blew up"));
+        var (sink, _, _, _, logger, resolver) = Build(ingestor: throwing, time: new FakeTimeProvider());
+        int DispatchErrors() =>
+            logger.Entries.Count(e => e.Level == LogLevel.Error && e.EventId.Name == "WorkloadIngestorDispatchError");
+        resolver.LifecycleGenerationOf(ModuleInstanceId).Returns(1);
+        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+
+        resolver.LifecycleGenerationOf(ModuleInstanceId).Returns(0);
+        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+
+        DispatchErrors().Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_genuine_cancellation_propagates_and_is_not_logged_as_a_dispatch_error()
     {
         using var cts = new CancellationTokenSource();
