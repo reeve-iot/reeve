@@ -44,7 +44,7 @@ function settingsResponse(options?: {
   effectiveProvider?: 'kubernetes' | 'docker' | 'manual'
 }): WorkloadSettingsResponse {
   const providers = options?.providers ?? defaultProviders()
-  const orchestrator = options?.orchestrator ?? { provider: 'kubernetes', allowUnpinnedImages: false, mirrors: [] }
+  const orchestrator = options?.orchestrator ?? { provider: 'kubernetes', mirrors: [] }
   return {
     effectiveProvider: options?.effectiveProvider ?? 'kubernetes',
     autoDetected: true,
@@ -254,13 +254,16 @@ describe('WorkloadOrchestratorSettingsPage — each section saves through its ow
     const user = setupUser()
     render(<WorkloadOrchestratorSettingsPage />)
 
-    await user.click(await screen.findByRole('checkbox', { name: /allow unpinned/i }))
+    await user.click(await screen.findByText('Registry mirrors'))
+    await user.click(screen.getByRole('button', { name: 'Add mirror' }))
+    await user.type(screen.getByLabelText('Match registry'), 'ghcr.io')
+    await user.type(screen.getByLabelText('Mirror registry'), 'mirror.test')
     await user.click(screen.getByTestId('save-selection'))
 
     await waitFor(() => expect(captured.writes).toHaveLength(1))
     expect(captured.writes[0]).toEqual({
       route: 'selection',
-      body: { provider: 'kubernetes', allowUnpinnedImages: true, mirrors: [] },
+      body: { provider: 'kubernetes', mirrors: [{ matchRegistry: 'ghcr.io', mirrorRegistry: 'mirror.test' }] },
     })
   })
 
@@ -402,7 +405,8 @@ describe('WorkloadOrchestratorSettingsPage — each section saves through its ow
     render(<WorkloadOrchestratorSettingsPage />)
 
     const namespaceField = await screen.findByLabelText('Namespace')
-    await user.click(screen.getByRole('checkbox', { name: /allow unpinned/i }))
+    await user.click(screen.getByText('Registry mirrors'))
+    await user.click(screen.getByRole('button', { name: 'Add mirror' }))
     await user.clear(namespaceField)
     await user.paste('reeve-draft')
     await user.click(screen.getByTestId('save-selection'))

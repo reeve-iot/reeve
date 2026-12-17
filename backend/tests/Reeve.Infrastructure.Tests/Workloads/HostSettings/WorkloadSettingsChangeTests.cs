@@ -30,7 +30,6 @@ public sealed class WorkloadSettingsChangeTests
         UntouchedDockerEntryIsIntact(saved);
         saved.Provider.Should().Be(stored.Provider);
         saved.Mirrors.Should().BeEquivalentTo(stored.Mirrors);
-        saved.AllowUnpinnedImages.Should().Be(stored.AllowUnpinnedImages);
     }
 
     private static void UntouchedDockerEntryIsIntact(WorkloadOrchestratorSettings saved)
@@ -159,14 +158,12 @@ public sealed class WorkloadSettingsChangeTests
         var selection = new WorkloadOrchestratorConfig
         {
             Provider = ManualProvider.Id,
-            AllowUnpinnedImages = false,
             Mirrors = [new RegistryMirror { MatchRegistry = "ghcr.io", MirrorRegistry = "mirror.test" }],
         };
 
         var saved = WorkloadSettingsChange.ReplaceSelection(rules, stored, selection);
 
         saved.Provider.Should().Be(ManualProvider.Id);
-        saved.AllowUnpinnedImages.Should().BeFalse();
         saved.Mirrors.Should().ContainSingle().Which.MatchRegistry.Should().Be("ghcr.io");
         saved.ReconciliationPaused.Should().Be(stored.ReconciliationPaused);
         UntouchedDockerEntryIsIntact(saved);

@@ -46,33 +46,24 @@ public sealed class DatabaseWorkloadSettingsSourceTests
 
         var served = await source.GetAsync();
 
-        Same(served, new WorkloadOrchestratorSettings { AllowUnpinnedImages = true }).Should().BeTrue();
-        served.AllowUnpinnedImages.Should().BeTrue();
+        Same(served, new WorkloadOrchestratorSettings()).Should().BeTrue();
         (await source.SnapshotAsync()).Gateway.Should().Be(GatewaySettingsRow.Empty);
-    }
-
-    [Fact]
-    public async Task A_stored_document_that_turned_unpinned_images_off_keeps_them_off()
-    {
-        store.LoadAsync(Arg.Any<CancellationToken>()).Returns(Installation() with { AllowUnpinnedImages = false });
-
-        (await source.GetAsync()).AllowUnpinnedImages.Should().BeFalse();
     }
 
     [Fact]
     public async Task The_document_is_kept_in_memory_until_it_is_refreshed()
     {
-        store.LoadAsync(Arg.Any<CancellationToken>()).Returns(Installation(), Installation() with { AllowUnpinnedImages = false });
+        store.LoadAsync(Arg.Any<CancellationToken>()).Returns(Installation(), Installation() with { ReconciliationPaused = true });
 
         var first = await source.GetAsync();
         var again = await source.GetAsync();
-        first.AllowUnpinnedImages.Should().BeTrue();
-        again.AllowUnpinnedImages.Should().BeTrue();
+        first.ReconciliationPaused.Should().BeFalse();
+        again.ReconciliationPaused.Should().BeFalse();
         await store.Received(1).LoadAsync(Arg.Any<CancellationToken>());
 
         await source.RefreshAsync();
 
-        (await source.GetAsync()).AllowUnpinnedImages.Should().BeFalse();
+        (await source.GetAsync()).ReconciliationPaused.Should().BeTrue();
         await store.Received(2).LoadAsync(Arg.Any<CancellationToken>());
     }
 
@@ -87,7 +78,7 @@ public sealed class DatabaseWorkloadSettingsSourceTests
         var refresh = () => source.RefreshAsync();
 
         await refresh.Should().ThrowAsync<InvalidOperationException>();
-        (await source.GetAsync()).AllowUnpinnedImages.Should().BeTrue();
+        (await source.GetAsync()).Provider.Should().Be(Installation().Provider);
     }
 
     [Fact]

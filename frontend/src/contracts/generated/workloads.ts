@@ -554,7 +554,6 @@ export type WorkloadNodeInventoryResponse = z.infer<typeof workloadNodeInventory
 
 export const workloadOrchestratorConfigSchema = z.object({
   provider: workloadProviderSchema.nullable(),
-  allowUnpinnedImages: z.boolean(),
   mirrors: z.array(registryMirrorSchema),
 })
 export type WorkloadOrchestratorConfig = z.infer<typeof workloadOrchestratorConfigSchema>

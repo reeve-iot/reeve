@@ -31,7 +31,7 @@ public sealed class WorkloadSettingsRowsTests
 
         providers.Select(p => p.Key).Should().BeEquivalentTo("docker", "kubernetes");
         selection["provider"]!.GetValue<string>().Should().Be("kubernetes");
-        selection["allowUnpinnedImages"]!.GetValue<bool>().Should().BeTrue();
+        selection.ContainsKey("allowUnpinnedImages").Should().BeFalse("the switch is retired and no longer written");
         selection["mirrors"]!.AsArray().Should().HaveCount(1);
         selection.ContainsKey("providers").Should().BeFalse();
         selection.ContainsKey("reconciliationPaused").Should().BeFalse("the pause is state, kept in the runtime settings");
@@ -49,22 +49,22 @@ public sealed class WorkloadSettingsRowsTests
     [Fact]
     public void An_empty_document_joins_back_to_all_defaults()
     {
-        var joined = WorkloadSettingsRows.From(new WorkloadOrchestratorSettings { AllowUnpinnedImages = true }).ToDocument(false);
+        var joined = WorkloadSettingsRows.From(new WorkloadOrchestratorSettings()).ToDocument(false);
 
-        Same(joined, new WorkloadOrchestratorSettings { AllowUnpinnedImages = true }).Should().BeTrue();
+        Same(joined, new WorkloadOrchestratorSettings()).Should().BeTrue();
     }
 
-    [Fact]
-    public void A_selection_row_that_does_not_name_the_setting_reads_it_as_on()
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    public void A_selection_row_that_still_holds_the_retired_switch_loads_as_if_it_were_absent(string stored)
     {
-        new WorkloadSettingsRows("{}", "{}").ToDocument(false).AllowUnpinnedImages.Should().BeTrue();
-    }
+        var rows = new WorkloadSettingsRows("{}", $$"""{"provider":"manual","allowUnpinnedImages":{{stored}},"mirrors":[]}""");
 
-    [Fact]
-    public void A_selection_row_that_stored_the_setting_off_reads_it_as_off()
-    {
-        var rows = WorkloadSettingsRows.From(new WorkloadOrchestratorSettings { AllowUnpinnedImages = false });
+        var joined = rows.ToDocument(false);
 
-        rows.ToDocument(false).AllowUnpinnedImages.Should().BeFalse();
+        joined.Provider.Should().Be(Reeve.Workloads.Providers.Manual.ManualProvider.Id);
+        Same(joined, WorkloadSettingsDefaults.Initial() with { Provider = Reeve.Workloads.Providers.Manual.ManualProvider.Id }).Should().BeTrue();
+        WorkloadSettingsRows.From(joined).SelectionJson.Should().NotContain("allowUnpinnedImages");
     }
 }

@@ -108,7 +108,6 @@ internal static class WorkloadSettingsKit
             },
             "kubernetes": { "namespace": "reeve", "kubeconfig": "{{kubeconfig}}", "defaultStorageClassName": "fast" }
           },
-          "allowUnpinnedImages": true,
           "mirrors": [ { "matchRegistry": "docker.io", "mirrorRegistry": "mirror.test" } ],
           "reconciliationPaused": {{(paused ? "true" : "false")}}
         }

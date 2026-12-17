@@ -128,7 +128,7 @@ public sealed class ManagedWorkloadDeclarationTests
     {
         DeclareSelection("""{ "Provider": "kubernetes" }""").Problems.Should().BeEmpty();
         DeclareSelection("""{ "Provider": "KUBERNETES" }""").Problems.Should().BeEmpty();
-        DeclareSelection("""{ "AllowUnpinnedImages": true }""").Problems.Should().ContainSingle().Which.Should().Contain("Provider is required");
+        DeclareSelection("""{ "Mirrors": [] }""").Problems.Should().ContainSingle().Which.Should().Contain("Provider is required");
         DeclareSelection("""{ "Provider": "automatic" }""").Problems.Should().ContainSingle().Which.Should().Contain("automatic");
         DeclareSelection("""{ "Provider": "nomad" }""").Problems.Should().ContainSingle();
     }
@@ -176,17 +176,17 @@ public sealed class ManagedWorkloadDeclarationTests
         var selection = ManagedWorkloadProjection.Selection(declared.Tree!.Deserialize<DeclaredWorkloadOrchestrator>(AppliedSnapshotJson.Options)!);
 
         selection.Provider.Should().Be(ManualProvider.Id);
-        selection.AllowUnpinnedImages.Should().BeTrue();
         selection.Mirrors.Should().BeEmpty();
     }
 
-    [Fact]
-    public void A_declared_false_for_unpinned_images_stays_false()
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    public void The_retired_unpinned_images_key_is_refused_by_name(string value)
     {
-        var declared = DeclareSelection("""{ "Provider": "Manual", "AllowUnpinnedImages": false }""");
-        var selection = ManagedWorkloadProjection.Selection(declared.Tree!.Deserialize<DeclaredWorkloadOrchestrator>(AppliedSnapshotJson.Options)!);
+        var declared = DeclareSelection($$"""{ "Provider": "Manual", "AllowUnpinnedImages": {{value}} }""");
 
-        selection.AllowUnpinnedImages.Should().BeFalse();
+        declared.Problems.Should().ContainSingle().Which.Should().Contain("AllowUnpinnedImages");
     }
 
     [Fact]

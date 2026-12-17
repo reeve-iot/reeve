@@ -74,7 +74,7 @@ public sealed class ManagedWorkloadUnmanageTests
     [Fact]
     public async Task Un_managing_the_list_writes_only_the_providers_part_with_an_inline_secret_carried()
     {
-        stored = new WorkloadOrchestratorSettings { Provider = KubernetesProvider.Id, AllowUnpinnedImages = true };
+        stored = new WorkloadOrchestratorSettings { Provider = KubernetesProvider.Id };
 
         await SeedProvidersFromAsync(
             """{ "Docker": { "SocketUri": "unix:///declared.sock", "RegistryCredentials": [ { "HostPattern": "r.test", "Username": "u", "Token": "inline-secret" } ] } }""");
@@ -84,7 +84,6 @@ public sealed class ManagedWorkloadUnmanageTests
         document.Entry(DockerProvider.Id).GetProperty("registryCredentials")[0].GetProperty("token").GetString().Should().Be("inline-secret");
         document.Entry(DockerProvider.Id).GetProperty("socketUri").GetString().Should().Be("unix:///declared.sock");
         document.Provider.Should().Be(KubernetesProvider.Id);
-        document.AllowUnpinnedImages.Should().BeTrue();
         await session.Received().AnnounceAsync(Arg.Any<CancellationToken>());
     }
 
@@ -164,7 +163,7 @@ public sealed class ManagedWorkloadUnmanageTests
     public async Task Un_managing_the_selection_writes_only_the_selection_part_and_keeps_the_providers_of_the_rows()
     {
         stored = new WorkloadOrchestratorSettings().WithProvider(KubernetesProvider.Id, new { defaultStorageClassName = "fast" });
-        var configuration = Json("""{ "Managed": { "WorkloadOrchestrator": { "Provider": "manual", "AllowUnpinnedImages": true } } }""");
+        var configuration = Json("""{ "Managed": { "WorkloadOrchestrator": { "Provider": "manual" } } }""");
         var descriptor = new WorkloadOrchestratorDescriptor();
         var codec = new AppliedSnapshotCodec<DeclaredWorkloadOrchestrator>(descriptor, WorkloadOrchestratorDescriptor.Bind);
         var declared = codec.Declare(configuration.GetSection("Managed:WorkloadOrchestrator"), "Managed:WorkloadOrchestrator");
@@ -177,7 +176,6 @@ public sealed class ManagedWorkloadUnmanageTests
         var (document, parts) = saved.Should().ContainSingle().Subject;
         parts.Should().Be(WorkloadSettingsParts.Selection);
         document.Provider.Should().Be(ManualProvider.Id);
-        document.AllowUnpinnedImages.Should().BeTrue();
         document.Providers.Keys.Should().BeEquivalentTo([KubernetesProvider.Id]);
     }
 }

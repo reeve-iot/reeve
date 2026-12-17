@@ -59,7 +59,6 @@ public sealed class ManagedWorkloadRowsSeeder(IWorkloadRowsSeedSessions sessions
             stored with
             {
                 Provider = selection.Provider,
-                AllowUnpinnedImages = selection.AllowUnpinnedImages,
                 Mirrors = selection.Mirrors,
             },
             WorkloadSettingsParts.Selection, cancellationToken).ConfigureAwait(false);

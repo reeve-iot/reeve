@@ -386,7 +386,6 @@
       "required": ["Provider"],
       "properties": {
         "Provider": { "enum": ["docker", "kubernetes", "manual"] },
-        "AllowUnpinnedImages": { "type": "boolean", "default": false },
         "Mirrors": {
           "type": "array",
           "items": {

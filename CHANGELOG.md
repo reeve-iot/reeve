@@ -9,6 +9,10 @@ checked against.
 
 Upgrading:
 
+- **Remove `Managed:WorkloadOrchestrator:AllowUnpinnedImages`.** The setting no longer exists and a section that
+  still names it is refused. Drop the key, and the `allowUnpinnedImages` field from any script that calls the
+  selection endpoint
+  ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1100)).
 - **A pooled plugin's log lines are in the pool's own log.** The pool writes them to its output under the plugin's
   category (`Plugin.<plugin type id>.<subject id>`) instead of sending them to the backend, so read them in the log of
   the pool's workload, shown in the UI's workload logs (for a Manual pool, in the output of the container where you run
@@ -186,12 +190,6 @@ Upgrading:
 - A `SubWorkflow` node whose child timed out or was cancelled elsewhere fails in the parent: the node's error policy
   applies, and the parent fails like any run whose node failed unless the parent itself was cancelled (ReeveWorkflow
   1.5.0).
-- `AllowUnpinnedImages` is on when nothing is configured. Reeve's own images (`plugin-pool`, `media-plane`,
-  `matter-bridge`) resolve to the running version's tag without a digest, so with the former default of off a fresh
-  installation could not deploy its own applications. An installation that already saved the setting as off, in the
-  workload settings or in `Managed:WorkloadOrchestrator`, keeps it off. To require digest pins, set it to `false` and
-  pin each component with `Workloads:ProductImages:Components:<component>:Digest`
-  ([workloads configuration](docs/operations/workloads-configuration.md#selection)).
 - The editor's cheat sheet lists the script environment's globals, imports and assemblies, which the SDK defines
   (`Reeve.PluginAbstractions.CSharpScriptEnvironment`). A `Device` or `Room` port value is the SDK's `DeviceRef` or
   `RoomRef`, which a script can name; its JSON form is still the id string, and an id that is not in the canonical `D`
@@ -218,6 +216,16 @@ Upgrading:
 
 ### Removed
 
+- **Breaking:** the allow-unpinned-images switch. The workloads library is 1.10.0
+  ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1100)) and never refuses a product image for
+  having no digest, so Reeve's own images (`plugin-pool`, `media-plane`, `matter-bridge`) always render at the running
+  version's tag, and `Workloads:ProductImages:Components:<component>:Digest` still pins one
+  ([workloads configuration](docs/operations/workloads-configuration.md#selection)). The `allowUnpinnedImages` field
+  of `PUT /api/integrations/workload-orchestrator/selection` and its response, the setting's checkbox in the
+  workload settings and its schema entry are gone. A stored `allowUnpinnedImages` value is read and dropped at the
+  next save of the selection. A `Managed:WorkloadOrchestrator:AllowUnpinnedImages` key left in the configuration is
+  refused with "AllowUnpinnedImages is not a setting of Managed:WorkloadOrchestrator", and the section stays unapplied
+  until the key is removed.
 - **Breaking:** the WebAssembly plugin lane. A plugin is a native .NET plugin that runs in a plugin pool; a manifest
   without a `dllAssetName` is refused at install. The backend no longer bundles the Extism runtime, no longer reads
   `Plugins:RequireSignatureWasm` and no longer exports the `Reeve.Wasm` meter, the chart no longer sets

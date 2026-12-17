@@ -43,7 +43,6 @@ public static class WorkloadSettingsChange
             stored with
             {
                 Provider = selection.Provider,
-                AllowUnpinnedImages = selection.AllowUnpinnedImages,
                 Mirrors = selection.Mirrors,
             },
             stored);
