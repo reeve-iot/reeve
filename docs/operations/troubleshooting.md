@@ -416,7 +416,7 @@ pool](plugin-pools.md#network-egress-of-a-pool)). Until then:
 - an update of an instance whose reload is refused for the missing section leaves the instance on the previous version,
   and the install reports no restart remedy and no badge, because the refusal is one of the version's own.
 
-A pool that cannot reach the proxy, though the section is set, shows in the binding's log (the backend's log, under the
+A pool that cannot reach the proxy, though the section is set, shows in the binding's log (the pool's log, under the
 plugin's category) as "Plugin HTTP … failed (the egress proxy <host>:<port> cannot be reached: …)", or as "timed out:
 the egress proxy … or the target did not answer" for a connect that timed out. Check that the advertised host resolves
 and the port is open from the pool's network ([network egress of a pool](plugin-pools.md#network-egress-of-a-pool)); a

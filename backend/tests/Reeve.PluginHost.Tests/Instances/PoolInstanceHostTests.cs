@@ -1234,34 +1234,6 @@ public sealed class PoolInstanceHostTests
     }
 
     [Fact]
-    public async Task The_log_flush_gets_only_what_the_teardown_has_left()
-    {
-        await using var rig = await PoolRig.StartAsync();
-        var hold = rig.HoldLogs();
-        var id = Guid.NewGuid();
-        var probe = rig.NewProbe();
-        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
-        await rig.CreateAsync(rig.CreateRequest(id, probe, ("dispose", "wait:" + releaseDispose), ("emit", "log")));
-        try
-        {
-            await rig.StartInstanceAsync(id);
-            await Guarded.For(hold.Entered, "the first log batch to reach the held backend");
-            var dispose = rig.DisposeInstanceAsync(id);
-            await Guarded.For(probe.WaitForLineAsync("disposing"), "the plugin's dispose to start");
-            rig.HostTime.Advance(PoolDeadlines.Teardown);
-            var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(dispose, "the dispose to answer at the budget"));
-            await File.WriteAllTextAsync(releaseDispose, "go");
-            await Guarded.For(rig.Host.WhenCopyEnded(id), "the copy to end although the flush never returned");
-
-            failure.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
-        }
-        finally
-        {
-            hold.Release();
-        }
-    }
-
-    [Fact]
     public async Task Webrtc_sessions_that_do_not_close_do_not_hold_the_dispose_beyond_the_budget()
     {
         await using var rig = await PoolRig.StartAsync();

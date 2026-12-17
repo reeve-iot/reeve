@@ -408,8 +408,8 @@ pool is told the proxy's address by the backend, so the backend needs the sectio
   backend. Pools that need the proxy have to share one address all of them can reach.
 - **Where the proxy's two Warnings are read.** A request that failed because the pool could not reach the proxy ("the
   egress proxy <host>:<port> cannot be reached") and a connect that timed out ("timed out: the egress proxy ... or the
-  target did not answer") are written by the pool host, forwarded to the backend and logged there under the binding's
-  category, at the level the instance's minimum log level admits. Read them in the backend's log, not in the pool's own;
+  target did not answer") are written by the pool host to its own output under the binding's
+  category, at the level the instance's minimum log level admits. Read them in the pool's log, not in the backend's;
   a plugin whose own request timeout is not longer than the connect timeout leaves no timeout line
   ([what the log holds][egress-log]).
 - A connect timeout through the proxy reaches the plugin as an `OperationCanceledException` with an inner

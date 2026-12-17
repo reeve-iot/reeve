@@ -751,7 +751,7 @@ The triggers of a native plugin run in the pool: the backend registers their typ
 
 - The `CancellationToken` your `StartAsync` receives lives until the trigger is stopped or its scope closes; it is
   cancelled before `StopAsync` is called.
-- Your `ILogger` is the only host service of the scope: there is no facade, no egress gate and no other capability, and its category is `WorkflowTrigger.<plugin type id>`. A client your trigger builds itself reaches
+- Your `ILogger` is the only host service of the scope: there is no facade, no egress gate and no other capability, and its category is `Plugin.<plugin type id>.<trigger id>` in the pool's log. A client your trigger builds itself reaches
   the network from the pool process, with the backend's network.
 - The runner gives your `StartAsync` its usual 5 s, and they also cover the opening of your scope, so the
   first arm of your type on a new pool process, which verifies your assembly there and loads it, can run out of them and

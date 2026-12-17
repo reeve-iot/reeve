@@ -470,7 +470,7 @@ side; an error about a value names its type or its key, never the value.
 ### A pool-to-host call that can run long carries no lane
 
 A call from a pool that a plugin awaits and that can run long, such as a peer call, an awaited workload command or a
-catch-up, carries the owner and no lane, so it neither waits behind the binding's log entries and device events nor
+catch-up, carries the owner and no lane, so it neither waits behind the binding's device events nor
 holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
 timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except the lease check with
 5 s, the holder calls with 45 s, and `host.script.workflows.trigger`, which has no deadline because it waits for the
@@ -510,9 +510,9 @@ started only when `Plugins:Pools:EgressProxy` is set and not in safe mode; it se
 system chooses the port. A credential is valid at the replica that holds its binding's pool session. The pool a binding
 runs in is told the advertised address, and a binding with an egress gate is refused while no address is configured. The
 lines of the listener name the end point it belongs to, and the pool host's warning for a request that failed because it
-could not reach the proxy names the proxy by host and port; the pool host forwards it to the backend, which logs it
-under the binding's category when the instance's minimum log level admits a Warning, so it is read in the backend's log
-and not in the pool's own.
+could not reach the proxy names the proxy by host and port; the pool host writes it to its own output under the
+binding's category when the instance's minimum log level admits a Warning, so it is read in the pool's log and not in
+the backend's.
 
 ### A report from a pool is never trusted to clear what the backend observed itself
 

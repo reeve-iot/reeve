@@ -188,7 +188,7 @@ public sealed class AlertTypeEndpointsTests
     }
 
     [Fact]
-    public async Task A_line_the_subscriber_logs_reaches_the_backend_under_the_scope_s_logger()
+    public async Task A_line_the_subscriber_logs_reaches_the_pool_s_log_under_the_scope_s_category()
     {
         await using var rig = await PoolRig.StartAsync();
         var subject = Guid.NewGuid();
@@ -198,7 +198,7 @@ public sealed class AlertTypeEndpointsTests
 
         await rig.WaitForLogAsync("typed-logger:hello");
         await rig.WaitForLogAsync("factory-logger:hello");
-        rig.Recorded<LogBatch>().Should().OnlyContain(batch => batch.InstanceId == subject, "every line goes through the scope's logger");
+        rig.PluginLogs().Should().OnlyContain(entry => entry.Category.EndsWith(subject.ToString("N"), StringComparison.Ordinal), "every line goes through the scope's logger");
     }
 
     [Fact]

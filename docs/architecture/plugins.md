@@ -940,8 +940,8 @@ to stopped. A stop that began before a start returned does not count, so a start
 on it, even after a stop ran, is stopped before it is disposed. Whichever way a dispose runs, it calls `StopAsync` first
 for a started instance and never repeats a stop that began after the start returned. An inline dispose runs under one
 clock, `PoolDeadlines.Teardown` (25 s), that starts when the `plugin.dispose` handler starts. The stop of a started
-instance, the plugin's `DisposeAsync` and then the dispose of the host services (the facades, the WebRTC sessions and
-the log flush, whose last batches get what the clock has left) run in that order, and the clock ends the wait for them,
+instance, the plugin's `DisposeAsync` and then the dispose of the host services (the facades and the WebRTC sessions)
+run in that order, and the clock ends the wait for them,
 never the work: plugin code cannot be cancelled. When the clock ends in one of these steps the handler answers
 `deadline_exceeded` with "The teardown of the instance <id> did not end within 25 s at <step>; it continues in the
 pool.", and the pool logs the same text once. The steps go on in the pool in their order, each when the one before it
@@ -1440,26 +1440,21 @@ than the bound in the create answer. The factory section of a description (displ
 schema, discovery matchers, requested permissions, device types and hosts, and the deployment manifest) and the counts
 of blocks, ports and options have no bound of their own beyond the frame of 1 MiB.
 
-The baseline host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
+The baseline host services call the backend through `host.audit`, `host.device-event`, `host.issue.raise`,
 `host.issue.clear`, `host.protect` and `host.unprotect`; each of these calls carries a 30 s deadline and the owner of
 its binding, the instance or, for a type scope, the plugin type. The `host.lease.*` calls carry the instance as owner,
 with 30 s for acquire and release, and `host.lease.check` is a reserved call with 5 s; the `host.holder.*` calls carry
-45 s and the instance as owner. The ordered calls (log, audit, device event, issues and the camera signals of a WebRTC
+45 s and the instance as owner. The ordered calls (audit, device event, issues and the camera signals of a WebRTC
 session) also carry a lane, which is the binding id (`PoolOwners.Lane`), so the backend handles the ordered calls of one
 binding in the order they were sent, and the calls of a copy that outlived its restart do not queue behind those of its
 replacement; `host.protect` and `host.unprotect` carry no lane. Calls from the backend to the pool carry no lane: the
 manager's instance lane orders an instance's lifecycle calls, and the other calls to the pool are not ordered with
-respect to each other. Log entries are queued per host services, so one queue for each instance and one for each type
-scope (1024 at most, the oldest dropped and counted) and sent in batches of at most 100; a message or exception text is
-cut at 4096 characters and an event name at 256 per entry (`LogWireLimits`), and a batch is closed early so that it fits
-in a frame. The backend cuts each entry to the same limits again and refuses a batch with a level that `LogLevel` does
-not define as `malformed_request`, before it writes any entry. It writes the rendered message at the level the entry
-carries. The pool gives the plugin's logger the lowest level the backend's logger for the binding had enabled when the
-instance was created or the scope opened, and does not follow a later change. That logger is not enabled for
-`LogLevel.None` or for a level `LogLevel` does not define, so such an entry is never queued. A batch that cannot be sent
-is counted as dropped, and the next batch reports the count. When an instance is disposed or a scope is closed its
-pending entries are flushed for at most what its teardown clock has left, and nothing is waited for once the clock has
-ended, so at the end of the session entries that the instances had not flushed yet can be lost. Data protection blocks
+respect to each other. A pooled plugin's log lines are not host calls: the pool writes them to its own output through its logger factory, under
+the category `Plugin.<plugin type id>.<instance id in N format>` (for a type scope the subject id stands for the instance
+id), and drops a line below the lowest level the backend's logger for the binding had enabled when the instance was
+created or the scope opened, and never follows a later change. The logger is not enabled for `LogLevel.None`. The
+backend does not see them, so its secret masking does not apply to them (see [secret
+masking](../operations/observability.md#secret-masking)). Data protection blocks
 the calling thread, because the plugin contract is synchronous. When the session ends the pool waits at most 5 s for its
 scopes and instances together to stop and dispose before it exits.
 
@@ -1497,9 +1492,8 @@ the last seconds are lost, and a pool that restarts starts its counters from zer
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
-The backend answers the 72 `host.*` targets: the seven baseline targets by calling the binding's own host services:
-`host.log` writes to the binding's logger at the entry's level with its exception text appended (a non-zero dropped
-count becomes one warning), `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its
+The backend answers the 72 `host.*` targets: the six baseline targets by calling the binding's own host services:
+`host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its
 kind names, `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect`
 call the binding's data protector. The gated targets are listed in [a pooled plugin's host
 services](#a-pooled-plugins-host-services), the four egress targets are described in [a pooled plugin's HTTP
@@ -1512,7 +1506,7 @@ backend's TLS options to any binding of the calling replica, with no grant, beca
 Apart from `host.metrics.report`, `plugin.files.list` and `plugin.files.read`, which belong to the session and carry no
 binding, a call resolves its binding among the bindings of the replica it arrived from. The backend gives every binding
 a binding id, `plugin.create` carries it for an instance and `plugin.scope.open` for a scope, and the pool sends it as
-the request meta `binding` (the id in `N` format) of every host call, the log batches included. `HostEndpoints.Handle`
+the request meta `binding` (the id in `N` format) of every host call. `HostEndpoints.Handle`
 checks, in this order and before any handler runs, that the meta holds a binding id of this replica, that the id the
 request names (the instance id, or the subject id of a scope) is the subject of that binding, and that the kind of the
 binding is one the target accepts. A call whose meta holds no binding, a value that is not a `Guid` in that format, the
@@ -2622,8 +2616,8 @@ A JSON null on a port whose type is not nullable, or a value that does not fit t
 `plugin_argument_invalid` and names the port, never the value.
 
 The pool builds the block's context by hand. `ExecutionId`, `UserId`, `NodeId` and `DeclaredOutputs` come from the
-request. `Logger` is the scope's logger, so a line reaches the backend as any line of the scope's host services and
-carries the category the backend binding logs with, `WorkflowBlock.<plugin type id>`; the two scope properties of the
+request. `Logger` is the scope's logger, so a line goes to the pool's log as any line of the scope's host services and
+carries the category `Plugin.<plugin type id>.<subject id>`; the two scope properties of the
 workflow engine (`WorkflowExecutionId` and `WorkflowNodeId`) are absent, and the engine records no block log
 line with a run. `HostServices` answers the grant of the scope: `GrantedPermissions`, and `TryGet<T>()` is non-null
 only for a facade the grant names. `Services` answers null for every service, `Types` is empty, and `Expressions` and
@@ -3119,7 +3113,7 @@ names it after 30 s and two passes.
 
 An armed trigger holds one type scope of its plugin type, opened with the owner's assembly path and the trigger's id as
 the scope's subject (the `__triggerId` of the configuration the lane passes). The scope's host services hold a logger
-only, with the category `WorkflowTrigger.<plugin type id>`: no facade and no egress gate, and every other member answers
+only, writing to the pool's log with the category `Plugin.<plugin type id>.<trigger id>`: no facade and no egress gate, and every other member answers
 with a message that names a workflow trigger. A client the trigger builds
 itself reaches the network from the pool process, with its pool's network (the network its operator gives it). The
 plugin records the arm (the binding and the lane's `TriggerContext`) before it sends anything, because a trigger may

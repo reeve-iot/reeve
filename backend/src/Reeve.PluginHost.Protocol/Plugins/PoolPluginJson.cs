@@ -27,7 +27,6 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(RedescribeAnswer))]
 [JsonSerializable(typeof(NotifyRequest))]
 [JsonSerializable(typeof(TestNotifyResponse))]
-[JsonSerializable(typeof(LogBatch))]
 [JsonSerializable(typeof(AuditRequest))]
 [JsonSerializable(typeof(DeviceEventRequest))]
 [JsonSerializable(typeof(RaiseIssueRequest))]
