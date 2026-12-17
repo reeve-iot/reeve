@@ -9,4 +9,6 @@ public interface IPoolClient : IAsyncDisposable
     PoolClientStatus Status { get; }
 
     DateTimeOffset CertificateNotAfter { get; }
+
+    DateTimeOffset AuthorityNotAfter { get; }
 }

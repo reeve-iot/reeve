@@ -19,6 +19,8 @@ internal sealed class FakePoolClient(string poolId, string fingerprint, DateTime
 
     public DateTimeOffset CertificateNotAfter { get; set; } = now.AddYears(1);
 
+    public DateTimeOffset AuthorityNotAfter { get; set; } = now.AddYears(10);
+
     public ValueTask DisposeAsync()
     {
         Disposed = true;
@@ -87,4 +89,17 @@ internal sealed class RecordingLogger : ILogger
             entries.Add((logLevel, formatter(state, exception)));
         }
     }
+}
+
+internal sealed class RecordingLogger<T> : ILogger<T>
+{
+    public RecordingLogger Inner { get; } = new();
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        Inner.Log(logLevel, eventId, state, exception, formatter);
 }

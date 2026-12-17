@@ -27,11 +27,18 @@ public sealed partial class PoolClientView(string poolId, TimeProvider clock, IL
         }
     }
 
-    public void SetRows(PoolRows next) => Update(() => rows = next);
+    public void SetRows(PoolRows next) => Update(() =>
+    {
+        refusal = GatewaysOf(rows).SetEquals(GatewaysOf(next)) ? refusal : null;
+        rows = next;
+    });
 
     public void SetLink(PoolLink next) => Update(() => link = next);
 
     public void SetRefusal(string? next) => Update(() => refusal = next);
+
+    private static HashSet<string> GatewaysOf(PoolRows rows) =>
+        rows is PoolRows.Gateways gateways ? [.. gateways.Items.Select(gateway => gateway.Display)] : [];
 
     private void Update(Action change)
     {

@@ -1,6 +1,11 @@
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
-public sealed record HeldClient(string Fingerprint, DateTimeOffset NotAfter, bool Usable);
+public sealed record HeldClient(string Fingerprint, DateTimeOffset NotAfter, DateTimeOffset AuthorityNotAfter, bool Usable)
+{
+    public bool Renewable(DateTimeOffset now, TimeSpan renewBefore) => NotAfter - now < renewBefore && NotAfter < AuthorityNotAfter;
+
+    public bool EndsWithAuthority(DateTimeOffset now, TimeSpan renewBefore) => NotAfter - now < renewBefore && NotAfter >= AuthorityNotAfter;
+}
 
 public abstract record PoolClientStep
 {
@@ -24,5 +29,5 @@ public static class PoolClientPlan
     ];
 
     private static bool NeedsClient(string fingerprint, HeldClient? held, DateTimeOffset now, TimeSpan renewBefore) =>
-        held is null || !held.Usable || held.Fingerprint != fingerprint || held.NotAfter - now < renewBefore;
+        held is null || !held.Usable || held.Fingerprint != fingerprint || held.Renewable(now, renewBefore);
 }

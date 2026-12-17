@@ -4071,7 +4071,7 @@ the replica's phase is `Serving` and safe mode is off. A replica that is startin
 wants none, and an install without pools holds none. The supervisor applies the demand again at every change of phase,
 at every wake-up and every 30 seconds, which retries a client that could not be created. `PoolClientPlan` turns the
 wanted and the held pools into steps: `Remove` for a pool that is gone, and `Create` for a pool with no usable client,
-a client of another fingerprint, a client whose start ended, or a client whose certificate ends within 30 days.
+a client of another fingerprint, or a client whose certificate ends within 30 days and before the authority does. A client whose start ended stays as it is, with its fault, until a rotation, a change of phase or a restart. A certificate that already ends with the authority is not renewed, and the replica logs one Warning per client that the authority ends and how to issue a new one.
 `PoolClients` runs them one at a time, and `Create` over a held client builds the new one first and disposes the old one
 after. A rotated token changes the fingerprint, so a replica never keeps refusing the silos of a rotated token. A
 renewal that fails keeps the working client. A deleted pool's client is disposed.
@@ -4233,7 +4233,7 @@ one, once a fault is two minutes old, while the pool's required process count is
 two inputs above are the session's and keep their rules; when both name the same pool, the text of the client fault is
 the one the alert carries.
 
-A pool that is not connected and keeps no instance from starting raises nothing, so a pool just created, which is not
+Through the session's inputs, a pool that is not connected and keeps no instance from starting raises nothing, so a pool just created, which is not
 connected by definition, does not teach operators to ignore the kind. The alert clears at the reconciler's first pass
 after the pool is published, under the rule that clears `plugin.load_fault` (no silent replica, faults known), and the
 reconciler runs every 30 s, so it outlives the reconnect by up to that long. After a start of the backend a pool that

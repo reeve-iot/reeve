@@ -1301,6 +1301,18 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
+    public async Task An_unknown_fault_kind_adds_the_reason_when_there_is_one()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.HostedHere.Add("garage");
+        reports.Set(Report(Own, clientFaults: [new PoolClientFaultStatus("garage", (PoolClientFaultKind)99, T0, [], "newer text")]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.Message.Should().Be("Replica reeve-0 reports a fault of pool 'garage' that this build does not know (kind 99): newer text.");
+    }
+
+    [Fact]
     public async Task A_refused_certificate_is_worded_apart_from_an_unreachable_gateway()
     {
         poolFacts.Pools.Add(ConnectingPool("garage"));

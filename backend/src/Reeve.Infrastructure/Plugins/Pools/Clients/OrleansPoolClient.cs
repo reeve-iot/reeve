@@ -18,12 +18,13 @@ internal sealed partial class OrleansPoolClient : IPoolClient
     private readonly CancellationTokenSource stopping = new();
     private Task starting = Task.CompletedTask;
 
-    public OrleansPoolClient(string poolId, IHost host, PoolClientView view, IReadOnlyList<X509Certificate2> certificates, DateTimeOffset certificateNotAfter, TimeSpan stopBudget, ILogger logger)
+    public OrleansPoolClient(string poolId, IHost host, PoolClientView view, IReadOnlyList<X509Certificate2> certificates, DateTimeOffset certificateNotAfter, DateTimeOffset authorityNotAfter, TimeSpan stopBudget, ILogger logger)
     {
         this.poolId = poolId;
         this.host = host;
         client = host.Services.GetRequiredService<IClusterClient>();
         CertificateNotAfter = certificateNotAfter;
+        AuthorityNotAfter = authorityNotAfter;
         this.view = view;
         this.certificates = certificates;
         this.stopBudget = stopBudget;
@@ -33,6 +34,8 @@ internal sealed partial class OrleansPoolClient : IPoolClient
     public IClusterClient Client => client;
 
     public DateTimeOffset CertificateNotAfter { get; }
+
+    public DateTimeOffset AuthorityNotAfter { get; }
 
     public PoolClientStatus Status => view.Status;
 
@@ -73,14 +76,10 @@ internal sealed partial class OrleansPoolClient : IPoolClient
         }
         catch (Exception exception)
         {
-            LogStartFailed(logger, poolId, exception.Message);
             view.SetLink(new PoolLink.Ended(exception.Message));
         }
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The client of the pool {PoolId} did not stop cleanly: {Reason}")]
     private static partial void LogStopFailed(ILogger logger, string poolId, string reason);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The client of the pool {PoolId} ended without connecting: {Reason}")]
-    private static partial void LogStartFailed(ILogger logger, string poolId, string reason);
 }

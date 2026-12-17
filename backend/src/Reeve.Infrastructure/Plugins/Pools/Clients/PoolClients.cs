@@ -15,6 +15,8 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
 
     private readonly SemaphoreSlim gate = new(1, 1);
 
+    private readonly HashSet<string> warned = [];
+
     private ImmutableDictionary<string, Held> held = ImmutableDictionary.Create<string, Held>(StringComparer.Ordinal);
 
     public PoolClientResult For(string poolId) => ResultOf(Volatile.Read(ref held).GetValueOrDefault(poolId));
@@ -33,6 +35,7 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
         try
         {
             var snapshot = Volatile.Read(ref held).ToDictionary(pair => pair.Key, pair => HeldOf(pair.Value), StringComparer.Ordinal);
+            WarnAboutAuthority(snapshot);
             foreach (var step in PoolClientPlan.Of(wanted, snapshot, clock.GetUtcNow(), settings.RenewBefore))
             {
                 await RunAsync(step, cancellationToken).ConfigureAwait(false);
@@ -48,6 +51,18 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
     {
         await ApplyAsync(new Dictionary<string, string>(), CancellationToken.None).ConfigureAwait(false);
         gate.Dispose();
+    }
+
+    private void WarnAboutAuthority(IReadOnlyDictionary<string, HeldClient> snapshot)
+    {
+        var now = clock.GetUtcNow();
+        foreach (var (poolId, client) in snapshot.Where(pair => pair.Value.EndsWithAuthority(now, settings.RenewBefore)))
+        {
+            if (warned.Add(poolId + "/" + client.NotAfter.Ticks))
+            {
+                LogAuthorityEnds(logger, client.AuthorityNotAfter.ToString("u", System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
     }
 
     private Task RunAsync(PoolClientStep step, CancellationToken cancellationToken) => step switch
@@ -105,8 +120,8 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
 
     private static HeldClient HeldOf(Held held) => held switch
     {
-        Held.Running running => new HeldClient(running.Fingerprint, running.Client.CertificateNotAfter, running.Client.Status.State is not PoolClientState.NotCreated),
-        Held.Failed failed => new HeldClient(failed.Fingerprint, DateTimeOffset.MinValue, false),
+        Held.Running running => new HeldClient(running.Fingerprint, running.Client.CertificateNotAfter, running.Client.AuthorityNotAfter, true),
+        Held.Failed failed => new HeldClient(failed.Fingerprint, DateTimeOffset.MinValue, DateTimeOffset.MaxValue, false),
         _ => throw new InvalidOperationException($"The held pool client {held.GetType().Name} is not a known case."),
     };
 
@@ -134,6 +149,9 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The client of the pool {PoolId} could not be created and is tried again: {Reason}")]
     private static partial void LogNotCreated(ILogger logger, string poolId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool certificate authority ends at {EndsAt}; delete integration setting poolCluster/ca and restart the backend to issue a new one")]
+    private static partial void LogAuthorityEnds(ILogger logger, string endsAt);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A pool client did not stop cleanly: {Reason}")]
     private static partial void LogNotDisposed(ILogger logger, string reason);

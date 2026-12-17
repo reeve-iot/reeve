@@ -133,15 +133,39 @@ public sealed class PoolClientsTests
     }
 
     [Fact]
-    public async Task A_client_whose_start_ended_for_good_is_created_again_at_the_next_apply()
+    public async Task A_client_whose_start_ended_for_good_is_kept_with_its_fault_and_its_since_until_a_rotation()
     {
         await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
-        factory.Created[0].Status = new PoolClientStatus(new PoolClientState.NotCreated("boom"), clock.GetUtcNow());
+        var endedAt = clock.GetUtcNow();
+        factory.Created[0].Status = new PoolClientStatus(new PoolClientState.NotCreated("boom"), endedAt);
 
+        clock.Advance(PoolClientFaultText.AlertAfter + TimeSpan.FromSeconds(1));
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
         await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
 
+        factory.Created.Should().ContainSingle();
+        clients.Current().Should().ContainSingle().Which.SinceUtc.Should().Be(endedAt);
+        (clock.GetUtcNow() - endedAt).Should().BeGreaterThanOrEqualTo(PoolClientFaultText.AlertAfter);
+
+        await clients.ApplyAsync(Wanted(("garage", "f2")), CancellationToken.None);
         factory.Created.Should().HaveCount(2);
         factory.Created[0].Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_certificate_that_ends_with_the_authority_is_not_renewed_and_one_warning_names_the_remedy_once()
+    {
+        var log = new RecordingLogger<PoolClients>();
+        var own = new PoolClients(factory, PoolClientSettings.Default, clock, log);
+        await own.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        factory.Created[0].CertificateNotAfter = clock.GetUtcNow().AddDays(10);
+        factory.Created[0].AuthorityNotAfter = clock.GetUtcNow().AddDays(10);
+
+        await own.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        await own.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+
+        factory.Created.Should().ContainSingle();
+        log.Inner.Entries.Should().ContainSingle().Which.Message.Should().Contain("The pool certificate authority ends at").And.Contain("poolCluster/ca");
     }
 
     [Fact]

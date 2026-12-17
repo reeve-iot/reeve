@@ -25,12 +25,12 @@ public sealed class OrleansPoolClientFactory(
         var issued = await authority.IssueBackendClientAsync(cancellationToken).ConfigureAwait(false);
         var certificate = issued.LoadCertificate();
         var ca = issued.LoadCaCertificate();
-        var client = Build(poolId, certificate, PoolCertificateValidator.ForBackendClient(poolId, tokenFingerprint, ca, clock), [certificate, ca]);
+        var client = Build(poolId, certificate, ca, PoolCertificateValidator.ForBackendClient(poolId, tokenFingerprint, ca, clock), [certificate, ca]);
         client.Start();
         return client;
     }
 
-    private OrleansPoolClient Build(string poolId, X509Certificate2 certificate, PoolCertificateValidator validator, IReadOnlyList<X509Certificate2> certificates)
+    private OrleansPoolClient Build(string poolId, X509Certificate2 certificate, X509Certificate2 ca, PoolCertificateValidator validator, IReadOnlyList<X509Certificate2> certificates)
     {
         var clusterId = PoolClusterIds.ClusterIdOf(poolId);
         var view = new PoolClientView(poolId, clock, loggers.CreateLogger<PoolClientView>());
@@ -58,7 +58,7 @@ public sealed class OrleansPoolClientFactory(
                 options.RemoteCertificateValidation = (remote, _, _) => Admit(validator.Validate(remote), view);
             });
         });
-        return new OrleansPoolClient(poolId, builder.Build(), view, certificates, new DateTimeOffset(certificate.NotAfter.ToUniversalTime()), settings.StopBudget, loggers.CreateLogger<OrleansPoolClient>());
+        return new OrleansPoolClient(poolId, builder.Build(), view, certificates, new DateTimeOffset(certificate.NotAfter.ToUniversalTime()), new DateTimeOffset(ca.NotAfter.ToUniversalTime()), settings.StopBudget, loggers.CreateLogger<OrleansPoolClient>());
     }
 
     private static bool Admit(CertificateVerdict verdict, PoolClientView view)

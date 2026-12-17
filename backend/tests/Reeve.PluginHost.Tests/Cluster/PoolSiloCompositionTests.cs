@@ -87,9 +87,9 @@ public sealed class PoolSiloCompositionTests : IDisposable
     }
 
     [Fact]
-    public void Every_silo_name_is_unique_and_the_build_is_read_up_to_the_last_slash()
+    public void A_silo_name_is_the_prefix_the_build_and_five_hex_digits_and_the_build_is_read_up_to_the_last_slash()
     {
-        PoolSiloName.Of("1.2.3+a/b").Should().NotBe(PoolSiloName.Of("1.2.3+a/b"));
+        PoolSiloName.Of("1.2.3+a/b").Should().MatchRegex("^reeve-pool/1\\.2\\.3\\+a/b/[0-9a-f]{5}$");
         PoolSiloName.BuildOf(PoolSiloName.Of("1.2.3+a/b")).Should().Be("1.2.3+a/b");
         PoolSiloName.BuildOf("Silo_1234").Should().BeNull();
     }

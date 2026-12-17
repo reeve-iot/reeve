@@ -4,7 +4,14 @@ namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
 internal sealed class OrleansLoggerFactory(ILoggerFactory inner) : ILoggerFactory
 {
-    public ILogger CreateLogger(string categoryName) => new FlooredLogger(inner.CreateLogger(categoryName), categoryName.StartsWith("Orleans", StringComparison.Ordinal) ? LogLevel.Error : LogLevel.Trace);
+    public ILogger CreateLogger(string categoryName) => new FlooredLogger(inner.CreateLogger(categoryName), FloorOf(categoryName));
+
+    private static LogLevel FloorOf(string categoryName) => categoryName switch
+    {
+        "Orleans.Messaging.GatewayManager" => LogLevel.Critical,
+        _ when categoryName.StartsWith("Orleans", StringComparison.Ordinal) => LogLevel.Error,
+        _ => LogLevel.Trace,
+    };
 
     public void AddProvider(ILoggerProvider provider) => inner.AddProvider(provider);
 

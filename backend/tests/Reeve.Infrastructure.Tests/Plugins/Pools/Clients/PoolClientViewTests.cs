@@ -51,6 +51,21 @@ public sealed class PoolClientViewTests
     }
 
     [Fact]
+    public void A_refused_silo_that_leaves_does_not_make_the_remaining_gateway_read_as_refused()
+    {
+        var view = new PoolClientView("garage", clock, logger);
+        var refusedSilo = new PoolGateway(Orleans.Runtime.SiloAddress.New(new System.Net.IPEndPoint(System.Net.IPAddress.Parse("10.0.0.7"), 11111), 1), new System.Net.IPEndPoint(System.Net.IPAddress.Parse("10.0.0.7"), 30000));
+        var remaining = new PoolGateway(Orleans.Runtime.SiloAddress.New(new System.Net.IPEndPoint(System.Net.IPAddress.Parse("10.0.0.8"), 11111), 1), new System.Net.IPEndPoint(System.Net.IPAddress.Parse("10.0.0.8"), 30000));
+        view.SetRows(new PoolRows.Gateways([refusedSilo, remaining]));
+        view.SetRefusal("StaleToken (subject pool:garage)");
+        view.Status.State.Should().BeOfType<PoolClientState.Refused>();
+
+        view.SetRows(new PoolRows.Gateways([remaining]));
+
+        view.Status.State.Should().BeOfType<PoolClientState.Unreachable>().Which.Gateways.Should().Equal("10.0.0.8:30000");
+    }
+
+    [Fact]
     public void A_refusal_of_a_certificate_turns_unreachable_gateways_into_a_refused_state()
     {
         var view = new PoolClientView("garage", clock, logger);

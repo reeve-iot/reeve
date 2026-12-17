@@ -10,7 +10,7 @@ public sealed class PoolClientPlanTests
 
     private static readonly TimeSpan RenewBefore = TimeSpan.FromDays(30);
 
-    private static HeldClient Held(string fingerprint, bool usable = true, int daysLeft = 300) => new(fingerprint, Now.AddDays(daysLeft), usable);
+    private static HeldClient Held(string fingerprint, bool usable = true, int daysLeft = 300, int authorityDaysLeft = 3000) => new(fingerprint, Now.AddDays(daysLeft), Now.AddDays(authorityDaysLeft), usable);
 
     private static IReadOnlyList<PoolClientStep> Plan(Dictionary<string, string> wanted, Dictionary<string, HeldClient> held) =>
         PoolClientPlan.Of(wanted, held, Now, RenewBefore);
@@ -40,7 +40,7 @@ public sealed class PoolClientPlanTests
     }
 
     [Fact]
-    public void A_client_that_ended_or_failed_is_created_again()
+    public void A_client_that_failed_to_be_created_is_created_again()
     {
         Plan(new() { ["garage"] = "f1" }, new() { ["garage"] = Held("f1", usable: false) }).Should().Equal(new PoolClientStep.Create("garage", "f1"));
     }
@@ -50,6 +50,12 @@ public sealed class PoolClientPlanTests
     {
         Plan(new() { ["garage"] = "f1" }, new() { ["garage"] = Held("f1", daysLeft: 29) }).Should().Equal(new PoolClientStep.Create("garage", "f1"));
         Plan(new() { ["garage"] = "f1" }, new() { ["garage"] = Held("f1", daysLeft: 31) }).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_certificate_that_already_ends_with_the_authority_is_not_renewed()
+    {
+        Plan(new() { ["garage"] = "f1" }, new() { ["garage"] = Held("f1", daysLeft: 10, authorityDaysLeft: 10) }).Should().BeEmpty();
     }
 
     [Fact]
