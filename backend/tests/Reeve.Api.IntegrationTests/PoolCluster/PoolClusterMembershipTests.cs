@@ -100,19 +100,55 @@ public sealed class PoolClusterMembershipTests
     }
 
     [Fact]
-    public async Task A_delete_that_names_another_cluster_deletes_the_rows_of_the_cluster_of_the_token_only()
+    public async Task Initialize_creates_the_version_row_again_after_the_rows_of_the_cluster_were_removed_out_of_band()
     {
-        var garage = await rig.DeployAsync();
-        var orchard = await rig.DeployAsync();
-        await garage.Membership.InitializeMembershipTable(true);
-        await orchard.Membership.InitializeMembershipTable(true);
-        var orchardSilo = NewSilo(4);
-        var orchardVersion = (await orchard.Membership.ReadAll()).Version;
-        (await orchard.Membership.InsertRow(EntryOf(orchardSilo, SiloStatus.Active), orchardVersion.Next())).Should().BeTrue();
+        var pool = await rig.DeployAsync();
+        await pool.Membership.InitializeMembershipTable(true);
+        (await pool.Membership.ReadAll()).Members.Should().BeEmpty();
+        await RemoveClusterRowsAsync(pool.Id);
 
-        await garage.Membership.DeleteMembershipTableEntries(orchard.Id);
+        var broken = () => pool.Membership.ReadAll();
+        await broken.Should().ThrowAsync<PoolBackendException>();
 
-        (await orchard.Membership.ReadAll()).Members.Select(member => member.Item1.SiloAddress).Should().Equal(orchardSilo);
+        await pool.Membership.InitializeMembershipTable(true);
+
+        var restored = await pool.Membership.ReadAll();
+        restored.Members.Should().BeEmpty();
+        restored.Version.Version.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_pool_cannot_delete_its_cluster()
+    {
+        var pool = await rig.DeployAsync();
+
+        var delete = () => pool.Membership.DeleteMembershipTableEntries(pool.Id);
+
+        await delete.Should().ThrowAsync<NotSupportedException>();
+    }
+
+    [Fact]
+    public async Task A_silo_address_that_is_not_a_silo_address_is_refused_with_400_and_not_retried()
+    {
+        var pool = await rig.DeployAsync();
+        var body = System.Text.Json.JsonSerializer.Serialize(new SiloRequest("nonsense"), PoolClusterJson.Default.SiloRequest);
+
+        using var response = await rig.RawPostAsync(PoolClusterRoutes.MembershipReadRow, pool.Token, body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var call = () => pool.Backend.PostAsync(PoolClusterRoutes.MembershipReadRow, new SiloRequest("nonsense"), PoolClusterJson.Default.SiloRequest, CancellationToken.None);
+        await call.Should().ThrowAsync<PoolBackendRejectedException>();
+    }
+
+    [Fact]
+    public async Task An_entry_without_a_host_name_is_refused_with_400()
+    {
+        var pool = await rig.DeployAsync();
+        var body = "{\"entry\":{\"silo\":\"10.1.1.1:11111@1\",\"status\":3,\"hostName\":null,\"siloName\":\"s\",\"proxyPort\":1,\"updateZone\":0,\"faultZone\":0,\"startTime\":\"2026-12-01T00:00:00Z\",\"iAmAliveTime\":\"2026-12-01T00:00:00Z\"},\"version\":{\"version\":1,\"eTag\":\"0\"}}";
+
+        using var response = await rig.RawPostAsync(PoolClusterRoutes.MembershipInsert, pool.Token, body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -123,6 +159,17 @@ public sealed class PoolClusterMembershipTests
         using var response = await rig.RawPostAsync(PoolClusterRoutes.MembershipInsert, pool.Token, "not json");
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    private async Task RemoveClusterRowsAsync(string poolId)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(rig.OrleansConnectionString);
+        await connection.OpenAsync();
+        await using var command = new Npgsql.NpgsqlCommand(
+            "DELETE FROM orleansmembershiptable WHERE deploymentid = @cluster; DELETE FROM orleansmembershipversiontable WHERE deploymentid = @cluster;",
+            connection);
+        command.Parameters.AddWithValue("cluster", "pool:" + poolId);
+        await command.ExecuteNonQueryAsync();
     }
 
     private static SiloAddress NewSilo(int index) => SiloAddress.New(IPAddress.Parse($"10.20.30.{index}"), 11111, index);

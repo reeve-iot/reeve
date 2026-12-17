@@ -14,11 +14,10 @@ public sealed class HttpMembershipTable(PoolBackendClient backend) : IMembership
     public Task InitializeMembershipTableAsync(bool tryInitTableVersion, CancellationToken cancellationToken) =>
         backend.PostAsync(PoolClusterRoutes.MembershipInitialize, new InitializeMembershipRequest(tryInitTableVersion), Json.InitializeMembershipRequest, cancellationToken);
 
-    public Task DeleteMembershipTableEntries(string clusterId) =>
-        DeleteMembershipTableEntriesAsync(clusterId, CancellationToken.None);
+    public Task DeleteMembershipTableEntries(string clusterId) => DeleteMembershipTableEntriesAsync(clusterId, CancellationToken.None);
 
     public Task DeleteMembershipTableEntriesAsync(string clusterId, CancellationToken cancellationToken) =>
-        backend.PostAsync(PoolClusterRoutes.MembershipDeleteAll, cancellationToken);
+        throw new NotSupportedException("A pool cannot delete its cluster: only the backend, when it deletes the pool, removes a cluster's rows.");
 
     public Task CleanupDefunctSiloEntries(DateTimeOffset beforeDate) =>
         CleanupDefunctSiloEntriesAsync(beforeDate, CancellationToken.None);

@@ -4,7 +4,10 @@ public enum CertificateRefusal
 {
     NoCertificate,
     NotIssuedByTheCa,
+    Expired,
+    WrongUsage,
     SubjectNotAllowed,
+    StaleToken,
 }
 
 public abstract record CertificateVerdict

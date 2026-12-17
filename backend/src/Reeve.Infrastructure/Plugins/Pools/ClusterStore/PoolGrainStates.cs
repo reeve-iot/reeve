@@ -12,12 +12,10 @@ public abstract record GrainStateOutcome
 
     public sealed record Written(string? ETag) : GrainStateOutcome;
 
-    public sealed record Cleared : GrainStateOutcome;
+    public sealed record Cleared(string? ETag) : GrainStateOutcome;
 
     public sealed record Conflicted(string? StoredETag, string? CurrentETag) : GrainStateOutcome;
 }
-
-public sealed class InvalidGrainIdException(Exception inner) : ArgumentException("The grain id is not a grain id.", inner);
 
 public sealed class PoolGrainStates(PoolClusterStores stores)
 {
@@ -33,7 +31,7 @@ public sealed class PoolGrainStates(PoolClusterStores stores)
         ConflictAwareAsync(async () =>
         {
             var storage = await stores.StorageAsync(scope).ConfigureAwait(false);
-            var state = new PoolOpaqueGrainState { State = new PoolOpaqueState { Payload = request.State }, ETag = request.ETag };
+            var state = new PoolOpaqueGrainState { State = new PoolOpaqueState { Payload = request.State }, ETag = CheckedETag(request.ETag) };
             await storage.WriteStateAsync(request.GrainType, ParseGrainId(request.GrainId), state, cancellationToken).ConfigureAwait(false);
             return new GrainStateOutcome.Written(state.ETag);
         });
@@ -42,9 +40,9 @@ public sealed class PoolGrainStates(PoolClusterStores stores)
         ConflictAwareAsync(async () =>
         {
             var storage = await stores.StorageAsync(scope).ConfigureAwait(false);
-            var state = new PoolOpaqueGrainState { ETag = request.ETag };
+            var state = new PoolOpaqueGrainState { ETag = CheckedETag(request.ETag) };
             await storage.ClearStateAsync(request.GrainType, ParseGrainId(request.GrainId), state, cancellationToken).ConfigureAwait(false);
-            return new GrainStateOutcome.Cleared();
+            return new GrainStateOutcome.Cleared(state.ETag);
         });
 
     private static async Task<GrainStateOutcome> ConflictAwareAsync(Func<Task<GrainStateOutcome>> operation)
@@ -59,6 +57,11 @@ public sealed class PoolGrainStates(PoolClusterStores stores)
         }
     }
 
+    private static string? CheckedETag(string? eTag) =>
+        eTag is null || int.TryParse(eTag, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _)
+            ? eTag
+            : throw new PoolClusterWireException("The ETag is not a version number.");
+
     private static GrainId ParseGrainId(string text)
     {
         try
@@ -67,7 +70,7 @@ public sealed class PoolGrainStates(PoolClusterStores stores)
         }
         catch (Exception exception) when (exception is FormatException or ArgumentException)
         {
-            throw new InvalidGrainIdException(exception);
+            throw new PoolClusterWireException("The grain id is not a grain id.", exception);
         }
     }
 }

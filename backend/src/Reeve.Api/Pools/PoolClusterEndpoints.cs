@@ -23,15 +23,10 @@ public static class PoolClusterEndpoints
 
     private static void MapMembership(RouteGroupBuilder group)
     {
-        Call(group, PoolClusterRoutes.MembershipInitialize, PoolClusterJson.Default.InitializeMembershipRequest, async (scope, _, stores, _) =>
-        {
-            await stores.MembershipAsync(scope).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-        Call(group, PoolClusterRoutes.MembershipDeleteAll, async (scope, stores, cancellationToken) =>
+        Call(group, PoolClusterRoutes.MembershipInitialize, PoolClusterJson.Default.InitializeMembershipRequest, async (scope, request, stores, cancellationToken) =>
         {
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
-            await table.DeleteMembershipTableEntriesAsync(scope.ClusterId, cancellationToken).ConfigureAwait(false);
+            await table.InitializeMembershipTableAsync(request.TryInitTableVersion, cancellationToken).ConfigureAwait(false);
             return Results.NoContent();
         });
         Call(group, PoolClusterRoutes.MembershipCleanup, PoolClusterJson.Default.CleanupRequest, async (scope, request, stores, cancellationToken) =>
@@ -43,7 +38,7 @@ public static class PoolClusterEndpoints
         Call(group, PoolClusterRoutes.MembershipReadRow, PoolClusterJson.Default.SiloRequest, PoolClusterJson.Default.MembershipDataWire, async (scope, request, stores, cancellationToken) =>
         {
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
-            return MembershipDataWire.From(await table.ReadRowAsync(SiloAddress.FromParsableString(request.Silo), cancellationToken).ConfigureAwait(false));
+            return MembershipDataWire.From(await table.ReadRowAsync(MembershipWireParsing.Silo(request.Silo), cancellationToken).ConfigureAwait(false));
         });
         Call(group, PoolClusterRoutes.MembershipReadAll, PoolClusterJson.Default.MembershipDataWire, async (scope, stores, cancellationToken) =>
         {
@@ -92,7 +87,7 @@ public static class PoolClusterEndpoints
     private static IResult Outcome(GrainStateOutcome outcome) => outcome switch
     {
         GrainStateOutcome.Written written => Results.Json(new GrainStateWritten(written.ETag), PoolClusterJson.Default.GrainStateWritten),
-        GrainStateOutcome.Cleared => Results.NoContent(),
+        GrainStateOutcome.Cleared cleared => Results.Json(new GrainStateWritten(cleared.ETag), PoolClusterJson.Default.GrainStateWritten),
         GrainStateOutcome.Conflicted conflicted => Results.Json(
             new GrainStateConflict(conflicted.StoredETag, conflicted.CurrentETag),
             PoolClusterJson.Default.GrainStateConflict,
@@ -103,7 +98,7 @@ public static class PoolClusterEndpoints
     private static async Task<IResult> IssueCertificateAsync(HttpContext context, IPoolCertificateAuthority authority)
     {
         var scope = PoolClusterAuthentication.ScopeOf(context);
-        var issued = await authority.IssueForPoolAsync(scope.PoolId, context.RequestAborted).ConfigureAwait(false);
+        var issued = await authority.IssueForPoolAsync(scope.PoolId, PoolClusterAuthentication.FingerprintOf(context), context.RequestAborted).ConfigureAwait(false);
         return Results.Json(new PoolCertificateWire(scope.PoolId, issued.Pkcs12, issued.CaCertificate), PoolClusterJson.Default.PoolCertificateWire);
     }
 
@@ -154,11 +149,11 @@ public static class PoolClusterEndpoints
         try
         {
             return await JsonSerializer.DeserializeAsync(context.Request.Body, typeInfo, context.RequestAborted).ConfigureAwait(false)
-                ?? throw new PoolClusterBadRequestException("The request body is empty.");
+                ?? throw new PoolClusterWireException("The request body is empty.");
         }
         catch (JsonException exception)
         {
-            throw new PoolClusterBadRequestException("The request body is not valid.", exception);
+            throw new PoolClusterWireException("The request body is not valid.", exception);
         }
     }
 }

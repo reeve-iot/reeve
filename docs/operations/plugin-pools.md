@@ -281,10 +281,10 @@ The workload provider restarts the pool after every exit.
 | 0 | A stop signal, or a shutdown the backend asked for (a rotation, a deletion or the backend's own stop). The pool logs one line that says which |
 | 1 | The pool failed with an unexpected error |
 | 2 | A setting is wrong or missing, or the files directory cannot be prepared |
-| 3 | The backend answered 401 to a call of the pool's cluster store: the pool's token was revoked or rotated, or the pool was deleted |
 | 4 | A session that was accepted ended otherwise: the socket broke, no frame arrived for three heartbeats, or the protocol was violated |
+| 5 | The backend answered 401 to a call of the pool's cluster store: the pool's token was revoked or rotated, or the pool was deleted |
 
-A refused handshake does not end the process: it is retried until a session is accepted. A pool that has never
+Code 3 does not occur in this mode: a refused handshake is retried until a session is accepted. A pool that has never
 been accepted does not exit at all; it logs one Warning per failed dial with its reason and waits, with a growing delay
 that tops out at 30 seconds.
 

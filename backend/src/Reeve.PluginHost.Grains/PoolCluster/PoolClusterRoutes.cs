@@ -5,7 +5,6 @@ public static class PoolClusterRoutes
     public const string Prefix = "/api/pool-cluster";
 
     public const string MembershipInitialize = Prefix + "/membership/initialize";
-    public const string MembershipDeleteAll = Prefix + "/membership/delete-all";
     public const string MembershipCleanup = Prefix + "/membership/cleanup";
     public const string MembershipReadRow = Prefix + "/membership/read-row";
     public const string MembershipReadAll = Prefix + "/membership/read-all";

@@ -66,7 +66,6 @@ public sealed class PoolClusterStores(IOptions<OrleansDatabaseOptions> database,
             Invariant = Invariant,
             DataSource = dataSource.Value,
             GrainStorageSerializer = new PoolOpaqueStorageSerializer(),
-            DeleteStateOnClear = true,
         };
         new DefaultAdoNetGrainStorageOptionsHashPickerConfigurator().PostConfigure(StorageName, options);
         var grainStorage = new AdoNetGrainStorage(

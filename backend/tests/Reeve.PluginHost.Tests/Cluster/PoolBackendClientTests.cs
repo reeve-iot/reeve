@@ -25,7 +25,6 @@ public sealed class PoolBackendClientTests
     [Theory]
     [InlineData(HttpStatusCode.InternalServerError)]
     [InlineData(HttpStatusCode.BadGateway)]
-    [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.Forbidden)]
     public async Task Any_other_failure_surfaces_as_an_exception_for_Orleans_to_retry_and_does_not_end_the_process(HttpStatusCode status)
     {
@@ -44,11 +43,40 @@ public sealed class PoolBackendClientTests
         var exits = new List<int>();
         var client = ClientAnswering(HttpStatusCode.Conflict, exits, "{\"storedETag\":\"1\",\"currentETag\":\"2\"}");
 
-        var reply = await client.PostAsync(PoolClusterRoutes.StorageWrite, CancellationToken.None);
+        var reply = await client.PostOrConflictAsync(PoolClusterRoutes.StorageWrite, new GrainStateClearRequest("t", "g", null), PoolClusterJson.Default.GrainStateClearRequest, CancellationToken.None);
 
         reply.Should().BeOfType<PoolBackendReply.Conflicted>();
         reply.Read(PoolClusterJson.Default.GrainStateConflict).Should().Be(new GrainStateConflict("1", "2"));
         exits.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_409_where_no_conflict_is_possible_is_an_exception_and_not_a_success()
+    {
+        var exits = new List<int>();
+        var client = ClientAnswering(HttpStatusCode.Conflict, exits);
+
+        var call = () => client.PostAsync(PoolClusterRoutes.MembershipReadAll, CancellationToken.None);
+
+        (await call.Should().ThrowAsync<PoolBackendException>()).Which.Status.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task A_400_is_a_rejection_that_names_the_detail_and_does_not_end_the_process()
+    {
+        var exits = new List<int>();
+        var client = ClientAnswering(HttpStatusCode.BadRequest, exits, "the silo address is not a silo address");
+
+        var call = () => client.PostAsync(PoolClusterRoutes.MembershipReadAll, CancellationToken.None);
+
+        (await call.Should().ThrowAsync<PoolBackendRejectedException>()).Which.Message.Should().Contain("the silo address is not a silo address");
+        exits.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_revoked_token_exit_is_not_the_exit_of_a_refused_handshake()
+    {
+        PoolHostExitCodes.TokenRevoked.Should().NotBe(PoolHostExitCodes.HandshakeRefused);
     }
 
     [Fact]

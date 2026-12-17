@@ -2,9 +2,9 @@ namespace Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 
 public readonly record struct PoolScope(string PoolId)
 {
-    private const string ServicePrefix = "pool:";
+    private const string Prefix = "pool:";
 
-    public string ClusterId => PoolId;
+    public string ServiceId => Prefix + PoolId;
 
-    public string ServiceId => ServicePrefix + PoolId;
+    public string ClusterId => ServiceId;
 }

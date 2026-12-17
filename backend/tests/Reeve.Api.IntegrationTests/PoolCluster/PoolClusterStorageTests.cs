@@ -55,6 +55,23 @@ public sealed class PoolClusterStorageTests
         await storage.ReadStateAsync(GrainType, grain, cleared);
         cleared.RecordExists.Should().BeFalse();
         cleared.State.Text.Should().BeEmpty();
+
+        current.State = new SampleState { Text = "three" };
+        await storage.WriteStateAsync(GrainType, grain, current);
+        int.Parse(current.ETag!).Should().BeGreaterThan(int.Parse(firstEtag!), "a clear keeps the version rising");
+    }
+
+    [Fact]
+    public async Task An_etag_that_is_not_a_version_number_is_refused_with_400()
+    {
+        var pool = await rig.DeployAsync();
+        var body = System.Text.Json.JsonSerializer.Serialize(
+            new GrainStateWriteRequest(GrainType, GrainId.Create(GrainType, "x").ToString(), "{\"text\":\"x\"}"u8.ToArray(), "abc"),
+            PoolClusterJson.Default.GrainStateWriteRequest);
+
+        using var response = await rig.RawPostAsync(PoolClusterRoutes.StorageWrite, pool.Token, body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -88,7 +105,7 @@ public sealed class PoolClusterStorageTests
         var orchard = await rig.DeployAsync();
         var grain = GrainId.Create(GrainType, "forged");
         var forged = System.Text.Json.JsonSerializer.Serialize(
-            new { grainType = GrainType, grainId = grain.ToString(), state = Convert.ToBase64String("\"x\""u8.ToArray()), eTag = (string?)null, serviceId = orchard.Id, clusterId = orchard.Id },
+            new { grainType = GrainType, grainId = grain.ToString(), state = Convert.ToBase64String("{\"text\":\"x\"}"u8.ToArray()), eTag = (string?)null, serviceId = orchard.Id, clusterId = orchard.Id },
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
 
         using var response = await rig.RawPostAsync(PoolClusterRoutes.StorageWrite, garage.Token, forged);
@@ -106,7 +123,7 @@ public sealed class PoolClusterStorageTests
     public async Task A_grain_id_that_is_not_a_grain_id_is_refused_with_400()
     {
         var pool = await rig.DeployAsync();
-        var body = System.Text.Json.JsonSerializer.Serialize(new GrainStateKey(GrainType, "///"), PoolClusterJson.Default.GrainStateKey);
+        var body = System.Text.Json.JsonSerializer.Serialize(new GrainStateKey(GrainType, "not-a-grain-id"), PoolClusterJson.Default.GrainStateKey);
 
         using var response = await rig.RawPostAsync(PoolClusterRoutes.StorageRead, pool.Token, body);
 

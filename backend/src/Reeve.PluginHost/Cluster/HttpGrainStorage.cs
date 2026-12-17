@@ -28,16 +28,10 @@ public sealed class HttpGrainStorage(PoolBackendClient backend, IGrainStorageSer
     public async Task WriteStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState, CancellationToken cancellationToken)
     {
         var request = new GrainStateWriteRequest(stateName, grainId.ToString(), serializer.Serialize(grainState.State).ToArray(), grainState.ETag);
-        var reply = await backend.PostAsync(PoolClusterRoutes.StorageWrite, request, Json.GrainStateWriteRequest, cancellationToken).ConfigureAwait(false);
-        switch (reply)
-        {
-            case PoolBackendReply.Conflicted conflicted:
-                throw Inconsistent(conflicted, stateName, grainId);
-            default:
-                grainState.ETag = reply.Read(Json.GrainStateWritten).ETag;
-                grainState.RecordExists = true;
-                break;
-        }
+        var reply = await backend.PostOrConflictAsync(PoolClusterRoutes.StorageWrite, request, Json.GrainStateWriteRequest, cancellationToken).ConfigureAwait(false);
+        var succeeded = reply.RequireSucceeded(conflicted => Inconsistent(conflicted, stateName, grainId));
+        grainState.ETag = succeeded.Read(Json.GrainStateWritten).ETag;
+        grainState.RecordExists = true;
     }
 
     public Task ClearStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState) =>
@@ -46,17 +40,11 @@ public sealed class HttpGrainStorage(PoolBackendClient backend, IGrainStorageSer
     public async Task ClearStateAsync<T>(string stateName, GrainId grainId, IGrainState<T> grainState, CancellationToken cancellationToken)
     {
         var request = new GrainStateClearRequest(stateName, grainId.ToString(), grainState.ETag);
-        var reply = await backend.PostAsync(PoolClusterRoutes.StorageClear, request, Json.GrainStateClearRequest, cancellationToken).ConfigureAwait(false);
-        switch (reply)
-        {
-            case PoolBackendReply.Conflicted conflicted:
-                throw Inconsistent(conflicted, stateName, grainId);
-            default:
-                grainState.ETag = null;
-                grainState.RecordExists = false;
-                grainState.State = activators.GetActivator<T>().Create();
-                break;
-        }
+        var reply = await backend.PostOrConflictAsync(PoolClusterRoutes.StorageClear, request, Json.GrainStateClearRequest, cancellationToken).ConfigureAwait(false);
+        var succeeded = reply.RequireSucceeded(conflicted => Inconsistent(conflicted, stateName, grainId));
+        grainState.ETag = succeeded.Read(Json.GrainStateWritten).ETag;
+        grainState.RecordExists = false;
+        grainState.State = activators.GetActivator<T>().Create();
     }
 
     private static InconsistentStateException Inconsistent(PoolBackendReply.Conflicted conflicted, string stateName, GrainId grainId)

@@ -22,7 +22,6 @@ public sealed class PoolClusterAuthenticationTests
     public static TheoryData<string> Routes() => new()
     {
         PoolClusterRoutes.MembershipInitialize,
-        PoolClusterRoutes.MembershipDeleteAll,
         PoolClusterRoutes.MembershipCleanup,
         PoolClusterRoutes.MembershipReadRow,
         PoolClusterRoutes.MembershipReadAll,
@@ -84,5 +83,32 @@ public sealed class PoolClusterAuthenticationTests
 
         await call.Should().ThrowAsync<PoolTokenRevokedException>();
         pool.Exits.Should().Equal(PoolHostExitCodes.TokenRevoked);
+    }
+
+    [Fact]
+    public async Task Failed_authentications_from_one_source_are_limited_with_429()
+    {
+        using var limited = rig.WithPermits(2);
+
+        using var first = await rig.RawPostAsync(PoolClusterRoutes.MembershipReadAll, PoolTokens.Generate().Raw, host: limited);
+        using var second = await rig.RawPostAsync(PoolClusterRoutes.MembershipReadAll, PoolTokens.Generate().Raw, host: limited);
+        using var third = await rig.RawPostAsync(PoolClusterRoutes.MembershipReadAll, PoolTokens.Generate().Raw, host: limited);
+
+        first.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        second.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        third.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task Admitted_calls_do_not_use_up_the_limit()
+    {
+        using var limited = rig.WithPermits(2);
+        var pool = await rig.DeployAsync();
+
+        for (var call = 0; call < 6; call++)
+        {
+            using var response = await rig.RawPostAsync(PoolClusterRoutes.MembershipInitialize, pool.Token, "{\"tryInitTableVersion\":true}", limited);
+            response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
     }
 }

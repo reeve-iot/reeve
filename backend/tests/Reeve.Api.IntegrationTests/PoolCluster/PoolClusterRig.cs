@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Orleans;
@@ -15,7 +16,31 @@ namespace Reeve.Api.IntegrationTests.PoolCluster;
 
 internal sealed class PoolClusterRig(ReeveApiFactory factory)
 {
+    private static readonly Lock RoomyGate = new();
+
+    private static WebApplicationFactory<Program>? roomy;
+
     private static readonly IActivatorProvider Activators = new ServiceCollection().AddSerializer().BuildServiceProvider().GetRequiredService<IActivatorProvider>();
+
+    public WebApplicationFactory<Program> Host
+    {
+        get
+        {
+            lock (RoomyGate)
+            {
+                return roomy ??= WithPermits(1_000_000);
+            }
+        }
+    }
+
+    public string OrleansConnectionString => factory.OrleansConnectionString;
+
+    public WebApplicationFactory<Program> WithPermits(int permits) =>
+        factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Workloads:Gateway:HandshakeRateLimitPermits", permits.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            builder.UseSetting("Workloads:Gateway:HandshakeRateLimitWindowSeconds", "3600");
+        });
 
     public sealed record Pool(string Id, string Token, List<int> Exits, PoolBackendClient Backend)
     {
@@ -27,7 +52,7 @@ internal sealed class PoolClusterRig(ReeveApiFactory factory)
     public async Task<Pool> DeployAsync()
     {
         var poolId = PoolDial.NewPoolId();
-        using var scope = factory.Services.CreateScope();
+        using var scope = Host.Services.CreateScope();
         var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var (row, token) = DeployedPoolRows.New(scope.ServiceProvider, poolId, poolId);
         database.PluginPools.Add(row);
@@ -38,30 +63,32 @@ internal sealed class PoolClusterRig(ReeveApiFactory factory)
     public Pool ClientFor(string poolId, string token)
     {
         var exits = new List<int>();
-        var http = factory.CreateClient();
+        var http = Host.CreateClient();
         return new Pool(poolId, token, exits, new PoolBackendClient(http, http.BaseAddress!, token, exits.Add));
     }
 
-    public async Task RotateTokenAsync(string poolId)
+    public async Task<string> RotateTokenAsync(string poolId)
     {
-        using var scope = factory.Services.CreateScope();
+        using var scope = Host.Services.CreateScope();
         var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var row = await database.PluginPools.SingleAsync(pool => pool.Id == poolId);
-        row.ReplaceTokenHash(PoolTokens.Generate().Hash);
+        var token = PoolTokens.Generate();
+        row.ReplaceTokenHash(token.Hash);
         await database.SaveChangesAsync();
+        return token.Raw;
     }
 
     public async Task DeleteAsync(string poolId)
     {
-        using var scope = factory.Services.CreateScope();
+        using var scope = Host.Services.CreateScope();
         var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         database.PluginPools.RemoveRange(await database.PluginPools.Where(pool => pool.Id == poolId).ToListAsync());
         await database.SaveChangesAsync();
     }
 
-    public async Task<HttpResponseMessage> RawPostAsync(string route, string? token, string json = "{}")
+    public async Task<HttpResponseMessage> RawPostAsync(string route, string? token, string json = "{}", WebApplicationFactory<Program>? host = null)
     {
-        using var http = factory.CreateClient();
+        using var http = (host ?? Host).CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, route)
         {
             Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json"),

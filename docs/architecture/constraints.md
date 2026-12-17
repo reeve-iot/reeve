@@ -29,7 +29,7 @@ The two lists for `Reeve.Egress` in `backend/Directory.Build.targets` allow it a
 has no list.
 
 `Reeve.PluginHost.Grains` holds the Orleans grain interfaces and the `[GenerateSerializer]` records of a plugin pool's
-cluster. The build enforces its own references: it takes no `Reeve.*` project and compiles against no `Reeve.*`
+cluster, and the wire records, routes and certificate validator of the pool cluster's HTTP store. The build enforces its own references: it takes no `Reeve.*` project and compiles against no `Reeve.*`
 assembly (`REEVE0001`, `REEVE0002`). That only `Reeve.PluginHost` and `Reeve.Infrastructure` reference it is a rule
 held at review.
 
@@ -333,8 +333,9 @@ the rows and the pause, and appends the `workload_settings` change entry in the 
 ### The pool protocol is private and both sides are one build
 
 The protocol between the backend and `Reeve.PluginHost` is one that nothing else speaks and that is not a contract: it
-has no version negotiation and may change in any release. It travels over one carrier, the WebSocket of a pool process
-an operator starts from the backend's image and that connects with a token. The hello carries each side's build,
+has no version negotiation and may change in any release. It travels over two carriers, both used by a pool process an operator starts from the backend's image and that
+connects with a token: the WebSocket session, and the pool cluster's HTTP store (`/api/pool-cluster/`, with its
+certificate), which holds a silo's membership table and grain state. The hello carries each side's build,
 compared ordinally, and a different build is refused. The pool executable therefore ships in the same artefact as the
 backend, and nothing but that image and the pool process that dials the backend may start it or talk to it. A change to
 a frame or message needs no compatibility shim, because the two sides are never different builds.

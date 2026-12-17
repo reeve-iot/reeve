@@ -59,4 +59,23 @@ public sealed class MembershipWireTests
 
         MembershipEntryWire.From(entry).ToEntry().SuspectTimes.Should().BeNull();
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("nonsense")]
+    [InlineData("10.1.2.3")]
+    public void A_silo_address_that_is_not_one_is_refused_as_a_malformed_request(string text)
+    {
+        var parse = () => MembershipWireParsing.Silo(text);
+
+        parse.Should().Throw<PoolClusterWireException>();
+    }
+
+    [Fact]
+    public void A_silo_address_survives_its_own_parsable_form()
+    {
+        var silo = SiloAddress.New(System.Net.IPAddress.Parse("10.1.2.3"), 11111, 7);
+
+        MembershipWireParsing.Silo(silo.ToParsableString()).Should().Be(silo);
+    }
 }
