@@ -66,7 +66,7 @@ public sealed class DatabaseWorkloadSettingsSource(IServiceScopeFactory scopeFac
             .LoadAsync(cancellationToken).ConfigureAwait(false);
         if (stored is null)
         {
-            return new WorkloadSettingsSnapshot(new WorkloadOrchestratorSettings(), GatewaySettingsRow.Empty);
+            return new WorkloadSettingsSnapshot(WorkloadSettingsDefaults.Initial(), GatewaySettingsRow.Empty);
         }
 
         return new WorkloadSettingsSnapshot(GatewayUrlsInDocument.Strip(stored), GatewayUrlsInDocument.Read(stored));

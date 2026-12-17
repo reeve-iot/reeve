@@ -46,8 +46,17 @@ public sealed class DatabaseWorkloadSettingsSourceTests
 
         var served = await source.GetAsync();
 
-        Same(served, new WorkloadOrchestratorSettings()).Should().BeTrue();
+        Same(served, new WorkloadOrchestratorSettings { AllowUnpinnedImages = true }).Should().BeTrue();
+        served.AllowUnpinnedImages.Should().BeTrue();
         (await source.SnapshotAsync()).Gateway.Should().Be(GatewaySettingsRow.Empty);
+    }
+
+    [Fact]
+    public async Task A_stored_document_that_turned_unpinned_images_off_keeps_them_off()
+    {
+        store.LoadAsync(Arg.Any<CancellationToken>()).Returns(Installation() with { AllowUnpinnedImages = false });
+
+        (await source.GetAsync()).AllowUnpinnedImages.Should().BeFalse();
     }
 
     [Fact]

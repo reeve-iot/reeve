@@ -83,7 +83,7 @@ export function draftFromSettings(settings: WorkloadOrchestratorSettingsWritable
   const m = settings.providers?.manual ?? {}
   return {
     provider: settings.provider ?? null,
-    allowUnpinnedImages: settings.allowUnpinnedImages ?? false,
+    allowUnpinnedImages: settings.allowUnpinnedImages ?? true,
     kubernetes: {
       namespace: k.namespace ?? '',
       connectionMode: k.connectionMode ?? 'inCluster',

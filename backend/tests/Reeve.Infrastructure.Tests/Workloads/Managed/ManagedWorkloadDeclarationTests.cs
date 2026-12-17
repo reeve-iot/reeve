@@ -176,8 +176,17 @@ public sealed class ManagedWorkloadDeclarationTests
         var selection = ManagedWorkloadProjection.Selection(declared.Tree!.Deserialize<DeclaredWorkloadOrchestrator>(AppliedSnapshotJson.Options)!);
 
         selection.Provider.Should().Be(ManualProvider.Id);
-        selection.AllowUnpinnedImages.Should().BeFalse();
+        selection.AllowUnpinnedImages.Should().BeTrue();
         selection.Mirrors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_declared_false_for_unpinned_images_stays_false()
+    {
+        var declared = DeclareSelection("""{ "Provider": "Manual", "AllowUnpinnedImages": false }""");
+        var selection = ManagedWorkloadProjection.Selection(declared.Tree!.Deserialize<DeclaredWorkloadOrchestrator>(AppliedSnapshotJson.Options)!);
+
+        selection.AllowUnpinnedImages.Should().BeFalse();
     }
 
     [Fact]
