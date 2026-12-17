@@ -4001,7 +4001,8 @@ token ends the use of the certificates fetched under the old one.
 ### The pool's silo
 
 The pool process runs one Orleans silo next to its session (`PoolProcess` starts both). The silo hosts no Reeve grain
-yet; the session carries every plugin call. The silo's cluster is the pool's: `ClusterId` and `ServiceId` are
+yet; the session carries every plugin call. The backend reaches the silo through [its pool
+clients](#the-backends-pool-clients). The silo's cluster is the pool's: `ClusterId` and `ServiceId` are
 `PoolClusterIds.ClusterIdOf(pool id)`, the id the backend's store uses ([the
 store](#the-pool-clusters-store-and-certificates)).
 
@@ -4030,7 +4031,9 @@ certificate logs one Warning that names the port, the reason and the subject.
 `PoolBackendClient` whose `HttpClient` times out after 15 s: a call the backend does not answer in that time is a
 failure Orleans retries, and it stays well under the 100 s default, which would hold a silo's start and its membership
 updates for more than a minute and a half. There are no reminders. The pool's build string is the one entry of the silo
-metadata, under `PoolSiloMetadata.BuildKey`. The silo's host installs no console lifetime, so it prints no prompt and
+metadata, under `PoolSiloMetadata.BuildKey`, and of the silo's name, which Orleans writes into the silo's membership row:
+`PoolSiloName.Of(build)` is `reeve-pool/` and the build cut to 100 characters. The metadata is visible only to silos, so
+the name is what a backend client reads. The silo's host installs no console lifetime, so it prints no prompt and
 registers no signal handler: the process owns its signals.
 
 **Start, failure and readiness.** `PoolSiloSupervisor` starts the silo and, when it cannot start or ends on its own,
@@ -4050,6 +4053,50 @@ remembered code again, so a 401 during the silo's own stop counts, and ends with
 logs the final exit code once, after everything has stopped; the line of a stop signal states no code. `PoolExitBound`
 ends the process after `PoolDeadlines.SessionEndExit` if the teardown hangs. No Orleans call exits the process itself: a
 revoked token goes through the bound, and a fatal error of the silo goes through its handler.
+
+### The backend's pool clients
+
+Every backend replica that serves holds one Orleans `IClusterClient` per pool, each in a small host of its own
+(`OrleansPoolClient`, built by `OrleansPoolClientFactory`). `IPoolClients.For(pool id)` is the lookup that later code
+uses to get a grain reference. It answers a closed `PoolClientResult`: `Connected(client)`, `NotConnected(reason)`,
+`BuildMismatch(expected, actual)` or `Unknown` (no pool of that id is live on this replica). Nothing calls a grain
+through it yet.
+
+**Which clients exist.** The set follows the `plugin_pool` state, which every replica reads
+([pools and the assignment of a type](#pools-and-the-assignment-of-a-type)). The deferred step of
+`PluginPoolStateReconciler` hands the state's token hashes to `PoolClientSupervisor` (`IPoolClientIntake`). The
+supervisor decides what is wanted in `PoolClientDemand`: a client per pool, with the fingerprint of the pool row's
+current token hash, only while the replica's phase is `Serving` and safe mode is off. A replica that is starting,
+fenced, draining or in safe mode wants none, and an install without pools holds none. The supervisor applies the demand
+again at every change of phase, at every new state and every 30 seconds, which retries a client that could not be
+created. `PoolClientPlan` turns the wanted and the held pools into steps, `Create`, `Replace` and `Remove`, and
+`PoolClients` runs them one at a time. A rotated token changes the fingerprint, so the client is created anew first and
+the old one is disposed after: the validator of a client is fixed at its creation, and a replica never keeps refusing
+the silos of a rotated token. A deleted pool's client is disposed.
+
+**The connection.** The client's `ClusterId` and `ServiceId` are `PoolClusterIds.ClusterIdOf(pool id)`. Its gateway
+list comes from `PoolGatewayListProvider`, which reads the membership rows through the same `PoolClusterStores` table
+the endpoints serve, scoped by `PoolScope`, so the rows are those of `DeploymentId = 'pool:{pool id}'` and never of
+the bare pool id. Active rows with a gateway port are the gateways. The client presents the backend certificate
+(`IssueBackendClientAsync`) and validates the silo with `PoolCertificateValidator.ForBackendClient` for the pool and
+the row's fingerprint; a refused certificate logs one Warning. It retries a failed connect every 5 seconds and
+refreshes the gateways every 10 seconds, forever: the client never gives up on a pool. Orleans logs at Warning.
+
+**The build.** Each active row's silo name carries the pool's build. `PoolRows.Judge` compares it with
+`PoolBuild.Current`, the build the pool handshake compares. One active silo of another build refuses the pool: `For`
+answers `BuildMismatch`, and the provider lists no gateway until every active silo runs the replica's build.
+
+**One state machine.** `PoolClientState.Of(rows, link)` derives the state from what the rows say and whether a gateway
+is linked. A mismatch wins; a link makes the client `Connected` whatever the other rows say; otherwise the state is
+`Connecting` (nothing read yet), `NoGateway`, `Unreachable(gateways)` or `Unreadable(reason)`. `NotCreated(reason)` is
+a client the factory could not build. `PoolClientView` keeps when the current kind of fault began.
+
+**The alert.** Each replica reports its faults in the status member `PoolClientFaults`: the pool, the kind, when it
+began, the gateways, the reason or the two builds. `ReplicaStatusAlertReconciler` raises `plugin.pool_not_connected`
+for a pool whose required process count is 1 once a fault is two minutes old. The fingerprint stays `poolId`, and the
+text has one sentence per gateway and replica (`PoolClientFaultText`): a gateway reachable from one replica and not
+from another names the second replica only. The alert clears when every replica reports the member and none lists the
+pool. Reachability is the operator's job: the replica connects, reports on failure and checks nothing in advance.
 
 ### What a pool does not get from the backend
 

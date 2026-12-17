@@ -65,6 +65,16 @@ public sealed class PoolSiloCompositionTests : IDisposable
     }
 
     [Fact]
+    public void The_membership_row_of_the_silo_names_its_build_so_a_backend_client_can_read_it()
+    {
+        using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));
+
+        var siloName = host.Services.GetRequiredService<IOptions<SiloOptions>>().Value.SiloName;
+
+        PoolSiloName.BuildOf(siloName).Should().Be("1.2.3+build");
+    }
+
+    [Fact]
     public void A_fatal_error_of_the_silo_goes_to_the_pool_and_the_host_installs_no_console_lifetime()
     {
         using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));

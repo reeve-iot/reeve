@@ -39,6 +39,7 @@ public sealed class ReeveStatusSectionTests
     private readonly IPoolPresence poolPresence = Substitute.For<IPoolPresence>();
     private readonly IPoolReplicas replicas = Substitute.For<IPoolReplicas>();
     private readonly IPoolPlacements placements = Substitute.For<IPoolPlacements>();
+    private PoolClientFaultStatus[] poolClientFaults = [];
     private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
     private readonly FixedPoolAssignments assignments = new();
     private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider time = new(DateTimeOffset.Parse("2026-11-05T21:33:00Z"));
@@ -60,7 +61,27 @@ public sealed class ReeveStatusSectionTests
     {
         return new(process, safeMode, plugins, startup, registry, providers, diagnostics, held, configurationErrors, new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]),
             new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, time, hostStart),
-            new LocalHostedPools(poolPresence, placements, manager, Substitute.For<IPluginAssemblyChangeStore>()));
+            new LocalHostedPools(poolPresence, placements, manager, Substitute.For<IPluginAssemblyChangeStore>()),
+            new Reeve.Tests.Shared.FixedPoolClientFaults(poolClientFaults));
+    }
+
+    [Fact]
+    public void The_section_reports_what_this_replica_sees_of_the_gateways_of_a_pool()
+    {
+        poolClientFaults = [new PoolClientFaultStatus("garage", PoolClientFaultKind.GatewayUnreachable, Start, ["10.0.0.7:30000"], new string('x', 500))];
+
+        var values = Section().Collect();
+
+        var fault = values.PoolClientFaults.Should().ContainSingle().Which;
+        fault.PoolId.Should().Be("garage");
+        fault.Gateways.Should().Equal("10.0.0.7:30000");
+        fault.Reason.Should().HaveLength(ReeveStatusSection.TextLength);
+    }
+
+    [Fact]
+    public void A_replica_without_pool_client_faults_reports_the_member_as_known_and_empty()
+    {
+        Section().Collect().PoolClientFaults.Should().BeEmpty();
     }
 
     [Fact]

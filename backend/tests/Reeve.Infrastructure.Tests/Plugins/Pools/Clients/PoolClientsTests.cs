@@ -1,0 +1,134 @@
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Reeve.Application.ReplicaStatus;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools.Clients;
+
+public sealed class PoolClientsTests
+{
+    private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero));
+    private readonly FakePoolClientFactory factory;
+    private readonly PoolClients clients;
+
+    public PoolClientsTests()
+    {
+        factory = new FakePoolClientFactory(clock);
+        clients = new PoolClients(factory, clock, NullLogger<PoolClients>.Instance);
+    }
+
+    private static Dictionary<string, string> Wanted(params (string Pool, string Fingerprint)[] pools) =>
+        pools.ToDictionary(pool => pool.Pool, pool => pool.Fingerprint);
+
+    [Fact]
+    public void A_pool_nobody_asked_for_is_unknown()
+    {
+        clients.For("garage").Should().BeOfType<PoolClientResult.Unknown>();
+    }
+
+    [Fact]
+    public async Task Each_live_pool_gets_exactly_one_client_and_applying_the_same_pools_again_creates_none()
+    {
+        await clients.ApplyAsync(Wanted(("garage", "f1"), ("edge", "e1")), CancellationToken.None);
+        await clients.ApplyAsync(Wanted(("garage", "f1"), ("edge", "e1")), CancellationToken.None);
+
+        factory.Created.Select(client => (client.PoolId, client.Fingerprint)).Should().BeEquivalentTo([("garage", "f1"), ("edge", "e1")]);
+    }
+
+    [Fact]
+    public async Task A_deleted_pool_loses_and_disposes_its_client_and_becomes_unknown()
+    {
+        await clients.ApplyAsync(Wanted(("garage", "f1"), ("edge", "e1")), CancellationToken.None);
+
+        await clients.ApplyAsync(Wanted(("edge", "e1")), CancellationToken.None);
+
+        factory.Created.Single(client => client.PoolId == "garage").Disposed.Should().BeTrue();
+        factory.Created.Single(client => client.PoolId == "edge").Disposed.Should().BeFalse();
+        clients.For("garage").Should().BeOfType<PoolClientResult.Unknown>();
+    }
+
+    [Fact]
+    public async Task A_rotated_token_builds_a_new_client_with_the_new_fingerprint_and_disposes_the_old_one()
+    {
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        factory.Created[0].Status = new PoolClientStatus(new PoolClientState.Connected(), clock.GetUtcNow());
+
+        await clients.ApplyAsync(Wanted(("garage", "f2")), CancellationToken.None);
+
+        factory.Created.Select(client => client.Fingerprint).Should().Equal("f1", "f2");
+        factory.Created[0].Disposed.Should().BeTrue();
+        factory.Created[1].Disposed.Should().BeFalse();
+        clients.For("garage").Should().BeOfType<PoolClientResult.NotConnected>();
+    }
+
+    [Fact]
+    public async Task A_connected_client_answers_connected_with_its_cluster_client()
+    {
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        factory.Created[0].Status = new PoolClientStatus(new PoolClientState.Connected(), clock.GetUtcNow());
+
+        clients.For("garage").Should().Be(new PoolClientResult.Connected(factory.Created[0].Client));
+    }
+
+    [Fact]
+    public async Task A_client_that_cannot_connect_answers_not_connected_with_the_reason_and_the_other_pools_are_not_touched()
+    {
+        await clients.ApplyAsync(Wanted(("garage", "f1"), ("edge", "e1")), CancellationToken.None);
+        factory.Created.Single(client => client.PoolId == "edge").Status = new PoolClientStatus(new PoolClientState.Unreachable(["10.0.0.7:30000"]), clock.GetUtcNow());
+        factory.Created.Single(client => client.PoolId == "garage").Status = new PoolClientStatus(new PoolClientState.Connected(), clock.GetUtcNow());
+
+        clients.For("edge").Should().Be(new PoolClientResult.NotConnected("the gateway 10.0.0.7:30000 cannot be reached"));
+        clients.For("garage").Should().BeOfType<PoolClientResult.Connected>();
+    }
+
+    [Fact]
+    public async Task A_pool_whose_silos_run_another_build_answers_build_mismatch()
+    {
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        factory.Created[0].Status = new PoolClientStatus(new PoolClientState.BuildMismatch("new", "old"), clock.GetUtcNow());
+
+        clients.For("garage").Should().Be(new PoolClientResult.BuildMismatch("new", "old"));
+    }
+
+    [Fact]
+    public async Task A_client_that_could_not_be_created_is_not_connected_keeps_its_first_failure_time_and_is_tried_again()
+    {
+        factory.Refusal = _ => new InvalidOperationException("the authority is expired");
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        var failedAt = clock.GetUtcNow();
+        clock.Advance(TimeSpan.FromMinutes(3));
+
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+
+        clients.For("garage").Should().BeOfType<PoolClientResult.NotConnected>().Which.Reason.Should().Contain("the authority is expired");
+        clients.Current().Should().ContainSingle().Which.Should().BeEquivalentTo(new PoolClientFaultStatus("garage", PoolClientFaultKind.ClientNotCreated, failedAt, [], "the authority is expired"));
+
+        factory.Refusal = _ => null;
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        factory.Created.Should().ContainSingle().Which.PoolId.Should().Be("garage");
+        clients.Current().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_faults_name_the_gateways_this_replica_cannot_reach_and_leave_out_healthy_and_connecting_pools()
+    {
+        await clients.ApplyAsync(Wanted(("garage", "f1"), ("edge", "e1"), ("attic", "a1")), CancellationToken.None);
+        var since = clock.GetUtcNow();
+        factory.Created.Single(client => client.PoolId == "garage").Status = new PoolClientStatus(new PoolClientState.Unreachable(["10.0.0.7:30000"]), since);
+        factory.Created.Single(client => client.PoolId == "edge").Status = new PoolClientStatus(new PoolClientState.Connected(), since);
+
+        clients.Current().Should().ContainSingle().Which.Should().BeEquivalentTo(new PoolClientFaultStatus("garage", PoolClientFaultKind.GatewayUnreachable, since, ["10.0.0.7:30000"]));
+    }
+
+    [Fact]
+    public async Task Disposing_the_clients_disposes_every_client()
+    {
+        await clients.ApplyAsync(Wanted(("garage", "f1"), ("edge", "e1")), CancellationToken.None);
+
+        await clients.DisposeAsync();
+
+        factory.Created.Should().OnlyContain(client => client.Disposed);
+    }
+}

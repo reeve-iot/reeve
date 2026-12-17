@@ -44,12 +44,14 @@ public sealed class ReplicaStatusAlertReconcilerTests
         int? unresolved = 0, bool pluginsKnown = true, bool providersKnown = true, DateTimeOffset? scannedAt = null,
         ManagedConfigurationError[]? configuration = null, bool configurationKnown = true,
         ManagedConfigurationError[]? awaitingRestart = null, bool awaitingRestartKnown = true,
-        PoolNotConnectedStatus[]? pools = null, bool poolsKnown = true, string[]? hosted = null) =>
+        PoolNotConnectedStatus[]? pools = null, bool poolsKnown = true, string[]? hosted = null,
+        PoolClientFaultStatus[]? clientFaults = null, bool clientFaultsKnown = true) =>
         new(replica, "1.0.0", T0, safeMode, safeReason, pluginsKnown, faulted ?? [], waiting ?? [], providersKnown, providers ?? [],
             unresolved, scannedAt ?? T0, T0, [], null, null, configurationKnown ? configuration ?? [] : null,
             ManagedConfigurationAwaitingRestart: awaitingRestartKnown ? awaitingRestart ?? [] : null,
             PoolsNotConnected: poolsKnown ? pools ?? [] : null,
-            HostedPools: [.. (hosted ?? []).Select(pool => new HostedPoolStatus(pool, Guid.NewGuid(), T0, "1.0.0", []))]);
+            HostedPools: [.. (hosted ?? []).Select(pool => new HostedPoolStatus(pool, Guid.NewGuid(), T0, "1.0.0", []))],
+            PoolClientFaults: clientFaultsKnown ? clientFaults ?? [] : null);
 
     private static FaultedPluginStatus Fault(Guid id, string message = "boom") => new(id, "matter", message);
 
@@ -1161,6 +1163,141 @@ public sealed class ReplicaStatusAlertReconcilerTests
         await Pass();
 
         ConfigurationAlert("egress", Own)!.Payload.Message.Should().Contain("Restart this replica to try again");
+    }
+
+    private static PoolClientFaultStatus Unreachable(string pool, DateTimeOffset since, params string[] gateways) =>
+        new(pool, PoolClientFaultKind.GatewayUnreachable, since, gateways);
+
+    private async Task PassAfterTheClientGrace()
+    {
+        alerts.Now = T0 + PoolClientFaultText.AlertAfter + TimeSpan.FromSeconds(1);
+        await Pass();
+    }
+
+    [Fact]
+    public async Task A_gateway_one_replica_cannot_reach_raises_the_alert_naming_that_gateway_and_that_replica_only()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.HostedHere.Add("garage");
+        reports.Set(Report(Own));
+        reports.Set(Report("reeve-1", clientFaults: [Unreachable("garage", T0, "10.0.0.7:30000")]));
+
+        await PassAfterTheClientGrace();
+
+        var garage = PoolAlert("garage")!;
+        garage.State.Should().Be(AlertState.Open);
+        garage.Severity.Should().Be(IssueSeverity.Error);
+        garage.Payload.Message.Should().Be("The gateway 10.0.0.7:30000 of pool 'garage' cannot be reached from replica reeve-1.");
+        garage.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-1"],"poolId":"garage"}""");
+        alerts.OpenCount("plugin.pool_not_connected").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Replicas_that_both_fail_to_reach_gateways_are_both_named_in_the_one_alert_of_the_pool()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.HostedHere.Add("garage");
+        reports.Set(Report(Own, clientFaults: [Unreachable("garage", T0, "10.0.0.7:30000", "10.0.0.8:30000")]));
+        reports.Set(Report("reeve-1", clientFaults: [Unreachable("garage", T0, "10.0.0.7:30000")]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.Message.Should().Be(
+            "The gateway 10.0.0.7:30000 of pool 'garage' cannot be reached from replica reeve-0. "
+            + "The gateway 10.0.0.8:30000 of pool 'garage' cannot be reached from replica reeve-0. "
+            + "The gateway 10.0.0.7:30000 of pool 'garage' cannot be reached from replica reeve-1.");
+        PoolAlert("garage")!.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0","reeve-1"],"poolId":"garage"}""");
+    }
+
+    [Fact]
+    public async Task A_fault_younger_than_the_grace_raises_nothing_and_a_pool_that_needs_no_process_raises_nothing_at_all()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.Pools.Add(ConnectingPool("attic", required: 0));
+        poolFacts.HostedHere.Add("garage");
+        poolFacts.HostedHere.Add("attic");
+        reports.Set(Report(Own, clientFaults: [Unreachable("garage", T0, "10.0.0.7:30000"), Unreachable("attic", T0, "10.0.0.9:30000")]));
+
+        alerts.Now = T0 + PoolClientFaultText.AlertAfter - TimeSpan.FromSeconds(1);
+        await Pass();
+        PoolAlert("garage").Should().BeNull();
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.State.Should().Be(AlertState.Open);
+        PoolAlert("attic").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_alert_resolves_when_the_replica_connects_and_reports_no_fault()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.HostedHere.Add("garage");
+        reports.Set(Report(Own, clientFaults: [Unreachable("garage", T0, "10.0.0.7:30000")]));
+        await PassAfterTheClientGrace();
+        PoolAlert("garage")!.State.Should().Be(AlertState.Open);
+
+        reports.Set(Report(Own));
+        await Pass();
+
+        PoolAlert("garage")!.State.Should().Be(AlertState.Resolved);
+    }
+
+    [Fact]
+    public async Task A_replica_that_does_not_report_its_clients_keeps_the_alert_open()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.HostedHere.Add("garage");
+        reports.Set(Report(Own, clientFaults: [Unreachable("garage", T0, "10.0.0.7:30000")]));
+        await PassAfterTheClientGrace();
+
+        reports.Set(Report(Own, clientFaultsKnown: false));
+        await Pass();
+
+        PoolAlert("garage")!.State.Should().Be(AlertState.Open);
+    }
+
+    [Fact]
+    public async Task A_pool_of_another_build_raises_the_alert_with_the_build_mismatch_text()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.HostedHere.Add("garage");
+        reports.Set(Report(Own, clientFaults: [new PoolClientFaultStatus("garage", PoolClientFaultKind.BuildMismatch, T0, [], null, "1.6.0+abc", "1.5.0+old")]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.Message.Should().Be("Replica reeve-0 refuses pool 'garage': build_mismatch. The pool is build 1.5.0+old, this backend is build 1.6.0+abc.");
+    }
+
+    [Fact]
+    public async Task A_pool_without_gateway_rows_and_a_client_that_could_not_be_created_say_what_this_replica_found()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.Pools.Add(ConnectingPool("edge"));
+        poolFacts.HostedHere.Add("garage");
+        poolFacts.HostedHere.Add("edge");
+        reports.Set(Report(Own, clientFaults:
+        [
+            new PoolClientFaultStatus("garage", PoolClientFaultKind.NoGateway, T0, []),
+            new PoolClientFaultStatus("edge", PoolClientFaultKind.ClientNotCreated, T0, [], "the authority is expired"),
+        ]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.Message.Should().Be("Replica reeve-0 finds no active gateway of pool 'garage'.");
+        PoolAlert("edge")!.Payload.Message.Should().Be("Replica reeve-0 could not create the client of pool 'edge': the authority is expired.");
+    }
+
+    [Fact]
+    public async Task An_installation_that_is_not_clustered_raises_the_alert_from_the_client_faults_too()
+    {
+        reports.Clustered = false;
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        reports.Set(Report(Own, clientFaults: [Unreachable("garage", T0, "10.0.0.7:30000")]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.Message.Should().Be("The gateway 10.0.0.7:30000 of pool 'garage' cannot be reached from replica reeve-0.");
     }
 
     private sealed class FakeReports

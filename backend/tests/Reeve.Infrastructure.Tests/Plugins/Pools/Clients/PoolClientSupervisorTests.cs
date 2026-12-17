@@ -1,0 +1,181 @@
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+using Reeve.Application.Bootstrap;
+using Reeve.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools.Clients;
+
+public sealed class PoolClientSupervisorTests : IAsyncLifetime
+{
+    private static readonly Dictionary<string, string> Hashes = new() { ["garage"] = "0123456789abcdef0123456789abcdef" };
+
+    private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero));
+    private readonly FakePhase phase = new(ReplicaPhase.Loading);
+    private readonly ISafeModeState safeMode = Substitute.For<ISafeModeState>();
+    private readonly FakePoolClientFactory factory;
+    private readonly PoolClients clients;
+    private readonly PoolClientSupervisor supervisor;
+
+    public PoolClientSupervisorTests()
+    {
+        factory = new FakePoolClientFactory(clock);
+        clients = new PoolClients(factory, clock, NullLogger<PoolClients>.Instance);
+        supervisor = new PoolClientSupervisor(clients, phase, safeMode, clock, NullLogger<PoolClientSupervisor>.Instance);
+    }
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        await supervisor.StopAsync(CancellationToken.None);
+        supervisor.Dispose();
+    }
+
+    [Fact]
+    public async Task A_replica_that_is_not_serving_creates_no_client_and_creates_it_once_it_serves()
+    {
+        supervisor.Offer(Hashes);
+        await supervisor.StartAsync(CancellationToken.None);
+        await phase.Waiting;
+        factory.Created.Should().BeEmpty();
+
+        phase.Set(ReplicaPhase.Serving);
+        await phase.Waiting;
+
+        factory.Created.Should().ContainSingle();
+        clients.For("garage").Should().BeOfType<PoolClientResult.NotConnected>();
+    }
+
+    [Fact]
+    public async Task A_fenced_replica_disposes_its_clients_and_a_replica_that_serves_again_builds_them_again()
+    {
+        phase.Set(ReplicaPhase.Serving);
+        supervisor.Offer(Hashes);
+        await supervisor.StartAsync(CancellationToken.None);
+        await phase.Waiting;
+
+        phase.Set(ReplicaPhase.Fenced);
+        await phase.Waiting;
+        factory.Created.Single().Disposed.Should().BeTrue();
+        clients.For("garage").Should().BeOfType<PoolClientResult.Unknown>();
+
+        phase.Set(ReplicaPhase.Serving);
+        await phase.Waiting;
+        factory.Created.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_replica_in_safe_mode_creates_no_client_while_it_serves()
+    {
+        safeMode.IsActive.Returns(true);
+        phase.Set(ReplicaPhase.Serving);
+        supervisor.Offer(Hashes);
+        await supervisor.StartAsync(CancellationToken.None);
+        await phase.Waiting;
+
+        factory.Created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_new_state_of_the_pools_is_applied_without_a_change_of_phase()
+    {
+        phase.Set(ReplicaPhase.Serving);
+        supervisor.Offer(Hashes);
+        await supervisor.StartAsync(CancellationToken.None);
+        await phase.Waiting;
+
+        var idle = phase.NextIdle();
+        supervisor.Offer(new Dictionary<string, string> { ["garage"] = Hashes["garage"], ["edge"] = "fedcba9876543210fedcba9876543210" });
+        await idle;
+
+        factory.Created.Select(client => client.PoolId).Should().BeEquivalentTo(["garage", "edge"]);
+    }
+
+    [Fact]
+    public async Task A_creation_that_failed_is_tried_again_after_the_recheck_interval()
+    {
+        var failing = true;
+        factory.Refusal = _ => failing ? new InvalidOperationException("authority unavailable") : null;
+        phase.Set(ReplicaPhase.Serving);
+        supervisor.Offer(Hashes);
+        await supervisor.StartAsync(CancellationToken.None);
+        await phase.Waiting;
+        clients.For("garage").Should().BeOfType<PoolClientResult.NotConnected>();
+        factory.Created.Should().BeEmpty();
+
+        failing = false;
+        var idle = phase.NextIdle();
+        clock.Advance(PoolClientSupervisor.Recheck);
+        await idle;
+
+        factory.Created.Should().ContainSingle();
+    }
+
+    private sealed class FakePhase(ReplicaPhase initial) : IReplicaPhase
+    {
+        private readonly Lock gate = new();
+        private readonly List<(ReplicaPhase Seen, TaskCompletionSource<ReplicaPhase> Changed)> waits = [];
+        private TaskCompletionSource waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private ReplicaPhase current = initial;
+
+        public ReplicaPhase Current
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return current;
+                }
+            }
+        }
+
+        public Task Waiting => waiting.Task;
+
+        public Task NextIdle()
+        {
+            lock (gate)
+            {
+                waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                return waiting.Task;
+            }
+        }
+
+        public Task<ReplicaPhase> WaitForChangeAsync(ReplicaPhase seen, CancellationToken cancellationToken = default)
+        {
+            lock (gate)
+            {
+                if (current != seen)
+                {
+                    return Task.FromResult(current);
+                }
+
+                var changed = new TaskCompletionSource<ReplicaPhase>(TaskCreationOptions.RunContinuationsAsynchronously);
+                cancellationToken.Register(() => changed.TrySetCanceled(cancellationToken));
+                waits.Add((seen, changed));
+                waiting.TrySetResult();
+                return changed.Task;
+            }
+        }
+
+        public void Set(ReplicaPhase to)
+        {
+            List<TaskCompletionSource<ReplicaPhase>> released;
+            lock (gate)
+            {
+                current = to;
+                released = [.. waits.Where(wait => wait.Seen != to).Select(wait => wait.Changed)];
+                waits.RemoveAll(wait => wait.Seen != to);
+                waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            foreach (var wait in released)
+            {
+                wait.TrySetResult(to);
+            }
+        }
+    }
+}
