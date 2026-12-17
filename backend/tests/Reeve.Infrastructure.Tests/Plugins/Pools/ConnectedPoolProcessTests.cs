@@ -197,7 +197,7 @@ public sealed class ConnectedPoolProcessTests
     }
 
     [Fact]
-    public async Task The_ready_marker_exists_once_the_session_is_accepted_and_is_gone_when_the_session_has_ended()
+    public async Task The_ready_marker_is_not_written_for_an_accepted_session_while_the_silo_cannot_start_and_stays_absent_when_the_session_has_ended()
     {
         var root = Path.Combine(Path.GetTempPath(), "pool-ready-session-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -218,7 +218,7 @@ public sealed class ConnectedPoolProcessTests
             await stream.DisposeAsync();
             var exitCode = await process.ExitCodeAsync();
 
-            whileRunning.Should().BeTrue("the session is accepted and still runs");
+            whileRunning.Should().BeFalse("the session is accepted but the gateway serves no pool cluster, so the silo is not active");
             exitCode.Should().Be(4);
             File.Exists(marker).Should().BeFalse("the session has ended");
         }

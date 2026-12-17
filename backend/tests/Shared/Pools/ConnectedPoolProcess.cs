@@ -45,11 +45,13 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         }
     }
 
-    private static int FreePort()
+    private static (int First, int Second) FreePortPair()
     {
-        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        using var first = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        using var second = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        first.Start();
+        second.Start();
+        return (((System.Net.IPEndPoint)first.LocalEndpoint).Port, ((System.Net.IPEndPoint)second.LocalEndpoint).Port);
     }
 
     public static IReadOnlyList<string> BuildsIn(string poolFiles) =>
@@ -136,12 +138,15 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
             startInfo.Environment[variable.Key] = variable.Value;
         }
 
-        foreach (var portVariable in new[] { SiloPortVariable, GatewayPortVariable })
+        var (siloPort, gatewayPort) = FreePortPair();
+        if (!variables.ContainsKey(SiloPortVariable))
         {
-            if (!variables.ContainsKey(portVariable))
-            {
-                startInfo.Environment[portVariable] = FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture);
-            }
+            startInfo.Environment[SiloPortVariable] = siloPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (!variables.ContainsKey(GatewayPortVariable))
+        {
+            startInfo.Environment[GatewayPortVariable] = gatewayPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         string? filesBase = null;
