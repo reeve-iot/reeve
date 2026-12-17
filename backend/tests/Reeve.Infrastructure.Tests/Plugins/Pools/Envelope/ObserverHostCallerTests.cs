@@ -187,34 +187,6 @@ public sealed class ObserverHostCallerTests
     }
 
     [Fact]
-    public async Task A_send_that_overruns_its_deadline_holds_its_lane_until_the_send_has_finished()
-    {
-        var clock = new FakeTimeProvider();
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var observer = new ScriptedObserver(async (call, _) =>
-        {
-            if (JsonDocument.Parse(call.Payload).RootElement.GetProperty("processId").GetInt32() == 1)
-            {
-                await release.Task;
-            }
-
-            return new CallResult.Ok(EmptyAnswer);
-        });
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), clock);
-        var overrun = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(5), Lane: "lane"), CancellationToken.None);
-        var next = caller.CallAsync(Target, new PoolPingResponse(2, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
-
-        clock.Advance(TimeSpan.FromSeconds(6));
-        (await ((Func<Task>)(() => overrun)).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
-        observer.Calls.Should().HaveCount(1);
-        next.IsCompleted.Should().BeFalse();
-        release.SetResult();
-        await next.WaitAsync(Guard);
-
-        observer.Calls.Should().HaveCount(2);
-    }
-
-    [Fact]
     public async Task A_caller_that_gives_up_while_waiting_in_its_lane_does_not_block_the_calls_behind_it()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

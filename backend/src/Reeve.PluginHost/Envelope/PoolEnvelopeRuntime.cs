@@ -10,6 +10,10 @@ namespace Reeve.PluginHost.Envelope;
 
 internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
 {
+    private const string BusyText = "This pool replica is handling too many calls.";
+
+    private static readonly int Inbound = new PoolSessionOptions().MaxConcurrentInbound;
+
     private readonly EnvelopeDispatcher instanceDispatcher;
     private readonly EnvelopeDispatcher scopeDispatcher;
     private readonly IReadOnlyList<object> owned;
@@ -18,8 +22,8 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
     {
         Homes = homes;
         LifecycleHandlers = lifecycleHandlers;
-        instanceDispatcher = new EnvelopeDispatcher(instanceHandlers, clock, logger);
-        scopeDispatcher = new EnvelopeDispatcher(scopeHandlers, clock, logger);
+        instanceDispatcher = new EnvelopeDispatcher(instanceHandlers, clock, logger, Inbound, BusyText);
+        scopeDispatcher = new EnvelopeDispatcher(scopeHandlers, clock, logger, Inbound, BusyText);
         this.owned = owned ?? [];
     }
 

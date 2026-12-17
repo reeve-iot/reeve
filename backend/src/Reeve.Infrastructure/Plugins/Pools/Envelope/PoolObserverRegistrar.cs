@@ -39,9 +39,10 @@ internal sealed partial class PoolObserverRegistrar(
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var connected = PoolClientDemand.Serves(phase.Current, safeMode.IsActive) ? roster.Connected() : [];
+            var serving = PoolClientDemand.Serves(phase.Current, safeMode.IsActive);
+            var connected = serving ? roster.Connected() : [];
             await Task.WhenAll(connected.Select(pool => RegisterAsync(pool, cancellationToken))).ConfigureAwait(false);
-            Retire(connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal));
+            Retire(serving ? roster.Known() : new HashSet<string>());
         }
         finally
         {

@@ -11,6 +11,8 @@ internal static class EnvelopeTargets
         LifecycleTargets.Start,
         LifecycleTargets.Stop,
         LifecycleTargets.Dispose,
+        DrainTargets.Capture,
+        DrainTargets.Restore,
     };
 
     public static readonly IReadOnlySet<string> ScopeManagement = new HashSet<string>(StringComparer.Ordinal)

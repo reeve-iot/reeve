@@ -1,11 +1,12 @@
 using Orleans;
+using Orleans.Concurrency;
 
 namespace Reeve.PluginHost.Grains;
 
 [Alias("reeve.pool.IPoolHostObserver")]
 public interface IPoolHostObserver : IGrainObserver
 {
-    [ResponseTimeout(Envelope.EnvelopeTimeouts.ResponseCeiling)]
+    [AlwaysInterleave, ResponseTimeout(Envelope.EnvelopeTimeouts.ResponseCeiling)]
     [Alias("HostCall")]
     Task<CallResult> HostCall(HostCall call, CancellationToken cancellationToken = default);
 }

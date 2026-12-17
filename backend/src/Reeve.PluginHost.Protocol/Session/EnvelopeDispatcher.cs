@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.PluginHost.Protocol.Session;
 
-public sealed partial class EnvelopeDispatcher(PoolHandlerRegistry handlers, TimeProvider clock, ILogger logger, int maxConcurrent = int.MaxValue)
+public sealed partial class EnvelopeDispatcher(PoolHandlerRegistry handlers, TimeProvider clock, ILogger logger, int maxConcurrent = int.MaxValue, string busyMessage = "This process is handling too many requests.")
 {
     private const string HandlerFailedMessage = "The handler failed.";
 
@@ -24,7 +24,7 @@ public sealed partial class EnvelopeDispatcher(PoolHandlerRegistry handlers, Tim
         if (Interlocked.Increment(ref running) > maxConcurrent)
         {
             Interlocked.Decrement(ref running);
-            return EnvelopeOutcome.Failed.Of(PoolCallCodes.Busy, "The session is handling too many requests.");
+            return EnvelopeOutcome.Failed.Of(PoolCallCodes.Busy, busyMessage);
         }
 
         try

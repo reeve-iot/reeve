@@ -8,5 +8,7 @@ public interface IPoolClientRoster
 {
     IReadOnlyList<ConnectedPool> Connected();
 
+    IReadOnlySet<string> Known();
+
     Task NextConnectionAsync(CancellationToken cancellationToken);
 }

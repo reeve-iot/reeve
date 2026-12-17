@@ -75,6 +75,8 @@ public sealed class PoolEnvelopeRuntimeTests : IAsyncLifetime
     [InlineData(LifecycleTargets.Stop)]
     [InlineData(LifecycleTargets.Dispose)]
     [InlineData(LifecycleTargets.Describe)]
+    [InlineData(DrainTargets.Capture)]
+    [InlineData(DrainTargets.Restore)]
     [InlineData(ScopeTargets.Open)]
     [InlineData(ScopeTargets.Close)]
     [InlineData(ScopeTargets.Release)]
@@ -98,6 +100,47 @@ public sealed class PoolEnvelopeRuntimeTests : IAsyncLifetime
         instanceTargetOnScope.Should().BeOfType<CallResult.Failed>().Which.Fault.Code.Should().Be(PoolCallCodes.TargetUnknown);
         scopeTargetOnInstance.Should().BeOfType<CallResult.Failed>().Which.Fault.Code.Should().Be(PoolCallCodes.TargetUnknown);
         instanceTargetOnInstance.Should().BeOfType<CallResult.Failed>().Which.Fault.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+    }
+
+    [Fact]
+    public async Task Each_kind_of_grain_answers_busy_beyond_the_inbound_limit_of_a_session_and_serves_again_when_a_call_ends()
+    {
+        var limit = new PoolSessionOptions().MaxConcurrentInbound;
+        var release = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new SemaphoreSlim(0);
+        var instances = new PoolHandlerRegistry();
+        instances.Handle("test.hold", (_, _, _) =>
+        {
+            entered.Release();
+            return release.Task;
+        });
+        instances.Seal();
+        var scopes = new PoolHandlerRegistry();
+        scopes.Handle("test.hold", (_, _, _) =>
+        {
+            entered.Release();
+            return release.Task;
+        });
+        scopes.Seal();
+        var lifecycle = new PoolHandlerRegistry();
+        lifecycle.Seal();
+        await using var runtime = new PoolEnvelopeRuntime(instances, scopes, lifecycle, new BindingHomes(), TimeProvider.System, NullLogger.Instance);
+        var held = Enumerable.Range(0, limit).Select(_ => runtime.CallInstanceAsync(key, Call("test.hold", "{}"), CancellationToken.None))
+            .Concat(Enumerable.Range(0, limit).Select(_ => runtime.CallScopeAsync("fixture.plugin", key, Call("test.hold", "{}"), CancellationToken.None))).ToList();
+        for (var index = 0; index < 2 * limit; index++)
+        {
+            await entered.WaitAsync(TimeSpan.FromSeconds(60));
+        }
+
+        var onInstance = await runtime.CallInstanceAsync(key, Call("test.hold", "{}"), CancellationToken.None);
+        var onScope = await runtime.CallScopeAsync("fixture.plugin", key, Call("test.hold", "{}"), CancellationToken.None);
+        release.SetResult(JsonSerializer.SerializeToElement(1));
+        await Task.WhenAll(held);
+        var after = await runtime.CallInstanceAsync(key, Call("test.hold", "{}"), CancellationToken.None);
+
+        onInstance.Should().BeOfType<CallResult.Failed>().Which.Fault.Code.Should().Be(PoolCallCodes.Busy);
+        onScope.Should().BeOfType<CallResult.Failed>().Which.Fault.Code.Should().Be(PoolCallCodes.Busy);
+        after.Should().BeOfType<CallResult.Ok>();
     }
 
     private static PoolCall Call(string target, string payload) => new(target, Encoding.UTF8.GetBytes(payload), null, null);

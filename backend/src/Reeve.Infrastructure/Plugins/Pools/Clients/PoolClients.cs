@@ -23,6 +23,8 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
 
     public PoolClientResult For(string poolId) => ResultOf(Volatile.Read(ref held).GetValueOrDefault(poolId));
 
+    public IReadOnlySet<string> Known() => Volatile.Read(ref held).Keys.ToHashSet(StringComparer.Ordinal);
+
     public Task NextConnectionAsync(CancellationToken cancellationToken) =>
         Volatile.Read(ref connectedSignal).Task.WaitAsync(cancellationToken);
 

@@ -6,6 +6,7 @@ using Orleans;
 using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -21,12 +22,18 @@ public sealed class PoolObserverRegistrarTests
 
     private readonly FakeTimeProvider clock = new();
     private readonly List<ConnectedPool> connected = [];
-    private readonly PoolHostObservers observers = new(() => [], "replica-1", TimeProvider.System, NullLoggerFactory.Instance);
+    private readonly EndedCapture capture = new();
+    private readonly List<string> known = [];
+    private readonly PoolHostObservers observers;
     private readonly IReplicaPhase phase = Substitute.For<IReplicaPhase>();
     private readonly ISafeModeState safeMode = Substitute.For<ISafeModeState>();
     private TaskCompletionSource connection = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public PoolObserverRegistrarTests() => phase.Current.Returns(ReplicaPhase.Serving);
+    public PoolObserverRegistrarTests()
+    {
+        observers = new PoolHostObservers(() => [capture], "replica-1", TimeProvider.System, NullLoggerFactory.Instance);
+        phase.Current.Returns(ReplicaPhase.Serving);
+    }
 
     [Fact]
     public async Task Every_connected_pool_gets_the_observer_of_this_replica_with_its_replica_id_and_egress_proxy_address()
@@ -122,26 +129,29 @@ public sealed class PoolObserverRegistrarTests
     }
 
     [Fact]
-    public async Task A_pool_that_is_not_connected_for_a_while_keeps_the_replica_id_of_its_observer()
+    public async Task A_pool_that_is_not_connected_for_a_while_keeps_its_observer_and_what_the_observer_mirrors()
     {
         var pool = Pool("garage");
         RegistryOf(pool.Client, "garage");
         var registrar = Registrar(() => null);
         await registrar.RoundAsync(CancellationToken.None);
-        var before = observers.For("garage").ReplicaId;
+        var before = observers.For("garage");
 
         connected.Clear();
         await registrar.RoundAsync(CancellationToken.None);
+        capture.Ended!.Value.IsCancellationRequested.Should().BeFalse();
         connected.Add(pool);
         await registrar.RoundAsync(CancellationToken.None);
 
-        observers.For("garage").ReplicaId.Should().Be(before);
-        before.Should().Be(PoolHostObservers.IdOf("replica-1", "garage"));
-        PoolHostObservers.IdOf("replica-2", "garage").Should().NotBe(before);
+        observers.For("garage").Should().BeSameAs(before);
+        before.ReplicaId.Should().Be(PoolHostObservers.IdOf("replica-1", "garage"));
+        PoolHostObservers.IdOf("replica-2", "garage").Should().NotBe(before.ReplicaId);
+        capture.Ended!.Value.IsCancellationRequested.Should().BeFalse();
+        pool.Client.DidNotReceive().DeleteObjectReference<IPoolHostObserver>(Arg.Any<IPoolHostObserver>());
     }
 
     [Fact]
-    public async Task A_pool_that_is_no_longer_connected_loses_its_observer_and_its_reference_is_deleted()
+    public async Task A_pool_that_leaves_the_client_set_loses_its_observer_and_its_reference_is_deleted()
     {
         var pool = Pool("garage");
         RegistryOf(pool.Client, "garage");
@@ -150,8 +160,10 @@ public sealed class PoolObserverRegistrarTests
         var first = observers.For("garage");
 
         connected.Clear();
+        known.Clear();
         await registrar.RoundAsync(CancellationToken.None);
 
+        capture.Ended!.Value.IsCancellationRequested.Should().BeTrue();
         observers.For("garage").Should().NotBeSameAs(first);
         pool.Client.Received(1).DeleteObjectReference<IPoolHostObserver>(Arg.Any<IPoolHostObserver>());
     }
@@ -165,6 +177,7 @@ public sealed class PoolObserverRegistrarTests
 
         phase.Current.Returns(ReplicaPhase.Draining);
         await registrar.RoundAsync(CancellationToken.None);
+        observers.Pools.Should().BeEmpty();
         phase.Current.Returns(ReplicaPhase.Serving);
         safeMode.IsActive.Returns(true);
         await registrar.RoundAsync(CancellationToken.None);
@@ -206,6 +219,7 @@ public sealed class PoolObserverRegistrarTests
     {
         var pool = new ConnectedPool(poolId, Substitute.For<IClusterClient>());
         connected.Add(pool);
+        known.Add(poolId);
         return pool;
     }
 
@@ -222,9 +236,17 @@ public sealed class PoolObserverRegistrarTests
     {
         var roster = Substitute.For<IPoolClientRoster>();
         roster.Connected().Returns(_ => connected.ToList());
+        roster.Known().Returns(_ => (IReadOnlySet<string>)known.ToHashSet());
         roster.NextConnectionAsync(Arg.Any<CancellationToken>()).Returns(call => connection.Task.WaitAsync(call.Arg<CancellationToken>()));
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-1");
         return new PoolObserverRegistrar(roster, observers, identity, egress, phase, safeMode, clock, NullLogger<PoolObserverRegistrar>.Instance);
+    }
+
+    private sealed class EndedCapture : IPoolHostEndpoints
+    {
+        public CancellationToken? Ended { get; private set; }
+
+        public void Register(Reeve.PluginHost.Protocol.Session.IPoolHandlers session, PoolReplicaId replicaId) => Ended = session.Ended;
     }
 }

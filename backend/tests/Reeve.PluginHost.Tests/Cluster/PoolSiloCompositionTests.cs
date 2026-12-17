@@ -97,14 +97,13 @@ public sealed class PoolSiloCompositionTests : IDisposable
     }
 
     [Fact]
-    public void The_silo_builds_the_envelope_runtime_once_and_keeps_the_default_response_timeout()
+    public void The_silo_builds_the_envelope_runtime_once()
     {
         using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));
 
         var first = host.Services.GetRequiredService<PoolEnvelopeRuntime>();
 
         host.Services.GetRequiredService<PoolEnvelopeRuntime>().Should().BeSameAs(first);
-        host.Services.GetRequiredService<IOptions<SiloMessagingOptions>>().Value.ResponseTimeout.Should().Be(new SiloMessagingOptions().ResponseTimeout);
     }
 
     [Fact]

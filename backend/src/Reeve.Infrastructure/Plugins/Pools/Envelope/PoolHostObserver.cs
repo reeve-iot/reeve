@@ -19,7 +19,7 @@ internal sealed class PoolHostObserver : IPoolHostObserver, IDisposable
         }
 
         handlers.Seal();
-        dispatcher = new EnvelopeDispatcher(handlers, clock, logger, new PoolSessionOptions().MaxConcurrentInbound);
+        dispatcher = new EnvelopeDispatcher(handlers, clock, logger, new PoolSessionOptions().MaxConcurrentInbound, "This backend replica is handling too many host calls.");
     }
 
     public PoolReplicaId ReplicaId { get; }
