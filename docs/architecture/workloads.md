@@ -494,8 +494,9 @@ never mis-attributed.
   its entries each wait their 30 s, the gateway closes the session after the stall bound and the reconnect sends the
   snapshot again. A failed call drops its frame, logs one error per
   plugin instance every 10 minutes, and again after the instance's lifecycle changes on this replica (a local start or
-  stop, or a new incarnation at the host), and leaves the session open. A call that failed because the pool has no host or
-  is not connected (a pool restarting) logs at Warning instead, under its own 10-minute mute per plugin instance, so that
+  stop, or a new incarnation at the host), and leaves the session open. A call that failed because the pool has no host, is not
+  connected (a pool restarting) or was forwarded to a replica that no longer hosts it or no longer runs the instance
+  (a plugin roll) logs at Warning instead, under its own 10-minute mute per plugin instance, so that
   it does not hide an Error of the same instance: the start of the instance after the pool returns resyncs the sessions
   and re-asserts the dropped frame. A plugin's observation delivery, checkpoint and restore calls that fail for the same
   reason log at Warning as well, and the observation gap that follows recovers them.

@@ -7,6 +7,15 @@ checked against.
 
 ## [Unreleased]
 
+### Fixed
+
+- A workload frame dropped while a plugin rolls is logged at Warning, not Error, when the replica that took the call
+  no longer hosts the pool or the plugin instance no longer runs in it as this replica saw it: the resync after the
+  roll recovers it, and every other failure still logs at Error.
+- A plugin repository sync warns about a release signed before the SDK split (`signature_retired`) only when that
+  release is installed or is the newest the repository offers. Older tags the sync skips are logged at Debug, because
+  updating the installed plugin leaves nothing to act on.
+
 ## [1.5.0] - 2026-12-17
 
 Upgrading from 1.4.x:

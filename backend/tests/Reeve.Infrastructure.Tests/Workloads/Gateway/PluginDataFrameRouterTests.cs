@@ -12,6 +12,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
@@ -284,6 +285,12 @@ public sealed class PluginDataFrameRouterTests
         { "another replica hosts the pool", () => PooledCallFailures.NotPoolHost(new PoolHostRefusal("Another replica hosts the pool 'pool'.", true)) },
         { "the pool session ended", () => new PoolFailures().PoolNotRunning("pool") },
         { "the pool is not connected", () => new PoolFailures().PoolNotRunningForOpen("pool") },
+        { "the instance no longer runs in the pool as this replica saw it", () => new PooledPluginCallException(PoolForwardCodes.Gone, "The plugin instance no longer runs in the pool.") },
+        { "the replica that took the call no longer hosts the pool", () => new PooledPluginCallException(PoolForwardCodes.NotHost, "The replica no longer hosts the pool.") },
+        { "the host replica is fenced", () => new PooledPluginCallException(PoolForwardCodes.HostFenced, "The host is not serving the cluster now.") },
+        { "the host replica does not admit the call yet", () => new PooledPluginCallException(PoolForwardCodes.NotAdmitted, "The host does not admit calls now.") },
+        { "the forward was not taken", () => new PooledPluginCallException(PoolForwardCodes.NotTaken, "The call was not delivered.") },
+        { "the host replica runs another build", () => new PooledPluginCallException(PoolForwardCodes.BuildMismatch, "The host runs another build.") },
     };
 
     [Theory]

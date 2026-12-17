@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -34,7 +35,14 @@ internal static class PooledCallFailures
         exception is PooledPluginCallException { Code: PoolCallCodes.SessionEnded or PluginCallCodes.PoolNotRunning };
 
     public static bool MetPoolAbsence(Exception exception) =>
-        IsNotPoolHost(exception) || MetNoPoolOrLostIt(exception);
+        IsNotPoolHost(exception) || MetNoPoolOrLostIt(exception) || MetForwardTransient(exception);
+
+    private static bool MetForwardTransient(Exception exception) =>
+        exception is PooledPluginCallException
+        {
+            Code: PoolForwardCodes.Gone or PoolForwardCodes.NotHost or PoolForwardCodes.HostFenced or PoolForwardCodes.NotAdmitted
+                or PoolForwardCodes.NotTaken or PoolForwardCodes.BuildMismatch
+        };
 
     public static bool MetNoPoolAtOpen(Exception exception) =>
         MetNoPool(exception) && exception is PooledPluginCallException { VerificationProblem: null };

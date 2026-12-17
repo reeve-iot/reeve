@@ -443,6 +443,60 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
         ManifestInvalidWarnings.Should().Be(2);
     }
 
+    private static readonly string RetiredManifest = UndeclaredManifest.Replace(
+        "\"displayName\"", $"\"signature\": \"{Convert.ToBase64String(new byte[64])}\", \"displayName\"", StringComparison.Ordinal);
+
+    private void RegistryOffers(string newestManifest, params string[] retiredTags)
+    {
+        string[] tags = ["2.1.0", .. retiredTags];
+        ociClient.ListTagsAsync(Slug, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(tags);
+        ociClient.GetPluginDescriptorAsync($"{Slug}:2.1.0", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Descriptor(newestManifest, DigestA));
+        foreach (var tag in retiredTags)
+            ociClient.GetPluginDescriptorAsync($"{Slug}:{tag}", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+                .Returns(Descriptor(RetiredManifest, DigestB));
+    }
+
+    private IEnumerable<(LogLevel Level, string Message)> RetiredWarnings => logger.Entries.Where(e =>
+        e.Level == LogLevel.Warning && e.Message.Contains("signature_retired", StringComparison.Ordinal));
+
+    [Fact]
+    public async Task Old_tags_signed_before_the_sdk_split_do_not_warn_while_the_installed_and_newest_releases_are_valid()
+    {
+        RegistryOffers(ValidManifest, "2.0.0", "1.1.0");
+        db.PluginInstallations.Add(new PluginInstallation(repoId, "matter", "2.1.0", actorId, Now));
+        await db.SaveChangesAsync();
+
+        await SyncAsync();
+
+        RetiredWarnings.Should().BeEmpty();
+        logger.Entries.Should().Contain(e => e.Level == LogLevel.Debug && e.Message.Contains("2.0.0, 1.1.0", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_installed_release_signed_before_the_sdk_split_is_named_in_a_warning_apart_from_the_old_tags()
+    {
+        RegistryOffers(ValidManifest, "2.0.0", "1.1.0");
+        db.PluginInstallations.Add(new PluginInstallation(repoId, "matter", "2.0.0", actorId, Now));
+        await db.SaveChangesAsync();
+
+        await SyncAsync();
+
+        var warning = RetiredWarnings.Should().ContainSingle().Subject.Message;
+        warning.Should().Contain("1 tag(s)").And.Contain("2.0.0").And.NotContain("1.1.0");
+    }
+
+    [Fact]
+    public async Task A_newest_release_signed_before_the_sdk_split_warns_even_when_nothing_is_installed()
+    {
+        RegistryOffers(RetiredManifest, "2.0.0");
+
+        await SyncAsync();
+
+        var warning = RetiredWarnings.Should().ContainSingle().Subject.Message;
+        warning.Should().Contain("2.1.0").And.NotContain("2.0.0");
+    }
+
     private static string WithDeclaration(string manifestJson, string section) =>
         manifestJson.Replace("\"displayName\"", $"\"declared\": {section}, \"displayName\"", StringComparison.Ordinal);
 
