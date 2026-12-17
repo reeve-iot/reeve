@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol;
 using Reeve.Discovery.Contracts;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
@@ -24,6 +25,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
     private readonly ConcurrentDictionary<(Guid InstanceId, string What), byte> ownerStoppedWarned = new();
     private readonly ConcurrentDictionary<Guid, (long Timestamp, long Generation)> ingestorErrorLoggedAt = new();
+    private readonly ConcurrentDictionary<Guid, (long Timestamp, long Generation)> ingestorPoolAbsenceLoggedAt = new();
     private readonly Dictionary<Guid, HashSet<string>> unclaimedDataKindWarned = new();
     private readonly HashSet<Guid> unclaimedDataKindSuppressed = new();
     private readonly HashSet<Guid> overlongDataKindWarned = new();
@@ -359,9 +361,15 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
     private void LogIngestorDispatchError(Guid instanceId, WorkloadIngestionTarget target, string frameType, Exception ex)
     {
-        if (TryClaimIngestorErrorLog(target.ModuleInstanceId, resolver.LifecycleGenerationOf(target.ModuleInstanceId)))
+        var poolAbsent = PooledCallFailures.MetPoolAbsence(ex);
+        var claimed = TryClaimIngestorErrorLog(
+            poolAbsent ? ingestorPoolAbsenceLoggedAt : ingestorErrorLoggedAt,
+            target.ModuleInstanceId,
+            resolver.LifecycleGenerationOf(target.ModuleInstanceId));
+        if (claimed)
         {
-            logger.LogError(
+            logger.Log(
+                poolAbsent ? LogLevel.Warning : LogLevel.Error,
                 IngestorDispatchErrorEvent, ex,
                 "Workload {InstanceId} ingestor dispatch of a {FrameType} frame failed for plugin "
                 + "{ModuleId}/{ModuleInstanceId}; frame dropped WITHOUT generic re-feed (single-emission preserved) "
@@ -375,20 +383,20 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
         }
     }
 
-    private bool TryClaimIngestorErrorLog(Guid moduleInstanceId, long generation)
+    private bool TryClaimIngestorErrorLog(ConcurrentDictionary<Guid, (long Timestamp, long Generation)> loggedAt, Guid moduleInstanceId, long generation)
     {
         var now = time.GetTimestamp();
         while (true)
         {
-            if (!ingestorErrorLoggedAt.TryGetValue(moduleInstanceId, out var last))
+            if (!loggedAt.TryGetValue(moduleInstanceId, out var last))
             {
-                if (ingestorErrorLoggedAt.TryAdd(moduleInstanceId, (now, generation))) return true;
+                if (loggedAt.TryAdd(moduleInstanceId, (now, generation))) return true;
                 continue;
             }
 
             if (generation < last.Generation) return false;
             if (last.Generation == generation && time.GetElapsedTime(last.Timestamp, now) < IngestorErrorLogInterval) return false;
-            if (ingestorErrorLoggedAt.TryUpdate(moduleInstanceId, (now, generation), last)) return true;
+            if (loggedAt.TryUpdate(moduleInstanceId, (now, generation), last)) return true;
         }
     }
 

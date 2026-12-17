@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Telemetry;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 
@@ -533,7 +534,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "The plugin owning workload instance {InstanceId} failed to restore an observation " +
+            _logger.Log(PooledCallFailures.MetPoolAbsence(ex) ? LogLevel.Warning : LogLevel.Error, ex, "The plugin owning workload instance {InstanceId} failed to restore an observation " +
                                  "checkpoint; its gap stays open", _instanceId);
             BackOffRecovery();
             return ObservationRestoreOutcome.Failed;
@@ -623,7 +624,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
             if (delivery.Entry is { } failed) RecordObserverHole(failed.Id, delivery.Generation);
             if (_consumerFaulted) return;
             _consumerFaulted = true;
-            _logger.LogError(ex, "The plugin owning workload instance {InstanceId} threw while applying a replicated " +
+            _logger.Log(PooledCallFailures.MetPoolAbsence(ex) ? LogLevel.Warning : LogLevel.Error, ex, "The plugin owning workload instance {InstanceId} threw while applying a replicated " +
                                  "observation; it was skipped, and this replica's view stays incomplete until a checkpoint " +
                                  "holding it is restored", _instanceId);
         }
