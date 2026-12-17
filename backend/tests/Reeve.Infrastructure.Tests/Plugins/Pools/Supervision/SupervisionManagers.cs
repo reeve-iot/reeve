@@ -20,9 +20,11 @@ internal static class SupervisionManagers
         PluginRuntimeRecords records,
         IPooledInstances? pooled = null,
         IRemotePlugins? remote = null,
-        IServiceScopeFactory? scopes = null) =>
+        IServiceScopeFactory? scopes = null,
+        PluginRegistry? registry = null,
+        IPluginInstanceRowStore? rows = null) =>
         new(
-            new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
+            registry ?? new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             Options.Create(new PluginsOptions()),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
@@ -35,7 +37,7 @@ internal static class SupervisionManagers
             Substitute.For<ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             TestDomainMetrics.Create(),
-            Substitute.For<IPluginInstanceRowStore>(),
+            rows ?? Substitute.For<IPluginInstanceRowStore>(),
             TimeProvider.System,
             new ReplicaEligibility(),
             Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance,
