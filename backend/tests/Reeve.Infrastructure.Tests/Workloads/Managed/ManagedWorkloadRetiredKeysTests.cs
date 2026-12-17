@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Configuration;
 using Reeve.Application.Secrets;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Observability;
@@ -33,5 +34,31 @@ public sealed class ManagedWorkloadRetiredKeysTests
 
         installed.Record.Should().BeNull();
         installed.Problem.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    public async Task A_stored_snapshot_that_still_holds_the_removed_unpinned_images_key_loads_and_is_served(string stored)
+    {
+        var loader = LoaderFor(new WorkloadOrchestratorDescriptor());
+
+        var installed = await loader.LoadAsync(1, "sha", $$"""{"config":{"AllowUnpinnedImages":{{stored}},"Provider":"docker"},"schema":1}""", CancellationToken.None);
+
+        installed.Problem.Should().BeNull();
+        var kit = new ManagedWorkloadKit(providersManaged: false, orchestratorManaged: true);
+        await kit.StoreRowsAsync(new Reeve.Workloads.Abstractions.Contracts.WorkloadOrchestratorSettings());
+        kit.Serve(FeatureKeys.WorkloadOrchestrator, installed.Record);
+        (await kit.Source.GetAsync()).Provider.Should().Be(Reeve.Workloads.Providers.Docker.DockerProvider.Id);
+    }
+
+    [Fact]
+    public void A_declaration_without_the_removed_key_is_accepted_and_one_with_it_is_refused_with_the_way_out()
+    {
+        var descriptor = new WorkloadOrchestratorDescriptor();
+
+        descriptor.Validate(new DeclaredWorkloadOrchestrator { Provider = "docker" }).Should().BeEmpty();
+        descriptor.Validate(new DeclaredWorkloadOrchestrator { Provider = "docker", AllowUnpinnedImages = true })
+            .Should().ContainSingle().Which.Should().Contain("AllowUnpinnedImages was removed in 1.5.0").And.Contain("delete the key");
     }
 }

@@ -258,7 +258,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
         var rules = Substitute.For<IWorkloadOrchestratorSettingsRules>();
         rules.Mask(Arg.Any<WorkloadOrchestratorSettings>())
             .Returns(call => call.Arg<WorkloadOrchestratorSettings>() with { Providers = Entries("""{"kubeconfig":"***","namespace":"reeve"}""") });
-        var selection = new WorkloadOrchestratorConfig { Provider = KubernetesProvider.Id, AllowUnpinnedImages = true };
+        var selection = new WorkloadOrchestratorConfig { Provider = KubernetesProvider.Id };
 
         var result = await CreateController(
                 service, rules: rules, providers: FeatureOf(stored), orchestrator: FeatureOf(selection))
@@ -442,7 +442,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
     public async Task Saving_the_selection_hands_the_writer_the_selection_only()
     {
         var writer = Substitute.For<IWorkloadOrchestratorSettingsWriter>();
-        var selection = new WorkloadOrchestratorConfig { Provider = ManualProvider.Id, AllowUnpinnedImages = true };
+        var selection = new WorkloadOrchestratorConfig { Provider = ManualProvider.Id };
 
         var result = await CreateController(orchestratorSettingsWriter: writer).SaveSelection(selection, CancellationToken.None);
 

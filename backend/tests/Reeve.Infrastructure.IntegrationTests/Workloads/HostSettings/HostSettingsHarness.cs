@@ -162,7 +162,6 @@ internal sealed class HostSettingsHarness
             },
             "kubernetes": { "namespace": "reeve", "kubeconfig": "@KUBECONFIG@", "defaultStorageClassName": "fast" }
           },
-          "allowUnpinnedImages": true,
           "mirrors": [ { "matchRegistry": "docker.io", "mirrorRegistry": "mirror.test" } ],
           "reconciliationPaused": @PAUSED@
         }
@@ -176,7 +175,7 @@ internal sealed class HostSettingsHarness
         var b = JsonSerializer.SerializeToNode(right)!;
         string?[] paths =
         [
-            "provider", "reconciliationPaused", "allowUnpinnedImages",
+            "provider", "reconciliationPaused",
             "providers.docker.socketUri", "providers.docker.registryCredentials.0.hostPattern", "providers.docker.registryCredentials.0.token",
             "providers.kubernetes.namespace", "providers.kubernetes.kubeconfig", "providers.kubernetes.defaultStorageClassName",
             "mirrors.0.matchRegistry", "mirrors.0.mirrorRegistry",

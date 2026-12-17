@@ -83,10 +83,10 @@ public sealed class WorkloadSettingsSubmissionTests
     public void The_pause_and_the_other_fields_are_the_submitted_ones()
     {
         var prepared = WorkloadSettingsSubmission.Prepare(
-            rules, Doc("""{"reconciliationPaused":true,"allowUnpinnedImages":true}"""), Installation(paused: false));
+            rules, Doc("""{"reconciliationPaused":true,"mirrors":[]}"""), Installation(paused: false));
 
         prepared.ReconciliationPaused.Should().BeTrue();
-        prepared.AllowUnpinnedImages.Should().BeTrue();
+        prepared.Mirrors.Should().BeEmpty();
         prepared.ConfiguredProviders.Should().BeNull("the database source configures every compiled-in provider");
     }
 

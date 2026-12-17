@@ -17,9 +17,6 @@ public sealed record WorkloadOrchestratorConfig
     [JsonPropertyName("provider")]
     public WorkloadProviderId? Provider { get; init; }
 
-    [JsonPropertyName("allowUnpinnedImages")]
-    public bool AllowUnpinnedImages { get; init; }
-
     [JsonPropertyName("mirrors")]
     public IReadOnlyList<RegistryMirror> Mirrors { get; init; } = [];
 }

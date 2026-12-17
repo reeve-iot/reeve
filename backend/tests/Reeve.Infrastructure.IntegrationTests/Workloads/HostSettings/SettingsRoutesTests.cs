@@ -16,6 +16,8 @@ public sealed class SettingsRoutesTests
 {
     private static readonly WorkloadProviderId K = Reeve.Workloads.Providers.Kubernetes.KubernetesProvider.Id;
 
+    private static readonly RegistryMirror Mirror = new() { MatchRegistry = "ghcr.io", MirrorRegistry = "other.test" };
+
     private static readonly WorkloadProviderId M = Reeve.Workloads.Providers.Manual.ManualProvider.Id;
 
     private static readonly WorkloadProviderId D = Reeve.Workloads.Providers.Docker.DockerProvider.Id;
@@ -84,10 +86,9 @@ public sealed class SettingsRoutesTests
         var writer = harness.OrchestratorWriter();
         var before = (await harness.Store.LoadAsync())!;
 
-        await writer.SaveSelectionAsync(new WorkloadOrchestratorConfig { Provider = D, AllowUnpinnedImages = false });
+        await writer.SaveSelectionAsync(new WorkloadOrchestratorConfig { Provider = D, Mirrors = [Mirror] });
         var afterSelection = (await harness.Store.LoadAsync())!;
-        afterSelection.AllowUnpinnedImages.Should().BeFalse();
-        afterSelection.Mirrors.Should().BeEmpty();
+        afterSelection.Mirrors.Should().ContainSingle().Which.MirrorRegistry.Should().Be("other.test");
         afterSelection.Entry(D).GetProperty("registryCredentials")[0].GetProperty("token").GetString().Should().Be(DockerToken);
         afterSelection.ReconciliationPaused.Should().Be(before.ReconciliationPaused);
 
@@ -107,13 +108,13 @@ public sealed class SettingsRoutesTests
     {
         var harness = await ServingDockerAsync("workload_routes_rows_untouched");
         var writer = harness.OrchestratorWriter();
-        await writer.SaveSelectionAsync(new WorkloadOrchestratorConfig { Provider = D, AllowUnpinnedImages = true });
+        await writer.SaveSelectionAsync(new WorkloadOrchestratorConfig { Provider = D });
         harness.Clock.UtcNow += TimeSpan.FromHours(1);
         var providersBefore = await harness.HostRowStateAsync(WorkloadSettingsFeatures.Providers);
         var selectionBefore = await harness.HostRowStateAsync(WorkloadSettingsFeatures.Selection);
         harness.Clock.UtcNow += TimeSpan.FromHours(1);
 
-        await writer.SaveSelectionAsync(new WorkloadOrchestratorConfig { Provider = D, AllowUnpinnedImages = false });
+        await writer.SaveSelectionAsync(new WorkloadOrchestratorConfig { Provider = D, Mirrors = [Mirror] });
 
         (await harness.HostRowStateAsync(WorkloadSettingsFeatures.Providers)).Should().Be(providersBefore);
         var selectionAfter = await harness.HostRowStateAsync(WorkloadSettingsFeatures.Selection);

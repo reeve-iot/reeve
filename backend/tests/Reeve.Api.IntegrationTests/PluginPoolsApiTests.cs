@@ -586,7 +586,7 @@ public sealed class PluginPoolsApiTests : IDisposable
         manual.StatusCode.Should().Be(HttpStatusCode.OK, await manual.Content.ReadAsStringAsync());
         using var selection = await client.PutAsync(
             "/api/integrations/workload-orchestrator/selection",
-            new StringContent("""{"provider":"manual","allowUnpinnedImages":true,"mirrors":[]}""", Encoding.UTF8, "application/json"));
+            new StringContent("""{"provider":"manual","mirrors":[]}""", Encoding.UTF8, "application/json"));
         selection.StatusCode.Should().Be(HttpStatusCode.OK, await selection.Content.ReadAsStringAsync());
     }
 

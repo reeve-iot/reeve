@@ -44,7 +44,6 @@ export function orchestratorSettingsWire(over: Wire = {}): Wire {
   return {
     provider: null,
     providers: {},
-    allowUnpinnedImages: false,
     mirrors: [],
     reconciliationPaused: false,
     ...over,
@@ -65,7 +64,7 @@ export function orchestratorResponseWire(over: Wire = {}): Wire {
 }
 
 export function orchestratorConfigWire(over: Wire = {}): Wire {
-  return { provider: null, allowUnpinnedImages: false, mirrors: [], ...over }
+  return { provider: null, mirrors: [], ...over }
 }
 
 export function probeResultWire(over: Wire = {}): Wire {
