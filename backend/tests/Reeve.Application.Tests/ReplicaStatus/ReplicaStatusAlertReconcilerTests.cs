@@ -256,7 +256,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
         garage.State.Should().Be(AlertState.Open);
         garage.Severity.Should().Be(IssueSeverity.Error);
         garage.Payload.Message.Should().Be("The pool 'garage' is not available on any replica: no replica hosts it now. Plugin instances waiting for it: 3.");
-        garage.Payload.MetadataJson.Should().Be("""{"replicas":[],"poolId":"garage"}""");
+        garage.Payload.MetadataJson.Should().Be("""{"replicas":[],"poolId":"garage","lostEverywhere":true}""");
         alerts.OpenCount("plugin.pool_not_connected").Should().Be(1);
     }
 
@@ -410,7 +410,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
 
         var garage = PoolAlert("garage")!;
         garage.Payload.Message.Should().Be("The pool 'garage' is not available on reeve-0, reeve-1: it was last available until 2026-10-09 07:55:00Z. Plugin instances waiting for it: 4.");
-        garage.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0","reeve-1"],"poolId":"garage"}""");
+        garage.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0","reeve-1"],"poolId":"garage","lostEverywhere":true}""");
     }
 
     [Fact]
@@ -1193,6 +1193,24 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
+    public async Task The_only_replica_failing_to_reach_a_gateway_marks_the_pool_lost_everywhere_and_a_fault_on_one_of_two_does_not()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.HostedHere.Add("garage");
+        reports.Set(Report(Own, clientFaults: [Unreachable("garage", T0, "10.0.0.7:30000")]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0"],"poolId":"garage","lostEverywhere":true}""");
+
+        reports.Set(Report("reeve-1"));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0"],"poolId":"garage"}""");
+    }
+
+    [Fact]
     public async Task Replicas_that_both_fail_to_reach_gateways_are_both_named_in_the_one_alert_of_the_pool()
     {
         poolFacts.Pools.Add(ConnectingPool("garage"));
@@ -1206,7 +1224,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
             "The gateway 10.0.0.7:30000 of pool 'garage' cannot be reached from replica reeve-0. "
             + "The gateway 10.0.0.8:30000 of pool 'garage' cannot be reached from replica reeve-0. "
             + "The gateway 10.0.0.7:30000 of pool 'garage' cannot be reached from replica reeve-1.");
-        PoolAlert("garage")!.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0","reeve-1"],"poolId":"garage"}""");
+        PoolAlert("garage")!.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0","reeve-1"],"poolId":"garage","lostEverywhere":true}""");
     }
 
     [Fact]

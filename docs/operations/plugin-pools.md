@@ -508,11 +508,13 @@ backend started, and from the moment its session ends.
   left is in neither list until its next start attempt, which is up to one recovery sweep
   (`Plugins:InstanceSweepInterval`, 60 seconds by default).
 - **Devices of a running instance.** The proxies of a pool one replica cannot reach read Unknown with "pool unreachable"
-  on that replica, and the instance stays recorded as running. Once `plugin.pool_not_connected` is open for the pool
-  (after its grace period and, on a pool that needs a process, once no replica hosts it or the replicas' pool clients
-  report a fault for longer than the alert's wait), every serving replica records the pool's instances as Faulted with
-  "pool unreachable" and their devices read Offline. When the alert clears and the pool lists the instances as running,
-  they and their devices come back. One replica's lost connection alone does not change the devices of the cluster.
+  on that replica, and the instance stays recorded as running. The alert alone does not change the devices: the devices
+  of the pool's instances read Offline only while the alert is marked as lost everywhere, which is the case when no
+  replica hosts the pool, or when every serving replica reports the pool as not connected or reports a client fault for
+  it older than the alert's wait. The replicas then record the instances as Faulted with "pool unreachable". An alert that
+  names only some replicas (a gateway one replica cannot reach while another does) leaves the devices as they are. When
+  the alert clears, or stops being lost everywhere, and the pool lists the instances as running, they and their devices
+  come back.
 - **The start.** A start for a pool that is not connected does not wait: it fails at once with
   `pool_not_running` and the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected
   (pool_not_running).", and the instance starts when the pool connects or at the first sweep after. The backend
