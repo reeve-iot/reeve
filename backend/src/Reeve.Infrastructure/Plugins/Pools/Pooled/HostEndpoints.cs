@@ -42,21 +42,27 @@ internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<Hos
             catch (Exception exception) when (exception is not PoolCallException && !cancellationToken.IsCancellationRequested)
             {
                 var fault = faultOf?.Invoke(exception) ?? HostFaultMapping.ToCallException(exception);
-                if (fault.Code == HostFaultCodes.HostFailed)
-                {
-                    if (exception is DeviceCommandTimeoutException)
-                    {
-                        LogFacadeTimedOut(logger, exception, target, binding.SubjectId);
-                    }
-                    else
-                    {
-                        LogFacadeFailed(logger, exception, target, binding.SubjectId);
-                    }
-                }
-
+                LogHostFailure(fault, exception, target, binding.SubjectId);
                 throw fault;
             }
         });
+
+    private void LogHostFailure(PoolCallException fault, Exception exception, string target, Guid subjectId)
+    {
+        if (fault.Code != HostFaultCodes.HostFailed)
+        {
+            return;
+        }
+
+        if (exception is DeviceCommandTimeoutException)
+        {
+            LogFacadeTimedOut(logger, exception, target, subjectId);
+        }
+        else
+        {
+            LogFacadeFailed(logger, exception, target, subjectId);
+        }
+    }
 
     private static BindingKinds KindOf(PooledBinding binding) =>
         binding.Kind == PooledBindingKind.Instance ? BindingKinds.Instance : BindingKinds.Type;
