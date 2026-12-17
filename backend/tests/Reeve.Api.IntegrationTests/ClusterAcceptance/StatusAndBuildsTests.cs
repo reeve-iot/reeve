@@ -674,7 +674,8 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
     private async Task<bool> EveryMemberReadListsAsync(long skipId, bool listed)
     {
         var read = await factory.Services.GetRequiredService<IClusterStatus>().ReadAsync(CancellationToken.None);
-        var reads = read.Members.SelectMany(member => member.Sections.Where(section => section.Name == "skips"))
+        var reads = read.Members.Where(member => ReplicaRunning.IsRunning(member))
+            .SelectMany(member => member.Sections.Where(section => section.Name == "skips"))
             .Where(section => section.Values.ValueKind == JsonValueKind.Object
                 && section.Values.TryGetProperty("open", out var open) && open.ValueKind == JsonValueKind.Array)
             .ToList();

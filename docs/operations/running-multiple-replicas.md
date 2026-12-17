@@ -740,7 +740,7 @@ dotnet Reeve.Api.dll --cluster-skip close --id <id> --by <name>
 dotnet Reeve.Api.dll --cluster-skip list
 ```
 
-`--from` comes from the Error log of the failing type, which names the type and the first unapplied seq. A successful open prints `Opened <id>`. Keep the id, or read it back with `list`. `list` prints each open skip (id, type, first seq, operator, time, reason) from the freshest member's `skips` status section, and exits 1 rather than print an empty list when no replica reports that section yet. A listing from a lagging member may still show a closed skip. Control characters are stripped from printed fields, because they arrive through the HTTP endpoint.
+`--from` comes from the Error log of the failing type, which names the type and the first unapplied seq. A successful open prints `Opened <id>`. Keep the id, or read it back with `list`. `list` prints each open skip (id, type, first seq, operator, time, reason) from the freshest running member's `skips` status section (a draining member is ignored), and exits 1 rather than print an empty list when no replica reports that section yet. A listing from a lagging member may still show a closed skip. Control characters are stripped from printed fields, because they arrive through the HTTP endpoint.
 
 | Exit code | Meaning |
 |---|---|
