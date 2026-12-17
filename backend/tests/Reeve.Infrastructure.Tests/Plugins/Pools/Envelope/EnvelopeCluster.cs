@@ -8,7 +8,12 @@ using NSubstitute;
 using Orleans;
 using Orleans.Configuration;
 using Orleans.Hosting;
+using Orleans.Providers;
 using Orleans.Runtime;
+using Orleans.Runtime.Hosting;
+using Orleans.Serialization.Serializers;
+using Orleans.Storage;
+using Reeve.PluginHost.Lifecycle;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
@@ -28,9 +33,10 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
     private readonly List<IHost> clientHosts = [];
     private readonly int gatewayPort;
 
-    private EnvelopeCluster(IHost silo, PoolHandlerRegistry handlers, PoolEnvelopeRuntime runtime, ObserverHostCaller host, int gatewayPort)
+    private EnvelopeCluster(IHost silo, PoolHandlerRegistry handlers, PoolEnvelopeRuntime runtime, ObserverHostCaller host, int gatewayPort, RecordingGrainStorage storage)
     {
         this.silo = silo;
+        Storage = storage;
         Handlers = handlers;
         Runtime = runtime;
         Host = host;
@@ -39,13 +45,20 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
 
     public PoolHandlerRegistry Handlers { get; }
 
+    public RecordingGrainStorage Storage { get; }
+
     public PoolEnvelopeRuntime Runtime { get; }
 
     public ObserverHostCaller Host { get; }
 
     public IServiceProvider SiloServices => silo.Services;
 
-    public static async Task<EnvelopeCluster> StartAsync(Action<PoolHandlerRegistry> registerInstance, Action<PoolHandlerRegistry> registerScope, TimeProvider? hostClock = null)
+    public static async Task<EnvelopeCluster> StartAsync(
+        Action<PoolHandlerRegistry> registerInstance,
+        Action<PoolHandlerRegistry> registerScope,
+        TimeProvider? hostClock = null,
+        PoolLifecycle? lifecycle = null,
+        TimeProvider? runtimeClock = null)
     {
         var (siloPort, gatewayPort) = FreePortPair();
         var handlers = new PoolHandlerRegistry();
@@ -58,23 +71,27 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         lifecycleHandlers.Seal();
         ObserverHostCaller? host = null;
         PoolEnvelopeRuntime? runtime = null;
+        RecordingGrainStorage? storage = null;
         var builder = Microsoft.Extensions.Hosting.Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         builder.UseOrleans(orleans =>
         {
             orleans.UseLocalhostClustering(siloPort, gatewayPort, null, Cluster, Cluster);
+            orleans.Services.AddGrainStorage(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME, (services, _) =>
+                storage = new RecordingGrainStorage(services.GetRequiredService<IGrainStorageSerializer>(), services.GetRequiredService<IActivatorProvider>()));
             orleans.AddPoolEnvelope(services =>
             {
                 var homes = new BindingHomes();
                 host = new ObserverHostCaller(new RegistryHostObservers(services.GetRequiredService<IGrainFactory>(), PoolId), homes, hostClock ?? TimeProvider.System);
-                runtime = new PoolEnvelopeRuntime(handlers, scopeHandlers, lifecycleHandlers, homes, TimeProvider.System, NullLogger.Instance);
+                runtime = new PoolEnvelopeRuntime(handlers, scopeHandlers, lifecycleHandlers, homes, runtimeClock ?? TimeProvider.System, NullLogger.Instance, lifecycle ?? ScriptedLifecycle.Idle());
                 return runtime;
             });
         });
         var silo = builder.Build();
         await silo.StartAsync();
         _ = silo.Services.GetRequiredService<PoolEnvelopeRuntime>();
-        return new EnvelopeCluster(silo, handlers, runtime!, host!, gatewayPort);
+        _ = silo.Services.GetRequiredKeyedService<IGrainStorage>(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME);
+        return new EnvelopeCluster(silo, handlers, runtime!, host!, gatewayPort, storage!);
     }
 
     public async Task<IClusterClient> ClientAsync(TimeProvider? messagingClock = null)

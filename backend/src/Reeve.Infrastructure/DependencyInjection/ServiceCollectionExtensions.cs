@@ -909,6 +909,15 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Files.PoolFileOffers>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Files.IPoolFileOffers>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.PoolFileOffers>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Files.PluginFilesHostEndpoints>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IInstanceSpecSource>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledInstanceSpecs(
+            () => sp.GetRequiredService<PluginInstanceManager>(),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.ManagerSpecRows(() => sp.GetRequiredService<PluginInstanceManager>()),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings>(),
+            () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.PoolHostObservers>(),
+            () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledInstanceSpecs>>()));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.InstanceSpecHostEndpoints(sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IInstanceSpecSource>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledBindingCleanup, Reeve.Infrastructure.Plugins.Pools.Pooled.OAuthRefreshContextCleanup>();
         Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressRegistration.AddPoolEgress(services);
         Reeve.Infrastructure.Plugins.Pools.Pooled.PoolStreamsRegistration.AddPoolStreams(services);

@@ -28,7 +28,7 @@ public sealed class PoolEnvelopeRuntimeTests : IAsyncLifetime
         scopes.Seal();
         var lifecycle = new PoolHandlerRegistry();
         lifecycle.Seal();
-        probing = new PoolEnvelopeRuntime(instances, scopes, lifecycle, new BindingHomes(), TimeProvider.System, NullLogger.Instance);
+        probing = new PoolEnvelopeRuntime(instances, scopes, lifecycle, new BindingHomes(), TimeProvider.System, NullLogger.Instance, ScriptedLifecycle.Idle());
         real = PoolEnvelopeRuntime.ForPool(new FixedObservers(null), PoolFileDirectory.Resolve("garage", Path.GetTempPath()), TimeProvider.System, NullLoggerFactory.Instance);
         return ValueTask.CompletedTask;
     }
@@ -124,7 +124,7 @@ public sealed class PoolEnvelopeRuntimeTests : IAsyncLifetime
         scopes.Seal();
         var lifecycle = new PoolHandlerRegistry();
         lifecycle.Seal();
-        await using var runtime = new PoolEnvelopeRuntime(instances, scopes, lifecycle, new BindingHomes(), TimeProvider.System, NullLogger.Instance);
+        await using var runtime = new PoolEnvelopeRuntime(instances, scopes, lifecycle, new BindingHomes(), TimeProvider.System, NullLogger.Instance, ScriptedLifecycle.Idle());
         var held = Enumerable.Range(0, limit).Select(_ => runtime.CallInstanceAsync(key, Call("test.hold", "{}"), CancellationToken.None))
             .Concat(Enumerable.Range(0, limit).Select(_ => runtime.CallScopeAsync("fixture.plugin", key, Call("test.hold", "{}"), CancellationToken.None))).ToList();
         for (var index = 0; index < 2 * limit; index++)

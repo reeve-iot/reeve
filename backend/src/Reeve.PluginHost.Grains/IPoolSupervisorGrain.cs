@@ -8,6 +8,7 @@ public interface IPoolSupervisorGrain : IGrainWithStringKey
     [Alias("Ensure")]
     Task<PoolObserved> Ensure(DesiredInstances desired);
 
+    [ResponseTimeout(Supervision.SupervisorTimings.OperateCeiling)]
     [Alias("Operate")]
-    Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation);
+    Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation, long generation);
 }

@@ -12,4 +12,8 @@ internal sealed class InertFileOffers : IPoolFileOffers
     public ValueTask<PoolFileOffer> ForAsync(
         PoolReplica replica, string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
         ValueTask.FromResult(new PoolFileOffer(assemblyPath, Unprepared));
+
+    public ValueTask<PoolFileOffer> ForAsync(
+        PoolReplicaId replicaId, string poolId, string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new PoolFileOffer(assemblyPath, Unprepared));
 }

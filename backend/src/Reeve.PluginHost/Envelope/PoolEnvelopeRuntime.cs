@@ -3,6 +3,8 @@ using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Lifecycle;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Types;
 
@@ -14,13 +16,17 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
 
     private static readonly int Inbound = new PoolSessionOptions().MaxConcurrentInbound;
 
+    private readonly ILogger logger;
     private readonly EnvelopeDispatcher instanceDispatcher;
     private readonly EnvelopeDispatcher scopeDispatcher;
     private readonly IReadOnlyList<object> owned;
 
-    public PoolEnvelopeRuntime(PoolHandlerRegistry instanceHandlers, PoolHandlerRegistry scopeHandlers, PoolHandlerRegistry lifecycleHandlers, BindingHomes homes, TimeProvider clock, ILogger logger, IReadOnlyList<object>? owned = null)
+    public PoolEnvelopeRuntime(PoolHandlerRegistry instanceHandlers, PoolHandlerRegistry scopeHandlers, PoolHandlerRegistry lifecycleHandlers, BindingHomes homes, TimeProvider clock, ILogger logger, PoolLifecycle lifecycle, IReadOnlyList<object>? owned = null)
     {
         Homes = homes;
+        Clock = clock;
+        Lifecycle = lifecycle;
+        this.logger = logger;
         LifecycleHandlers = lifecycleHandlers;
         instanceDispatcher = new EnvelopeDispatcher(instanceHandlers, clock, logger, Inbound, BusyText);
         scopeDispatcher = new EnvelopeDispatcher(scopeHandlers, clock, logger, Inbound, BusyText);
@@ -28,6 +34,12 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
     }
 
     public BindingHomes Homes { get; }
+
+    public TimeProvider Clock { get; }
+
+    public ILogger Logger => logger;
+
+    public PoolLifecycle Lifecycle { get; }
 
     public PoolHandlerRegistry LifecycleHandlers { get; }
 
@@ -52,7 +64,7 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         instanceHandlers.Seal();
         scopeHandlers.Seal();
         lifecycleHandlers.Seal();
-        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), [types, instances, files, caller]);
+        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(new PoolInstanceRuntime(instances), new HostInstanceSpecs(caller, homes), PoolBuild.Current), [types, instances, files, caller]);
     }
 
     public async Task<CallResult> CallInstanceAsync(Guid instanceId, PoolCall call, CancellationToken cancellationToken) =>

@@ -1,0 +1,185 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Grains.Supervision;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.Workloads.Abstractions;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
+
+internal interface IInstanceSpecSource
+{
+    Task<InstanceSpecResponse> AssembleAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken);
+
+    Task ReleaseAsync(InstanceReleaseRequest request, PoolReplicaId observer);
+}
+
+internal readonly record struct SpecRow(Reeve.Cluster.IGeneration? BuiltOn, PluginInstanceRow? Row);
+
+internal interface IInstanceSpecRows
+{
+    Task<SpecRow> ReadAsync(Guid instanceId, CancellationToken cancellationToken);
+}
+
+internal sealed class ManagerSpecRows(Func<PluginInstanceManager> managerOf) : IInstanceSpecRows
+{
+    public async Task<SpecRow> ReadAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        var manager = managerOf();
+        var builtOn = manager.GenerationGuard.BeginBuild();
+        return builtOn is null
+            ? new SpecRow(null, null)
+            : new SpecRow(builtOn, await manager.InstanceRows.LoadForStartAsync(instanceId, builtOn, cancellationToken).ConfigureAwait(false));
+    }
+}
+
+internal static class InstanceSpecAdmission
+{
+    public static PoolCallException? Refusal(
+        InstanceSpecRequest request, SpecRow read, string? assignedPoolId, string? askingPoolId)
+    {
+        var caughtUp = read.BuiltOn is { } built && built.Head >= request.Generation;
+        return (read.Row, assignedPoolId, askingPoolId) switch
+        {
+            (null, _, _) => Refused(caughtUp, $"Plugin instance {request.InstanceId} is not known to the backend."),
+            ({ IsEnabled: false }, _, _) => Refused(caughtUp, $"Plugin instance {request.InstanceId} is disabled."),
+            ({ } row, _, _) when !string.Equals(row.PluginTypeId, request.PluginTypeId, StringComparison.Ordinal) =>
+                Refused(caughtUp, $"Plugin instance {request.InstanceId} is not an instance of '{request.PluginTypeId}'."),
+            (_, var assigned, { } asking) when string.Equals(assigned, asking, StringComparison.Ordinal) => null,
+            _ => Refused(caughtUp, $"The plugin type '{request.PluginTypeId}' is not assigned to the pool that asked for the spec."),
+        };
+    }
+
+    public static PoolCallException Unavailable(string message) => new(InstanceFaults.SpecUnavailable, message);
+
+    private static PoolCallException Refused(bool caughtUp, string message) => caughtUp
+        ? new PoolCallException(InstanceFaults.NotStartable, message)
+        : Unavailable($"{message} The backend has not caught up with the desired set yet.");
+}
+
+internal sealed partial class PooledInstanceSpecs(
+    Func<PluginInstanceManager> managerOf,
+    IInstanceSpecRows rows,
+    PooledBindings bindings,
+    Func<PoolHostObservers> observersOf,
+    Func<IPoolAssignments> assignmentsOf,
+    IReplicaIdentity replica,
+    ILogger<PooledInstanceSpecs> logger) : IInstanceSpecSource
+{
+    private PluginInstanceManager manager => managerOf();
+
+    [SingleNodeState("The event sinks of the instance bindings this process issued to its pool observers, kept until the pool releases the binding. A peer replica issues and releases its own, and a restarted process holds none because every binding it issued ended with it.")]
+    private readonly ConcurrentDictionary<Guid, IAsyncDisposable> sinks = new();
+
+    public async Task<InstanceSpecResponse> AssembleAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await AssembleCoreAsync(request, observer, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PooledPluginCallException exception)
+        {
+            throw new PoolCallException(exception.Code, exception.Message);
+        }
+    }
+
+    public async Task ReleaseAsync(InstanceReleaseRequest request, PoolReplicaId observer)
+    {
+        if (bindings.Find(request.BindingId, observer) is not { } binding || binding.SubjectId != request.InstanceId)
+        {
+            return;
+        }
+
+        bindings.Unbind(binding);
+        await DisposeAsync(binding.HostServices, sinks.TryRemove(request.BindingId, out var sink) ? sink : null).ConfigureAwait(false);
+    }
+
+    private async Task<InstanceSpecResponse> AssembleCoreAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)
+    {
+        var instanceId = request.InstanceId;
+        var read = await rows.ReadAsync(instanceId, cancellationToken).ConfigureAwait(false);
+        if (InstanceSpecAdmission.Refusal(request, read, assignmentsOf().PoolOf(request.PluginTypeId), observersOf().PoolOf(observer)) is { } refusal)
+        {
+            throw refusal;
+        }
+
+        var builtOn = read.BuiltOn;
+
+        var factory = FactoryOf(instanceId, request.PluginTypeId);
+        var sensitiveFields = factory.ConfigurationSchema
+            .Where(field => field.Sensitive)
+            .Select(field => field.Name)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var config = await new PluginInstanceConfigReader(manager, instanceId, request.PluginTypeId)
+            .ReadAsync(factory, sensitiveFields, cancellationToken).ConfigureAwait(false);
+        var issues = manager.CreateIssueRegistry(instanceId, request.PluginTypeId);
+        if (await PluginInstanceStartInputs.RefuseUnreadableSecretsAsync(instanceId, config.Read.UnreadableFields, issues, cancellationToken).ConfigureAwait(false) is { } unreadable)
+        {
+            throw new PoolCallException(InstanceFaults.SecretsUnreadable, unreadable);
+        }
+
+        var builtIn = PluginRequestedPermissionsResolver.FromFactory(factory);
+        var systemUserId = await manager.SystemUserResolver.GetSystemUserIdAsync(cancellationToken).ConfigureAwait(false);
+        var (repositoryId, requested, _) = await manager.ResolveRequestedAsync(builtIn, request.PluginTypeId, logFailure: true, cancellationToken).ConfigureAwait(false);
+        using var scope = manager.ScopeFactory.CreateScope();
+        var sink = manager.CreateEventSink(instanceId, request.PluginTypeId, scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>());
+        IPluginHostServices? host = null;
+        try
+        {
+            host = await PluginInstanceStartInputs.CreateHostServicesAsync(
+                manager, instanceId, request.PluginTypeId, repositoryId, requested, systemUserId, sink, issues, builtOn, config.Config, factory.ConfigurationSchema, cancellationToken).ConfigureAwait(false);
+            var assembled = await factory.AssembleSpecAsync(instanceId, config.Config, host, observer, cancellationToken).ConfigureAwait(false);
+            sinks[assembled.Binding.BindingId] = sink;
+            await PluginInstanceStartInputs.ClearUnreadableSecretsIssueAsync(instanceId, issues, logger).ConfigureAwait(false);
+            return new InstanceSpecResponse(assembled.Request, replica.ReplicaId);
+        }
+        catch
+        {
+            await DisposeAsync(host, sink).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private PooledPluginFactory FactoryOf(Guid instanceId, string pluginTypeId)
+    {
+        var resolved = manager.ResolveAssemblyPathAndPin(pluginTypeId);
+        return resolved switch
+        {
+            PluginAssemblyPathSelection.Resolved selected => manager.SelectNativeType(instanceId, pluginTypeId, selected.Path) switch
+            {
+                PooledTypeSelection.Selected { Factory: PooledPluginFactory pooled } => pooled,
+                PooledTypeSelection.Refused refused => throw InstanceSpecAdmission.Unavailable(refused.Problem),
+                _ => throw InstanceSpecAdmission.Unavailable($"The plugin type '{pluginTypeId}' does not run in a pool."),
+            },
+            PluginAssemblyPathSelection.Refused refused => throw InstanceSpecAdmission.Unavailable(PluginInstanceManager.DescribeEntryRefusal(refused.Reason).Reason),
+            _ => throw InstanceSpecAdmission.Unavailable(manager.NotLoadedText(pluginTypeId)),
+        };
+    }
+
+    private async Task DisposeAsync(IPluginHostServices? host, IAsyncDisposable? sink)
+    {
+        foreach (var resource in new object?[] { host, sink })
+        {
+            try
+            {
+                if (resource is IAsyncDisposable disposable)
+                {
+                    await disposable.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                LogDisposeFailed(logger, exception);
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Disposing a part of a released instance binding failed.")]
+    private static partial void LogDisposeFailed(ILogger logger, Exception exception);
+}

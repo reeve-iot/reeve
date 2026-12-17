@@ -356,19 +356,9 @@ internal sealed class PluginInstanceStartAttempt(
 
     private async Task<PluginInstanceManager.CallExit?> RefuseUnreadableSecretsAsync(PluginIssueRegistry issueRegistry)
     {
-        var unreadableSecretFields = startConfig.Read.UnreadableFields;
-        if (unreadableSecretFields.Count == 0)
+        if (await PluginInstanceStartInputs.RefuseUnreadableSecretsAsync(instanceId, startConfig.Read.UnreadableFields, issueRegistry, cancellationToken).ConfigureAwait(false) is not { } reason)
             return null;
 
-        var fields = string.Join(", ", unreadableSecretFields.OrderBy(name => name, StringComparer.OrdinalIgnoreCase));
-        var reason = $"Plugin instance {instanceId} cannot start because secret field(s) {fields} cannot be decrypted. Re-enter them or restore the data-protection key ring.";
-        await issueRegistry.RaiseIssueAsync(
-            "secret_unreadable",
-            Reeve.PluginAbstractions.Repairs.IssueSeverity.Error,
-            reason,
-            fixHint: "Re-enter the named secret fields, or restore the data-protection key ring that encrypted them.",
-            metadata: new Dictionary<string, object?> { ["fields"] = unreadableSecretFields.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray() },
-            cancellationToken: cancellationToken).ConfigureAwait(false);
         owner.FaultedPlugins[instanceId] = new StandingFault(pluginTypeId, reason);
         return owner.Faulted(instanceId, pluginTypeId, recordVersion: loadedVersion, occurrenceVersion: loadedVersion, reason);
     }
@@ -389,24 +379,8 @@ internal sealed class PluginInstanceStartAttempt(
     {
         eventSink = owner.CreateEventSink(instanceId, pluginTypeId, ingestViewCache);
 
-        var pluginLogger = owner.LoggerFactory.CreateLogger($"Plugin.{pluginTypeId}.{instanceId:N}");
-
-        hostServices = createdHostServices = await owner.HostServicesFactory.CreateAsync(
-            new PluginHostServicesContext(
-                PluginHostServicesFlow.SteadyState,
-                InstanceId: instanceId,
-                IdIsPluginInstance: true,
-                RepositoryId: repositoryId,
-                PluginTypeId: pluginTypeId,
-                Requested: requestedPermissions,
-                SystemUserId: systemUserId,
-                Logger: pluginLogger,
-                DeviceEvents: eventSink,
-                IssueRegistry: issueRegistry,
-                BuiltOn: builtOn,
-                Config: config,
-                ConfigSchema: configSchema),
-            cancellationToken).ConfigureAwait(false);
+        hostServices = createdHostServices = await PluginInstanceStartInputs.CreateHostServicesAsync(
+            owner, instanceId, pluginTypeId, repositoryId, requestedPermissions, systemUserId, eventSink, issueRegistry, builtOn, config, configSchema, cancellationToken).ConfigureAwait(false);
 
         inPluginCode = true;
         plugin = factory!.Create(instanceId, config, hostServices);
@@ -418,17 +392,8 @@ internal sealed class PluginInstanceStartAttempt(
         inPluginCode = false;
     }
 
-    private async Task ClearSecretUnreadableIssueAsync(PluginIssueRegistry issueRegistry)
-    {
-        try
-        {
-            await issueRegistry.ClearIssueAsync("secret_unreadable", CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            Logger.LogWarning(ex, "Could not clear the secret_unreadable repair issue of plugin instance {InstanceId}.", instanceId);
-        }
-    }
+    private Task ClearSecretUnreadableIssueAsync(PluginIssueRegistry issueRegistry) =>
+        PluginInstanceStartInputs.ClearUnreadableSecretsIssueAsync(instanceId, issueRegistry, Logger);
 
     private void Publish()
     {

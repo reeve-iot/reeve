@@ -1,10 +1,11 @@
 using System.Collections.Concurrent;
+using Reeve.PluginHost.Grains.Supervision;
 
 namespace Reeve.Infrastructure.Plugins;
 
 internal sealed class PluginRecoveryBackoff
 {
-    internal static readonly TimeSpan Cap = TimeSpan.FromMinutes(15);
+    internal static readonly TimeSpan Cap = StartBackoff.Cap;
 
     private readonly ConcurrentDictionary<Guid, FailedStart> failures = new();
     private readonly ConcurrentDictionary<Guid, string> reportedRefusals = new();
@@ -12,11 +13,8 @@ internal sealed class PluginRecoveryBackoff
 
     private sealed record FailedStart(int Attempts, DateTimeOffset RetryAtUtc, long? BuiltOnRevision);
 
-    internal static TimeSpan DelayAfter(int failedAttempts, TimeSpan sweepInterval)
-    {
-        var intervals = Math.Pow(2, Math.Clamp(failedAttempts - 1, 0, 20)) - 1;
-        return TimeSpan.FromTicks((long)Math.Min(sweepInterval.Ticks * intervals, Cap.Ticks));
-    }
+    internal static TimeSpan DelayAfter(int failedAttempts, TimeSpan sweepInterval) =>
+        StartBackoff.DelayAfter(failedAttempts, sweepInterval);
 
     public void RecordFailure(Guid instanceId, long? builtOnRevision, TimeSpan sweepInterval, DateTimeOffset now)
     {
