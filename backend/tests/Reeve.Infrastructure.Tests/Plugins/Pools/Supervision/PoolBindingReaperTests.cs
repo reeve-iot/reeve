@@ -21,6 +21,31 @@ public sealed class PoolBindingReaperTests
     public PoolBindingReaperTests() => reaper = new PoolBindingReaper(() => specs, () => observers, clock);
 
     [Fact]
+    public async Task A_pool_that_returns_after_its_bindings_were_released_hands_back_those_instances_once()
+    {
+        var instance = Guid.NewGuid();
+        specs.ReleaseAllAsync(Arg.Any<PoolReplicaId>()).Returns(Task.FromResult<IReadOnlyList<Guid>>([instance]));
+        await reaper.PassAsync(Known, new HashSet<string>(), CancellationToken.None);
+        clock.Advance(PoolBindingReaper.Grace);
+        (await reaper.PassAsync(Known, new HashSet<string>(), CancellationToken.None)).Should().BeEmpty();
+
+        var returned = await reaper.PassAsync(Known, Known, CancellationToken.None);
+        var again = await reaper.PassAsync(Known, Known, CancellationToken.None);
+
+        returned.Should().Equal(instance);
+        again.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_pool_that_returns_within_the_grace_hands_back_nothing()
+    {
+        await reaper.PassAsync(Known, new HashSet<string>(), CancellationToken.None);
+        clock.Advance(PoolBindingReaper.Grace - TimeSpan.FromSeconds(1));
+
+        (await reaper.PassAsync(Known, Known, CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task The_bindings_of_a_pool_whose_client_is_lost_are_released_once_after_the_grace_and_not_before()
     {
         await reaper.PassAsync(Known, new HashSet<string>(), CancellationToken.None);

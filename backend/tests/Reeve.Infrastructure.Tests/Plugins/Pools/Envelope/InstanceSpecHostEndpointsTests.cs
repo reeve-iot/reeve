@@ -69,7 +69,7 @@ public sealed class InstanceSpecHostEndpointsTests
 
     private sealed class RecordingSource : IInstanceSpecSource
     {
-        public Task ReleaseAllAsync(PoolReplicaId observer) => Task.CompletedTask;
+        public Task<IReadOnlyList<Guid>> ReleaseAllAsync(PoolReplicaId observer) => Task.FromResult<IReadOnlyList<Guid>>([]);
 
         public InstanceSpecResponse? Response { get; set; }
 

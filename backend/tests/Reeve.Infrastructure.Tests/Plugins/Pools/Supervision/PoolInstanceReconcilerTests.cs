@@ -31,6 +31,8 @@ public sealed class PoolInstanceReconcilerTests
     private readonly FakeSupervisors supervisors = new();
     private readonly FakeSink sink = new();
     private readonly FakeLossAlerts lossAlerts = new();
+    private readonly IPoolBindingReaper reaper = Substitute.For<IPoolBindingReaper>();
+    private readonly IPoolOperations operations = Substitute.For<IPoolOperations>();
     private readonly FakeRegistrations registrations = new();
     private readonly FakeRoster roster = new(PoolId);
     private readonly CollectedLog log = new();
@@ -49,11 +51,46 @@ public sealed class PoolInstanceReconcilerTests
         phase.Current.Returns(ReplicaPhase.Serving);
         safeMode.IsActive.Returns(false);
         builds.Loaded[Type] = new PooledTypeLoad.Loaded("1.0.0");
+        Reaped();
+        operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<PoolOperation>(new PoolOperation.Accepted()));
         Generation(41, installed: "1.0.0");
     }
 
     private PoolInstanceReconciler Reconciler() =>
-        new(roster, supervisors, registrations, builds, generations, proxies, sink, lossAlerts, signal, resets, Substitute.For<IPoolBindingReaper>(), phase, safeMode, clock, log);
+        new(roster, supervisors, registrations, builds, generations, proxies, sink, lossAlerts, signal, resets, reaper, operations, phase, safeMode, clock, log);
+
+    private void Reaped(params Guid[] instances) =>
+        reaper.PassAsync(Arg.Any<IReadOnlySet<string>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Guid>>(instances));
+
+    [Fact]
+    public async Task The_instances_whose_bindings_were_released_while_the_pool_was_away_are_reloaded_when_it_returns()
+    {
+        Reaped(instance);
+
+        await Reconciler().PassAsync(CancellationToken.None);
+
+        await operations.Received(1).OperateAsync(instance, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_pass_that_reaps_nothing_reloads_nothing()
+    {
+        await Reconciler().PassAsync(CancellationToken.None);
+
+        await operations.DidNotReceiveWithAnyArgs().OperateAsync(default, default, default);
+    }
+
+    [Fact]
+    public async Task A_reload_the_pool_does_not_accept_is_logged_and_does_not_fail_the_pass()
+    {
+        Reaped(instance);
+        operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<PoolOperation>(new PoolOperation.Refused("instance_not_running", "Not running.")));
+
+        await Reconciler().PassAsync(CancellationToken.None);
+
+        supervisors.Ensured.Should().ContainSingle();
+        log.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Information);
+    }
 
     private void Generation(long head, string? installed)
     {

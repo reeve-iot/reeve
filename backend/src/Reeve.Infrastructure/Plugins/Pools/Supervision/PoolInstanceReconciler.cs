@@ -24,6 +24,7 @@ internal sealed partial class PoolInstanceReconciler(
     PoolEnsureSignal signal,
     PoolBackoffResets resets,
     IPoolBindingReaper reaper,
+    IPoolOperations operations,
     IReplicaPhase phase,
     ISafeModeState safeMode,
     TimeProvider clock,
@@ -56,12 +57,29 @@ internal sealed partial class PoolInstanceReconciler(
             proxies.Retain(roster.Known());
             var connectedIds = connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal);
             proxies.Reach(connectedIds);
-            await reaper.PassAsync(roster.Known(), connectedIds, cancellationToken).ConfigureAwait(false);
+            var reload = await reaper.PassAsync(roster.Known(), connectedIds, cancellationToken).ConfigureAwait(false);
             await Task.WhenAll(connected.Select(pool => ReconcileAndSpendAsync(pool, inputs, requested, cancellationToken))).ConfigureAwait(false);
+            await Task.WhenAll(reload.Select(instanceId => ReloadAsync(instanceId, cancellationToken))).ConfigureAwait(false);
         }
         finally
         {
             round.Release();
+        }
+    }
+
+    private async Task ReloadAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var answer = await operations.OperateAsync(instanceId, PoolOperationKind.Reload, cancellationToken).ConfigureAwait(false);
+            if (answer is not PoolOperation.Accepted)
+            {
+                LogNotReloaded(logger, instanceId, answer.GetType().Name);
+            }
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
+        {
+            LogNotReloadedFailed(logger, exception, instanceId);
         }
     }
 
@@ -207,6 +225,12 @@ internal sealed partial class PoolInstanceReconciler(
             log();
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The plugin instance {InstanceId} was not reloaded for fresh bindings after its pool returned ({Answer}); a reload or a restart of the instance does it.")]
+    private static partial void LogNotReloaded(ILogger logger, Guid instanceId, string answer);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The plugin instance {InstanceId} could not be reloaded for fresh bindings after its pool returned.")]
+    private static partial void LogNotReloadedFailed(ILogger logger, Exception exception, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The open pool alerts could not be read; the instances of an unreachable pool keep their recorded state until the next pass.")]
     private static partial void LogLossesUnread(ILogger logger, Exception exception);
