@@ -874,7 +874,9 @@ a settings-level action, and force-adopt needs `workloads.approve`.
 
 `network.mode` is `cluster`, `hostNetwork` or `operatorNetwork`, with optional attachments. These are
 reserved parameters rather than manifest fields, so any published plugin is attachable without a new
-release.
+release. Under `operatorNetwork` the attachments are the reserved `network.attachments` list plus the networks
+named in the manifest's attachment slots (such as `camerasNetwork` and `lanNetwork`); both appear on the consent
+screen. A slot filled under another mode is not applied.
 
 Reeve never creates or deletes a network. Under an attachment the provider's own network stays beside it,
 never replaced, because replacing it would cut the workload off from a backend on the same host. Reeve

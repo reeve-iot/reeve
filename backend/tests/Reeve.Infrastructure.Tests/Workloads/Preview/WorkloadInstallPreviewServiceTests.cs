@@ -937,6 +937,30 @@ public sealed class WorkloadInstallPreviewServiceTests
     }
 
     [Fact]
+    public async Task Preflight_checks_the_slot_name_of_a_slot_only_operatorNetwork_install()
+    {
+        var evaluator = ScriptedEvaluator(ExistsAndEligibility());
+        var svc = Build(
+            ManifestJson(AttachableWorkloadJson()),
+            pluginArtifactRegistryHost: "ghcr.io",
+            enumeration: Enumeration("iot-macvlan"),
+            evaluator: evaluator);
+
+        var result = await svc.GetPreflightAsync(RepoId, Version, KubernetesProvider.Id, new Dictionary<string, string?>
+        {
+            ["network.mode"] = "operatorNetwork",
+            ["lan"] = "iot-macvlan",
+        });
+
+        result.Ok.Should().BeTrue();
+        var request = evaluator.ReceivedCalls()
+            .Select(call => call.GetArguments()[0])
+            .OfType<NetworkAttachmentEvaluationRequest>()
+            .Should().ContainSingle().Subject;
+        request.Attachments.Select(attachment => attachment.Name).Should().Equal("iot-macvlan");
+    }
+
+    [Fact]
     public async Task Preflight_makes_NO_network_evaluation_at_all_for_a_non_operatorNetwork_install()
     {
         var evaluator = ScriptedEvaluator(ExistsAndEligibility());

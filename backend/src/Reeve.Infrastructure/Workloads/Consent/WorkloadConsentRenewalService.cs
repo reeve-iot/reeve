@@ -182,7 +182,7 @@ public sealed class WorkloadConsentRenewalService(
         }
 
         var members = new List<IReadOnlyDictionary<string, WorkloadPrivilegeRequirements>>();
-        var attachmentNamesByWorkload = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        var rowsByWorkload = new Dictionary<string, WorkloadInstance>(StringComparer.Ordinal);
         foreach (var instanceId in instanceIds)
         {
             var rows = await workloadInstances.ListByPluginInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false);
@@ -196,12 +196,7 @@ public sealed class WorkloadConsentRenewalService(
                 }
 
                 members.Add(new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal) { [row.WorkloadId] = desired });
-                var inputs = await inputsProvider.GetInputsAsync(row, cancellationToken).ConfigureAwait(false);
-                attachmentNamesByWorkload.TryAdd(
-                    row.WorkloadId,
-                    inputs.Inputs is { } resolvedInputs
-                        ? ConsentedAttachmentNames.Applied(resolvedInputs.WorkloadManifest, row.GetResolvedParameters())
-                        : []);
+                rowsByWorkload.TryAdd(row.WorkloadId, row);
             }
         }
 
@@ -216,7 +211,12 @@ public sealed class WorkloadConsentRenewalService(
 
             var reason = ReinstallReason(consented, desired);
             var toRecord = reason is null ? TypeWorkloadRequirementsJoin.Join(consented, desired) : null;
-            uncovered.Add(new UncoveredWorkload(workloadId, desired, toRecord, reason, attachmentNamesByWorkload[workloadId], violations));
+            var row = rowsByWorkload[workloadId];
+            var inputs = await inputsProvider.GetInputsAsync(row, cancellationToken).ConfigureAwait(false);
+            var attachmentNames = inputs.Inputs is { } resolvedInputs
+                ? ConsentedAttachmentNames.Applied(resolvedInputs.WorkloadManifest, row.GetResolvedParameters())
+                : [];
+            uncovered.Add(new UncoveredWorkload(workloadId, desired, toRecord, reason, attachmentNames, violations));
         }
 
         return new Judged(grant, uncovered);
