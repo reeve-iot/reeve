@@ -159,7 +159,7 @@ internal static class WorkloadDeploymentConsent
                 .ToDictionary(kvp => kvp.Key, kvp => kvp.Value!, StringComparer.Ordinal);
             var requirements = Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements.FromWorkload(workload, resolvedForProfile, provider);
             profiles[workload.Id] = requirements;
-            if (Reeve.Infrastructure.Workloads.Consent.ConsentedAttachmentNames.Of(requirements, resolved) is { } names)
+            if (Reeve.Infrastructure.Workloads.Consent.ConsentedAttachmentNames.Of(workload, requirements, resolved) is { } names)
             {
                 attachmentNames[workload.Id] = names;
             }

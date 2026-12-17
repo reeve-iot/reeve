@@ -213,7 +213,7 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
         IReadOnlyDictionary<string, string?> resolvedParameters)
     {
         ArgumentNullException.ThrowIfNull(manifest);
-        return ConsentPrivilegeCatalog.Project(profile, resolvedParameters);
+        return ConsentPrivilegeCatalog.Project(profile, ConsentedAttachmentNames.Applied(manifest, resolvedParameters));
     }
 
     private static ConsentVolumeItem ToVolumeItem(WorkloadVolume volume) => new()
@@ -339,9 +339,7 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
             return [];
         }
 
-        var names = WorkloadNetworkAttachmentGrammar.SplitNames(
-            wl.ResolvedParameters.GetValueOrDefault(
-                WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter));
+        var names = ConsentedAttachmentNames.Applied(wl.Manifest, wl.ResolvedParameters);
 
         var enumeration = readEnumeration();
         if (enumeration is null)

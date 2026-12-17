@@ -150,10 +150,10 @@ public static class ConsentPrivilegeCatalog
 
     public static IReadOnlyList<ConsentPrivilegeItem> Project(
         WorkloadPrivilegeRequirements profile,
-        IReadOnlyDictionary<string, string?> resolvedParameters)
+        IReadOnlyList<string> attachmentNames)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        ArgumentNullException.ThrowIfNull(resolvedParameters);
+        ArgumentNullException.ThrowIfNull(attachmentNames);
 
         var items = new List<ConsentPrivilegeItem>();
 
@@ -161,7 +161,7 @@ public static class ConsentPrivilegeCatalog
 
         AppendHardwareItems(items, profile);
 
-        AppendNetworkItems(items, profile, resolvedParameters);
+        AppendNetworkItems(items, profile, attachmentNames);
 
         if (profile.Mdns)
             items.Add(Mdns.Render());
@@ -229,14 +229,10 @@ public static class ConsentPrivilegeCatalog
     private static void AppendNetworkItems(
         List<ConsentPrivilegeItem> items,
         WorkloadPrivilegeRequirements profile,
-        IReadOnlyDictionary<string, string?> resolvedParameters)
+        IReadOnlyList<string> names)
     {
         if (profile.NetworkMode != WorkloadNetworkMode.OperatorNetwork)
             return;
-
-        resolvedParameters.TryGetValue(
-            WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter, out var attachmentsValue);
-        var names = WorkloadNetworkAttachmentGrammar.SplitNames(attachmentsValue);
 
         items.Add(NetworkModeOperatorNetwork.RenderWith(
             names.Count == 0 ? string.Empty : ": " + string.Join(", ", names)));
