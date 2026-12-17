@@ -16,8 +16,6 @@ internal sealed partial class InstanceLifecycle(
     TimeProvider clock,
     ILogger logger)
 {
-    internal static readonly TimeSpan DrainCaptureBudget = TimeSpan.FromSeconds(5);
-
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -25,14 +23,14 @@ internal sealed partial class InstanceLifecycle(
 
     public bool IsRunning => Volatile.Read(ref live) is not null;
 
-    public Task<InstanceState> StartAsync(InstanceBuild build) =>
-        SerializedAsync(async () => live is { } running ? RunningState(running) : await BeginAsync(build, null).ConfigureAwait(true));
+    public Task<InstanceState> StartAsync(InstanceBuild build, long generation) =>
+        SerializedAsync(async () => live is { } running ? RunningState(running) : await BeginAsync(build, generation, null).ConfigureAwait(true));
 
     public Task<InstanceState> StopAsync() =>
         SerializedAsync(async () => live is null ? new InstanceState.Stopped() : await StopLiveAsync().ConfigureAwait(true));
 
-    public Task<InstanceState> ReloadAsync(InstanceBuild build) =>
-        SerializedAsync(() => ReloadCoreAsync(build));
+    public Task<InstanceState> ReloadAsync(InstanceBuild build, long generation) =>
+        SerializedAsync(() => ReloadCoreAsync(build, generation));
 
     public async Task<InstanceHealth> HealthAsync()
     {
@@ -63,11 +61,11 @@ internal sealed partial class InstanceLifecycle(
             return failed;
         }
 
-        await KeepAsync(captured).ConfigureAwait(true);
+        await QuietlyAsync(KeepAsync(captured)).ConfigureAwait(true);
         return new InstanceState.Stopped();
     }
 
-    private async Task<InstanceState> ReloadCoreAsync(InstanceBuild build)
+    private async Task<InstanceState> ReloadCoreAsync(InstanceBuild build, long generation)
     {
         var captured = live is null ? null : await CaptureAsync().ConfigureAwait(true);
         if (await DisposeLiveAsync().ConfigureAwait(true) is { } failed)
@@ -75,49 +73,79 @@ internal sealed partial class InstanceLifecycle(
             return failed;
         }
 
-        var began = await BeginAsync(build, captured).ConfigureAwait(true);
+        var began = await BeginAsync(build, generation, captured).ConfigureAwait(true);
         if (began is InstanceState.Failed && captured is not null)
         {
-            await KeepAsync(captured).ConfigureAwait(true);
+            await QuietlyAsync(KeepAsync(captured)).ConfigureAwait(true);
         }
 
         return began;
     }
 
-    private async Task<InstanceState> BeginAsync(InstanceBuild build, byte[]? carried)
+    private async Task<InstanceState> BeginAsync(InstanceBuild build, long generation, byte[]? carried)
     {
         Guid? binding = null;
-        var created = false;
+        var attempted = false;
         try
         {
-            var spec = await specs.PullAsync(instanceId, build, CancellationToken.None).ConfigureAwait(true) switch
+            var spec = await BoundAsync(token => specs.PullAsync(instanceId, build, generation, token)).ConfigureAwait(true) switch
             {
                 InstanceSpecResult.Spec pulled => pulled.Create,
                 InstanceSpecResult.Refused refused => throw new StartRefused(refused.Fault),
                 var other => throw new InvalidOperationException($"The spec result {other.GetType().Name} is not a known case."),
             };
             binding = spec.BindingId;
-            var capabilities = await runtime.CreateAsync(spec, CancellationToken.None).ConfigureAwait(true);
-            created = true;
-            var health = await runtime.StartAsync(instanceId, CancellationToken.None).ConfigureAwait(true);
-            await RestoreAsync(carried).ConfigureAwait(true);
+            attempted = true;
+            var capabilities = await BoundAsync(token => runtime.CreateAsync(spec, token)).ConfigureAwait(true);
+            var health = await BoundAsync(token => runtime.StartAsync(instanceId, token)).ConfigureAwait(true);
             var running = new Live(build, spec.BindingId, capabilities, HealthOf(health));
             Volatile.Write(ref live, running);
+            await RestoreAsync(carried).ConfigureAwait(true);
             return RunningState(running);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception)
         {
             LogStartFailed(logger, exception, instanceId);
-            await AbandonAsync(created, binding).ConfigureAwait(true);
+            Volatile.Write(ref live, null);
+            await AbandonAsync(attempted, binding).ConfigureAwait(true);
             return new InstanceState.Failed(FaultOf(exception));
         }
     }
 
-    private async Task AbandonAsync(bool created, Guid? binding)
+    private async Task AbandonAsync(bool attempted, Guid? binding)
     {
-        await QuietlyAsync(created ? runtime.DisposeAsync(instanceId, CancellationToken.None) : Task.CompletedTask).ConfigureAwait(true);
-        await QuietlyAsync(binding is { } bound ? specs.ReleaseAsync(instanceId, bound, CancellationToken.None) : Task.CompletedTask).ConfigureAwait(true);
+        if (attempted)
+        {
+            await QuietlyAsync(BoundAsync(token => runtime.DisposeAsync(instanceId, token))).ConfigureAwait(true);
+        }
+
+        if (binding is { } bound)
+        {
+            await QuietlyAsync(BoundAsync(token => specs.ReleaseAsync(instanceId, bound, token))).ConfigureAwait(true);
+        }
     }
+
+    private static async Task<T> BoundAsync<T>(Func<CancellationToken, Task<T>> step, TimeProvider time)
+    {
+        using var budget = new CancellationTokenSource(SupervisorTimings.StepBudget, time);
+        try
+        {
+            return await step(budget.Token).WaitAsync(budget.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested)
+        {
+            throw new TimeoutException($"A lifecycle step did not finish within {SupervisorTimings.StepBudget}.");
+        }
+    }
+
+    private Task<T> BoundAsync<T>(Func<CancellationToken, Task<T>> step) => BoundAsync(step, clock);
+
+    private async Task BoundAsync(Func<CancellationToken, Task> step) =>
+        await BoundAsync<int>(async token =>
+        {
+            await step(token).ConfigureAwait(true);
+            return 0;
+        }).ConfigureAwait(true);
 
     private async Task<InstanceState.Failed?> DisposeLiveAsync()
     {
@@ -128,27 +156,27 @@ internal sealed partial class InstanceLifecycle(
 
         try
         {
-            await runtime.DisposeAsync(instanceId, CancellationToken.None).ConfigureAwait(true);
+            await BoundAsync(token => runtime.DisposeAsync(instanceId, token)).ConfigureAwait(true);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception)
         {
             LogStopFailed(logger, exception, instanceId);
             return new InstanceState.Failed(new Fault(InstanceFaults.StopFailed, $"Stopping the instance failed: {exception.GetType().Name}.", NoData));
         }
 
         Volatile.Write(ref live, null);
-        await QuietlyAsync(specs.ReleaseAsync(instanceId, running.Binding, CancellationToken.None)).ConfigureAwait(true);
+        await QuietlyAsync(BoundAsync(token => specs.ReleaseAsync(instanceId, running.Binding, token))).ConfigureAwait(true);
         return null;
     }
 
     private async Task<byte[]?> CaptureAsync()
     {
-        using var budget = new CancellationTokenSource(DrainCaptureBudget, clock);
+        using var budget = new CancellationTokenSource(SupervisorTimings.CaptureBudget, clock);
         try
         {
             return await runtime.CaptureDrainAsync(instanceId, budget.Token).WaitAsync(budget.Token).ConfigureAwait(true);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException || budget.IsCancellationRequested)
+        catch (Exception exception)
         {
             LogCaptureFailed(logger, exception, instanceId);
             return null;
@@ -165,17 +193,14 @@ internal sealed partial class InstanceLifecycle(
 
         try
         {
-            await runtime.RestoreDrainAsync(instanceId, state, CancellationToken.None).ConfigureAwait(true);
+            await BoundAsync(token => runtime.RestoreDrainAsync(instanceId, state, token)).ConfigureAwait(true);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception)
         {
             LogRestoreFailed(logger, exception, instanceId);
         }
 
-        if (drain.Held is not null)
-        {
-            await drain.DiscardAsync().ConfigureAwait(true);
-        }
+        await QuietlyAsync(DiscardAsync()).ConfigureAwait(true);
     }
 
     private Task KeepAsync(byte[]? captured) => captured switch
@@ -199,7 +224,7 @@ internal sealed partial class InstanceLifecycle(
         {
             await work.ConfigureAwait(true);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception)
         {
             LogCleanupFailed(logger, exception, instanceId);
         }
@@ -219,6 +244,7 @@ internal sealed partial class InstanceLifecycle(
     {
         StartRefused refused => refused.Fault,
         PoolCallException call => new Fault(call.Code, call.Message, call.Data),
+        TimeoutException => new Fault(InstanceFaults.LifecycleTimeout, $"A lifecycle step of the instance did not finish within {SupervisorTimings.StepBudget}.", NoData),
         _ => new Fault(InstanceFaults.StartFailed, $"Starting the instance failed: {exception.GetType().Name}.", NoData),
     };
 

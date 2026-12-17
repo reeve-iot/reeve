@@ -31,6 +31,7 @@ internal enum PersistedPhase
     Idle,
     BackingOff,
     Refused,
+    Unknown,
 }
 
 [GenerateSerializer, Immutable, Alias("reeve.pool.PersistedInstance")]
@@ -42,7 +43,10 @@ internal sealed record PersistedInstance(
     [property: Id(4)] int Attempts,
     [property: Id(5)] DateTimeOffset? RetryAt,
     [property: Id(6)] long FailedOnVersion,
-    [property: Id(7)] string? FaultCode);
+    [property: Id(7)] string? FaultCode,
+    [property: Id(8)] long Generation,
+    [property: Id(9)] long HeldAt,
+    [property: Id(10)] long RefusedAt);
 
 internal static class SupervisorSnapshots
 {
@@ -55,35 +59,39 @@ internal static class SupervisorSnapshots
             Instances = [.. entries.OrderBy(pair => pair.Key).Select(pair => Persisted(pair.Key, pair.Value))],
         };
 
-    public static InstanceEntry Resume(PersistedInstance persisted) => persisted.Want switch
-    {
-        PersistedWant.Wanted => new InstanceEntry(Want.Wanted, persisted.Build, ResumedPhase(persisted)),
-        PersistedWant.Held => new InstanceEntry(Want.Held, persisted.Build, new InstancePhase.StopFailed(ResumedFault(persisted.FaultCode))),
-        PersistedWant.Unwanted => new InstanceEntry(Want.Unwanted, persisted.Build, new InstancePhase.StopFailed(ResumedFault(persisted.FaultCode))),
-        _ => throw new InvalidOperationException($"The persisted want {persisted.Want} is not a known case."),
-    };
+    public static InstanceEntry Resume(PersistedInstance persisted) =>
+        new(WantOf(persisted.Want), persisted.Build, ResumedPhase(persisted), persisted.Generation, persisted.HeldAt);
 
-    private static InstancePhase ResumedPhase(PersistedInstance persisted) => persisted.Phase switch
+    private static InstancePhase ResumedPhase(PersistedInstance persisted) => (persisted.Want, persisted.Phase) switch
     {
-        PersistedPhase.Idle => new InstancePhase.Absent(),
-        PersistedPhase.BackingOff => new InstancePhase.BackingOff(
+        (PersistedWant.Wanted, PersistedPhase.Idle) => new InstancePhase.Absent(),
+        (PersistedWant.Wanted, PersistedPhase.BackingOff) => new InstancePhase.BackingOff(
             persisted.Attempts,
             persisted.RetryAt ?? DateTimeOffset.MinValue,
             persisted.FailedOnVersion,
             ResumedFault(persisted.FaultCode)),
-        PersistedPhase.Refused => new InstancePhase.Refused(ResumedFault(persisted.FaultCode), persisted.Build),
-        _ => throw new InvalidOperationException($"The persisted phase {persisted.Phase} is not a known case."),
+        (PersistedWant.Wanted, PersistedPhase.Refused) => new InstancePhase.Refused(ResumedFault(persisted.FaultCode), persisted.Build, persisted.RefusedAt),
+        _ => new InstancePhase.Unknown(ResumedFault(persisted.FaultCode), new InstancePhase.Absent()),
     };
 
     private static PersistedInstance Persisted(Guid instanceId, InstanceEntry entry) => entry.Phase switch
     {
-        InstancePhase.BackingOff backingOff => Record(instanceId, entry, PersistedPhase.BackingOff, backingOff.Attempts, backingOff.RetryAt, backingOff.FailedOnVersion, backingOff.Fault.Code),
-        InstancePhase.Refused refused => Record(instanceId, entry, PersistedPhase.Refused, 0, null, entry.Build.ConfigurationVersion, refused.Fault.Code),
-        _ => Record(instanceId, entry, PersistedPhase.Idle, 0, null, 0, null),
+        InstancePhase.BackingOff backingOff => Record(instanceId, entry, PersistedPhase.BackingOff, backingOff.Attempts, backingOff.RetryAt, backingOff.FailedOnVersion, backingOff.Fault.Code, 0),
+        InstancePhase.Refused refused => Record(instanceId, entry, PersistedPhase.Refused, 0, null, 0, refused.Fault.Code, refused.At),
+        InstancePhase.Unknown or InstancePhase.Stopping => Record(instanceId, entry, PersistedPhase.Unknown, 0, null, 0, null, 0),
+        _ => Record(instanceId, entry, PersistedPhase.Idle, 0, null, 0, null, 0),
     };
 
-    private static PersistedInstance Record(Guid instanceId, InstanceEntry entry, PersistedPhase phase, int attempts, DateTimeOffset? retryAt, long failedOnVersion, string? faultCode) =>
-        new(instanceId, WantOf(entry.Want), entry.Build, phase, attempts, retryAt, failedOnVersion, faultCode);
+    private static PersistedInstance Record(Guid instanceId, InstanceEntry entry, PersistedPhase phase, int attempts, DateTimeOffset? retryAt, long failedOnVersion, string? faultCode, long refusedAt) =>
+        new(instanceId, WantOf(entry.Want), entry.Build, phase, attempts, retryAt, failedOnVersion, faultCode, entry.Generation, entry.HeldAt, refusedAt);
+
+    private static Want WantOf(PersistedWant want) => want switch
+    {
+        PersistedWant.Wanted => Want.Wanted,
+        PersistedWant.Held => Want.Held,
+        PersistedWant.Unwanted => Want.Unwanted,
+        _ => throw new InvalidOperationException($"The persisted want {want} is not a known case."),
+    };
 
     private static PersistedWant WantOf(Want want) => want switch
     {

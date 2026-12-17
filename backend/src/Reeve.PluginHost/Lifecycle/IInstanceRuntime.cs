@@ -32,7 +32,7 @@ internal abstract record InstanceSpecResult
 
 internal interface IInstanceSpecs
 {
-    Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, CancellationToken cancellationToken);
+    Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, CancellationToken cancellationToken);
 
     Task ReleaseAsync(Guid instanceId, Guid bindingId, CancellationToken cancellationToken);
 }

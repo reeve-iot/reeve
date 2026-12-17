@@ -911,6 +911,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Files.PluginFilesHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IInstanceSpecSource>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledInstanceSpecs(
             () => sp.GetRequiredService<PluginInstanceManager>(),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.ManagerSpecRows(() => sp.GetRequiredService<PluginInstanceManager>()),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.PoolHostObservers>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),

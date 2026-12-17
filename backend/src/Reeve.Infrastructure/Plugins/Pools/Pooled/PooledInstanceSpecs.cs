@@ -18,16 +18,52 @@ internal interface IInstanceSpecSource
     Task ReleaseAsync(InstanceReleaseRequest request, PoolReplicaId observer);
 }
 
+internal readonly record struct SpecRow(Reeve.Cluster.IGeneration? BuiltOn, PluginInstanceRow? Row);
+
+internal interface IInstanceSpecRows
+{
+    Task<SpecRow> ReadAsync(Guid instanceId, CancellationToken cancellationToken);
+}
+
+internal sealed class ManagerSpecRows(Func<PluginInstanceManager> managerOf) : IInstanceSpecRows
+{
+    public async Task<SpecRow> ReadAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        var manager = managerOf();
+        var builtOn = manager.GenerationGuard.BeginBuild();
+        return builtOn is null
+            ? new SpecRow(null, null)
+            : new SpecRow(builtOn, await manager.InstanceRows.LoadForStartAsync(instanceId, builtOn, cancellationToken).ConfigureAwait(false));
+    }
+}
+
 internal static class InstanceSpecAdmission
 {
-    public static PoolCallException? Refusal(string pluginTypeId, string? assignedPoolId, string? askingPoolId) =>
-        askingPoolId is not null && string.Equals(assignedPoolId, askingPoolId, StringComparison.Ordinal)
-            ? null
-            : new PoolCallException(InstanceFaults.NotStartable, $"The plugin type '{pluginTypeId}' is not assigned to the pool that asked for the spec.");
+    public static PoolCallException? Refusal(
+        InstanceSpecRequest request, SpecRow read, string? assignedPoolId, string? askingPoolId)
+    {
+        var caughtUp = read.BuiltOn is { } built && built.Head >= request.Generation;
+        return (read.Row, assignedPoolId, askingPoolId) switch
+        {
+            (null, _, _) => Refused(caughtUp, $"Plugin instance {request.InstanceId} is not known to the backend."),
+            ({ IsEnabled: false }, _, _) => Refused(caughtUp, $"Plugin instance {request.InstanceId} is disabled."),
+            ({ } row, _, _) when !string.Equals(row.PluginTypeId, request.PluginTypeId, StringComparison.Ordinal) =>
+                Refused(caughtUp, $"Plugin instance {request.InstanceId} is not an instance of '{request.PluginTypeId}'."),
+            (_, var assigned, { } asking) when string.Equals(assigned, asking, StringComparison.Ordinal) => null,
+            _ => Refused(caughtUp, $"The plugin type '{request.PluginTypeId}' is not assigned to the pool that asked for the spec."),
+        };
+    }
+
+    public static PoolCallException Unavailable(string message) => new(InstanceFaults.SpecUnavailable, message);
+
+    private static PoolCallException Refused(bool caughtUp, string message) => caughtUp
+        ? new PoolCallException(InstanceFaults.NotStartable, message)
+        : Unavailable($"{message} The backend has not caught up with the desired set yet.");
 }
 
 internal sealed partial class PooledInstanceSpecs(
     Func<PluginInstanceManager> managerOf,
+    IInstanceSpecRows rows,
     PooledBindings bindings,
     Func<PoolHostObservers> observersOf,
     Func<IPoolAssignments> assignmentsOf,
@@ -65,17 +101,13 @@ internal sealed partial class PooledInstanceSpecs(
     private async Task<InstanceSpecResponse> AssembleCoreAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)
     {
         var instanceId = request.InstanceId;
-        var builtOn = manager.GenerationGuard.BeginBuild();
-        var row = await manager.InstanceRows.LoadForStartAsync(instanceId, builtOn, cancellationToken).ConfigureAwait(false);
-        if (row is not { IsEnabled: true } enabled || !string.Equals(enabled.PluginTypeId, request.PluginTypeId, StringComparison.Ordinal))
+        var read = await rows.ReadAsync(instanceId, cancellationToken).ConfigureAwait(false);
+        if (InstanceSpecAdmission.Refusal(request, read, assignmentsOf().PoolOf(request.PluginTypeId), observersOf().PoolOf(observer)) is { } refusal)
         {
-            throw NotStartable($"Plugin instance {instanceId} is not an enabled instance of '{request.PluginTypeId}'.");
+            throw refusal;
         }
 
-        if (InstanceSpecAdmission.Refusal(request.PluginTypeId, assignmentsOf().PoolOf(request.PluginTypeId), observersOf().PoolOf(observer)) is { } foreign)
-        {
-            throw foreign;
-        }
+        var builtOn = read.BuiltOn;
 
         var factory = FactoryOf(instanceId, request.PluginTypeId);
         var sensitiveFields = factory.ConfigurationSchema
@@ -122,11 +154,11 @@ internal sealed partial class PooledInstanceSpecs(
             PluginAssemblyPathSelection.Resolved selected => manager.SelectNativeType(instanceId, pluginTypeId, selected.Path) switch
             {
                 PooledTypeSelection.Selected { Factory: PooledPluginFactory pooled } => pooled,
-                PooledTypeSelection.Refused refused => throw NotStartable(refused.Problem),
-                _ => throw NotStartable($"The plugin type '{pluginTypeId}' does not run in a pool."),
+                PooledTypeSelection.Refused refused => throw InstanceSpecAdmission.Unavailable(refused.Problem),
+                _ => throw InstanceSpecAdmission.Unavailable($"The plugin type '{pluginTypeId}' does not run in a pool."),
             },
-            PluginAssemblyPathSelection.Refused refused => throw NotStartable(PluginInstanceManager.DescribeEntryRefusal(refused.Reason).Reason),
-            _ => throw NotStartable(manager.NotLoadedText(pluginTypeId)),
+            PluginAssemblyPathSelection.Refused refused => throw InstanceSpecAdmission.Unavailable(PluginInstanceManager.DescribeEntryRefusal(refused.Reason).Reason),
+            _ => throw InstanceSpecAdmission.Unavailable(manager.NotLoadedText(pluginTypeId)),
         };
     }
 
@@ -147,8 +179,6 @@ internal sealed partial class PooledInstanceSpecs(
             }
         }
     }
-
-    private static PoolCallException NotStartable(string message) => new(InstanceFaults.NotStartable, message);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Disposing a part of a released instance binding failed.")]
     private static partial void LogDisposeFailed(ILogger logger, Exception exception);

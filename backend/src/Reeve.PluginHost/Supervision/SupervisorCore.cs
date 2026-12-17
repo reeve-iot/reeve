@@ -8,97 +8,99 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
 {
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
-    private readonly Dictionary<Guid, InstanceEntry> entries = [];
-    private readonly Dictionary<Guid, List<Waiter>> waiters = [];
-    private readonly SemaphoreSlim writes = new(1, 1);
+    private readonly SemaphoreSlim mutation = new(1, 1);
     private readonly Lock gate = new();
+    private readonly Dictionary<Guid, List<Waiter>> waiters = [];
 
+    private Dictionary<Guid, InstanceEntry> entries = [];
     private long generation;
     private SupervisorState written = new();
     private bool closed;
 
-    public void Resume(SupervisorState persisted)
+    public async Task ResumeAsync(SupervisorState persisted)
     {
-        lock (gate)
+        await mutation.WaitAsync().ConfigureAwait(true);
+        try
         {
-            generation = persisted.Generation;
+            var draft = new Draft(persisted.Instances.ToDictionary(instance => instance.InstanceId, SupervisorSnapshots.Resume), persisted.Generation);
             written = persisted;
-            foreach (var instance in persisted.Instances)
-            {
-                entries[instance.InstanceId] = SupervisorSnapshots.Resume(instance);
-            }
-
-            Sweep(clock.GetUtcNow());
+            draft.Sweep(clock.GetUtcNow());
+            await CommitAsync(draft, strict: false).ConfigureAwait(true);
+        }
+        finally
+        {
+            mutation.Release();
         }
     }
 
     public async Task<PoolObserved> EnsureAsync(DesiredInstances desired)
     {
-        if (!Reconcile(desired))
-        {
-            return Observed();
-        }
-
-        await PersistAsync().ConfigureAwait(true);
-        return Observed();
-    }
-
-    private bool Reconcile(DesiredInstances desired)
-    {
-        lock (gate)
+        await mutation.WaitAsync().ConfigureAwait(true);
+        try
         {
             if (desired.Generation < generation)
             {
                 LogStaleSet(logger, desired.Generation, generation);
-                return false;
+                return Observed();
             }
 
+            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries), Math.Max(generation, desired.Generation));
             var now = clock.GetUtcNow();
             if (desired.Generation > generation)
             {
-                generation = desired.Generation;
-                Adopt(desired, now);
+                draft.Adopt(desired, now);
             }
             else
             {
-                Sweep(now);
+                draft.Sweep(now);
             }
 
-            return true;
+            await CommitAsync(draft, strict: true).ConfigureAwait(true);
+            return Observed();
+        }
+        finally
+        {
+            mutation.Release();
         }
     }
 
-    public async Task<OperatorAnswer> OperateAsync(Guid instanceId, InstanceOperation operation)
+    public async Task<OperatorAnswer> OperateAsync(Guid instanceId, InstanceOperation operation, long operatorGeneration)
     {
-        var (refusal, waiter) = Begin(instanceId, operation);
-        if (refusal is not null)
+        Waiter waiter;
+        await mutation.WaitAsync().ConfigureAwait(true);
+        try
         {
-            return refusal;
-        }
+            if (operatorGeneration < generation)
+            {
+                return new OperatorAnswer.Stale(generation);
+            }
 
-        await PersistQuietlyAsync().ConfigureAwait(true);
-        return await waiter!.Completion.Task.ConfigureAwait(true);
-    }
-
-    private (OperatorAnswer.Refused? Refusal, Waiter? Waiter) Begin(Guid instanceId, InstanceOperation operation)
-    {
-        lock (gate)
-        {
             if (InstanceMachine.Refusal(instanceId, entries.GetValueOrDefault(instanceId), operation) is { } refusal)
             {
-                return (refusal, null);
+                return refusal;
             }
 
-            var waiter = new Waiter(InstanceMachine.GoalOf(operation));
-            if (!waiters.TryGetValue(instanceId, out var pending))
+            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries), generation);
+            draft.Apply(instanceId, InstanceMachine.EventOf(operation, operatorGeneration), clock.GetUtcNow());
+            await CommitAsync(draft, strict: true).ConfigureAwait(true);
+            waiter = new Waiter(InstanceMachine.GoalOf(operation));
+            lock (gate)
             {
-                waiters[instanceId] = pending = [];
-            }
+                if (!waiters.TryGetValue(instanceId, out var pending))
+                {
+                    waiters[instanceId] = pending = [];
+                }
 
-            pending.Add(waiter);
-            Apply(instanceId, InstanceMachine.EventOf(operation), clock.GetUtcNow());
-            return (null, waiter);
+                pending.Add(waiter);
+                Settle(instanceId);
+            }
         }
+        finally
+        {
+            mutation.Release();
+        }
+
+        return await waiter.Completion.Task.ConfigureAwait(true);
     }
 
     public PoolObserved Observed()
@@ -127,52 +129,14 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         }
     }
 
-    private void Adopt(DesiredInstances desired, DateTimeOffset now)
+    private async Task CommitAsync(Draft draft, bool strict)
     {
-        var listed = desired.Instances.ToDictionary(instance => instance.InstanceId, instance => instance.Build);
-        foreach (var (instanceId, build) in listed)
+        var snapshot = SupervisorSnapshots.Of(draft.Generation, draft.Entries);
+        if (strict)
         {
-            Apply(instanceId, new InstanceEvent.Desire(build), now);
+            await WriteAsync(snapshot).ConfigureAwait(true);
         }
 
-        foreach (var instanceId in entries.Keys.Where(known => !listed.ContainsKey(known)).ToList())
-        {
-            Apply(instanceId, new InstanceEvent.Dismiss(), now);
-        }
-    }
-
-    private void Sweep(DateTimeOffset now)
-    {
-        foreach (var instanceId in entries.Keys.ToList())
-        {
-            Apply(instanceId, new InstanceEvent.Sweep(), now);
-        }
-    }
-
-    private void Apply(Guid instanceId, InstanceEvent @event, DateTimeOffset now)
-    {
-        var step = InstanceMachine.Transition(entries.GetValueOrDefault(instanceId), @event, now);
-        if (step.Entry is { } entry)
-        {
-            entries[instanceId] = entry;
-        }
-        else
-        {
-            entries.Remove(instanceId);
-        }
-
-        foreach (var effect in step.Effects)
-        {
-            _ = RunAsync(instanceId, effect);
-        }
-
-        Settle(instanceId);
-    }
-
-    private async Task RunAsync(Guid instanceId, InstanceEffect effect)
-    {
-        await Task.Yield();
-        var settled = await ExecuteAsync(instanceId, effect).ConfigureAwait(true);
         lock (gate)
         {
             if (closed)
@@ -180,10 +144,68 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
                 return;
             }
 
-            Apply(instanceId, settled, clock.GetUtcNow());
+            entries = draft.Entries;
+            generation = draft.Generation;
+            foreach (var instanceId in waiters.Keys.ToList())
+            {
+                Settle(instanceId);
+            }
         }
 
-        await PersistQuietlyAsync().ConfigureAwait(true);
+        if (!strict)
+        {
+            await WriteQuietlyAsync(snapshot).ConfigureAwait(true);
+        }
+
+        foreach (var (instanceId, effect) in draft.Effects)
+        {
+            _ = RunAsync(instanceId, effect);
+        }
+    }
+
+    private async Task WriteAsync(SupervisorState snapshot)
+    {
+        if (snapshot.Matches(written))
+        {
+            return;
+        }
+
+        await store.WriteAsync(snapshot).ConfigureAwait(true);
+        written = snapshot;
+    }
+
+    private async Task WriteQuietlyAsync(SupervisorState snapshot)
+    {
+        try
+        {
+            await WriteAsync(snapshot).ConfigureAwait(true);
+        }
+        catch (Exception exception)
+        {
+            LogNotPersisted(logger, exception);
+        }
+    }
+
+    private async Task RunAsync(Guid instanceId, InstanceEffect effect)
+    {
+        await Task.Yield();
+        var settled = await ExecuteAsync(instanceId, effect).ConfigureAwait(true);
+        await mutation.WaitAsync().ConfigureAwait(true);
+        try
+        {
+            if (closed)
+            {
+                return;
+            }
+
+            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries), generation);
+            draft.Apply(instanceId, settled, clock.GetUtcNow());
+            await CommitAsync(draft, strict: false).ConfigureAwait(true);
+        }
+        finally
+        {
+            mutation.Release();
+        }
     }
 
     private async Task<InstanceEvent> ExecuteAsync(Guid instanceId, InstanceEffect effect)
@@ -192,17 +214,18 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         {
             return effect switch
             {
-                InstanceEffect.Start start => new InstanceEvent.StartSettled(await control.StartAsync(instanceId, start.Build).ConfigureAwait(true)),
-                InstanceEffect.Reload reload => new InstanceEvent.StartSettled(await control.ReloadAsync(instanceId, reload.Build).ConfigureAwait(true)),
+                InstanceEffect.Start start => new InstanceEvent.StartSettled(await control.StartAsync(instanceId, start.Build, start.Generation).ConfigureAwait(true)),
+                InstanceEffect.Reload reload => new InstanceEvent.StartSettled(await control.ReloadAsync(instanceId, reload.Build, reload.Generation).ConfigureAwait(true)),
                 InstanceEffect.Stop => StopSettled(await control.StopAsync(instanceId).ConfigureAwait(true)),
                 _ => throw new InvalidOperationException($"The instance effect {effect.GetType().Name} is not a known case."),
             };
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception)
         {
             LogLifecycleFailed(logger, exception, instanceId, effect.GetType().Name);
-            var fault = FaultOf(exception);
-            return effect is InstanceEffect.Stop ? new InstanceEvent.StopSettled(fault) : new InstanceEvent.StartSettled(new InstanceState.Failed(fault));
+            return effect is InstanceEffect.Stop
+                ? new InstanceEvent.StopSettled(new Fault(InstanceFaults.StopFailed, $"The stop call failed: {exception.GetType().Name}.", NoData))
+                : new InstanceEvent.StartSettled(new InstanceState.Failed(UnconfirmedFault(exception)));
         }
     }
 
@@ -213,10 +236,10 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         _ => new InstanceEvent.StopSettled(new Fault(InstanceFaults.StopFailed, $"The instance answered {result.GetType().Name} to a stop.", NoData)),
     };
 
-    private static Fault FaultOf(Exception exception) => exception switch
+    private static Fault UnconfirmedFault(Exception exception) => exception switch
     {
         TimeoutException => new Fault(InstanceFaults.LifecycleTimeout, $"The instance did not answer a lifecycle call within {SupervisorTimings.LifecycleBudget}.", NoData),
-        _ => new Fault(InstanceFaults.StartFailed, $"The lifecycle call failed: {exception.GetType().Name}.", NoData),
+        _ => new Fault(InstanceFaults.LifecycleUnconfirmed, $"The lifecycle call was not confirmed: {exception.GetType().Name}.", NoData),
     };
 
     private void Settle(Guid instanceId)
@@ -229,56 +252,16 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         var entry = entries.GetValueOrDefault(instanceId);
         foreach (var waiter in pending.ToList())
         {
-            if (InstanceMachine.Judge(instanceId, waiter.Goal, entry) is { } answer)
+            if (InstanceMachine.Judge(instanceId, waiter.Goal, entry) is Verdict.Answered answered)
             {
                 pending.Remove(waiter);
-                waiter.Completion.TrySetResult(answer);
+                waiter.Completion.TrySetResult(answered.Answer);
             }
         }
 
         if (pending.Count == 0)
         {
             waiters.Remove(instanceId);
-        }
-    }
-
-    private async Task PersistQuietlyAsync()
-    {
-        try
-        {
-            await PersistAsync().ConfigureAwait(true);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            LogNotPersisted(logger, exception);
-        }
-    }
-
-    private async Task PersistAsync()
-    {
-        await writes.WaitAsync().ConfigureAwait(true);
-        try
-        {
-            var snapshot = Snapshot();
-            if (snapshot is null || snapshot.Matches(written))
-            {
-                return;
-            }
-
-            await store.WriteAsync(snapshot).ConfigureAwait(true);
-            written = snapshot;
-        }
-        finally
-        {
-            writes.Release();
-        }
-    }
-
-    private SupervisorState? Snapshot()
-    {
-        lock (gate)
-        {
-            return closed ? null : SupervisorSnapshots.Of(generation, entries);
         }
     }
 
@@ -294,5 +277,51 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
     private sealed record Waiter(OperatorGoal Goal)
     {
         public TaskCompletionSource<OperatorAnswer> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class Draft(Dictionary<Guid, InstanceEntry> entries, long generation)
+    {
+        public Dictionary<Guid, InstanceEntry> Entries { get; } = entries;
+
+        public long Generation { get; } = generation;
+
+        public List<(Guid InstanceId, InstanceEffect Effect)> Effects { get; } = [];
+
+        public void Adopt(DesiredInstances desired, DateTimeOffset now)
+        {
+            var listed = desired.Instances.ToDictionary(instance => instance.InstanceId, instance => instance.Build);
+            foreach (var (instanceId, build) in listed)
+            {
+                Apply(instanceId, new InstanceEvent.Desire(build, desired.Generation), now);
+            }
+
+            foreach (var instanceId in Entries.Keys.Where(known => !listed.ContainsKey(known)).ToList())
+            {
+                Apply(instanceId, new InstanceEvent.Dismiss(), now);
+            }
+        }
+
+        public void Sweep(DateTimeOffset now)
+        {
+            foreach (var instanceId in Entries.Keys.ToList())
+            {
+                Apply(instanceId, new InstanceEvent.Sweep(), now);
+            }
+        }
+
+        public void Apply(Guid instanceId, InstanceEvent @event, DateTimeOffset now)
+        {
+            var step = InstanceMachine.Transition(Entries.GetValueOrDefault(instanceId), @event, now);
+            if (step.Entry is { } entry)
+            {
+                Entries[instanceId] = entry;
+            }
+            else
+            {
+                Entries.Remove(instanceId);
+            }
+
+            Effects.AddRange(step.Effects.Select(effect => (instanceId, effect)));
+        }
     }
 }

@@ -16,8 +16,7 @@ internal sealed class PoolSupervisorGrain(
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
         core = new SupervisorCore(new GrainInstanceControl(GrainFactory, runtime.Clock), new PersistedSupervisor(persisted), runtime.Clock, runtime.Lifecycle.Build, runtime.Logger);
-        core.Resume(persisted.State);
-        return Task.CompletedTask;
+        return core.ResumeAsync(persisted.State);
     }
 
     public override Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
@@ -28,7 +27,7 @@ internal sealed class PoolSupervisorGrain(
 
     public Task<PoolObserved> Ensure(DesiredInstances desired) => core.EnsureAsync(desired);
 
-    public Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation) => core.OperateAsync(instanceId, operation);
+    public Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation, long generation) => core.OperateAsync(instanceId, operation, generation);
 
     private sealed class PersistedSupervisor(IPersistentState<SupervisorState> state) : ISupervisorStore
     {

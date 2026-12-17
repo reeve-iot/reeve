@@ -22,11 +22,11 @@ internal sealed class PluginInstanceGrain(
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken) =>
         await lifecycle.StopAsync().ConfigureAwait(true);
 
-    public async Task<InstanceState> Start(InstanceBuild build) => Keep(await lifecycle.StartAsync(build).ConfigureAwait(true));
+    public async Task<InstanceState> Start(InstanceBuild build, long generation) => Keep(await lifecycle.StartAsync(build, generation).ConfigureAwait(true));
 
     public async Task<InstanceState> Stop() => Release(await lifecycle.StopAsync().ConfigureAwait(true));
 
-    public async Task<InstanceState> Reload(InstanceBuild build) => Keep(await lifecycle.ReloadAsync(build).ConfigureAwait(true));
+    public async Task<InstanceState> Reload(InstanceBuild build, long generation) => Keep(await lifecycle.ReloadAsync(build, generation).ConfigureAwait(true));
 
     public Task<InstanceHealth> Health() => lifecycle.HealthAsync();
 

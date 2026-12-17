@@ -41,7 +41,7 @@ public sealed class PoolSupervisorTests : IClassFixture<PoolClusterHost>
         new(generation, [.. instances.Select(id => new DesiredInstance(id, Build(generation)))]);
 
     [Fact]
-    public async Task An_instance_the_backend_does_not_know_is_refused_by_the_spec_it_pulls_and_the_supervisor_stores_its_set_through_the_backend()
+    public async Task An_instance_the_backend_does_not_know_is_refused_by_the_spec_it_pulls_for_good_or_until_the_backend_catches_up_and_the_supervisor_stores_its_set_through_the_backend()
     {
         var pool = await rig.DeployAsync();
         await using var silo = await StartSiloAsync(pool);
@@ -52,10 +52,10 @@ public sealed class PoolSupervisorTests : IClassFixture<PoolClusterHost>
         var unknown = Guid.NewGuid();
 
         await supervisor.Ensure(Set(3, unknown)).WaitAsync(HangGuard);
-        var answer = await supervisor.Operate(unknown, new InstanceOperation.Start()).WaitAsync(HangGuard);
+        var answer = await supervisor.Operate(unknown, new InstanceOperation.Start(), 3).WaitAsync(HangGuard);
         var observed = await supervisor.Ensure(Set(3, unknown)).WaitAsync(HangGuard);
 
-        answer.Should().BeOfType<OperatorAnswer.Refused>().Which.Code.Should().Be(InstanceFaults.NotStartable);
+        answer.Should().BeOfType<OperatorAnswer.Refused>().Which.Code.Should().BeOneOf(InstanceFaults.NotStartable, InstanceFaults.SpecUnavailable);
         observed.Instances.Should().ContainSingle().Which.State.Should().BeOfType<InstanceState.Failed>();
         var stored = await ReadStoredAsync(pool, supervisor);
         Encoding.UTF8.GetString(stored).Should().Contain(unknown.ToString()).And.Contain("\"Generation\":3");

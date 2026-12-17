@@ -29,7 +29,7 @@ public sealed class InstanceLifecycleTests
     [Fact]
     public async Task A_start_pulls_the_spec_creates_starts_and_answers_running_with_the_facts()
     {
-        var state = await Lifecycle().StartAsync(V1);
+        var state = await Lifecycle().StartAsync(V1, 1);
 
         var running = state.Should().BeOfType<InstanceState.Running>().Subject;
         running.LoadedBuild.Should().Be(V1);
@@ -42,9 +42,9 @@ public sealed class InstanceLifecycleTests
     public async Task A_start_of_a_running_instance_answers_running_without_creating_it_again()
     {
         var lifecycle = Lifecycle();
-        await lifecycle.StartAsync(V1);
+        await lifecycle.StartAsync(V1, 1);
 
-        var state = await lifecycle.StartAsync(V2);
+        var state = await lifecycle.StartAsync(V2, 1);
 
         state.Should().BeOfType<InstanceState.Running>().Which.LoadedBuild.Should().Be(V1);
         runtime.Log.Should().Equal("create", "start");
@@ -57,7 +57,7 @@ public sealed class InstanceLifecycleTests
         var lifecycle = Lifecycle();
         runtime.Hold("create");
 
-        var start = lifecycle.StartAsync(V1);
+        var start = lifecycle.StartAsync(V1, 1);
         await runtime.Reached("create");
         var stop = lifecycle.StopAsync();
         stop.IsCompleted.Should().BeFalse();
@@ -74,9 +74,9 @@ public sealed class InstanceLifecycleTests
     {
         var lifecycle = Lifecycle();
         runtime.Captured = Drained;
-        await lifecycle.StartAsync(V1);
+        await lifecycle.StartAsync(V1, 1);
 
-        var state = await lifecycle.ReloadAsync(V2);
+        var state = await lifecycle.ReloadAsync(V2, 1);
 
         state.Should().BeOfType<InstanceState.Running>().Which.LoadedBuild.Should().Be(V2);
         runtime.Log.Should().Equal("create", "start", "capture", "dispose", "create", "start", "restore");
@@ -91,12 +91,12 @@ public sealed class InstanceLifecycleTests
     {
         var lifecycle = Lifecycle();
         runtime.Captured = Drained;
-        await lifecycle.StartAsync(V1);
+        await lifecycle.StartAsync(V1, 1);
         runtime.FailOn("create");
 
-        var failed = await lifecycle.ReloadAsync(V2);
+        var failed = await lifecycle.ReloadAsync(V2, 1);
         runtime.FailOn(null);
-        var recovered = await lifecycle.StartAsync(V2);
+        var recovered = await lifecycle.StartAsync(V2, 1);
 
         failed.Should().BeOfType<InstanceState.Failed>();
         recovered.Should().BeOfType<InstanceState.Running>();
@@ -110,11 +110,11 @@ public sealed class InstanceLifecycleTests
     {
         var lifecycle = Lifecycle();
         runtime.Captured = Drained;
-        await lifecycle.StartAsync(V1);
+        await lifecycle.StartAsync(V1, 1);
 
         await lifecycle.StopAsync();
         var kept = drain.Held;
-        await lifecycle.StartAsync(V1);
+        await lifecycle.StartAsync(V1, 1);
 
         kept.Should().Equal(Drained);
         runtime.Restored.Should().Equal(Drained);
@@ -126,10 +126,10 @@ public sealed class InstanceLifecycleTests
     {
         var lifecycle = Lifecycle();
         runtime.Captured = new byte[DrainLimits.MaxBytes + 1];
-        await lifecycle.StartAsync(V1);
+        await lifecycle.StartAsync(V1, 1);
 
         var stopped = await lifecycle.StopAsync();
-        await lifecycle.StartAsync(V1);
+        await lifecycle.StartAsync(V1, 1);
 
         stopped.Should().BeOfType<InstanceState.Stopped>();
         drain.Held.Should().BeNull();
@@ -141,7 +141,7 @@ public sealed class InstanceLifecycleTests
     {
         var lifecycle = Lifecycle();
         runtime.Captured = new byte[DrainLimits.MaxBytes];
-        await lifecycle.StartAsync(V1);
+        await lifecycle.StartAsync(V1, 1);
 
         await lifecycle.StopAsync();
 
@@ -152,12 +152,12 @@ public sealed class InstanceLifecycleTests
     public async Task A_capture_that_overruns_its_budget_is_given_up_on_the_clock_and_the_stop_goes_on_without_a_drain()
     {
         var lifecycle = Lifecycle();
-        await lifecycle.StartAsync(V1);
+        await lifecycle.StartAsync(V1, 1);
         runtime.Hold("capture");
 
         var stop = lifecycle.StopAsync();
         await runtime.Reached("capture");
-        clock.Advance(InstanceLifecycle.DrainCaptureBudget);
+        clock.Advance(SupervisorTimings.CaptureBudget);
         var state = await stop.WaitAsync(Guard);
 
         state.Should().BeOfType<InstanceState.Stopped>();
@@ -170,7 +170,7 @@ public sealed class InstanceLifecycleTests
     {
         specs.Refusal = new Fault(InstanceFaults.NotStartable, "The instance is disabled.", new Dictionary<string, string>());
 
-        var state = await Lifecycle().StartAsync(V1);
+        var state = await Lifecycle().StartAsync(V1, 1);
 
         state.Should().BeOfType<InstanceState.Failed>().Which.Fault.Code.Should().Be(InstanceFaults.NotStartable);
         runtime.Log.Should().BeEmpty();
@@ -181,7 +181,7 @@ public sealed class InstanceLifecycleTests
     {
         runtime.FailOn("start");
 
-        var state = await Lifecycle().StartAsync(V1);
+        var state = await Lifecycle().StartAsync(V1, 1);
 
         state.Should().BeOfType<InstanceState.Failed>();
         runtime.Log.Should().Equal("create", "start", "dispose");
@@ -193,7 +193,7 @@ public sealed class InstanceLifecycleTests
     {
         runtime.FailWith("create", new PoolCallException("factory_failed", "The factory failed."));
 
-        var state = await Lifecycle().StartAsync(V1);
+        var state = await Lifecycle().StartAsync(V1, 1);
 
         state.Should().BeOfType<InstanceState.Failed>().Which.Fault.Should().BeEquivalentTo(new { Code = "factory_failed", Message = "The factory failed." });
     }
@@ -202,7 +202,7 @@ public sealed class InstanceLifecycleTests
     public async Task A_stop_whose_dispose_fails_answers_failed_and_the_instance_stays_stoppable()
     {
         var lifecycle = Lifecycle();
-        await lifecycle.StartAsync(V1);
+        await lifecycle.StartAsync(V1, 1);
         runtime.FailOn("dispose");
 
         var failed = await lifecycle.StopAsync();
@@ -226,6 +226,84 @@ public sealed class InstanceLifecycleTests
         runtime.Log.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_step_that_outruns_its_budget_on_the_clock_fails_the_start_as_a_timeout_and_cleans_up()
+    {
+        runtime.Hold("create");
+        var start = Lifecycle().StartAsync(V1, 3);
+        await runtime.Reached("create");
+
+        clock.Advance(SupervisorTimings.StepBudget);
+        var state = await start.WaitAsync(Guard);
+
+        state.Should().BeOfType<InstanceState.Failed>().Which.Fault.Code.Should().Be(InstanceFaults.LifecycleTimeout);
+        runtime.Log.Should().Equal("create", "dispose");
+        specs.Releases.Should().Be(1);
+        specs.LastGeneration.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task A_canceled_http_call_during_a_step_is_a_fault_and_not_an_exception_out_of_the_grain()
+    {
+        runtime.FailWith("create", new TaskCanceledException("The request was canceled."));
+
+        var state = await Lifecycle().StartAsync(V1, 1);
+
+        state.Should().BeOfType<InstanceState.Failed>();
+        specs.Releases.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_failed_discard_of_the_drain_after_a_successful_start_leaves_the_instance_running()
+    {
+        var lifecycle = Lifecycle();
+        drain.Hold(Drained);
+        drain.FailDiscard = true;
+
+        var state = await lifecycle.StartAsync(V1, 1);
+
+        state.Should().BeOfType<InstanceState.Running>();
+        lifecycle.IsRunning.Should().BeTrue();
+        runtime.Log.Should().Equal("create", "start", "restore");
+    }
+
+    [Fact]
+    public async Task A_restore_that_fails_leaves_the_started_instance_running()
+    {
+        var lifecycle = Lifecycle();
+        drain.Hold(Drained);
+        runtime.FailWith("restore", new TaskCanceledException("The restore was canceled."));
+
+        var state = await lifecycle.StartAsync(V1, 1);
+
+        state.Should().BeOfType<InstanceState.Running>();
+        lifecycle.IsRunning.Should().BeTrue();
+        drain.Held.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_dispose_that_is_canceled_fails_the_stop_and_keeps_the_instance_stoppable()
+    {
+        var lifecycle = Lifecycle();
+        await lifecycle.StartAsync(V1, 1);
+        runtime.FailWith("dispose", new TaskCanceledException("The dispose was canceled."));
+
+        var failed = await lifecycle.StopAsync();
+
+        failed.Should().BeOfType<InstanceState.Failed>().Which.Fault.Code.Should().Be(InstanceFaults.StopFailed);
+        lifecycle.IsRunning.Should().BeTrue();
+    }
+
+    [Fact]
+    public void The_budgets_of_a_lifecycle_derive_from_its_steps_and_the_waits_above_them_cover_the_worst_case()
+    {
+        var worstReload = SupervisorTimings.CaptureBudget + (SupervisorTimings.StepsInWorstReload * SupervisorTimings.StepBudget);
+
+        SupervisorTimings.LifecycleBudget.Should().BeGreaterThan(worstReload);
+        TimeSpan.Parse(SupervisorTimings.LifecycleCeiling).Should().BeGreaterThan(SupervisorTimings.LifecycleBudget);
+        TimeSpan.Parse(SupervisorTimings.OperateCeiling).Should().BeGreaterThan(2 * SupervisorTimings.LifecycleBudget);
+    }
+
     private sealed class FakeDrain : IDrainStore
     {
         public byte[]? Held { get; private set; }
@@ -241,7 +319,12 @@ public sealed class InstanceLifecycleTests
             return Task.CompletedTask;
         }
 
-        public Task DiscardAsync()
+        public bool FailDiscard { get; set; }
+
+        public Task DiscardAsync() =>
+            FailDiscard ? Task.FromException(new TaskCanceledException("The storage call was canceled.")) : Clear();
+
+        private Task Clear()
         {
             Held = null;
             return Task.CompletedTask;
@@ -251,17 +334,21 @@ public sealed class InstanceLifecycleTests
     private sealed class FakeSpecs : IInstanceSpecs
     {
         private int pulls;
+        private long lastGeneration;
         private int releases;
 
         public int Pulls => Volatile.Read(ref pulls);
+
+        public long LastGeneration => Volatile.Read(ref lastGeneration);
 
         public int Releases => Volatile.Read(ref releases);
 
         public Fault? Refusal { get; set; }
 
-        public Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, CancellationToken cancellationToken)
+        public Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref pulls);
+            Volatile.Write(ref lastGeneration, generation);
             InstanceSpecResult result = Refusal is { } fault
                 ? new InstanceSpecResult.Refused(fault)
                 : new InstanceSpecResult.Spec(new CreateInstanceRequest(
@@ -342,10 +429,10 @@ public sealed class InstanceLifecycleTests
         }
 
         public Task<InstanceCapabilities> CreateAsync(CreateInstanceRequest spec, CancellationToken cancellationToken) =>
-            StepAsync("create", () => new InstanceCapabilities(["input", "drain"], new InstanceFacts(null, null, null, null, null, "1.0.0")));
+            StepAsync("create", () => new InstanceCapabilities(["input", "drain"], new InstanceFacts(null, null, null, null, null, "1.0.0")), cancellationToken);
 
         public Task<PluginHealthReport> StartAsync(Guid instanceId, CancellationToken cancellationToken) =>
-            StepAsync("start", () => new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch));
+            StepAsync("start", () => new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), cancellationToken);
 
         public async Task<byte[]?> CaptureDrainAsync(Guid instanceId, CancellationToken cancellationToken)
         {
@@ -355,10 +442,10 @@ public sealed class InstanceLifecycleTests
         public Task RestoreDrainAsync(Guid instanceId, byte[] state, CancellationToken cancellationToken)
         {
             Restored.AddRange(state);
-            return StepAsync("restore", () => 0);
+            return StepAsync("restore", () => 0, cancellationToken);
         }
 
-        public Task DisposeAsync(Guid instanceId, CancellationToken cancellationToken) => StepAsync("dispose", () => 0);
+        public Task DisposeAsync(Guid instanceId, CancellationToken cancellationToken) => StepAsync("dispose", () => 0, cancellationToken);
 
         public Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken) =>
             Task.FromResult(new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch));

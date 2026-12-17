@@ -6,7 +6,7 @@ public static class HostInstanceTargets
     public const string Release = "host.instance.release";
 }
 
-public sealed record InstanceSpecRequest(Guid InstanceId, string PluginTypeId, long ConfigurationVersion);
+public sealed record InstanceSpecRequest(Guid InstanceId, string PluginTypeId, long Generation);
 
 public sealed record InstanceSpecResponse(CreateInstanceRequest Create, string HomeReplicaId);
 

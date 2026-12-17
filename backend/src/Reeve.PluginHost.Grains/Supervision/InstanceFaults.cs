@@ -8,7 +8,10 @@ public static class InstanceFaults
     public const string StartFailed = "instance_start_failed";
     public const string StopFailed = "instance_stop_failed";
     public const string LifecycleTimeout = "instance_lifecycle_timeout";
+    public const string LifecycleUnconfirmed = "instance_lifecycle_unconfirmed";
     public const string Resumed = "instance_resumed";
 
-    public static bool IsRefusal(string code) => code is NotStartable or SecretsUnreadable;
+    public static bool IsRefusal(string code) => code is NotStartable;
+
+    public static bool IsUnknownOutcome(string code) => code is LifecycleTimeout or LifecycleUnconfirmed;
 }

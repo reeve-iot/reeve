@@ -90,19 +90,3 @@ public sealed class InstanceSpecHostEndpointsTests
         }
     }
 }
-
-public sealed class InstanceSpecAdmissionTests
-{
-    [Theory]
-    [InlineData("garage", "garage", true)]
-    [InlineData("garage", "attic", false)]
-    [InlineData(null, "attic", false)]
-    [InlineData("garage", null, false)]
-    public void A_pool_gets_the_spec_of_a_type_assigned_to_it_only(string? assigned, string? asking, bool admitted)
-    {
-        var refusal = InstanceSpecAdmission.Refusal("fixture.plugin", assigned, asking);
-
-        (refusal is null).Should().Be(admitted);
-        refusal?.Code.Should().Be(InstanceFaults.NotStartable);
-    }
-}
