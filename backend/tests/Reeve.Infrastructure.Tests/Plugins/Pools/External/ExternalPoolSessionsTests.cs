@@ -891,7 +891,7 @@ public sealed partial class ExternalPoolSessionsTests
             Substitute.For<IOwnershipCoordinationMode>(), Substitute.For<IPoolPlacements>(), new PoolFailures(),
             new ReplicaIdentity("replica-A"), () => Substitute.For<IPoolHostTable>(), () => Substitute.For<IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement(),
             Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), FixedPluginPoolWorkloads.Tokens(),
-            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>());
+            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>(), () => Reeve.Tests.Shared.NoPoolClients.Instance);
         var stamp = rig.Sessions.CloseStamp("garage");
         var currentHash = PoolTokens.Hash(current.Raw);
         var resolvedBeforeRotation = await db.PluginPools.AsNoTracking()
@@ -935,7 +935,7 @@ public sealed partial class ExternalPoolSessionsTests
             Substitute.For<IOwnershipCoordinationMode>(), Substitute.For<IPoolPlacements>(), new PoolFailures(),
             new ReplicaIdentity("replica-A"), () => Substitute.For<IPoolHostTable>(), () => Substitute.For<IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement(),
             Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), FixedPluginPoolWorkloads.Tokens(),
-            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>());
+            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>(), () => Reeve.Tests.Shared.NoPoolClients.Instance);
 
         await service.RotateTokenAsync(Guid.NewGuid(), "garage").WaitAsync(HangGuard);
 

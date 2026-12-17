@@ -117,6 +117,29 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
         });
     }
 
+    [Fact]
+    public async Task A_type_whose_build_the_pool_refuses_is_assigned_to_a_pool_with_only_a_silo_and_its_instance_reads_refused_with_the_verification_text()
+    {
+        const string impostorTypeId = "pool-fixture-impostor";
+        await RunRigAsync("pooled-refused-build", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            await rig.InstallAsync(impostorTypeId);
+            await rig.AssignAsync(rig.B, pool, impostorTypeId);
+            await rig.WaitAssignedEverywhereAsync(pool, impostorTypeId);
+            var instanceId = await rig.CreateInstanceAsync(enabled: true, impostorTypeId);
+
+            foreach (var replica in new[] { rig.B, rig.C })
+            {
+                await Waits.UntilAsync(
+                    async () => await HealthAsync(replica.Services, instanceId) is { SupervisorState: "Refused" } health
+                        && health.Message?.Contains(impostorTypeId, StringComparison.Ordinal) == true,
+                    $"replica {replica.ReplicaId} reads the instance of the refused build as Refused with the verification text",
+                    PoolHostBounds.Settled);
+            }
+        });
+    }
+
     private static async Task<Reeve.Application.ReplicaStatus.PluginInstanceHealthStatus> HealthAsync(IServiceProvider host, Guid instanceId) =>
         (await host.GetRequiredService<IPluginFaultSnapshot>().HealthOfAsync([instanceId], CancellationToken.None)).Single();
 

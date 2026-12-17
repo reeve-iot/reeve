@@ -48,7 +48,7 @@ public sealed class PluginPoolService(
     IWorkloadInstanceRepository workloadInstances,
     IWorkloadOperationsService workloadOperations,
     IActiveWorkloadIntentProvider activeIntents,
-    Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>? clients = null) : IPluginPoolService
+    Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster> clients) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -617,7 +617,7 @@ public sealed class PluginPoolService(
 
     private async Task<bool> SupervisedOnlyAsync(string poolId, CancellationToken cancellationToken)
     {
-        if (replicas.TryGetLocal(poolId) is not null || clients is null || !clients().Connected().Any(pool => pool.PoolId == poolId))
+        if (replicas.TryGetLocal(poolId) is not null || !clients().Connected().Any(pool => pool.PoolId == poolId))
         {
             return false;
         }
