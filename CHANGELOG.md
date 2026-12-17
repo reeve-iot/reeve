@@ -7,8 +7,16 @@ checked against.
 
 ## [Unreleased]
 
-Upgrading:
+## [1.5.0] - 2026-12-17
 
+Upgrading from 1.4.x:
+
+- **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
+  replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). Coming from
+  a 1.5.0 prerelease is a full stop as well. The request of `plugin.pool-type-forward` changed: a forwarded block
+  execution carries the run's owner, its execution and the script trigger chain, so that the backend that hosts a pool
+  serves the script host to the run there.
+- The images carry the tags `1.5.0`, `1.5` and `1`, and `latest` moves to 1.5.0.
 - **Remove `Managed:WorkloadOrchestrator:AllowUnpinnedImages`.** The setting no longer exists. A declaration that
   still names it is refused with "AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the key", and the
   version already applied keeps serving until the key is deleted. The selection endpoint ignores an
@@ -21,10 +29,6 @@ Upgrading:
   and `WorkflowBlock.<plugin type id>` to that category. The pool drops a line when its console queue is full. The backend's secret masking no
   longer applies to them: a plugin that logs a secret has a bug
   ([observability](docs/operations/observability.md#secret-masking)).
-- **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
-  replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). The
-  request of `plugin.pool-type-forward` changed: a forwarded block execution carries the run's owner, its execution and
-  the script trigger chain, so that the backend that hosts a pool serves the script host to the run there.
 - **Install the C# Script plugin before you rely on scripts.** The backend no longer ships the C# Script block; a
   workflow that holds it does not start until the plugin `csharp-script` is installed from the plugin catalogue
   ([breaking changes for scripts](#breaking-changes-for-scripts),
@@ -255,6 +259,40 @@ Upgrading:
   `block-output-type-mismatch` when the value does not read as that type, and says that a script which ignores its
   `CancellationToken` keeps running in the pool after a timeout or a cancel until the pool restarts.
 - **Publishing an application's ports.** The workloads library is 1.9.1. A workload's reserved parameters (`network.externalService`, `network.loadBalancerIP`, `network.externalTrafficPolicy`, `network.serviceAnnotations`, `nodeSelector`, the resource overrides and host ports) were dropped before they were stored, so a media plane deployed with `network.externalService` got no external Service. They are stored and applied now.
+- `--cluster-skip list` no longer reads the skips of a draining member: it lists them from the freshest running member only.
+
+## [1.5.0-rc.3] - 2026-12-17
+
+The third prerelease of 1.5.0, for testing. It is not meant for production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.5.0-rc.3/CHANGELOG.md#unreleased)
+  lists.
+- A pooled plugin's log lines are written in the pool's own log, not the backend's, and the backend's secret masking no
+  longer applies to them.
+- The "Allow unpinned images" switch is gone: Reeve's application images follow the backend's version tag. A
+  `Managed:WorkloadOrchestrator:AllowUnpinnedImages` key left in the configuration is refused; delete it.
+- Against 1.5.0-rc.2 it removes the allow-unpinned-images switch (workloads library 1.10.0), writes a pooled plugin's
+  log in the pool, logs a workload frame dropped while its plugin pool has no host at Warning instead of Error, and
+  lists cluster skips only from running members.
+- Everything the 1.5.0-rc.1 section below says holds for this build. Moving from 1.5.0-rc.2 to it is a full stop:
+  `ReeveRollFrom` is 1.5.0 and a prerelease is built with an empty window, so a 1.5.0-rc.2 replica never runs beside
+  this build. Stop every replica, then start them on this build.
+- The images carry only the tag `1.5.0-rc.3`, and `latest` stays on 1.4.2.
+
+## [1.5.0-rc.2] - 2026-12-17
+
+The second prerelease of 1.5.0, for testing. It is not meant for production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.5.0-rc.2/CHANGELOG.md#unreleased)
+  lists.
+- Against 1.5.0-rc.1 it stores and applies a workload's port publishing parameters (workloads library 1.9.1), turns
+  `AllowUnpinnedImages` on when nothing is configured, raises a script's `Host` caller errors without an error log,
+  keeps a workload session's devices online after a plugin pool's host moves on a clustered backend, and answers a
+  cancelled or timed-out workflow execute with 499 or 200 instead of 500 (ReeveWorkflow 1.5.0).
+- Everything the 1.5.0-rc.1 section below says holds for this build. Moving from 1.5.0-rc.1 to it is a full stop:
+  `ReeveRollFrom` is 1.5.0 and a prerelease is built with an empty window, so a 1.5.0-rc.1 replica never runs beside
+  this build. Stop every replica, then start them on this build.
+- The images carry only the tag `1.5.0-rc.2`, and `latest` stays on 1.4.2.
 
 ## [1.5.0-rc.1] - 2026-12-16
 
