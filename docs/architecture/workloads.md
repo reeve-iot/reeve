@@ -421,7 +421,10 @@ re-asserted snapshot would be answered `gone`. The frames that reach a host whil
 `gone` and are dropped with the sink's rate-limited error, and the resync that follows the start re-asserts them. A replica
 that stopped a pooled instance because its pool was lost keeps that instance's workload frames blocked until it is told
 otherwise: its own start that ends not hosting the pool lifts the block on this replica, and so does the status table
-showing another host's new incarnation, which lifts the block before it asks the sessions to reconnect. The lift
+showing another host's new incarnation, which lifts the block before it asks the sessions to reconnect. The restart
+that follows the lost pool is a reload, so it evacuates the sessions this replica holds first: when the pool moves to
+another replica, a session the former host holds is asked to reconnect at that restart, and again when the table shows
+the new incarnation if it is connected by then. The lift
 asks no session to reconnect when it comes from a local start, because the table decides when another host's copy runs. How the swap is placed across replicas is on [cluster](cluster.md).
 
 ### Presence is shared; the socket is local
