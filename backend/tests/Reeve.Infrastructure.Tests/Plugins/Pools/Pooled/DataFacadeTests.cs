@@ -338,7 +338,6 @@ public sealed class DataFacadeTests
         outcome.Json.Should().NotContain(Secret);
         BackendLogText(rig).Should().HaveCount(unexpected ? 1 : 0);
         BackendLogText(rig).Should().NotContain(text => text.Contains(Secret, StringComparison.Ordinal));
-        instance.Logger.Entries.Should().NotContain(entry => entry.Message.Contains(Secret, StringComparison.Ordinal));
     }
 
     private static void SameJson(string actual, string expected) =>

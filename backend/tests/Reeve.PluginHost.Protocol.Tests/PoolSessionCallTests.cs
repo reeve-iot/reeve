@@ -372,13 +372,13 @@ public sealed class PoolSessionCallTests
     }
 
     [Theory]
-    [InlineData("""{"instanceId":"0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68","dropped":0}""")]
-    [InlineData("""{"instanceId":"0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68","entries":null,"dropped":0}""")]
+    [InlineData("""{"instanceId":"0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68","entityType":"device"}""")]
+    [InlineData("""{"instanceId":"0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68","action":null,"entityType":"device"}""")]
     public async Task A_request_without_a_member_its_record_requires_is_refused_as_malformed(string payload)
     {
         await using var pair = new SessionPair();
         var invoked = 0;
-        pair.B.Handle("log", Protocol.Plugins.PoolPluginJson.Default.LogBatch, Protocol.Plugins.PoolPluginJson.Default.LogBatch, (request, _, _) =>
+        pair.B.Handle("audit", Protocol.Plugins.PoolPluginJson.Default.AuditRequest, Protocol.Plugins.PoolPluginJson.Default.AuditRequest, (request, _, _) =>
         {
             Interlocked.Increment(ref invoked);
             return Task.FromResult(request);
@@ -389,7 +389,7 @@ public sealed class PoolSessionCallTests
         {
             try
             {
-                return await pair.A.CallAsync("log", Json(payload)).WaitAsync(HangGuard);
+                return await pair.A.CallAsync("audit", Json(payload)).WaitAsync(HangGuard);
             }
             catch (TimeoutException)
             {

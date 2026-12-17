@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Protocol.Messages;
@@ -8,7 +7,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed partial class BaselineHostEndpoints(HostEndpoints endpoints) : IPoolHostEndpoints
+internal sealed class BaselineHostEndpoints(HostEndpoints endpoints) : IPoolHostEndpoints
 {
 
     public void Register(PoolSession session, PoolReplicaId replicaId)
@@ -16,40 +15,12 @@ internal sealed partial class BaselineHostEndpoints(HostEndpoints endpoints) : I
         var empty = PoolProtocolJson.Default.PoolEmpty;
         var json = PoolPluginJson.Default;
 
-        endpoints.Handle(session, replicaId, BaselineTargets.Log, json.LogBatch, empty, request => request.InstanceId, WriteLogAsync);
         endpoints.Handle(session, replicaId, BaselineTargets.Audit, json.AuditRequest, empty, request => request.InstanceId, WriteAuditAsync);
         endpoints.Handle(session, replicaId, BaselineTargets.DeviceEvent, json.DeviceEventRequest, empty, request => request.InstanceId, ReportDeviceEventAsync);
         endpoints.Handle(session, replicaId, BaselineTargets.RaiseIssue, json.RaiseIssueRequest, empty, request => request.InstanceId, RaiseIssueAsync);
         endpoints.Handle(session, replicaId, BaselineTargets.ClearIssue, json.ClearIssueRequest, empty, request => request.InstanceId, ClearIssueAsync);
         endpoints.Handle(session, replicaId, BaselineTargets.Protect, json.ProtectRequest, json.ProtectResponse, request => request.InstanceId, ProtectAsync);
         endpoints.Handle(session, replicaId, BaselineTargets.Unprotect, json.ProtectRequest, json.ProtectResponse, request => request.InstanceId, UnprotectAsync);
-    }
-
-    private static Task<PoolEmpty> WriteLogAsync(PooledBinding binding, LogBatch request, CancellationToken cancellationToken)
-    {
-        var logger = binding.HostServices.Logger;
-        foreach (var entry in request.Entries)
-        {
-            if (!Enum.IsDefined((LogLevel)entry.Level))
-            {
-                throw new PoolCallException(PoolCallCodes.MalformedRequest, $"The log level {entry.Level} is not defined.");
-            }
-        }
-
-        foreach (var entry in request.Entries)
-        {
-            var text = PoolCallLimits.CutTo(entry.Message, LogWireLimits.MaxTextLength);
-            var message = entry.Exception is null ? text : text + Environment.NewLine + PoolCallLimits.CutTo(entry.Exception, LogWireLimits.MaxTextLength);
-            var eventName = entry.EventName is null ? null : PoolCallLimits.CutTo(entry.EventName, LogWireLimits.MaxEventNameLength);
-            logger.Log((LogLevel)entry.Level, new EventId(entry.EventId, eventName), message, null, static (state, _) => state);
-        }
-
-        if (request.Dropped > 0)
-        {
-            LogDropped(logger, request.Dropped);
-        }
-
-        return Task.FromResult(new PoolEmpty());
     }
 
     private static async Task<PoolEmpty> WriteAuditAsync(PooledBinding binding, AuditRequest request, CancellationToken cancellationToken)
@@ -122,7 +93,4 @@ internal sealed partial class BaselineHostEndpoints(HostEndpoints endpoints) : I
 
     private static PoolCallException Missing(DeviceEventRequest request, string member) =>
         new(PoolCallCodes.MalformedRequest, $"The device event of kind '{request.Kind}' carries no {member}.");
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The plugin dropped {Dropped} log entries before they reached the backend.")]
-    private static partial void LogDropped(ILogger logger, int dropped);
 }

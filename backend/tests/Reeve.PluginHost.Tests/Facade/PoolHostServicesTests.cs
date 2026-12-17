@@ -208,6 +208,42 @@ public sealed class PoolHostServicesTests
         created.Should().Be(0);
     }
 
+    [Fact]
+    public async Task A_plugin_log_line_is_written_in_the_pool_under_the_binding_category_at_or_above_the_minimum_level()
+    {
+        var logs = new RecordingLoggerFactory();
+        var instanceId = Guid.NewGuid();
+        var request = new CreateInstanceRequest(instanceId, Guid.NewGuid(), new Dictionary<string, string>(), TestIdentity.GrantOf([]) with { MinimumLogLevel = (int)LogLevel.Warning });
+        var failure = new InvalidOperationException("broken");
+        await using var services = TestIdentity.Services(request, new UnusedCaller(), TimeProvider.System, logs);
+
+        services.Logger.LogInformation("below the minimum");
+        services.Logger.LogDebug("far below the minimum");
+        services.Logger.LogWarning("at the minimum");
+        services.Logger.LogError(failure, "above the minimum");
+
+        logs.Entries.Where(entry => entry.Category == $"Plugin.type.{instanceId:N}").Select(entry => (entry.Level, entry.Message, entry.Exception))
+            .Should().Equal((LogLevel.Warning, "at the minimum", null), (LogLevel.Error, "above the minimum", failure));
+        logs.Entries.Should().NotContain(entry => entry.Message.Contains("minimum", StringComparison.Ordinal) && entry.Level < LogLevel.Warning);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(6)]
+    [InlineData(42)]
+    public async Task A_line_at_no_level_or_an_undefined_one_is_written_nowhere_and_does_not_throw(int level)
+    {
+        var logs = new RecordingLoggerFactory();
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), TestIdentity.GrantOf([]) with { MinimumLogLevel = (int)LogLevel.Trace });
+        await using var services = TestIdentity.Services(request, new UnusedCaller(), TimeProvider.System, logs);
+
+        var write = () => services.Logger.Log((LogLevel)level, "never written");
+
+        write.Should().NotThrow();
+        services.Logger.IsEnabled((LogLevel)level).Should().BeFalse();
+        logs.Entries.Should().BeEmpty();
+    }
+
     private static readonly PoolEgressSettings Settings = new("127.0.0.1", 1080, "user", "password", 5000, 1_048_576);
 
     private static PoolHostServices NewServices(IReadOnlyList<string> facades, ILoggerFactory? logs = null, PoolEgressSettings? egress = null, int cacheMaxEntries = 10_000)

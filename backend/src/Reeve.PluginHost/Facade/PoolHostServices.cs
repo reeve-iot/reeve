@@ -15,7 +15,6 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
 
     private readonly PoolMemoryCache cache;
     private readonly HostCalls calls;
-    private readonly PoolLogForwarder logForwarder;
     private readonly TimeProvider timeProvider;
 
     public PoolHostServices(HostCallIdentity identity, ScopeGrant grant, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory, IOutputPluginLocator? outputPlugins = null)
@@ -29,8 +28,7 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
         this.timeProvider = timeProvider;
         cache = new PoolMemoryCache(grant.CacheMaxEntries);
         calls = new HostCalls(identity, host);
-        logForwarder = new PoolLogForwarder(identity.SubjectId, calls);
-        Logger = new PoolLogger(logForwarder, (LogLevel)grant.MinimumLogLevel);
+        Logger = new MinimumLevelLogger(loggerFactory.CreateLogger($"Plugin.{grant.PluginTypeId}.{identity.SubjectId:N}"), (LogLevel)grant.MinimumLogLevel);
         Facades = new PoolFacades(identity, grant, calls, timeProvider, loggerFactory.CreateLogger<PoolFacades>(), pluginLogger: Logger, outputPlugins: outputPlugins);
         AuditSink = new PoolAuditSink(identity.SubjectId, calls);
         DeviceEvents = new PoolDeviceEventSink(identity.SubjectId, calls);
@@ -99,7 +97,6 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
     public async ValueTask DisposeAsync(TeardownClock clock)
     {
         await Facades.DisposeAsync(clock).ConfigureAwait(false);
-        await logForwarder.DisposeAsync(clock).ConfigureAwait(false);
         cache.Dispose();
         calls.Close();
     }
