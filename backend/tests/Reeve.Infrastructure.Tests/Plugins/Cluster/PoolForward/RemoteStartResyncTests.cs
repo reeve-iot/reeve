@@ -6,6 +6,7 @@ using NSubstitute;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -20,6 +21,7 @@ public sealed class RemoteStartResyncTests
     private readonly List<Guid> asked = [];
     private readonly TaskCompletionSource<bool> allAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int expected;
+    private IWorkloadDeviceIngestionResolver? ingestion;
 
     public RemoteStartResyncTests()
     {
@@ -40,6 +42,8 @@ public sealed class RemoteStartResyncTests
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => requester);
+        if (ingestion is not null)
+            services.AddSingleton(ingestion);
         return new RemoteStartResync(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new Lazy<IPluginInstanceManager>(plugins),
@@ -116,5 +120,27 @@ public sealed class RemoteStartResyncTests
         await Observer().ResyncAsync([failing, other]);
 
         asked.Should().Equal(other);
+    }
+
+    [Fact]
+    public async Task The_instance_resolves_again_before_its_sessions_are_asked_to_reconnect()
+    {
+        var instance = Guid.NewGuid();
+        var order = new List<string>();
+        ingestion = Substitute.For<IWorkloadDeviceIngestionResolver>();
+        ingestion.TryActivatePluginInstanceAsync(instance).Returns(_ =>
+        {
+            order.Add("activate");
+            return ValueTask.FromResult(true);
+        });
+        requester.RequestResyncAsync(instance, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            order.Add("resync");
+            return new ValueTask<int>(1);
+        });
+
+        await Observer().ResyncAsync([instance]);
+
+        order.Should().Equal("activate", "resync");
     }
 }

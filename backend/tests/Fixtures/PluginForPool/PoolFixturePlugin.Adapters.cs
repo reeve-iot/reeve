@@ -8,8 +8,14 @@ public sealed partial class PoolFixturePlugin : IAdapterTelemetryIngestor, IAdap
     public Task IngestDiscoveredDeviceAsync(DiscoveredDeviceMessage message, CancellationToken cancellationToken = default) =>
         IngestFixtureAsync($"discovered:{DescribeDiscovered(message)}");
 
-    public Task IngestDeviceStateAsync(DeviceStateMessage message, CancellationToken cancellationToken = default) =>
-        IngestFixtureAsync($"state:{DescribeState(message)}");
+    public async Task IngestDeviceStateAsync(DeviceStateMessage message, CancellationToken cancellationToken = default)
+    {
+        await IngestFixtureAsync($"state:{DescribeState(message)}");
+        if (Setting("ingested-state", "") == "report")
+        {
+            await _host.DeviceEvents.DeviceStateChangedAsync(message.ExternalId, "{\"on\":true}", cancellationToken);
+        }
+    }
 
     public Task IngestAdapterDataFrameAsync(string dataKind, string payloadJson, CancellationToken cancellationToken = default) =>
         IngestFixtureAsync($"data:{dataKind}|{payloadJson}");
