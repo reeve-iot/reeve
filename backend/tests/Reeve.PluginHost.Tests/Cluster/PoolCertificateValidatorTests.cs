@@ -66,9 +66,12 @@ public sealed class PoolCertificateValidatorTests : IDisposable
     public void A_pool_certificate_cannot_issue_a_backend_certificate_that_the_silo_would_accept()
     {
         using var pool = authority.Issue(PoolCertificateSubjects.ForPool("garage"));
+        using var poolKey = pool.GetECDsaPrivateKey()!;
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest("CN=backend", key, HashAlgorithmName.SHA256);
-        using var forged = request.Create(pool, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1), RandomNumberGenerator.GetBytes(8));
+        var generator = X509SignatureGenerator.CreateForECDsa(poolKey);
+        using var signed = request.Create(pool.SubjectName, generator, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1), RandomNumberGenerator.GetBytes(8));
+        using var forged = signed.CopyWithPrivateKey(key);
 
         PoolCertificateValidator.ForSilo("garage", authority.Certificate).IsAccepted(forged).Should().BeFalse();
     }

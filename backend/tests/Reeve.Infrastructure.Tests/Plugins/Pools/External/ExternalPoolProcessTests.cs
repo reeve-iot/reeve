@@ -205,7 +205,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         await container.ExternalReplicaAsync(External);
         var before = InstallLazyFixture();
         var after = InstallLazyFixture(UpdatedLazyVersion, PoolFixtureAssemblies.PathOf(LazyFixture), DateTimeOffset.UtcNow.AddMinutes(5));
-        File.Delete(Path.Combine(after, "Newtonsoft.Json.dll"));
+        File.Delete(Path.Combine(after, "Otp.NET.dll"));
         var scopeBefore = await OpenLazyScopeAsync(Path.Combine(before, LazyFixture + ".dll"));
         await ActivateLazySubscriberAsync(scopeBefore);
         var scopeAfter = await OpenLazyScopeAsync(Path.Combine(after, LazyFixture + ".dll"));
@@ -213,7 +213,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => ActivateLazySubscriberAsync(scopeAfter));
 
         failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
-        failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("Newtonsoft.Json");
+        failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("Otp.NET");
         ConnectedPoolProcess.BuildsIn(process.FilesDirectory).Should().HaveCount(2, "the pool fetched the updated build beside the first");
         scopeBefore.Ended.IsCancellationRequested.Should().BeFalse();
         scopeAfter.Ended.IsCancellationRequested.Should().BeFalse();
