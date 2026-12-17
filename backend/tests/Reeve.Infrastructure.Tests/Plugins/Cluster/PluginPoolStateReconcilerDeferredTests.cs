@@ -31,15 +31,15 @@ public sealed class PluginPoolStateReconcilerDeferredTests
     }
 
     [Fact]
-    public async Task The_deferred_step_offers_the_hashes_of_its_state_to_the_pool_clients()
+    public async Task The_deferred_step_wakes_the_pool_clients_and_carries_no_state()
     {
         var intake = Substitute.For<IPoolClientIntake>();
         var services = new ServiceCollection().AddSingleton(Substitute.For<IExternalPoolSessions>()).AddSingleton(intake).BuildServiceProvider();
         var reconciler = new PluginPoolStateReconciler(null!, services);
-        var state = PluginPoolState.Build([new PluginPool("garage", "Garage", "hash-garage", Now), new PluginPool("edge", "Edge", "hash-edge", Now)], null);
+        var state = PluginPoolState.Build([new PluginPool("garage", "Garage", "hash-garage", Now)], null);
 
         await reconciler.ResultOf(state).Deferred!(Substitute.For<IGeneration>(), CancellationToken.None);
 
-        intake.Received(1).Offer(Arg.Is<IReadOnlyDictionary<string, string>>(hashes => hashes.Count == 2 && hashes["garage"] == "hash-garage" && hashes["edge"] == "hash-edge"));
+        intake.Received(1).Offer();
     }
 }

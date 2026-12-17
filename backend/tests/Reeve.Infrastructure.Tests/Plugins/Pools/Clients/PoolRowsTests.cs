@@ -35,8 +35,8 @@ public sealed class PoolRowsTests
         var rows = PoolRows.Judge(Table(Silo("10.0.0.7", 11111, 30000, Build), Silo("10.0.0.8", 11111, 30001, Build)), Build);
 
         var gateways = rows.Should().BeOfType<PoolRows.Gateways>().Which.Items;
-        gateways.Select(gateway => gateway.Display).Should().Equal("10.0.0.7:30000", "10.0.0.8:30001");
-        gateways[0].Uri.Should().Be(SiloAddress.New(new IPEndPoint(IPAddress.Parse("10.0.0.7"), 30000), 1).ToGatewayUri());
+        gateways.Select(gateway => gateway.Display).Should().BeEquivalentTo("10.0.0.7:30000", "10.0.0.8:30001");
+        gateways.Single(gateway => gateway.Display == "10.0.0.7:30000").Uri.Should().Be(SiloAddress.New(new IPEndPoint(IPAddress.Parse("10.0.0.7"), 30000), 1).ToGatewayUri());
     }
 
     [Fact]

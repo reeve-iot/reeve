@@ -2,9 +2,9 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
-internal sealed class WarningLoggerFactory(ILoggerFactory inner) : ILoggerFactory
+internal sealed class OrleansLoggerFactory(ILoggerFactory inner) : ILoggerFactory
 {
-    public ILogger CreateLogger(string categoryName) => new WarningLogger(inner.CreateLogger(categoryName));
+    public ILogger CreateLogger(string categoryName) => new FlooredLogger(inner.CreateLogger(categoryName), categoryName.StartsWith("Orleans", StringComparison.Ordinal) ? LogLevel.Error : LogLevel.Trace);
 
     public void AddProvider(ILoggerProvider provider) => inner.AddProvider(provider);
 
@@ -12,12 +12,12 @@ internal sealed class WarningLoggerFactory(ILoggerFactory inner) : ILoggerFactor
     {
     }
 
-    private sealed class WarningLogger(ILogger inner) : ILogger
+    private sealed class FlooredLogger(ILogger inner, LogLevel floor) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => inner.BeginScope(state);
 
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning && inner.IsEnabled(logLevel);
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= floor && inner.IsEnabled(logLevel);
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {

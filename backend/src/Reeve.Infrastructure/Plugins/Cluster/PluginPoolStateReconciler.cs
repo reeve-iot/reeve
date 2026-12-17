@@ -22,7 +22,7 @@ public sealed class PluginPoolStateReconciler(ReconcileDbContextFactory dbFactor
     {
         Deferred = (_, superseded) =>
         {
-            services.GetRequiredService<IPoolClientIntake>().Offer(state.TokenHashes);
+            services.GetRequiredService<IPoolClientIntake>().Offer();
             return services.GetRequiredService<IExternalPoolSessions>().CloseRevokedAsync(state.TokenHashes, superseded);
         },
     };

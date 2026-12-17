@@ -1289,6 +1289,30 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
+    public async Task A_fault_kind_this_build_does_not_know_gets_a_generic_sentence_and_does_not_fail_the_pass()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.HostedHere.Add("garage");
+        reports.Set(Report(Own, clientFaults: [new PoolClientFaultStatus("garage", (PoolClientFaultKind)99, T0, [])]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.Message.Should().Be("Replica reeve-0 reports a fault of pool 'garage' that this build does not know (kind 99).");
+    }
+
+    [Fact]
+    public async Task A_refused_certificate_is_worded_apart_from_an_unreachable_gateway()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.HostedHere.Add("garage");
+        reports.Set(Report(Own, clientFaults: [new PoolClientFaultStatus("garage", PoolClientFaultKind.CertificateRefused, T0, [], "StaleToken (subject pool:garage)")]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.Message.Should().Be("Replica reeve-0 refuses the certificate of a silo of pool 'garage': StaleToken (subject pool:garage).");
+    }
+
+    [Fact]
     public async Task An_installation_that_is_not_clustered_raises_the_alert_from_the_client_faults_too()
     {
         reports.Clustered = false;

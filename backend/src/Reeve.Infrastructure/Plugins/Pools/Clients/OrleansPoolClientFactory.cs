@@ -13,7 +13,7 @@ using Reeve.PluginHost.Grains.PoolCluster;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
-public sealed partial class OrleansPoolClientFactory(
+public sealed class OrleansPoolClientFactory(
     IPoolCertificateAuthority authority,
     IPoolMembership membership,
     ILoggerFactory loggers,
@@ -32,11 +32,10 @@ public sealed partial class OrleansPoolClientFactory(
 
     private OrleansPoolClient Build(string poolId, X509Certificate2 certificate, PoolCertificateValidator validator, IReadOnlyList<X509Certificate2> certificates)
     {
-        var logger = loggers.CreateLogger<OrleansPoolClientFactory>();
         var clusterId = PoolClusterIds.ClusterIdOf(poolId);
-        var view = new PoolClientView(clock);
+        var view = new PoolClientView(poolId, clock, loggers.CreateLogger<PoolClientView>());
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
-        builder.Services.AddSingleton<ILoggerFactory>(new WarningLoggerFactory(loggers));
+        builder.Services.AddSingleton<ILoggerFactory>(new OrleansLoggerFactory(loggers));
         builder.Services.AddSingleton<IGatewayListProvider>(new PoolGatewayListProvider(poolId, membership, settings.ExpectedBuild, view, settings.GatewayRefresh));
         builder.UseOrleansClient(client =>
         {
@@ -46,32 +45,25 @@ public sealed partial class OrleansPoolClientFactory(
                 options.ServiceId = clusterId;
             });
             client.Configure<GatewayOptions>(options => options.GatewayListRefreshPeriod = settings.GatewayRefresh);
+            var attempts = 0;
             client.UseConnectionRetryFilter(async (_, token) =>
             {
-                await Task.Delay(settings.RetryDelay, clock, token).ConfigureAwait(false);
+                await Task.Delay(settings.RetryDelayFor(attempts++), clock, token).ConfigureAwait(false);
                 return true;
             });
-            client.AddGatewayCountChangedHandler((_, change) => view.SetLink(change.NumberOfConnectedGateways > 0 ? PoolLink.Connected : PoolLink.Connecting));
+            client.AddGatewayCountChangedHandler((_, change) => view.SetLink(change.NumberOfConnectedGateways > 0 ? new PoolLink.Connected() : new PoolLink.Connecting()));
             client.UseTls(certificate, options =>
             {
                 options.RemoteCertificateMode = RemoteCertificateMode.RequireCertificate;
-                options.RemoteCertificateValidation = (remote, _, _) => Admit(validator.Validate(remote), poolId, logger);
+                options.RemoteCertificateValidation = (remote, _, _) => Admit(validator.Validate(remote), view);
             });
         });
-        return new OrleansPoolClient(poolId, builder.Build(), view, certificates, settings.StopBudget, loggers.CreateLogger<OrleansPoolClient>());
+        return new OrleansPoolClient(poolId, builder.Build(), view, certificates, new DateTimeOffset(certificate.NotAfter.ToUniversalTime()), settings.StopBudget, loggers.CreateLogger<OrleansPoolClient>());
     }
 
-    private static bool Admit(CertificateVerdict verdict, string poolId, ILogger logger)
+    private static bool Admit(CertificateVerdict verdict, PoolClientView view)
     {
-        if (verdict is CertificateVerdict.Refused refused)
-        {
-            LogRefused(logger, poolId, refused.Reason.ToString(), refused.Subject ?? "none");
-            return false;
-        }
-
-        return true;
+        view.SetRefusal(verdict is CertificateVerdict.Refused refused ? $"{refused.Reason} (subject {refused.Subject ?? "none"})" : null);
+        return verdict is CertificateVerdict.Accepted;
     }
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The client of the pool {PoolId} refused a silo: its certificate was refused as {Reason} (subject {Subject}).")]
-    private static partial void LogRefused(ILogger logger, string poolId, string reason, string subject);
 }

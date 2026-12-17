@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Orleans;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
@@ -15,6 +16,8 @@ internal sealed class FakePoolClient(string poolId, string fingerprint, DateTime
     public IClusterClient Client { get; } = Substitute.For<IClusterClient>();
 
     public PoolClientStatus Status { get; set; } = new(new PoolClientState.Connecting(), now);
+
+    public DateTimeOffset CertificateNotAfter { get; set; } = now.AddYears(1);
 
     public ValueTask DisposeAsync()
     {
@@ -54,5 +57,34 @@ internal sealed class FakePoolClientFactory(TimeProvider clock) : IPoolClientFac
         }
 
         return Task.FromResult<IPoolClient>(client);
+    }
+}
+
+internal sealed class RecordingLogger : ILogger
+{
+    private readonly List<(LogLevel Level, string Message)> entries = [];
+
+    public IReadOnlyList<(LogLevel Level, string Message)> Entries
+    {
+        get
+        {
+            lock (entries)
+            {
+                return [.. entries];
+            }
+        }
+    }
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        lock (entries)
+        {
+            entries.Add((logLevel, formatter(state, exception)));
+        }
     }
 }

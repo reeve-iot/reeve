@@ -4,7 +4,7 @@ using Reeve.Application.ReplicaStatus;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
-public sealed partial class PoolClients(IPoolClientFactory factory, TimeProvider clock, ILogger<PoolClients> logger) : IPoolClients, IPoolClientFaultSource, IAsyncDisposable
+public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSettings settings, TimeProvider clock, ILogger<PoolClients> logger) : IPoolClients, IPoolClientFaultSource, IAsyncDisposable
 {
     private abstract record Held(string Fingerprint)
     {
@@ -32,16 +32,8 @@ public sealed partial class PoolClients(IPoolClientFactory factory, TimeProvider
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var running = Volatile.Read(ref held)
-                .Where(pair => pair.Value is Held.Running)
-                .ToDictionary(pair => pair.Key, pair => pair.Value.Fingerprint, StringComparer.Ordinal);
-            var stale = Volatile.Read(ref held).Keys.Where(poolId => !running.ContainsKey(poolId) && !wanted.ContainsKey(poolId)).ToList();
-            foreach (var poolId in stale)
-            {
-                Swap(poolId, null);
-            }
-
-            foreach (var step in PoolClientPlan.Of(wanted, running))
+            var snapshot = Volatile.Read(ref held).ToDictionary(pair => pair.Key, pair => HeldOf(pair.Value), StringComparer.Ordinal);
+            foreach (var step in PoolClientPlan.Of(wanted, snapshot, clock.GetUtcNow(), settings.RenewBefore))
             {
                 await RunAsync(step, cancellationToken).ConfigureAwait(false);
             }
@@ -61,7 +53,6 @@ public sealed partial class PoolClients(IPoolClientFactory factory, TimeProvider
     private Task RunAsync(PoolClientStep step, CancellationToken cancellationToken) => step switch
     {
         PoolClientStep.Create create => CreateAsync(create.PoolId, create.Fingerprint, cancellationToken),
-        PoolClientStep.Replace replace => CreateAsync(replace.PoolId, replace.Fingerprint, cancellationToken),
         PoolClientStep.Remove remove => RemoveAsync(remove.PoolId),
         _ => throw new InvalidOperationException($"The pool client step {step.GetType().Name} is not a known case."),
     };
@@ -77,6 +68,11 @@ public sealed partial class PoolClients(IPoolClientFactory factory, TimeProvider
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             LogNotCreated(logger, poolId, exception.Message);
+            if (Volatile.Read(ref held).GetValueOrDefault(poolId) is Held.Running { Client.Status.State: not PoolClientState.NotCreated } running && running.Fingerprint == fingerprint)
+            {
+                return;
+            }
+
             next = new Held.Failed(fingerprint, new PoolClientStatus(new PoolClientState.NotCreated(exception.Message), failedSince));
         }
 
@@ -107,6 +103,13 @@ public sealed partial class PoolClients(IPoolClientFactory factory, TimeProvider
         }
     }
 
+    private static HeldClient HeldOf(Held held) => held switch
+    {
+        Held.Running running => new HeldClient(running.Fingerprint, running.Client.CertificateNotAfter, running.Client.Status.State is not PoolClientState.NotCreated),
+        Held.Failed failed => new HeldClient(failed.Fingerprint, DateTimeOffset.MinValue, false),
+        _ => throw new InvalidOperationException($"The held pool client {held.GetType().Name} is not a known case."),
+    };
+
     private static PoolClientStatus StatusOf(Held held) => held switch
     {
         Held.Running running => running.Client.Status,
@@ -118,7 +121,7 @@ public sealed partial class PoolClients(IPoolClientFactory factory, TimeProvider
     {
         null => new PoolClientResult.Unknown(),
         Held.Running running => ResultOf(running.Client),
-        Held.Failed failed => new PoolClientResult.NotConnected(Describe(failed.Status.State)),
+        Held.Failed failed => new PoolClientResult.NotConnected(failed.Status.State.Describe()),
         _ => throw new InvalidOperationException($"The held pool client {held.GetType().Name} is not a known case."),
     };
 
@@ -126,19 +129,7 @@ public sealed partial class PoolClients(IPoolClientFactory factory, TimeProvider
     {
         PoolClientState.Connected => new PoolClientResult.Connected(client.Client),
         PoolClientState.BuildMismatch mismatch => new PoolClientResult.BuildMismatch(mismatch.Expected, mismatch.Actual),
-        var state => new PoolClientResult.NotConnected(Describe(state)),
-    };
-
-    private static string Describe(PoolClientState state) => state switch
-    {
-        PoolClientState.Connecting => "the client is still connecting",
-        PoolClientState.Connected => "the client is connected",
-        PoolClientState.NoGateway => "the pool has no active gateway",
-        PoolClientState.Unreachable unreachable => $"the gateway {string.Join(", ", unreachable.Gateways)} cannot be reached",
-        PoolClientState.BuildMismatch mismatch => $"the pool runs build {mismatch.Actual}, this backend runs build {mismatch.Expected}",
-        PoolClientState.Unreadable unreadable => $"the membership of the pool cannot be read: {unreadable.Reason}",
-        PoolClientState.NotCreated notCreated => $"the client could not be created: {notCreated.Reason}",
-        _ => throw new InvalidOperationException($"The pool client state {state.GetType().Name} is not a known case."),
+        var state => new PoolClientResult.NotConnected(state.Describe()),
     };
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The client of the pool {PoolId} could not be created and is tried again: {Reason}")]

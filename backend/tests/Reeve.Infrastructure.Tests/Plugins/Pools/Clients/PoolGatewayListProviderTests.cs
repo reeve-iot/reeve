@@ -15,7 +15,7 @@ public sealed class PoolGatewayListProviderTests
     private const string Build = "1.6.0+abc";
 
     private readonly IPoolMembership membership = Substitute.For<IPoolMembership>();
-    private readonly PoolClientView view = new(new FakeTimeProvider());
+    private readonly PoolClientView view = new("garage", new FakeTimeProvider(), new RecordingLogger());
 
     private PoolGatewayListProvider Provider() => new("garage", membership, Build, view, TimeSpan.FromSeconds(10));
 

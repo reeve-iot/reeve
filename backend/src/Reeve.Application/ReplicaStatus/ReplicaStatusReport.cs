@@ -13,6 +13,7 @@ public enum PoolClientFaultKind
     BuildMismatch = 2,
     MembershipUnreadable = 3,
     ClientNotCreated = 4,
+    CertificateRefused = 5,
 }
 
 public sealed record PoolClientFaultStatus(

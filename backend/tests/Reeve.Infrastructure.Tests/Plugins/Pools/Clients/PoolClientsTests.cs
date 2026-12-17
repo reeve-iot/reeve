@@ -16,7 +16,7 @@ public sealed class PoolClientsTests
     public PoolClientsTests()
     {
         factory = new FakePoolClientFactory(clock);
-        clients = new PoolClients(factory, clock, NullLogger<PoolClients>.Instance);
+        clients = new PoolClients(factory, PoolClientSettings.Default, clock, NullLogger<PoolClients>.Instance);
     }
 
     private static Dictionary<string, string> Wanted(params (string Pool, string Fingerprint)[] pools) =>
@@ -130,5 +130,35 @@ public sealed class PoolClientsTests
         await clients.DisposeAsync();
 
         factory.Created.Should().OnlyContain(client => client.Disposed);
+    }
+
+    [Fact]
+    public async Task A_client_whose_start_ended_for_good_is_created_again_at_the_next_apply()
+    {
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        factory.Created[0].Status = new PoolClientStatus(new PoolClientState.NotCreated("boom"), clock.GetUtcNow());
+
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+
+        factory.Created.Should().HaveCount(2);
+        factory.Created[0].Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_client_whose_certificate_nears_its_end_is_renewed_and_a_failed_renewal_keeps_the_working_client()
+    {
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        factory.Created[0].Status = new PoolClientStatus(new PoolClientState.Connected(), clock.GetUtcNow());
+        clock.Advance(TimeSpan.FromDays(340));
+
+        factory.Refusal = _ => new InvalidOperationException("authority unavailable");
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        factory.Created.Should().ContainSingle().Which.Disposed.Should().BeFalse();
+        clients.For("garage").Should().BeOfType<PoolClientResult.Connected>();
+
+        factory.Refusal = _ => null;
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        factory.Created.Should().HaveCount(2);
+        factory.Created[0].Disposed.Should().BeTrue();
     }
 }

@@ -62,7 +62,7 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
     }
 
     [Fact]
-    public async Task A_gateway_this_replica_cannot_reach_is_named_with_its_address_and_this_replica()
+    public async Task A_silo_still_on_a_rotated_out_token_is_reported_as_a_refused_certificate_by_this_replica()
     {
         var pool = await rig.DeployAsync();
         await using var silo = await StartSiloAsync(pool, PoolBuild.Current);
@@ -70,9 +70,10 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
 
         await rig.RotateTokenAsync(pool.Id);
 
-        await EventuallyAsync(() => Faults.Any(fault => fault.PoolId == pool.Id && fault.Kind == PoolClientFaultKind.GatewayUnreachable));
+        await EventuallyAsync(() => Faults.Any(fault => fault.PoolId == pool.Id && fault.Kind == PoolClientFaultKind.CertificateRefused));
         var fault = Faults.Single(item => item.PoolId == pool.Id);
-        PoolClientFaultText.Sentences(Replica, fault).Should().Equal($"The gateway 127.0.0.1:{silo.GatewayPort} of pool '{pool.Id}' cannot be reached from replica {Replica}.");
+        PoolClientFaultText.Sentences(Replica, fault).Should().Equal(
+            $"Replica {Replica} refuses the certificate of a silo of pool '{pool.Id}': StaleToken (subject pool:{pool.Id}).");
     }
 
     [Fact]

@@ -4,6 +4,8 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Xunit;
 
@@ -16,6 +18,7 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
     private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero));
     private readonly FakePhase phase = new(ReplicaPhase.Loading);
     private readonly ISafeModeState safeMode = Substitute.For<ISafeModeState>();
+    private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
     private readonly FakePoolClientFactory factory;
     private readonly PoolClients clients;
     private readonly PoolClientSupervisor supervisor;
@@ -23,8 +26,16 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
     public PoolClientSupervisorTests()
     {
         factory = new FakePoolClientFactory(clock);
-        clients = new PoolClients(factory, clock, NullLogger<PoolClients>.Instance);
-        supervisor = new PoolClientSupervisor(clients, phase, safeMode, clock, NullLogger<PoolClientSupervisor>.Instance);
+        clients = new PoolClients(factory, PoolClientSettings.Default, clock, NullLogger<PoolClients>.Instance);
+        supervisor = new PoolClientSupervisor(clients, phase, generations, safeMode, clock, NullLogger<PoolClientSupervisor>.Instance);
+    }
+
+    private void SetPools(IReadOnlyDictionary<string, string> hashes)
+    {
+        var generation = Substitute.For<IGeneration>();
+        generation.Get<PluginPoolState>(PluginPoolState.AggregateType).Returns(
+            PluginPoolState.Build([.. hashes.Select(pair => new PluginPool(pair.Key, pair.Key, pair.Value, clock.GetUtcNow()))], null));
+        generations.Current.Returns(generation);
     }
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
@@ -38,7 +49,7 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
     [Fact]
     public async Task A_replica_that_is_not_serving_creates_no_client_and_creates_it_once_it_serves()
     {
-        supervisor.Offer(Hashes);
+        SetPools(Hashes);
         await supervisor.StartAsync(CancellationToken.None);
         await phase.Waiting;
         factory.Created.Should().BeEmpty();
@@ -54,7 +65,7 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
     public async Task A_fenced_replica_disposes_its_clients_and_a_replica_that_serves_again_builds_them_again()
     {
         phase.Set(ReplicaPhase.Serving);
-        supervisor.Offer(Hashes);
+        SetPools(Hashes);
         await supervisor.StartAsync(CancellationToken.None);
         await phase.Waiting;
 
@@ -73,7 +84,7 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
     {
         safeMode.IsActive.Returns(true);
         phase.Set(ReplicaPhase.Serving);
-        supervisor.Offer(Hashes);
+        SetPools(Hashes);
         await supervisor.StartAsync(CancellationToken.None);
         await phase.Waiting;
 
@@ -84,15 +95,32 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
     public async Task A_new_state_of_the_pools_is_applied_without_a_change_of_phase()
     {
         phase.Set(ReplicaPhase.Serving);
-        supervisor.Offer(Hashes);
+        SetPools(Hashes);
         await supervisor.StartAsync(CancellationToken.None);
         await phase.Waiting;
 
         var idle = phase.NextIdle();
-        supervisor.Offer(new Dictionary<string, string> { ["garage"] = Hashes["garage"], ["edge"] = "fedcba9876543210fedcba9876543210" });
+        SetPools(new Dictionary<string, string> { ["garage"] = Hashes["garage"], ["edge"] = "fedcba9876543210fedcba9876543210" });
+        supervisor.Offer();
         await idle;
 
         factory.Created.Select(client => client.PoolId).Should().BeEquivalentTo(["garage", "edge"]);
+    }
+
+    [Fact]
+    public async Task A_late_wake_up_of_an_older_state_changes_nothing_because_the_supervisor_reads_the_current_state()
+    {
+        phase.Set(ReplicaPhase.Serving);
+        SetPools(new Dictionary<string, string> { ["garage"] = Hashes["garage"], ["edge"] = "fedcba9876543210fedcba9876543210" });
+        await supervisor.StartAsync(CancellationToken.None);
+        await phase.Waiting;
+
+        var idle = phase.NextIdle();
+        supervisor.Offer();
+        await idle;
+
+        factory.Created.Select(client => client.PoolId).Should().BeEquivalentTo(["garage", "edge"]);
+        factory.Created.Should().HaveCount(2);
     }
 
     [Fact]
@@ -101,7 +129,7 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
         var failing = true;
         factory.Refusal = _ => failing ? new InvalidOperationException("authority unavailable") : null;
         phase.Set(ReplicaPhase.Serving);
-        supervisor.Offer(Hashes);
+        SetPools(Hashes);
         await supervisor.StartAsync(CancellationToken.None);
         await phase.Waiting;
         clients.For("garage").Should().BeOfType<PoolClientResult.NotConnected>();

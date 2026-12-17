@@ -4032,8 +4032,9 @@ certificate logs one Warning that names the port, the reason and the subject.
 failure Orleans retries, and it stays well under the 100 s default, which would hold a silo's start and its membership
 updates for more than a minute and a half. There are no reminders. The pool's build string is the one entry of the silo
 metadata, under `PoolSiloMetadata.BuildKey`, and of the silo's name, which Orleans writes into the silo's membership row:
-`PoolSiloName.Of(build)` is `reeve-pool/` and the build cut to 100 characters. The metadata is visible only to silos, so
-the name is what a backend client reads. The silo's host installs no console lifetime, so it prints no prompt and
+`PoolSiloName.Of(build)` is `reeve-pool/`, the build and `/` with five random hex digits, so that no two silo
+names are equal. A build longer than 100 characters is refused: the silo does not start and says to build the image with a
+shorter version. The metadata is visible only to silos, so the name is what a backend client reads. The silo's host installs no console lifetime, so it prints no prompt and
 registers no signal handler: the process owns its signals.
 
 **Start, failure and readiness.** `PoolSiloSupervisor` starts the silo and, when it cannot start or ends on its own,
@@ -4059,37 +4060,43 @@ revoked token goes through the bound, and a fatal error of the silo goes through
 Every backend replica that serves holds one Orleans `IClusterClient` per pool, each in a small host of its own
 (`OrleansPoolClient`, built by `OrleansPoolClientFactory`). `IPoolClients.For(pool id)` is the lookup that later code
 uses to get a grain reference. It answers a closed `PoolClientResult`: `Connected(client)`, `NotConnected(reason)`,
-`BuildMismatch(expected, actual)` or `Unknown` (no pool of that id is live on this replica). Nothing calls a grain
-through it yet.
+`BuildMismatch(expected, actual)` or `Unknown` (no pool of that id is live on this replica).
 
 **Which clients exist.** The set follows the `plugin_pool` state, which every replica reads
 ([pools and the assignment of a type](#pools-and-the-assignment-of-a-type)). The deferred step of
-`PluginPoolStateReconciler` hands the state's token hashes to `PoolClientSupervisor` (`IPoolClientIntake`). The
-supervisor decides what is wanted in `PoolClientDemand`: a client per pool, with the fingerprint of the pool row's
-current token hash, only while the replica's phase is `Serving` and safe mode is off. A replica that is starting,
-fenced, draining or in safe mode wants none, and an install without pools holds none. The supervisor applies the demand
-again at every change of phase, at every new state and every 30 seconds, which retries a client that could not be
-created. `PoolClientPlan` turns the wanted and the held pools into steps, `Create`, `Replace` and `Remove`, and
-`PoolClients` runs them one at a time. A rotated token changes the fingerprint, so the client is created anew first and
-the old one is disposed after: the validator of a client is fixed at its creation, and a replica never keeps refusing
-the silos of a rotated token. A deleted pool's client is disposed.
+`PluginPoolStateReconciler` only wakes `PoolClientSupervisor` (`IPoolClientIntake.Offer`), because deferred steps run
+unordered; on every pass the supervisor reads the state itself from `IClusterGenerations.Current`. It decides what is
+wanted in `PoolClientDemand`: a client per pool, with the fingerprint of the pool row's current token hash, only while
+the replica's phase is `Serving` and safe mode is off. A replica that is starting, fenced, draining or in safe mode
+wants none, and an install without pools holds none. The supervisor applies the demand again at every change of phase,
+at every wake-up and every 30 seconds, which retries a client that could not be created. `PoolClientPlan` turns the
+wanted and the held pools into steps: `Remove` for a pool that is gone, and `Create` for a pool with no usable client,
+a client of another fingerprint, a client whose start ended, or a client whose certificate ends within 30 days.
+`PoolClients` runs them one at a time, and `Create` over a held client builds the new one first and disposes the old one
+after. A rotated token changes the fingerprint, so a replica never keeps refusing the silos of a rotated token. A
+renewal that fails keeps the working client. A deleted pool's client is disposed.
 
 **The connection.** The client's `ClusterId` and `ServiceId` are `PoolClusterIds.ClusterIdOf(pool id)`. Its gateway
 list comes from `PoolGatewayListProvider`, which reads the membership rows through the same `PoolClusterStores` table
 the endpoints serve, scoped by `PoolScope`, so the rows are those of `DeploymentId = 'pool:{pool id}'` and never of
 the bare pool id. Active rows with a gateway port are the gateways. The client presents the backend certificate
-(`IssueBackendClientAsync`) and validates the silo with `PoolCertificateValidator.ForBackendClient` for the pool and
-the row's fingerprint; a refused certificate logs one Warning. It retries a failed connect every 5 seconds and
-refreshes the gateways every 10 seconds, forever: the client never gives up on a pool. Orleans logs at Warning.
+(`IssueBackendClientAsync`, valid for a year and renewed by the plan) and validates the silo with
+`PoolCertificateValidator.ForBackendClient` for the pool and the row's fingerprint. It retries a failed connect with a
+delay of 5 seconds that doubles up to 60 seconds, and refreshes the gateways every 10 seconds: the client never gives
+up on a pool. The Orleans categories of the client host log at Error; Reeve's own `PoolClientView` writes one Warning
+per change of the fault kind, with the reason, and one Information line when the pool connects again.
 
 **The build.** Each active row's silo name carries the pool's build. `PoolRows.Judge` compares it with
 `PoolBuild.Current`, the build the pool handshake compares. One active silo of another build refuses the pool: `For`
 answers `BuildMismatch`, and the provider lists no gateway until every active silo runs the replica's build.
 
-**One state machine.** `PoolClientState.Of(rows, link)` derives the state from what the rows say and whether a gateway
-is linked. A mismatch wins; a link makes the client `Connected` whatever the other rows say; otherwise the state is
-`Connecting` (nothing read yet), `NoGateway`, `Unreachable(gateways)` or `Unreadable(reason)`. `NotCreated(reason)` is
-a client the factory could not build. `PoolClientView` keeps when the current kind of fault began.
+**One state machine.** `PoolClientState.Of(rows, link, refusal)` derives the state from what the rows say, what the
+link is and the last verdict of the certificate validator. A client whose start ended for good is `NotCreated`; then a
+mismatch wins; a gateway link makes the client `Connected` whatever the other rows say; otherwise the state is
+`Connecting` (nothing read yet), `NoGateway`, `Refused(reason)` (a silo's certificate was refused, as a rotated-out
+token or an expired certificate), `Unreachable(gateways)` or `Unreadable(reason)`. Only the gateway-count handler sets
+the link, and `NotCreated` also stands for a client the factory could not build. `PoolClientView` keeps when the current
+kind of fault began.
 
 **The alert.** Each replica reports its faults in the status member `PoolClientFaults`: the pool, the kind, when it
 began, the gateways, the reason or the two builds. `ReplicaStatusAlertReconciler` raises `plugin.pool_not_connected`
@@ -4201,7 +4208,7 @@ follows the backend's version at every reconcile, so the update is needed only w
 
 The alert kind `plugin.pool_not_connected` has the fingerprint `poolId`, the severity Error, the lifecycle Condition,
 the box `plugins` and the route `/app/admin/plugin-pools`. `ReplicaStatusAlertReconciler` raises it from
-two inputs. For a backend that is not clustered it sees a pool only through the replica's report, the member
+three inputs, the third of which is [the pool clients' faults](#the-backends-pool-clients) below. For a backend that is not clustered it sees a pool only through the replica's report, the member
 `PoolsNotConnected` (the pool, the time its last session ended and the number of waiting instances). For a clustered
 backend it reads [the cluster rule](#a-pool-no-replica-hosts-on-a-clustered-host) below, and ignores the entries of
 `PoolsNotConnected` that name a pool. The report's writer lists a pool
@@ -4220,6 +4227,11 @@ pool its type was moved away from is a faulted plugin with that fault until its 
 
 The title is "Plugin pool not available" and the text names the pool, the replicas that report it away, "it was last
 available until {time}" or "it has not been available since the backend started", and the number of waiting instances.
+
+The third input is the replica's member `PoolClientFaults`. It raises the alert on a single-node install as on a clustered
+one, once a fault is two minutes old, while the pool's required process count is 1, and it needs no waiting instance. The
+two inputs above are the session's and keep their rules; when both name the same pool, the text of the client fault is
+the one the alert carries.
 
 A pool that is not connected and keeps no instance from starting raises nothing, so a pool just created, which is not
 connected by definition, does not teach operators to ignore the kind. The alert clears at the reconciler's first pass

@@ -7,4 +7,6 @@ public interface IPoolClient : IAsyncDisposable
     IClusterClient Client { get; }
 
     PoolClientStatus Status { get; }
+
+    DateTimeOffset CertificateNotAfter { get; }
 }

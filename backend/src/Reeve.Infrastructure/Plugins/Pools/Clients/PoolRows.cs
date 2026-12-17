@@ -2,6 +2,7 @@ using System.Net;
 using Orleans;
 using Orleans.Runtime;
 using Reeve.PluginHost.Grains.PoolCluster;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
@@ -34,12 +35,11 @@ public abstract record PoolRows
             .Select(member => member.Item1)
             .Where(entry => entry.Status == SiloStatus.Active && entry.ProxyPort > 0)
             .ToList();
-        var expectedName = PoolSiloName.Of(expectedBuild);
-        var other = active.FirstOrDefault(entry => !string.Equals(entry.SiloName, expectedName, StringComparison.Ordinal));
+        var other = active.FirstOrDefault(entry => !string.Equals(PoolSiloName.BuildOf(entry.SiloName), expectedBuild, StringComparison.Ordinal));
         return (active, other) switch
         {
             ([], _) => new NoGateway(),
-            (_, { } foreign) => new Mismatch(PoolSiloName.Cut(expectedBuild), PoolSiloName.BuildOf(foreign.SiloName) ?? foreign.SiloName),
+            (_, { } foreign) => new Mismatch(PoolBuild.Printable(expectedBuild), PoolBuild.Printable(PoolSiloName.BuildOf(foreign.SiloName) ?? foreign.SiloName)),
             _ => new Gateways([.. active.Select(entry => new PoolGateway(entry.SiloAddress, new IPEndPoint(entry.SiloAddress.Endpoint.Address, entry.ProxyPort)))]),
         };
     }

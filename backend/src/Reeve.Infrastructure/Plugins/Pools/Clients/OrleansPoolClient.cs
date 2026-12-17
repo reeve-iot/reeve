@@ -12,22 +12,27 @@ internal sealed partial class OrleansPoolClient : IPoolClient
     private readonly IHost host;
     private readonly PoolClientView view;
     private readonly IReadOnlyList<X509Certificate2> certificates;
+    private readonly IClusterClient client;
     private readonly TimeSpan stopBudget;
     private readonly ILogger logger;
     private readonly CancellationTokenSource stopping = new();
     private Task starting = Task.CompletedTask;
 
-    public OrleansPoolClient(string poolId, IHost host, PoolClientView view, IReadOnlyList<X509Certificate2> certificates, TimeSpan stopBudget, ILogger logger)
+    public OrleansPoolClient(string poolId, IHost host, PoolClientView view, IReadOnlyList<X509Certificate2> certificates, DateTimeOffset certificateNotAfter, TimeSpan stopBudget, ILogger logger)
     {
         this.poolId = poolId;
         this.host = host;
+        client = host.Services.GetRequiredService<IClusterClient>();
+        CertificateNotAfter = certificateNotAfter;
         this.view = view;
         this.certificates = certificates;
         this.stopBudget = stopBudget;
         this.logger = logger;
     }
 
-    public IClusterClient Client => host.Services.GetRequiredService<IClusterClient>();
+    public IClusterClient Client => client;
+
+    public DateTimeOffset CertificateNotAfter { get; }
 
     public PoolClientStatus Status => view.Status;
 
@@ -62,7 +67,6 @@ internal sealed partial class OrleansPoolClient : IPoolClient
         try
         {
             await host.StartAsync(stopping.Token).ConfigureAwait(false);
-            view.SetLink(PoolLink.Connected);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
@@ -70,6 +74,7 @@ internal sealed partial class OrleansPoolClient : IPoolClient
         catch (Exception exception)
         {
             LogStartFailed(logger, poolId, exception.Message);
+            view.SetLink(new PoolLink.Ended(exception.Message));
         }
     }
 

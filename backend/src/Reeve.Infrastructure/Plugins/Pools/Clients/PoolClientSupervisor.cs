@@ -3,12 +3,14 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
 public sealed partial class PoolClientSupervisor(
     PoolClients clients,
     IReplicaPhase phase,
+    IClusterGenerations generations,
     ISafeModeState safeMode,
     TimeProvider clock,
     ILogger<PoolClientSupervisor> logger) : BackgroundService, IPoolClientIntake
@@ -17,13 +19,7 @@ public sealed partial class PoolClientSupervisor(
 
     private readonly Channel<bool> offered = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
-    private IReadOnlyDictionary<string, string> tokenHashes = new Dictionary<string, string>();
-
-    public void Offer(IReadOnlyDictionary<string, string> hashes)
-    {
-        Volatile.Write(ref tokenHashes, hashes);
-        offered.Writer.TryWrite(true);
-    }
+    public void Offer() => offered.Writer.TryWrite(true);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -48,11 +44,14 @@ public sealed partial class PoolClientSupervisor(
         await clients.ApplyAsync(new Dictionary<string, string>(), CancellationToken.None).ConfigureAwait(false);
     }
 
+    private IReadOnlyDictionary<string, string> CurrentTokenHashes() =>
+        generations.Current?.Get<PluginPoolState>(PluginPoolState.AggregateType)?.TokenHashes ?? new Dictionary<string, string>();
+
     private async Task ApplyAsync(ReplicaPhase seen, CancellationToken stoppingToken)
     {
         try
         {
-            await clients.ApplyAsync(PoolClientDemand.Of(seen, safeMode.IsActive, Volatile.Read(ref tokenHashes)), stoppingToken).ConfigureAwait(false);
+            await clients.ApplyAsync(PoolClientDemand.Of(seen, safeMode.IsActive, CurrentTokenHashes()), stoppingToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {

@@ -48,6 +48,7 @@ internal sealed class PoolClusterRig(ReeveApiFactory factory, PoolClusterHost ro
             builder.ConfigureTestServices(services => services.AddSingleton(PoolClientSettings.Default with
             {
                 RetryDelay = TimeSpan.FromMilliseconds(250),
+                MaxRetryDelay = TimeSpan.FromMilliseconds(250),
                 GatewayRefresh = TimeSpan.FromMilliseconds(250),
             }));
         });
