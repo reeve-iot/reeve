@@ -28,7 +28,7 @@ public sealed class PoolReconcilerTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         await factory.ResetDatabaseAsync();
-        host = PoolClusterRig.WithPermits(factory, 1_000_000, services => services.AddSingleton<IPoolObservationSink>(observations), reconcile: true);
+        host = PoolClusterRig.WithPermits(factory, PoolClusterRig.RoomyPermits, services => services.AddSingleton<IPoolObservationSink>(observations), reconcile: true);
         await host.Services.WaitUntilServingAsync();
     }
 

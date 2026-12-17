@@ -22,7 +22,7 @@ public sealed class PoolClusterHost(ReeveApiFactory factory) : IAsyncLifetime
 
     public ValueTask InitializeAsync()
     {
-        Roomy = PoolClusterRig.WithPermits(factory, 1_000_000);
+        Roomy = PoolClusterRig.WithPermits(factory, PoolClusterRig.RoomyPermits);
         _ = Roomy.Services;
         return ValueTask.CompletedTask;
     }
@@ -36,6 +36,8 @@ internal sealed class PoolClusterRig(ReeveApiFactory factory, Func<WebApplicatio
         : this(factory, () => roomyHost.Roomy)
     {
     }
+
+    internal const int RoomyPermits = 10_000;
 
     private static readonly IActivatorProvider Activators = new ServiceCollection().AddSerializer().BuildServiceProvider().GetRequiredService<IActivatorProvider>();
 
