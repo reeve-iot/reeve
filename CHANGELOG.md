@@ -7,8 +7,16 @@ checked against.
 
 ## [Unreleased]
 
-Upgrading:
+## [1.5.0] - 2026-12-17
 
+Upgrading from 1.4.x:
+
+- **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
+  replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). Coming from
+  a 1.5.0 prerelease is a full stop as well. The request of `plugin.pool-type-forward` changed: a forwarded block
+  execution carries the run's owner, its execution and the script trigger chain, so that the backend that hosts a pool
+  serves the script host to the run there.
+- The images carry the tags `1.5.0`, `1.5` and `1`, and `latest` moves to 1.5.0.
 - **Remove `Managed:WorkloadOrchestrator:AllowUnpinnedImages`.** The setting no longer exists. A declaration that
   still names it is refused with "AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the key", and the
   version already applied keeps serving until the key is deleted. The selection endpoint ignores an
@@ -21,10 +29,6 @@ Upgrading:
   and `WorkflowBlock.<plugin type id>` to that category. The pool drops a line when its console queue is full. The backend's secret masking no
   longer applies to them: a plugin that logs a secret has a bug
   ([observability](docs/operations/observability.md#secret-masking)).
-- **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
-  replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). The
-  request of `plugin.pool-type-forward` changed: a forwarded block execution carries the run's owner, its execution and
-  the script trigger chain, so that the backend that hosts a pool serves the script host to the run there.
 - **Install the C# Script plugin before you rely on scripts.** The backend no longer ships the C# Script block; a
   workflow that holds it does not start until the plugin `csharp-script` is installed from the plugin catalogue
   ([breaking changes for scripts](#breaking-changes-for-scripts),
@@ -255,6 +259,7 @@ Upgrading:
   `block-output-type-mismatch` when the value does not read as that type, and says that a script which ignores its
   `CancellationToken` keeps running in the pool after a timeout or a cancel until the pool restarts.
 - **Publishing an application's ports.** The workloads library is 1.9.1. A workload's reserved parameters (`network.externalService`, `network.loadBalancerIP`, `network.externalTrafficPolicy`, `network.serviceAnnotations`, `nodeSelector`, the resource overrides and host ports) were dropped before they were stored, so a media plane deployed with `network.externalService` got no external Service. They are stored and applied now.
+- `--cluster-skip list` no longer reads the skips of a draining member: it lists them from the freshest running member only.
 
 ## [1.5.0-rc.3] - 2026-12-17
 
