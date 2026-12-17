@@ -57,7 +57,7 @@ public sealed class PluginConfigFlowController(
         try
         {
             var (flowId, firstStep) = await orchestrator.StartAsync(userId, pluginTypeId, cancellationToken);
-            return new OkObjectResult(new ConfigFlowStartResponse(flowId, StepToDto(firstStep)));
+            return new OkObjectResult(new ConfigFlowStartResponse(flowId, firstStep.ToResponse()));
         }
         catch (Exception ex) when (MapStartException(ex) is { } mapped)
         {
@@ -235,27 +235,12 @@ public sealed class PluginConfigFlowController(
         return problem;
     }
 
-    internal static ConfigFlowStepDto StepToDto(ConfigFlowStep step) =>
-        new ConfigFlowStepDto
-        {
-            Id = step.Id,
-            Title = step.Title,
-            Description = step.Description,
-            Mode = step.Mode.ToString(),
-            Fields = step.Fields?.Select(f => f.ToResponse()).ToArray(),
-            OAuthAuthorizationUrl = step.OAuthAuthorizationUrl,
-            PollIntervalMs = step.PollIntervalMs,
-            AllowBack = step.AllowBack,
-            ClientValueKind = step.ClientValueKind,
-            ClientValueHints = step.ClientValueHints,
-        };
-
     private static ConfigFlowSubmitResponse MapSubmitResult(ConfigFlowSubmitResult result) =>
         result switch
         {
             ConfigFlowSubmitResult.NextStep next => new ConfigFlowSubmitResponse
             {
-                Step = StepToDto(next.Step),
+                Step = next.Step.ToResponse(),
             },
             ConfigFlowSubmitResult.Done done => new ConfigFlowSubmitResponse
             {

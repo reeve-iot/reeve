@@ -176,13 +176,7 @@ function isManagedFeatureConflict(error: unknown): boolean {
 }
 
 function mergeSavedSection(base: SettingsDraft, fresh: SettingsDraft, section: SectionKey): SettingsDraft {
-  return section === 'selection'
-    ? {
-        ...base,
-        provider: fresh.provider,
-        mirrors: fresh.mirrors,
-      }
-    : { ...base, [section]: fresh[section as 'kubernetes' | 'docker' | 'manual'] }
+  return { ...base, [section]: fresh[section] }
 }
 
 export default function WorkloadOrchestratorSettingsPage() {
@@ -382,9 +376,9 @@ function ProviderConfigCard({
   const secrets = managed?.secrets ?? []
   const configured = providersManaged ? (managed?.configuredProviders ?? null) : null
   const selectableProviders = configured
-    ? providers.filter((p) => configured.includes(p.provider) || p.provider === draft.provider)
+    ? providers.filter((p) => configured.includes(p.provider) || p.provider === draft.selection.provider)
     : providers
-  const activeProvider: WorkloadProvider = draft.provider ?? effectiveProvider
+  const activeProvider: WorkloadProvider = draft.selection.provider ?? effectiveProvider
   const kubeconfigError =
     failure?.source === 'kubernetes' && draft.kubernetes.connectionMode === 'remoteKubeconfig'
       ? failure.validation
@@ -528,11 +522,14 @@ function ProviderConfigCard({
                     labelId="workload-provider-label"
                     label="Provider"
                     disabled={selectionManaged}
-                    value={draft.provider ?? '__auto__'}
+                    value={draft.selection.provider ?? '__auto__'}
                     onChange={(e) =>
                       updateDraft((c) => ({
                         ...c,
-                        provider: e.target.value === '__auto__' ? null : (e.target.value as WorkloadProvider),
+                        selection: {
+                          ...c.selection,
+                          provider: e.target.value === '__auto__' ? null : (e.target.value as WorkloadProvider),
+                        },
                       }))
                     }
                   >
@@ -996,14 +993,14 @@ function MirrorsFields({
   updateDraft: (updater: (current: SettingsDraft) => SettingsDraft) => void
 }) {
   const readOnly = useManagedReadOnly()
-  function setMirrors(mirrors: SettingsDraft['mirrors']) {
-    updateDraft((c) => ({ ...c, mirrors }))
+  function setMirrors(mirrors: SettingsDraft['selection']['mirrors']) {
+    updateDraft((c) => ({ ...c, selection: { ...c.selection, mirrors } }))
   }
   return (
     <Box>
       <Stack spacing={1.5}>
-        {readOnly && draft.mirrors.length === 0 && <NoneDeclared />}
-        {draft.mirrors.map((mirror, index) => (
+        {readOnly && draft.selection.mirrors.length === 0 && <NoneDeclared />}
+        {draft.selection.mirrors.map((mirror, index) => (
           <Grid container spacing={1} key={index} sx={{ alignItems: 'center' }}>
             <Grid size={{ xs: 12, sm: 5 }}>
               <ManagedTextField
@@ -1012,7 +1009,7 @@ function MirrorsFields({
                 fullWidth
                 value={mirror.matchRegistry}
                 onChange={(e) => {
-                  const next = [...draft.mirrors]
+                  const next = [...draft.selection.mirrors]
                   next[index] = { ...mirror, matchRegistry: e.target.value }
                   setMirrors(next)
                 }}
@@ -1029,7 +1026,7 @@ function MirrorsFields({
                 fullWidth
                 value={mirror.mirrorRegistry}
                 onChange={(e) => {
-                  const next = [...draft.mirrors]
+                  const next = [...draft.selection.mirrors]
                   next[index] = { ...mirror, mirrorRegistry: e.target.value }
                   setMirrors(next)
                 }}
@@ -1044,7 +1041,7 @@ function MirrorsFields({
                 <IconButton
                   aria-label="Remove registry mirror"
                   size="small"
-                  onClick={() => setMirrors(draft.mirrors.filter((_, i) => i !== index))}
+                  onClick={() => setMirrors(draft.selection.mirrors.filter((_, i) => i !== index))}
                 >
                   <DeleteOutlineIcon fontSize="small" />
                 </IconButton>
@@ -1057,7 +1054,7 @@ function MirrorsFields({
             <Button
               size="small"
               startIcon={<AddIcon />}
-              onClick={() => setMirrors([...draft.mirrors, { matchRegistry: '', mirrorRegistry: '' }])}
+              onClick={() => setMirrors([...draft.selection.mirrors, { matchRegistry: '', mirrorRegistry: '' }])}
             >
               Add mirror
             </Button>

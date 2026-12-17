@@ -54,14 +54,9 @@ public sealed class ManagedWorkloadRowsSeeder(IWorkloadRowsSeedSessions sessions
         var session = sessions.Open(db);
         await session.LockAsync(cancellationToken).ConfigureAwait(false);
         var stored = await session.LoadAsync(cancellationToken).ConfigureAwait(false);
-        var selection = ManagedWorkloadProjection.Selection(declared);
         await session.SaveAsync(
-            stored with
-            {
-                Provider = selection.Provider,
-                Mirrors = selection.Mirrors,
-            },
-            WorkloadSettingsParts.Selection, cancellationToken).ConfigureAwait(false);
+            stored.WithSelection(ManagedWorkloadProjection.Selection(declared)), WorkloadSettingsParts.Selection, cancellationToken)
+            .ConfigureAwait(false);
         await session.AnnounceAsync(cancellationToken).ConfigureAwait(false);
     }
 }

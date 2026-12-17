@@ -40,13 +40,8 @@ public sealed class ManagedWorkloadJudgement(
     public async Task<AppliedSnapshotVerdict> JudgeSelectionAsync(DeclaredWorkloadOrchestrator candidate, CancellationToken cancellationToken)
     {
         var current = await served.GetAsync(cancellationToken).ConfigureAwait(false);
-        var selection = ManagedWorkloadProjection.Selection(candidate);
         return await JudgeAsync(
-            current with
-            {
-                Provider = selection.Provider,
-                Mirrors = selection.Mirrors,
-            },
+            current.WithSelection(ManagedWorkloadProjection.Selection(candidate)),
             dropsFrom: null,
             listChanged: false,
             cancellationToken).ConfigureAwait(false);
@@ -69,7 +64,7 @@ public sealed class ManagedWorkloadJudgement(
         await using var scope = scopes.CreateAsyncScope();
         var judgedPart = listChanged
             ? new WorkloadOrchestratorSettings { Providers = proposed.Providers }
-            : new WorkloadOrchestratorSettings { Provider = proposed.Provider, Mirrors = proposed.Mirrors };
+            : new WorkloadOrchestratorSettings().WithSelection(proposed.Selection());
         var problems = scope.ServiceProvider.GetRequiredService<IWorkloadOrchestratorSettingsRules>().Validate(judgedPart);
         if (problems.Count > 0)
             return AppliedSnapshotVerdict.Pending(DeclarationInvalidCode, string.Join(' ', problems.Select(problem => problem.Message)));
