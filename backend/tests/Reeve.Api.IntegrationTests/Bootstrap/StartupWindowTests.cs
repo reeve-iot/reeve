@@ -9,8 +9,10 @@ using Reeve.Infrastructure.Cluster.HostWindow;
 namespace Reeve.Api.IntegrationTests.Bootstrap;
 
 public sealed class StartupWindowTests(MultiReplicaTotpTestFixture fixture, ITestOutputHelper output)
-    : IClassFixture<MultiReplicaTotpTestFixture>
+    : IClassFixture<MultiReplicaTotpTestFixture>, IAsyncLifetime
 {
+    private readonly List<string> createdDatabases = [];
+
     private const int RefusalExitCode = 76;
     private const string OtherBuild = "0.0.1+other";
     private const string RollFrom = "1.0.0";
@@ -25,6 +27,21 @@ public sealed class StartupWindowTests(MultiReplicaTotpTestFixture fixture, ITes
         MigratesAtStartup,
         MigratesNothing,
         CompilationSweep,
+    }
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        NpgsqlConnection.ClearAllPools();
+        await using var connection = new NpgsqlConnection(fixture.PostgresConnectionString);
+        await connection.OpenAsync();
+        foreach (var name in createdDatabases)
+        {
+            await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)", connection);
+            await drop.ExecuteNonQueryAsync();
+            await OrleansTestDatabase.DropAsync(connection, name);
+        }
     }
 
     [Fact]
@@ -347,6 +364,8 @@ public sealed class StartupWindowTests(MultiReplicaTotpTestFixture fixture, ITes
             await connection.OpenAsync();
             await using var create = new NpgsqlCommand($"CREATE DATABASE \"{name}\"", connection);
             await create.ExecuteNonQueryAsync();
+            await OrleansTestDatabase.RecreateAsync(connection, name);
+            createdDatabases.Add(name);
         }
 
         return new TestDatabase(fixture, name);

@@ -55,6 +55,7 @@ public sealed class WatchdogTests : IAsyncLifetime
             psi.Environment["ASPNETCORE_CONTENTROOT"] = contentRoot;
             psi.Environment["DOTNET_CONTENTROOT"] = contentRoot;
             psi.Environment["ConnectionStrings__PrimaryDatabase"] = fixture.PostgresConnectionString;
+            psi.Environment["ConnectionStrings__Orleans"] = OrleansTestDatabase.ConnectionStringFor(fixture.PostgresConnectionString);
             psi.Environment["Redis__ConnectionString"] = fixture.RedisConnectionString;
             psi.Environment["Cluster__Redis__AskAuthenticationKey"] = "WatchdogTestAskAuthenticationKeyAtLeast32BytesLong0123";
             psi.Environment["BootstrapAdmin__InitialPassword"] = "WatchdogTestPassword123!";
@@ -150,6 +151,7 @@ public sealed class WatchdogTests : IAsyncLifetime
             psi.Environment["ASPNETCORE_CONTENTROOT"] = contentRoot;
             psi.Environment["DOTNET_CONTENTROOT"] = contentRoot;
             psi.Environment["ConnectionStrings__PrimaryDatabase"] = fixture.PostgresConnectionString;
+            psi.Environment["ConnectionStrings__Orleans"] = OrleansTestDatabase.ConnectionStringFor(fixture.PostgresConnectionString);
             psi.Environment["BootstrapAdmin__InitialPassword"] = "WatchdogTestPassword123!";
             psi.Environment["Bootstrap__WatchdogEnabled"] = "false";
 

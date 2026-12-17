@@ -650,6 +650,7 @@ jobs:
               - 'services/adapter-protocol/**'
               - 'deploy/e2e/**'
               - 'deploy/docker-compose.e2e.yml'
+              - 'deploy/postgres-init/**'
               - 'deploy/test-broker/**'
               - 'schemas/**'
               - 'tools/Directory.Build.targets'
@@ -668,6 +669,7 @@ jobs:
             compose:
               - *workflows
               - 'deploy/docker-compose*.yml'
+              - 'deploy/postgres-init/**'
               - 'deploy/.env.example'
               - 'deploy/balancer/**'
               - 'deploy/scripts/**'

@@ -76,6 +76,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Applications/Types/*.json" LogicalName="Reeve.Applications.%(Filename).json" />
+    <EmbeddedResource Include="OrleansStore/Scripts/*.sql" LogicalName="Reeve.OrleansStore.%(Filename).sql" />
   </ItemGroup>
 
   <PropertyGroup>

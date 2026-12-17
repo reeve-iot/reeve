@@ -146,6 +146,17 @@
       "enabled": false
     },
     {
+      "description": "Microsoft.Orleans.* bumps stay manual: the PostgreSQL scripts embedded in Reeve.Infrastructure (backend/src/Reeve.Infrastructure/OrleansStore/Scripts) are replaced by hand from the matching upstream tag together with OrleansStoreScripts.Tag, and a store at another version is dropped and installed again, which makes the release a full stop. The packages move in one pull request that is never merged automatically.",
+      "matchPackageNames": [
+        "Microsoft.Orleans.*"
+      ],
+      "groupName": "orleans",
+      "automerge": false,
+      "labels": [
+        "orleans-store-scripts"
+      ]
+    },
+    {
       "description": "EF Core stays on the runtime's major: each EF major targets its own .NET release only, and CmdScale.EntityFrameworkCore.TimescaleDB, which subclasses EF and Npgsql internals, ships one build per EF major. Raise this cap in the retarget pull request, once the provider has a build for the next major.",
       "matchDatasources": [
         "nuget"

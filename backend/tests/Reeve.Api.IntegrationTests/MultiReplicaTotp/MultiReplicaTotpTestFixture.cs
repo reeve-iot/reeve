@@ -93,6 +93,7 @@ public sealed class MultiReplicaTotpTestFixture : IAsyncLifetime, Reeve.Api.Inte
             await drop.ExecuteNonQueryAsync();
             await using var create = new NpgsqlCommand($"CREATE DATABASE \"{databaseName}\";", connection);
             await create.ExecuteNonQueryAsync();
+            await Reeve.Api.IntegrationTests.OrleansTestDatabase.RecreateAsync(connection, databaseName);
         }
     }
 
@@ -287,6 +288,7 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Authentication:Jwt:SigningKey", "SuperSecretSigningKeyForIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("Authentication:Oidc:StateSigningKey", "VerySecretStateSigningKeyForOidcFlowInIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", postgresConnectionString);
+        builder.UseSetting("ConnectionStrings:Orleans", Reeve.Api.IntegrationTests.OrleansTestDatabase.ConnectionStringFor(postgresConnectionString));
         builder.UseSetting("Redis:ConnectionString", redisConnectionString);
         builder.UseSetting("Cluster:Redis:AskAuthenticationKey", "IntegrationTestAskAuthenticationKeyAtLeast32BytesLong0123");
         builder.UseSetting("RateLimiting:KeyPrefix", $"it-replica-{Guid.NewGuid():N}");

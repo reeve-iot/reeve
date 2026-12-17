@@ -5,7 +5,7 @@ import sys
 
 
 SECRET_SETTINGS = (
-    "Database__Password", "Redis__Password", "Authentication__Jwt__SigningKey",
+    "Database__Password", "Orleans__Password", "Redis__Password", "Authentication__Jwt__SigningKey",
     "Authentication__Oidc__StateSigningKey",
     "BootstrapAdmin__InitialPassword", "Metrics__BearerToken", "Plugins__GitHubToken",
     "REEVE_POOL_TOKEN", "Plugins__Pools__Default__Token",

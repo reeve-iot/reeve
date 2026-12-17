@@ -246,6 +246,23 @@ postgresql:
     readReplica:
       enabled: false
       host: "reeve-db-ro"
+  # The Orleans database holds the clusters of the plugin pools. It is a database of its own with its own role on the
+  # same server, never the application database. The chart builds the connection string from the server of
+  # postgresql.external, this database and this user; the role's password has the sources of database.password.
+  # With none of them set it comes from the Secret existingSecret (the CloudNativePG managed role's basic-auth Secret)
+  # under existingSecretPasswordKey (docs/operations/helm-values.md).
+  orleans:
+    database: reeve_orleans
+    username: reeve_orleans
+    existingSecret: "reeve-orleans-role"
+    existingSecretPasswordKey: password
+    password:
+      ref: ""
+      value: ""
+      existingSecret: ""
+      existingSecretKey: password
+      externalSecret: null
+      file: ""
 
 redis:
   builtin:
