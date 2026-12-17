@@ -779,6 +779,8 @@ does not start a run immediately (skipped, restarted, queued, dropped) writes no
 | The version, or a sub-workflow it calls, holds the C# script block and the deployment turned scripting off | `403` | Problem details with `code: "scripting-switched-off"` |
 | The version, or a sub-workflow it calls, holds the C# script block and the plugin `csharp-script` is not installed | `403` | Problem details with `code: "script-plugin-missing"`, naming the plugin |
 | The version, or a sub-workflow it calls, holds a block of a native plugin whose uninstall this replica is retiring | `403` | Problem details with `code: "plugin-uninstalled"`, naming the plugin |
+| The run was cancelled while the request was open, by the cancel endpoint or because its workflow was torn down | `499` | Empty |
+| The workflow's own timeout stopped the run | `200` | An empty map, like a run whose node failed |
 | A newer restart-mode trigger claimed the single permit (host shutdown and client disconnect are not mapped to `499`) | `499` | Empty |
 
 **Deleting a workflow** removes finished execution state and suspensions first, then the workflow, in one
@@ -796,7 +798,8 @@ ownership. Another user's workflow, or a run of another workflow, is a `404`. An
 A cancel moves the run to Cancelled (`409` when it already ended or moved meanwhile), ends every wait the run is
 parked on and closes its journal entry, so the workflow can then be deleted. A live run started through a sub-workflow
 block is cancelled down the whole chain. A wake that lands after the cancel writes nothing, so the remaining blocks
-never execute. The web app shows runs in progress with a Cancel button above a workflow's history and refreshes the
+never execute. A block that is running is stopped within one heartbeat of the cancel. A sub-workflow child that timed
+out or was cancelled fails the `SubWorkflow` node in its parent, and the node's error policy applies. The web app shows runs in progress with a Cancel button above a workflow's history and refreshes the
 list every 15 seconds and after each cancel.
 
 **Crash recovery.** Every replica runs the library's recovery sweep, and a row two replicas see is taken by exactly

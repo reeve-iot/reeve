@@ -56,6 +56,8 @@ internal static class StartRefusals
         [typeof(WorkflowRunBudgetLostException)] = "thrown by a running run",
         [typeof(WorkflowRunNotRecordedException)] = "a run whose row could not be written: a fault, not a verdict",
         [typeof(WorkflowRunOwnershipLostException)] = "thrown by a running run",
+        [typeof(WorkflowRunCancelledException)] = "thrown by a running run that something else cancelled",
+        [typeof(WorkflowRunTimedOutException)] = "thrown by a running run its own timeout stopped",
         [typeof(WorkflowSupersededException)] = "a running run superseded by a newer Restart start",
         [typeof(WorkflowSuspendException)] = "thrown by a running run",
         [typeof(WorkflowExecutionNotFoundException)] = "the catalog's read, never a start's",
