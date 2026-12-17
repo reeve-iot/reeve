@@ -256,6 +256,24 @@ Upgrading:
   `CancellationToken` keeps running in the pool after a timeout or a cancel until the pool restarts.
 - **Publishing an application's ports.** The workloads library is 1.9.1. A workload's reserved parameters (`network.externalService`, `network.loadBalancerIP`, `network.externalTrafficPolicy`, `network.serviceAnnotations`, `nodeSelector`, the resource overrides and host ports) were dropped before they were stored, so a media plane deployed with `network.externalService` got no external Service. They are stored and applied now.
 
+## [1.5.0-rc.3] - 2026-12-17
+
+The third prerelease of 1.5.0, for testing. It is not meant for production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.5.0-rc.3/CHANGELOG.md#unreleased)
+  lists.
+- A pooled plugin's log lines are written in the pool's own log, not the backend's, and the backend's secret masking no
+  longer applies to them.
+- The "Allow unpinned images" switch is gone: Reeve's application images follow the backend's version tag. A
+  `Managed:WorkloadOrchestrator:AllowUnpinnedImages` key left in the configuration is refused; delete it.
+- Against 1.5.0-rc.2 it removes the allow-unpinned-images switch (workloads library 1.10.0), writes a pooled plugin's
+  log in the pool, logs a workload frame dropped while its plugin pool has no host at Warning instead of Error, and
+  lists cluster skips only from running members.
+- Everything the 1.5.0-rc.1 section below says holds for this build. Moving from 1.5.0-rc.2 to it is a full stop:
+  `ReeveRollFrom` is 1.5.0 and a prerelease is built with an empty window, so a 1.5.0-rc.2 replica never runs beside
+  this build. Stop every replica, then start them on this build.
+- The images carry only the tag `1.5.0-rc.3`, and `latest` stays on 1.4.2.
+
 ## [1.5.0-rc.2] - 2026-12-17
 
 The second prerelease of 1.5.0, for testing. It is not meant for production.
