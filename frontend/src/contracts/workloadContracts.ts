@@ -76,7 +76,6 @@ export const workloadOrchestratorSettingsWritableSchema = z.object({
   provider: workloadProviderSchema.nullable().optional(),
   mirrors: z.array(registryMirrorSchema).optional(),
   reconciliationPaused: z.boolean().optional(),
-  allowUnpinnedImages: z.boolean().optional(),
   providers: z
     .object({
       kubernetes: kubernetesProviderSettingsSchema.optional(),

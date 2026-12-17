@@ -20,7 +20,6 @@ import type { WorkloadOrchestratorSettingsWritable } from '../../../contracts/wo
 function draftWithCredential(cred: SettingsDraft['docker']['registryCredentials'][number]): SettingsDraft {
   return {
     provider: 'docker',
-    allowUnpinnedImages: false,
     kubernetes: {
       namespace: 'reeve',
       connectionMode: 'inCluster',
@@ -43,16 +42,6 @@ function draftWithCredential(cred: SettingsDraft['docker']['registryCredentials'
     mirrors: [],
   }
 }
-
-describe('settingsDraft — unpinned images', () => {
-  it('draftFromSettings reads an unset allowUnpinnedImages as on', () => {
-    expect(draftFromSettings({ provider: 'docker' }).allowUnpinnedImages).toBe(true)
-  })
-
-  it('draftFromSettings keeps an explicit false off', () => {
-    expect(draftFromSettings({ provider: 'docker', allowUnpinnedImages: false }).allowUnpinnedImages).toBe(false)
-  })
-})
 
 describe('settingsDraft — blanked-credential save-path', () => {
   it('draftFromSettings renders a rotation-blanked stored secret UN-masked', () => {
@@ -176,17 +165,15 @@ describe('settingsDraft — the gateway URLs ride inside their provider entry', 
 })
 
 describe('settingsDraft — the selection carries only its own keys', () => {
-  it('holds the provider, unpinned images and mirrors, and no provider entry', () => {
+  it('holds the provider and mirrors, and no provider entry', () => {
     const draft = draftFromSettings({
       provider: 'docker',
-      allowUnpinnedImages: true,
       mirrors: [{ matchRegistry: 'docker.io', mirrorRegistry: 'mirror.internal' }],
       providers: { docker: { socketUri: 'unix:///var/run/docker.sock' } },
     })
 
     expect(buildSelection(draft)).toEqual({
       provider: 'docker',
-      allowUnpinnedImages: true,
       mirrors: [{ matchRegistry: 'docker.io', mirrorRegistry: 'mirror.internal' }],
     })
   })

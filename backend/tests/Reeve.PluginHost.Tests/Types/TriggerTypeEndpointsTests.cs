@@ -458,7 +458,7 @@ public sealed class TriggerTypeEndpointsTests
     }
 
     private static IReadOnlyList<string> Warnings(PoolRig rig) =>
-        rig.Recorded<LogBatch>().SelectMany(batch => batch.Entries).Where(entry => entry.Level == (int)LogLevel.Warning).Select(entry => entry.Message).ToList();
+        rig.PluginLogs().Where(entry => entry.Level == LogLevel.Warning).Select(entry => entry.Message).ToList();
 
 }
 

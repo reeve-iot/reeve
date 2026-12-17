@@ -54,7 +54,6 @@ public static class ManagedWorkloadProjection
     public static WorkloadOrchestratorConfig Selection(DeclaredWorkloadOrchestrator declared) => new()
     {
         Provider = declared.Provider is { } provider && WorkloadProviderId.TryParse(provider.Trim(), out var id) ? id : null,
-        AllowUnpinnedImages = declared.AllowUnpinnedImages ?? WorkloadSettingsDefaults.AllowUnpinnedImages,
         Mirrors = [.. (declared.Mirrors ?? []).Select(mirror => new RegistryMirror
         {
             MatchRegistry = mirror.MatchRegistry ?? string.Empty,

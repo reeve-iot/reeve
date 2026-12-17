@@ -34,7 +34,6 @@ public sealed class WorkloadSettingsFeatureConfig<TConfig>(
     public static WorkloadOrchestratorConfig Orchestrator(WorkloadOrchestratorSettings document) => new()
     {
         Provider = document.Provider,
-        AllowUnpinnedImages = document.AllowUnpinnedImages,
         Mirrors = document.Mirrors,
     };
 }

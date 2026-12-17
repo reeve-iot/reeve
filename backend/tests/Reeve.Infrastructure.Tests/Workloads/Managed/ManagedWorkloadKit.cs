@@ -58,10 +58,9 @@ internal sealed class ManagedWorkloadKit
         Kubernetes = new DeclaredKubernetesProvider { Namespace = "reeve", ConnectionMode = DeclaredKubernetesConnectionMode.InCluster },
     };
 
-    public static DeclaredWorkloadOrchestrator Selection(string provider = "kubernetes", bool allowUnpinned = true) => new()
+    public static DeclaredWorkloadOrchestrator Selection(string provider = "kubernetes") => new()
     {
         Provider = provider,
-        AllowUnpinnedImages = allowUnpinned,
     };
 
     public static FakeTimeProvider Clock() => new();

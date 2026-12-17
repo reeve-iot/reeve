@@ -72,14 +72,12 @@ public sealed class ManagedWorkloadSettingsSourceTests
             new DeclaredWorkloadOrchestrator
             {
                 Provider = "docker",
-                AllowUnpinnedImages = false,
                 Mirrors = [new DeclaredRegistryMirror { MatchRegistry = "ghcr.io", MirrorRegistry = "mirror.declared" }],
             });
 
         var served = await kit.Source.GetAsync();
 
         served.Provider.Should().Be(DockerProvider.Id);
-        served.AllowUnpinnedImages.Should().BeFalse();
         served.Mirrors.Should().ContainSingle().Which.MirrorRegistry.Should().Be("mirror.declared");
         served.Providers.Keys.Should().BeEquivalentTo([DockerProvider.Id, KubernetesProvider.Id]);
         served.ConfiguredProviders.Should().BeNull();
@@ -217,10 +215,10 @@ public sealed class ManagedWorkloadSettingsSourceTests
         await unmanaged.StoreRowsAsync(Installation());
         unmanaged.Serve(FeatureKeys.WorkloadOrchestrator, ManagedWorkloadKit.Selection("docker"));
         var whileActive = await unmanaged.Source.GetAsync();
-        unmanaged.Serve(FeatureKeys.WorkloadOrchestrator, ManagedWorkloadKit.Selection("kubernetes", allowUnpinned: false), version: 2);
+        unmanaged.Serve(FeatureKeys.WorkloadOrchestrator, ManagedWorkloadKit.Selection("kubernetes"), version: 2);
         var afterAPeerActivatedTheNextVersion = await unmanaged.Source.GetAsync();
 
-        unmanaged.Store.LoadAsync(Arg.Any<CancellationToken>()).Returns(Installation() with { AllowUnpinnedImages = false, Provider = ManualProvider.Id });
+        unmanaged.Store.LoadAsync(Arg.Any<CancellationToken>()).Returns(Installation() with { Provider = ManualProvider.Id });
         unmanaged.View.State = new AppliedSnapshotState(new Dictionary<string, InstalledSnapshot>())
         {
             Released = new Dictionary<string, DateTimeOffset> { [FeatureKeys.WorkloadOrchestrator] = DateTimeOffset.UnixEpoch },
@@ -228,7 +226,7 @@ public sealed class ManagedWorkloadSettingsSourceTests
         var afterTheRelease = await unmanaged.Source.GetAsync();
 
         whileActive.Provider.Should().Be(DockerProvider.Id, "the snapshot stays in force until a replica releases it");
-        afterAPeerActivatedTheNextVersion.AllowUnpinnedImages.Should().BeFalse("the replica follows the head, not the snapshot it read at boot");
+        afterAPeerActivatedTheNextVersion.Provider.Should().Be(KubernetesProvider.Id,"the replica follows the head, not the snapshot it read at boot");
         afterTheRelease.Provider.Should().Be(ManualProvider.Id, "the rows seeded by the release are read, not the ones loaded before it");
         unmanaged.Source.HeldBySnapshot(FeatureKeys.WorkloadOrchestrator).Should().BeFalse();
     }
@@ -297,15 +295,13 @@ public sealed class ManagedWorkloadSettingsSourceTests
         unmanaging.Active = ManagedWorkloadKit.Holding(FeatureKeys.WorkloadOrchestrator, ManagedWorkloadKit.Selection("kubernetes"));
 
         var beforeTheSeed = await unmanaging.Source.GetAsync();
-        unmanaging.Store.LoadAsync(Arg.Any<CancellationToken>()).Returns(Installation() with { AllowUnpinnedImages = false, Provider = ManualProvider.Id });
+        unmanaging.Store.LoadAsync(Arg.Any<CancellationToken>()).Returns(Installation() with { Provider = ManualProvider.Id });
         unmanaging.Active = new AppliedSnapshotState(new Dictionary<string, InstalledSnapshot>());
         unmanaging.Unmanage.MarkEnded();
         var afterTheSeed = await unmanaging.Source.GetAsync();
 
         beforeTheSeed.Provider.Should().Be(KubernetesProvider.Id, "the rows still name the provider from before the feature was managed");
-        beforeTheSeed.AllowUnpinnedImages.Should().BeTrue();
-        afterTheSeed.Provider.Should().Be(ManualProvider.Id);
-        afterTheSeed.AllowUnpinnedImages.Should().BeFalse("the rows the un-manage step seeded are read, not the ones loaded before it");
+        afterTheSeed.Provider.Should().Be(ManualProvider.Id, "the rows the un-manage step seeded are read, not the ones loaded before it");
     }
 
     [Fact]

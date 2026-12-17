@@ -307,7 +307,7 @@ The blocked-egress rows and the `egress.denied` alerts of a pooled plugin come f
 `host.egress.admit` answer, the proxy's grant check and the guard. An alert is cleared by the next successful connect
 to that host and port through the proxy, once the success reply has been written.
 
-The plugin process reports the rest. The binding's log holds a line per request that completed or failed, none for one
+The plugin process reports the rest. The binding's log, written in the pool's own log, holds a line per request that completed or failed, none for one
 that the plugin's own timeout or cancellation ended, and every such line ends with "(reported by the plugin process)":
 the backend does not check them, and a plugin process that lies can write any of them. Nothing of the proxy's accounting
 depends on them. A request that completed is written as `Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms

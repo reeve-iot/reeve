@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Telemetry;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
@@ -220,8 +221,7 @@ internal sealed partial class ObservationCheckpointer : IDisposable
             if (!_pluginFaulted)
             {
                 _pluginFaulted = true;
-                _logger.LogError(ex, "The plugin owning workload instance {InstanceId} threw while creating an observation " +
-                                     "checkpoint; the next interval asks again", _instance.InstanceId);
+                LogCheckpointCreationFailed(_logger, PooledCallFailures.MetPoolAbsence(ex) ? LogLevel.Warning : LogLevel.Error, ex, _instance.InstanceId);
             }
 
             return null;
@@ -299,4 +299,7 @@ internal sealed partial class ObservationCheckpointer : IDisposable
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The observation checkpoint of workload instance {InstanceId} at q {Q} was not stored: {Status}")]
     private static partial void LogCheckpointNotStored(ILogger logger, Guid instanceId, long q, ObservationCheckpointStatus status);
+
+    [LoggerMessage(Message = "The plugin owning workload instance {InstanceId} threw while creating an observation checkpoint; the next interval asks again")]
+    private static partial void LogCheckpointCreationFailed(ILogger logger, LogLevel level, Exception exception, Guid instanceId);
 }

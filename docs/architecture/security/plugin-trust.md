@@ -78,7 +78,6 @@ admitted:
 |---|---|---|
 | Its build, pool id and replica id in the hello | The build is compared ordinally; the pool id must be the route's, the replica id must not be published now, and the pool presents its token | `PoolHandshake`, `ExternalPoolSessions`, `PoolGatewayEndpoint` |
 | The binding and the subject of a `host.*` call | The binding must be one of the calling replica's, as a `Guid` in `N` format, and its subject the request's, else `instance_unknown`; a binding of the wrong kind is `facade_not_granted`. The pool holds every binding of its process, so a plugin can name any of them | `HostEndpoints` |
-| The text of a log entry and its event name | Cut at 4096 and 256 characters; the level must be a defined one | `BaselineHostEndpoints`, `LogWireLimits` |
 | A reported certificate rejection | A host of at most 255 characters that reads as a host, a certificate text of 1024, a thumbprint of 128, at most 16 chain statuses of 64 | `EgressHostEndpoints`, `TlsReportLimits` |
 | The leases an instance holds | At most 256 per instance | `PooledLeases`, `LeaseWireLimits` |
 | The columns of an audit entry a plugin writes | Cut at 100 characters | `PluginAuditSink` |
@@ -91,10 +90,8 @@ admitted:
 | That it is alive | A frame of any kind within three heartbeat intervals, else the session ends | `PoolSession` |
 | The shape of a payload | A record that does not match its type is answered `malformed_request` and no handler runs | `PoolSession`, the serializer contexts of the protocol library |
 
-Six things the backend takes on trust without a bound:
+Five things the backend takes on trust without a bound:
 
-- The count of log entries in a frame. Each entry is cut, and the frame is at most 1 MiB, but the backend writes every
-  entry to the log of the instance's binding, so a pool can fill that log at the speed of the session.
 - The mirrored meters' cap is net of completions. The backend counts an instrument that the pool completed as gone, and
   completing it clears its observed values only: the meter keeps the instrument, and a meter is disposed only with its
   last one. A pool that completes and recreates instruments in a meter that keeps another grows the backend's meters

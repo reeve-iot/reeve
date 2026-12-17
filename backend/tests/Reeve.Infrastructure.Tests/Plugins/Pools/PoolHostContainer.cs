@@ -318,6 +318,12 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             .Select(entry => entry.Message)
             .ToList();
 
+    public IReadOnlyList<string> WarningsOf<T>() =>
+        Logs.Categorized
+            .Where(entry => entry.Level == LogLevel.Warning && entry.Category == typeof(T).FullName)
+            .Select(entry => entry.Message)
+            .ToList();
+
     public async ValueTask DisposeAsync() => await ReleaseAsync();
 
     public async Task LosePoolAsync()

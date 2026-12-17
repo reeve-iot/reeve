@@ -1,11 +1,13 @@
 using System.Threading.Channels;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
@@ -123,6 +125,46 @@ public sealed class ObservationHandoverDrainTests
         rig.Reader.Status.Complete.Should().BeFalse();
     }
 
+    public static TheoryData<Exception, LogLevel> PluginFailures() => new()
+    {
+        { new PoolFailures().PoolNotRunning("pool"), LogLevel.Warning },
+        { new InvalidOperationException("The plugin cannot apply this frame."), LogLevel.Error },
+    };
+
+    [Theory]
+    [MemberData(nameof(PluginFailures))]
+    public async Task A_plugin_failure_while_applying_an_observation_is_logged_at_Warning_only_when_its_pool_has_no_host(
+        Exception failure, LogLevel expected)
+    {
+        var logger = new RecordingLogger<ObservationInstanceReader>();
+        await using var rig = new Rig(logger);
+        await rig.StartAsync();
+        rig.Consumer.Hold(3, failure);
+        var open = rig.AddDrainedFramesAndTheOpen();
+        var drain = rig.Reader.BeginDrain(open, rig.LocalSessions.OpenDrainWindow(Instance, SecondSession));
+        await rig.PollAsync();
+        await rig.Consumer.StartedAsync(3);
+        rig.Consumer.Release();
+        await drain.Completed.GuardedAsync("the drain to complete");
+
+        logger.Entries.Should().ContainSingle(e => e.Message.Contains("while applying a replicated observation"))
+            .Which.Level.Should().Be(expected);
+    }
+
+    [Theory]
+    [MemberData(nameof(PluginFailures))]
+    public async Task A_plugin_failure_while_restoring_a_checkpoint_is_logged_at_Warning_only_when_its_pool_has_no_host(
+        Exception failure, LogLevel expected)
+    {
+        var logger = new RecordingLogger<ObservationInstanceReader>();
+        await using var rig = new Rig(logger, failure);
+
+        await rig.StartAsync();
+
+        logger.Entries.Should().ContainSingle(e => e.Message.Contains("failed to restore an observation checkpoint"))
+            .Which.Level.Should().Be(expected);
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly ObservationMetrics _metrics = ObservationTestTelemetry.Metrics();
@@ -131,10 +173,13 @@ public sealed class ObservationHandoverDrainTests
         private int _polls;
         private int _published;
 
-        public Rig()
+        public Rig(ILogger? logger = null, Exception? restoreFailure = null)
         {
             Consumer = new HeldConsumer();
             var checkpoints = Substitute.For<IAdapterObservationCheckpointSource>();
+            if (restoreFailure is not null)
+                checkpoints.When(c => c.RestoreCheckpointAsync(Arg.Any<WorkloadInstanceRef>(), Arg.Any<string>(), Arg.Any<CancellationToken>()))
+                    .Do(_ => throw restoreFailure);
             var router = Substitute.For<IPluginDataFrameRouter>();
             router.ResolvePluginIncarnation(Plugin).Returns(
                 new PluginIncarnation(ObservationTestPlugin.Of(Consumer, checkpoints), 1));
@@ -157,7 +202,7 @@ public sealed class ObservationHandoverDrainTests
                 _options,
                 Time,
                 _metrics,
-                NullLogger.Instance);
+                logger ?? NullLogger.Instance);
             Script = new EntryScript();
             Readers = new ScriptedReaders(this);
         }
@@ -326,13 +371,16 @@ public sealed class ObservationHandoverDrainTests
         private readonly Channel<long> _started = Channel.CreateUnbounded<long>();
         private readonly Channel<long> _ended = Channel.CreateUnbounded<long>();
         private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private (long Q, bool Fail)? _hold;
+        private (long Q, Exception? Failure)? _hold;
 
         public IReadOnlySet<string> ObservedDataKinds => new HashSet<string> { "vendor.frame" };
 
         public ObservedTelemetry ObservedTelemetry => ObservedTelemetry.None;
 
-        public void Hold(long q, bool fail) => _hold = (q, fail);
+        public void Hold(long q, bool fail) =>
+            _hold = (q, fail ? new InvalidOperationException("The plugin cannot apply this frame.") : null);
+
+        public void Hold(long q, Exception failure) => _hold = (q, failure);
 
         public void Release() => _release.TrySetResult();
 
@@ -355,7 +403,7 @@ public sealed class ObservationHandoverDrainTests
                 if (_hold is { } hold && hold.Q == observation.Sequence)
                 {
                     await _release.Task.WaitAsync(ct);
-                    if (hold.Fail) throw new InvalidOperationException("The plugin cannot apply this frame.");
+                    if (hold.Failure is not null) throw hold.Failure;
                 }
             }
             finally

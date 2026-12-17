@@ -19,7 +19,6 @@ public static class ManagedWorkloadWrites
             judged = judged with
             {
                 Provider = served.Provider,
-                AllowUnpinnedImages = served.AllowUnpinnedImages,
                 Mirrors = served.Mirrors,
             };
         }

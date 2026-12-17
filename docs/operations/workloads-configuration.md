@@ -15,7 +15,7 @@ is in [workloads](../architecture/workloads.md). The rest of the configuration i
 | `Workloads:OrphanSweep:Interval` | `00:05:00` | How often it runs |
 | `Workloads:OrphanSweep:MaxOrphansPerPass` | `5` | Most resources it removes in one pass |
 | `Workloads:PluginRoll:*` | | See [the plugin roll](#the-plugin-roll) |
-| `Workloads:ProductImages:Components:<component>:Ref`, `Tag`, `Digest` | `matter-bridge`: `Ref` `ghcr.io/reeve-iot/reeve-matter-bridge`; `plugin-pool`: `Ref` `ghcr.io/reeve-iot/reeve-plugin-pool`; `media-plane`: `Ref` `ghcr.io/reeve-iot/reeve-media-plane`; for each `Tag` the running Reeve version | The image an application's `image.component` runs. A `plugin-pool` override must name the backend's own build, or the pool is refused with `build_mismatch`. `Ref` carries no tag, so a registry mirror applies to it. With `Digest` the render pins by digest; a tag alone renders only with `allowUnpinnedImages`. A component with no entry fails closed at render |
+| `Workloads:ProductImages:Components:<component>:Ref`, `Tag`, `Digest` | `matter-bridge`: `Ref` `ghcr.io/reeve-iot/reeve-matter-bridge`; `plugin-pool`: `Ref` `ghcr.io/reeve-iot/reeve-plugin-pool`; `media-plane`: `Ref` `ghcr.io/reeve-iot/reeve-media-plane`; for each `Tag` the running Reeve version | The image an application's `image.component` runs. A `plugin-pool` override must name the backend's own build, or the pool is refused with `build_mismatch`. `Ref` carries no tag, so a registry mirror applies to it. With `Digest` the render pins by digest; a tag alone renders as it is. A component with no entry fails closed at render |
 | `Workloads:Reconciler:*`, `Workloads:Repairs:*` | | See [reconciler and repair thresholds](#reconciler-and-repair-thresholds) |
 | `Workloads:ObservationReplication:*` | | See [observation replication](#observation-replication) |
 
@@ -96,7 +96,7 @@ Every save route needs `workloads.approve` and answers with the whole settings d
 |---|---|---|
 | `GET` | `/api/integrations/workload-orchestrator` | Returns `workloadProviders`, `workloadOrchestrator` and `reconciliationPaused`. Needs `integrations.manage` |
 | `PUT` | `/api/integrations/workload-orchestrator/providers/{provider}` | Replaces one provider's entry, gateway URL included. The body is the bare entry. A provider that is not compiled into the build answers `400` |
-| `PUT` | `/api/integrations/workload-orchestrator/selection` | Replaces the selected provider, the unpinned-image policy and the registry mirrors |
+| `PUT` | `/api/integrations/workload-orchestrator/selection` | Replaces the selected provider and the registry mirrors |
 | `PUT` | `/api/integrations/workload-orchestrator/reconciliation-paused` | `{ "paused": true }` or `false`, the global pause |
 | `GET` | `/api/integrations/workload-orchestrator/gateway` | Returns `{ dockerGatewayUrl, kubernetesGatewayUrl, manualExternalGatewayUrl }`, read-only. Needs `integrations.manage` |
 
@@ -153,7 +153,7 @@ declared keeps its rows, edited in the panel, and the other feature's declaratio
 | Section | Holds |
 |---|---|
 | `Managed:WorkloadProviders` | The provider entries (Docker, Kubernetes, Manual) |
-| `Managed:WorkloadOrchestrator` | The selected provider, the unpinned-image rule and the registry mirrors |
+| `Managed:WorkloadOrchestrator` | The selected provider and the registry mirrors |
 
 While a feature is managed, its panel section is read-only and its write routes answer `409 feature_managed`. The
 reconciliation pause is never declared. It stays a database write and is always allowed.
@@ -176,8 +176,9 @@ refused as a shape error naming the provider. To declare a provider with no real
 | Key | Default | Effect |
 |---|---|---|
 | `Provider` | required | `docker`, `kubernetes` or `manual`. There is no automatic detection, and an empty value is refused |
-| `AllowUnpinnedImages` | `true` | Whether a workload image without a digest pin may run. Reeve's own product images resolve to a tag, so with `false` an application of a Reeve type renders only once its `Workloads:ProductImages:Components:<component>:Digest` is set. An installation that saved `false` keeps it |
 | `Mirrors` | empty | A list of `MatchRegistry` and `MirrorRegistry` |
+
+The former `AllowUnpinnedImages` key no longer exists. A declaration that still names it is refused, naming the key, and the previously applied version keeps serving until the key is deleted.
 
 ```json
 {

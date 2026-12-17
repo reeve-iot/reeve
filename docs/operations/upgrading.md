@@ -287,6 +287,17 @@ After the upgrade, delete what the chart left behind that Reeve no longer reads,
 Secret with its password and ingest secret, and any PersistentVolumeClaim or Service named for the old `media-plane`
 component.
 
+### The workloads library is 1.10.0
+
+The library never refuses a product image for having no digest, and its `AllowUnpinnedImages` setting is gone from
+Reeve. Reeve's own images (`plugin-pool`, `media-plane`, `matter-bridge`) follow the backend's version tag, and
+`Workloads:ProductImages:Components:<component>:Digest` pins one
+([workloads configuration](workloads-configuration.md#settings)). A stored `allowUnpinnedImages` value in the workload
+settings is ignored and not written again. A `Managed:WorkloadOrchestrator` section that still holds an
+`AllowUnpinnedImages` key is refused with "AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the
+key". The version applied before keeps serving, even when it holds the key, until you delete the key and the new
+declaration activates. No workload is applied again.
+
 ### The workloads library is 1.9.1
 
 The library adds the `network.externalService` parameter for a workload's external ports and

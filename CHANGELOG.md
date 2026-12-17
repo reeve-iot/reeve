@@ -9,6 +9,18 @@ checked against.
 
 Upgrading:
 
+- **Remove `Managed:WorkloadOrchestrator:AllowUnpinnedImages`.** The setting no longer exists. A declaration that
+  still names it is refused with "AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the key", and the
+  version already applied keeps serving until the key is deleted. The selection endpoint ignores an
+  `allowUnpinnedImages` field, so dropping it from a script is optional
+  ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1100)).
+- **A pooled plugin's log lines are in the pool's own log.** The pool writes them to its output under the plugin's
+  category (`Plugin.<plugin type id>.<subject id>`) instead of sending them to the backend, so read them in the log of
+  the pool's workload, shown in the UI's workload logs (for a Manual pool, in the output of the container where you run
+  it), and not in the backend's log. The lines of a trigger and of a block moved from `WorkflowTrigger.<plugin type id>`
+  and `WorkflowBlock.<plugin type id>` to that category. The pool drops a line when its console queue is full. The backend's secret masking no
+  longer applies to them: a plugin that logs a secret has a bug
+  ([observability](docs/operations/observability.md#secret-masking)).
 - **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
   replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). The
   request of `plugin.pool-type-forward` changed: a forwarded block execution carries the run's owner, its execution and
@@ -179,12 +191,6 @@ Upgrading:
 - A `SubWorkflow` node whose child timed out or was cancelled elsewhere fails in the parent: the node's error policy
   applies, and the parent fails like any run whose node failed unless the parent itself was cancelled (ReeveWorkflow
   1.5.0).
-- `AllowUnpinnedImages` is on when nothing is configured. Reeve's own images (`plugin-pool`, `media-plane`,
-  `matter-bridge`) resolve to the running version's tag without a digest, so with the former default of off a fresh
-  installation could not deploy its own applications. An installation that already saved the setting as off, in the
-  workload settings or in `Managed:WorkloadOrchestrator`, keeps it off. To require digest pins, set it to `false` and
-  pin each component with `Workloads:ProductImages:Components:<component>:Digest`
-  ([workloads configuration](docs/operations/workloads-configuration.md#selection)).
 - The editor's cheat sheet lists the script environment's globals, imports and assemblies, which the SDK defines
   (`Reeve.PluginAbstractions.CSharpScriptEnvironment`). A `Device` or `Room` port value is the SDK's `DeviceRef` or
   `RoomRef`, which a script can name; its JSON form is still the id string, and an id that is not in the canonical `D`
@@ -211,6 +217,15 @@ Upgrading:
 
 ### Removed
 
+- **Breaking:** the allow-unpinned-images switch. The workloads library is 1.10.0
+  ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1100)) and never refuses a product image for
+  having no digest, so Reeve's own images (`plugin-pool`, `media-plane`, `matter-bridge`) always render at the running
+  version's tag, and `Workloads:ProductImages:Components:<component>:Digest` still pins one
+  ([workloads configuration](docs/operations/workloads-configuration.md#settings)). The `allowUnpinnedImages` field
+  of `PUT /api/integrations/workload-orchestrator/selection` and its response, the setting's checkbox in the
+  workload settings and its schema entry are gone. A stored `allowUnpinnedImages` value is ignored and not written again. A
+  `Managed:WorkloadOrchestrator:AllowUnpinnedImages` key left in the configuration is refused as described under
+  Upgrading, and an applied version that holds the key still loads and serves.
 - **Breaking:** the WebAssembly plugin lane. A plugin is a native .NET plugin that runs in a plugin pool; a manifest
   without a `dllAssetName` is refused at install. The backend no longer bundles the Extism runtime, no longer reads
   `Plugins:RequireSignatureWasm` and no longer exports the `Reeve.Wasm` meter, the chart no longer sets
@@ -218,6 +233,9 @@ Upgrading:
 
 ### Fixed
 
+- A workload frame dropped while its plugin pool restarts is logged at Warning, not Error: a dispatch or an observation
+  call that failed because no replica hosts the pool or the pool is not connected is recovered by the resync after the
+  pool returns, and every other failure still logs at Error.
 - `POST /api/workflows/{id}/execute` answered 500, and the host logged an error, for a run cancelled while a block ran
   and for a run its own timeout stopped. A cancelled run now stops within one heartbeat and answers 499 while the
   request is open, a timed-out run answers 200 with an empty body like a failed run, and a trigger run that ended either
@@ -237,6 +255,24 @@ Upgrading:
   `block-output-type-mismatch` when the value does not read as that type, and says that a script which ignores its
   `CancellationToken` keeps running in the pool after a timeout or a cancel until the pool restarts.
 - **Publishing an application's ports.** The workloads library is 1.9.1. A workload's reserved parameters (`network.externalService`, `network.loadBalancerIP`, `network.externalTrafficPolicy`, `network.serviceAnnotations`, `nodeSelector`, the resource overrides and host ports) were dropped before they were stored, so a media plane deployed with `network.externalService` got no external Service. They are stored and applied now.
+
+## [1.5.0-rc.3] - 2026-12-17
+
+The third prerelease of 1.5.0, for testing. It is not meant for production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.5.0-rc.3/CHANGELOG.md#unreleased)
+  lists.
+- A pooled plugin's log lines are written in the pool's own log, not the backend's, and the backend's secret masking no
+  longer applies to them.
+- The "Allow unpinned images" switch is gone: Reeve's application images follow the backend's version tag. A
+  `Managed:WorkloadOrchestrator:AllowUnpinnedImages` key left in the configuration is refused; delete it.
+- Against 1.5.0-rc.2 it removes the allow-unpinned-images switch (workloads library 1.10.0), writes a pooled plugin's
+  log in the pool, logs a workload frame dropped while its plugin pool has no host at Warning instead of Error, and
+  lists cluster skips only from running members.
+- Everything the 1.5.0-rc.1 section below says holds for this build. Moving from 1.5.0-rc.2 to it is a full stop:
+  `ReeveRollFrom` is 1.5.0 and a prerelease is built with an empty window, so a 1.5.0-rc.2 replica never runs beside
+  this build. Stop every replica, then start them on this build.
+- The images carry only the tag `1.5.0-rc.3`, and `latest` stays on 1.4.2.
 
 ## [1.5.0-rc.2] - 2026-12-17
 

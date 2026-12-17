@@ -78,14 +78,14 @@ public sealed class GatewayUrlsInDocumentTests
     [Fact]
     public void A_submission_takes_the_urls_of_the_stored_document_and_keeps_its_own_fields()
     {
-        var submitted = Doc("""{"provider":"manual","providers":{"docker":{"networkName":"new-net"}},"allowUnpinnedImages":true}""");
+        var submitted = Doc("""{"provider":"manual","providers":{"docker":{"networkName":"new-net"}},"mirrors":[]}""");
 
         var carried = GatewayUrlsInDocument.Carry(submitted, Doc(WithUrls));
 
         GatewayUrlsInDocument.Read(carried).Should().Be(new GatewaySettingsRow("ws://docker", "ws://kubernetes", null, "ws://manual"));
         Entry(carried, DockerProvider.Id)["networkName"]!.GetValue<string>().Should().Be("new-net");
         carried.Provider.Should().Be(ManualProvider.Id);
-        carried.AllowUnpinnedImages.Should().BeTrue();
+        carried.Mirrors.Should().BeEmpty();
     }
 
     [Fact]
@@ -110,7 +110,6 @@ public sealed class GatewayUrlsInDocumentTests
     [Theory]
     [InlineData("""{"provider":"manual"}""")]
     [InlineData("""{"providers":{"docker":{"networkName":"net","gatewayUrl":"ws://d"}}}""")]
-    [InlineData("""{"allowUnpinnedImages":false}""")]
     [InlineData("""{"reconciliationPaused":true}""")]
     [InlineData("""{"mirrors":[{"matchRegistry":"a","mirrorRegistry":"b"}]}""")]
     public void A_document_with_any_other_setting_holds_more_than_urls(string json)

@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Telemetry;
@@ -10,6 +11,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Automations;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
@@ -138,6 +140,41 @@ public sealed class ObservationPluginLifetimeTests : PluginInstanceManagerExitTe
         newer.Counters.Asked.Should().Be(0, "a load the checkpointer was not holding when it took the gate is not asked mid-attempt");
     }
 
+    [Fact]
+    public async Task A_checkpoint_the_plugin_fails_to_create_because_its_pool_has_no_host_is_logged_at_Warning()
+    {
+        var logger = new RecordingLogger<ObservationCheckpointer>();
+
+        await CheckpointFailingWithAsync(new PoolFailures().PoolNotRunning("pool"), logger);
+
+        logger.Entries.Should().ContainSingle(e => e.Message.Contains("creating an observation checkpoint"))
+            .Which.Level.Should().Be(LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_checkpoint_the_plugin_fails_to_create_for_any_other_reason_is_logged_at_Error()
+    {
+        var logger = new RecordingLogger<ObservationCheckpointer>();
+
+        await CheckpointFailingWithAsync(new InvalidOperationException("the plugin cannot snapshot"), logger);
+
+        logger.Entries.Should().ContainSingle(e => e.Message.Contains("creating an observation checkpoint"))
+            .Which.Level.Should().Be(LogLevel.Error);
+    }
+
+    private async Task CheckpointFailingWithAsync(Exception failure, ILogger<ObservationCheckpointer> logger)
+    {
+        var target = new ObservationCheckpointTarget(new WorkloadInstanceRef(Observed, WorkloadId), Guid.Empty, 1,
+            new FailingCheckpointPlugin(failure));
+        var resolver = Substitute.For<IObservationOptInResolver>();
+        resolver.ResolveCheckpointsAsync(Observed, Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<ObservationCheckpointTarget?>(target));
+        var rig = new Rig(Guid.NewGuid(), null, resolver);
+        using var checkpointer = rig.Checkpointer(_sessionId, target, logger);
+
+        await checkpointer.CheckpointNowAsync(CancellationToken.None);
+    }
+
     private static ObservationCheckpointTarget Target(ObservingPlugin plugin, long incarnation) =>
         new(new WorkloadInstanceRef(Observed, WorkloadId), Guid.Empty, incarnation, plugin);
 
@@ -224,6 +261,15 @@ public sealed class ObservationPluginLifetimeTests : PluginInstanceManagerExitTe
             ValueTask.CompletedTask;
     }
 
+    private sealed class FailingCheckpointPlugin(Exception failure) : StubPlugin, IAdapterObservationCheckpointSource
+    {
+        public ValueTask<AdapterObservationCheckpoint?> CreateCheckpointAsync(WorkloadInstanceRef instance, CancellationToken ct) =>
+            throw failure;
+
+        public ValueTask RestoreCheckpointAsync(WorkloadInstanceRef instance, string checkpointJson, CancellationToken ct) =>
+            ValueTask.CompletedTask;
+    }
+
     private sealed class CheckpointsOnlyPlugin(Counters counters) : StubPlugin, IAdapterObservationCheckpointSource
     {
         public ValueTask<AdapterObservationCheckpoint?> CreateCheckpointAsync(WorkloadInstanceRef instance, CancellationToken ct)
@@ -298,11 +344,12 @@ public sealed class ObservationPluginLifetimeTests : PluginInstanceManagerExitTe
                 _ => Task.FromResult(true), _ => Task.CompletedTask, CancellationToken.None);
         }
 
-        public ObservationCheckpointer Checkpointer(Guid sessionId, ObservationCheckpointTarget target)
+        public ObservationCheckpointer Checkpointer(Guid sessionId, ObservationCheckpointTarget target,
+            ILogger<ObservationCheckpointer>? logger = null)
         {
             SessionId = sessionId;
             return new ObservationCheckpointer(target.Instance, sessionId, target, _resolver, () => (1, null), _store, _shares,
-                _gate, _options, TimeProvider.System, _metrics, NullLogger<ObservationCheckpointer>.Instance);
+                _gate, _options, TimeProvider.System, _metrics, logger ?? NullLogger<ObservationCheckpointer>.Instance);
         }
 
         private static IObservationOptInResolver ResolverOver(Guid pluginInstanceId, PluginInstanceManager manager)

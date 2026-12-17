@@ -222,9 +222,9 @@ public sealed class PoolCameraSessionsTests
         await OpenedAsync(rig, instance, "inside", Guid.NewGuid());
 
         var signal = rig.Recorded<CameraSignalRequest>().Should().ContainSingle().Subject.Signal;
-        await Guarded.For(rig.WaitForAsync<LogBatch>(1), "the plugin's log batch");
-        var entries = rig.Recorded<LogBatch>().SelectMany(batch => batch.Entries).ToList();
-        entries.Where(entry => entry.Level == (int)LogLevel.Warning).Should().ContainSingle().Which.Message.Should().Contain("signal_refused");
+        await Guarded.For(rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("signal_refused", StringComparison.Ordinal)), "the plugin's warning");
+        var entries = rig.PluginLogs();
+        entries.Where(entry => entry.Level == LogLevel.Warning).Should().ContainSingle().Which.Message.Should().Contain("signal_refused");
         entries.Should().OnlyContain(entry => !entry.Message.Contains(signal.Sdp!, StringComparison.Ordinal) && !entry.Message.Contains(signal.Candidate!, StringComparison.Ordinal));
     }
 

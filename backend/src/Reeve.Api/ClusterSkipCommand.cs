@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Cluster;
 
 namespace Reeve.Api;
 
@@ -77,6 +78,7 @@ internal static class ClusterSkipCommand
         {
             var read = await clusterStatus().ReadAsync(cancellationToken);
             var sections = read.Members
+                .Where(member => ReplicaRunning.IsRunning(member))
                 .SelectMany(member => member.Sections.Where(section => section.Name == SkipsSection))
                 .ToList();
             if (sections.Count == 0)

@@ -51,7 +51,6 @@ export interface MirrorDraft {
 
 export interface SettingsDraft {
   provider: WorkloadProvider | null
-  allowUnpinnedImages: boolean
   kubernetes: {
     namespace: string
     connectionMode: KubernetesConnectionMode
@@ -83,7 +82,6 @@ export function draftFromSettings(settings: WorkloadOrchestratorSettingsWritable
   const m = settings.providers?.manual ?? {}
   return {
     provider: settings.provider ?? null,
-    allowUnpinnedImages: settings.allowUnpinnedImages ?? true,
     kubernetes: {
       namespace: k.namespace ?? '',
       connectionMode: k.connectionMode ?? 'inCluster',
@@ -154,7 +152,6 @@ export function registryCredentialsAreValid(draft: SettingsDraft): boolean {
 export function buildSelection(draft: SettingsDraft): WorkloadOrchestratorConfig {
   return {
     provider: draft.provider,
-    allowUnpinnedImages: draft.allowUnpinnedImages,
     mirrors: draft.mirrors
       .filter((m) => m.matchRegistry.trim().length > 0 || m.mirrorRegistry.trim().length > 0)
       .map((m) => ({ matchRegistry: m.matchRegistry.trim(), mirrorRegistry: m.mirrorRegistry.trim() })),

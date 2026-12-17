@@ -65,7 +65,7 @@ deploys a pool built from the same checkout:
 
 3. Point the backend at it with `Workloads__ProductImages__Components__plugin-pool__Ref=localhost:5050/reeve-plugin-pool`
    and `Workloads__ProductImages__Components__plugin-pool__Digest=<the digest the push printed>` in a Compose override
-   of the backend's environment, or with `Workloads__ProductImages__Components__plugin-pool__Tag=dev` (`AllowUnpinnedImages` is on unless the orchestrator settings turn it off)
+   of the backend's environment, or with `Workloads__ProductImages__Components__plugin-pool__Tag=dev`
    ([workloads configuration](../operations/workloads-configuration.md)).
 4. In Settings > Plugins > Pools deploy a pool, make it the default and assign the native types the backend's start
    lists.

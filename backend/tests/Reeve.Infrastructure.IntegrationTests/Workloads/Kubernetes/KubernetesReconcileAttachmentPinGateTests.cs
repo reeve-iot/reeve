@@ -228,7 +228,7 @@ public sealed class KubernetesReconcileAttachmentPinGateTests
     };
 
     private static WorkloadOrchestratorSettings E2eSettings()
-        => new WorkloadOrchestratorSettings { Provider = KubernetesProvider.Id, AllowUnpinnedImages = true }.WithProvider(
+        => new WorkloadOrchestratorSettings { Provider = KubernetesProvider.Id }.WithProvider(
             KubernetesProvider.Id,
             new KubernetesProviderSettings { Namespace = Namespace, AllowUnsupportedOverrides = true });
 
