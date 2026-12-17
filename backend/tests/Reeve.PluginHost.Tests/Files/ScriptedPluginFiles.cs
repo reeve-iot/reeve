@@ -71,7 +71,7 @@ internal sealed class ScriptedPluginFiles
         return grant with { AssemblyPath = entry, FilesDigest = digest };
     }
 
-    public void Register(PoolSession session)
+    public void Register(IPoolHandlers session)
     {
         var json = PoolPluginJson.Default;
         session.Handle(PluginFilesTargets.List, json.PluginFilesListRequest, json.PluginFilesListResponse, (request, _, _) => ListAsync(request));

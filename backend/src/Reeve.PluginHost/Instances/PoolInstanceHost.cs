@@ -45,7 +45,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
 
     internal Action<PluginLoadContext>? ContextCreated { get; init; }
 
-    public void Register(PoolSession session)
+    public void Register(IPoolHandlers session)
     {
         var empty = PoolProtocolJson.Default.PoolEmpty;
         var instance = PoolPluginJson.Default.InstanceRef;

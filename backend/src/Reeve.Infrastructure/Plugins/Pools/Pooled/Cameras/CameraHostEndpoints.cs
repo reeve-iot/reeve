@@ -6,7 +6,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 
 internal sealed class CameraHostEndpoints(HostEndpoints endpoints, PooledHandles handles) : IPoolHostEndpoints
 {
-    public void Register(PoolSession session, PoolReplicaId replicaId) =>
+    public void Register(IPoolHandlers session, PoolReplicaId replicaId) =>
         endpoints.Handle(
             session,
             replicaId,

@@ -64,7 +64,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
         }
     }
 
-    public void Register(PoolSession session)
+    public void Register(IPoolHandlers session)
     {
         var empty = PoolProtocolJson.Default.PoolEmpty;
         session.Handle(ScopeTargets.Open, PoolPluginJson.Default.OpenScopeRequest, empty, async (request, _, cancellationToken) =>
@@ -132,7 +132,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
     }
 
     internal void Handle<TRequest, TResponse>(
-        PoolSession session,
+        IPoolHandlers session,
         string target,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
@@ -178,10 +178,14 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
             scopes.TryGetValue(bindingId, out scope);
         }
 
-        return scope is not null && scope.TryBeginCall()
+        return scope is not null && Serves(scope, context) && scope.TryBeginCall()
             ? scope
             : throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding {bindingId:N} is not open in this pool.");
     }
+
+    private static bool Serves(PoolTypeScope scope, PoolRequestContext context) =>
+        (!context.Meta.TryGetValue(PoolRequestMeta.Subject, out var subject) || subject == scope.SubjectId.ToString("N"))
+        && (!context.Meta.TryGetValue(PoolRequestMeta.Type, out var type) || string.Equals(type, scope.Type.PluginTypeId, StringComparison.OrdinalIgnoreCase));
 
     private async Task OpenAsync(OpenScopeRequest request, CancellationToken cancellationToken)
     {

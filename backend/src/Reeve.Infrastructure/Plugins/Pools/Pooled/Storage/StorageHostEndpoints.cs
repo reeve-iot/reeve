@@ -9,7 +9,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
 
 internal sealed class StorageHostEndpoints(HostEndpoints endpoints, PooledHandles handles) : IPoolHostEndpoints
 {
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
         var json = PoolStorageJson.Default;
         var instance = PoolPluginJson.Default.InstanceRef;

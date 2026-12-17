@@ -2,6 +2,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.PluginHost.Protocol.Tests.Plugins;

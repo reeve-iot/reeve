@@ -7,7 +7,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Leases;
 
 internal sealed class LeaseHostEndpoints(HostEndpoints endpoints, PooledLeases leases) : IPoolHostEndpoints
 {
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
         var json = PoolLeaseJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;

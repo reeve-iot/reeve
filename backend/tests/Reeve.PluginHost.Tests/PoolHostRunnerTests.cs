@@ -401,7 +401,7 @@ public sealed class PoolHostRunnerTests
     {
         public bool MarkerExistedWhenItFailed { get; private set; }
 
-        public void Register(PoolSession session, PoolInstanceHost instances)
+        public void Register(IPoolHandlers session, PoolInstanceHost instances)
         {
             MarkerExistedWhenItFailed = File.Exists(markerPath);
             throw new InvalidOperationException("registration failed");
@@ -413,10 +413,10 @@ public sealed class PoolHostRunnerTests
         public string Target { get; } = target;
         public int Registrations { get; private set; }
         public bool InstanceHandlersWereRegistered { get; private set; }
-        public PoolSession? Session { get; private set; }
+        public IPoolHandlers? Session { get; private set; }
         public PoolInstanceHost? Instances { get; private set; }
 
-        public void Register(PoolSession session, PoolInstanceHost instances)
+        public void Register(IPoolHandlers session, PoolInstanceHost instances)
         {
             Registrations++;
             Session = session;

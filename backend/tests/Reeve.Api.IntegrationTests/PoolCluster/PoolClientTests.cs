@@ -8,6 +8,7 @@ using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginHost.Cluster;
+using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Protocol;
 using Xunit;
 
@@ -143,7 +144,7 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
         var identity = await PoolCertificateFetch.FetchAsync(pool.Backend, CancellationToken.None);
         var (siloPort, gatewayPort) = FreePortPair();
         var endpoints = new PoolSiloEndpointSettings(siloPort, gatewayPort, IPAddress.Loopback, null, null);
-        var plan = new PoolSiloPlan(identity, pool.Backend, endpoints, new PoolAdvertisementChoice.Advertised(IPAddress.Loopback, siloPort, gatewayPort), build);
+        var plan = new PoolSiloPlan(identity, pool.Backend, endpoints, new PoolAdvertisementChoice.Advertised(IPAddress.Loopback, siloPort, gatewayPort), build, PoolFileDirectory.Resolve(pool.Id, Path.Combine(Path.GetTempPath(), "reeve-silo-" + Guid.NewGuid().ToString("N"))));
         var silo = await PoolSilo.StartAsync(plan, new NoLogs(), CancellationToken.None).WaitAsync(HangGuard);
         return new StartedSilo(silo, gatewayPort);
     }

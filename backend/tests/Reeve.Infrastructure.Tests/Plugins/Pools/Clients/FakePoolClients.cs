@@ -17,6 +17,12 @@ internal sealed class FakePoolClient(string poolId, string fingerprint, DateTime
 
     public PoolClientStatus Status { get; set; } = new(new PoolClientState.Connecting(), now);
 
+    public CancellationToken Lost { get; set; }
+
+    public event Action? BecameConnected;
+
+    public void RaiseConnected() => BecameConnected?.Invoke();
+
     public DateTimeOffset CertificateNotAfter { get; set; } = now.AddYears(1);
 
     public DateTimeOffset AuthorityNotAfter { get; set; } = now.AddYears(10);

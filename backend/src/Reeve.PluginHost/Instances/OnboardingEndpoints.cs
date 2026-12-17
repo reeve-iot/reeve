@@ -6,7 +6,7 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class OnboardingEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(PoolSession session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers session, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
         session.Handle(

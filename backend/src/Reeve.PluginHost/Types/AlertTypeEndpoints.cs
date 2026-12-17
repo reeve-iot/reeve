@@ -16,7 +16,7 @@ internal sealed class AlertTypeEndpoints : IPoolTypeEndpoints
 {
     private readonly ConditionalWeakTable<PoolTypeScope, SubscriberSlot> slots = new();
 
-    public void Register(PoolSession session, PoolTypeHost types, PoolInstanceHost instances)
+    public void Register(IPoolHandlers session, PoolTypeHost types, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;

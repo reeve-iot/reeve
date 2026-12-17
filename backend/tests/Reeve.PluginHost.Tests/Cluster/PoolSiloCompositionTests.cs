@@ -10,6 +10,8 @@ using Orleans.Runtime;
 using Orleans.Runtime.MembershipService.SiloMetadata;
 using Orleans.Storage;
 using Reeve.PluginHost.Cluster;
+using Reeve.PluginHost.Envelope;
+using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Grains.PoolCluster;
 using Reeve.PluginHost.Protocol;
 using Xunit;
@@ -77,7 +79,7 @@ public sealed class PoolSiloCompositionTests : IDisposable
     [Fact]
     public void A_build_longer_than_the_silo_name_can_carry_is_refused_with_a_text_for_the_operator()
     {
-        var plan = new PoolSiloPlan(Identity(), new PoolBackendClient(http, new Uri("https://backend.example"), "rpt_token", _ => { }), new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000), new string('x', PoolSiloName.MaxBuildLength + 1));
+        var plan = new PoolSiloPlan(Identity(), new PoolBackendClient(http, new Uri("https://backend.example"), "rpt_token", _ => { }), new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000), new string('x', PoolSiloName.MaxBuildLength + 1), Files);
 
         using var host = PoolSilo.Build(plan, NullLoggerFactory.Instance, new TaskCompletionSource());
 
@@ -92,6 +94,16 @@ public sealed class PoolSiloCompositionTests : IDisposable
         PoolSiloName.Of("1.2.3+a/b").Should().MatchRegex("^reeve-pool/1\\.2\\.3\\+a/b/[0-9a-f]{5}$");
         PoolSiloName.BuildOf(PoolSiloName.Of("1.2.3+a/b")).Should().Be("1.2.3+a/b");
         PoolSiloName.BuildOf("Silo_1234").Should().BeNull();
+    }
+
+    [Fact]
+    public void The_silo_builds_the_envelope_runtime_once()
+    {
+        using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));
+
+        var first = host.Services.GetRequiredService<PoolEnvelopeRuntime>();
+
+        host.Services.GetRequiredService<PoolEnvelopeRuntime>().Should().BeSameAs(first);
     }
 
     [Fact]
@@ -119,12 +131,14 @@ public sealed class PoolSiloCompositionTests : IDisposable
         identity.SiloValidator().IsAccepted(other).Should().BeFalse();
     }
 
+    private static PoolFileDirectory Files => PoolFileDirectory.Resolve("garage", Path.GetTempPath());
+
     private PoolIdentity Identity() => new("garage", Fingerprint, authority.Issue(PoolCertificateSubjects.ForPool("garage"), Fingerprint), authority.Certificate);
 
     private IHost Build(PoolSiloEndpointSettings endpoints, PoolAdvertisementChoice.Advertised advertisement)
     {
         var backend = new PoolBackendClient(http, new Uri("https://backend.example"), "rpt_token", _ => { });
-        var plan = new PoolSiloPlan(Identity(), backend, endpoints, advertisement, "1.2.3+build");
+        var plan = new PoolSiloPlan(Identity(), backend, endpoints, advertisement, "1.2.3+build", Files);
         return PoolSilo.Build(plan, NullLoggerFactory.Instance, new TaskCompletionSource());
     }
 }

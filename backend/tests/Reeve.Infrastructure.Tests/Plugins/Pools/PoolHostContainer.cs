@@ -509,7 +509,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     {
         private readonly ConcurrentDictionary<Guid, CancellationToken> ended = new();
 
-        public void Register(Reeve.PluginHost.Protocol.Session.PoolSession session, PoolReplicaId replicaId) => ended[replicaId.Value] = session.Ended;
+        public void Register(Reeve.PluginHost.Protocol.Session.IPoolHandlers session, PoolReplicaId replicaId) => ended[replicaId.Value] = session.Ended;
 
         public Task EndedAsync(PoolReplica replica) => ended.TryGetValue(replica.ReplicaId.Value, out var token)
             ? WhenCancelled(token)

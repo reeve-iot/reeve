@@ -10,7 +10,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<HostEndpoints> logger)
 {
     public void Handle<TRequest, TResponse>(
-        PoolSession session,
+        IPoolHandlers session,
         PoolReplicaId replicaId,
         string target,
         JsonTypeInfo<TRequest> requestInfo,

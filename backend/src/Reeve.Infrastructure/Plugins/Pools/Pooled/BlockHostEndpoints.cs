@@ -6,7 +6,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class BlockHostEndpoints(HostEndpoints endpoints, PooledHandles handles) : IPoolHostEndpoints
 {
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
         var json = PoolPluginJson.Default;
         endpoints.Handle(

@@ -1,0 +1,102 @@
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using Orleans;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Grains.Envelope;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Envelope;
+
+internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, PooledBindings bindings, TimeProvider clock, Func<IGrainFactory, IPoolGrains>? grainsOf = null) : IPoolCaller
+{
+    private readonly Func<IGrainFactory, IPoolGrains> grainsOf = grainsOf ?? (client => new ClusterClientGrains(client));
+
+    public async Task<TResponse> CallAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        PoolCallOptions options,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var binding = BindingOf(options);
+        var connected = ConnectedOf(clients.For(poolId));
+        var call = new PoolCall(target, Write(request, requestInfo), binding.BindingId, options.Deadline);
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, binding.Ended);
+        try
+        {
+            var result = await EnvelopeSend.RunAsync(token => grainsOf(connected.Client).CallAsync(PoolCallRoute.Of(binding), call, token), options.Deadline, clock, bound.Token, connected.Lost).ConfigureAwait(false);
+            return Read(result, responseInfo, connected.Lost.IsCancellationRequested);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && binding.Ended.IsCancellationRequested)
+        {
+            throw BindingEnded(binding);
+        }
+    }
+
+    private static PoolCallException BindingEnded(PooledBinding binding) =>
+        new(PoolCallCodes.SessionEnded, $"The binding {binding.BindingId:N} has ended.");
+
+    private PooledBinding BindingOf(PoolCallOptions options)
+    {
+        var binding = options.Binding is { } id
+            ? bindings.Find(id) ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding {id:N} is not open.")
+            : throw new PoolCallException(PluginCallCodes.InstanceUnknown, "The call names no binding.");
+        return binding.Ended.IsCancellationRequested ? throw BindingEnded(binding) : binding;
+    }
+
+    private PoolClientResult.Connected ConnectedOf(PoolClientResult result) => result switch
+    {
+        PoolClientResult.Connected connected => connected,
+        PoolClientResult.NotConnected notConnected => throw new PoolCallException(PoolCallCodes.SessionEnded, $"The pool {poolId} is not connected: {notConnected.Reason}"),
+        PoolClientResult.BuildMismatch mismatch => throw new PoolCallException(PoolCallCodes.SessionEnded, $"The pool {poolId} runs build {mismatch.Actual}, and this replica is build {mismatch.Expected}."),
+        PoolClientResult.Unknown => throw new PoolCallException(PoolCallCodes.SessionEnded, $"This replica holds no client for the pool {poolId}."),
+        _ => throw new InvalidOperationException($"The pool client result {result.GetType().Name} is not a known case."),
+    };
+
+    private static ReadOnlyMemory<byte> Write<TRequest>(TRequest request, JsonTypeInfo<TRequest> requestInfo)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = JsonSerializer.SerializeToUtf8Bytes(request, requestInfo);
+        }
+        catch (JsonException exception)
+        {
+            throw PoolPayloadFaults.Unwritable(PoolCallCodes.MalformedRequest, "request", requestInfo.Type, exception);
+        }
+
+        return bytes.Length > PoolPayloadLimits.MaxEnvelopeBytes
+            ? throw new PoolCallException(PoolCallCodes.RequestTooLarge, $"The request does not fit into one call of {PoolPayloadLimits.MaxEnvelopeBytes} bytes.")
+            : bytes;
+    }
+
+    private TResponse Read<TResponse>(CallResult result, JsonTypeInfo<TResponse> responseInfo, bool connectionLost) => result switch
+    {
+        CallResult.Ok ok => Deserialize(ok.Payload, responseInfo),
+        CallResult.Failed failed => throw PoolCallException.Cut(failed.Fault.Code, failed.Fault.Message, failed.Fault.Data),
+        CallResult.NotRunning => throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance or scope the call names is not running in the pool {poolId}."),
+        CallResult.Unreachable => throw new PoolCallException(PoolCallCodes.SessionEnded, $"The pool {poolId} could not be reached; the call was not sent."),
+        CallResult.Unconfirmed when connectionLost => throw new PoolCallException(PoolCallCodes.SessionEnded, $"The connection to the pool {poolId} was lost while the call was in flight; whether it took effect is not known."),
+        CallResult.Unconfirmed => throw new PoolCallException(PoolCallCodes.DeadlineExceeded, $"The call was sent to the pool {poolId} and was not answered in time; whether it took effect is not known."),
+        _ => throw new InvalidOperationException($"The call result {result.GetType().Name} is not a known case."),
+    };
+
+    private static TResponse Deserialize<TResponse>(ReadOnlyMemory<byte> payload, JsonTypeInfo<TResponse> responseInfo)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(payload.Span, responseInfo)
+                ?? throw new PoolCallException(PoolCallCodes.MalformedResponse, "The response payload is empty.");
+        }
+        catch (JsonException)
+        {
+            throw new PoolCallException(PoolCallCodes.MalformedResponse, "The response payload does not fit the expected type.");
+        }
+    }
+}

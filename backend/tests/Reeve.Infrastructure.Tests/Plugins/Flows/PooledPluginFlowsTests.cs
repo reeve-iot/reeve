@@ -1092,7 +1092,7 @@ public sealed class PooledPluginFlowsTests
         public IReadOnlyList<TRequest> Requests<TRequest>(string target) =>
             requests.Where(entry => entry.Target == target).Select(entry => (TRequest)entry.Request).ToList();
 
-        public void Register(PoolSession session)
+        public void Register(IPoolHandlers session)
         {
             var json = PoolPluginJson.Default;
             var empty = PoolProtocolJson.Default.PoolEmpty;

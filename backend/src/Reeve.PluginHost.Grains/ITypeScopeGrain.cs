@@ -12,6 +12,7 @@ public interface ITypeScopeGrain : IGrainWithStringKey
     [AlwaysInterleave, Alias("Close")]
     Task Close();
 
+    [ResponseTimeout(Envelope.EnvelopeTimeouts.ResponseCeiling)]
     [Alias("Call")]
     Task<CallResult> Call(PoolCall call, CancellationToken cancellationToken = default);
 }

@@ -4,5 +4,5 @@ namespace Reeve.Infrastructure.Plugins.Pools;
 
 public interface IPoolHostEndpoints
 {
-    void Register(PoolSession session, PoolReplicaId replicaId);
+    void Register(IPoolHandlers session, PoolReplicaId replicaId);
 }

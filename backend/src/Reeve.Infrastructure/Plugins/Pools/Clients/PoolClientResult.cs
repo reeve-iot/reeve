@@ -8,7 +8,7 @@ public abstract record PoolClientResult
     {
     }
 
-    public sealed record Connected(IClusterClient Client) : PoolClientResult;
+    public sealed record Connected(IClusterClient Client, CancellationToken Lost = default) : PoolClientResult;
 
     public sealed record NotConnected(string Reason) : PoolClientResult;
 

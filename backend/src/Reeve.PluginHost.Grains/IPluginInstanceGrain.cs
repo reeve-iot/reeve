@@ -17,6 +17,7 @@ public interface IPluginInstanceGrain : IGrainWithGuidKey
     [Alias("Health")]
     Task<InstanceHealth> Health();
 
+    [ResponseTimeout(Envelope.EnvelopeTimeouts.ResponseCeiling)]
     [Alias("Call")]
     Task<CallResult> Call(PoolCall call, CancellationToken cancellationToken = default);
 }

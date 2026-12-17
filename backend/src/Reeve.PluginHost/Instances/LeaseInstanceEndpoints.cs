@@ -8,7 +8,7 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class LeaseInstanceEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(PoolSession session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers session, PoolInstanceHost instances)
     {
         session.Handle(
             LeaseTargets.Lost,

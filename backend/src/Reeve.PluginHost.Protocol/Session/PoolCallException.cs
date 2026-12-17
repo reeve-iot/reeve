@@ -13,6 +13,9 @@ public sealed class PoolCallException : Exception
         Data = data is { Count: > 0 } ? new Dictionary<string, string>(data) : NoData;
     }
 
+    public static PoolCallException Cut(string code, string message, IReadOnlyDictionary<string, string>? data) =>
+        new(PoolCallLimits.CutCode(code), PoolCallLimits.CutMessage(message), PoolCallLimits.CutData(data));
+
     public string Code { get; }
 
     public new IReadOnlyDictionary<string, string> Data { get; }
@@ -35,6 +38,8 @@ public static class PoolRequestMeta
 {
     public const string Lane = "lane";
     public const string Binding = "binding";
+    public const string Subject = "subject";
+    public const string Type = "type";
 }
 
 public static class PoolCallLimits
@@ -53,6 +58,10 @@ public static class PoolCallLimits
     public const int MaxShutdownReasonLength = 200;
 
     public static string CutTo(string text, int maxLength) => PoolErrorLimits.Cut(text, maxLength);
+
+    public static string CutCode(string code) => PoolErrorLimits.CutCode(code);
+
+    public static Dictionary<string, string>? CutData(IReadOnlyDictionary<string, string>? data) => PoolErrorLimits.CutData(data);
 
     [return: NotNullIfNotNull(nameof(text))]
     public static string? CutMessage(string? text) => text is null ? null : PoolErrorLimits.Cut(text, MaxErrorMessageLength);

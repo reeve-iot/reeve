@@ -10,6 +10,7 @@ using Orleans.Hosting;
 using Orleans.Messaging;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.PluginHost.Grains.PoolCluster;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
@@ -43,6 +44,11 @@ public sealed class OrleansPoolClientFactory(
             {
                 options.ClusterId = clusterId;
                 options.ServiceId = clusterId;
+            });
+            client.Configure<ClientMessagingOptions>(options =>
+            {
+                options.WaitForCancellationAcknowledgement = true;
+                options.MaxMessageBodySize = PoolPayloadLimits.MaxEnvelopeMessageBytes;
             });
             client.Configure<GatewayOptions>(options => options.GatewayListRefreshPeriod = settings.GatewayRefresh);
             var attempts = 0;

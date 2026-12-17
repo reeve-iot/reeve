@@ -39,6 +39,14 @@ internal sealed partial class OrleansPoolClient : IPoolClient
 
     public PoolClientStatus Status => view.Status;
 
+    public CancellationToken Lost => view.Lost;
+
+    public event Action? BecameConnected
+    {
+        add => view.BecameConnected += value;
+        remove => view.BecameConnected -= value;
+    }
+
     public void Start() => starting = Task.Run(ConnectAsync);
 
     public async ValueTask DisposeAsync()

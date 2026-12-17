@@ -161,7 +161,7 @@ public sealed class PoolSessionHostTests
 
         public IReadOnlyList<PoolReplicaId> Registered => registered;
 
-        public void Register(PoolSession session, PoolReplicaId replicaId)
+        public void Register(IPoolHandlers session, PoolReplicaId replicaId)
         {
             registered.Add(replicaId);
             session.Handle("test.echo", (_, payload, _) => Task.FromResult(payload));

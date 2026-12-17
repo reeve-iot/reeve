@@ -6,7 +6,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class TriggerHostEndpoints(HostEndpoints endpoints, PooledTriggerArms arms) : IPoolHostEndpoints
 {
-    public void Register(PoolSession session, PoolReplicaId replicaId) =>
+    public void Register(IPoolHandlers session, PoolReplicaId replicaId) =>
         endpoints.Handle(
             session,
             replicaId,

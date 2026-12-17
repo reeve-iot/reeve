@@ -13,7 +13,7 @@ internal sealed class FeedHostEndpoints(
     TimeProvider timeProvider,
     ILogger<FeedHostEndpoints> logger) : IPoolHostEndpoints
 {
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
         var json = PoolFeedJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;

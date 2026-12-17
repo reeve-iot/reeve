@@ -10,7 +10,7 @@ internal sealed partial class PluginFilesHostEndpoints(PoolFileOffers offers, IL
     private const int MaxTypeIdChars = 512;
     private const int DigestChars = 64;
 
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
         var json = PoolPluginJson.Default;
         var offered = offers.Begin(replicaId);

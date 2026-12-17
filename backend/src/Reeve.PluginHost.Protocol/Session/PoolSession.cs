@@ -7,7 +7,7 @@ using Reeve.PluginHost.Protocol.Messages;
 
 namespace Reeve.PluginHost.Protocol.Session;
 
-public sealed partial class PoolSession : IAsyncDisposable
+public sealed partial class PoolSession : IAsyncDisposable, IPoolHandlers
 {
     private const int NotStarted = 0;
     private const int Running = 1;
@@ -24,7 +24,7 @@ public sealed partial class PoolSession : IAsyncDisposable
     private readonly PoolSessionOptions options;
     private readonly TimeProvider timeProvider;
     private readonly ILogger logger;
-    private readonly Dictionary<string, PoolRequestHandler> handlers = [];
+    private readonly PoolHandlerRegistry handlers;
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> pending = new();
     private readonly ConcurrentDictionary<long, InboundCall> inbound = new();
     private readonly Dictionary<string, Queue<QueuedRequest>> lanes = [];
@@ -62,6 +62,7 @@ public sealed partial class PoolSession : IAsyncDisposable
 
         this.input = input;
         this.output = output;
+        handlers = new PoolHandlerRegistry(endedCancellation.Token);
         this.options = options;
         this.timeProvider = timeProvider;
         this.logger = logger;
@@ -69,49 +70,14 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     public CancellationToken Ended => endedCancellation.Token;
 
-    public void Handle(string target, PoolRequestHandler handler)
-    {
-        lock (handlers)
-        {
-            if (Volatile.Read(ref state) != NotStarted)
-            {
-                throw new InvalidOperationException("Handlers must be registered before the session runs.");
-            }
-
-            if (!handlers.TryAdd(target, handler))
-            {
-                throw new ArgumentException($"A handler for '{target}' is already registered.", nameof(target));
-            }
-        }
-    }
-
-    public void Handle<TRequest, TResponse>(
-        string target,
-        JsonTypeInfo<TRequest> requestInfo,
-        JsonTypeInfo<TResponse> responseInfo,
-        Func<TRequest, PoolRequestContext, CancellationToken, Task<TResponse>> handler) =>
-        Handle(target, async (context, payload, cancellationToken) =>
-        {
-            var request = DeserializeRequest(payload, requestInfo);
-            var response = await handler(request, context, cancellationToken).ConfigureAwait(false);
-            try
-            {
-                return JsonSerializer.SerializeToElement(response, responseInfo);
-            }
-            catch (JsonException exception)
-            {
-                throw Unwritable(PoolCallCodes.MalformedResponse, "response", responseInfo.Type, exception);
-            }
-        });
+    public void Handle(string target, PoolRequestHandler handler) => handlers.Handle(target, handler);
 
     public async Task<PoolSessionEnd> RunAsync(CancellationToken cancellationToken)
     {
-        lock (handlers)
+        handlers.Seal();
+        if (Interlocked.CompareExchange(ref state, Running, NotStarted) != NotStarted)
         {
-            if (Interlocked.CompareExchange(ref state, Running, NotStarted) != NotStarted)
-            {
-                throw new InvalidOperationException("The session has already run.");
-            }
+            throw new InvalidOperationException("The session has already run.");
         }
 
         await using var registration = cancellationToken.Register(() => End(PoolSessionEnd.Closed));
@@ -260,7 +226,7 @@ public sealed partial class PoolSession : IAsyncDisposable
         }
         catch (JsonException exception)
         {
-            throw Unwritable(PoolCallCodes.MalformedRequest, "request", requestInfo.Type, exception);
+            throw PoolPayloadFaults.Unwritable(PoolCallCodes.MalformedRequest, "request", requestInfo.Type, exception);
         }
 
         var response = await CallAsync(target, payload, deadline, meta, cancellationToken).ConfigureAwait(false);
@@ -289,22 +255,6 @@ public sealed partial class PoolSession : IAsyncDisposable
             LogDrainTimedOut(logger);
         }
     }
-
-    private static TRequest DeserializeRequest<TRequest>(JsonElement payload, JsonTypeInfo<TRequest> requestInfo)
-    {
-        try
-        {
-            return payload.Deserialize(requestInfo)
-                ?? throw new PoolCallException(PoolCallCodes.MalformedRequest, "The request payload is empty.");
-        }
-        catch (JsonException)
-        {
-            throw new PoolCallException(PoolCallCodes.MalformedRequest, "The request payload does not fit the expected type.");
-        }
-    }
-
-    private static PoolCallException Unwritable(string code, string kind, Type type, JsonException exception) =>
-        new(code, PoolCallLimits.CutMessage($"The {kind} of type {type.Name} cannot be written at {exception.Path ?? "$"}: {exception.Message}"));
 
     private static int DeadlineMilliseconds(TimeSpan deadline) =>
         (int)Math.Min(Math.Ceiling(deadline.TotalMilliseconds), int.MaxValue);
@@ -430,13 +380,7 @@ public sealed partial class PoolSession : IAsyncDisposable
             throw new PoolProtocolException("request_deadline_invalid", $"Request {request.Id} carries a deadline of {request.DeadlineMs} milliseconds.");
         }
 
-        PoolRequestHandler? handler;
-        lock (handlers)
-        {
-            handlers.TryGetValue(request.Target, out handler);
-        }
-
-        if (handler is null)
+        if (!handlers.TryFind(request.Target, out var handler))
         {
             await RespondAsync(PoolResponses.Failed(request.Id, PoolCallCodes.TargetUnknown, $"No handler is registered for '{request.Target}'.")).ConfigureAwait(false);
             return;
