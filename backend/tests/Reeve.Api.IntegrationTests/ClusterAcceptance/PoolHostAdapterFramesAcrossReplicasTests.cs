@@ -136,7 +136,7 @@ public sealed class PoolHostAdapterFramesAcrossReplicasTests(ClusterAcceptanceFa
             await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, first, pool, PoolHostBounds.Admission));
             await rig.AssignAsync(rig.B, pool);
             await rig.WaitAssignedEverywhereAsync(pool);
-            var instanceId = await rig.CreateInstanceAsync(enabled: true);
+            var instanceId = await rig.CreateInstanceAsync(enabled: true, settings: new Dictionary<string, string> { ["ingested-state"] = "report" });
             var deviceId = await rig.SeedDeviceAsync(instanceId);
             await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {first.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the first host");
             await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
