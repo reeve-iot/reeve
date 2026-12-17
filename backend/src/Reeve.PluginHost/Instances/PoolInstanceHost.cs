@@ -57,7 +57,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
             PoolPluginJson.Default.PluginTypeDescriptor,
             (request, _, token) => DescribeAsync(request, token));
         session.Handle(LifecycleTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (request, _, token) => CreateAsync(request, token));
-        session.Handle(LifecycleTargets.Start, instance, PoolPluginJson.Default.StartInstanceResponse, (request, _, token) => Find(request.InstanceId).StartAsync(timeProvider, token));
+        session.Handle(LifecycleTargets.Start, instance, PoolPluginJson.Default.StartInstanceResponse, (request, _, token) => StartInstanceAsync(request.InstanceId, token));
         session.Handle(LifecycleTargets.Menu, instance, PoolPluginJson.Default.InstanceMenu, (request, _, token) => Find(request.InstanceId).MenuAsync(token));
         session.Handle(LifecycleTargets.Stop, instance, empty, async (request, _, token) =>
         {
@@ -66,14 +66,10 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
         });
         session.Handle(LifecycleTargets.Dispose, instance, empty, async (request, _, token) =>
         {
-            if (slots.TryGetValue(request.InstanceId, out var slot))
-            {
-                await DisposeSlotAsync(slot, new TeardownClock(PoolDeadlines.Teardown, timeProvider), token).ConfigureAwait(false);
-            }
-
+            await DisposeInstanceAsync(request.InstanceId, token).ConfigureAwait(false);
             return new PoolEmpty();
         });
-        session.Handle(LifecycleTargets.Health, instance, health, (request, _, token) => Find(request.InstanceId).HealthAsync(token));
+        session.Handle(LifecycleTargets.Health, instance, health, (request, _, token) => HealthOfAsync(request.InstanceId, token));
         session.Handle(InputTargets.Resync, PoolPluginJson.Default.ResyncRequest, empty, async (request, _, token) =>
         {
             await Find(request.InstanceId).ResyncAsync(request.Forwarded, token).ConfigureAwait(false);
@@ -105,6 +101,23 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
             PoolPluginJson.Default.TestNotifyResponse,
             (request, _, token) => Find(request.InstanceId).TestNotifyAsync(request, token));
     }
+
+    internal Task<StartInstanceResponse> StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken) =>
+        Find(instanceId).StartAsync(timeProvider, cancellationToken);
+
+    internal Task<PluginHealthReport> HealthOfAsync(Guid instanceId, CancellationToken cancellationToken) =>
+        Find(instanceId).HealthAsync(cancellationToken);
+
+    internal async Task DisposeInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        if (slots.TryGetValue(instanceId, out var slot))
+        {
+            await DisposeSlotAsync(slot, new TeardownClock(PoolDeadlines.Teardown, timeProvider), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    internal bool IsDrainable(Guid instanceId) =>
+        slots.TryGetValue(instanceId, out var slot) && slot.TryLive() is { } live && live.Capabilities.Contracts.Contains(InstanceContracts.Drain);
 
     private async Task<PluginTypeDescriptor> DescribeAsync(DescribeTypeRequest request, CancellationToken cancellationToken)
     {
@@ -312,7 +325,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
     private void Remove(PoolInstanceSlot slot) =>
         slots.TryRemove(new KeyValuePair<Guid, PoolInstanceSlot>(slot.InstanceId, slot));
 
-    private async Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken)
+    internal async Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken)
     {
         var slot = Reserve(request.InstanceId);
         return await PluginCalls.RunAsync(token => CreateInSlotAsync(request, slot, token), cancellationToken).ConfigureAwait(false);

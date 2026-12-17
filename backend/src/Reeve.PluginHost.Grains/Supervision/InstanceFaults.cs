@@ -1,0 +1,14 @@
+namespace Reeve.PluginHost.Grains.Supervision;
+
+public static class InstanceFaults
+{
+    public const string NotStartable = "instance_not_startable";
+    public const string SecretsUnreadable = "instance_secret_unreadable";
+    public const string SpecUnavailable = "instance_spec_unavailable";
+    public const string StartFailed = "instance_start_failed";
+    public const string StopFailed = "instance_stop_failed";
+    public const string LifecycleTimeout = "instance_lifecycle_timeout";
+    public const string Resumed = "instance_resumed";
+
+    public static bool IsRefusal(string code) => code is NotStartable or SecretsUnreadable;
+}

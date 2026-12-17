@@ -107,26 +107,11 @@ internal class PooledPlugin : PooledInstance
         poolId = running.PoolId;
         var replicaId = running.ReplicaId;
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
-        var settings = egress.Open(bound, running.PoolId);
-        startedBinding = bound;
-        bound.BeginStart(cancellationToken);
-        try
+        var settings = PooledSpecs.Bind(egress, bindings, bound, running.PoolId, () =>
         {
-            bindings.Bind(bound);
-        }
-        catch
-        {
-            try
-            {
-                egress.Close(bound);
-            }
-            finally
-            {
-                bindings.Unbind(bound);
-            }
-
-            throw;
-        }
+            startedBinding = bound;
+            bound.BeginStart(cancellationToken);
+        });
 
         try
         {
@@ -333,11 +318,7 @@ internal class PooledPlugin : PooledInstance
             CancellationToken.None).ConfigureAwait(false);
 
     private CreateInstanceRequest CreateRequest(PooledBinding bound, PoolEgressSettings? settings, string assemblySha256, PoolFileOffer offer) =>
-        new(
-            InstanceId,
-            bound.BindingId,
-            config,
-            ScopeGrants.From(pluginTypeId, offer.AssemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings, cacheMaxEntries, offer.FilesDigest));
+        PooledSpecs.Request(InstanceId, bound, config, pluginTypeId, offer, assemblySha256, host, settings, cacheMaxEntries);
 
     private static HashSet<string> ContractsOf(InstanceCapabilities capabilities)
     {

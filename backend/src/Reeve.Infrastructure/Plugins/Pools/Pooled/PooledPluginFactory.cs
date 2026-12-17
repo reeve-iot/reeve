@@ -72,6 +72,17 @@ internal sealed class PooledPluginFactory(
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
         new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, offers, config, host, replicas, assignments, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
 
+    internal async Task<AssembledSpec> AssembleSpecAsync(
+        Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host, PoolReplicaId replicaId, CancellationToken cancellationToken)
+    {
+        var poolId = assignments.PoolOf(pluginTypeId) ?? throw PooledCallFailures.TypeUnplaced(pluginTypeId);
+        var assemblySha256 = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
+        var offer = await offers.ForAsync(replicaId, poolId, pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
+        var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, instanceId, replicaId, host);
+        var settings = PooledSpecs.Bind(egress, bindings, bound, poolId, static () => { });
+        return new AssembledSpec(bound, PooledSpecs.Request(instanceId, bound, config, pluginTypeId, offer, assemblySha256, host, settings, cacheMaxEntries));
+    }
+
     internal PooledRemotePlugin CreateRemote(
         RemoteEntry entry, IPoolForward forward, Action<RemoteKey> forget, TimeSpan menuInterval, PoolCallbackSessions callbacks) =>
         new(entry, forward, forget, menuInterval, assignments, calls, timeProvider, loggerFactory, contractBound, budgets, callbacks);
@@ -87,3 +98,5 @@ internal sealed class PooledPluginFactory(
     public T? TryGetCapability<T>()
         where T : class => null;
 }
+
+internal readonly record struct AssembledSpec(PooledBinding Binding, Reeve.PluginHost.Protocol.Plugins.CreateInstanceRequest Request);

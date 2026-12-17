@@ -4137,7 +4137,7 @@ spelling of the property name, or is not a JSON object, is refused as `malformed
 written into the request, so the handler never sees another one. The scope grain hands its subject and type to the
 type host, which finds the scope by its binding and refuses a scope of another subject or type. A scope grain that was
 never opened, was closed or is asked for another binding answers `NotRunning`. The lifecycle methods of the instance
-grain refuse with `NotSupportedException`; the scope grain's `Open` and `Close` record and forget the binding's home, and
+grain are [the pool supervisor's](#the-pool-supervisor-and-the-instance-lifecycle); the scope grain's `Open` and `Close` record and forget the binding's home, and
 `Open` with another binding and a deactivation forget the old one.
 
 **Pool to backend.** `ObserverHostCaller` is the pool's `IPoolCaller`, wrapped in a `GatedPoolCaller` (which wraps any
@@ -4190,6 +4190,85 @@ the call's own deadline on the `TimeProvider`: it cancels the grain call and ans
 passes. A call without a deadline waits for the 30 minutes, and on the backend it is also ended when its pool's client leaves
 `Connected` (`IPoolClient.Lost`), answered `session_ended` as the session answered a call it lost. The pool has no such signal for a host call without a
 deadline.
+
+### The pool supervisor and the instance lifecycle
+
+The instances of a pool are started, stopped and reloaded by one grain per pool, `IPoolSupervisorGrain` (keyed by the pool
+id), and each instance is `IPluginInstanceGrain` (keyed by the instance id). The supervisor takes `Ensure(DesiredInstances)`;
+its caller sends it on every change and every 30 seconds (`SupervisorTimings.EnsureInterval`). An
+instance's lifecycle methods (`Start`, `Stop`, `Reload`, `Health`) are called by the supervisor only, because the lifecycle
+targets stay out of reach of `Call`. Any typed grain call that a caller awaits goes through `EnvelopeSend` or a `WaitAsync` on its
+own deadline and clock, so a dead silo is noticed at that deadline and not at Orleans' 30 seconds. `Start`, `Stop`, `Reload` and
+`Operate` carry `[ResponseTimeout("00:03:00")]`, and the supervisor bounds each of its lifecycle calls at two minutes
+(`SupervisorTimings.LifecycleBudget`).
+
+**The desired set.** `DesiredInstances` is the set of enabled instances of the pool's types, each with its
+`InstanceBuild` (type id, assembly digest, files digest, configuration version), stamped with the configuration generation
+it was read from. The supervisor holds one generation. A set with a lower generation is ignored in full: nothing it lists is
+started and nothing it omits is stopped, and the answer is the supervisor's own `PoolObserved`. A set with the held
+generation applies nothing new and is the 30-second sweep: it retries what is due. A set with a higher generation replaces the
+held one: each listed instance is desired with its build and each known instance that is not listed is dismissed.
+
+**One transition function.** `InstanceMachine.Transition(entry, event, now)` is a pure function from an instance's state and
+an event to its new state and the effects to run (`Start`, `Reload`, `Stop`); the grain only runs the effects and feeds each
+result back as an event. The state of an instance is a want (`Wanted`, `Held` by an operator's stop, `Unwanted`) and a
+phase:
+
+| Phase | Meaning |
+|---|---|
+| `Absent` | No instance runs |
+| `Starting`, `Reloading` | A lifecycle step is in flight; it records the build it started |
+| `Running` | The instance runs the build it reports |
+| `BackingOff` | The last start failed; the next try is due at `RetryAt` |
+| `Refused` | The start was refused by a verdict a retry does not change (`instance_not_startable`, `instance_secret_unreadable`) and stands until the build changes or an operator starts the instance |
+| `Stopping` | A stop is in flight |
+| `StopFailed` | A stop failed; every sweep and dismissal retries it |
+
+At most one effect is in flight per instance: an event that arrives meanwhile only changes the want or the build, and the
+completion decides what follows from the want at that moment, so a set that arrived during a start decides what the start's
+result leads to. A running instance whose loaded build differs from the desired one is reloaded.
+
+**The start back-off** is today's rule (`StartBackoff`, also used by `PluginRecoveryBackoff`): after the nth failed start the
+retry waits `(2^(n-1) - 1)` intervals, at most 15 minutes, and the interval is the ensure interval. The first retry is the next sweep. A sweep
+with the same generation retries a start that is due. A desired configuration version newer than the one the failed start
+ran on ends the back-off at once. A started instance resets it.
+
+**Operator operations.** `Operate(instanceId, Stop | Start | Reload)` answers `Accepted` when the operation has taken effect
+and `Refused(code, message)` otherwise, with today's refusals: a start or a reload of an instance that is not in the desired
+set is `instance_not_enabled` ("Enable it before ..."), a reload of an instance that is in the set and is not running is
+`instance_not_running` ("Check its health for the reason"), and a start or reload that ends in a failure answers that failure's code and
+message. A stop of an instance that does not run is `Accepted`. A start ends a back-off and a refusal. A stop holds the
+instance stopped until the desired set drops it or an operator starts it. `Operate` waits for the instance to settle, so the backend replica that took the API call
+can write its audit entries from the answer.
+
+**What the supervisor stores.** Its state is `SupervisorState` in grain storage: the generation and, per instance, its want, build and back-off numbers (attempts, retry time, the version the failure ran on, the fault code). It holds no configuration, no spec and no
+fault message. A new activation resumes from it: wanted instances are started (an instance that still runs answers
+`Running` at once), a stored back-off waits for its time, and an instance that was held or dismissed is stopped again. A change is
+stored before `Ensure` answers; a store that fails makes that `Ensure` fail, and the next change or sweep stores the state again.
+
+**The instance grain.** `Start(build)` pulls its spec from the backend with the host call `host.instance.spec` and never
+stores it. The backend answers it with the code that assembles it for the session path
+(`PooledSpecs.Request`, over the configuration the start reads, the grant, the egress credentials and the log level) and
+issues the instance's binding under the answering observer's `PoolReplicaId`; the answer names that replica
+as the binding's home, so the pool sends the instance's host calls there. A spec refusal (`instance_not_startable` for an
+instance that is gone, disabled or of another type; `instance_secret_unreadable`) fails the start as a refusal. The grain then creates and starts the instance in the pool's `PoolInstanceHost`, whose slot keeps its
+create, live, ending and gone ordering, restores a drain it holds, and answers `Running` with the instance's contracts, loaded
+build, facts and health. `Start` of a running instance answers its state. `Stop` captures the drain
+(at most five seconds), stops and disposes the instance, releases the binding with `host.instance.release` and keeps the drain.
+`Reload` captures the drain, disposes, pulls a new spec, creates, starts and restores, all inside the activation, and
+keeps the captured drain only when the start fails. The grain runs one lifecycle step at a time, in the order of the calls; its
+capability `Call`s interleave freely (`[Reentrant]`). While the instance runs the grain is not collected for idleness, and a
+deactivation stops the instance.
+
+**The drain.** `InstanceDrainState` holds the plugin's drain bytes in grain storage from a stop (or a failed reload) to the
+next start, which restores and removes them. At most `DrainLimits.MaxBytes` (1 MiB) are kept; a larger drain is refused with a
+warning that names its size, is not kept, and the next start has none. The limit keeps a stored state, which travels as
+JSON with its bytes in base64 and again in base64 in the storage request, under Orleans' 2 MiB message cap.
+
+**The backend side of the spec.** `host.instance.spec` and `host.instance.release` are host calls served by
+`InstanceSpecHostEndpoints` over `PooledInstanceSpecs`. Both bind through `PooledSpecs.Bind` (the egress credentials and the binding) and build the request with
+`PooledSpecs.Request`, as `PooledPlugin` does for a session start, and a release unbinds the binding and disposes the
+instance's host services and event sink.
 
 ### What a pool does not get from the backend
 

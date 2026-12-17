@@ -8,6 +8,9 @@ internal interface IPoolFileOffers
 {
     ValueTask<PoolFileOffer> ForAsync(
         PoolReplica replica, string pluginTypeId, string assemblyPath, CancellationToken cancellationToken);
+
+    ValueTask<PoolFileOffer> ForAsync(
+        PoolReplicaId replicaId, string poolId, string pluginTypeId, string assemblyPath, CancellationToken cancellationToken);
 }
 
 internal readonly record struct PoolFileOffer(string AssemblyPath, string FilesDigest);
@@ -17,14 +20,18 @@ internal sealed partial class PoolFileOffers(IPluginFileLists lists, ILogger<Poo
     [SingleNodeState("The builds this process named to its own pool replicas, dropped with each replica's session. A peer replica names builds to the replicas connected to it, and a restarted process starts with none and names each build again before a pool asks for it.")]
     private readonly ConcurrentDictionary<PoolReplicaId, ReplicaOffers> replicas = new();
 
+    public ValueTask<PoolFileOffer> ForAsync(
+        PoolReplica replica, string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
+        ForAsync(replica.ReplicaId, replica.PoolId, pluginTypeId, assemblyPath, cancellationToken);
+
     public async ValueTask<PoolFileOffer> ForAsync(
-        PoolReplica replica, string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)
+        PoolReplicaId replicaId, string poolId, string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)
     {
         var list = await lists.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
-        if (replicas.TryGetValue(replica.ReplicaId, out var offers) && offers.TryAdd(pluginTypeId, list) && logger.IsEnabled(LogLevel.Information))
+        if (replicas.TryGetValue(replicaId, out var offers) && offers.TryAdd(pluginTypeId, list) && logger.IsEnabled(LogLevel.Information))
         {
             var bytes = list.Files.Sum(file => file.Size);
-            LogOffered(logger, replica.PoolId, pluginTypeId, list.Files.Count, bytes, list.Digest);
+            LogOffered(logger, poolId, pluginTypeId, list.Files.Count, bytes, list.Digest);
         }
 
         return new PoolFileOffer(list.EntryPath, list.Digest);

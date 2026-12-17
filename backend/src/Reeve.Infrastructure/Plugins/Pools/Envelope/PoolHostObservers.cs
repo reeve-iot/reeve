@@ -19,6 +19,9 @@ internal sealed class PoolHostObservers(Func<IEnumerable<IPoolHostEndpoints>> en
     public PoolHostObserver For(string poolId) =>
         observers.GetOrAdd(poolId, id => new PoolHostObserver(IdOf(backendReplicaId, id), endpoints.Value, clock, loggers.CreateLogger<PoolHostObserver>()));
 
+    public string? PoolOf(PoolReplicaId replicaId) =>
+        observers.FirstOrDefault(pair => pair.Value.ReplicaId == replicaId).Key;
+
     public bool Retire(string poolId)
     {
         var found = observers.TryRemove(poolId, out var gone);
