@@ -27,6 +27,7 @@ COPY ["backend/src/Reeve.Application/Reeve.Application.csproj", "backend/src/Ree
 COPY ["backend/src/Reeve.Domain/Reeve.Domain.csproj", "backend/src/Reeve.Domain/"]
 COPY ["backend/src/Reeve.Egress/Reeve.Egress.csproj", "backend/src/Reeve.Egress/"]
 COPY ["backend/src/Reeve.Infrastructure/Reeve.Infrastructure.csproj", "backend/src/Reeve.Infrastructure/"]
+COPY ["backend/src/Reeve.PluginHost.Grains/Reeve.PluginHost.Grains.csproj", "backend/src/Reeve.PluginHost.Grains/"]
 COPY ["backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj", "backend/src/Reeve.PluginHost/"]
 COPY ["backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj", "backend/src/Reeve.PluginHost.Protocol/"]
 COPY ["services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj", "services/adapter-protocol/Reeve.MatterBridge.Protocol/"]

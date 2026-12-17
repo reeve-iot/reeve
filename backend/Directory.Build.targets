@@ -33,8 +33,14 @@
     <ReeveAllowedCompileReference Include="Reeve.Pipeline" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost.Grains'">
+    <ReeveAllowedProjectReference Include="__none__" />
+    <ReeveAllowedCompileReference Include="__none__" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost'">
     <ReeveAllowedProjectReference Include="Reeve.PluginHost.Protocol" />
+    <ReeveAllowedProjectReference Include="Reeve.PluginHost.Grains" />
     <ReeveAllowedProjectReference Include="Reeve.Egress" />
     <ReeveAllowedPackageReference Include="Reeve.PluginAbstractions" />
     <ReeveAllowedPackageReference Include="Reeve.PluginPackaging" />
