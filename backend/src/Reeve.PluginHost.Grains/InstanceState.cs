@@ -17,7 +17,7 @@ public abstract record InstanceState
         [property: Id(0)] IReadOnlyList<string> Contracts,
         [property: Id(1)] InstanceBuild LoadedBuild,
         [property: Id(2)] ReadOnlyMemory<byte> Facts,
-        [property: Id(3)] ReadOnlyMemory<byte> Health) : InstanceState;
+        [property: Id(3)] InstanceHealth Health) : InstanceState;
 
     [GenerateSerializer, Immutable, Alias("reeve.pool.InstanceState.Failed")]
     public sealed record Failed([property: Id(0)] Fault Fault) : InstanceState;
