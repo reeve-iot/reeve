@@ -9,12 +9,16 @@ checked against.
 
 ### Fixed
 
-- A workload frame dropped while a plugin rolls is logged at Warning, not Error, when the replica that took the call
-  no longer hosts the pool or the plugin instance no longer runs in it as this replica saw it: the resync after the
-  roll recovers it, and every other failure still logs at Error.
-- A plugin repository sync warns about a release signed before the SDK split (`signature_retired`) only when that
-  release is installed or is the newest the repository offers. Older tags the sync skips are logged at Debug, because
-  updating the installed plugin leaves nothing to act on.
+- A workload frame dropped because its pooled call was refused while the cluster changes is logged at Warning, not
+  Error: the plugin instance no longer runs in the pool or the replica no longer hosts it (a plugin roll or an
+  instance restart, recovered by the resync that follows), the replicas run different builds or did not take the call
+  (a backend rolling upgrade, until the upgrade finishes; System status flags mixed builds), or the host replica is
+  fenced (until it is readmitted). Observation delivery, checkpoint creation and restore follow the same rule, and
+  every other failure still logs at Error.
+- A plugin repository sync, and the signing-key revalidation, warn about a release signed before the SDK split
+  (`signature_retired`) only when that release is installed, is the target of a pending update or is the newest the
+  repository offers (the newest stable release, or the newest prerelease when there is no stable one). The other tags
+  and version directories are logged at Debug, because there is nothing to act on.
 
 ## [1.5.0] - 2026-12-17
 

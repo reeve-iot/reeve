@@ -108,7 +108,7 @@ internal sealed partial class PluginRepositorySynchronizer(
 
         var beforeCount = await db.PluginRepositoryReleases.CountAsync(r => r.RepositoryId == repo.Id, cancellationToken);
         var startedAt = clock.UtcNow;
-        var walk = new SyncWalk { InstalledVersions = await InstalledVersionsOfAsync(repo, cancellationToken) };
+        var walk = new SyncWalk { InstalledVersions = await RetiredSignatureRelevance.InstalledVersionsAsync(db, repo.Id, cancellationToken) };
         var carried = UnsavedWork.Mark(db);
 
         try
@@ -223,7 +223,7 @@ internal sealed partial class PluginRepositorySynchronizer(
         var token = PluginArtifactDownloader.TokenFor(
             repo, repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null);
         var releases = await provider.ListReleasesAsync(repo.Slug, token, cancellationToken);
-        walk.NewestVersion = NewestOf(releases.Select(release => release.Version));
+        walk.NewestVersion = RetiredSignatureRelevance.NewestOf(releases.Select(release => release.Version));
 
         foreach (var release in releases)
         {
@@ -352,7 +352,6 @@ internal sealed partial class PluginRepositorySynchronizer(
             .ThenByDescending(x => x.Parsed ?? default)
             .Select(x => x.Tag)
             .ToList();
-        walk.NewestVersion = NewestOf(tags);
 
         var indexDigests = await Reeve.Infrastructure.Repositories.IndexNamedDigests.ForOciRepositoryAsync(db, repo.OwnerIndexId, "plugin", repo.Slug, cancellationToken);
         if (indexDigests.ListingRefusal is { } listingRefusal)
@@ -360,6 +359,8 @@ internal sealed partial class PluginRepositorySynchronizer(
             walk.IndexRefusals.Add(listingRefusal);
             return;
         }
+
+        walk.NewestVersion = RetiredSignatureRelevance.NewestOf(tags.Where(tag => indexDigests.Offers(tag.TrimStart('v', 'V'))));
 
         try
         {
@@ -383,7 +384,7 @@ internal sealed partial class PluginRepositorySynchronizer(
                 logger.LogWarning("Plugin OCI sync: repo {Slug} skipped {Count} tag(s) with an invalid manifest ({Reason}): {Tags}. {Detail}",
                     slug, affected.Length, group.Key, string.Join(", ", affected), detail);
             if (others.Length > 0)
-                logger.LogDebug("Plugin OCI sync: repo {Slug} skipped {Count} older tag(s) with an invalid manifest ({Reason}) that no installed or newest release depends on: {Tags}. {Detail}",
+                logger.LogDebug("Plugin OCI sync: repo {Slug} skipped {Count} tag(s) with an invalid manifest ({Reason}) that are not installed and not the newest: {Tags}. {Detail}",
                     slug, others.Length, group.Key, string.Join(", ", others), detail);
         }
     }
@@ -453,30 +454,6 @@ internal sealed partial class PluginRepositorySynchronizer(
         rejectedOciTags.ForgetWalked(repo.Slug, tag);
         return false;
     }
-
-    private async Task<HashSet<string>> InstalledVersionsOfAsync(PluginRepository repo, CancellationToken cancellationToken)
-    {
-        var installations = await db.PluginInstallations.AsNoTracking()
-            .Where(installation => installation.RepositoryId == repo.Id)
-            .Select(installation => installation.InstalledVersion)
-            .ToListAsync(cancellationToken);
-        var grants = await db.PluginGrants.AsNoTracking().Where(grant => grant.RepositoryId == repo.Id).ToListAsync(cancellationToken);
-        return installations
-            .Concat(grants.Select(grant => grant.InstalledVersion))
-            .Concat(grants.Select(grant => grant.PendingUpdateRestorePoint()?.ToVersion))
-            .Where(version => !string.IsNullOrWhiteSpace(version))
-            .Select(version => SyncWalk.Normalized(version!))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-    }
-
-    private static string? NewestOf(IEnumerable<string> versions) =>
-        versions
-            .Where(version => !string.IsNullOrWhiteSpace(version))
-            .Select(version => (Version: version, Parsed: Reeve.PluginPackaging.SemVer.TryParse(SyncWalk.Normalized(version), out var parsed) ? parsed : (Reeve.PluginPackaging.SemVer?)null))
-            .Where(item => item.Parsed.HasValue)
-            .OrderByDescending(item => item.Parsed!.Value)
-            .Select(item => SyncWalk.Normalized(item.Version))
-            .FirstOrDefault();
 
     private async Task<bool> RecordOciTagAsync(
         OciTagWalk oci, string tag, string version, string reference, CancellationToken cancellationToken)
@@ -612,13 +589,10 @@ internal sealed partial class PluginRepositorySynchronizer(
 
         public string? NewestVersion { get; set; }
 
-        public static string Normalized(string version) => version.Trim().TrimStart('v', 'V');
-
         public bool ShouldWarnAbout(string reason, string version)
         {
             if (reason != Reeve.Application.Versioning.PluginManifestEra.SignatureRetiredCode) return true;
-            var normalized = Normalized(version);
-            return InstalledVersions.Contains(normalized) || string.Equals(normalized, NewestVersion, StringComparison.OrdinalIgnoreCase);
+            return RetiredSignatureRelevance.Matters(version, InstalledVersions, NewestVersion);
         }
 
         public bool See(string version, int maxReleases)
