@@ -26,7 +26,7 @@ internal sealed partial class InstanceLifecycle(
     public bool IsRunning => Volatile.Read(ref live) is not null;
 
     public Task<InstanceState> StartAsync(InstanceBuild build, long generation) =>
-        SerializedAsync(async () => live is { } running ? RunningState(await RefreshedAsync(running).ConfigureAwait(true)) : await BeginAsync(build, generation, null).ConfigureAwait(true));
+        SerializedAsync(async () => live is { } running ? await ConfirmAsync(running, build, generation).ConfigureAwait(true) : await BeginAsync(build, generation, null).ConfigureAwait(true));
 
     public Task<InstanceState> StopAsync() =>
         SerializedAsync(async () => live is null ? new InstanceState.Stopped() : await StopLiveAsync().ConfigureAwait(true));
@@ -55,18 +55,25 @@ internal sealed partial class InstanceLifecycle(
         }
     }
 
-    private async Task<Live> RefreshedAsync(Live running)
+    private async Task<InstanceState> ConfirmAsync(Live running, InstanceBuild build, long generation)
     {
         try
         {
             var refreshed = running with { Health = HealthOf(await BoundAsync(token => runtime.HealthAsync(instanceId, token)).ConfigureAwait(true)) };
             Volatile.Write(ref live, refreshed);
-            return refreshed;
+            return RunningState(refreshed);
+        }
+        catch (PoolCallException exception) when (exception.Code == PluginCallCodes.InstanceUnknown)
+        {
+            LogSlotGone(logger, instanceId);
+            Volatile.Write(ref live, null);
+            await QuietlyAsync(BoundAsync(token => specs.ReleaseAsync(instanceId, running.Binding, token))).ConfigureAwait(true);
+            return await BeginAsync(build, generation, null).ConfigureAwait(true);
         }
         catch (Exception exception)
         {
             LogCleanupFailed(logger, exception, instanceId);
-            return running;
+            return RunningState(running);
         }
     }
 
@@ -265,6 +272,9 @@ internal sealed partial class InstanceLifecycle(
         TimeoutException => new Fault(InstanceFaults.LifecycleTimeout, $"A lifecycle step of the instance did not finish within {SupervisorTimings.StepBudget}.", NoData),
         _ => new Fault(InstanceFaults.StartFailed, $"Starting the instance failed: {exception.GetType().Name}.", NoData),
     };
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool holds no slot for the instance {InstanceId} that the grain believed running; it is begun again.")]
+    private static partial void LogSlotGone(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Starting the instance {InstanceId} failed.")]
     private static partial void LogStartFailed(ILogger logger, Exception exception, Guid instanceId);

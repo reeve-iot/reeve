@@ -73,12 +73,10 @@ internal static class InstanceMachine
 
     public static Verdict Judge(Guid instanceId, OperatorGoal goal, InstanceEntry? entry) => (goal, entry?.Phase) switch
     {
-        (_, InstancePhase.Starting or InstancePhase.Reloading or InstancePhase.Stopping) => new Verdict.Pending(),
-        (OperatorGoal.Stopped, InstancePhase.Confirming) => new Verdict.Pending(),
-        (OperatorGoal.Reloaded, InstancePhase.Confirming { ReloadAfter: true }) => new Verdict.Pending(),
+        (_, InstancePhase.Starting or InstancePhase.Reloading or InstancePhase.Stopping or InstancePhase.Confirming) => new Verdict.Pending(),
         (OperatorGoal.Stopped, InstancePhase.Unknown unknown) => Answer(Refused(unknown.Fault)),
         (OperatorGoal.Stopped, _) => Answer(new OperatorAnswer.Accepted()),
-        (_, InstancePhase.Running or InstancePhase.Confirming) => Answer(new OperatorAnswer.Accepted()),
+        (_, InstancePhase.Running) => Answer(new OperatorAnswer.Accepted()),
         (_, InstancePhase.BackingOff backingOff) => Answer(Refused(backingOff.Fault)),
         (_, InstancePhase.Refused refused) => Answer(Refused(refused.Fault)),
         (_, InstancePhase.Unknown unknown) => Answer(Refused(unknown.Fault)),

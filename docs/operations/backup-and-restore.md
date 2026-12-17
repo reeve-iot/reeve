@@ -97,6 +97,9 @@ after them. Without that restoring mode TimescaleDB refuses the hypertable chunk
 restore stops at the first one. Before it changes anything, the script reads the whole archive and refuses a
 corrupt or truncated one, and checks that the target server offers the recorded TimescaleDB version.
 
+After a restore, empty the Orleans database too (it is not backed up) and restart the backend and the plugin pools,
+as [plugin pools](plugin-pools.md#after-a-restore-of-the-application-database) describes.
+
 **The target server needs the backup's TimescaleDB version.** The Compose file pins the image, so a restore onto
 the same release works. When a release moves the pin to a newer TimescaleDB, the newer image usually still
 ships the older extension versions, and the restore goes through; then bring the restored database to the

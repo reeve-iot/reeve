@@ -17,6 +17,8 @@ internal sealed class ScriptedInstanceRuntime : IInstanceRuntime
     private readonly List<(string Step, int Count, TaskCompletionSource Signal)> waiting = [];
     private readonly Dictionary<string, TaskCompletionSource> holds = [];
     private readonly Dictionary<string, Exception> failures = [];
+    private readonly List<(int Count, TaskCompletionSource Signal)> healthWaiting = [];
+    private int healthCalls;
 
     public byte[]? Captured { get; set; }
 
@@ -99,8 +101,42 @@ internal sealed class ScriptedInstanceRuntime : IInstanceRuntime
     public Task DisposeAsync(Guid instanceId, CancellationToken cancellationToken) =>
         StepAsync("dispose", instanceId, () => 0);
 
-    public Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken) =>
-        Task.FromResult(new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch));
+    public string? HealthMessage { get; set; }
+
+    public int HealthCalls => Volatile.Read(ref healthCalls);
+
+    public Task ReachedHealth(int count)
+    {
+        lock (gate)
+        {
+            if (healthCalls >= count)
+            {
+                return Task.CompletedTask;
+            }
+
+            var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            healthWaiting.Add((count, signal));
+            return signal.Task;
+        }
+    }
+
+    public Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            healthCalls++;
+            foreach (var (count, signal) in healthWaiting.ToList())
+            {
+                if (healthCalls >= count)
+                {
+                    healthWaiting.Remove((count, signal));
+                    signal.TrySetResult();
+                }
+            }
+
+            return Task.FromResult(new PluginHealthReport(PluginHealthStatus.Healthy, HealthMessage, DateTimeOffset.UnixEpoch));
+        }
+    }
 
     private async Task<T> StepAsync<T>(string step, Guid instanceId, Func<T> result)
     {

@@ -330,6 +330,22 @@ public sealed class InstanceLifecycleTests
     }
 
     [Fact]
+    public async Task A_confirmation_that_finds_no_slot_in_the_pool_begins_the_instance_again()
+    {
+        var lifecycle = Lifecycle();
+        var first = (await lifecycle.StartAsync(V1, 1)).Should().BeOfType<InstanceState.Running>().Subject;
+        runtime.FailWith("health", new PoolCallException(PluginCallCodes.InstanceUnknown, "The instance is not running in this pool."));
+
+        var second = await lifecycle.StartAsync(V1, 2);
+
+        runtime.Log.Should().Equal("create", "start", "create", "start");
+        specs.Pulls.Should().Be(2);
+        specs.Releases.Should().Be(1);
+        second.Should().BeOfType<InstanceState.Running>().Which.Incarnation.Should().NotBe(first.Incarnation);
+        lifecycle.IsRunning.Should().BeTrue();
+    }
+
+    [Fact]
     public void The_budgets_of_a_lifecycle_derive_from_its_steps_and_the_waits_above_them_cover_the_worst_case()
     {
         var worstReload = SupervisorTimings.CaptureBudget + (SupervisorTimings.StepsInWorstReload * SupervisorTimings.StepBudget);
@@ -484,8 +500,15 @@ public sealed class InstanceLifecycleTests
 
         public string? HealthMessage { get; set; }
 
-        public Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken) =>
-            Task.FromResult(new PluginHealthReport(PluginHealthStatus.Healthy, HealthMessage, DateTimeOffset.UnixEpoch));
+        public Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken)
+        {
+            lock (gate)
+            {
+                return failures.TryGetValue("health", out var failure)
+                    ? Task.FromException<PluginHealthReport>(failure)
+                    : Task.FromResult(new PluginHealthReport(PluginHealthStatus.Healthy, HealthMessage, DateTimeOffset.UnixEpoch));
+            }
+        }
 
         private TaskCompletionSource ReachedSignal(string step)
         {
