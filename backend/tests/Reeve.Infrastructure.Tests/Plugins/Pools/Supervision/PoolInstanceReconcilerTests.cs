@@ -59,17 +59,22 @@ public sealed class PoolInstanceReconcilerTests
     private PoolInstanceReconciler Reconciler() =>
         new(roster, supervisors, registrations, builds, generations, proxies, sink, lossAlerts, signal, resets, reaper, operations, phase, safeMode, clock, log);
 
-    private void Reaped(params Guid[] instances) =>
-        reaper.PassAsync(Arg.Any<IReadOnlySet<string>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Guid>>(instances));
+    private void Reaped(params ReapedInstance[] instances) =>
+        reaper.PassAsync(Arg.Any<IReadOnlySet<string>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<ReapedInstance>>(instances));
+
+    private ReapedInstance Reap(long? incarnation = null) => new(PoolId, instance, incarnation);
 
     [Fact]
     public async Task The_instances_whose_bindings_were_released_while_the_pool_was_away_are_reloaded_when_it_returns()
     {
-        Reaped(instance);
+        Reaped(Reap());
+        var reconciler = Reconciler();
 
-        await Reconciler().PassAsync(CancellationToken.None);
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.WhenReloadedAsync();
 
         await operations.Received(1).OperateAsync(instance, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
+        reaper.DidNotReceiveWithAnyArgs().PutBack(default!);
     }
 
     [Fact]
@@ -83,14 +88,79 @@ public sealed class PoolInstanceReconcilerTests
     [Fact]
     public async Task A_reload_the_pool_does_not_accept_is_logged_and_does_not_fail_the_pass()
     {
-        Reaped(instance);
+        Reaped(Reap());
         operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<PoolOperation>(new PoolOperation.Refused("instance_not_running", "Not running.")));
+        var reconciler = Reconciler();
 
-        await Reconciler().PassAsync(CancellationToken.None);
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.WhenReloadedAsync();
 
         supervisors.Ensured.Should().ContainSingle();
-        log.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Information);
+        reaper.DidNotReceiveWithAnyArgs().PutBack(default!);
+        log.Entries.Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData("unconfirmed")]
+    [InlineData("unreachable")]
+    [InlineData("refused")]
+    [InlineData("throws")]
+    public async Task A_reload_that_is_not_settled_puts_the_instance_back_and_is_logged_at_warning(string answer)
+    {
+        var reaped = Reap();
+        Reaped(reaped);
+        operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>()).Returns(_ => answer switch
+        {
+            "unconfirmed" => Task.FromResult<PoolOperation>(new PoolOperation.Unconfirmed("late")),
+            "unreachable" => Task.FromResult<PoolOperation>(new PoolOperation.Unreachable("away")),
+            "refused" => Task.FromResult<PoolOperation>(new PoolOperation.Refused("instance_start_failed", "broke")),
+            _ => Task.FromException<PoolOperation>(new InvalidOperationException("broke")),
+        });
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.WhenReloadedAsync();
+
+        reaper.Received(1).PutBack(reaped);
+        log.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task An_instance_that_runs_in_another_incarnation_than_at_the_reap_is_not_reloaded_and_not_put_back()
+    {
+        supervisors.Observed = new PoolObserved(41, "build", [new ObservedInstance(instance, 9, RunningState(9), [])]);
+        Reaped(Reap(incarnation: 4));
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.WhenReloadedAsync();
+
+        await operations.DidNotReceiveWithAnyArgs().OperateAsync(default, default, default);
+        reaper.DidNotReceiveWithAnyArgs().PutBack(default!);
+    }
+
+    [Fact]
+    public async Task A_reload_that_is_still_waiting_does_not_hold_up_the_pass_or_the_ensure_of_the_pool()
+    {
+        var release = new TaskCompletionSource<PoolOperation>(TaskCreationOptions.RunContinuationsAsynchronously);
+        operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>()).Returns(release.Task);
+        Reaped(Reap());
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+
+        supervisors.Ensured.Should().ContainSingle();
+        reconciler.WhenReloadedAsync().IsCompleted.Should().BeFalse();
+        release.SetResult(new PoolOperation.Accepted());
+        await reconciler.WhenReloadedAsync().WaitAsync(Guard);
+    }
+
+    private static InstanceState.Running RunningState(long incarnation) => new(
+        [],
+        new InstanceBuild(Type, "sha", "digest", 1),
+        System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Reeve.PluginHost.Protocol.Plugins.InstanceFacts(null, null, null, null, null, "1.0.0"), Reeve.PluginHost.Protocol.Plugins.PoolPluginJson.Default.InstanceFacts),
+        new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
+        incarnation);
 
     private void Generation(long head, string? installed)
     {

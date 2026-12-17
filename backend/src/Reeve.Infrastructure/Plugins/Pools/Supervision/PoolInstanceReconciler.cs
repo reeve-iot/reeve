@@ -35,6 +35,8 @@ internal sealed partial class PoolInstanceReconciler(
     public static readonly TimeSpan OperateDeadline = TimeSpan.FromSeconds(10);
 
     private readonly SemaphoreSlim round = new(1, 1);
+    private readonly Lock reloadGate = new();
+    private Task reloads = Task.CompletedTask;
 
     [SingleNodeState("What this process last said about each pool it stayed silent for or could not reach, so that a repeated reason is logged once. A peer replica keeps its own, and a restarted process logs again.")]
     private readonly ConcurrentDictionary<string, string> reported = new(StringComparer.Ordinal);
@@ -59,7 +61,7 @@ internal sealed partial class PoolInstanceReconciler(
             proxies.Reach(connectedIds);
             var reload = await reaper.PassAsync(roster.Known(), connectedIds, cancellationToken).ConfigureAwait(false);
             await Task.WhenAll(connected.Select(pool => ReconcileAndSpendAsync(pool, inputs, requested, cancellationToken))).ConfigureAwait(false);
-            await Task.WhenAll(reload.Select(instanceId => ReloadAsync(instanceId, cancellationToken))).ConfigureAwait(false);
+            Reload(reload, cancellationToken);
         }
         finally
         {
@@ -67,19 +69,47 @@ internal sealed partial class PoolInstanceReconciler(
         }
     }
 
-    private async Task ReloadAsync(Guid instanceId, CancellationToken cancellationToken)
+    internal Task WhenReloadedAsync() => Volatile.Read(ref reloads);
+
+    private void Reload(IReadOnlyList<ReapedInstance> instances, CancellationToken cancellationToken)
     {
+        if (instances.Count == 0)
+        {
+            return;
+        }
+
+        var started = Task.Run(() => Task.WhenAll(instances.Select(instance => ReloadAsync(instance, cancellationToken))), CancellationToken.None);
+        lock (reloadGate)
+        {
+            reloads = Task.WhenAll(reloads, started);
+        }
+    }
+
+    private async Task ReloadAsync(ReapedInstance reaped, CancellationToken cancellationToken)
+    {
+        if (reaped.Incarnation is { } before && proxies.StateOf(reaped.InstanceId) is InstanceState.Running running && running.Incarnation != before)
+        {
+            return;
+        }
+
         try
         {
-            var answer = await operations.OperateAsync(instanceId, PoolOperationKind.Reload, cancellationToken).ConfigureAwait(false);
-            if (answer is not PoolOperation.Accepted)
+            var answer = await operations.OperateAsync(reaped.InstanceId, PoolOperationKind.Reload, cancellationToken).ConfigureAwait(false);
+            if (answer is PoolOperation.Accepted or PoolOperation.Refused { Code: OperatorCodes.NotRunning or OperatorCodes.NotEnabled })
             {
-                LogNotReloaded(logger, instanceId, answer.GetType().Name);
+                return;
             }
+
+            reaper.PutBack(reaped);
+            LogNotReloaded(logger, reaped.InstanceId, answer.GetType().Name);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            LogNotReloadedFailed(logger, exception, instanceId);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            reaper.PutBack(reaped);
+            LogNotReloadedFailed(logger, exception, reaped.InstanceId);
         }
     }
 
@@ -226,10 +256,10 @@ internal sealed partial class PoolInstanceReconciler(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The plugin instance {InstanceId} was not reloaded for fresh bindings after its pool returned ({Answer}); a reload or a restart of the instance does it.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The plugin instance {InstanceId} was not reloaded for fresh bindings after its pool returned ({Answer}); the next pass tries again.")]
     private static partial void LogNotReloaded(ILogger logger, Guid instanceId, string answer);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The plugin instance {InstanceId} could not be reloaded for fresh bindings after its pool returned.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The plugin instance {InstanceId} could not be reloaded for fresh bindings after its pool returned; the next pass tries again.")]
     private static partial void LogNotReloadedFailed(ILogger logger, Exception exception, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The open pool alerts could not be read; the instances of an unreachable pool keep their recorded state until the next pass.")]

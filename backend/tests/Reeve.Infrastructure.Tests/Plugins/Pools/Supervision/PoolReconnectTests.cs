@@ -69,7 +69,7 @@ public sealed class PoolReconnectTests
     private static IPoolBindingReaper NoReaping()
     {
         var reaper = Substitute.For<IPoolBindingReaper>();
-        reaper.PassAsync(Arg.Any<IReadOnlySet<string>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Guid>>([]));
+        reaper.PassAsync(Arg.Any<IReadOnlySet<string>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<ReapedInstance>>([]));
         return reaper;
     }
 

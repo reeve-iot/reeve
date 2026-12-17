@@ -48,20 +48,39 @@ public sealed class PooledEndpointGrantTests
         proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 1, Running(), [])]));
     }
 
+    private static readonly Guid Installed = Guid.NewGuid();
+    private static readonly Guid Other = Guid.NewGuid();
+
     [Fact]
-    public void An_instance_exposing_the_endpoint_contract_serves_endpoints_only_with_the_grant_of_its_type()
+    public void A_bundled_type_with_no_grant_row_is_granted_what_it_requests()
     {
-        Grant(Code);
+        Arrange(installedFrom: null);
 
         proxies.Find(instance)!.HttpEndpoints.Should().BeTrue();
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void An_instance_without_the_grant_serves_no_endpoint_whether_the_type_has_no_grant_at_all_or_one_for_other_codes(bool otherCodes)
+    [Fact]
+    public void An_installed_type_serves_endpoints_with_the_grant_row_of_its_repository()
     {
-        Grant(otherCodes ? ["devices.read"] : []);
+        Arrange(Installed, (Installed, [Code]));
+
+        proxies.Find(instance)!.HttpEndpoints.Should().BeTrue();
+    }
+
+    [Fact]
+    public void An_installed_type_without_the_grant_serves_no_endpoint_whether_it_has_no_row_or_a_row_for_other_codes()
+    {
+        Arrange(Installed);
+        proxies.Find(instance)!.HttpEndpoints.Should().BeFalse();
+
+        Arrange(Installed, (Installed, ["devices.read"]));
+        proxies.Find(instance)!.HttpEndpoints.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_grant_row_of_another_repository_is_ignored()
+    {
+        Arrange(Installed, (Other, [Code]));
 
         proxies.Find(instance)!.HttpEndpoints.Should().BeFalse();
     }
@@ -77,27 +96,30 @@ public sealed class PooledEndpointGrantTests
     [Fact]
     public void The_grant_is_read_at_each_lookup_so_that_a_revoked_grant_ends_the_endpoint_without_a_new_observation()
     {
-        Grant(Code);
+        Arrange(Installed, (Installed, [Code]));
         proxies.Find(instance)!.HttpEndpoints.Should().BeTrue();
 
-        Grant();
+        Arrange(Installed);
 
         proxies.Find(instance)!.HttpEndpoints.Should().BeFalse();
     }
 
-    private void Grant(params string[] codes)
+    private void Arrange(Guid? installedFrom, params (Guid Repository, string[] Codes)[] rows)
     {
-        var types = codes.Length == 0
+        var entries = installedFrom is { } repository
+            ? new Dictionary<string, PluginTypeEntry> { [PluginTypeState.Fold(Type)] = new(Type, repository, "1.0.0", null, null) }
+            : [];
+        var grants = rows.Length == 0
             ? FrozenDictionary<string, PluginGrantTypeState>.Empty
             : new Dictionary<string, PluginGrantTypeState>
             {
-                [PluginGrantState.Fold(Type)] = new(new Dictionary<Guid, PluginGrantRow>
-                {
-                    [Guid.NewGuid()] = new(Guid.NewGuid(), [.. codes], ImmutableArray<string>.Empty, ImmutableArray<string>.Empty),
-                }.ToFrozenDictionary()),
+                [PluginGrantState.Fold(Type)] = new(rows.ToDictionary(
+                    row => row.Repository,
+                    row => new PluginGrantRow(row.Repository, [.. row.Codes], ImmutableArray<string>.Empty, ImmutableArray<string>.Empty)).ToFrozenDictionary()),
             }.ToFrozenDictionary();
         var generation = Substitute.For<IGeneration>();
-        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(types));
+        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(entries.ToFrozenDictionary()));
+        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(grants));
         generations.Current.Returns(generation);
     }
 
