@@ -11,6 +11,7 @@ using Orleans;
 using Orleans.Configuration;
 using Orleans.Connections.Security;
 using Orleans.Hosting;
+using Orleans.Placement;
 using Orleans.Runtime;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.PluginHost.Cluster;
@@ -31,6 +32,17 @@ public sealed class PoolSiloProbeGrain : Grain, IPoolSiloProbeGrain
 {
     public Task<string> Answer(string text) => Task.FromResult("answered " + text);
 
+    public Task<string> Silo() => Task.FromResult(RuntimeIdentity);
+}
+
+public interface IPoolSiloRandomGrain : IGrainWithStringKey
+{
+    Task<string> Silo();
+}
+
+[RandomPlacement]
+public sealed class PoolSiloRandomGrain : Grain, IPoolSiloRandomGrain
+{
     public Task<string> Silo() => Task.FromResult(RuntimeIdentity);
 }
 
@@ -110,7 +122,7 @@ public sealed class PoolSiloTests : IClassFixture<PoolClusterHost>
         var served = new List<string>();
         for (var key = 0; key < 40; key++)
         {
-            served.Add(await backend.Client.GetGrain<IPoolSiloProbeGrain>("probe-" + key).Silo().WaitAsync(HangGuard));
+            served.Add(await backend.Client.GetGrain<IPoolSiloRandomGrain>("probe-" + key).Silo().WaitAsync(HangGuard));
         }
 
         served.Should().Contain(silo => silo.StartsWith($"S127.0.0.1:{first.SiloPort}:", StringComparison.Ordinal), "the call crossed the silo port to the first silo");

@@ -15,7 +15,7 @@ internal sealed partial class PoolRevocation(PoolExitBound exitBound, Cancellati
         if (Interlocked.CompareExchange(ref requestedCode, code, NotRequested) == NotRequested)
         {
             LogRefused(logger, code);
-            exitBound.Arm(code);
+            exitBound.Replace(code);
             _ = stop.CancelAsync();
         }
     }

@@ -71,7 +71,7 @@ public sealed class PoolAdvertisementTests
         PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out _).Should().BeTrue();
         using var bound = new PoolExitBound(TimeProvider.System, _ => { }, TextWriter.Null);
 
-        var created = PoolProcess.TryCreate(settings!, [IPAddress.Loopback], TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, bound, out var process, out var error);
+        var created = PoolProcess.TryCreate(settings!, [IPAddress.Loopback], TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, bound, null, null, out var process, out var error);
 
         created.Should().BeFalse();
         process.Should().BeNull();

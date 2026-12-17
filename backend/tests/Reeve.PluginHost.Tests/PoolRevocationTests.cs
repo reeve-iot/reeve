@@ -41,6 +41,23 @@ public sealed class PoolRevocationTests
     }
 
     [Fact]
+    public void A_revocation_raises_the_code_a_session_end_has_armed_so_the_backstop_and_the_normal_path_agree()
+    {
+        var time = new FakeTimeProvider();
+        var exits = new List<int>();
+        using var bound = new PoolExitBound(time, exits.Add, TextWriter.Null);
+        using var run = new CancellationTokenSource();
+        var revocation = new PoolRevocation(bound, run, NullLogger.Instance);
+
+        bound.Arm(PoolHostExitCodes.SessionLost);
+        revocation.Request(PoolHostExitCodes.TokenRevoked);
+        time.Advance(PoolDeadlines.SessionEndExit);
+
+        exits.Should().Equal(PoolHostExitCodes.TokenRevoked);
+        revocation.Resolve(PoolHostExitCodes.SessionLost).Should().Be(PoolHostExitCodes.TokenRevoked);
+    }
+
+    [Fact]
     public void The_exit_waits_for_the_teardown_bound_so_the_run_can_end_by_itself_first()
     {
         var time = new FakeTimeProvider();

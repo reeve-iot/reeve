@@ -6,6 +6,8 @@ using Reeve.PluginHost.Cluster;
 
 namespace Reeve.PluginHost;
 
+internal delegate Task<IPoolSiloRun> PoolSiloLauncher(PoolBackendClient backend, CancellationToken cancellationToken);
+
 internal sealed partial class PoolProcess
 {
     public static readonly TimeSpan BackendCallTimeout = TimeSpan.FromSeconds(15);
@@ -15,9 +17,13 @@ internal sealed partial class PoolProcess
     private readonly TimeProvider timeProvider;
     private readonly ILoggerFactory loggerFactory;
     private readonly PoolExitBound exitBound;
+    private readonly PoolSiloLauncher launcher;
+    private readonly HttpMessageHandler? backendHandler;
 
-    private PoolProcess(PoolConnectSettings settings, PoolAdvertisementChoice.Advertised advertisement, TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound)
+    private PoolProcess(PoolConnectSettings settings, PoolAdvertisementChoice.Advertised advertisement, TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, PoolSiloLauncher? launcher, HttpMessageHandler? backendHandler)
     {
+        this.backendHandler = backendHandler;
+        this.launcher = launcher ?? ((backend, cancellationToken) => PoolSilo.LaunchAsync(settings.Silo, advertisement, backend, loggerFactory, cancellationToken));
         this.settings = settings;
         this.advertisement = advertisement;
         this.timeProvider = timeProvider;
@@ -31,6 +37,8 @@ internal sealed partial class PoolProcess
         TimeProvider timeProvider,
         ILoggerFactory loggerFactory,
         PoolExitBound exitBound,
+        PoolSiloLauncher? launcher,
+        HttpMessageHandler? backendHandler,
         [NotNullWhen(true)] out PoolProcess? process,
         [NotNullWhen(false)] out string? error)
     {
@@ -39,7 +47,7 @@ internal sealed partial class PoolProcess
         switch (PoolAdvertisement.Choose(settings.Silo, hostAddresses))
         {
             case PoolAdvertisementChoice.Advertised advertised:
-                process = new PoolProcess(settings, advertised, timeProvider, loggerFactory, exitBound);
+                process = new PoolProcess(settings, advertised, timeProvider, loggerFactory, exitBound, launcher, backendHandler);
                 return true;
             default:
                 error = PoolAdvertisementChoice.NoAddress.Text;
@@ -52,14 +60,14 @@ internal sealed partial class PoolProcess
         var logger = loggerFactory.CreateLogger<PoolProcess>();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var revocation = new PoolRevocation(exitBound, linked, logger);
-        using var http = new HttpClient { Timeout = BackendCallTimeout };
+        using var http = backendHandler is null ? new HttpClient { Timeout = BackendCallTimeout } : new HttpClient(backendHandler, disposeHandler: false) { Timeout = BackendCallTimeout };
         var backend = PoolBackendClient.ForSettings(settings, http, revocation.Request);
         var readiness = new PoolReadiness(settings.ReadyMarker);
         using var siloStop = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
-        var runner = new PoolHostRunner(timeProvider, loggerFactory, exitBound, settings.FilesDirectory, readiness: readiness, sessionEnded: () => siloStop.Cancel());
+        var runner = new PoolHostRunner(timeProvider, loggerFactory, exitBound, settings.FilesDirectory, readiness: readiness, sessionEnded: () => _ = siloStop.CancelAsync());
         var session = new ConnectedPoolHost(settings, timeProvider, loggerFactory, runner, new ReconnectBackoff());
         var supervisor = new PoolSiloSupervisor(
-            token => PoolSilo.LaunchAsync(settings.Silo, advertisement, backend, loggerFactory, token),
+            token => launcher(backend, token),
             readiness,
             () => new ReconnectBackoff(),
             timeProvider,

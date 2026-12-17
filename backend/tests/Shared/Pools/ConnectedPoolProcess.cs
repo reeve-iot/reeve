@@ -12,6 +12,7 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
     public const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
     public const string SiloPortVariable = "REEVE_POOL_SILO_PORT";
     public const string GatewayPortVariable = "REEVE_POOL_GATEWAY_PORT";
+    public const string AdvertisedAddressVariable = "REEVE_POOL_ADVERTISED_ADDRESS";
 
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
@@ -147,6 +148,11 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         if (!variables.ContainsKey(GatewayPortVariable))
         {
             startInfo.Environment[GatewayPortVariable] = gatewayPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (!variables.ContainsKey(AdvertisedAddressVariable))
+        {
+            startInfo.Environment[AdvertisedAddressVariable] = "127.0.0.1";
         }
 
         string? filesBase = null;

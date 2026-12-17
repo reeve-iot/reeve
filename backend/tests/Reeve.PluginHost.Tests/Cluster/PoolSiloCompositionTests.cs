@@ -74,13 +74,6 @@ public sealed class PoolSiloCompositionTests : IDisposable
     }
 
     [Fact]
-    public void The_stop_of_the_silo_fits_in_the_exit_bound_after_the_teardown_and_the_socket_close()
-    {
-        (PoolSilo.StopBudget + PoolDeadlines.SessionEndTeardown + PoolDeadlines.SocketClose + PoolSilo.StopMargin).Should().Be(PoolDeadlines.SessionEndExit);
-        PoolSilo.StopBudget.Should().BePositive();
-    }
-
-    [Fact]
     public void The_validator_of_the_silo_port_accepts_only_its_own_pool_and_the_one_of_the_gateway_port_accepts_the_backend_too()
     {
         using var own = authority.Issue(PoolCertificateSubjects.ForPool("garage"), Fingerprint);

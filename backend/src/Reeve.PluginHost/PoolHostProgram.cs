@@ -56,7 +56,7 @@ internal static class PoolHostProgram
 
         return await RunUntilStoppedAsync(utcTimestamp: true, async (loggerFactory, stop) =>
         {
-            if (!PoolProcess.TryCreate(settings, PoolAdvertisement.ReadHostAddresses(), TimeProvider.System, loggerFactory, exitBound, out var process, out var error))
+            if (!PoolProcess.TryCreate(settings, PoolAdvertisement.ReadHostAddresses(), TimeProvider.System, loggerFactory, exitBound, null, null, out var process, out var error))
             {
                 await Console.Error.WriteLineAsync(error);
                 return PoolHostExitCodes.BadArguments;

@@ -7,9 +7,9 @@ internal sealed partial class PoolSiloFatalErrorHandler(TaskCompletionSource end
 {
     public bool IsUnexpected(Exception exception) => true;
 
-    public void OnFatalException(object? sender, string context, Exception? exception)
+    public void OnFatalException(object? sender, string? context, Exception? exception)
     {
-        LogFatal(logger, context, exception?.Message ?? "no exception");
+        LogFatal(logger, context ?? "unknown", exception?.Message ?? "no exception");
         ended.TrySetResult();
     }
 
