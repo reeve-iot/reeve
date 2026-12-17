@@ -81,8 +81,10 @@ The backend and the migration Job also need `ConnectionStrings__Orleans`, the co
 that holds the plugin pools' clusters. It is a database of its own with its own role on the same server, never the
 application database and never with the application's password. The chart builds the string from the server of
 `postgresql.external` and from the role's user name and password, which it reads from the Secret named by
-`postgresql.orleans.existingSecret` and expands through `$(VAR)`, the way it builds the application's CloudNativePG
-string, so the password lives in that one Secret:
+`postgresql.orleans.existingSecret`. The user name is expanded into the string through `$(VAR)`, the way the chart builds
+the application's CloudNativePG string, and the password is mounted from the same Secret as a file and set as
+`Orleans__Password_FILE`, so it never travels in an environment variable and the backend merges it into the string
+whatever characters it holds. The password lives in that one Secret:
 
 ```yaml
 postgresql:
@@ -93,8 +95,7 @@ postgresql:
     passwordKey: password
 ```
 
-A pod whose Secret does not exist stays in `CreateContainerConfigError`; create the Secret before the install. The
-password must not contain `;` or `=`.
+A pod whose Secret does not exist stays in `CreateContainerConfigError`; create the Secret before the install.
 
 With the default CloudNativePG install, add a `Database` resource and a managed role beside the cluster. The password
 Secret of the role is of type `kubernetes.io/basic-auth`, which is the Secret the chart reads:

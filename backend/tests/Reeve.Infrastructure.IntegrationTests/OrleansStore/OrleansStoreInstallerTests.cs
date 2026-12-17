@@ -130,7 +130,7 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
 
         var ensure = () => Installer().EnsureAsync(First);
 
-        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*foreign_thing*not Orleans'*");
+        await ensure.Should().ThrowAsync<OrleansStoreForeignObjectsException>().WithMessage("*not Orleans'*foreign_thing*");
         (await TableExistsAsync("orleansmembershiptable")).Should().BeFalse();
     }
 
@@ -142,7 +142,7 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
 
         var ensure = () => Installer().EnsureAsync(Second);
 
-        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*extension citext*");
+        await ensure.Should().ThrowAsync<OrleansStoreForeignObjectsException>().WithMessage("*extension citext*");
         (await TableExistsAsync("marker")).Should().BeTrue("a refused recreate drops nothing");
         (await ScalarAsync("SELECT version FROM reeve_orleans_store")).Should().Be(First.Value);
     }
@@ -155,7 +155,7 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
 
         var ensure = () => Installer(otherMembersLive: true).EnsureAsync(Second);
 
-        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*take the full stop*");
+        await ensure.Should().ThrowAsync<HostWindowRefusedException>().WithMessage("*take the full stop*");
         (await TableExistsAsync("marker")).Should().BeTrue("a refused recreate drops nothing");
         (await ScalarAsync("SELECT version FROM reeve_orleans_store")).Should().Be(First.Value);
     }

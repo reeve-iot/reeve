@@ -90,7 +90,7 @@ public sealed partial class OrleansStoreInstaller(
         OrleansStoreAction.Keep => Task.CompletedTask,
         OrleansStoreAction.Install => InstallAsync(connection, transaction, expected, cancellationToken),
         OrleansStoreAction.Recreate => RecreateAsync(connection, transaction, expected, cancellationToken),
-        OrleansStoreAction.Refuse refusal => throw new InvalidOperationException(refusal.Reason),
+        OrleansStoreAction.Refuse refusal => throw new HostWindowRefusedException(refusal.Reason),
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
     };
 
@@ -142,7 +142,7 @@ public sealed partial class OrleansStoreInstaller(
 
         if (foreign.Count > 0)
         {
-            throw new InvalidOperationException(
+            throw new OrleansStoreForeignObjectsException(
                 $"The Orleans database holds objects that are not Orleans' ({string.Join(", ", foreign.Take(5))}). "
                 + "Reeve installs into, and drops and installs again, a database of its own that holds nothing else: "
                 + "point ConnectionStrings:Orleans at a new, empty database (CREATE DATABASE … TEMPLATE template0), "

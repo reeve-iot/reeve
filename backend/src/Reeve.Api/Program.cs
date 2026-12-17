@@ -493,7 +493,7 @@ builder.Services.AddSingleton<IHostedService>(sp => ActivatorUtilities.CreateIns
     sp, bootStateAtStartup.ConsecutiveFailures));
 var app = builder.Build();
 
-static async Task InitializeDatabasesAsync(WebApplication host, bool installOrleansStore = true)
+static async Task InitializeDatabasesAsync(WebApplication host, OrleansStoreMode orleansMode = OrleansStoreMode.Install)
 {
     var orleansStore = host.Services.GetRequiredService<OrleansStoreInstaller>();
     await orleansStore.CheckReachableAsync();
@@ -506,14 +506,14 @@ static async Task InitializeDatabasesAsync(WebApplication host, bool installOrle
             var initializer = scope.ServiceProvider.GetRequiredService<ReeveDatabaseInitializer>();
             await initializer.InitializeAsync();
         });
-    if (installOrleansStore)
+    Task orleansStep = orleansMode switch
     {
-        await orleansStore.EnsureAsync();
-    }
-    else
-    {
-        await orleansStore.VerifyAsync();
-    }
+        OrleansStoreMode.Install => orleansStore.EnsureAsync(),
+        OrleansStoreMode.Verify => orleansStore.VerifyAsync(),
+        OrleansStoreMode.Skip => Task.CompletedTask,
+        _ => throw new ArgumentOutOfRangeException(nameof(orleansMode), orleansMode, null),
+    };
+    await orleansStep;
 }
 
 if (args.Contains(migrateOnlyFlag))
@@ -561,7 +561,7 @@ if (sweepReport is not null)
 {
     try
     {
-        Environment.Exit(await CompilationSweepCommand.RunAsync(app, host => InitializeDatabasesAsync(host, installOrleansStore: false), sweepReport));
+        Environment.Exit(await CompilationSweepCommand.RunAsync(app, host => InitializeDatabasesAsync(host, OrleansStoreMode.Skip), sweepReport));
     }
     catch (HostWindowRefusedException ex)
     {

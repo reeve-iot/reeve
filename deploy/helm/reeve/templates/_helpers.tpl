@@ -1047,7 +1047,10 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
 
 {{- define "reeve.backend.hostSecretMounts" -}}
 {{- $r := .root -}}
-{{- include "reeve.backend.secretProviderMounts" $r -}}
+{{- include "reeve.backend.secretProviderMounts" $r }}
+- name: secret-orleans-password
+  mountPath: /run/reeve-secrets/orleans
+  readOnly: true
 {{- if and (include "reeve.database.passwordConfigured" $r) (not $r.Values.database.password.file) (not $r.Values.database.password.ref) }}
 - name: secret-database-password
   mountPath: /run/reeve-secrets/database-password
@@ -1093,7 +1096,13 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
 {{- define "reeve.backend.hostSecretVolumes" -}}
 {{- $r := .root -}}
 {{- $full := include "reeve.fullname" $r -}}
-{{- include "reeve.backend.secretProviderVolumes" $r -}}
+{{- include "reeve.backend.secretProviderVolumes" $r }}
+- name: secret-orleans-password
+  secret:
+    secretName: {{ $r.Values.postgresql.orleans.existingSecret | quote }}
+    items:
+      - key: {{ $r.Values.postgresql.orleans.passwordKey | quote }}
+        path: password
 {{- if and (include "reeve.database.passwordConfigured" $r) (not $r.Values.database.password.file) (not $r.Values.database.password.ref) }}
 - name: secret-database-password
   secret:
@@ -1201,9 +1210,10 @@ in reeve.postgresql.connectionString.
 {{- end }}
 
 {{/*
-The Orleans database connection string. The user name and password come from the Secret named by
-postgresql.orleans.existingSecret and are expanded into the string through $(VAR), the way the application's CNPG
-string is built; the server is the one of postgresql.external. Rendered into the backend pods and the migration Job,
+The Orleans database connection string. The user name comes from the Secret named by
+postgresql.orleans.existingSecret and is expanded into the string through $(VAR), the way the application's CNPG
+string is built; the password is mounted from the same Secret as a file and merged by the backend through
+Orleans__Password_FILE; the server is the one of postgresql.external. Rendered into the backend pods and the migration Job,
 which installs the Orleans store.
 */}}
 {{- define "reeve.postgresql.orleansEnv" -}}
@@ -1212,16 +1222,13 @@ which installs the Orleans store.
     secretKeyRef:
       name: {{ .Values.postgresql.orleans.existingSecret | quote }}
       key: {{ .Values.postgresql.orleans.usernameKey | quote }}
-- name: ORLEANS_DB_PASSWORD
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.postgresql.orleans.existingSecret | quote }}
-      key: {{ .Values.postgresql.orleans.passwordKey | quote }}
+- name: Orleans__Password_FILE
+  value: "/run/reeve-secrets/orleans/password"
 - name: ConnectionStrings__Orleans
   {{- if .Values.postgresql.external.useCnpgSecret }}
-  value: "Host=$(DB_HOST);Port=$(DB_PORT);Database={{ .Values.postgresql.orleans.database }};Username=$(ORLEANS_DB_USER);Password=$(ORLEANS_DB_PASSWORD)"
+  value: "Host=$(DB_HOST);Port=$(DB_PORT);Database={{ .Values.postgresql.orleans.database }};Username=$(ORLEANS_DB_USER)"
   {{- else }}
-  value: "Host={{ .Values.postgresql.external.host }};Port={{ include "reeve.postgresql.port" . }};Database={{ .Values.postgresql.orleans.database }};Username=$(ORLEANS_DB_USER);Password=$(ORLEANS_DB_PASSWORD)"
+  value: "Host={{ .Values.postgresql.external.host }};Port={{ include "reeve.postgresql.port" . }};Database={{ .Values.postgresql.orleans.database }};Username=$(ORLEANS_DB_USER)"
   {{- end }}
 {{- end }}
 
