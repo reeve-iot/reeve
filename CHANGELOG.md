@@ -176,6 +176,12 @@ Upgrading:
 
 ### Changed
 
+- `AllowUnpinnedImages` is on when nothing is configured. Reeve's own images (`plugin-pool`, `media-plane`,
+  `matter-bridge`) resolve to the running version's tag without a digest, so with the former default of off a fresh
+  installation could not deploy its own applications. An installation that already saved the setting as off, in the
+  workload settings or in `Managed:WorkloadOrchestrator`, keeps it off. To require digest pins, set it to `false` and
+  pin each component with `Workloads:ProductImages:Components:<component>:Digest`
+  ([workloads configuration](docs/operations/workloads-configuration.md#selection)).
 - The editor's cheat sheet lists the script environment's globals, imports and assemblies, which the SDK defines
   (`Reeve.PluginAbstractions.CSharpScriptEnvironment`). A `Device` or `Room` port value is the SDK's `DeviceRef` or
   `RoomRef`, which a script can name; its JSON form is still the id string, and an id that is not in the canonical `D`
@@ -195,6 +201,10 @@ Upgrading:
   `IngestCandidateGrace` and `IngestCapacity` ([backend settings](docs/reference/media-plane.md#backend-settings)).
   The chart sets `IngestAddress` to each backend pod's own address and the Compose files to the backend service, so a
   camera the plane cannot dial is served without a separate ingest switch.
+- A script's `Host` call for a device, scene, workflow or helper that does not exist or that the owner may not use, for
+  an offline device or for a command or value the host refuses raises `InvalidOperationException` or
+  `ArgumentException` in the script and writes no log entry on the backend. It raised `HostCallFailedException`
+  ([C# scripting](docs/reference/automation-and-workflows.md#c-scripting)).
 
 ### Removed
 
@@ -213,6 +223,12 @@ Upgrading:
 - After the host of a plugin pool moved on a clustered backend, a workload session held by the former host had its
   device frames dropped and its devices stayed Offline. The former host now resolves the frames of the instance again
   when its own start ends not hosting the pool, and asks its sessions to reconnect when the new host starts the instance.
+- A script that catches the failure of a `Host` call no longer leaves an error entry on the backend for it: the
+  facades logged every caller's error as `host_failed` at Error. A device adapter that does not answer in time is
+  logged at Warning, and an unexpected failure still at Error.
+- The script documentation says how an output port is read: as its declared type, failing the node with
+  `block-output-type-mismatch` when the value does not read as that type, and says that a script which ignores its
+  `CancellationToken` keeps running in the pool after a timeout or a cancel until the pool restarts.
 - **Publishing an application's ports.** The workloads library is 1.9.1. A workload's reserved parameters (`network.externalService`, `network.loadBalancerIP`, `network.externalTrafficPolicy`, `network.serviceAnnotations`, `nodeSelector`, the resource overrides and host ports) were dropped before they were stored, so a media plane deployed with `network.externalService` got no external Service. They are stored and applied now.
 
 ## [1.5.0-rc.1] - 2026-12-16

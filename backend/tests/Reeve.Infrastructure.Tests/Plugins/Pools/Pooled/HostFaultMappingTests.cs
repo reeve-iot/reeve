@@ -1,14 +1,67 @@
 using AwesomeAssertions;
+using Reeve.Application.Devices;
+using Reeve.Application.Scenes;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using ReeveWorkflow.Core.Execution;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
 public sealed class HostFaultMappingTests
 {
+    public static TheoryData<Exception> InvalidOperationCases =>
+    [
+        new DeviceNotFoundException(Guid.NewGuid()),
+        new DeviceAccessDeniedException(Guid.NewGuid()),
+        new SceneNotFoundException(Guid.NewGuid()),
+        new SceneAccessDeniedException(Guid.NewGuid()),
+        new WorkflowNotFoundException(Guid.NewGuid()),
+        new HelperNotFoundDomainException(),
+        new HelperNotACounterDomainException(),
+        new TypedCommandsNotSupportedException(Guid.NewGuid()),
+        new DeviceOfflineCommandException(),
+    ];
+
+    public static TheoryData<Exception> ArgumentInvalidCases =>
+    [
+        new InvalidDeviceCommandException("The command names no capability."),
+        new HelperInvalidValueDomainException("The value is not a number."),
+    ];
+
+    [Theory]
+    [MemberData(nameof(InvalidOperationCases))]
+    public void A_missing_or_forbidden_object_or_a_refused_state_maps_to_invalid_operation(Exception original)
+    {
+        var mapped = HostFaultMapping.ToCallException(original);
+
+        mapped.Code.Should().Be(HostFaultCodes.InvalidOperation);
+        mapped.Message.Should().Be(original.Message);
+        mapped.Data.Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(ArgumentInvalidCases))]
+    public void An_invalid_command_or_value_maps_to_argument_invalid(Exception original)
+    {
+        var mapped = HostFaultMapping.ToCallException(original);
+
+        mapped.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
+        mapped.Message.Should().Be(original.Message);
+        mapped.Data.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_device_adapter_timeout_stays_a_host_failure()
+    {
+        var mapped = HostFaultMapping.ToCallException(new DeviceCommandTimeoutException(Guid.NewGuid(), "acme.lamp"));
+
+        mapped.Code.Should().Be(HostFaultCodes.HostFailed);
+    }
+
     [Fact]
     public void A_permission_denial_maps_to_permission_denied_with_the_permission()
     {

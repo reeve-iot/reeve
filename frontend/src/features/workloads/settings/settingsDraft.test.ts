@@ -44,6 +44,16 @@ function draftWithCredential(cred: SettingsDraft['docker']['registryCredentials'
   }
 }
 
+describe('settingsDraft — unpinned images', () => {
+  it('draftFromSettings reads an unset allowUnpinnedImages as on', () => {
+    expect(draftFromSettings({ provider: 'docker' }).allowUnpinnedImages).toBe(true)
+  })
+
+  it('draftFromSettings keeps an explicit false off', () => {
+    expect(draftFromSettings({ provider: 'docker', allowUnpinnedImages: false }).allowUnpinnedImages).toBe(false)
+  })
+})
+
 describe('settingsDraft — blanked-credential save-path', () => {
   it('draftFromSettings renders a rotation-blanked stored secret UN-masked', () => {
     const settings: WorkloadOrchestratorSettingsWritable = {

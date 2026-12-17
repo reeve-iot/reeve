@@ -49,8 +49,22 @@ public sealed class WorkloadSettingsRowsTests
     [Fact]
     public void An_empty_document_joins_back_to_all_defaults()
     {
-        var joined = WorkloadSettingsRows.From(new WorkloadOrchestratorSettings()).ToDocument(false);
+        var joined = WorkloadSettingsRows.From(new WorkloadOrchestratorSettings { AllowUnpinnedImages = true }).ToDocument(false);
 
-        Same(joined, new WorkloadOrchestratorSettings()).Should().BeTrue();
+        Same(joined, new WorkloadOrchestratorSettings { AllowUnpinnedImages = true }).Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_selection_row_that_does_not_name_the_setting_reads_it_as_on()
+    {
+        new WorkloadSettingsRows("{}", "{}").ToDocument(false).AllowUnpinnedImages.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_selection_row_that_stored_the_setting_off_reads_it_as_off()
+    {
+        var rows = WorkloadSettingsRows.From(new WorkloadOrchestratorSettings { AllowUnpinnedImages = false });
+
+        rows.ToDocument(false).AllowUnpinnedImages.Should().BeFalse();
     }
 }

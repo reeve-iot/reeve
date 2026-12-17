@@ -6,6 +6,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Automations;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
@@ -106,6 +107,49 @@ public sealed class ScriptHostEndpointsTests
         fault.Code.Should().Be(ScriptHostCodes.NoRunContext);
         fault.Message.Should().Contain("a trigger, an alert subscriber or a flow");
         rig.ScriptHosts.Created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_missing_device_answers_invalid_operation_and_logs_no_error()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        rig.ScriptHosts.Host.GetDeviceAsync(Target, Arg.Any<CancellationToken>()).ThrowsAsync(new Reeve.Application.Devices.DeviceNotFoundException(Target));
+        var scope = await OpenAsync(rig, Run());
+        var (request, _) = Calls()[ScriptHostTargets.DevicesGet];
+
+        var fault = await Assert.ThrowsAsync<PoolCallException>(() => CallAsync(rig, ScriptHostTargets.DevicesGet, request(Subject), scope));
+
+        fault.Code.Should().Be(HostFaultCodes.InvalidOperation);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task An_unexpected_exception_answers_host_failed_and_logs_an_error()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        rig.ScriptHosts.Host.GetDeviceAsync(Target, Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("The disk is gone."));
+        var scope = await OpenAsync(rig, Run());
+        var (request, _) = Calls()[ScriptHostTargets.DevicesGet];
+
+        var fault = await Assert.ThrowsAsync<PoolCallException>(() => CallAsync(rig, ScriptHostTargets.DevicesGet, request(Subject), scope));
+
+        fault.Code.Should().Be(HostFaultCodes.HostFailed);
+        rig.Logs.Categorized.Should().ContainSingle(entry => entry.Level == LogLevel.Error && entry.Category.EndsWith(nameof(HostEndpoints), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_device_adapter_timeout_answers_host_failed_and_logs_a_warning_only()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        rig.ScriptHosts.Host.GetDeviceAsync(Target, Arg.Any<CancellationToken>()).ThrowsAsync(new Reeve.Application.Devices.DeviceCommandTimeoutException(Target, "acme.lamp"));
+        var scope = await OpenAsync(rig, Run());
+        var (request, _) = Calls()[ScriptHostTargets.DevicesGet];
+
+        var fault = await Assert.ThrowsAsync<PoolCallException>(() => CallAsync(rig, ScriptHostTargets.DevicesGet, request(Subject), scope));
+
+        fault.Code.Should().Be(HostFaultCodes.HostFailed);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+        rig.Logs.Categorized.Should().ContainSingle(entry => entry.Level == LogLevel.Warning && entry.Category.EndsWith(nameof(HostEndpoints), StringComparison.Ordinal));
     }
 
     [Fact]

@@ -1,8 +1,12 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using Reeve.Application.Devices;
+using Reeve.Application.Scenes;
+using Reeve.Domain.Entities;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using ReeveWorkflow.Core.Execution;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -33,6 +37,16 @@ internal static class HostFaultMapping
             OperationCanceledException => new PoolCallException(HostFaultCodes.HostCancelled, exception.Message, NoData),
             PeerInvokeException => new PoolCallException(HostFaultCodes.PeerFailed, exception.Message, NoData),
             CryptographicException => new PoolCallException(HostFaultCodes.CryptographyFailed, exception.Message, NoData),
+            DeviceNotFoundException
+                or DeviceAccessDeniedException
+                or SceneNotFoundException
+                or SceneAccessDeniedException
+                or WorkflowNotFoundException
+                or HelperNotFoundDomainException
+                or HelperNotACounterDomainException
+                or TypedCommandsNotSupportedException
+                or DeviceOfflineCommandException => new PoolCallException(HostFaultCodes.InvalidOperation, exception.Message, NoData),
+            InvalidDeviceCommandException or HelperInvalidValueDomainException => new PoolCallException(HostFaultCodes.ArgumentInvalid, exception.Message, NoData),
             ArgumentException => new PoolCallException(HostFaultCodes.ArgumentInvalid, exception.Message, NoData),
             _ when exception.GetType() == typeof(NotSupportedException) => new PoolCallException(HostFaultCodes.NotSupported, exception.Message, NoData),
             _ when exception.GetType() == typeof(InvalidOperationException) => new PoolCallException(HostFaultCodes.InvalidOperation, exception.Message, NoData),

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Devices;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -41,14 +42,27 @@ internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<Hos
             catch (Exception exception) when (exception is not PoolCallException && !cancellationToken.IsCancellationRequested)
             {
                 var fault = faultOf?.Invoke(exception) ?? HostFaultMapping.ToCallException(exception);
-                if (fault.Code == HostFaultCodes.HostFailed)
-                {
-                    LogFacadeFailed(logger, exception, target, binding.SubjectId);
-                }
-
+                LogHostFailure(fault, exception, target, binding.SubjectId);
                 throw fault;
             }
         });
+
+    private void LogHostFailure(PoolCallException fault, Exception exception, string target, Guid subjectId)
+    {
+        if (fault.Code != HostFaultCodes.HostFailed)
+        {
+            return;
+        }
+
+        if (exception is DeviceCommandTimeoutException)
+        {
+            LogFacadeTimedOut(logger, exception, target, subjectId);
+        }
+        else
+        {
+            LogFacadeFailed(logger, exception, target, subjectId);
+        }
+    }
 
     private static BindingKinds KindOf(PooledBinding binding) =>
         binding.Kind == PooledBindingKind.Instance ? BindingKinds.Instance : BindingKinds.Type;
@@ -71,4 +85,7 @@ internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<Hos
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The host facade behind {Target} failed for the binding subject {SubjectId:N}.")]
     private static partial void LogFacadeFailed(ILogger logger, Exception exception, string target, Guid subjectId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The host facade behind {Target} timed out waiting for a device adapter for the binding subject {SubjectId:N}.")]
+    private static partial void LogFacadeTimedOut(ILogger logger, Exception exception, string target, Guid subjectId);
 }

@@ -154,7 +154,7 @@ concrete image ([workloads configuration](../operations/workloads-configuration.
 entries of its own types when the configuration leaves them out: `Ref` defaults to
 `ghcr.io/reeve-iot/reeve-matter-bridge` for `matter-bridge`, `ghcr.io/reeve-iot/reeve-plugin-pool` for
 `plugin-pool` and `ghcr.io/reeve-iot/reeve-media-plane` for `media-plane` and, with no `Digest`, `Tag` to the running Reeve version. A tag alone renders only with
-`allowUnpinnedImages`; set `Digest` to pin it. A pool must be the backend's own build, so an override of
+`allowUnpinnedImages`, which is on unless the operator turned it off; set `Digest` to pin it. A pool must be the backend's own build, so an override of
 `plugin-pool` names an image built from the same source as the backend.
 
 ## The gateway session

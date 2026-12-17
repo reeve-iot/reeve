@@ -73,7 +73,7 @@ public static class GatewayUrlsInDocument
                 .Where(pair => pair.Value.ValueKind is not JsonValueKind.Object || pair.Value.EnumerateObject().Any())
                 .ToDictionary(pair => pair.Key, pair => pair.Value),
         };
-        return JsonNode.DeepEquals(JsonSerializer.SerializeToNode(remaining), JsonSerializer.SerializeToNode(new WorkloadOrchestratorSettings()));
+        return JsonNode.DeepEquals(JsonSerializer.SerializeToNode(remaining), JsonSerializer.SerializeToNode(WorkloadSettingsDefaults.Initial()));
     }
 
     public static WorkloadOrchestratorSettings Carry(WorkloadOrchestratorSettings submitted, WorkloadOrchestratorSettings stored) =>

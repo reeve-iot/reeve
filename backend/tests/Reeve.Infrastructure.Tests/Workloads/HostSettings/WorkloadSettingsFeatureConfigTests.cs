@@ -72,7 +72,7 @@ public sealed class WorkloadSettingsFeatureConfigTests
         await served.GetAsync();
 
         providers.TryGet()!.Providers.Should().BeEmpty();
-        orchestrator.TryGet().Should().BeEquivalentTo(new WorkloadOrchestratorConfig());
+        orchestrator.TryGet().Should().BeEquivalentTo(new WorkloadOrchestratorConfig { AllowUnpinnedImages = true });
     }
 
     [Fact]
