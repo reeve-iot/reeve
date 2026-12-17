@@ -290,7 +290,7 @@ curl -sf -o /dev/null -b "${JAR}" -X PUT "$(api 0)/api/integrations/workload-orc
 step "pointing the orchestrator at the manual provider"
 curl -sf -o /dev/null -b "${JAR}" -X PUT "$(api 0)/api/integrations/workload-orchestrator/selection" \
   -H 'Content-Type: application/json' \
-  -d '{"provider":"manual","allowUnpinnedImages":true,"mirrors":[]}' \
+  -d '{"provider":"manual","mirrors":[]}' \
   || fail "the provider selection was refused"
 
 step "deploying the plugin pool on the manual provider"

@@ -44,7 +44,6 @@ describe('Workload contracts — populated round-trips (barrel import exercises 
       },
       mirrors: [{ matchRegistry: 'docker.io', mirrorRegistry: 'mirror.example' }],
       reconciliationPaused: true,
-      allowUnpinnedImages: false,
     })
     expect(parsed.provider).toBe('kubernetes')
     expect(parsed.providers?.docker?.registryCredentials?.[0]?.token).toBe('***')
@@ -71,7 +70,7 @@ describe('Workload contracts — populated round-trips (barrel import exercises 
       autoDetected: false,
       providers: [],
       workloadProviders: { providers: { manual: { externalGatewayUrl: 'wss://x' } } },
-      workloadOrchestrator: { provider: 'manual', allowUnpinnedImages: false, mirrors: [] },
+      workloadOrchestrator: { provider: 'manual', mirrors: [] },
       reconciliationPaused: true,
     })
     expect(parsed.workloadProviders.providers.manual).toEqual({ externalGatewayUrl: 'wss://x' })

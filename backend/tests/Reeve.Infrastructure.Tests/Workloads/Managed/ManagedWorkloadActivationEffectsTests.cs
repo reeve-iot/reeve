@@ -105,8 +105,8 @@ public sealed class ManagedWorkloadActivationEffectsTests
     [Fact]
     public async Task The_selection_waits_for_its_own_activated_version_in_the_same_way()
     {
-        var before = ManagedWorkloadKit.Selection(allowUnpinned: false);
-        var activated = ManagedWorkloadKit.Selection(allowUnpinned: true);
+        var before = ManagedWorkloadKit.Selection("docker");
+        var activated = ManagedWorkloadKit.Selection("kubernetes");
         kit.Serve(FeatureKeys.WorkloadOrchestrator, before);
         enforcer.EnforceAllAsync(Arg.Any<CancellationToken>()).Returns(_ =>
         {

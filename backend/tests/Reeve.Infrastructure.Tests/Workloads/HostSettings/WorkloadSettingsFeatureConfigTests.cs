@@ -54,7 +54,6 @@ public sealed class WorkloadSettingsFeatureConfigTests
         entries.Keys.Should().BeEquivalentTo([DockerProvider.Id, KubernetesProvider.Id]);
         entries[DockerProvider.Id].GetProperty("gatewayUrl").GetString().Should().Be("ws://docker");
         selection.Provider.Should().Be(KubernetesProvider.Id);
-        selection.AllowUnpinnedImages.Should().BeTrue();
         selection.Mirrors.Should().ContainSingle().Which.MirrorRegistry.Should().Be("mirror.test");
     }
 
@@ -72,7 +71,7 @@ public sealed class WorkloadSettingsFeatureConfigTests
         await served.GetAsync();
 
         providers.TryGet()!.Providers.Should().BeEmpty();
-        orchestrator.TryGet().Should().BeEquivalentTo(new WorkloadOrchestratorConfig { AllowUnpinnedImages = true });
+        orchestrator.TryGet().Should().BeEquivalentTo(new WorkloadOrchestratorConfig());
     }
 
     [Fact]

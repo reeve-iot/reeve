@@ -154,7 +154,6 @@ describe('WorkloadOrchestratorSettingsPage — managed workload settings', () =>
 
     expect(await screen.findByLabelText('Namespace')).toBeEnabled()
     expect(screen.getByRole('combobox', { name: 'Provider' })).not.toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByRole('checkbox', { name: /allow unpinned/i })).toBeEnabled()
     expect(screen.getByTestId('save-selection')).toBeEnabled()
     expect(screen.getByTestId('save-kubernetes')).toBeEnabled()
     expect(screen.queryByText(/managed by the deployment configuration/i)).not.toBeInTheDocument()
@@ -231,7 +230,6 @@ describe('WorkloadOrchestratorSettingsPage — managed workload settings', () =>
     expect(screen.getAllByText(/managed by the deployment configuration/i)).toHaveLength(1)
 
     expect(screen.getByTestId('save-selection')).toBeEnabled()
-    expect(screen.getByRole('checkbox', { name: /allow unpinned/i })).toBeEnabled()
     expect(screen.getByRole('checkbox', { name: /pause reconciliation/i })).toBeEnabled()
 
     const status = screen.getByTestId('managed-status-workload-providers')
@@ -316,7 +314,7 @@ describe('WorkloadOrchestratorSettingsPage — managed workload settings', () =>
       expect(input).toHaveAttribute('readonly')
       expect(input).toBeEnabled()
     }
-    expect(checkboxes.length).toBeGreaterThan(1)
+    expect(checkboxes.length).toBeGreaterThan(0)
     for (const checkbox of checkboxes) {
       expect(checkbox).toBeDisabled()
     }
@@ -337,13 +335,11 @@ describe('WorkloadOrchestratorSettingsPage — managed workload settings', () =>
     render(<WorkloadOrchestratorSettingsPage />)
 
     const namespace = await screen.findByLabelText<HTMLInputElement>('Namespace')
-    const allowUnpinned = screen.getByRole<HTMLInputElement>('checkbox', { name: /allow unpinned/i })
-    const before = { namespace: namespace.value, allowUnpinned: allowUnpinned.checked }
+    const before = { namespace: namespace.value }
 
     await user.type(namespace, '-edited')
-    await user.click(allowUnpinned)
 
-    expect({ namespace: namespace.value, allowUnpinned: allowUnpinned.checked }).toEqual(before)
+    expect({ namespace: namespace.value }).toEqual(before)
     expect(before.namespace).toBe('reeve-workloads')
   })
 
@@ -359,7 +355,6 @@ describe('WorkloadOrchestratorSettingsPage — managed workload settings', () =>
     render(<WorkloadOrchestratorSettingsPage />)
 
     expect(await screen.findByRole('combobox', { name: 'Provider' })).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByRole('checkbox', { name: /allow unpinned/i })).toBeDisabled()
     expect(screen.queryByTestId('save-selection')).not.toBeInTheDocument()
     expect(screen.getAllByText(/managed by the deployment configuration/i)).toHaveLength(1)
 
@@ -427,7 +422,7 @@ describe('WorkloadOrchestratorSettingsPage — managed workload settings', () =>
     respond()
     render(<WorkloadOrchestratorSettingsPage />)
 
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: /allow unpinned/i })).toBeDisabled())
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveAttribute('aria-disabled', 'true'))
     expect(screen.queryByTestId('save-selection')).not.toBeInTheDocument()
   })
 })

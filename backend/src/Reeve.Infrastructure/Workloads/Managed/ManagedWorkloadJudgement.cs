@@ -45,7 +45,6 @@ public sealed class ManagedWorkloadJudgement(
             current with
             {
                 Provider = selection.Provider,
-                AllowUnpinnedImages = selection.AllowUnpinnedImages,
                 Mirrors = selection.Mirrors,
             },
             dropsFrom: null,

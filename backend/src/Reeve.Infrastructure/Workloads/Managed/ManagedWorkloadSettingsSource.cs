@@ -213,7 +213,6 @@ public sealed class ManagedWorkloadSettingsSource(
             library = library with
             {
                 Provider = selection.Provider,
-                AllowUnpinnedImages = selection.AllowUnpinnedImages,
                 Mirrors = selection.Mirrors,
             };
         }

@@ -79,18 +79,16 @@ public sealed class ManagedBindingTests
     [Fact]
     public void The_workload_orchestrator_section_reaches_its_declaration()
     {
-        var configuration = Json("""{"Provider":"docker","AllowUnpinnedImages":true,"Mirrors":[{"MatchRegistry":"docker.io","MirrorRegistry":"mirror.example.test"}]}""");
+        var configuration = Json("""{"Provider":"docker","Mirrors":[{"MatchRegistry":"docker.io","MirrorRegistry":"mirror.example.test"}]}""");
 
         var declared = WorkloadOrchestratorDescriptor.Bind(configuration)!;
 
         declared.Provider.Should().Be("docker");
-        declared.AllowUnpinnedImages.Should().BeTrue();
         declared.Mirrors.Should().ContainSingle().Which.MirrorRegistry.Should().Be("mirror.example.test");
     }
 
     [Theory]
     [InlineData("""{"Provider":{"Name":"docker"}}""", "Provider:Name")]
-    [InlineData("""{"AllowUnpinnedImages":{"Value":true}}""", "AllowUnpinnedImages:Value")]
     public void A_value_nested_under_a_single_setting_is_named_as_unknown(string json, string expected)
     {
         var nested = ManagedSections.UnknownKeys(

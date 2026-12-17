@@ -69,8 +69,7 @@ public sealed partial class WorkloadOrchestratorSettingsController(
         return WriteAsync(() => orchestratorSettingsWriter.SaveProviderEntryAsync(provider, entry, cancellationToken), enforceConsent: true, cancellationToken);
     }
 
-    /// <summary>Replaces the selected provider, the unpinned-image policy, the registry mirrors and the probe freshness
-    /// window. The provider switch guard judges a change of provider: it is immediate or refused.</summary>
+    /// <summary>Replaces the selected provider and the registry mirrors. The provider switch guard judges a change of provider: it is immediate or refused.</summary>
     [HttpPut("selection")]
     [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
     [ProducesResponseType<WorkloadSettingsResponse>(StatusCodes.Status200OK)]

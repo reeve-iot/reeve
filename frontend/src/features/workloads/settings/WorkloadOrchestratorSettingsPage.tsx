@@ -180,7 +180,6 @@ function mergeSavedSection(base: SettingsDraft, fresh: SettingsDraft, section: S
     ? {
         ...base,
         provider: fresh.provider,
-        allowUnpinnedImages: fresh.allowUnpinnedImages,
         mirrors: fresh.mirrors,
       }
     : { ...base, [section]: fresh[section as 'kubernetes' | 'docker' | 'manual'] }
@@ -551,17 +550,6 @@ function ProviderConfigCard({
                   label="Provider"
                 />
               </Stack>
-
-              <CheckboxWithHelp
-                control={
-                  <ManagedCheckbox
-                    checked={draft.allowUnpinnedImages}
-                    onChange={(e) => updateDraft((c) => ({ ...c, allowUnpinnedImages: e.target.checked }))}
-                  />
-                }
-                text='Allow unpinned (tag-only, non-digest) images'
-                help='Permit workloads whose image is a tag (e.g. :latest) instead of a @sha256 digest. Digest pinning guarantees the exact image; tags can silently change under you.'
-              />
 
               <CollapsedSection
                 title="Registry mirrors"

@@ -131,7 +131,7 @@ const settingsResponse: WorkloadSettingsResponse = {
   autoDetected: false,
   providers: [],
   workloadProviders: { providers: {} },
-  workloadOrchestrator: { provider: 'kubernetes', allowUnpinnedImages: false, mirrors: [] },
+  workloadOrchestrator: { provider: 'kubernetes', mirrors: [] },
   reconciliationPaused: false,
 }
 const commandResponse: WorkloadInstanceCommandResponse = { workloadInstanceId: GUID, state: 'Deploying', message: null }
@@ -352,7 +352,7 @@ describe('apiClient.workloads route, verb and body construction', () => {
   })
 
   it('orchestratorSettings.saveSelection() PUTs the selection record to the selection route', async () => {
-    const selection = { provider: 'manual', allowUnpinnedImages: true, mirrors: [] }
+    const selection = { provider: 'manual', mirrors: [] }
     await apiClient.workloads.orchestratorSettings.saveSelection(selection)
     expect(lastWorkloadsCall!.method).toBe('PUT')
     expect(new URL(lastWorkloadsCall!.url).pathname).toBe('/api/integrations/workload-orchestrator/selection')

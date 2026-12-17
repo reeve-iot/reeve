@@ -9,17 +9,17 @@ const manualUrl = 'wss://reeve.example'
 
 function get(providers: Record<string, unknown>) {
   return {
-    settings: { provider: 'docker', providers, allowUnpinnedImages: false, mirrors: [], reconciliationPaused: false },
+    settings: { provider: 'docker', providers, mirrors: [], reconciliationPaused: false },
     effectiveProvider: 'docker',
     autoDetected: false,
     providers: [{ provider: 'docker', displayName: 'Docker', compiledIn: true, unavailableReason: null, features: {} }],
     workloadProviders: { providers },
-    workloadOrchestrator: { provider: 'docker', allowUnpinnedImages: false, mirrors: [] },
+    workloadOrchestrator: { provider: 'docker', mirrors: [] },
     reconciliationPaused: false,
   }
 }
 
-const kubernetesEntry = { namespace: 'reeve-workloads', allowUnpinnedImages: false }
+const kubernetesEntry = { namespace: 'reeve-workloads' }
 
 function draftFrom(body: unknown) {
   const response = workloadSettingsResponseSchema.parse(body)

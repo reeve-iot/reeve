@@ -26,7 +26,7 @@ public sealed record WorkloadSettingsRows(string ProvidersJson, string Selection
 
     private const string PausedKey = "reconciliationPaused";
 
-    private const string AllowUnpinnedImagesKey = "allowUnpinnedImages";
+    private const string RetiredAllowUnpinnedImagesKey = "allowUnpinnedImages";
 
     public static WorkloadSettingsRows From(WorkloadOrchestratorSettings document)
     {
@@ -34,6 +34,7 @@ public sealed record WorkloadSettingsRows(string ProvidersJson, string Selection
         var providers = node[ProvidersKey] ?? new JsonObject();
         node.Remove(ProvidersKey);
         node.Remove(PausedKey);
+        node.Remove(RetiredAllowUnpinnedImagesKey);
         return new WorkloadSettingsRows(providers.ToJsonString(), node.ToJsonString());
     }
 
@@ -44,7 +45,7 @@ public sealed record WorkloadSettingsRows(string ProvidersJson, string Selection
     public WorkloadOrchestratorSettings ToDocument(bool reconciliationPaused)
     {
         var selectionNode = JsonNode.Parse(SelectionJson) as JsonObject ?? new JsonObject();
-        selectionNode.TryAdd(AllowUnpinnedImagesKey, WorkloadSettingsDefaults.AllowUnpinnedImages);
+        selectionNode.Remove(RetiredAllowUnpinnedImagesKey);
         var selection = selectionNode.Deserialize<WorkloadOrchestratorSettings>() ?? WorkloadSettingsDefaults.Initial();
         var providers = JsonSerializer.Deserialize<Dictionary<WorkloadProviderId, JsonElement>>(ProvidersJson)
             ?? new Dictionary<WorkloadProviderId, JsonElement>();

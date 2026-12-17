@@ -803,7 +803,7 @@ URL ([constraints](constraints.md#the-workload-settings-are-reeves-rows)).
 ### The workload settings are two rows and a pause
 
 `integration.workload_settings` holds one jsonb document per feature key: `providers` (the provider
-entries) and `selection` (the selected provider, `allowUnpinnedImages` and the registry mirrors). Every
+entries) and `selection` (the selected provider and the registry mirrors). Every
 secret is protected per field (`enc:` plus a data-protection payload), and a stored secret without the
 prefix is refused. The global reconciliation pause lives in `core.runtime_settings`. A write appends a
 `workload_settings` change entry in its transaction, and every replica then refreshes its snapshot.

@@ -361,7 +361,7 @@ class Run:
         s, r = self.stack, "backend"
         orchestrator = "/api/integrations/workload-orchestrator"
         s.call_ok(r, "PUT", f"{orchestrator}/providers/manual", {"externalGatewayUrl": POOL_GATEWAY_URL})
-        s.call_ok(r, "PUT", f"{orchestrator}/selection", {"provider": "manual", "allowUnpinnedImages": True, "mirrors": []})
+        s.call_ok(r, "PUT", f"{orchestrator}/selection", {"provider": "manual", "mirrors": []})
         s.call_ok(r, "PUT", f"{orchestrator}/reconciliation-paused", {"paused": False})
 
     def deploy_pool(self) -> None:

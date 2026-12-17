@@ -27,7 +27,7 @@ public sealed class ManagedWorkloadWritesTests
         with { ConfiguredProviders = [DockerProvider.Id, ManualProvider.Id] };
 
     private static readonly WorkloadOrchestratorSettings Proposed = Doc(
-        """{ "provider": "kubernetes", "providers": { "kubernetes": {} }, "allowUnpinnedImages": true }""");
+        """{ "provider": "kubernetes", "providers": { "kubernetes": {} } }""");
 
     [Fact]
     public void A_selection_written_beside_a_managed_list_is_judged_against_the_served_list_and_its_configured_ids()
@@ -35,7 +35,6 @@ public sealed class ManagedWorkloadWritesTests
         var judged = ManagedWorkloadWrites.Judged(Proposed, Served, Managed(providers: true, orchestrator: false));
 
         judged.Provider.Should().Be(KubernetesProvider.Id);
-        judged.AllowUnpinnedImages.Should().BeTrue();
         judged.Providers.Keys.Should().BeEquivalentTo([DockerProvider.Id, ManualProvider.Id]);
         judged.ConfiguredProviders.Should().BeEquivalentTo([DockerProvider.Id, ManualProvider.Id]);
     }
@@ -46,7 +45,6 @@ public sealed class ManagedWorkloadWritesTests
         var judged = ManagedWorkloadWrites.Judged(Proposed, Served, Managed(providers: false, orchestrator: true));
 
         judged.Provider.Should().Be(DockerProvider.Id);
-        judged.AllowUnpinnedImages.Should().BeFalse();
         judged.Mirrors.Should().ContainSingle();
         judged.Providers.Keys.Should().BeEquivalentTo([KubernetesProvider.Id]);
         judged.ConfiguredProviders.Should().BeNull();
