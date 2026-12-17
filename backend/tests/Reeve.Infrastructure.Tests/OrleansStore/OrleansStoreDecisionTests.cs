@@ -59,8 +59,9 @@ public sealed class OrleansStoreDecisionTests
         var loaded = typeof(global::Orleans.Runtime.GrainId).Assembly
             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .Cast<System.Reflection.AssemblyInformationalVersionAttribute>()
-            .Single().InformationalVersion.Split('+')[0];
+            .Single().InformationalVersion;
+        var leading = System.Text.RegularExpressions.Regex.Match(loaded, @"^\d+\.\d+\.\d+").Value;
 
-        OrleansStoreScripts.Tag.Should().Be(loaded, "the embedded scripts are replaced together with the Orleans package");
+        OrleansStoreScripts.Tag.Should().Be(leading, "the embedded scripts are replaced together with the Orleans package");
     }
 }
