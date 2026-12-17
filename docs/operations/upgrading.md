@@ -17,7 +17,7 @@ Every backend assembly reports one host version, set in `backend/Directory.Build
 
 A build also carries `ReeveRollFrom`, the oldest host build it may serve beside. It is a plain `X.Y.Z` at or below the build's own core, and the build fails to compile otherwise. Empty means the exact build only. A build accepts every build whose version is at least its `ReeveRollFrom`, with build metadata ignored. The window has no upper bound.
 
-A release sets it with a `<ReeveRollFrom>` property in `backend/Directory.Build.props`, or with the `REEVE_ROLL_FROM` build argument of the backend Dockerfile, and states it in its [changelog](../../CHANGELOG.md) entry. Release 1.0.0 has no predecessor, leaves it unset, and runs only beside builds of its own version. Release 1.0.1 sets it to 1.0.0, so an upgrade from 1.0.0 rolls. Because 1.0.0 serves only beside its own build, going back from 1.0.1 to 1.0.0 is a full stop, and a 1.0.0 replica that restarts during that roll refuses until it is replaced. Release 1.1.0 sets it to 1.0.1, so an upgrade from 1.0.1 rolls, and so does going back to 1.0.1 while the floor stays at 1.0.1. Release 1.2.0 sets it to 1.1.0, so an upgrade from 1.1.0 rolls, and so does going back to 1.1.0. Release 1.3.0 sets it to 1.2.0, so an upgrade from 1.2.0 rolls, and so does going back to 1.2.0. The release that takes the plugin SDK as packages from its own repository sets it to its own core, so upgrading to it is a full stop ([the plugin SDK](#the-plugin-sdk-comes-from-its-own-repository)). Release 1.5.0 sets it to its own core too, because the type forward between backends carries the run of a forwarded block, so upgrading to it is a full stop.
+A release sets it with a `<ReeveRollFrom>` property in `backend/Directory.Build.props`, or with the `REEVE_ROLL_FROM` build argument of the backend Dockerfile, and states it in its [changelog](../../CHANGELOG.md) entry. Release 1.0.0 has no predecessor, leaves it unset, and runs only beside builds of its own version. Release 1.0.1 sets it to 1.0.0, so an upgrade from 1.0.0 rolls. Because 1.0.0 serves only beside its own build, going back from 1.0.1 to 1.0.0 is a full stop, and a 1.0.0 replica that restarts during that roll refuses until it is replaced. Release 1.1.0 sets it to 1.0.1, so an upgrade from 1.0.1 rolls, and so does going back to 1.0.1 while the floor stays at 1.0.1. Release 1.2.0 sets it to 1.1.0, so an upgrade from 1.1.0 rolls, and so does going back to 1.1.0. Release 1.3.0 sets it to 1.2.0, so an upgrade from 1.2.0 rolls, and so does going back to 1.2.0. The release that takes the plugin SDK as packages from its own repository sets it to its own core, so upgrading to it is a full stop ([the plugin SDK](#the-plugin-sdk-comes-from-its-own-repository)). Release 1.5.0 sets it to its own core too, because the type forward between backends carries the run of a forwarded block, so upgrading to it is a full stop. Release 1.5.1 does the same, because the workloads library 1.11.0 changes the spec hash of every workload and the roll across 1.5.0 and 1.5.1 was not proven.
 
 A prerelease sorts below its own core, so a window at its own core would exclude the build itself. A prerelease of a full-stop release (1.4.0-rc.1 with `ReeveRollFrom` 1.4.0 in `Directory.Build.props`) is therefore built with an empty window: it starts only beside its own build, and upgrading to it, from it to the next prerelease or to the release is a full stop. It raises no version floor, so an older build started after it is not refused by the floor and would serve beside it: keep every replica of the previous release stopped, scaled to zero, while the prerelease runs. A `ReeveRollFrom` passed explicitly to the build at a prerelease's own core is still refused.
 
@@ -269,7 +269,8 @@ plane; a camera the plane alone carried, such as a Matter camera, has only what 
    multi-replica Compose install cannot deploy the plane.
 2. Open Integrations, Media Plane, Overview and carry the old values over as parameters: `lanHost`, `publicHost`,
    `stunUrls` (comma-separated now), `stunGatherTimeout`, `trackGatherTimeout` and `readTimeout` (whole seconds now),
-   `logLevel`, and `camerasNetwork` for the old `networkAttachment`. Hardware encoding is `encoder` `vaapi` with `gpu`
+   `logLevel`, and for the old `networkAttachment` set `network.mode` to `operatorNetwork` and pick the network in
+   `camerasNetwork`. Hardware encoding is `encoder` `vaapi` with `gpu`
    or, on Kubernetes, `gpuResource` for the device plugin's resource the old remux requested
    ([hardware transcoding](media-plane.md#hardware-transcoding)).
 3. Publish port 8189 for viewers with `network.externalService`: `host` on Docker, `loadBalancer` on Kubernetes, with
@@ -286,6 +287,25 @@ plane; a camera the plane alone carried, such as a Matter camera, has only what 
 After the upgrade, delete what the chart left behind that Reeve no longer reads, if your tooling kept it: the plane's
 Secret with its password and ingest secret, and any PersistentVolumeClaim or Service named for the old `media-plane`
 component.
+
+### The workloads library is 1.11.0
+
+Release 1.5.1 carries it and is [a full stop](#the-full-stop): `ReeveRollFrom` is 1.5.1, because the library changes the spec
+hash of every workload.
+
+Every Kubernetes resource of a workload gains the labels `reeve-iot.dev/workload` and `reeve-iot.dev/module`, which
+re-applies each workload once, so each restarts once on upgrade ([network policy](deployment.md#network-policy)). A
+workload deployed with `network.mode` set to `operatorNetwork` and only an attachment slot filled is accepted and
+pinned under the slot's network. A slot filled under `cluster` or `hostNetwork` is not applied, and the workload shows a
+degradation.
+
+- **Every workload re-applies once.** This happens on Kubernetes and on Docker alike; Docker containers are recreated
+  once.
+- **Recovery for parked instances.** An instance in `operatorNetwork` mode with both the reserved `network.attachments`
+  and a slot filled was parked on 1.5.0 and stays parked. Recover it with two parameter edits that each change the
+  network: clear the slot and save, then set it again and save. Alternatively, put the same name only in the slot.
+- **Rollback to 1.5.0.** A slot-only `operatorNetwork` workload created on 1.5.1 is halted by 1.5.0 until its reserved
+  `network.attachments` is set, and every workload re-applies once more.
 
 ### The workloads library is 1.10.0
 

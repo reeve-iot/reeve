@@ -7,6 +7,44 @@ checked against.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-17
+
+Upgrading from 1.5.0:
+
+- **A full stop.** `ReeveRollFrom` is 1.5.1, this release's own core, because the workloads library 1.11.0 changes the
+  spec hash of every workload and the roll across 1.5.0 and 1.5.1 was not proven: stop every replica and start the fleet
+  on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). With Helm, set
+  `cluster.fullStopUpgrade: true` for this upgrade.
+- Every workload (the plugin pools, the Matter bridge, the media plane and the adapters) restarts once on upgrade to gain
+  the identity labels `reeve-iot.dev/workload` and `reeve-iot.dev/module`.
+- A workload attached through a slot of `operatorNetwork` and an instance parked on 1.5.0 are covered in the
+  [upgrading notes](docs/operations/upgrading.md#the-workloads-library-is-1110) (the slot and `operatorNetwork`, and the
+  recovery of parked instances).
+
+### Fixed
+
+- **A workload attached through a network slot no longer parks.** With `network.mode` set to `operatorNetwork`, a
+  deploy that fills only an attachment slot (the media plane's `camerasNetwork`, the Matter bridge's `lanNetwork`) is
+  accepted, its network is pinned and consented under that name, and the parameter edit gate judges the same names. A
+  slot filled under another network mode is still not applied and shows a degradation.
+- A workload frame dropped because its pooled call was refused while the cluster changes is logged at Warning, not
+  Error: the plugin instance no longer runs in the pool or the replica no longer hosts it (a plugin roll or an
+  instance restart, recovered by the resync that follows), the replicas run different builds or did not take the call
+  (a backend rolling upgrade, until the upgrade finishes; System status flags mixed builds), or the host replica is
+  fenced (until it is readmitted). Observation delivery, checkpoint creation and restore follow the same rule, and
+  every other failure still logs at Error.
+- A plugin repository sync, and the signing-key revalidation, warn about a release signed before the SDK split
+  (`signature_retired`) only when that release is installed, is the target of a pending update or is the newest the
+  repository offers (the newest stable release, or the newest prerelease when there is no stable one). The other tags
+  and version directories are logged at Debug, because there is nothing to act on.
+
+### Changed
+
+- **The workloads library is 1.11.0.** Every Kubernetes resource of a workload carries the labels
+  `reeve-iot.dev/workload` and `reeve-iot.dev/module`, so a network policy can select a workload
+  ([network policy](docs/operations/deployment.md#network-policy)). Every workload is applied again once on upgrade to
+  gain them, so each restarts once.
+
 ## [1.5.0] - 2026-12-17
 
 Upgrading from 1.4.x:

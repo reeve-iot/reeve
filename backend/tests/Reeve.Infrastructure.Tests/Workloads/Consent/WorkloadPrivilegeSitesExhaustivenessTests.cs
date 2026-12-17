@@ -35,7 +35,7 @@ public sealed class WorkloadPrivilegeSitesExhaustivenessTests
         ["DbusPaths"] = "only meaningful beside HostDbus, which is privileged",
     };
 
-    private static readonly IReadOnlyDictionary<string, string?> NoParameters = new Dictionary<string, string?>();
+    private static readonly IReadOnlyList<string> NoAttachmentNames = [];
 
     public static TheoryData<string> PrivilegeProperties()
     {
@@ -58,7 +58,7 @@ public sealed class WorkloadPrivilegeSitesExhaustivenessTests
     {
         var baseline = Baseline();
 
-        ConsentPrivilegeCatalog.Project(baseline, NoParameters).Should().BeEmpty();
+        ConsentPrivilegeCatalog.Project(baseline, NoAttachmentNames).Should().BeEmpty();
         WorkloadConsentGate.IsPrivileged(baseline).Should().BeFalse();
     }
 
@@ -69,7 +69,7 @@ public sealed class WorkloadPrivilegeSitesExhaustivenessTests
         if (NoOwnLine.ContainsKey(propertyName))
             return;
 
-        var items = ConsentPrivilegeCatalog.Project(Raised(propertyName), NoParameters);
+        var items = ConsentPrivilegeCatalog.Project(Raised(propertyName), NoAttachmentNames);
 
         items.Should().NotBeEmpty($"{propertyName} needs a line in ConsentPrivilegeCatalog.Project, or an entry in NoOwnLine");
     }
