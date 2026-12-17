@@ -218,6 +218,9 @@ Upgrading:
 
 ### Fixed
 
+- A workload frame dropped while its plugin pool restarts is logged at Warning, not Error: a dispatch or an observation
+  call that failed because no replica hosts the pool or the pool is not connected is recovered by the resync after the
+  pool returns, and every other failure still logs at Error.
 - `POST /api/workflows/{id}/execute` answered 500, and the host logged an error, for a run cancelled while a block ran
   and for a run its own timeout stopped. A cancelled run now stops within one heartbeat and answers 499 while the
   request is open, a timed-out run answers 200 with an empty body like a failed run, and a trigger run that ended either

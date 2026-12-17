@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol;
 using Reeve.Discovery.Contracts;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
@@ -19,11 +20,11 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
     internal const int MaxUnclaimedDataKindWarnings = 64;
     internal const int MaxUnclaimedDataKindLength = 256;
-    private static readonly EventId IngestorDispatchErrorEvent = new(8811, "WorkloadIngestorDispatchError");
     private readonly ConcurrentDictionary<Guid, byte> unresolvedWarned = new();
 
     private readonly ConcurrentDictionary<(Guid InstanceId, string What), byte> ownerStoppedWarned = new();
     private readonly ConcurrentDictionary<Guid, (long Timestamp, long Generation)> ingestorErrorLoggedAt = new();
+    private readonly ConcurrentDictionary<Guid, (long Timestamp, long Generation)> ingestorPoolAbsenceLoggedAt = new();
     private readonly Dictionary<Guid, HashSet<string>> unclaimedDataKindWarned = new();
     private readonly HashSet<Guid> unclaimedDataKindSuppressed = new();
     private readonly HashSet<Guid> overlongDataKindWarned = new();
@@ -359,15 +360,14 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
     private void LogIngestorDispatchError(Guid instanceId, WorkloadIngestionTarget target, string frameType, Exception ex)
     {
-        if (TryClaimIngestorErrorLog(target.ModuleInstanceId, resolver.LifecycleGenerationOf(target.ModuleInstanceId)))
+        var poolAbsent = PooledCallFailures.MetPoolAbsence(ex);
+        var claimed = TryClaimIngestorErrorLog(
+            poolAbsent ? ingestorPoolAbsenceLoggedAt : ingestorErrorLoggedAt,
+            target.ModuleInstanceId,
+            resolver.LifecycleGenerationOf(target.ModuleInstanceId));
+        if (claimed)
         {
-            logger.LogError(
-                IngestorDispatchErrorEvent, ex,
-                "Workload {InstanceId} ingestor dispatch of a {FrameType} frame failed for plugin "
-                + "{ModuleId}/{ModuleInstanceId}; frame dropped WITHOUT generic re-feed (single-emission preserved) "
-                + "and the session read-loop continues. Further dispatch errors of this plugin instance are logged "
-                + "at Trace for {Interval}.",
-                instanceId, frameType, target.ModuleId, target.ModuleInstanceId, IngestorErrorLogInterval);
+            LogIngestorDispatchError(logger, poolAbsent ? LogLevel.Warning : LogLevel.Error, ex, instanceId, frameType, target.ModuleId, target.ModuleInstanceId, IngestorErrorLogInterval);
         }
         else
         {
@@ -375,20 +375,20 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
         }
     }
 
-    private bool TryClaimIngestorErrorLog(Guid moduleInstanceId, long generation)
+    private bool TryClaimIngestorErrorLog(ConcurrentDictionary<Guid, (long Timestamp, long Generation)> loggedAt, Guid moduleInstanceId, long generation)
     {
         var now = time.GetTimestamp();
         while (true)
         {
-            if (!ingestorErrorLoggedAt.TryGetValue(moduleInstanceId, out var last))
+            if (!loggedAt.TryGetValue(moduleInstanceId, out var last))
             {
-                if (ingestorErrorLoggedAt.TryAdd(moduleInstanceId, (now, generation))) return true;
+                if (loggedAt.TryAdd(moduleInstanceId, (now, generation))) return true;
                 continue;
             }
 
             if (generation < last.Generation) return false;
             if (last.Generation == generation && time.GetElapsedTime(last.Timestamp, now) < IngestorErrorLogInterval) return false;
-            if (ingestorErrorLoggedAt.TryUpdate(moduleInstanceId, (now, generation), last)) return true;
+            if (loggedAt.TryUpdate(moduleInstanceId, (now, generation), last)) return true;
         }
     }
 
@@ -441,8 +441,13 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
             : sink.DeviceStateChangedAsync(state.ExternalId, json, cancellationToken);
     }
 
+#pragma warning disable SYSLIB1025
+    [LoggerMessage(EventId = 8811, EventName = "WorkloadIngestorDispatchError", Message = "Workload {InstanceId} ingestor dispatch of a {FrameType} frame failed for plugin {ModuleId}/{ModuleInstanceId}; frame dropped WITHOUT generic re-feed (single-emission preserved) and the session read-loop continues. Further dispatch errors of this plugin instance are logged at Trace for {Interval}.")]
+    private static partial void LogIngestorDispatchError(ILogger logger, LogLevel level, Exception exception, Guid instanceId, string frameType, string moduleId, Guid moduleInstanceId, TimeSpan interval);
+
     [LoggerMessage(EventId = 8811, EventName = "WorkloadIngestorDispatchError", Level = LogLevel.Trace, Message = "Workload {InstanceId} ingestor dispatch of a {FrameType} frame failed for plugin {ModuleId}/{ModuleInstanceId} (suppressed; an error of this plugin instance was logged at Error less than {Interval} ago).")]
     private static partial void LogIngestorDispatchErrorSuppressed(ILogger logger, Exception exception, Guid instanceId, string frameType, string moduleId, Guid moduleInstanceId, TimeSpan interval);
+#pragma warning restore SYSLIB1025
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not tell whether the pool of plugin instance {ModuleInstanceId} has a host this replica can reach.")]
     private static partial void LogOwnerReachCheckFailed(ILogger logger, Exception exception, Guid moduleInstanceId);
