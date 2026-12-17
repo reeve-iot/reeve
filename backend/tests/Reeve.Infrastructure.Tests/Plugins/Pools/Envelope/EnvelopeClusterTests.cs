@@ -265,6 +265,9 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         messagingClock.Advance(TimeSpan.FromSeconds(31));
 
         await ((Func<Task>)(() => control.WaitAsync(Guard))).Should().ThrowAsync<TimeoutException>();
+        var second = replica.Client.GetGrain<IBlockingProbeGrain>("second").Block();
+        messagingClock.Advance(TimeSpan.FromSeconds(31));
+        await ((Func<Task>)(() => second.WaitAsync(Guard))).Should().ThrowAsync<TimeoutException>();
         envelope.IsCompleted.Should().BeFalse();
         handlerGate.SetResult();
         await envelope;
