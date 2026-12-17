@@ -12,6 +12,8 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Tests.Shared;
@@ -274,6 +276,64 @@ public sealed class PluginDataFrameRouterTests
         await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
 
         DispatchErrors().Should().Be(1);
+    }
+
+    public static TheoryData<string, Func<Exception>> PoolAbsentFailures() => new()
+    {
+        { "no replica hosts the pool", () => PooledCallFailures.NotPoolHost(new PoolHostRefusal("No replica hosts the pool 'pool' now.", false)) },
+        { "another replica hosts the pool", () => PooledCallFailures.NotPoolHost(new PoolHostRefusal("Another replica hosts the pool 'pool'.", true)) },
+        { "the pool session ended", () => new PoolFailures().PoolNotRunning("pool") },
+        { "the pool is not connected", () => new PoolFailures().PoolNotRunningForOpen("pool") },
+    };
+
+    [Theory]
+    [MemberData(nameof(PoolAbsentFailures))]
+    public async Task A_dispatch_failure_caused_by_the_pool_having_no_host_is_logged_at_Warning(string reason, Func<Exception> failure)
+    {
+        var throwing = Substitute.For<IAdapterTelemetryIngestor>();
+        throwing.When(i => i.IngestDeviceStateAsync(Arg.Any<DeviceStateMessage>(), Arg.Any<CancellationToken>()))
+            .Do(_ => throw failure());
+        var (sink, _, _, _, logger, _) = Build(ingestor: throwing, time: new FakeTimeProvider());
+
+        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+
+        logger.Entries.Where(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Warning)
+            .Should().HaveCount(1, reason);
+        logger.Entries.Should().NotContain(e => e.Level == LogLevel.Error);
+        logger.Entries.Where(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Trace)
+            .Should().HaveCount(1, "the mute holds for the Warning as it does for the Error");
+    }
+
+    [Fact]
+    public async Task A_pool_absent_failure_does_not_mute_an_unexpected_failure_of_the_same_plugin_instance()
+    {
+        var failure = (Exception)new PoolFailures().PoolNotRunning("pool");
+        var throwing = Substitute.For<IAdapterTelemetryIngestor>();
+        throwing.When(i => i.IngestDeviceStateAsync(Arg.Any<DeviceStateMessage>(), Arg.Any<CancellationToken>()))
+            .Do(_ => throw failure);
+        var (sink, _, _, _, logger, _) = Build(ingestor: throwing, time: new FakeTimeProvider());
+
+        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        failure = new InvalidOperationException("ingestor parse blew up");
+        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+
+        logger.Entries.Count(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Warning).Should().Be(1);
+        logger.Entries.Count(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Error).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_pooled_call_failure_that_is_not_a_pool_absence_is_still_logged_at_Error()
+    {
+        var throwing = Substitute.For<IAdapterTelemetryIngestor>();
+        throwing.When(i => i.IngestDeviceStateAsync(Arg.Any<DeviceStateMessage>(), Arg.Any<CancellationToken>()))
+            .Do(_ => throw new PooledPluginCallException("plugin_error", "The plugin refused the frame."));
+        var (sink, _, _, _, logger, _) = Build(ingestor: throwing);
+
+        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+
+        logger.Entries.Should().ContainSingle(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Error);
+        logger.Entries.Should().NotContain(e => e.Level == LogLevel.Warning);
     }
 
     [Fact]

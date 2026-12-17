@@ -222,7 +222,8 @@ public abstract class PooledAdapterEndToEndTests : PooledManagerTestBase, IAsync
             restartMayRun.TrySetResult();
         }
 
-        container.ErrorsOf<DevicePipelineWorkloadSessionSink>().Should().ContainSingle().Which.Should().Contain("frame dropped");
+        container.WarningsOf<DevicePipelineWorkloadSessionSink>().Should().ContainSingle().Which.Should().Contain("frame dropped");
+        container.ErrorsOf<DevicePipelineWorkloadSessionSink>().Should().BeEmpty("a frame dropped while the pool is gone is a Warning");
         probe.Lines().Should().NotContain(line => line.Contains("dropped", StringComparison.Ordinal));
         var second = await container.PoolReturnsAsync();
         await InstanceStartsOnTheReturnedPoolAsync(manager, probe, second);
