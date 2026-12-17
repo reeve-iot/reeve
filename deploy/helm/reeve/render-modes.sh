@@ -625,6 +625,8 @@ if want rm; then
   else
     bad "(orleans) an existingSecret password must be mounted from the named Secret"
   fi
+  refuses "(orleans) a placeholder Orleans password value is refused" "postgresql.orleans.password.value is set to a known placeholder value" "${SETS[@]}" \
+    --set postgresql.orleans.password.value=changeme
   refuses "(orleans) two sources for the Orleans password are rejected by name" "postgresql.orleans.password has multiple secret sources set" "${SETS[@]}" \
     --set postgresql.orleans.password.value=a --set postgresql.orleans.password.file=/run/csi/orleans
   refuses "two sources for one setting are rejected by name" "secrets.jwtSigningKey has multiple secret sources set: secrets.jwtSigningKey.value, secrets.jwtSigningKey.existingSecret" "${SETS[@]}" \

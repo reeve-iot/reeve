@@ -524,8 +524,8 @@ backend options.
 The chart validates secrets at render time (`helm template`, `helm install`, `helm upgrade`). The render fails when a
 required secret is missing, empty or a known placeholder, so a release cannot go out with an insecure default.
 
-The JWT signing key, the bootstrap administrator password, the OIDC state signing key and the database password each
-take exactly one source:
+The JWT signing key, the bootstrap administrator password, the OIDC state signing key, the database password and the
+Orleans role password (`postgresql.orleans.password`) each take exactly one source:
 
 | Source | Meaning |
 |---|---|
@@ -562,7 +562,7 @@ An inline `secrets.jwtSigningKey.value` is rejected when it is one of `changeme`
 `your-jwt-signing-key`, `your-jwt-signing-key-min-32-chars`, `your-secure-password`, `placeholder`, `replace-me`,
 `todo`, `<changeme>` or `<placeholder>`, compared case-insensitively. An inline `secrets.bootstrapAdminPassword.value`
 is rejected for the same strings except the two `your-jwt-signing-key` ones, and also for `admin`, `admin123`,
-`admin123!`, `password`, `devpassword` and `devpassword123`. An inline `database.password.value` is rejected for `changeme`,
+`admin123!`, `password`, `devpassword` and `devpassword123`. An inline `database.password.value` and an inline `postgresql.orleans.password.value` are rejected for `changeme`,
 `your-secret-here`, `your-secure-password`, `placeholder`, `replace-me`, `todo`, `<changeme>` and `<placeholder>`. The
 other secrets are not compared with these lists, so generate every value.
 
@@ -596,8 +596,8 @@ older versions until no key-ring row refers to them.
 
 ### Secrets from a provider
 
-The database password, the JWT signing key, the bootstrap administrator password, the OIDC state signing key and the
-optional plugin index token accept provider references. Configure the providers with `secretProviders`. The chart
+The database password, the Orleans role password (`postgresql.orleans.password`), the JWT signing key, the bootstrap
+administrator password, the OIDC state signing key and the optional plugin index token accept provider references. Configure the providers with `secretProviders`. The chart
 mounts authentication material as files and passes the index token through `backend.extraEnv`:
 
 ```yaml
@@ -849,7 +849,7 @@ databaseMigration:
 | `backoffLimit` | Retries of the Job |
 | `runMigrationsOnStartup` | Also migrate during pod start. With `false`, only the Job migrates. With `enabled: false`, set it to `true`, or nothing migrates and the serving replica exits with code 75 |
 
-The Job runs `--migrate-only`, which reads the database password, the bootstrap administrator password and the Data
+The Job runs `--migrate-only`, which reads the database password, the Orleans role password, the bootstrap administrator password and the Data
 Protection key-encryption keys when they are set. It mounts neither the JWT, the
 OIDC state key nor the cluster Ask key (`cluster.ask.keySource`), but the render still requires `secrets.oidcStateSigningKey` to have a source. The backend keeps its
 regular release ServiceAccount, and the Job uses the separate hook account. For Vault Kubernetes auth, bind the role to

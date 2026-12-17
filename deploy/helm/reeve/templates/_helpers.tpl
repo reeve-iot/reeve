@@ -1712,6 +1712,7 @@ Kubernetes Secret / external secret store without inline values.
 {{- $bootstrapPasswordNormalized := $bootstrapPassword | lower }}
 {{- $databasePassword := .Values.database.password.value | default "" | trim }}
 {{- $databasePasswordNormalized := $databasePassword | lower }}
+{{- $orleansPasswordNormalized := .Values.postgresql.orleans.password.value | default "" | trim | lower }}
 
 {{- if not (or .Values.secrets.jwtSigningKey.existingSecret .Values.secrets.jwtSigningKey.externalSecret .Values.secrets.jwtSigningKey.file .Values.secrets.jwtSigningKey.ref) }}
 {{- if not $jwtSigningKey }}{{- fail "SECURITY: configure exactly one of secrets.jwtSigningKey.value, existingSecret, externalSecret, or file." }}{{- end }}
@@ -1741,6 +1742,9 @@ Kubernetes Secret / external secret store without inline values.
 {{- end }}
 {{- if or (eq $databasePasswordNormalized "changeme") (eq $databasePasswordNormalized "your-secret-here") (eq $databasePasswordNormalized "your-secure-password") (eq $databasePasswordNormalized "placeholder") (eq $databasePasswordNormalized "replace-me") (eq $databasePasswordNormalized "todo") (eq $databasePasswordNormalized "<changeme>") (eq $databasePasswordNormalized "<placeholder>") }}
 {{- fail "SECURITY: database.password.value is set to a known placeholder value. Set a strong password." }}
+{{- end }}
+{{- if has $orleansPasswordNormalized (list "changeme" "your-secret-here" "your-secure-password" "placeholder" "replace-me" "todo" "<changeme>" "<placeholder>") }}
+{{- fail "SECURITY: postgresql.orleans.password.value is set to a known placeholder value. Set a strong password." }}
 {{- end }}
 
 {{- end }}
