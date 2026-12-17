@@ -381,7 +381,7 @@
     },
     "workloadOrchestrator": {
       "title": "Workload orchestrator selection",
-      "description": "The selected provider and the image and probe policy, applied as a versioned snapshot. The provider must be one the served provider list configures, and moving it waits while instances run on the current one. Consent for a workload is never declared. The global reconciliation pause is not part of this section.",
+      "description": "The selected provider and the registry mirrors, applied as a versioned snapshot. The provider must be one the served provider list configures, and moving it waits while instances run on the current one. Consent for a workload is never declared. The global reconciliation pause is not part of this section.",
       "type": "object",
       "required": ["Provider"],
       "properties": {

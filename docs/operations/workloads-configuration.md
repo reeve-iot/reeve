@@ -178,6 +178,8 @@ refused as a shape error naming the provider. To declare a provider with no real
 | `Provider` | required | `docker`, `kubernetes` or `manual`. There is no automatic detection, and an empty value is refused |
 | `Mirrors` | empty | A list of `MatchRegistry` and `MirrorRegistry` |
 
+The former `AllowUnpinnedImages` key no longer exists. A declaration that still names it is refused, naming the key, and the previously applied version keeps serving until the key is deleted.
+
 ```json
 {
   "Managed": {

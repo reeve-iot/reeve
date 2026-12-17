@@ -71,6 +71,8 @@ public sealed record DeclaredWorkloadOrchestrator
 {
     public string? Provider { get; set; }
 
+    public bool? AllowUnpinnedImages { get; set; }
+
     public List<DeclaredRegistryMirror>? Mirrors { get; set; }
 }
 

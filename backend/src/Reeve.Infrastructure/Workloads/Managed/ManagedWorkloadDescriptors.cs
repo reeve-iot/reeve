@@ -98,6 +98,8 @@ public sealed class WorkloadOrchestratorDescriptor : IAppliedSnapshotDescriptor<
             problems.Add($"Provider is required; name one of {string.Join(", ", CompiledInProviders)}");
         else if (!CompiledInProviders.Contains(declared.Provider.Trim(), StringComparer.OrdinalIgnoreCase))
             problems.Add($"Provider '{declared.Provider}' is not a provider of this build; name one of {string.Join(", ", CompiledInProviders)}");
+        if (declared.AllowUnpinnedImages is not null)
+            problems.Add("AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the key");
         var mirrors = declared.Mirrors ?? [];
         for (var index = 0; index < mirrors.Count; index++)
         {

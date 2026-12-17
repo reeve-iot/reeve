@@ -9,9 +9,10 @@ checked against.
 
 Upgrading:
 
-- **Remove `Managed:WorkloadOrchestrator:AllowUnpinnedImages`.** The setting no longer exists and a section that
-  still names it is refused. Drop the key, and the `allowUnpinnedImages` field from any script that calls the
-  selection endpoint
+- **Remove `Managed:WorkloadOrchestrator:AllowUnpinnedImages`.** The setting no longer exists. A declaration that
+  still names it is refused with "AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the key", and the
+  version already applied keeps serving until the key is deleted. The selection endpoint ignores an
+  `allowUnpinnedImages` field, so dropping it from a script is optional
   ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1100)).
 - **A pooled plugin's log lines are in the pool's own log.** The pool writes them to its output under the plugin's
   category (`Plugin.<plugin type id>.<subject id>`) instead of sending them to the backend, so read them in the log of
@@ -220,12 +221,11 @@ Upgrading:
   ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1100)) and never refuses a product image for
   having no digest, so Reeve's own images (`plugin-pool`, `media-plane`, `matter-bridge`) always render at the running
   version's tag, and `Workloads:ProductImages:Components:<component>:Digest` still pins one
-  ([workloads configuration](docs/operations/workloads-configuration.md#selection)). The `allowUnpinnedImages` field
+  ([workloads configuration](docs/operations/workloads-configuration.md#settings)). The `allowUnpinnedImages` field
   of `PUT /api/integrations/workload-orchestrator/selection` and its response, the setting's checkbox in the
-  workload settings and its schema entry are gone. A stored `allowUnpinnedImages` value is read and dropped at the
-  next save of the selection. A `Managed:WorkloadOrchestrator:AllowUnpinnedImages` key left in the configuration is
-  refused with "AllowUnpinnedImages is not a setting of Managed:WorkloadOrchestrator", and the section stays unapplied
-  until the key is removed.
+  workload settings and its schema entry are gone. A stored `allowUnpinnedImages` value is ignored and not written again. A
+  `Managed:WorkloadOrchestrator:AllowUnpinnedImages` key left in the configuration is refused as described under
+  Upgrading, and an applied version that holds the key still loads and serves.
 - **Breaking:** the WebAssembly plugin lane. A plugin is a native .NET plugin that runs in a plugin pool; a manifest
   without a `dllAssetName` is refused at install. The backend no longer bundles the Extism runtime, no longer reads
   `Plugins:RequireSignatureWasm` and no longer exports the `Reeve.Wasm` meter, the chart no longer sets

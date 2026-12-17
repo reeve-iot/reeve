@@ -294,7 +294,9 @@ Reeve. Reeve's own images (`plugin-pool`, `media-plane`, `matter-bridge`) follow
 `Workloads:ProductImages:Components:<component>:Digest` pins one
 ([workloads configuration](workloads-configuration.md#settings)). A stored `allowUnpinnedImages` value in the workload
 settings is ignored and not written again. A `Managed:WorkloadOrchestrator` section that still holds an
-`AllowUnpinnedImages` key is refused as an unknown setting until the key is removed. No workload is applied again.
+`AllowUnpinnedImages` key is refused with "AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the
+key". The version applied before keeps serving, even when it holds the key, until you delete the key and the new
+declaration activates. No workload is applied again.
 
 ### The workloads library is 1.9.1
 
