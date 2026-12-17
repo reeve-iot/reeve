@@ -494,11 +494,15 @@ never mis-attributed.
   its entries each wait their 30 s, the gateway closes the session after the stall bound and the reconnect sends the
   snapshot again. A failed call drops its frame, logs one error per
   plugin instance every 10 minutes, and again after the instance's lifecycle changes on this replica (a local start or
-  stop, or a new incarnation at the host), and leaves the session open. A call that failed because the pool has no host or
-  is not connected (a pool restarting) logs at Warning instead, under its own 10-minute mute per plugin instance, so that
-  it does not hide an Error of the same instance: the start of the instance after the pool returns resyncs the sessions
-  and re-asserts the dropped frame. A plugin's observation delivery, checkpoint and restore calls that fail for the same
-  reason log at Warning as well, and the observation gap that follows recovers them.
+  stop, or a new incarnation at the host), and leaves the session open. A call that failed because the pool has no host or is not
+  connected (a pool restarting) logs at Warning instead, under its own 10-minute mute per plugin instance, so that
+  it does not hide an Error of the same instance. So does a call the relay refused while the cluster changes: `gone`,
+  `not-host` and `not-admitted` (a plugin roll or an instance restart), `forward_not_taken` and `build_mismatch` (a backend
+  rolling upgrade, which clears when the upgrade finishes; System status flags mixed builds) and `host_fenced` (the host
+  replica is fenced, which clears when it is readmitted). The start of the instance after the pool returns resyncs the
+  sessions and re-asserts the dropped frame. A plugin's observation delivery, checkpoint creation and restore calls
+  follow the same Warning rule, and the observation gap that follows recovers them. `forward_too_large`,
+  `forward_refused` and `forward_failed` stay at Error.
 - A frame for an instance whose pool has no host this replica knows is dropped with a warning that names the pool and says
   no replica hosts it or the host is not known. When another replica hosts the pool but this replica's table does not yet
   hold the instance, the warning says the instance is not running.

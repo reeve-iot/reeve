@@ -40,7 +40,8 @@ internal sealed partial class InstalledSignatureRevalidation(
             repo.SignedByIdentifier,
             trustedKeys ?? await trustedKeysSource.ReadAsync(cancellationToken));
 
-        var onDiskByType = await GroupOnDiskByTypeAsync(repo, versionDirs, cancellationToken);
+        var installedVersions = await RetiredSignatureRelevance.InstalledVersionsAsync(db, repo.Id, cancellationToken);
+        var onDiskByType = await GroupOnDiskByTypeAsync(repo, versionDirs, installedVersions, cancellationToken);
         if (onDiskByType.Count == 0) return 0;
 
         var installations = await db.PluginInstallations
@@ -74,7 +75,7 @@ internal sealed partial class InstalledSignatureRevalidation(
     }
 
     private async Task<Dictionary<string, List<OnDiskVersion>>> GroupOnDiskByTypeAsync(
-        PluginRepository repo, string[] versionDirs, CancellationToken cancellationToken)
+        PluginRepository repo, string[] versionDirs, IReadOnlySet<string> installedVersions, CancellationToken cancellationToken)
     {
         var manifestByVersion = (await db.PluginRepositoryReleases.AsNoTracking()
                 .Where(r => r.RepositoryId == repo.Id)
@@ -86,7 +87,7 @@ internal sealed partial class InstalledSignatureRevalidation(
         var onDiskByType = new Dictionary<string, List<OnDiskVersion>>(StringComparer.Ordinal);
         foreach (var dir in versionDirs)
         {
-            if (ReadOnDiskVersion(repo, dir, manifestByVersion) is not { } onDisk) continue;
+            if (ReadOnDiskVersion(repo, dir, manifestByVersion, installedVersions) is not { } onDisk) continue;
             if (!onDiskByType.TryGetValue(onDisk.Manifest.PluginTypeId, out var forType))
                 onDiskByType[onDisk.Manifest.PluginTypeId] = forType = [];
             forType.Add(onDisk);
@@ -95,7 +96,7 @@ internal sealed partial class InstalledSignatureRevalidation(
         return onDiskByType;
     }
 
-    private OnDiskVersion? ReadOnDiskVersion(PluginRepository repo, string dir, Dictionary<string, string> manifestByVersion)
+    private OnDiskVersion? ReadOnDiskVersion(PluginRepository repo, string dir, Dictionary<string, string> manifestByVersion, IReadOnlySet<string> installedVersions)
     {
         var version = Path.GetFileName(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         if (!manifestByVersion.TryGetValue(version, out var manifestJson)) return null;
@@ -105,7 +106,8 @@ internal sealed partial class InstalledSignatureRevalidation(
         catch (PluginInstallFailedException ex)
         {
             if (ex.Reason == Reeve.Application.Versioning.PluginManifestEra.SignatureRetiredCode)
-                logger.LogWarning(
+                logger.Log(
+                    RetiredSignatureRelevance.Matters(version, installedVersions, null) ? LogLevel.Warning : LogLevel.Debug,
                     "Signing-key revalidation: version {Version} of repository {RepositoryId} is not revalidated ({Reason}); its signature verdict is left untouched. {Detail}",
                     version, repo.Id, ex.Reason, ex.Message);
             return null;
