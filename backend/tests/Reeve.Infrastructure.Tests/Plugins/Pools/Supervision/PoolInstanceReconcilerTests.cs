@@ -103,7 +103,6 @@ public sealed class PoolInstanceReconcilerTests
     [Theory]
     [InlineData("unconfirmed")]
     [InlineData("unreachable")]
-    [InlineData("refused")]
     [InlineData("throws")]
     public async Task A_reload_that_is_not_settled_puts_the_instance_back_and_is_logged_at_warning(string answer)
     {
@@ -113,7 +112,6 @@ public sealed class PoolInstanceReconcilerTests
         {
             "unconfirmed" => Task.FromResult<PoolOperation>(new PoolOperation.Unconfirmed("late")),
             "unreachable" => Task.FromResult<PoolOperation>(new PoolOperation.Unreachable("away")),
-            "refused" => Task.FromResult<PoolOperation>(new PoolOperation.Refused("instance_start_failed", "broke")),
             _ => Task.FromException<PoolOperation>(new InvalidOperationException("broke")),
         });
         var reconciler = Reconciler();
@@ -123,6 +121,50 @@ public sealed class PoolInstanceReconcilerTests
 
         reaper.Received(1).PutBack(reaped);
         log.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
+    }
+
+    [Theory]
+    [InlineData("notplaced")]
+    [InlineData("refused")]
+    [InlineData("notrunning")]
+    public async Task A_reload_the_pool_answers_finally_is_not_put_back(string answer)
+    {
+        Reaped(Reap());
+        operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<PoolOperation>(answer switch
+        {
+            "notplaced" => new PoolOperation.NotPlaced("no pool"),
+            "refused" => new PoolOperation.Refused("instance_start_failed", "broke"),
+            _ => new PoolOperation.Refused("instance_not_running", "not running"),
+        }));
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.WhenReloadedAsync();
+
+        reaper.DidNotReceiveWithAnyArgs().PutBack(default!);
+    }
+
+    [Fact]
+    public async Task A_stale_refusal_is_put_back_and_so_is_an_instance_whose_row_is_gone_or_whose_type_left_the_pool_not()
+    {
+        var reaped = Reap();
+        Reaped(reaped);
+        operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<PoolOperation>(new PoolOperation.Refused(PoolOperations.Stale, "changed")));
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.WhenReloadedAsync();
+        reaper.Received(1).PutBack(reaped);
+
+        reaper.ClearReceivedCalls();
+        operations.ClearReceivedCalls();
+        Generation(42, installed: "1.0.0", assigned: false);
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.WhenReloadedAsync();
+
+        await operations.DidNotReceiveWithAnyArgs().OperateAsync(default, default, default);
+        reaper.DidNotReceiveWithAnyArgs().PutBack(default!);
     }
 
     [Fact]
@@ -162,12 +204,12 @@ public sealed class PoolInstanceReconcilerTests
         new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
         incarnation);
 
-    private void Generation(long head, string? installed)
+    private void Generation(long head, string? installed, bool assigned = true)
     {
         var generation = Substitute.For<IGeneration>();
         generation.Head.Returns(head);
         generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 2) }.ToFrozenDictionary()));
-        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).Returns(new PluginPoolAssignmentState(new Dictionary<string, string> { [Type] = PoolId }.ToFrozenDictionary()));
+        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).Returns(new PluginPoolAssignmentState((assigned ? new Dictionary<string, string> { [Type] = PoolId } : []).ToFrozenDictionary()));
         generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(
             (installed is null ? [] : new Dictionary<string, PluginTypeEntry> { [Type] = new(Type, null, installed, null, null) }).ToFrozenDictionary()));
         generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));

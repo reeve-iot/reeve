@@ -87,7 +87,7 @@ internal sealed partial class PoolInstanceReconciler(
 
     private async Task ReloadAsync(ReapedInstance reaped, CancellationToken cancellationToken)
     {
-        if (reaped.Incarnation is { } before && proxies.StateOf(reaped.InstanceId) is InstanceState.Running running && running.Incarnation != before)
+        if (!StillInItsPool(reaped) || (reaped.Incarnation is { } before && proxies.StateOf(reaped.InstanceId) is InstanceState.Running running && running.Incarnation != before))
         {
             return;
         }
@@ -95,12 +95,12 @@ internal sealed partial class PoolInstanceReconciler(
         try
         {
             var answer = await operations.OperateAsync(reaped.InstanceId, PoolOperationKind.Reload, cancellationToken).ConfigureAwait(false);
-            if (answer is PoolOperation.Accepted or PoolOperation.Refused { Code: OperatorCodes.NotRunning or OperatorCodes.NotEnabled })
+            if (!IsTransient(answer))
             {
                 return;
             }
 
-            reaper.PutBack(reaped);
+            PutBackWhileInItsPool(reaped);
             LogNotReloaded(logger, reaped.InstanceId, answer.GetType().Name);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -108,9 +108,36 @@ internal sealed partial class PoolInstanceReconciler(
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            reaper.PutBack(reaped);
+            PutBackWhileInItsPool(reaped);
             LogNotReloadedFailed(logger, exception, reaped.InstanceId);
         }
+    }
+
+    private static bool IsTransient(PoolOperation answer) => answer switch
+    {
+        PoolOperation.Unreachable or PoolOperation.Unconfirmed => true,
+        PoolOperation.Refused { Code: PoolOperations.Stale } => true,
+        _ => false,
+    };
+
+    private void PutBackWhileInItsPool(ReapedInstance reaped)
+    {
+        if (StillInItsPool(reaped))
+        {
+            reaper.PutBack(reaped);
+        }
+    }
+
+    private bool StillInItsPool(ReapedInstance reaped)
+    {
+        if (generations.Current is not { } generation)
+        {
+            return true;
+        }
+
+        var inputs = DesiredInputs.Of(generation);
+        return inputs.Instances.Rows.TryGetValue(reaped.InstanceId, out var row)
+            && string.Equals(inputs.Assignments.TryPoolOf(row.PluginTypeId), reaped.PoolId, StringComparison.Ordinal);
     }
 
     private async Task RecordLossesAsync(CancellationToken cancellationToken)
