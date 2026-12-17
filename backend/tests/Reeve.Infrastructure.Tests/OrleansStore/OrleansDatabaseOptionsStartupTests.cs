@@ -46,6 +46,17 @@ public sealed class OrleansDatabaseOptionsStartupTests
     }
 
     [Fact]
+    public async Task A_connection_without_a_password_is_refused_and_never_borrows_the_application_password()
+    {
+        using var provider = Provider(Primary, "Host=db;Port=5432;Database=reeve_orleans;Username=reeve_orleans");
+
+        var start = () => StartupOptionsValidation.ValidateAsync(provider);
+
+        (await start.Should().ThrowAsync<Exception>())
+            .Which.ToString().Should().Contain("Orleans:Password is not set").And.Contain("never borrows");
+    }
+
+    [Fact]
     public async Task The_application_database_is_refused()
     {
         using var provider = Provider(Primary, Primary.Replace("Password=p", "Password=other", StringComparison.Ordinal));

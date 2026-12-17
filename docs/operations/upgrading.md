@@ -371,7 +371,7 @@ A database outside the recognised schema states of the cluster library is refuse
 | Setting | Requirement |
 |---|---|
 | PostgreSQL | 18 or newer. The cluster library's migration refuses an older server. |
-| `ConnectionStrings:Orleans` | Required: a database of its own with its own role, created before the upgrade ([the Orleans database](deployment.md#the-orleans-database)). The migration job or the first replica that migrates installs the store in it; a replica that does not migrate refuses to start while it is not installed. An existing Compose volume does not run the init script, so create the role and the database by hand. |
+| `ConnectionStrings:Orleans` | Required: an empty database of its own (`TEMPLATE template0`) with its own role and password, created before the upgrade ([the Orleans database](deployment.md#the-orleans-database)). The migration job or the first replica that migrates installs the store in it; a replica that does not migrate refuses to start while it is not installed. An existing Compose volume does not run the init script, so create the role and the database by hand and run `bootstrap-secrets.sh` for `secrets/orleans-password`. A release that changes the Orleans package or the store revision (the changelog says so) is a full stop: the store is dropped and installed again only after every replica is stopped, and a build that meets the old store while other replicas run refuses to start. |
 | Redis | 8.4 or newer. A backend whose Redis reports an older version refuses to start and names it. |
 | `statement_timeout` | 0 for the cluster library's role, the application's role, the database and the session. |
 | `transaction_timeout` | 0 as well. |

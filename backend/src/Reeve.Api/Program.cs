@@ -493,8 +493,10 @@ builder.Services.AddSingleton<IHostedService>(sp => ActivatorUtilities.CreateIns
     sp, bootStateAtStartup.ConsecutiveFailures));
 var app = builder.Build();
 
-static async Task InitializeDatabasesAsync(WebApplication host)
+static async Task InitializeDatabasesAsync(WebApplication host, bool installOrleansStore = true)
 {
+    var orleansStore = host.Services.GetRequiredService<OrleansStoreInstaller>();
+    await orleansStore.CheckReachableAsync();
     await StartupWindow.RunAsync(
         host.Services.GetRequiredService<IHostWindowCheck>(),
         async () => await host.Services.GetRequiredService<IClusterMigrationRunner>().MigrateAsync(),
@@ -504,7 +506,14 @@ static async Task InitializeDatabasesAsync(WebApplication host)
             var initializer = scope.ServiceProvider.GetRequiredService<ReeveDatabaseInitializer>();
             await initializer.InitializeAsync();
         });
-    await host.Services.GetRequiredService<OrleansStoreInstaller>().EnsureAsync();
+    if (installOrleansStore)
+    {
+        await orleansStore.EnsureAsync();
+    }
+    else
+    {
+        await orleansStore.VerifyAsync();
+    }
 }
 
 if (args.Contains(migrateOnlyFlag))
@@ -552,7 +561,7 @@ if (sweepReport is not null)
 {
     try
     {
-        Environment.Exit(await CompilationSweepCommand.RunAsync(app, InitializeDatabasesAsync, sweepReport));
+        Environment.Exit(await CompilationSweepCommand.RunAsync(app, host => InitializeDatabasesAsync(host, installOrleansStore: false), sweepReport));
     }
     catch (HostWindowRefusedException ex)
     {

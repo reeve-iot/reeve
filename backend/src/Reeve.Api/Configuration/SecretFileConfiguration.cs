@@ -160,14 +160,15 @@ internal static class SecretFileConfiguration
 
         if (Password("Database:Password") is { } databasePassword)
         {
-            foreach (var key in new[] { "ConnectionStrings:PrimaryDatabase", "ConnectionStrings:ReplicaDatabase", OrleansConnectionKey })
+            foreach (var key in new[] { "ConnectionStrings:PrimaryDatabase", "ConnectionStrings:ReplicaDatabase" })
             {
                 if (string.IsNullOrEmpty(configuration[key])) continue;
-                var connection = new NpgsqlConnectionStringBuilder(configuration[key]);
-                if (key == OrleansConnectionKey && !string.IsNullOrEmpty(connection.Password)) continue;
-                connection.Password = databasePassword;
-                data[key] = connection.ConnectionString;
+                data[key] = new NpgsqlConnectionStringBuilder(configuration[key]) { Password = databasePassword }.ConnectionString;
             }
+        }
+        if (Password("Orleans:Password") is { } orleansPassword && !string.IsNullOrEmpty(configuration[OrleansConnectionKey]))
+        {
+            data[OrleansConnectionKey] = new NpgsqlConnectionStringBuilder(configuration[OrleansConnectionKey]) { Password = orleansPassword }.ConnectionString;
         }
         if (Password("Redis:Password") is { } redisPassword && !string.IsNullOrEmpty(configuration["Redis:ConnectionString"]))
         {

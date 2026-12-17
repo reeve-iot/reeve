@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using Reeve.Infrastructure.Cluster.HostWindow;
 using Reeve.Infrastructure.OrleansStore;
 using Xunit;
 
@@ -25,7 +26,7 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
     {
         await using var connection = new NpgsqlConnection(AdminConnectionString);
         await connection.OpenAsync();
-        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{databaseName}\"", connection);
+        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{databaseName}\" TEMPLATE template0", connection);
         await create.ExecuteNonQueryAsync();
     }
 
@@ -37,9 +38,19 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
         await drop.ExecuteNonQueryAsync();
     }
 
-    private OrleansStoreInstaller Installer() => new(
+    private OrleansStoreInstaller Installer(bool otherMembersLive = false) => new(
         Options.Create(new OrleansDatabaseOptions { ConnectionString = StoreConnectionString }),
+        new FixedWindow(otherMembersLive),
         NullLogger<OrleansStoreInstaller>.Instance);
+
+    private sealed class FixedWindow(bool otherMembersLive) : IHostWindowCheck
+    {
+        public Task DecideAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task RaiseFloorAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<bool> OtherMembersLiveAsync(CancellationToken cancellationToken) => Task.FromResult(otherMembersLive);
+    }
 
     private async Task<object?> ScalarAsync(string sql)
     {
@@ -65,7 +76,7 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
     {
         var action = await Installer().EnsureAsync(First);
 
-        action.Should().Be(OrleansStoreAction.Install);
+        action.Should().Be(new OrleansStoreAction.Install());
         (await TableExistsAsync("orleansmembershiptable")).Should().BeTrue();
         (await TableExistsAsync("orleansmembershipversiontable")).Should().BeTrue();
         (await TableExistsAsync("orleansstorage")).Should().BeTrue();
@@ -81,7 +92,7 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
 
         var action = await Installer().EnsureAsync(First);
 
-        action.Should().Be(OrleansStoreAction.Keep);
+        action.Should().Be(new OrleansStoreAction.Keep());
         (await TableExistsAsync("marker")).Should().BeTrue("a kept store is not dropped");
     }
 
@@ -93,7 +104,7 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
 
         var action = await Installer().EnsureAsync(Second);
 
-        action.Should().Be(OrleansStoreAction.Recreate);
+        action.Should().Be(new OrleansStoreAction.Recreate());
         (await TableExistsAsync("marker")).Should().BeFalse("a recreated store starts empty");
         (await TableExistsAsync("orleansmembershiptable")).Should().BeTrue();
         (await ScalarAsync("SELECT count(*) FROM reeve_orleans_store")).Should().Be(1L);
@@ -107,9 +118,56 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
 
         var actions = await Task.WhenAll(boots);
 
-        actions.Count(action => action == OrleansStoreAction.Install).Should().Be(1);
-        actions.Count(action => action == OrleansStoreAction.Keep).Should().Be(3);
+        actions.Count(action => action is OrleansStoreAction.Install).Should().Be(1);
+        actions.Count(action => action is OrleansStoreAction.Keep).Should().Be(3);
         (await ScalarAsync("SELECT count(*) FROM reeve_orleans_store")).Should().Be(1L);
+    }
+
+    [Fact]
+    public async Task A_database_that_holds_a_foreign_table_is_not_installed_into()
+    {
+        await ExecuteAsync("CREATE TABLE foreign_thing (id int)");
+
+        var ensure = () => Installer().EnsureAsync(First);
+
+        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*foreign_thing*not Orleans'*");
+        (await TableExistsAsync("orleansmembershiptable")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_store_in_a_database_with_an_extension_is_not_recreated()
+    {
+        await Installer().EnsureAsync(First);
+        await ExecuteAsync("CREATE EXTENSION citext; CREATE TABLE marker (id int)");
+
+        var ensure = () => Installer().EnsureAsync(Second);
+
+        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*extension citext*");
+        (await TableExistsAsync("marker")).Should().BeTrue("a refused recreate drops nothing");
+        (await ScalarAsync("SELECT version FROM reeve_orleans_store")).Should().Be(First.Value);
+    }
+
+    [Fact]
+    public async Task A_version_change_is_refused_while_other_replicas_are_live()
+    {
+        await Installer().EnsureAsync(First);
+        await ExecuteAsync("CREATE TABLE marker (id int)");
+
+        var ensure = () => Installer(otherMembersLive: true).EnsureAsync(Second);
+
+        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*take the full stop*");
+        (await TableExistsAsync("marker")).Should().BeTrue("a refused recreate drops nothing");
+        (await ScalarAsync("SELECT version FROM reeve_orleans_store")).Should().Be(First.Value);
+    }
+
+    [Fact]
+    public async Task A_store_at_the_same_version_is_kept_while_other_replicas_are_live()
+    {
+        await Installer().EnsureAsync(First);
+
+        var action = await Installer(otherMembersLive: true).EnsureAsync(First);
+
+        action.Should().Be(new OrleansStoreAction.Keep());
     }
 
     [Fact]

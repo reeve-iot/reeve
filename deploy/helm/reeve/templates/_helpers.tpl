@@ -1201,15 +1201,28 @@ in reeve.postgresql.connectionString.
 {{- end }}
 
 {{/*
-The Orleans database connection string, read whole from the Secret named by postgresql.orleans.existingSecret.
-Rendered into the backend pods and the migration Job, which installs the Orleans store.
+The Orleans database connection string. The user name and password come from the Secret named by
+postgresql.orleans.existingSecret and are expanded into the string through $(VAR), the way the application's CNPG
+string is built; the server is the one of postgresql.external. Rendered into the backend pods and the migration Job,
+which installs the Orleans store.
 */}}
 {{- define "reeve.postgresql.orleansEnv" -}}
-- name: ConnectionStrings__Orleans
+- name: ORLEANS_DB_USER
   valueFrom:
     secretKeyRef:
       name: {{ .Values.postgresql.orleans.existingSecret | quote }}
-      key: {{ .Values.postgresql.orleans.existingSecretKey | quote }}
+      key: {{ .Values.postgresql.orleans.usernameKey | quote }}
+- name: ORLEANS_DB_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.postgresql.orleans.existingSecret | quote }}
+      key: {{ .Values.postgresql.orleans.passwordKey | quote }}
+- name: ConnectionStrings__Orleans
+  {{- if .Values.postgresql.external.useCnpgSecret }}
+  value: "Host=$(DB_HOST);Port=$(DB_PORT);Database={{ .Values.postgresql.orleans.database }};Username=$(ORLEANS_DB_USER);Password=$(ORLEANS_DB_PASSWORD)"
+  {{- else }}
+  value: "Host={{ .Values.postgresql.external.host }};Port={{ include "reeve.postgresql.port" . }};Database={{ .Values.postgresql.orleans.database }};Username=$(ORLEANS_DB_USER);Password=$(ORLEANS_DB_PASSWORD)"
+  {{- end }}
 {{- end }}
 
 {{/*

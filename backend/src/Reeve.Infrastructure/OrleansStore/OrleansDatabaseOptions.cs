@@ -17,9 +17,14 @@ public sealed class OrleansDatabaseOptionsValidator(IConfiguration configuration
     public const string MissingText =
         "ConnectionStrings:Orleans is required. Reeve keeps its plugin pools' Orleans clusters in a database of its own, "
         + "never in the application database. On the same PostgreSQL server create a role and a database for it: "
-        + "CREATE ROLE reeve_orleans LOGIN PASSWORD '<password>'; CREATE DATABASE reeve_orleans OWNER reeve_orleans; "
+        + "CREATE ROLE reeve_orleans LOGIN PASSWORD '<password>'; CREATE DATABASE reeve_orleans OWNER reeve_orleans TEMPLATE template0; "
         + "then set ConnectionStrings:Orleans (the environment variable ConnectionStrings__Orleans) to a connection "
         + "string for that role and database.";
+
+    public const string PasswordText =
+        "ConnectionStrings:Orleans has no password and Orleans:Password is not set. The Orleans role has credentials of its own "
+        + "and never borrows the application database's: put the password in the connection string, or set Orleans:Password "
+        + "(the environment variable Orleans__Password, or Orleans__Password_FILE or Orleans__Password_REF).";
 
     public const string SharedText =
         "ConnectionStrings:Orleans names the application database. The Orleans store is dropped and recreated when "
@@ -29,6 +34,7 @@ public sealed class OrleansDatabaseOptionsValidator(IConfiguration configuration
     public ValidateOptionsResult Validate(string? name, OrleansDatabaseOptions options) => options.ConnectionString switch
     {
         var text when string.IsNullOrWhiteSpace(text) => ValidateOptionsResult.Fail(MissingText),
+        { } text when string.IsNullOrEmpty(new NpgsqlConnectionStringBuilder(text).Password) => ValidateOptionsResult.Fail(PasswordText),
         { } text when IsApplicationDatabase(text) => ValidateOptionsResult.Fail(SharedText),
         _ => ValidateOptionsResult.Success,
     };

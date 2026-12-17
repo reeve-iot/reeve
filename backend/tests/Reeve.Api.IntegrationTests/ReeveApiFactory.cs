@@ -29,7 +29,6 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Discovery.Mdns;
 using Reeve.Infrastructure.Integrations;
-using Reeve.Infrastructure.OrleansStore;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
@@ -709,11 +708,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 var initializer = scope.ServiceProvider.GetRequiredService<ReeveDatabaseInitializer>();
                 await initializer.InitializeAsync();
 
-                if (firstTime)
-                {
-                    await scope.ServiceProvider.GetRequiredService<OrleansStoreInstaller>().EnsureAsync();
-                }
-                else
+                if (!firstTime)
                 {
                     await RestoreMigrationSeededRowsAsync();
                 }

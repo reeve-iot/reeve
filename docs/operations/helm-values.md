@@ -79,18 +79,25 @@ A superuser must create the TimescaleDB extension before the first start.
 
 The backend and the migration Job also need `ConnectionStrings__Orleans`, the connection string of the Orleans database
 that holds the plugin pools' clusters. It is a database of its own with its own role on the same server, never the
-application database. The chart reads the whole string from the Secret named by `postgresql.orleans.existingSecret`,
-under `postgresql.orleans.existingSecretKey`. The defaults are:
+application database and never with the application's password. The chart builds the string from the server of
+`postgresql.external` and from the role's user name and password, which it reads from the Secret named by
+`postgresql.orleans.existingSecret` and expands through `$(VAR)`, the way it builds the application's CloudNativePG
+string, so the password lives in that one Secret:
 
 ```yaml
 postgresql:
   orleans:
-    existingSecret: "reeve-orleans"
-    existingSecretKey: connection-string
+    database: reeve_orleans
+    existingSecret: "reeve-orleans-role"
+    usernameKey: username
+    passwordKey: password
 ```
 
-With the default CloudNativePG install, add a `Database` resource and a managed role beside the cluster, and a Secret
-with the string. The password Secret of the role is of type `kubernetes.io/basic-auth`:
+A pod whose Secret does not exist stays in `CreateContainerConfigError`; create the Secret before the install. The
+password must not contain `;` or `=`.
+
+With the default CloudNativePG install, add a `Database` resource and a managed role beside the cluster. The password
+Secret of the role is of type `kubernetes.io/basic-auth`, which is the Secret the chart reads:
 
 ```yaml
 apiVersion: postgresql.cnpg.io/v1
@@ -100,6 +107,7 @@ metadata:
 spec:
   name: reeve_orleans
   owner: reeve_orleans
+  template: template0
   cluster:
     name: reeve-db
 ---
@@ -111,13 +119,6 @@ type: kubernetes.io/basic-auth
 stringData:
   username: reeve_orleans
   password: "<password>"
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: reeve-orleans
-stringData:
-  connection-string: "Host=reeve-db-rw;Port=5432;Database=reeve_orleans;Username=reeve_orleans;Password=<password>"
 ```
 
 and in the `Cluster`:
@@ -133,16 +134,22 @@ spec:
           name: reeve-orleans-role
 ```
 
-On an external server, an operator runs two statements and puts the string in the same Secret:
+On an external server, an operator runs two statements and puts the role's name and password in the same Secret:
 
 ```sql
 CREATE ROLE reeve_orleans LOGIN PASSWORD '<password>';
-CREATE DATABASE reeve_orleans OWNER reeve_orleans;
+CREATE DATABASE reeve_orleans OWNER reeve_orleans TEMPLATE template0;
 ```
 
-The migration Job installs the store, and a backend that the Job did not prepare refuses to start. Everything in the
-database is disposable, so it needs no backup. When the Orleans package or the Reeve store revision changes, the next
-migration drops the schema of this database and installs it again.
+`TEMPLATE template0` keeps the extensions that `template1` may carry (TimescaleDB's image installs it there) out of the
+database: the backend refuses to install into a database that holds an extension, a schema or a table that is not
+Orleans'.
+
+The migration Job installs the store. With `databaseMigration.runMigrationsOnStartup: false`, which is the default,
+the serving pods only check it, so a backend that the Job did not prepare refuses to start. Everything in the database is
+disposable, so it needs no backup. When the Orleans package or the Reeve store revision changes, the release is a full
+stop: the backend refuses to change the store while other replicas are running, and the first start after the stop drops
+the schema of this database and installs it again.
 
 ### Read-replica routing
 

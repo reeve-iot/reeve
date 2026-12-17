@@ -9,12 +9,15 @@ checked against.
 
 Upgrading:
 
-- **Create the Orleans database before you upgrade.** `ConnectionStrings:Orleans` is a new required setting: a database
-  of its own, with its own role, on the PostgreSQL server (never the application database). The backend refuses to start
-  without it and prints the two statements that create it. The migration job installs Orleans' tables in it and every
-  later upgrade of Orleans or of Reeve's store revision drops and installs them again, so it needs no backup. The
-  Compose stacks create it on the first start of an empty data volume; an existing volume needs the role and the
-  database created by hand, and the chart reads the connection string from the Secret `postgresql.orleans.existingSecret`
+- **Create the Orleans database before you upgrade.** `ConnectionStrings:Orleans` is a new required setting: an empty
+  database of its own (`TEMPLATE template0`), with its own role and password, on the PostgreSQL server (never the
+  application database, never its password; `Orleans:Password` takes the password from a secret source). The backend
+  refuses to start without it and prints the two statements that create it. The migration job installs Orleans' tables
+  in it, so it needs no backup. A later release that changes the Orleans package or the store revision drops and
+  installs them again and is a full stop: a build that meets the old store while other replicas run refuses to start.
+  The Compose stacks create the database on the first start of an empty data volume and read `secrets/orleans-password`
+  (run `bootstrap-secrets.sh`); an existing volume needs the role and the database created by hand, and the chart builds
+  the string from the Secret `postgresql.orleans.existingSecret`
   ([the Orleans database](docs/operations/deployment.md#the-orleans-database)).
 - **Remove `Managed:WorkloadOrchestrator:AllowUnpinnedImages`.** The setting no longer exists. A declaration that
   still names it is refused with "AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the key", and the

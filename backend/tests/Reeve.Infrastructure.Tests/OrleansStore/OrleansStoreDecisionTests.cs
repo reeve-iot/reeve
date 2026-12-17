@@ -18,29 +18,49 @@ public sealed class OrleansStoreDecisionTests
         string.Empty,
     ];
 
-    [Fact]
-    public void An_empty_store_is_installed()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_empty_store_is_installed_whoever_else_is_running(bool otherMembersLive)
     {
-        OrleansStoreDecision.Decide(null, Expected).Should().Be(OrleansStoreAction.Install);
+        OrleansStoreDecision.Decide(null, Expected, otherMembersLive).Should().Be(new OrleansStoreAction.Install());
     }
 
-    [Fact]
-    public void A_store_at_the_expected_version_is_kept()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_store_at_the_expected_version_is_kept_whoever_else_is_running(bool otherMembersLive)
     {
-        OrleansStoreDecision.Decide(new StoreVersion("10.4.2+store.1"), Expected).Should().Be(OrleansStoreAction.Keep);
+        OrleansStoreDecision.Decide(new StoreVersion("10.4.2+store.1"), Expected, otherMembersLive)
+            .Should().Be(new OrleansStoreAction.Keep());
     }
 
     [Theory]
     [MemberData(nameof(OtherVersions))]
-    public void A_store_at_any_other_version_is_recreated(string found)
+    public void A_store_at_any_other_version_is_recreated_when_nobody_else_runs(string found)
     {
-        OrleansStoreDecision.Decide(new StoreVersion(found), Expected).Should().Be(OrleansStoreAction.Recreate);
+        OrleansStoreDecision.Decide(new StoreVersion(found), Expected, otherMembersLive: false)
+            .Should().Be(new OrleansStoreAction.Recreate());
+    }
+
+    [Theory]
+    [MemberData(nameof(OtherVersions))]
+    public void A_store_at_any_other_version_is_refused_while_others_run(string found)
+    {
+        var action = OrleansStoreDecision.Decide(new StoreVersion(found), Expected, otherMembersLive: true);
+
+        action.Should().BeOfType<OrleansStoreAction.Refuse>()
+            .Which.Reason.Should().Contain("take the full stop (stop every replica, then start this build)");
     }
 
     [Fact]
-    public void The_current_version_names_the_orleans_package_and_the_store_revision()
+    public void The_scripts_are_those_of_the_orleans_assembly_in_the_build()
     {
-        StoreVersion.Current.Value.Should().EndWith($"+store.{StoreVersion.Revision}");
-        StoreVersion.Current.Value.Should().NotStartWith("+");
+        var loaded = typeof(global::Orleans.Runtime.GrainId).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .Cast<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .Single().InformationalVersion.Split('+')[0];
+
+        OrleansStoreScripts.Tag.Should().Be(loaded, "the embedded scripts are replaced together with the Orleans package");
     }
 }

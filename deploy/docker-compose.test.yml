@@ -7,10 +7,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-reeve_test}
       POSTGRES_USER: ${POSTGRES_USER:-reeve}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-reeve}
+      ORLEANS_PASSWORD: ${ORLEANS_PASSWORD:-reeve-orleans}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
-      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+      - ./postgres-init/10-orleans-database.sh:/docker-entrypoint-initdb.d/10-orleans-database.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-reeve} -d ${POSTGRES_DB:-reeve_test}"]
       interval: 10s

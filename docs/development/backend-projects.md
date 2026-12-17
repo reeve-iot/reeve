@@ -169,16 +169,19 @@ Analyzer severities come from the root `.editorconfig`, which does not set `Trea
 
 ## The Orleans store
 
-`backend/src/Reeve.Infrastructure/Orleans/` installs the database of the plugin pools' Orleans clusters
+`backend/src/Reeve.Infrastructure/OrleansStore/` installs the database of the plugin pools' Orleans clusters
 (`ConnectionStrings:Orleans`) and has no migration chain. `Scripts/` holds Orleans' own PostgreSQL scripts
 (`PostgreSQL-Main.sql`, `PostgreSQL-Clustering.sql` and `PostgreSQL-Persistence.sql`) as the upstream repository ships
-them at the tag of the Orleans package in `Directory.Packages.props`, because the NuGet packages do not carry them;
-they are embedded in the assembly and never edited. `OrleansStoreDecision.Decide` turns the version found in the store
-(the one-row table `reeve_orleans_store`) and the version this build expects (the Orleans package version plus
-`StoreVersion.Revision`) into `Install`, `Keep` or `Recreate`, and `OrleansStoreInstaller` carries it out in one
-transaction behind an advisory lock of the Orleans database, so concurrent replicas install once. Raise
-`StoreVersion.Revision` when a change of Reeve needs a store built again without an Orleans upgrade, and replace the
-scripts together with the Orleans package version.
+them at a tag, because the NuGet packages do not carry them; they are embedded in the assembly and never edited.
+`OrleansStoreDecision.Decide` turns the version found in the store (the one-row table `reeve_orleans_store`), the
+version this build expects and whether another replica is leased into `Install`, `Keep`, `Recreate` or `Refuse`, and
+`OrleansStoreInstaller` carries it out in one transaction behind an advisory lock of the Orleans database, so
+concurrent replicas install once. The expected version is the tag the scripts come from (`OrleansStoreScripts.Tag`)
+plus `StoreVersion.Revision`. A test fails when the Orleans assembly of the build is not that tag, so a package bump
+stays red until the scripts are replaced, and Renovate leaves `Microsoft.Orleans.*` to a manual pull request. The
+installer refuses a database that holds a table, schema or extension that is not Orleans', and it recreates only while
+the startup window check finds no other leased member. Changing the Orleans package or `StoreVersion.Revision`
+therefore makes the release a full stop.
 
 ## Database migrations
 

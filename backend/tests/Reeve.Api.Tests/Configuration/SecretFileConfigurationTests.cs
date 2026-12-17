@@ -433,27 +433,31 @@ public sealed class SecretFileConfigurationTests
     }
 
     [Fact]
-    public void An_orleans_connection_without_a_password_takes_the_database_password()
+    public void An_orleans_connection_never_borrows_the_database_password()
     {
-        using var env = new SecretEnvironment("Database__Password", "ConnectionStrings__Orleans");
+        using var env = new SecretEnvironment("Database__Password", "Orleans__Password", "ConnectionStrings__Orleans");
         Environment.SetEnvironmentVariable("Database__Password", "db-literal");
+        Environment.SetEnvironmentVariable("Orleans__Password", null);
         Environment.SetEnvironmentVariable("ConnectionStrings__Orleans", "Host=localhost;Database=reeve_orleans;Username=reeve_orleans;Password=");
         using var config = new ConfigurationManager();
         config.AddEnvironmentVariables();
         config.AddSecretFiles();
-        config["ConnectionStrings:Orleans"].Should().Contain("Password=db-literal");
+        config["ConnectionStrings:Orleans"].Should().NotContain("db-literal");
     }
 
     [Fact]
-    public void An_orleans_connection_with_its_own_password_keeps_it()
+    public void The_orleans_password_goes_into_the_orleans_connection_only()
     {
-        using var env = new SecretEnvironment("Database__Password", "ConnectionStrings__Orleans");
+        using var env = new SecretEnvironment("Database__Password", "Orleans__Password", "ConnectionStrings__Orleans", "ConnectionStrings__PrimaryDatabase");
         Environment.SetEnvironmentVariable("Database__Password", "db-literal");
-        Environment.SetEnvironmentVariable("ConnectionStrings__Orleans", "Host=localhost;Database=reeve_orleans;Username=reeve_orleans;Password=orleans-own");
+        Environment.SetEnvironmentVariable("Orleans__Password", "orleans-literal");
+        Environment.SetEnvironmentVariable("ConnectionStrings__Orleans", "Host=localhost;Database=reeve_orleans;Username=reeve_orleans;Password=");
+        Environment.SetEnvironmentVariable("ConnectionStrings__PrimaryDatabase", "Host=localhost;Database=reeve;Username=reeve;Password=");
         using var config = new ConfigurationManager();
         config.AddEnvironmentVariables();
         config.AddSecretFiles();
-        config["ConnectionStrings:Orleans"].Should().Contain("Password=orleans-own");
+        config["ConnectionStrings:Orleans"].Should().Contain("Password=orleans-literal");
+        config["ConnectionStrings:PrimaryDatabase"].Should().Contain("Password=db-literal");
     }
 
     [Fact]

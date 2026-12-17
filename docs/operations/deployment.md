@@ -122,23 +122,33 @@ build and `--keep` leaves the stack running.
 ### The Orleans database
 
 The backend keeps the state of its plugin pools' Orleans clusters in a PostgreSQL database of its own, named by the
-required setting `ConnectionStrings:Orleans`. It never shares the application database, and the backend installs and
-replaces what it holds (the tables of Orleans' PostgreSQL scripts and one version table) by itself at boot under the
-boot lock, so the database needs no backup and no migration. You create the empty database and its role:
+required setting `ConnectionStrings:Orleans`. It never shares the application database, and its role has a password of
+its own, never the application's. The backend installs and replaces what the database holds (the tables of Orleans'
+PostgreSQL scripts and one version table) by itself at boot under the boot lock, so the database needs no backup and
+no migration. It refuses a database that holds an extension, a schema or a table that is not Orleans', so you create
+it empty from `template0`:
 
 ```sql
 CREATE ROLE reeve_orleans LOGIN PASSWORD '<password>';
-CREATE DATABASE reeve_orleans OWNER reeve_orleans;
+CREATE DATABASE reeve_orleans OWNER reeve_orleans TEMPLATE template0;
 ```
 
-The Compose stacks do it on the first start of an empty data volume with `deploy/postgres-init/10-orleans-database.sh`,
-which the database container runs from `/docker-entrypoint-initdb.d`. It creates the role and the database
-`reeve_orleans`, gives the role the password of the database container, and the backend takes `Database:Password` for
-its password-less `ConnectionStrings__Orleans`. An existing Compose volume is already initialised, so the script does
-not run: create the role and the database once with the two statements above, for example with
-`docker compose exec timescaledb psql -U "$POSTGRES_USER" -d postgres`, and give the role the password that is in
-`deploy/secrets/postgres-password`. On Helm the database is a CloudNativePG `Database` resource or the two statements
-on an external server ([database on Helm](helm-values.md#the-orleans-database)).
+Without a password in the connection string, set `Orleans:Password`; it accepts the same sources as the other secret
+settings (`Orleans__Password`, `_FILE` or `_REF`) and is merged into `ConnectionStrings:Orleans` only.
+
+The Compose stacks create the role and the database on the first start of an empty data volume with
+`deploy/postgres-init/10-orleans-database.sh`, which the database container runs from `/docker-entrypoint-initdb.d`
+(only that file is mounted, so TimescaleDB's own init scripts stay). The password is `secrets/orleans-password`, which
+`bootstrap-secrets.sh` writes beside `postgres-password`; the backends read it as `Orleans__Password_FILE`. An existing
+Compose volume is already initialised, so the script does not run: run `./scripts/bootstrap-secrets.sh`, create the role
+and the database once with the two statements above, for example with
+`docker compose exec timescaledb psql -U "$POSTGRES_USER" -d postgres`, using the content of
+`deploy/secrets/orleans-password` as the password, and restart the stack. On Helm the database is a CloudNativePG
+`Database` resource or the two statements on an external server ([database on Helm](helm-values.md#the-orleans-database)).
+
+A change of the Orleans package or of Reeve's store revision changes the store, and the release that carries it is a
+full stop ([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
+replicas are running refuses to change it.
 
 ### Two traps on Compose
 
@@ -202,7 +212,7 @@ secrets:
 ```
 
 - The stack reads `deploy/secrets/postgres-password`, `jwt-signing-key`, `bootstrap-admin-password`,
-  `oidc-state-signing-key`, `redis-password` and `cluster-ask-key`. The last one authenticates the requests replicas
+  `oidc-state-signing-key`, `redis-password`, `orleans-password` and `cluster-ask-key`. The last one authenticates the requests replicas
   send each other through Redis; every backend reads the same file, and the upgrade that introduces it on a running
   multi-replica stack is in [upgrading](upgrading.md#introducing-the-cluster-ask-key). The database password file is
   shared by PostgreSQL and the backend; the backend receives a non-secret connection string plus

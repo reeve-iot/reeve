@@ -16,7 +16,7 @@ internal static class OrleansTestDatabase
     public static async Task RecreateAsync(NpgsqlConnection admin, string primaryDatabase)
     {
         await DropAsync(admin, primaryDatabase);
-        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{NameOf(primaryDatabase)}\";", admin);
+        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{NameOf(primaryDatabase)}\" TEMPLATE template0;", admin);
         await create.ExecuteNonQueryAsync();
     }
 

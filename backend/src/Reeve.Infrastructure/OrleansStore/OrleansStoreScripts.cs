@@ -2,6 +2,8 @@ namespace Reeve.Infrastructure.OrleansStore;
 
 internal static class OrleansStoreScripts
 {
+    public const string Tag = "10.4.2";
+
     private static readonly string[] Names = ["PostgreSQL-Main", "PostgreSQL-Clustering", "PostgreSQL-Persistence"];
 
     public static IReadOnlyList<string> InOrder() => Names.Select(Read).ToArray();

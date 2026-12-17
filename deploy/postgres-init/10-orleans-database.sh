@@ -1,8 +1,9 @@
 #!/bin/sh
-set -eu
+
+orleans_password="${ORLEANS_PASSWORD:-$(cat "${ORLEANS_PASSWORD_FILE:-/run/secrets/orleans_password}")}"
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
-  --set orleans_password="$POSTGRES_PASSWORD" <<'SQL'
+  --set orleans_password="$orleans_password" <<'SQL'
 CREATE ROLE reeve_orleans LOGIN PASSWORD :'orleans_password';
-CREATE DATABASE reeve_orleans OWNER reeve_orleans;
+CREATE DATABASE reeve_orleans OWNER reeve_orleans TEMPLATE template0;
 SQL
