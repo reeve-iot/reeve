@@ -87,11 +87,12 @@ public sealed class PoolCertificateValidatorTests : IDisposable
     }
 
     [Fact]
-    public void An_expired_leaf_is_refused_as_expired()
+    public void A_leaf_is_refused_as_expired_when_the_validators_clock_is_past_its_end()
     {
-        using var expired = authority.Issue(PoolCertificateSubjects.ForPool("garage"), Current, DateTimeOffset.UtcNow.AddDays(-3), DateTimeOffset.UtcNow.AddDays(-2));
+        using var leaf = authority.Issue(PoolCertificateSubjects.ForPool("garage"), Current);
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow.AddDays(10));
 
-        PoolCertificateValidator.ForSilo("garage", Current, authority.Certificate).Validate(expired)
+        PoolCertificateValidator.ForSilo("garage", Current, authority.Certificate, clock).Validate(leaf)
             .Should().Be(new CertificateVerdict.Refused(CertificateRefusal.Expired, "pool:garage"));
     }
 
@@ -138,7 +139,7 @@ public sealed class PoolCertificateValidatorTests : IDisposable
             var request = new CertificateRequest("CN=test-ca", key, HashAlgorithmName.SHA256);
             request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
             request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
-            using var created = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(30));
+            using var created = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-30), DateTimeOffset.UtcNow.AddDays(30));
             Certificate = X509CertificateLoader.LoadPkcs12(created.Export(X509ContentType.Pkcs12), null);
         }
 
@@ -146,9 +147,6 @@ public sealed class PoolCertificateValidatorTests : IDisposable
 
         public X509Certificate2 Issue(string subject, string? tokenFingerprint) =>
             Create(subject, tokenFingerprint, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1), BothUsages);
-
-        public X509Certificate2 Issue(string subject, string? tokenFingerprint, DateTimeOffset notBefore, DateTimeOffset notAfter) =>
-            Create(subject, tokenFingerprint, notBefore, notAfter, BothUsages);
 
         public X509Certificate2 IssueWithUsage(string subject, string? tokenFingerprint, Oid[] usage) =>
             Create(subject, tokenFingerprint, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1), usage);

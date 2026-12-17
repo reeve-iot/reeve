@@ -11,24 +11,27 @@ public sealed class PoolCertificateValidator
     private static readonly Oid ClientAuthentication = new("1.3.6.1.5.5.7.3.2");
 
     private readonly X509Certificate2 ca;
+    private readonly TimeProvider clock;
     private readonly FrozenDictionary<string, string?> expectedTokenBySubject;
 
-    private PoolCertificateValidator(X509Certificate2 ca, IReadOnlyDictionary<string, string?> expectedTokenBySubject)
+    private PoolCertificateValidator(X509Certificate2 ca, IReadOnlyDictionary<string, string?> expectedTokenBySubject, TimeProvider? clock)
     {
         ArgumentNullException.ThrowIfNull(ca);
         this.ca = ca;
+        this.clock = clock ?? TimeProvider.System;
         this.expectedTokenBySubject = expectedTokenBySubject.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
-    public static PoolCertificateValidator ForSilo(string poolId, string tokenFingerprint, X509Certificate2 ca) =>
+    public static PoolCertificateValidator ForSilo(string poolId, string tokenFingerprint, X509Certificate2 ca, TimeProvider? clock = null) =>
         new(ca, new Dictionary<string, string?>
         {
             [PoolCertificateSubjects.ForPool(poolId)] = tokenFingerprint,
             [PoolCertificateSubjects.Backend] = null,
-        });
+        },
+        clock);
 
-    public static PoolCertificateValidator ForBackendClient(string poolId, string tokenFingerprint, X509Certificate2 ca) =>
-        new(ca, new Dictionary<string, string?> { [PoolCertificateSubjects.ForPool(poolId)] = tokenFingerprint });
+    public static PoolCertificateValidator ForBackendClient(string poolId, string tokenFingerprint, X509Certificate2 ca, TimeProvider? clock = null) =>
+        new(ca, new Dictionary<string, string?> { [PoolCertificateSubjects.ForPool(poolId)] = tokenFingerprint }, clock);
 
     public CertificateVerdict Validate(X509Certificate2? certificate)
     {
@@ -64,6 +67,7 @@ public sealed class PoolCertificateValidator
         chain.ChainPolicy.CustomTrustStore.Add(ca);
         chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
         chain.ChainPolicy.DisableCertificateDownloads = true;
+        chain.ChainPolicy.VerificationTime = clock.GetUtcNow().UtcDateTime;
         var built = chain.Build(certificate);
         return built switch
         {
