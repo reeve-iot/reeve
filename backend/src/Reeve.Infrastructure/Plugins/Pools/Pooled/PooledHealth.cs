@@ -42,6 +42,17 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
         }
     }
 
+    public void Offer(PluginHealthReport report)
+    {
+        lock (gate)
+        {
+            if (report.CheckedAtUtc >= current.CheckedAtUtc)
+            {
+                current = Bounded(report);
+            }
+        }
+    }
+
     public PluginHealthReport Read()
     {
         PluginHealthReport report;

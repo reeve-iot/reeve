@@ -599,8 +599,10 @@ session ended may be admitted by another replica, which then is the host.
   command, a resync, a redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of
   actions, diagnostics, onboarding, notification sinks, the observation of a workload, and a camera's snapshots, streams,
   media origin and plane ingest) goes from the replica that took it straight to the instance, whichever replica started
-  it. The health of an instance is the health the supervisor observed on its last ensure. The live WebRTC viewing of a
-  camera works on the replica that issued the instance's binding only until the viewer's replica carries the session.
+  it. The replica that shows an instance's health reads it from the instance: each read answers the last report and
+  fetches the next one, so a change of the plugin's health shows from the second read after it, without waiting for
+  the 30-second pass. The live WebRTC viewing of a camera works on the replica that issued the instance's binding only
+  until the viewer's replica carries the session.
   The reload of an instance by the REST route and the stop of a disable or a delete go through the supervisor of its pool
   from the replica that took the call, which audits them once. A reload the supervisor accepts answers success; the
   replica then reads the pool's state again. Every state the supervisor reports carries an epoch that each

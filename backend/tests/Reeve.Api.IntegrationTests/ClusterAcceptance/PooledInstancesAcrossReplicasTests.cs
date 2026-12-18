@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
 
@@ -81,6 +82,24 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
             running.SupervisorState.Should().Be("Running");
             runningHere.SupervisorState.Should().Be("Running");
             new[] { null, "Unknown" }.Should().Contain(stopped?.Status);
+        });
+    }
+
+    [Fact]
+    public async Task A_health_change_of_the_plugin_shows_on_another_replica_from_its_next_read_without_waiting_for_a_sweep()
+    {
+        await RunAsync("pooled-health", async (rig, instanceId, _) =>
+        {
+            var input = PoolHostArrangement.ManagerOf(rig.C.Services).GetInputPlugin(instanceId)!;
+            await input.SendDeviceCommandAsync(PoolHostArrangement.DeviceSourceId, "set-health", "\"Degraded\"", CancellationToken.None);
+            var manager = PoolHostArrangement.ManagerOf(rig.B.Services);
+            var proxy = (GrainPooledInstance)rig.B.Services.GetRequiredService<PooledProxies>().Find(instanceId)!.Plugin;
+            await proxy.HealthSettled.WaitAsync(PoolHostBounds.Rest);
+
+            manager.GetHealth(instanceId);
+            await proxy.HealthSettled.WaitAsync(PoolHostBounds.Rest);
+
+            manager.GetHealth(instanceId).Status.Should().Be(PluginHealthStatus.Degraded);
         });
     }
 

@@ -6,6 +6,7 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cameras;
 using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -36,7 +37,7 @@ internal sealed class GrainPooledInstance : PooledInstance
     private readonly PooledExposure exposure;
     private readonly IPooledFunnel funnel;
     private readonly string? loadedSha;
-    private volatile InstanceHealth health;
+    private readonly PooledHealth health;
     private volatile bool reachable = true;
 
     public GrainPooledInstance(
@@ -67,8 +68,9 @@ internal sealed class GrainPooledInstance : PooledInstance
         this.poolId = poolId;
         Incarnation = running.Incarnation;
         loadedSha = running.LoadedBuild.AssemblySha256;
-        health = running.Health;
         funnel = new GrainFunnel(caller, instanceId);
+        health = new PooledHealth(ReadHealthAsync, () => calls.Failures.PoolNotRunningText(poolId, pluginTypeId), timeProvider);
+        health.Prime(ReportOf(running.Health));
         var facts = JsonSerializer.Deserialize(running.Facts.Span, PoolPluginJson.Default.InstanceFacts)
             ?? throw new InvalidOperationException("The observed facts of a running instance are empty.");
         var contracts = running.Contracts.ToHashSet(StringComparer.Ordinal);
@@ -87,7 +89,9 @@ internal sealed class GrainPooledInstance : PooledInstance
 
     public bool Reachable => reachable;
 
-    public void Observe(InstanceHealth observed) => health = observed;
+    internal Task HealthSettled => health.Settled;
+
+    public void Observe(InstanceHealth observed) => health.Offer(ReportOf(observed));
 
     public void Reach(bool connected) => reachable = connected;
 
@@ -97,13 +101,24 @@ internal sealed class GrainPooledInstance : PooledInstance
 
     public override ValueTask DisposeAsync() => throw NoLifecycle();
 
-    public override PluginHealthReport GetHealth()
-    {
-        var observed = health;
-        return !reachable
-            ? new PluginHealthReport(PluginHealthStatus.Unknown, PooledProxies.PoolUnreachable, timeProvider.GetUtcNow())
-            : new PluginHealthReport(HealthOf(observed.Status), observed.Message, observed.CheckedAtUtc);
-    }
+    public override PluginHealthReport GetHealth() =>
+        reachable
+            ? health.Read()
+            : new PluginHealthReport(PluginHealthStatus.Unknown, PooledProxies.PoolUnreachable, timeProvider.GetUtcNow());
+
+    private Task<PluginHealthReport> ReadHealthAsync() =>
+        funnel.CallAsync(
+            LifecycleTargets.Health,
+            new InstanceRef(InstanceId),
+            PoolPluginJson.Default.InstanceRef,
+            PoolPluginJson.Default.PluginHealthReport,
+            PoolDeadlines.Health,
+            PoolOwners.Instance(InstanceId),
+            PoolCallClass.Urgent,
+            CancellationToken.None);
+
+    private static PluginHealthReport ReportOf(InstanceHealth observed) =>
+        new(HealthOf(observed.Status), observed.Message, observed.CheckedAtUtc);
 
     private static PluginHealthStatus HealthOf(InstanceHealthStatus status) => status switch
     {
