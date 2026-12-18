@@ -457,16 +457,18 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_live_replicas_of_the_pool_are_the_ids_every_backend_client_registered_read_through_the_silo()
+    public async Task A_registry_that_was_just_activated_reports_no_live_replicas_as_unknown_and_an_unregistered_replica_is_gone_at_once_read_through_the_silo()
     {
         await BackendAsync("replica-b");
         var second = await BackendAsync("replica-a");
+        var observers = new RegistryHostObservers(second.Client, EnvelopeCluster.PoolId);
 
-        var live = await new RegistryHostObservers(second.Client, EnvelopeCluster.PoolId).LiveAsync(CancellationToken.None).WaitAsync(Guard);
-
-        live.Should().Equal("replica-a", "replica-b");
+        (await observers.LiveAsync(CancellationToken.None).WaitAsync(Guard)).Should().BeNull();
+        (await observers.FindAsync("replica-b", CancellationToken.None).WaitAsync(Guard)).Should().NotBeNull();
         await second.Client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId).Unregister("replica-b").WaitAsync(Guard);
-        (await new RegistryHostObservers(second.Client, EnvelopeCluster.PoolId).LiveAsync(CancellationToken.None).WaitAsync(Guard)).Should().Equal("replica-a");
+
+        (await observers.FindAsync("replica-b", CancellationToken.None).WaitAsync(Guard)).Should().BeNull();
+        (await observers.FindAsync("replica-a", CancellationToken.None).WaitAsync(Guard)).Should().NotBeNull();
     }
 
     private Task<PoolPingResponse> Probe(BackendReplica replica, PooledBinding binding, Guid instance, string target = "test.instance.probe") =>

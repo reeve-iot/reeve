@@ -16,7 +16,7 @@ public interface IHostRegistryGrain : IGrainWithStringKey
     Task<IPoolHostObserver?> Any();
 
     [ReadOnly, Alias("Replicas")]
-    Task<IReadOnlyList<string>> Replicas();
+    Task<IReadOnlyList<string>?> Replicas();
 
     [Alias("Unregister")]
     Task Unregister(string replicaId);

@@ -7,15 +7,20 @@ internal sealed class BindingHomes
     private readonly ConcurrentDictionary<Guid, string> homes = new();
     private readonly ConcurrentDictionary<string, CancellationTokenSource> losses = new(StringComparer.Ordinal);
 
-    public void Remember(Guid bindingId, string homeReplicaId) => homes[bindingId] = homeReplicaId;
+    public void Remember(Guid bindingId, string homeReplicaId)
+    {
+        homes[bindingId] = homeReplicaId;
+        if (losses.TryGetValue(homeReplicaId, out var source) && source.IsCancellationRequested)
+        {
+            losses.TryUpdate(homeReplicaId, new CancellationTokenSource(), source);
+        }
+    }
 
     public void Forget(Guid bindingId) => homes.TryRemove(bindingId, out _);
 
     public string? HomeOf(Guid bindingId) => homes.GetValueOrDefault(bindingId);
 
     public CancellationToken LostOf(string home) => losses.GetOrAdd(home, _ => new CancellationTokenSource()).Token;
-
-    public bool IsLost(string home) => losses.TryGetValue(home, out var source) && source.IsCancellationRequested;
 
     public void Settle(IReadOnlySet<string> live)
     {

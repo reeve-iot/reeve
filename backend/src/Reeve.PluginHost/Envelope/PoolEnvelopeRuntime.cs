@@ -52,7 +52,7 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
     {
         var homes = new BindingHomes();
-        var watch = new HomeLossWatch(observers, homes, clock);
+        var watch = new HomeLossWatch(observers, homes, clock, loggerFactory.CreateLogger<HomeLossWatch>());
         watch.Start();
         var caller = new GatedPoolCaller(new ObserverHostCaller(observers, homes, clock), clock);
         var files = new PoolPluginFiles(filesDirectory, caller, clock, loggerFactory.CreateLogger<PoolPluginFiles>());

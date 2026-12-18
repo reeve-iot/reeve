@@ -23,12 +23,9 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
         cancellationToken.ThrowIfCancellationRequested();
         var payload = Write(request, requestInfo);
         var home = HomeOf(options);
-        switch (options.Binding, home)
+        if (options.Binding is not null && home is null)
         {
-            case (not null, null):
-                return Read(new CallResult.Unreachable(), responseInfo);
-            case (not null, { } lostHome) when options.Route is PoolRoute.Binding { HomeHint: null } && homes.IsLost(lostHome):
-                return Read(new CallResult.NotRunning(), responseInfo);
+            return Read(new CallResult.Unreachable(), responseInfo);
         }
 
         var lost = home is null ? CancellationToken.None : homes.LostOf(home);

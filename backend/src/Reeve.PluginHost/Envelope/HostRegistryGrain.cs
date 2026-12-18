@@ -7,7 +7,10 @@ namespace Reeve.PluginHost.Envelope;
 
 internal sealed class HostRegistryGrain(TimeProvider clock) : Grain, IHostRegistryGrain
 {
+    public static readonly TimeSpan Warmup = HostRegistryTimings.RegisterInterval + TimeSpan.FromSeconds(5);
+
     private readonly Dictionary<string, Entry> entries = [];
+    private readonly DateTimeOffset activatedAt = clock.GetUtcNow();
 
     public Task Register(BackendRegistration registration)
     {
@@ -26,8 +29,10 @@ internal sealed class HostRegistryGrain(TimeProvider clock) : Grain, IHostRegist
         return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<string>> Replicas() =>
-        Task.FromResult<IReadOnlyList<string>>([.. entries.Where(pair => Live(pair.Value)).Select(pair => pair.Key).Order(StringComparer.Ordinal)]);
+    public Task<IReadOnlyList<string>?> Replicas() =>
+        Task.FromResult<IReadOnlyList<string>?>(clock.GetUtcNow() - activatedAt < Warmup
+            ? null
+            : [.. entries.Where(pair => Live(pair.Value)).Select(pair => pair.Key).Order(StringComparer.Ordinal)]);
 
     public Task<IPoolHostObserver?> Home(string replicaId) =>
         Task.FromResult(entries.TryGetValue(replicaId, out var entry) && Live(entry) ? entry.Registration.Observer : null);

@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.PluginHost.Grains.Supervision;
+using Reeve.PluginHost.Grains.Envelope;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -15,7 +15,7 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 [Collection("ClusterAcceptance")]
 public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory factory) : IDisposable
 {
-    private static readonly TimeSpan DepartedHomeReloaded = SupervisorTimings.EnsureInterval + PoolHostBounds.Settled + PoolHostBounds.Settled;
+    private static readonly TimeSpan DepartedHomeReloaded = HostRegistryTimings.Expiry - HostRegistryTimings.RegisterInterval;
 
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
 
@@ -140,6 +140,7 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
             await rig.HomeOnAsync(rig.C, instanceId);
             var before = PoolHostArrangement.RunningOf(rig.B.Services, instanceId)!.Incarnation;
 
+            await PoolHostArrangement.WaitRegistryKnowsLiveReplicasAsync(rig.B);
             await rig.StopAsync(rig.C);
 
             await Waits.UntilAsync(
@@ -176,6 +177,7 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
             await rig.Probe.WaitForLineAsync("upload-held", rig.Probe.Lines().Count(line => line.StartsWith("started ", StringComparison.Ordinal)));
             var before = PoolHostArrangement.RunningOf(rig.B.Services, instanceId)!.Incarnation;
 
+            await PoolHostArrangement.WaitRegistryKnowsLiveReplicasAsync(rig.B);
             await rig.StopAsync(rig.C);
             await Waits.UntilAsync(
                 () => PoolHostArrangement.RunningOf(rig.B.Services, instanceId) is { } running && running.Incarnation != before && running.HomeReplicaId != rig.C.ReplicaId,

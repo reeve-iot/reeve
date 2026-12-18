@@ -151,7 +151,7 @@ internal sealed partial class PooledInstanceSpecs(
         var current = bindings.FindInstance(request.InstanceId, observer)?.BindingId == binding.BindingId;
         var held = Take(binding.BindingId);
         bindings.Unbind(binding);
-        await DisposeAsync(held?.Host ?? binding.HostServices, held?.Sink).ConfigureAwait(false);
+        await DisposeAsync(held).ConfigureAwait(false);
         if (current)
         {
             await manager.WorkloadIngestion.RetireAsync(request.InstanceId, blockFutureResolutions: false).ConfigureAwait(false);
@@ -243,11 +243,13 @@ internal sealed partial class PooledInstanceSpecs(
             var current = issued is not null && bindings.FindInstance(instanceId, observer)?.BindingId == issued.BindingId;
             if (issued is not null)
             {
-                Take(issued.BindingId);
                 bindings.Unbind(issued);
             }
+            else
+            {
+                await DisposeAsync(host, sink).ConfigureAwait(false);
+            }
 
-            await DisposeAsync(host, sink).ConfigureAwait(false);
             if (current)
             {
                 await manager.WorkloadIngestion.RetireAsync(instanceId, blockFutureResolutions: false).ConfigureAwait(false);

@@ -141,6 +141,19 @@ public sealed class SpecReleaseTests
         sink.Calls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task The_release_of_a_binding_nothing_holds_resources_for_disposes_nothing_because_the_owner_of_the_resources_is_the_hold()
+    {
+        var replicaId = observers.For("pool-a").ReplicaId;
+        var services = Substitute.For([typeof(IPluginHostServices), typeof(IAsyncDisposable)], []);
+        var binding = new PooledBinding(PooledBindingKind.Instance, Type, instance, replicaId, (IPluginHostServices)services);
+        bindings.Bind(binding);
+
+        await specs.ReleaseAsync(new InstanceReleaseRequest(instance, binding.BindingId), replicaId);
+
+        await ((IAsyncDisposable)services).DidNotReceive().DisposeAsync();
+    }
+
     private PooledBinding Held(PoolReplicaId replicaId, out Disposal host, out Disposal sink)
     {
         var hostDisposal = new Disposal();

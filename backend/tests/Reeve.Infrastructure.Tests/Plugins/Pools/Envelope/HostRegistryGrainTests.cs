@@ -97,8 +97,26 @@ public sealed class HostRegistryGrainTests
         await grain.Unregister("replica-a");
         await grain.Unregister("replica-z");
 
+        clock.Advance(HostRegistryGrain.Warmup);
         (await grain.Home("replica-a")).Should().BeNull();
         (await grain.Home("replica-b")).Should().BeSameAs(observer);
         (await grain.Replicas()).Should().Equal("replica-b");
+    }
+
+    [Fact]
+    public async Task A_grain_that_has_just_been_activated_does_not_know_who_is_live_until_every_replica_had_a_round_to_register_again()
+    {
+        var grain = new HostRegistryGrain(clock);
+        var observer = Substitute.For<IPoolHostObserver>();
+        await grain.Register(new BackendRegistration("replica-a", null, observer));
+
+        (await grain.Replicas()).Should().BeNull();
+        clock.Advance(HostRegistryGrain.Warmup - TimeSpan.FromSeconds(1));
+        (await grain.Replicas()).Should().BeNull();
+        await grain.Register(new BackendRegistration("replica-b", null, observer));
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        (await grain.Replicas()).Should().Equal("replica-a", "replica-b");
+        (await grain.Home("replica-a")).Should().BeSameAs(observer);
     }
 }
