@@ -781,6 +781,8 @@ public sealed partial class PluginManagementService(
             await EnforceWorkloadHoldAsync(instanceId);
         if (!instance.IsEnabled && pluginInstanceManager.GetHealth(instanceId).Status != PluginHealthStatus.Unknown)
             await pluginInstanceManager.StopInstanceAsync(instanceId, CancellationToken.None);
+        else if (request.IsEnabled is true)
+            await pluginInstanceManager.WhenStartedAsync(instanceId, instance.PluginTypeId, ct);
 
         var maskedConfig = await GetMaskedInstanceConfigAsync(instanceId, instance.PluginTypeId, instance.SensitiveFieldNamesJson, ct);
         var health = await ReadHealthAsync(instance, ct);
