@@ -107,8 +107,9 @@ public sealed class PoolClusterMembershipTests : IClassFixture<PoolClusterHost>
         (await pool.Membership.ReadAll()).Members.Should().BeEmpty();
         await RemoveClusterRowsAsync(pool.Id);
 
-        var broken = () => pool.Membership.ReadAll();
-        await broken.Should().ThrowAsync<PoolBackendException>();
+        var withoutVersionRow = await pool.Membership.ReadAll();
+        withoutVersionRow.Members.Should().BeEmpty("a cluster whose rows were removed reads as an empty table, whatever the store's reader does");
+        withoutVersionRow.Version.Version.Should().Be(0);
 
         await pool.Membership.InitializeMembershipTable(true);
 
