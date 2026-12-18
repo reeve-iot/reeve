@@ -11,7 +11,6 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
     private PluginHealthReport current = new(PluginHealthStatus.Unknown, null, timeProvider.GetUtcNow());
     private Task settled = Task.CompletedTask;
     private DateTimeOffset reportedAt = DateTimeOffset.MinValue;
-    private long placed;
     private bool refreshing;
 
     public PluginHealthReport Current
@@ -48,7 +47,7 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
     {
         lock (gate)
         {
-            if (report.CheckedAtUtc >= reportedAt)
+            if (report.CheckedAtUtc > reportedAt)
             {
                 Place(report);
             }
@@ -59,7 +58,6 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
     {
         PluginHealthReport report;
         TaskCompletionSource? refresh = null;
-        long since = 0;
         lock (gate)
         {
             report = current;
@@ -68,19 +66,18 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
                 refreshing = true;
                 refresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 settled = refresh.Task;
-                since = placed;
             }
         }
 
         if (refresh is not null)
         {
-            _ = Task.Run(() => RefreshAsync(refresh, since));
+            _ = Task.Run(() => RefreshAsync(refresh));
         }
 
         return report;
     }
 
-    private async Task RefreshAsync(TaskCompletionSource refresh, long since)
+    private async Task RefreshAsync(TaskCompletionSource refresh)
     {
         Refreshed refreshed;
         try
@@ -98,11 +95,7 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
 
         lock (gate)
         {
-            if (placed == since)
-            {
-                Keep(refreshed);
-            }
-
+            Keep(refreshed);
             refreshing = false;
         }
 
@@ -113,8 +106,10 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
     {
         switch (refreshed)
         {
-            case Refreshed.Answered answered:
+            case Refreshed.Answered answered when answered.Report.CheckedAtUtc >= reportedAt:
                 Place(answered.Report);
+                break;
+            case Refreshed.Answered:
                 break;
             case Refreshed.Failed failed:
                 current = failed.Report;
@@ -128,7 +123,6 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
     {
         current = Bounded(report);
         reportedAt = report.CheckedAtUtc;
-        placed++;
     }
 
     private abstract record Refreshed

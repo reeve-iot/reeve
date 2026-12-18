@@ -94,7 +94,7 @@ public sealed class PoolReconnectTests
         supervisors.Ensures.Should().Be(1, "nothing is sent to a pool this replica has no client for");
 
         roster.Connected_ = true;
-        supervisors.Observed = Running(InstanceHealthStatus.Degraded, "slow");
+        supervisors.Observed = Running(InstanceHealthStatus.Degraded, "slow", DateTimeOffset.UnixEpoch.AddSeconds(30));
         await reconciler.PassAsync(CancellationToken.None);
 
         proxies.IsRunning(instance).Should().BeTrue();
@@ -102,12 +102,12 @@ public sealed class PoolReconnectTests
         supervisors.Ensures.Should().Be(2);
     }
 
-    private PoolObserved Running(InstanceHealthStatus status = InstanceHealthStatus.Healthy, string? message = null) =>
+    private PoolObserved Running(InstanceHealthStatus status = InstanceHealthStatus.Healthy, string? message = null, DateTimeOffset? checkedAt = null) =>
         new(5, "build", [new ObservedInstance(instance, 7, new InstanceState.Running(
             [],
             new InstanceBuild(Type, "sha", "digest", 1),
             JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
-            new InstanceHealth(status, message, DateTimeOffset.UnixEpoch),
+            new InstanceHealth(status, message, checkedAt ?? DateTimeOffset.UnixEpoch),
             7), [])], ObservationStamps.Fixed);
 
     private sealed class Roster : IPoolClientRoster

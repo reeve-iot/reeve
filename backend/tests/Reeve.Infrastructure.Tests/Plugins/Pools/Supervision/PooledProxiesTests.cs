@@ -57,7 +57,7 @@ public sealed class PooledProxiesTests
         proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Healthy, null)));
         var before = proxies.Find(instance)!.Plugin;
 
-        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Unhealthy, "late")));
+        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Unhealthy, "late", DateTimeOffset.UnixEpoch.AddSeconds(30))));
 
         proxies.Find(instance)!.Plugin.Should().BeSameAs(before);
         before.GetHealth().Status.Should().Be(PluginHealthStatus.Unhealthy);
@@ -216,16 +216,17 @@ public sealed class PooledProxiesTests
 
     private PoolObserved Observed(params ObservedInstance[] instances) => new(1, "build", instances, ObservationStamps.Fixed);
 
-    private ObservedInstance Running(long incarnation, InstanceHealthStatus status, string? message) => RunningOf(instance, incarnation, status, message);
+    private ObservedInstance Running(long incarnation, InstanceHealthStatus status, string? message, DateTimeOffset? checkedAt = null) =>
+        new(instance, incarnation, RunningState(Type, incarnation, status, message, checkedAt), []);
 
     private static ObservedInstance RunningOf(Guid id, long incarnation, InstanceHealthStatus status, string? message) =>
         new(id, incarnation, RunningState(Type, incarnation, status, message), []);
 
-    private static InstanceState.Running RunningState(string type, long incarnation, InstanceHealthStatus status, string? message) =>
+    private static InstanceState.Running RunningState(string type, long incarnation, InstanceHealthStatus status, string? message, DateTimeOffset? checkedAt = null) =>
         new(
             [],
             new InstanceBuild(type, "sha", "digest", 1),
             JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
-            new InstanceHealth(status, message, DateTimeOffset.UnixEpoch),
+            new InstanceHealth(status, message, checkedAt ?? DateTimeOffset.UnixEpoch),
             incarnation);
 }

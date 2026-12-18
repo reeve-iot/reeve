@@ -105,6 +105,80 @@ public sealed class GrainPooledInstanceHealthTests
     }
 
     [Fact]
+    public async Task A_plugin_that_turns_healthy_after_a_degraded_start_reads_healthy_while_every_sweep_and_ensure_repeats_the_start_s_health_during_its_reads()
+    {
+        var startHealth = Observed(InstanceHealthStatus.Degraded, "No workload-command channel", Started);
+        proxies.Apply(Pool, startHealth);
+        var seen = new List<PluginHealthStatus>();
+
+        for (var poll = 1; poll <= 6; poll++)
+        {
+            grains.Answer = new PluginHealthReport(PluginHealthStatus.Healthy, "Ready", Started.AddSeconds(10 * poll));
+            var held = grains.Hold();
+            seen.Add(proxies.HealthOf(instance)!.Status);
+            await grains.Entered.WaitAsync(HangGuard);
+            proxies.Apply(Pool, startHealth);
+            if (poll % 3 == 0)
+            {
+                proxies.Apply(Pool, startHealth);
+            }
+
+            held.SetResult();
+            await Proxy().HealthSettled.WaitAsync(HangGuard);
+        }
+
+        seen.Add(proxies.HealthOf(instance)!.Status);
+        await Proxy().HealthSettled.WaitAsync(HangGuard);
+
+        seen.Skip(1).Should().AllBeEquivalentTo(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task A_failed_read_stands_against_repeats_of_an_observation_already_placed_and_gives_way_to_a_newer_one()
+    {
+        var startHealth = Observed(InstanceHealthStatus.Healthy, "Ready", Started);
+        proxies.Apply(Pool, startHealth);
+        grains.NotRunning = true;
+        var held = grains.Hold();
+        proxies.HealthOf(instance);
+        await grains.Entered.WaitAsync(HangGuard);
+        proxies.Apply(Pool, startHealth);
+        held.SetResult();
+        await Proxy().HealthSettled.WaitAsync(HangGuard);
+
+        var failed = proxies.HealthOf(instance)!;
+        await Proxy().HealthSettled.WaitAsync(HangGuard);
+        proxies.Apply(Pool, startHealth);
+        var afterRepeat = proxies.HealthOf(instance)!;
+        await Proxy().HealthSettled.WaitAsync(HangGuard);
+        proxies.Apply(Pool, Observed(InstanceHealthStatus.Healthy, "Ready again", Started.AddSeconds(1)));
+        var afterNewer = proxies.HealthOf(instance)!;
+
+        failed.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        afterRepeat.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        afterNewer.Message.Should().Be("Ready again");
+    }
+
+    [Fact]
+    public async Task A_read_that_answers_the_report_already_placed_again_replaces_a_failed_read()
+    {
+        proxies.Apply(Pool, Observed(InstanceHealthStatus.Healthy, "Ready", Started));
+        grains.NotRunning = true;
+        proxies.HealthOf(instance);
+        await Proxy().HealthSettled.WaitAsync(HangGuard);
+        var failed = proxies.HealthOf(instance)!;
+        await Proxy().HealthSettled.WaitAsync(HangGuard);
+
+        grains.NotRunning = false;
+        grains.Answer = new PluginHealthReport(PluginHealthStatus.Healthy, "Ready", Started);
+        proxies.HealthOf(instance);
+        await Proxy().HealthSettled.WaitAsync(HangGuard);
+
+        failed.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        proxies.HealthOf(instance)!.Message.Should().Be("Ready");
+    }
+
+    [Fact]
     public async Task A_read_the_instance_grain_does_not_answer_with_a_running_instance_shows_unhealthy()
     {
         proxies.Apply(Pool, Observed(InstanceHealthStatus.Healthy, null, Started));
@@ -163,14 +237,27 @@ public sealed class GrainPooledInstanceHealthTests
         public bool NotRunning { get; set; }
 
         private TaskCompletionSource? held;
-        private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task Entered => entered.Task;
+        public Task Entered
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return entered.Task;
+                }
+            }
+        }
 
         public TaskCompletionSource Hold()
         {
-            held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            return held;
+            lock (gate)
+            {
+                held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                return held;
+            }
         }
 
         public IReadOnlyList<(PoolCallRoute Route, PoolCall Call)> Calls
@@ -187,14 +274,16 @@ public sealed class GrainPooledInstanceHealthTests
         public async Task<CallResult> CallAsync(PoolCallRoute route, PoolCall call, CancellationToken cancellationToken)
         {
             TaskCompletionSource? waiting;
+            TaskCompletionSource arrived;
             lock (gate)
             {
                 calls.Add((route, call));
                 waiting = held;
                 held = null;
+                arrived = entered;
             }
 
-            entered.TrySetResult();
+            arrived.TrySetResult();
             if (waiting is not null)
             {
                 await waiting.Task;
