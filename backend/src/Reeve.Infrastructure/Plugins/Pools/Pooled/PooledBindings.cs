@@ -11,6 +11,7 @@ internal enum PooledBindingKind
 {
     Instance,
     Type,
+    Viewer,
 }
 
 [Flags]
@@ -18,6 +19,7 @@ internal enum BindingKinds
 {
     Instance = 1,
     Type = 2,
+    Viewer = 4,
     Any = Instance | Type,
 }
 

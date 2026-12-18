@@ -3,10 +3,11 @@ using Reeve.PluginAbstractions.Cameras;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Cameras;
 
-internal sealed partial class PoolSignalSink(Guid instanceId, Guid sessionId, HostCalls calls, Action<Guid> backendLostSession, ILogger logger) : ICameraSignalSink
+internal sealed partial class PoolSignalSink(Guid instanceId, Guid sessionId, PoolRoute.Binding viewer, HostCalls calls, Action<Guid> backendLostSession, ILogger logger) : ICameraSignalSink
 {
     private int ended;
 
@@ -29,6 +30,7 @@ internal sealed partial class PoolSignalSink(Guid instanceId, Guid sessionId, Ho
                 new CameraSignalRequest(instanceId, sessionId, CameraWireMapping.ToWire(signal)),
                 PoolPluginJson.Default.CameraSignalRequest,
                 PoolProtocolJson.Default.PoolEmpty,
+                viewer,
                 cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

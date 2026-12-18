@@ -49,6 +49,18 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         return await SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal), cancellationToken).ConfigureAwait(false);
     }
 
+    public Task<TResponse> OrderedAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        PoolRoute.Binding route,
+        CancellationToken cancellationToken)
+    {
+        ThrowIfClosed();
+        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal) with { Route = route }, cancellationToken);
+    }
+
     public Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
         TRequest request,

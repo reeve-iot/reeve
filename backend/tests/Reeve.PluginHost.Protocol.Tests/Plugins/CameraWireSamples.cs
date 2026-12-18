@@ -55,7 +55,7 @@ internal static class CameraWireSamples
         Add("opened", new WebRtcOpenAnswer(true, CameraEndReasonWire.Unknown, null), json.WebRtcOpenAnswer);
         Add("true", new CanNegotiateAnswer(true), json.CanNegotiateAnswer);
         Add("false", new CanNegotiateAnswer(false), json.CanNegotiateAnswer);
-        Add("populated", new WebRtcOpenRequest(InstanceId, "cam-1", SessionId), json.WebRtcOpenRequest);
+        Add("populated", new WebRtcOpenRequest(InstanceId, "cam-1", SessionId, Guid.Parse("00000000-0000-0000-0000-0000000000b1"), "backend-b"), json.WebRtcOpenRequest);
         Add("populated", new WebRtcSendRequest(InstanceId, SessionId, signal), json.WebRtcSendRequest);
         Add("populated", new WebRtcSessionRef(InstanceId, SessionId), json.WebRtcSessionRef);
         return entries;

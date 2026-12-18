@@ -201,6 +201,39 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_host_call_with_a_home_hint_reaches_the_hinted_replica_whatever_home_the_pool_holds_for_its_binding()
+    {
+        var instance = Guid.NewGuid();
+        var issuer = await BackendAsync("replica-a");
+        var viewer = await BackendAsync("replica-b");
+        var instanceBinding = issuer.Bind(PooledBindingKind.Instance, "fixture.plugin", instance);
+        var viewerBinding = viewer.Bind(PooledBindingKind.Viewer, "fixture.plugin", instance);
+        cluster.Runtime.Homes.Remember(instanceBinding.BindingId, "replica-a");
+
+        await cluster.Host.CallAsync(
+            "host.view", new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty,
+            new PoolCallOptions(Route: new PoolRoute.Binding(viewerBinding.BindingId, "replica-b")), CancellationToken.None).WaitAsync(Guard);
+
+        hostCalls.Should().Equal([("replica-b", viewerBinding.BindingId)]);
+    }
+
+    [Fact]
+    public async Task A_host_call_with_a_home_hint_that_names_no_registered_replica_is_a_session_that_ended_and_does_not_fall_back_to_the_home_of_its_binding()
+    {
+        var instance = Guid.NewGuid();
+        var issuer = await BackendAsync("replica-a");
+        var binding = issuer.Bind(PooledBindingKind.Instance, "fixture.plugin", instance);
+        cluster.Runtime.Homes.Remember(binding.BindingId, "replica-a");
+
+        var call = () => cluster.Host.CallAsync(
+            "host.probe", new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty,
+            new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId, "replica-gone")), CancellationToken.None);
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        hostCalls.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_host_call_whose_binding_the_home_did_not_issue_is_refused_as_today()
     {
         var instance = Guid.NewGuid();
@@ -426,6 +459,15 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
 
                 return Task.FromResult(new PoolEmpty());
             });
+            endpoints.Handle(session, replica, "host.view", PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, (binding, _, _) =>
+            {
+                lock (hostCalls)
+                {
+                    hostCalls.Add((replicaId, binding.BindingId));
+                }
+
+                return Task.FromResult(new PoolEmpty());
+            }, BindingKinds.Viewer);
             endpoints.Handle(session, replica, "host.number", EnvelopeTestJson.Default.Numbered, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, async (_, request, _) =>
             {
                 await Task.Yield();

@@ -64,8 +64,13 @@ internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<Hos
         }
     }
 
-    private static BindingKinds KindOf(PooledBinding binding) =>
-        binding.Kind == PooledBindingKind.Instance ? BindingKinds.Instance : BindingKinds.Type;
+    private static BindingKinds KindOf(PooledBinding binding) => binding.Kind switch
+    {
+        PooledBindingKind.Instance => BindingKinds.Instance,
+        PooledBindingKind.Type => BindingKinds.Type,
+        PooledBindingKind.Viewer => BindingKinds.Viewer,
+        _ => throw new InvalidOperationException($"The binding kind {binding.Kind} is not a known case."),
+    };
 
     private PooledBinding? Resolve(PoolRequestContext context, PoolReplicaId replicaId) =>
         context.Meta.TryGetValue(PoolRequestMeta.Binding, out var text) && Guid.TryParseExact(text, "N", out var bindingId)

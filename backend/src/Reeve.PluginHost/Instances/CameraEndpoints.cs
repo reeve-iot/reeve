@@ -65,7 +65,7 @@ internal sealed class CameraEndpoints : IPoolInstanceEndpoints
                 var sessions = SessionsOf(instances, request.InstanceId);
                 return await instances.InvokePluginAsync(
                     request.InstanceId,
-                    token => sessions.OpenAsync(source, request.SourceId, request.SessionId, token),
+                    token => sessions.OpenAsync(source, request.SourceId, request.SessionId, new PoolRoute.Binding(request.ViewerBinding, request.ViewerHome), token),
                     cancellationToken).ConfigureAwait(false);
             });
         session.Handle(

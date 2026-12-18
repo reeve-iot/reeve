@@ -8,13 +8,14 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 
 internal sealed partial class PooledWebRtcSession(
     IPooledInstance owner,
-    PooledBinding binding,
+    PooledViewerSeat seat,
     Guid sessionId,
     PooledHandles handles,
     ILogger logger) : ICameraWebRtcSession
 {
     public static readonly TimeSpan CloseBound = TimeSpan.FromSeconds(10);
 
+    private readonly PooledBinding binding = seat.Binding;
     private int disposed;
 
     public async ValueTask SendAsync(CameraSignal signal, CancellationToken cancellationToken = default)
@@ -52,6 +53,10 @@ internal sealed partial class PooledWebRtcSession(
         catch (Exception exception)
         {
             LogCloseFailed(logger, exception, owner.InstanceId);
+        }
+        finally
+        {
+            seat.Dispose();
         }
     }
 

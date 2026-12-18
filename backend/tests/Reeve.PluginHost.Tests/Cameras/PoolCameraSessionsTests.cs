@@ -23,7 +23,7 @@ public sealed class PoolCameraSessionsTests
     }
 
     private static Task<WebRtcOpenAnswer> OpenAsync(PoolRig rig, Guid instance, string source, Guid session, CancellationToken cancellationToken = default) =>
-        rig.CallAsync(CameraTargets.Open, new WebRtcOpenRequest(instance, source, session), PoolPluginJson.Default.WebRtcOpenRequest, PoolPluginJson.Default.WebRtcOpenAnswer, null, cancellationToken);
+        rig.CallAsync(CameraTargets.Open, new WebRtcOpenRequest(instance, source, session, Guid.NewGuid(), null), PoolPluginJson.Default.WebRtcOpenRequest, PoolPluginJson.Default.WebRtcOpenAnswer, null, cancellationToken);
 
     private static Task<PoolEmpty> SendAsync(PoolRig rig, Guid instance, Guid session, SignalWire signal) =>
         rig.CallAsync(CameraTargets.Send, new WebRtcSendRequest(instance, session, signal), PoolPluginJson.Default.WebRtcSendRequest, PoolProtocolJson.Default.PoolEmpty, null, CancellationToken.None);

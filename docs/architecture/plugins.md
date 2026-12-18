@@ -970,8 +970,8 @@ type's metadata.
 
 The pool also answers four camera targets for a plugin that implements `ICameraWebRtcSource`:
 `plugin.camera.webrtc.can-negotiate` (the instance id and the source id, answered with the plugin's `CanNegotiateAsync`
-value), `plugin.camera.webrtc.open` (the instance id, the source id and a session id chosen by the backend, answered
-with whether the plugin opened a session and, when it did not, the end reason and the detail of its refusal),
+value), `plugin.camera.webrtc.open` (the instance id, the source id, a session id chosen by the backend, the id of the viewer's
+binding and the viewer's replica id as the home hint, answered with whether the plugin opened a session and, when it did not, the end reason and the detail of its refusal),
 `plugin.camera.webrtc.send` (the instance id, the session id and one signal) and `plugin.camera.webrtc.close` (the
 instance id, the session id). A target of an instance that lacks the contract is refused `capability_missing`. The
 signals in both directions cross as `SignalWire`, which holds every member of `CameraSignal`, `Via` included. The pool
@@ -2253,20 +2253,27 @@ it makes one call with the instance's owner and the 10 s bound of the camera rea
 table are described with [the pool's instances](#the-pool-runs-plugin-instances); this section is the backend's end of
 them.
 
-A session is a handle of the instance's binding, an entry in `PooledHandles` under the session id the backend chose, and
-it is never closed for being idle. The handle's resource is the session's signal sink (`PooledSignalSink`), which holds
+A session is a handle of a viewer binding, an entry in `PooledHandles` under the session id the backend chose, and
+it is never closed for being idle. The viewer binding (`PooledBindingKind.Viewer`) is one the replica of the viewer
+issues for the session in its own pool replica, with the plugin type and the instance as its subject and no host
+services, so the session needs neither the binding of the instance nor the replica that issued it. The open names the
+viewer binding and the id of the viewer's replica, which the pool sends as the home hint of every signal of the session:
+the host call goes to that replica's observer through `IHostRegistryGrain.Home`, whatever home the pool holds for the
+instance's own binding, and a replica that is not registered is answered as an unreachable one. A pooled plugin of the
+pool's own session uses the instance's binding as the viewer binding and names no home. The handle's resource is the session's signal sink (`PooledSignalSink`), which holds
 the viewer's sink. `OpenWebRtcSessionAsync` opens the handle first, because the plugin may raise a signal before its
 open returns, and only then sends `plugin.camera.webrtc.open` with the caller's token and a deadline of 30 s. A signal
-that crosses meanwhile (`host.camera.signal`, accepted for an Instance binding only) is queued in the sink, and the sink
+that crosses meanwhile (`host.camera.signal`, accepted for an Instance binding and a Viewer binding only) is queued in the sink, and the sink
 hands nothing to the viewer until the pool has answered that it opened the session. An answer that is not opened, a
 failure and a cancellation close the handle, so a viewer is never told anything about a session it was refused:
 
 - The pool answers opened: the caller gets the session, and the sink starts handing over what it holds.
 - The pool answers a refusal: the caller gets an opening without a session, with the refusal's reason and its detail cut
   to the error message limit.
-- The instance holds 48 sessions, or 64 handles in all: the caller gets an opening refused `OutOfResources` ("The camera
-  plugin holds its limit of WebRTC sessions"), without a call.
-- The instance's binding has ended, before the call or while it ran: the pool-not-running failure, and no signal for the
+- This replica holds 48 sessions of the instance (`MaxSessionsPerInstance`, counted by the viewer seats of the replica),
+  or the viewer binding holds 64 handles: the caller gets an opening refused `OutOfResources` ("The camera plugin holds
+  its limit of WebRTC sessions"), without a call.
+- The viewer binding has ended, before the call or while it ran: the pool-not-running failure, and no signal for the
   viewer.
 - The call times out, is cancelled or fails: the failure the call had. The proxy maps every failure and lets no
   `PoolCallException` leave it.
@@ -2274,7 +2281,8 @@ failure and a cancellation close the handle, so a viewer is never told anything 
 The pool may have kept the session just as the call failed. A sent open that failed with a timeout, a cancellation or
 any code but `session_ended` is therefore followed by a `plugin.camera.webrtc.close` for the same session id, sent in
 the background with the close bound of 10 s (`PooledWebRtcSession.CloseBound`) and observed; a close of a session the
-pool does not hold succeeds. An open answered opened on a binding that has ended meanwhile is closed the same way.
+pool does not hold succeeds. An open answered opened on a binding that has ended meanwhile is closed the same way. A
+session that does not open, and a session that is disposed, give its viewer binding up, which ends it.
 
 The sink queues at most 256 signals (`PooledSignalSink.MaxQueued`) and one pump per sink hands them to the viewer's sink
 in order. A signal that finds the queue full is dropped, and the first drop of a session is logged at warning level
@@ -2287,16 +2295,17 @@ viewer's sink that ignores the token keeps the pump alive, and the pump holds no
 `SendAsync` makes one `plugin.camera.webrtc.send` call with a deadline of 30 s. The relay awaits each send, so the sends
 of a session reach the pool in order, and reach the plugin in order only while it honours its token, as for any call
 with a deadline. `DisposeAsync` runs once: it sends `plugin.camera.webrtc.close` with the close bound unless the binding
-ended and then closes the handle, which disposes the sink. It never throws, and a close that failed is logged at debug
+ended and then closes the handle, which disposes the sink, and gives the viewer binding up. It never throws, and a close that failed is logged at debug
 level.
 
-When the pool is lost, which is the end of the grace of its session, and on a clustered host is
-observed by the replica that hosted the pool (no other replica holds a binding of its instances), the instance's binding
-ends before its handles close: every sink queues one `End` signal with the
+When the pool is lost, which is the end of the grace of its session (on the grain transport, the release of the
+bindings of its pool replica after the replica lost its client for 2 minutes), the viewer binding of every session of
+that replica ends before its handles close: every sink queues one `End` signal with the
 end reason `Unknown`, also on a full queue, and accepts nothing after it, and the handle's disposal still hands over
 what was queued. The callback only queues, so the unbinding never waits for a viewer. From then on the `SendAsync` and
-the `DisposeAsync` of a session send nothing and do not throw, and an open fails with the pool-not-running failure
-without a call. The media plane negotiates a host-negotiated ingest through the same source and keeps the session for as
+the `DisposeAsync` of a session send nothing and do not throw. An open on the session transport fails with the
+pool-not-running failure without a call, and one on the grain transport takes a new viewer binding and makes its call,
+which fails as any call to a pool the replica cannot reach. The media plane negotiates a host-negotiated ingest through the same source and keeps the session for as
 long as the ingest runs: that session is a handle like a viewer's, so it counts among the 48 for its whole life, its
 collector receives the `End` (which it ignores once it has the answer), and the plane's later dispose sends nothing.
 
@@ -3381,9 +3390,9 @@ keyed by the binding of either kind, not by the subject id, so a replaced bindin
 names a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a read of an
 object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a [limit of its
 own](#a-pooled-instances-device-state-feeds), and so is a WebRTC session of a camera plugin, with a [limit of its
-own](#a-pooled-instances-webrtc-sessions). A binding holds at most 64 handles in all, of which at most 4 are uploads and
-at most 48 are WebRTC sessions, and the one that would exceed a limit is refused `limit_reached`, naming the resource
-`handles`, `uploads` or `webrtc-sessions`. An
+own](#a-pooled-instances-webrtc-sessions). A binding holds at most 64 handles in all, of which at most 4 are uploads, and the one that would exceed a limit is
+refused `limit_reached`, naming the resource `handles` or `uploads`. At most 48 WebRTC sessions of an instance are open
+at a replica, which the viewer seats of the instance count ([the sessions](#a-pooled-instances-webrtc-sessions)). An
 upload is capped on its own because it holds the storage gate's lease from its open until its end, and the lease is a
 database connection inside a transaction for every backend. A lease that is held delays the drain of a storage
 migration, so an upload is bounded twice more: the bindings of one pool replica hold at most 16 uploads together

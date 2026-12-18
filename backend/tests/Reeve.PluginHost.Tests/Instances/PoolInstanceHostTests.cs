@@ -1242,7 +1242,7 @@ public sealed class PoolInstanceHostTests
         var releaseSession = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-session");
         await rig.CreateAsync(rig.CreateRequest(id, probe, ("webrtc", "open"), ("camera-gate", releaseSession)));
         var opened = await Guarded.For(
-            rig.CallAsync(CameraTargets.Open, new WebRtcOpenRequest(id, "dispose-waits", Guid.NewGuid()), PoolPluginJson.Default.WebRtcOpenRequest, PoolPluginJson.Default.WebRtcOpenAnswer, null, CancellationToken.None),
+            rig.CallAsync(CameraTargets.Open, new WebRtcOpenRequest(id, "dispose-waits", Guid.NewGuid(), Guid.NewGuid(), null), PoolPluginJson.Default.WebRtcOpenRequest, PoolPluginJson.Default.WebRtcOpenAnswer, null, CancellationToken.None),
             "the session to open");
         var dispose = rig.DisposeInstanceAsync(id);
         await Guarded.For(probe.WaitForLineAsync("webrtc-disposed:dispose-waits"), "the session's dispose to start");
