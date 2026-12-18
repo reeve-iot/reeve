@@ -534,6 +534,8 @@ public sealed partial class PluginManagementService(
             await AuditWorkloadBindingChangesAsync(actorUserId, instance.Id, changes, CancellationToken.None);
         }
 
+        if (instance.IsEnabled)
+            await pluginInstanceManager.WhenStartedAsync(instance.Id, instance.PluginTypeId, ct);
         var maskedConfig = await GetMaskedInstanceConfigAsync(instance.Id, instance.PluginTypeId, instance.SensitiveFieldNamesJson, ct);
         var health = await ReadHealthAsync(instance, ct);
 
@@ -1409,6 +1411,8 @@ public sealed partial class PluginManagementService(
         await EnforceWorkloadHoldAsync(instanceId);
         if (!enabled)
             await pluginInstanceManager.StopInstanceAsync(instanceId, CancellationToken.None);
+        else
+            await pluginInstanceManager.WhenStartedAsync(instanceId, instance.PluginTypeId, ct);
 
         var maskedConfig = await GetMaskedInstanceConfigAsync(instanceId, instance.PluginTypeId, instance.SensitiveFieldNamesJson, ct);
         var health = await ReadHealthAsync(instance, ct);

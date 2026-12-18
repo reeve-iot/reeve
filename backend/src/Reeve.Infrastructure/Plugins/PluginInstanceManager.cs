@@ -243,6 +243,16 @@ public sealed partial class PluginInstanceManager(
             .Distinct()
             .ToList();
 
+    internal static readonly TimeSpan StartedWait = TimeSpan.FromSeconds(20);
+
+    public async Task WhenStartedAsync(Guid instanceId, string pluginTypeId, CancellationToken cancellationToken)
+    {
+        if (pooledInstances is { } pooled && pooled.ServesLiveType(pluginTypeId))
+        {
+            await pooled.WhenRunningAsync(instanceId, StartedWait, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     internal bool SupervisorHolds => pooledInstances is not null;
 
     public bool IsSupervised(Guid instanceId) => OwnedBySupervisor(instanceId);

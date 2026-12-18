@@ -143,7 +143,7 @@ public sealed class PoolOperationsTests
     private IServiceProvider Committed()
     {
         var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
-        var pooled = new PooledInstances(generations, registry, proxies, signal, new PoolBackoffResets(), Substitute.For<IPoolOperations>(), clock);
+        var pooled = new PooledInstances(generations, registry, proxies, signal, new PoolBackoffResets(), Substitute.For<IPoolOperations>(), () => Reeve.Tests.Shared.NoPoolClients.Instance, clock);
         return new ServiceCollection()
             .AddSingleton<IPooledInstances>(pooled)
             .AddSingleton(Substitute.For<IPluginInstanceConvergence>())

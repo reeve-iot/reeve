@@ -11,6 +11,8 @@ public interface IPooledInstances
 
     bool IsRunning(Guid instanceId);
 
+    bool ServesLiveType(string pluginTypeId);
+
     void Ensure();
 
     void ResetBackoffs();
@@ -24,7 +26,7 @@ public interface IPooledInstances
     IReadOnlyList<(Guid InstanceId, string PluginTypeId, string PoolId)> Running();
 }
 
-internal sealed class PooledInstances(IClusterGenerations generations, PluginRegistry registry, PooledProxies proxies, PoolEnsureSignal signal, PoolBackoffResets resets, IPoolOperations operations, TimeProvider clock) : IPooledInstances
+internal sealed class PooledInstances(IClusterGenerations generations, PluginRegistry registry, PooledProxies proxies, PoolEnsureSignal signal, PoolBackoffResets resets, IPoolOperations operations, Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster> clients, TimeProvider clock) : IPooledInstances
 {
     public bool Owns(Guid instanceId) =>
         generations.Current is { } generation
@@ -32,6 +34,11 @@ internal sealed class PooledInstances(IClusterGenerations generations, PluginReg
         && IsPooledType(generation, row.PluginTypeId);
 
     public bool IsRunning(Guid instanceId) => proxies.IsRunning(instanceId);
+
+    public bool ServesLiveType(string pluginTypeId) =>
+        generations.Current is { } generation
+        && generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).TryPoolOf(pluginTypeId) is { } poolId
+        && clients().Connected().Any(pool => string.Equals(pool.PoolId, poolId, StringComparison.Ordinal));
 
     public PluginHealthReport? HealthOf(Guid instanceId) => proxies.HealthOf(instanceId);
 
