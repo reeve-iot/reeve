@@ -151,6 +151,19 @@ public sealed class PooledProxiesTests
     }
 
     [Fact]
+    public void An_instance_that_is_starting_or_not_yet_healthy_is_unsettled_until_the_pool_reports_it_healthy()
+    {
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting(), [])));
+        proxies.AnyUnsettled().Should().BeTrue();
+
+        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Degraded, "connecting")));
+        proxies.AnyUnsettled().Should().BeTrue();
+
+        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Healthy, null)));
+        proxies.AnyUnsettled().Should().BeFalse();
+    }
+
+    [Fact]
     public void A_type_this_replica_has_no_pooled_factory_for_gets_no_proxy()
     {
         proxies.Apply(Pool, Observed(new ObservedInstance(instance, 7, RunningState("unknown.plugin", 7, InstanceHealthStatus.Healthy, null), [])));

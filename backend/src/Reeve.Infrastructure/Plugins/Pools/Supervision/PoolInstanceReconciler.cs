@@ -34,6 +34,8 @@ internal sealed partial class PoolInstanceReconciler(
 
     public static readonly TimeSpan OperateDeadline = TimeSpan.FromSeconds(10);
 
+    public static readonly TimeSpan SettleInterval = TimeSpan.FromSeconds(3);
+
     private readonly SemaphoreSlim round = new(1, 1);
     private readonly Lock reloadGate = new();
     private Task reloads = Task.CompletedTask;
@@ -158,6 +160,7 @@ internal sealed partial class PoolInstanceReconciler(
         Task<bool>? tick = null;
         Task? changed = null;
         Task? connection = null;
+        Task? settle = null;
         try
         {
             while (true)
@@ -166,9 +169,14 @@ internal sealed partial class PoolInstanceReconciler(
                 await PassAsync(stoppingToken).ConfigureAwait(false);
                 tick ??= timer.WaitForNextTickAsync(stoppingToken).AsTask();
                 changed ??= signal.WaitAsync(stoppingToken);
-                var first = await Task.WhenAny(tick, changed, connection).ConfigureAwait(false);
+                settle ??= proxies.AnyUnsettled() ? Task.Delay(SettleInterval, clock, stoppingToken) : null;
+                var first = await Task.WhenAny(settle is null ? [tick, changed, connection] : [tick, changed, connection, settle]).ConfigureAwait(false);
                 await first.ConfigureAwait(false);
-                if (first == tick)
+                if (first == settle)
+                {
+                    settle = null;
+                }
+                else if (first == tick)
                 {
                     tick = null;
                 }
@@ -231,6 +239,7 @@ internal sealed partial class PoolInstanceReconciler(
 
     private async Task<bool> EnsureAsync(ConnectedPool pool, DesiredInstances desired, bool resetting, CancellationToken bound, CancellationToken cancellationToken)
     {
+        Report(pool.PoolId, $"ensured: {desired.Generation}/{desired.Instances.Count}", () => LogEnsured(logger, pool.PoolId, desired.Generation, desired.Instances.Count));
         var observed = await supervisors.EnsureAsync(pool, desired, bound).ConfigureAwait(false);
         Observe(pool.PoolId, observed);
         return !resetting || await ResetAsync(pool, observed, desired.Generation, cancellationToken).ConfigureAwait(false);
@@ -291,6 +300,9 @@ internal sealed partial class PoolInstanceReconciler(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The open pool alerts could not be read; the instances of an unreachable pool keep their recorded state until the next pass.")]
     private static partial void LogLossesUnread(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "This replica sends the pool {PoolId} the desired set of generation {Generation} with {Instances} instance(s).")]
+    private static partial void LogEnsured(ILogger logger, string poolId, long generation, int instances);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "This replica sends no desired set to the pool {PoolId}: {Reason}.")]
     private static partial void LogSilent(ILogger logger, string poolId, string reason);

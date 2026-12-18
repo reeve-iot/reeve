@@ -108,9 +108,26 @@ internal sealed partial class PooledInstanceSpecs(
         }
         catch (PooledPluginCallException exception)
         {
+            LogSpecRefused(logger, request.InstanceId, request.PluginTypeId, exception.Code, exception.Message);
             throw new PoolCallException(exception.Code, exception.Message);
         }
+        catch (PoolCallException exception)
+        {
+            LogSpecRefused(logger, request.InstanceId, request.PluginTypeId, exception.Code, exception.Message);
+            throw;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogSpecFailed(logger, exception, request.InstanceId, request.PluginTypeId);
+            throw;
+        }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The spec of plugin instance {InstanceId} ({PluginTypeId}) was refused to its pool ({Code}): {Message}")]
+    private static partial void LogSpecRefused(ILogger logger, Guid instanceId, string pluginTypeId, string code, string message);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The spec of plugin instance {InstanceId} ({PluginTypeId}) could not be assembled for its pool.")]
+    private static partial void LogSpecFailed(ILogger logger, Exception exception, Guid instanceId, string pluginTypeId);
 
     public async Task ReleaseAsync(InstanceReleaseRequest request, PoolReplicaId observer)
     {

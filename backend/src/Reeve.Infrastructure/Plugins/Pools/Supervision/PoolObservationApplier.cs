@@ -175,6 +175,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
             return before;
         }
 
+        LogFailed(logger, id, typeId, failed.Fault.Code, failed.Fault.Message);
         manager.RuntimeRecords.SetFinal(id, typeId, null, InstanceStatus.Faulted);
         manager.RuntimeRecords.RecordOccurrence(typeId, new FaultSubject.Instance(id), null, failed.Fault.Message);
         return new Recorded(poolId, typeId, Phase.Failed, 0, failed.Fault.Message);
@@ -217,6 +218,9 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
     }
 
     private sealed record Recorded(string PoolId, string TypeId, Phase Phase, long Incarnation, string? Message);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) failed in its pool ({Code}): {Message}")]
+    private static partial void LogFailed(ILogger logger, Guid instanceId, string pluginTypeId, string code, string message);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) runs in its pool.")]
     private static partial void LogRunning(ILogger logger, Guid instanceId, string pluginTypeId);

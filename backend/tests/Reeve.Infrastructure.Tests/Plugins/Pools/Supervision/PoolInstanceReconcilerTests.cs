@@ -97,7 +97,7 @@ public sealed class PoolInstanceReconcilerTests
 
         supervisors.Ensured.Should().ContainSingle();
         reaper.DidNotReceiveWithAnyArgs().PutBack(default!);
-        log.Entries.Should().BeEmpty();
+        log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().BeEmpty();
     }
 
     [Theory]
@@ -120,7 +120,7 @@ public sealed class PoolInstanceReconcilerTests
         await reconciler.WhenReloadedAsync();
 
         reaper.Received(1).PutBack(reaped);
-        log.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
+        log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
     }
 
     [Theory]
@@ -267,7 +267,7 @@ public sealed class PoolInstanceReconcilerTests
 
         sink.Lost.Should().BeEmpty();
         supervisors.Ensured.Should().ContainSingle();
-        log.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
+        log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public sealed class PoolInstanceReconcilerTests
         await reconciler.PassAsync(CancellationToken.None);
 
         supervisors.Ensured.Should().BeEmpty();
-        log.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Information);
+        log.Entries.Where(entry => entry.Level == LogLevel.Information && !entry.Message.StartsWith("This replica sends the pool", StringComparison.Ordinal)).Should().ContainSingle();
     }
 
     [Fact]
@@ -333,7 +333,7 @@ public sealed class PoolInstanceReconcilerTests
 
         supervisors.Ensured.Should().HaveCount(2);
         sink.Applied.Should().ContainSingle();
-        log.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
+        log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
     }
 
     [Fact]
@@ -367,7 +367,7 @@ public sealed class PoolInstanceReconcilerTests
         convergence.RunAsync(Arg.Any<IGeneration>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(gate.Task);
         var services = new ServiceCollection()
             .AddSingleton(convergence)
-            .AddSingleton<IPooledInstances>(new PooledInstances(generations, registry, proxies, signal, resets, Substitute.For<IPoolOperations>(), clock))
+            .AddSingleton<IPooledInstances>(new PooledInstances(generations, registry, proxies, signal, resets, Substitute.For<IPoolOperations>(), () => Reeve.Tests.Shared.NoPoolClients.Instance, clock))
             .BuildServiceProvider();
         var state = new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 2) }.ToFrozenDictionary());
         var result = new PluginInstanceStateReconciler(null!, services).ResultOf(state, 1, true);
