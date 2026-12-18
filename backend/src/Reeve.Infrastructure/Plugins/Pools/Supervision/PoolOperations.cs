@@ -147,9 +147,12 @@ internal sealed class PoolOperations(
 
     private async Task<PoolOperation> ConfirmStoppedAsync(ConnectedPool pool, Guid instanceId, long head, CancellationToken cancellationToken)
     {
-        var observed = await supervisors().ObserveAsync(pool, cancellationToken).ConfigureAwait(false);
-        proxies.Apply(pool.PoolId, observed);
-        sink().Apply(pool.PoolId, observed);
+        var observed = await ObserveAsync(pool, cancellationToken).ConfigureAwait(false);
+        if (observed.Generation < head && await EnsuredAtAsync(pool.PoolId, head, cancellationToken).ConfigureAwait(false))
+        {
+            observed = await ObserveAsync(pool, cancellationToken).ConfigureAwait(false);
+        }
+
         var stopped = observed.Generation >= head
             && observed.Instances.FirstOrDefault(instance => instance.InstanceId == instanceId)?.State switch
             {
@@ -160,6 +163,30 @@ internal sealed class PoolOperations(
         return stopped
             ? new PoolOperation.Accepted()
             : new PoolOperation.Unconfirmed($"The instance {instanceId} is not known to have stopped in its pool; the supervisor carries on.");
+    }
+
+    private async Task<bool> EnsuredAtAsync(string poolId, long head, CancellationToken cancellationToken)
+    {
+        using var limit = new CancellationTokenSource(PoolInstanceReconciler.EnsureDeadline, clock);
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+        signal.Notify();
+        try
+        {
+            await proxies.WhenObservedAtAsync(poolId, head, bound.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    private async Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken)
+    {
+        var observed = await supervisors().ObserveAsync(pool, cancellationToken).ConfigureAwait(false);
+        proxies.Apply(pool.PoolId, observed);
+        sink().Apply(pool.PoolId, observed);
+        return observed;
     }
 
     private static InstanceOperation OperationOf(PoolOperationKind kind) => kind switch

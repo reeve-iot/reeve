@@ -17,6 +17,8 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
     private readonly Dictionary<Guid, Held> held = [];
     private readonly Dictionary<Guid, (string PoolId, InstanceState State)> states = [];
     private readonly List<(Guid InstanceId, TaskCompletionSource Signal)> waiting = [];
+    private readonly Dictionary<string, long> observedAt = new(StringComparer.Ordinal);
+    private readonly List<(string PoolId, long Generation, TaskCompletionSource Signal)> generationWaiting = [];
 
     public bool TableKnown => true;
 
@@ -53,6 +55,13 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
                 waiting.Remove(waiter);
                 waiter.Signal.TrySetResult();
             }
+
+            observedAt[poolId] = Math.Max(observedAt.GetValueOrDefault(poolId), observed.Generation);
+            foreach (var waiter in generationWaiting.Where(waiter => waiter.PoolId == poolId && waiter.Generation <= observed.Generation).ToList())
+            {
+                generationWaiting.Remove(waiter);
+                waiter.Signal.TrySetResult();
+            }
         }
     }
 
@@ -68,6 +77,11 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
             foreach (var gone in states.Where(pair => !known.Contains(pair.Value.PoolId)).Select(pair => pair.Key).ToList())
             {
                 states.Remove(gone);
+            }
+
+            foreach (var gone in observedAt.Keys.Where(poolId => !known.Contains(poolId)).ToList())
+            {
+                observedAt.Remove(gone);
             }
         }
     }
@@ -117,6 +131,35 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         }
 
         return AwaitAsync(instanceId, signal, cancellationToken);
+    }
+
+    public async Task WhenObservedAtAsync(string poolId, long generation, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource signal;
+        lock (gate)
+        {
+            if (observedAt.GetValueOrDefault(poolId) >= generation)
+            {
+                return;
+            }
+
+            signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            generationWaiting.Add((poolId, generation, signal));
+        }
+
+        try
+        {
+            await signal.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            lock (gate)
+            {
+                generationWaiting.RemoveAll(waiter => ReferenceEquals(waiter.Signal, signal));
+            }
+
+            throw;
+        }
     }
 
     private async Task AwaitAsync(Guid instanceId, TaskCompletionSource signal, CancellationToken cancellationToken)

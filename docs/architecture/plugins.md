@@ -4268,6 +4268,8 @@ Every serving backend replica runs `PoolInstanceReconciler`. For each connected 
 
 **The instance manager.** For an instance of a type that is assigned to a pool or loaded as a pooled type, a start, a restart, a reload or a stop on a lane goes to the supervisor as described above; the recovery sweep, the row reconciler and the grant and assignment convergences leave the instance to the supervisor. After the grants converge, the instances that the supervisor reports as failed are started again through `Operate(Start)`, which ends their back-off as `ResetAll` does for an in-process plugin.
 
+A stop on behalf of a disable or a delete is sent at the generation in which the replica reads the row disabled, and it counts as done only when an observation of the pool at that generation or a newer one lists the instance stopped or not at all: an older set could still start an instance that the supervisor holds no entry for. A stop of an instance that never started takes effect at once, before the replica's next `Ensure` raises the supervisor's generation, so `PoolOperations` then asks the reconciler for a pass and waits up to 20 seconds (`PoolInstanceReconciler.EnsureDeadline`) for an observation at that generation. Without one the stop answers that the instance is not known to have stopped, and the instance stays marked Deleting for a retry.
+
 ### What a pool does not get from the backend
 
 A pool is a process in a container of its own, and the backend neither starts nor supervises it, so a pool has this from

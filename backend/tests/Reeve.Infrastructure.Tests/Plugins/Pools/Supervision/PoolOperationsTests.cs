@@ -185,13 +185,31 @@ public sealed class PoolOperationsTests
     }
 
     [Fact]
-    public async Task An_observation_older_than_the_head_of_the_stop_does_not_confirm_it()
+    public async Task An_observation_older_than_the_head_of_the_stop_does_not_confirm_it_when_no_ensure_at_the_head_follows_within_the_ensure_deadline()
     {
         supervisors.Observed = new PoolObserved(9, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])]);
 
-        var answer = await Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
+        var operation = Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
+        await signal.WaitAsync(CancellationToken.None).WaitAsync(Guard);
+        clock.Advance(PoolInstanceReconciler.EnsureDeadline);
+        var answer = await operation.WaitAsync(Guard);
 
         answer.Should().BeOfType<PoolOperation.Unconfirmed>();
+    }
+
+    [Fact]
+    public async Task A_stop_of_an_instance_its_supervisor_never_held_asks_for_an_ensure_and_is_confirmed_once_the_pool_is_observed_at_the_head()
+    {
+        supervisors.Observed = new PoolObserved(9, "b", []);
+
+        var operation = Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
+        await signal.WaitAsync(CancellationToken.None).WaitAsync(Guard);
+        operation.IsCompleted.Should().BeFalse();
+        supervisors.Observed = new PoolObserved(10, "b", []);
+        proxies.Apply(PoolId, supervisors.Observed);
+        var answer = await operation.WaitAsync(Guard);
+
+        answer.Should().BeOfType<PoolOperation.Accepted>();
     }
 
     [Fact]
