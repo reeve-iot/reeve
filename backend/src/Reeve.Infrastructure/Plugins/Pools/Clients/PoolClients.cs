@@ -15,6 +15,10 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
 
     private readonly SemaphoreSlim gate = new(1, 1);
 
+    private static readonly IReadOnlyDictionary<string, string> None = new Dictionary<string, string>();
+
+    private bool closed;
+
     private readonly HashSet<string> warned = [];
 
     private TaskCompletionSource connectedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -45,11 +49,20 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
             .OfType<PoolClientFaultStatus>(),
     ];
 
-    public async Task ApplyAsync(IReadOnlyDictionary<string, string> wanted, CancellationToken cancellationToken)
+    public Task ApplyAsync(IReadOnlyDictionary<string, string> wanted, CancellationToken cancellationToken) =>
+        HoldAsync(wanted, closing: false, cancellationToken);
+
+    public Task CloseAsync() => HoldAsync(None, closing: true, CancellationToken.None);
+
+    public async ValueTask DisposeAsync() => await CloseAsync().ConfigureAwait(false);
+
+    private async Task HoldAsync(IReadOnlyDictionary<string, string> requested, bool closing, CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            closed |= closing;
+            var wanted = closed ? None : requested;
             var snapshot = Volatile.Read(ref held).ToDictionary(pair => pair.Key, pair => HeldOf(pair.Value), StringComparer.Ordinal);
             WarnAboutAuthority(snapshot);
             foreach (var step in PoolClientPlan.Of(wanted, snapshot, clock.GetUtcNow(), settings.RenewBefore))
@@ -61,12 +74,6 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
         {
             gate.Release();
         }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        await ApplyAsync(new Dictionary<string, string>(), CancellationToken.None).ConfigureAwait(false);
-        gate.Dispose();
     }
 
     private void WarnAboutAuthority(IReadOnlyDictionary<string, HeldClient> snapshot)

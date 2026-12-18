@@ -62,6 +62,21 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_replica_host_stopped_after_its_container_disposed_the_clients_stops_cleanly()
+    {
+        phase.Set(ReplicaPhase.Serving);
+        SetPools(Hashes);
+        await supervisor.StartAsync(CancellationToken.None);
+        await phase.Waiting;
+
+        await clients.DisposeAsync();
+        var stopping = () => supervisor.StopAsync(CancellationToken.None);
+
+        await stopping.Should().NotThrowAsync();
+        factory.Created.Should().ContainSingle().Which.Disposed.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_fenced_replica_disposes_its_clients_and_a_replica_that_serves_again_builds_them_again()
     {
         phase.Set(ReplicaPhase.Serving);

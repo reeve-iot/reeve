@@ -133,6 +133,19 @@ public sealed class PoolClientsTests
     }
 
     [Fact]
+    public async Task Clients_closed_by_the_container_open_no_pool_again_and_a_later_stop_of_the_host_closes_them_without_failing()
+    {
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+
+        await clients.DisposeAsync();
+        await clients.ApplyAsync(Wanted(("garage", "f1"), ("edge", "e1")), CancellationToken.None);
+        await clients.CloseAsync();
+
+        factory.Created.Should().ContainSingle().Which.Disposed.Should().BeTrue();
+        clients.For("edge").Should().BeOfType<PoolClientResult.Unknown>();
+    }
+
+    [Fact]
     public async Task A_client_whose_start_ended_for_good_is_kept_with_its_fault_and_its_since_until_a_rotation()
     {
         await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
