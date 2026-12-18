@@ -233,8 +233,9 @@ fenced or is in safe mode holds none. The client reads the pool's gateways from 
 with the backend's certificate and accepts only a silo whose certificate carries the pool row's current token. A
 rotated token rebuilds the client at once, and a pool whose silo is started with the new token is reachable again
 without a restart of the backend. The backend's certificate is valid for a year and a client is rebuilt with a new one
-30 days before it ends. The replica writes one Warning when a pool's fault changes and one Information line when the
-pool connects again.
+30 days before it ends. A pool whose silo is replaced, such as a pool process restarted on the same address, is
+connected again within about 10 seconds of the new silo becoming active, and its instances start on the new silo. The
+replica writes one Warning when a pool's fault changes and one Information line when the pool connects again.
 
 A replica that cannot connect raises `plugin.pool_not_connected` for a pool whose [required process
 count](#a-pools-required-process-count) is 1, two minutes after the fault began, so a pool that is starting or being

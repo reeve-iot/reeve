@@ -52,6 +52,7 @@ public sealed class OrleansPoolClientFactory(
                 options.MaxMessageBodySize = PoolPayloadLimits.MaxEnvelopeMessageBytes;
             });
             client.Configure<GatewayOptions>(options => options.GatewayListRefreshPeriod = settings.GatewayRefresh);
+            client.Configure<TypeManagementOptions>(options => options.TypeMapRefreshInterval = settings.GatewayRefresh);
             var attempts = 0;
             client.UseConnectionRetryFilter(async (_, token) =>
             {

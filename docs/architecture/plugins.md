@@ -4051,8 +4051,15 @@ the bare pool id. Active rows with a gateway port are the gateways. The client p
 (`IssueBackendClientAsync`, valid for a year and renewed by the plan) and validates the silo with
 `PoolCertificateValidator.ForBackendClient` for the pool and the row's fingerprint. It retries a failed connect with a
 delay of 5 seconds that doubles up to 60 seconds, and refreshes the gateways every 10 seconds: the client never gives
-up on a pool. The Orleans categories of the client host log at Error; Reeve's own `PoolClientView` writes one Warning
-per change of the fault kind, with the reason, and one Information line when the pool connects again.
+up on a pool. An Orleans client opens a gateway connection only to send a message, and the backend sends nothing to a
+pool that does not read as connected, so the client also asks a gateway for the cluster's grain manifest every 10
+seconds (`TypeManagementOptions.TypeMapRefreshInterval`, a minute in Orleans' default). That request dials again once
+the connection is lost: a silo that replaces the pool's only silo, on the same address and ports as well, is connected
+within about 10 seconds of becoming active. The client's gateways carry no silo generation, so the new silo is the same
+gateway to it; the reconnection is what tells the backend. It makes the reconciler send the desired set at once, and
+the supervisor grain, activated on the new silo by that call, resumes from its stored state with the next epoch and
+starts its instances again. The Orleans categories of the client host log at Error; Reeve's own `PoolClientView` writes
+one Warning per change of the fault kind, with the reason, and one Information line when the pool connects again.
 
 **The build.** Each active row's silo name carries the pool's build. `PoolRows.Judge` compares it with
 `PoolBuild.Current`, the build the pool handshake compares. One active silo of another build refuses the pool: `For`

@@ -402,6 +402,27 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
+    public async Task A_pool_that_connects_again_is_ensured_at_once_without_waiting_for_the_thirty_second_tick()
+    {
+        var reconciler = Reconciler();
+        await reconciler.StartAsync(CancellationToken.None);
+        try
+        {
+            await supervisors.WaitForAsync(1).WaitAsync(Guard);
+
+            roster.Connect();
+            await supervisors.WaitForAsync(2).WaitAsync(Guard);
+
+            supervisors.Ensured.Should().HaveCount(2);
+            roster.Waiters.Should().Be(2, "the loop waits for the connection after the one it took");
+        }
+        finally
+        {
+            await reconciler.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task A_committed_instance_change_leads_to_an_ensure_before_the_thirty_second_tick_and_again_when_its_convergence_ends_even_in_failure()
     {
         var convergence = Substitute.For<IPluginInstanceConvergence>();
@@ -742,12 +763,16 @@ public sealed class PoolInstanceReconcilerTests
 
         public IReadOnlySet<string> Known() => new HashSet<string>([.. poolIds, "pool-unreachable"]);
 
+        private TaskCompletionSource next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public int Waiters { get; private set; }
+
+        public void Connect() => Interlocked.Exchange(ref next, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
 
         public Task NextConnectionAsync(CancellationToken cancellationToken)
         {
             Waiters++;
-            return Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return Volatile.Read(ref next).Task.WaitAsync(cancellationToken);
         }
     }
 
