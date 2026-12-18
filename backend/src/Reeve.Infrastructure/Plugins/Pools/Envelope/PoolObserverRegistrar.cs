@@ -20,6 +20,7 @@ internal interface IPoolObserverRegistrations
 
 internal sealed partial class PoolObserverRegistrar(
     IPoolClientRoster roster,
+    IPoolClientRemovals removals,
     PoolHostObservers observers,
     IReplicaIdentity replica,
     Func<(string Host, int Port)?> egressEndpoint,
@@ -28,6 +29,8 @@ internal sealed partial class PoolObserverRegistrar(
     TimeProvider clock,
     ILogger<PoolObserverRegistrar> logger) : BackgroundService, IPoolObserverRegistrations
 {
+    public static readonly TimeSpan UnregisterDeadline = TimeSpan.FromSeconds(5);
+
     private readonly SemaphoreSlim round = new(1, 1);
 
     [SingleNodeState("The observer reference this process published to each pool client. A peer replica publishes its own, and a restarted process publishes again in its first round.")]
@@ -55,6 +58,12 @@ internal sealed partial class PoolObserverRegistrar(
         {
             round.Release();
         }
+    }
+
+    public override Task StartAsync(CancellationToken cancellationToken)
+    {
+        removals.BeforeRemoval(UnregisterAsync);
+        return base.StartAsync(cancellationToken);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -131,6 +140,24 @@ internal sealed partial class PoolObserverRegistrar(
         }
     }
 
+    private async Task UnregisterAsync(string poolId, IClusterClient client)
+    {
+        if (!published.TryGetValue(poolId, out var registered) || !ReferenceEquals(registered.Client, client))
+        {
+            return;
+        }
+
+        try
+        {
+            using var limit = new CancellationTokenSource(UnregisterDeadline, clock);
+            await client.GetGrain<IHostRegistryGrain>(poolId).Unregister(replica.ReplicaId).WaitAsync(limit.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            LogNotUnregistered(logger, poolId, exception.Message);
+        }
+    }
+
     private IPoolHostObserver ReferenceFor(ConnectedPool pool, PoolHostObserver observer)
     {
         if (published.TryGetValue(pool.PoolId, out var held) && ReferenceEquals(held.Client, pool.Client) && ReferenceEquals(held.Observer, observer))
@@ -152,6 +179,9 @@ internal sealed partial class PoolObserverRegistrar(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The host observer could not be registered with the pool {PoolId}; the next round tries again: {Reason}")]
     private static partial void LogNotRegistered(ILogger logger, string poolId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "This replica could not unregister from the pool {PoolId} when it dropped the pool's client; the pool forgets it when its registration expires: {Reason}")]
+    private static partial void LogNotUnregistered(ILogger logger, string poolId, string reason);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The observer reference of a retired pool client could not be deleted: {Reason}")]
     private static partial void LogNotDeleted(ILogger logger, string reason);

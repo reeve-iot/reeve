@@ -24,6 +24,7 @@ internal sealed partial class PoolInstanceReconciler(
     PoolEnsureSignal signal,
     PoolBackoffResets resets,
     IPoolBindingReaper reaper,
+    IPoolHomes homes,
     IPoolOperations operations,
     IReplicaPhase phase,
     ISafeModeState safeMode,
@@ -99,7 +100,7 @@ internal sealed partial class PoolInstanceReconciler(
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
-            Observe(pool.PoolId, await supervisors.ObserveAsync(pool, bound.Token).ConfigureAwait(false), cancellationToken);
+            await ObservedAsync(pool, await supervisors.ObserveAsync(pool, bound.Token).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
         {
@@ -250,7 +251,7 @@ internal sealed partial class PoolInstanceReconciler(
             {
                 case PoolDesired.Silent silent:
                     Report(pool.PoolId, $"silent: {silent.Reason}", () => LogSilent(logger, pool.PoolId, silent.Reason));
-                    Observe(pool.PoolId, await supervisors.ObserveAsync(pool, bound.Token).ConfigureAwait(false), cancellationToken);
+                    await ObservedAsync(pool, await supervisors.ObserveAsync(pool, bound.Token).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
                     return false;
                 case PoolDesired.Ready ready:
                     reported.TryRemove(pool.PoolId, out _);
@@ -277,15 +278,16 @@ internal sealed partial class PoolInstanceReconciler(
     {
         Report(pool.PoolId, $"ensured: {desired.Generation}/{desired.Instances.Count}", () => LogEnsured(logger, pool.PoolId, desired.Generation, desired.Instances.Count));
         var observed = await supervisors.EnsureAsync(pool, desired, bound).ConfigureAwait(false);
-        Observe(pool.PoolId, observed, cancellationToken);
+        await ObservedAsync(pool, observed, cancellationToken).ConfigureAwait(false);
         return !resetting || await ResetAsync(pool, observed, desired.Generation, cancellationToken).ConfigureAwait(false);
     }
 
-    private void Observe(string poolId, PoolObserved observed, CancellationToken cancellationToken)
+    private async Task ObservedAsync(ConnectedPool pool, PoolObserved observed, CancellationToken cancellationToken)
     {
-        proxies.Apply(poolId, observed);
-        applier.Apply(poolId, observed);
-        Reload(reaper.Orphaned(poolId, observed), cancellationToken);
+        proxies.Apply(pool.PoolId, observed);
+        applier.Apply(pool.PoolId, observed);
+        var roster = reaper.NeedsRoster(observed) ? await homes.RosterAsync(pool, cancellationToken).ConfigureAwait(false) : HomeRoster.Unknown;
+        Reload(reaper.Orphaned(pool.PoolId, roster, observed), cancellationToken);
     }
 
     private async Task<bool> ResetAsync(ConnectedPool pool, PoolObserved observed, long generation, CancellationToken cancellationToken)

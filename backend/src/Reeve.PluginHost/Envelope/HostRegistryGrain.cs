@@ -20,6 +20,15 @@ internal sealed class HostRegistryGrain(TimeProvider clock) : Grain, IHostRegist
         return Task.CompletedTask;
     }
 
+    public Task Unregister(string replicaId)
+    {
+        entries.Remove(replicaId);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<string>> Replicas() =>
+        Task.FromResult<IReadOnlyList<string>>([.. entries.Where(pair => Live(pair.Value)).Select(pair => pair.Key).Order(StringComparer.Ordinal)]);
+
     public Task<IPoolHostObserver?> Home(string replicaId) =>
         Task.FromResult(entries.TryGetValue(replicaId, out var entry) && Live(entry) ? entry.Registration.Observer : null);
 

@@ -33,6 +33,7 @@ public sealed class PoolInstanceReconcilerTests
     private readonly FakeLossAlerts lossAlerts = new();
     private readonly IPoolBindingReaper reaper = Substitute.For<IPoolBindingReaper>();
     private readonly IPoolOperations operations = Substitute.For<IPoolOperations>();
+    private readonly IPoolHomes homes = Substitute.For<IPoolHomes>();
     private readonly FakeRegistrations registrations = new();
     private readonly FakeRoster roster = new(PoolId);
     private readonly CollectedLog log = new();
@@ -57,7 +58,7 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     private PoolInstanceReconciler Reconciler() =>
-        new(roster, supervisors, registrations, builds, generations, proxies, sink, lossAlerts, signal, resets, reaper, operations, phase, safeMode, clock, log);
+        new(roster, supervisors, registrations, builds, generations, proxies, sink, lossAlerts, signal, resets, reaper, homes, operations, phase, safeMode, clock, log);
 
     private void Reaped(params ReapedInstance[] instances) =>
         reaper.PassAsync(Arg.Any<IReadOnlySet<string>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<ReapedInstance>>(instances));
@@ -80,7 +81,7 @@ public sealed class PoolInstanceReconcilerTests
     [Fact]
     public async Task An_instance_an_ensure_or_a_settle_read_shows_running_on_a_binding_this_replica_lost_is_reloaded_without_waiting_for_its_pool_to_return()
     {
-        reaper.Orphaned(PoolId, Arg.Is<PoolObserved>(observed => observed == supervisors.Observed)).Returns([Reap(7)]);
+        reaper.Orphaned(PoolId, HomeRoster.Unknown, Arg.Is<PoolObserved>(observed => observed == supervisors.Observed)).Returns([Reap(7)]);
         var reconciler = Reconciler();
 
         await reconciler.PassAsync(CancellationToken.None);
@@ -91,6 +92,31 @@ public sealed class PoolInstanceReconcilerTests
         await reconciler.WhenReloadedAsync();
 
         await operations.Received(2).OperateAsync(instance, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_instance_homed_on_a_replica_that_left_the_registry_is_reloaded_when_the_roster_the_pool_registry_answers_hands_it_out()
+    {
+        var roster = new HomeRoster(["replica-a", "replica-c"]);
+        reaper.NeedsRoster(Arg.Any<PoolObserved>()).Returns(true);
+        homes.RosterAsync(Arg.Is<ConnectedPool>(pool => pool.PoolId == PoolId), Arg.Any<CancellationToken>()).Returns(Task.FromResult(roster));
+        reaper.Orphaned(PoolId, roster, Arg.Any<PoolObserved>()).Returns([Reap(7)]);
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.WhenReloadedAsync();
+
+        await operations.Received(1).OperateAsync(instance, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_registry_is_not_asked_for_the_roster_when_no_running_instance_is_homed_on_another_replica()
+    {
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+
+        await homes.DidNotReceiveWithAnyArgs().RosterAsync(default!, default);
     }
 
     [Fact]

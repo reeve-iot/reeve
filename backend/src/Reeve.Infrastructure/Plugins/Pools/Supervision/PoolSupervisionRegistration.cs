@@ -43,6 +43,7 @@ internal static class PoolSupervisionRegistration
     internal static IServiceCollection AddPoolReconciler(this IServiceCollection services)
     {
         services.AddSingleton<IPoolSupervisors, ClusterPoolSupervisors>();
+        services.AddSingleton<IPoolHomes, ClusterPoolHomes>();
         services.AddSingleton<IPoolObserverRegistrations>(sp => sp.GetRequiredService<PoolObserverRegistrar>());
         services.AddHostedService<PoolInstanceReconciler>();
         return services;

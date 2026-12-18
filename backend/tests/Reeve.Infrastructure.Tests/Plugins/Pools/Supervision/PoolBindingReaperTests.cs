@@ -108,10 +108,10 @@ public sealed class PoolBindingReaperTests
         var starting = Guid.NewGuid();
         specs.Holds(held, Arg.Any<PoolReplicaId>()).Returns(true);
 
-        var first = reaper.Orphaned("pool-a", Observed(
+        var first = reaper.Orphaned("pool-a", HomeRoster.Unknown, Observed(
             (lost, Running(7, Replica)), (held, Running(8, Replica)), (elsewhere, Running(9, "replica-b")), (unhomed, Running(10, null)), (starting, new InstanceState.Starting())));
-        var again = reaper.Orphaned("pool-a", Observed((lost, Running(7, Replica))));
-        var restarted = reaper.Orphaned("pool-a", Observed((lost, Running(11, Replica))));
+        var again = reaper.Orphaned("pool-a", HomeRoster.Unknown, Observed((lost, Running(7, Replica))));
+        var restarted = reaper.Orphaned("pool-a", HomeRoster.Unknown, Observed((lost, Running(11, Replica))));
 
         first.Should().Equal(new ReapedInstance("pool-a", lost, 7));
         again.Should().BeEmpty();
@@ -124,8 +124,37 @@ public sealed class PoolBindingReaperTests
         var instance = Guid.NewGuid();
         specs.Holds(instance, observers.For("pool-a").ReplicaId).Returns(true);
 
-        reaper.Orphaned("pool-a", Observed((instance, Running(7, Replica)))).Should().BeEmpty();
-        reaper.Orphaned("pool-b", Observed((instance, Running(7, Replica)))).Should().ContainSingle();
+        reaper.Orphaned("pool-a", HomeRoster.Unknown, Observed((instance, Running(7, Replica)))).Should().BeEmpty();
+        reaper.Orphaned("pool-b", HomeRoster.Unknown, Observed((instance, Running(7, Replica)))).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void A_running_instance_homed_on_a_replica_that_left_the_registry_is_handed_out_once_per_incarnation_by_the_lowest_live_replica_only()
+    {
+        var departed = Guid.NewGuid();
+        var alive = Guid.NewGuid();
+        var observed = Observed((departed, Running(7, "replica-b")), (alive, Running(8, "replica-c")));
+
+        var notLowest = reaper.Orphaned("pool-a", new HomeRoster(["replica-0", Replica, "replica-c"]), observed);
+        var notListed = reaper.Orphaned("pool-a", new HomeRoster(["replica-c"]), observed);
+        var unknown = reaper.Orphaned("pool-a", HomeRoster.Unknown, observed);
+        var first = reaper.Orphaned("pool-a", new HomeRoster([Replica, "replica-c"]), observed);
+        var again = reaper.Orphaned("pool-a", new HomeRoster([Replica, "replica-c"]), observed);
+        var reloaded = reaper.Orphaned("pool-a", new HomeRoster([Replica, "replica-c"]), Observed((departed, Running(9, "replica-b"))));
+
+        notLowest.Should().BeEmpty();
+        notListed.Should().BeEmpty();
+        unknown.Should().BeEmpty();
+        first.Should().Equal(new ReapedInstance("pool-a", departed, 7));
+        again.Should().BeEmpty();
+        reloaded.Should().Equal(new ReapedInstance("pool-a", departed, 9));
+    }
+
+    [Fact]
+    public void The_roster_is_needed_only_when_a_running_instance_is_homed_on_another_replica()
+    {
+        reaper.NeedsRoster(Observed((Guid.NewGuid(), Running(7, Replica)), (Guid.NewGuid(), Running(8, null)), (Guid.NewGuid(), new InstanceState.Starting()))).Should().BeFalse();
+        reaper.NeedsRoster(Observed((Guid.NewGuid(), Running(7, Replica)), (Guid.NewGuid(), Running(8, "replica-b")))).Should().BeTrue();
     }
 
     private static PoolObserved Observed(params (Guid Instance, InstanceState State)[] instances) =>

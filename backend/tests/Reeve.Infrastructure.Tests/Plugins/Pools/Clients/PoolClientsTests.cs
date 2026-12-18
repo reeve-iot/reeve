@@ -50,6 +50,25 @@ public sealed class PoolClientsTests
     }
 
     [Fact]
+    public async Task A_pool_that_leaves_runs_the_removal_handlers_with_its_client_before_the_client_is_disposed_and_a_rotated_token_runs_none()
+    {
+        var seen = new List<(string Pool, bool DisposedThen)>();
+        clients.BeforeRemoval((poolId, _) =>
+        {
+            seen.Add((poolId, factory.Created.Last(client => client.PoolId == poolId).Disposed));
+            return Task.CompletedTask;
+        });
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        factory.Created[0].Status = new PoolClientStatus(new PoolClientState.Connected(), clock.GetUtcNow());
+
+        await clients.ApplyAsync(Wanted(("garage", "f2")), CancellationToken.None);
+        seen.Should().BeEmpty();
+        await clients.ApplyAsync(Wanted(), CancellationToken.None);
+
+        seen.Should().Equal(("garage", false));
+    }
+
+    [Fact]
     public async Task A_rotated_token_builds_a_new_client_with_the_new_fingerprint_and_disposes_the_old_one()
     {
         await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);

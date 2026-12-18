@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.PluginHost.Grains.Supervision;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -14,6 +15,8 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 [Collection("ClusterAcceptance")]
 public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory factory) : IDisposable
 {
+    private static readonly TimeSpan DepartedHomeReloaded = SupervisorTimings.EnsureInterval + PoolHostBounds.Settled + PoolHostBounds.Settled;
+
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
 
     public void Dispose() => AcceptanceIdentity.Set(defaultUserId);
@@ -126,6 +129,70 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
                 async () => (await PoolHostArrangement.RawStateOfAsync(rig.B.Services, deviceId))?.Contains("ping", StringComparison.Ordinal) == true,
                 "the state the plugin reported through its host call is stored",
                 PoolHostBounds.Settled);
+        });
+    }
+
+    [Fact]
+    public async Task A_replica_that_stops_for_good_has_the_instances_homed_on_it_reloaded_by_a_live_replica_and_the_next_device_event_arrives_there()
+    {
+        await RunAsync("pooled-home-departed", async (rig, instanceId, deviceId) =>
+        {
+            await rig.HomeOnAsync(rig.C, instanceId);
+            var before = PoolHostArrangement.RunningOf(rig.B.Services, instanceId)!.Incarnation;
+
+            await rig.StopAsync(rig.C);
+
+            await Waits.UntilAsync(
+                () => PoolHostArrangement.RunningOf(rig.B.Services, instanceId) is { } running && running.Incarnation != before && running.HomeReplicaId != rig.C.ReplicaId,
+                "a live replica reloaded the instance that was homed on the replica that stopped",
+                DepartedHomeReloaded);
+            using var echo = await rig.SendEchoAsync(rig.B, deviceId);
+
+            echo.StatusCode.Should().Be(HttpStatusCode.OK, await echo.Content.ReadAsStringAsync());
+            await Waits.UntilAsync(
+                async () => (await PoolHostArrangement.RawStateOfAsync(rig.B.Services, deviceId))?.Contains("ping", StringComparison.Ordinal) == true,
+                "the state the plugin reported through its host call reached a live replica",
+                PoolHostBounds.Settled);
+        });
+    }
+
+    [Fact]
+    public async Task An_upload_in_progress_when_its_home_stops_for_good_ends_with_an_error_and_leaves_nothing_stored()
+    {
+        await RunRigAsync("pooled-home-upload", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            await rig.InstallAsync(PoolHostArrangement.RemoteTypeId);
+            await rig.AssignAsync(rig.B, pool, PoolHostArrangement.RemoteTypeId);
+            await rig.WaitAssignedEverywhereAsync(pool, PoolHostArrangement.RemoteTypeId);
+            var gate = Path.Combine(Path.GetDirectoryName(rig.Probe.Path)!, "upload.gate");
+            var key = $"half-written-{Guid.NewGuid():N}";
+            var instanceId = await rig.CreateInstanceAsync(
+                enabled: true,
+                PoolHostArrangement.RemoteTypeId,
+                new Dictionary<string, string> { ["facade"] = "storage.hold-upload", ["upload-key"] = key, ["upload-gate"] = gate });
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            await rig.HomeOnAsync(rig.C, instanceId);
+            await rig.Probe.WaitForLineAsync("upload-held", rig.Probe.Lines().Count(line => line.StartsWith("started ", StringComparison.Ordinal)));
+            var before = PoolHostArrangement.RunningOf(rig.B.Services, instanceId)!.Incarnation;
+
+            await rig.StopAsync(rig.C);
+            await Waits.UntilAsync(
+                () => PoolHostArrangement.RunningOf(rig.B.Services, instanceId) is { } running && running.Incarnation != before && running.HomeReplicaId != rig.C.ReplicaId,
+                "a live replica reloaded the instance that was homed on the replica that stopped",
+                DepartedHomeReloaded);
+            using var disabled = await rig.B.Client.PutAsJsonAsync($"/api/plugins/instances/{instanceId}/enabled", new SetPluginInstanceEnabledRequest(false));
+            disabled.StatusCode.Should().Be(HttpStatusCode.OK, await disabled.Content.ReadAsStringAsync());
+            await File.WriteAllTextAsync(gate, string.Empty);
+            var held = rig.Probe.Lines().Count(line => line == "upload-held");
+            await Waits.UntilAsync(
+                () => rig.Probe.Lines().Count(line => line.StartsWith("upload-ended:", StringComparison.Ordinal)) >= held,
+                "every upload the plugin held ended once its source was released",
+                PoolHostBounds.Settled);
+
+            rig.Probe.Lines().Should().NotContain("upload-ended:committed");
+            var storage = new ScopedObjectStorageAdapter(rig.B.Services.GetRequiredService<IServiceScopeFactory>(), PoolHostArrangement.RemoteTypeId);
+            (await storage.ExistsAsync(key, CancellationToken.None)).Should().BeFalse("an upload whose home stopped stored nothing");
         });
     }
 

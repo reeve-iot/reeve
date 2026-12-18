@@ -19,6 +19,7 @@ internal static class PoolEnvelopeRegistration
         services.AddSingleton<IPoolClientRoster>(sp => sp.GetRequiredService<PoolClients>());
         services.AddSingleton(sp => new PoolObserverRegistrar(
             sp.GetRequiredService<IPoolClientRoster>(),
+            sp.GetRequiredService<IPoolClientRemovals>(),
             sp.GetRequiredService<PoolHostObservers>(),
             sp.GetRequiredService<IReplicaIdentity>(),
             () => sp.GetRequiredService<PoolEgressProxy>().AdvertisedEndPoint,

@@ -23,10 +23,15 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
         cancellationToken.ThrowIfCancellationRequested();
         var payload = Write(request, requestInfo);
         var home = HomeOf(options);
-        if (options.Binding is not null && home is null)
+        switch (options.Binding, home)
         {
-            return Read(new CallResult.Unreachable(), responseInfo);
+            case (not null, null):
+                return Read(new CallResult.Unreachable(), responseInfo);
+            case (not null, { } lostHome) when options.Route is PoolRoute.Binding { HomeHint: null } && homes.IsLost(lostHome):
+                return Read(new CallResult.NotRunning(), responseInfo);
         }
+
+        var lost = home is null ? CancellationToken.None : homes.LostOf(home);
 
         var result = await lanes.RunAsync(
             options.Lane,
@@ -35,7 +40,7 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
             cancellationToken,
             remaining =>
             {
-                var call = EnvelopeSend.Start(token => SendAsync(new HostCall(options.Binding, target, payload, remaining, home), home, token), remaining, clock, cancellationToken);
+                var call = EnvelopeSend.Start(token => SendAsync(new HostCall(options.Binding, target, payload, remaining, home), home, token), remaining, clock, cancellationToken, lost);
                 return (call.Result, call.Settled);
             }).ConfigureAwait(false);
         return Read(result, responseInfo);

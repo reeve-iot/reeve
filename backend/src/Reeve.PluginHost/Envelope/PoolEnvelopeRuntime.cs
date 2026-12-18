@@ -52,6 +52,8 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
     {
         var homes = new BindingHomes();
+        var watch = new HomeLossWatch(observers, homes, clock);
+        watch.Start();
         var caller = new GatedPoolCaller(new ObserverHostCaller(observers, homes, clock), clock);
         var files = new PoolPluginFiles(filesDirectory, caller, clock, loggerFactory.CreateLogger<PoolPluginFiles>());
         var instances = new PoolInstanceHost(caller, files, clock, loggerFactory);
@@ -64,7 +66,7 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         instanceHandlers.Seal();
         scopeHandlers.Seal();
         lifecycleHandlers.Seal();
-        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(new PoolInstanceRuntime(instances), new HostInstanceSpecs(caller, homes), PoolBuild.Current), [types, instances, files, caller]);
+        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(new PoolInstanceRuntime(instances), new HostInstanceSpecs(caller, homes), PoolBuild.Current), [watch, types, instances, files, caller]);
     }
 
     public async Task<CallResult> CallInstanceAsync(Guid instanceId, PoolCall call, CancellationToken cancellationToken) =>

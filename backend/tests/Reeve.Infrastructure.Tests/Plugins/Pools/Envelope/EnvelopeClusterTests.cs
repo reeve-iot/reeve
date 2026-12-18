@@ -456,6 +456,19 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         cluster.Runtime.Homes.HomeOf(second).Should().BeNull();
     }
 
+    [Fact]
+    public async Task The_live_replicas_of_the_pool_are_the_ids_every_backend_client_registered_read_through_the_silo()
+    {
+        await BackendAsync("replica-b");
+        var second = await BackendAsync("replica-a");
+
+        var live = await new RegistryHostObservers(second.Client, EnvelopeCluster.PoolId).LiveAsync(CancellationToken.None).WaitAsync(Guard);
+
+        live.Should().Equal("replica-a", "replica-b");
+        await second.Client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId).Unregister("replica-b").WaitAsync(Guard);
+        (await new RegistryHostObservers(second.Client, EnvelopeCluster.PoolId).LiveAsync(CancellationToken.None).WaitAsync(Guard)).Should().Equal("replica-a");
+    }
+
     private Task<PoolPingResponse> Probe(BackendReplica replica, PooledBinding binding, Guid instance, string target = "test.instance.probe") =>
         replica.Caller().CallAsync(target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(Guard);
 
