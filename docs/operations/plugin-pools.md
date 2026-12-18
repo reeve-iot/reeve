@@ -606,7 +606,8 @@ session ended may be admitted by another replica, which then is the host.
   the pool's state again before it answers, so it never answers a completed reload as an instance that stopped. A refusal answers 409 with the supervisor's text, a pool
   that does not answer within the cluster's `ActionTimeBudget` less 2 s (53 s by default) answers 504
   `plugin_operation_unconfirmed` while the supervisor carries on, and a pool the replica has no client for answers 503
-  `plugin_pool_unreachable`. Enabling an instance writes its row and the supervisor starts it; the create or the enable answers once the replica that took it sees the instance running or failed, or after 20 seconds. What still goes to the host of the pool's session: a
+  `plugin_pool_unreachable`. Enabling an instance writes its row and the supervisor starts it; the create or the enable answers once the replica that took it sees the instance running or failed, or after 20 seconds. Flows of pooled instances (action, repair and options flows) are not available in this build: their start answers 400
+  `flow_unavailable_for_supervised_instance`. What still goes to the host of the pool's session: a
   replica that is not the host forwards the start of a configuration, options, repair or action flow (the
   host of the pool owns the flow and every later step of it goes there; where no host is known the start answers
   `not_pool_host`, 503, and a start the host took and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: the flow may have

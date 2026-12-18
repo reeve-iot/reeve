@@ -140,6 +140,39 @@ public sealed class FlowStartPlacementTests
         (await service.ForRepairAsync(Guid.NewGuid(), CancellationToken.None).WaitAsync(HangGuard)).Should().Be(new FlowStartPlacement.Here());
     }
 
+    [Fact]
+    public async Task An_action_or_options_flow_of_a_supervised_instance_is_refused_wherever_its_pool_is_hosted()
+    {
+        plugins.IsSupervised(instanceId).Returns(true);
+        plugins.GetPlugin(instanceId).Returns(Substitute.For<IReevePlugin>());
+        var refused = new FlowStartPlacement.SupervisedInstance(instanceId);
+
+        (await service.ForRunningInstanceAsync(instanceId, CancellationToken.None).WaitAsync(HangGuard)).Should().Be(refused);
+        (await service.ForInstanceTypeAsync(instanceId, CancellationToken.None).WaitAsync(HangGuard)).Should().Be(refused);
+        rule.HostedHere(PoolForwardRig.PoolId);
+        (await service.ForRunningInstanceAsync(instanceId, CancellationToken.None).WaitAsync(HangGuard)).Should().Be(refused);
+    }
+
+    [Fact]
+    public async Task A_repair_of_an_alert_of_a_supervised_instance_is_refused()
+    {
+        var alertId = Guid.NewGuid();
+        alerts.FindAsync(alertId, Arg.Any<CancellationToken>()).Returns(AlertOf(alertId, instanceId));
+        plugins.IsSupervised(instanceId).Returns(true);
+
+        (await service.ForRepairAsync(alertId, CancellationToken.None).WaitAsync(HangGuard))
+            .Should().Be(new FlowStartPlacement.SupervisedInstance(instanceId));
+    }
+
+    [Fact]
+    public async Task A_configuration_flow_for_a_type_whose_instances_are_supervised_is_still_placed_by_its_type()
+    {
+        plugins.IsSupervised(instanceId).Returns(true);
+
+        (await service.ForTypeAsync(RemotePluginRig.TypeId, CancellationToken.None).WaitAsync(HangGuard))
+            .Should().Be(new FlowStartPlacement.PoolHost(PoolForwardRig.PoolId));
+    }
+
     private void Committed(Guid id, string typeId)
     {
         var generation = Substitute.For<IGeneration>();

@@ -9,6 +9,8 @@ public abstract record FlowStartPlacement
     public sealed record Here : FlowStartPlacement;
 
     public sealed record PoolHost(string PoolId) : FlowStartPlacement;
+
+    public sealed record SupervisedInstance(Guid InstanceId) : FlowStartPlacement;
 }
 
 public interface IFlowStartPlacement
