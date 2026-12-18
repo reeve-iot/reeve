@@ -786,6 +786,18 @@ public sealed class PluginIssueRegistryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_issue_without_a_repair_flow_is_published_without_asking_whether_its_instance_is_supervised()
+    {
+        var bus = Substitute.For<ISystemAlertBus>();
+        var registry = Build(bus);
+
+        await registry.RaiseIssueAsync("no-flow", PluginAbstractionsIssueSeverity.Error, "Broken, nothing to offer.");
+
+        await bus.Received(1).PublishAsync(Arg.Is<RepairsIssueRaisedEvent>(raised => raised.Code == "no-flow" && raised.RepairFlowId == null), Arg.Any<CancellationToken>());
+        plugins.DidNotReceive().IsSupervised(Arg.Any<Guid>());
+    }
+
+    [Fact]
     public async Task A_new_issue_is_published_to_the_alert_bus_once_however_often_it_is_repeated()
     {
         var bus = Substitute.For<ISystemAlertBus>();

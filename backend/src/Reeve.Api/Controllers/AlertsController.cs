@@ -241,7 +241,7 @@ internal static class AlertMapper
         var alert = item.Alert;
         var kind = AlertKindCatalog.All[alert.Kind];
         return new AlertDto(alert.Id, alert.Kind, kind.Box.ToString(), kind.Lifecycle.ToString(), alert.Severity.ToString(), alert.State.ToString(),
-            alert.Active, alert.Payload.Message, alert.Payload.FixHint, RepairOffers.Offered(alert.PluginInstanceId, alert.Payload.RepairFlowId, plugins), kind.DocumentationPath, alert.Payload.DocsUrl,
+            alert.Active, alert.Payload.Message, alert.Payload.FixHint, RepairOffers.Offered(alert.PluginInstanceId, alert.Payload.RepairFlowId, () => plugins), kind.DocumentationPath, alert.Payload.DocsUrl,
             AlertRoutes.ResolveFixRoute(kind, alert.Parameters), alert.Parameters, alert.PluginInstanceId, alert.Occurrence, alert.OccurrenceCount,
             alert.FirstSeenAtUtc, alert.LastSeenAtUtc, alert.ResolvedAtUtc, alert.AttentionEpoch, alert.AttentionSinceUtc, item.NeedsAttention,
             item.Suppressed, AlertRules.AcknowledgementCovers(alert), alert.AcknowledgedBy, alert.AcknowledgedAtUtc,
