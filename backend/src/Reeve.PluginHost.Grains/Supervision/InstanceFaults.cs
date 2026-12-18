@@ -3,6 +3,7 @@ namespace Reeve.PluginHost.Grains.Supervision;
 public static class InstanceFaults
 {
     public const string NotStartable = "instance_not_startable";
+    public const string TypeNotFound = "type_not_found";
     public const string SecretsUnreadable = "instance_secret_unreadable";
     public const string SpecUnavailable = "instance_spec_unavailable";
     public const string StartFailed = "instance_start_failed";
@@ -11,7 +12,7 @@ public static class InstanceFaults
     public const string LifecycleUnconfirmed = "instance_lifecycle_unconfirmed";
     public const string Resumed = "instance_resumed";
 
-    public static bool IsRefusal(string code) => code is NotStartable;
+    public static bool IsRefusal(string code) => code is NotStartable or TypeNotFound;
 
     public static bool IsUnknownOutcome(string code) => code is LifecycleTimeout or LifecycleUnconfirmed;
 }

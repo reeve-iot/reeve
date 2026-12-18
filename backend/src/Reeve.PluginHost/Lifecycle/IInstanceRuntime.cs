@@ -22,6 +22,17 @@ internal interface IInstanceRuntime
     Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken);
 }
 
+internal abstract record TypeDescription
+{
+    private TypeDescription()
+    {
+    }
+
+    public sealed record Described(PluginTypeDescriptor? Descriptor) : TypeDescription;
+
+    public sealed record NotExported(DescribeRefusal Refusal) : TypeDescription;
+}
+
 internal abstract record InstanceSpecResult
 {
     private InstanceSpecResult()
@@ -35,7 +46,7 @@ internal abstract record InstanceSpecResult
 
 internal interface IInstanceSpecs
 {
-    Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, PluginTypeDescriptor? described, CancellationToken cancellationToken);
+    Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, TypeDescription description, CancellationToken cancellationToken);
 
     Task ReleaseAsync(Guid instanceId, Guid bindingId, CancellationToken cancellationToken);
 }

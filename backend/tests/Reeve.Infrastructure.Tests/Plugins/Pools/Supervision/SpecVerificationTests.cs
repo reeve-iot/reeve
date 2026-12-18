@@ -104,7 +104,47 @@ public sealed class SpecVerificationTests
         check.Should().NotThrow();
     }
 
-    private InstanceSpecRequest Request(PluginTypeDescriptor? described) => new(instanceId, TypeId, 5, Sha, described);
+    [Fact]
+    public void A_type_the_assembly_does_not_export_is_refused_for_good_as_type_not_found_with_the_text_of_the_registration_refusal_raised_once()
+    {
+        var request = Request(null) with { Refused = new DescribeRefusal(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'.") };
+
+        var first = Record.Exception(() => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool));
+        var second = Record.Exception(() => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool));
+
+        var refusal = raised.Should().ContainSingle().Subject;
+        refusal.Code.Should().Be(PluginCallCodes.TypeNotFound);
+        refusal.Problem.Should().Be("The assembly Verified exports no plugin type 'verified-type'. Refused by the pool 'pool-a'.");
+        foreach (var answer in new[] { first, second })
+        {
+            var exception = answer.Should().BeOfType<PoolCallException>().Subject;
+            exception.Code.Should().Be(InstanceFaults.TypeNotFound);
+            exception.Message.Should().Be("type_not_found: The assembly Verified exports no plugin type 'verified-type'. Refused by the pool 'pool-a'.");
+        }
+    }
+
+    [Fact]
+    public void A_type_the_assembly_does_not_export_is_only_retried_while_the_backend_is_behind_the_requested_generation()
+    {
+        var request = Request(null) with { Refused = new DescribeRefusal(PluginCallCodes.TypeNotFound, "The assembly exports no such type.") };
+
+        var check = () => SpecVerification.Check(verification, request, Read(caughtUp: false), Source(), Pool);
+
+        check.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.SpecUnavailable);
+    }
+
+    [Fact]
+    public void A_description_failure_that_judges_no_build_is_refused_as_not_startable_and_raises_nothing()
+    {
+        var request = Request(null) with { Refused = new DescribeRefusal(PoolCallCodes.SessionEnded, "cut") };
+
+        var check = () => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool);
+
+        check.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
+        raised.Should().BeEmpty();
+    }
+
+    private InstanceSpecRequest Request(PluginTypeDescriptor? described) => new(instanceId, TypeId, 5, Sha, described, null);
 
     private static SpecRow Read(bool caughtUp)
     {

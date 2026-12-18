@@ -113,8 +113,8 @@ internal sealed partial class InstanceLifecycle(
         var attempted = false;
         try
         {
-            var described = await DescribeAsync(build).ConfigureAwait(true);
-            var spec = await BoundAsync(token => specs.PullAsync(instanceId, build, generation, described, token)).ConfigureAwait(true) switch
+            var description = await DescribeAsync(build).ConfigureAwait(true);
+            var spec = await BoundAsync(token => specs.PullAsync(instanceId, build, generation, description, token)).ConfigureAwait(true) switch
             {
                 InstanceSpecResult.Spec pulled => pulled.Create,
                 InstanceSpecResult.Refused refused => throw new StartRefused(refused.Fault),
@@ -138,15 +138,19 @@ internal sealed partial class InstanceLifecycle(
         }
     }
 
-    private async Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build)
+    private async Task<TypeDescription> DescribeAsync(InstanceBuild build)
     {
         try
         {
-            return await BoundAsync(token => runtime.DescribeAsync(build, token)).ConfigureAwait(true);
+            return new TypeDescription.Described(await BoundAsync(token => runtime.DescribeAsync(build, token)).ConfigureAwait(true));
         }
         catch (PoolCallException exception) when (DescribeFaults.Judges(exception.Code))
         {
-            throw new StartRefused(new Fault(InstanceFaults.NotStartable, exception.Message, exception.Data));
+            return exception.Code switch
+            {
+                PluginCallCodes.TypeNotFound => new TypeDescription.NotExported(new DescribeRefusal(exception.Code, exception.Message)),
+                _ => throw new StartRefused(new Fault(InstanceFaults.NotStartable, exception.Message, exception.Data)),
+            };
         }
     }
 

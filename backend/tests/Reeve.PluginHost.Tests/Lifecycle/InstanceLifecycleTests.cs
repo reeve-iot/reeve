@@ -326,9 +326,22 @@ public sealed class InstanceLifecycleTests
         specs.LastDescribed.Should().BeNull();
     }
 
+    [Fact]
+    public async Task A_type_the_assembly_does_not_export_is_reported_to_the_backend_with_the_spec_request_and_its_refusal_stands()
+    {
+        runtime.FailWith("describe", new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly exports no plugin type 'fixture.plugin'."));
+        specs.Refusal = new Fault(InstanceFaults.TypeNotFound, "type_not_found: The assembly exports no plugin type 'fixture.plugin'.", new Dictionary<string, string>());
+
+        var state = await Lifecycle().StartAsync(V1, 1);
+
+        specs.LastDescription.Should().Be(new TypeDescription.NotExported(new DescribeRefusal(PluginCallCodes.TypeNotFound, "The assembly exports no plugin type 'fixture.plugin'.")));
+        var failed = state.Should().BeOfType<InstanceState.Failed>().Subject;
+        failed.Fault.Code.Should().Be(InstanceFaults.TypeNotFound);
+        InstanceFaults.IsRefusal(failed.Fault.Code).Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(PluginCallCodes.AssemblyNotLoadable)]
-    [InlineData(PluginCallCodes.TypeNotFound)]
     [InlineData(PluginCallCodes.FactoryFailed)]
     public async Task A_description_the_pool_cannot_take_because_the_build_is_not_loadable_is_a_refusal_and_asks_for_no_spec(string code)
     {
@@ -440,10 +453,13 @@ public sealed class InstanceLifecycleTests
 
         public PluginTypeDescriptor? LastDescribed { get; private set; }
 
-        public Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, PluginTypeDescriptor? described, CancellationToken cancellationToken)
+        public TypeDescription? LastDescription { get; private set; }
+
+        public Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, TypeDescription description, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref pulls);
-            LastDescribed = described;
+            LastDescription = description;
+            LastDescribed = (description as TypeDescription.Described)?.Descriptor;
             Volatile.Write(ref lastGeneration, generation);
             InstanceSpecResult result = Refusal is { } fault
                 ? new InstanceSpecResult.Refused(fault)

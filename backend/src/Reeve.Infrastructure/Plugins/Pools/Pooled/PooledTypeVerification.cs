@@ -29,6 +29,8 @@ internal interface IPooledTypeVerification
 internal interface IPooledTypeJudge
 {
     PooledTypeRefusal? Judge(string poolId, PooledTypeSource source, PluginTypeDescriptor described);
+
+    PooledTypeRefusal Refuse(string poolId, PooledTypeSource source, DescribeRefusal refused);
 }
 
 internal sealed class PooledTypeVerification(
@@ -127,6 +129,27 @@ internal sealed class PooledTypeVerification(
         lock (sync)
         {
             raised = refusals.TryAdd(key, refusal);
+        }
+
+        if (raised)
+        {
+            Report(refusal);
+        }
+
+        return refusal;
+    }
+
+    public PooledTypeRefusal Refuse(string poolId, PooledTypeSource source, DescribeRefusal refused)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(refused);
+        var refusal = new PooledTypeRefusal(
+            poolId, source.PluginTypeId, source.Version, source.AssemblyPath, refused.Code,
+            PooledCallFailures.RefusedInPool(PoolCallLimits.CutMessage(refused.Message), poolId));
+        bool raised;
+        lock (sync)
+        {
+            raised = refusals.TryAdd(KeyOf(source, poolId), refusal);
         }
 
         if (raised)

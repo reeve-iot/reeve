@@ -11,13 +11,19 @@ namespace Reeve.PluginHost.Lifecycle;
 
 internal sealed class HostInstanceSpecs(IPoolCaller host, BindingHomes homes) : IInstanceSpecs
 {
-    public async Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, PluginTypeDescriptor? described, CancellationToken cancellationToken)
+    public async Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, TypeDescription description, CancellationToken cancellationToken)
     {
+        var (described, refused) = description switch
+        {
+            TypeDescription.Described found => (found.Descriptor, (DescribeRefusal?)null),
+            TypeDescription.NotExported missing => ((PluginTypeDescriptor?)null, missing.Refusal),
+            _ => throw new InvalidOperationException($"The type description {description.GetType().Name} is not a known case."),
+        };
         try
         {
             var response = await host.CallAsync(
                 HostInstanceTargets.Spec,
-                new InstanceSpecRequest(instanceId, build.PluginTypeId, generation, build.AssemblySha256, described),
+                new InstanceSpecRequest(instanceId, build.PluginTypeId, generation, build.AssemblySha256, described, refused),
                 PoolPluginJson.Default.InstanceSpecRequest,
                 PoolPluginJson.Default.InstanceSpecResponse,
                 new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Urgent),

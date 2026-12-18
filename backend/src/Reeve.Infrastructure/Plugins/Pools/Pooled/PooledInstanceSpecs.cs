@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains.Supervision;
@@ -58,8 +59,12 @@ internal static class InstanceSpecAdmission
 
     public static PoolCallException Unavailable(string message) => new(InstanceFaults.SpecUnavailable, message);
 
-    public static PoolCallException VerificationRefusal(SpecRow read, long generation, string problem) =>
-        Refused(read.BuiltOn is { } built && built.Head >= generation, problem);
+    public static PoolCallException VerificationRefusal(SpecRow read, long generation, PooledTypeRefusal refusal) =>
+        (read.BuiltOn is { } built && built.Head >= generation, refusal.Code) switch
+        {
+            (true, InstanceFaults.TypeNotFound) => new PoolCallException(InstanceFaults.TypeNotFound, NativePluginRefusals.Occurrence(refusal.Code, refusal.Problem)),
+            (var caughtUp, _) => Refused(caughtUp, refusal.Problem),
+        };
 
     private static PoolCallException Refused(bool caughtUp, string message) => caughtUp
         ? new PoolCallException(InstanceFaults.NotStartable, message)
@@ -76,11 +81,16 @@ internal static class SpecVerification
                 $"This replica holds another build of '{request.PluginTypeId}' than the desired set names; the next ensure asks again.");
         }
 
-        var described = request.Described
-            ?? throw new PoolCallException(InstanceFaults.NotStartable, $"The start of plugin instance {request.InstanceId} carries no description of '{request.PluginTypeId}'.");
-        if (judge.Judge(poolId, source, described) is { } refusal)
+        var refusal = request switch
         {
-            throw InstanceSpecAdmission.VerificationRefusal(read, request.Generation, refusal.Problem);
+            { Refused: { } refused } when PooledTypeVerification.RefusesTheBuild(refused.Code) => judge.Refuse(poolId, source, refused),
+            { Refused: { } refused } => throw new PoolCallException(InstanceFaults.NotStartable, $"The start of plugin instance {request.InstanceId} reports a description failure '{refused.Code}' that does not judge a build."),
+            { Described: { } described } => judge.Judge(poolId, source, described),
+            _ => throw new PoolCallException(InstanceFaults.NotStartable, $"The start of plugin instance {request.InstanceId} carries no description of '{request.PluginTypeId}'."),
+        };
+        if (refusal is not null)
+        {
+            throw InstanceSpecAdmission.VerificationRefusal(read, request.Generation, refusal);
         }
     }
 }
