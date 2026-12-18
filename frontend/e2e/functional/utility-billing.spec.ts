@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext } from '@playwright/test'
-import { newApiContext, newVirtualDevicesContext, resetDatabase, json } from '../support/api'
+import { newApiContext, newVirtualDevicesContext, resetDatabase, json, getDevice, waitFor } from '../support/api'
 import { ensureVirtualDevicesPlugin, createVirtualDevice, patchVirtualState, waitForDeviceBySourceId, resetVirtualDevices } from '../support/virtual-devices'
 import { RUN_ID } from '../support/env'
 
@@ -27,11 +27,16 @@ test.describe('Utility Billing @smoke', () => {
     const tariffName = `Tariff ${suffix}`
 
     await createVirtualDevice(virtualApiContext, energyMeterSourceId, energyMeterName, 'Sensor', {
-      energy: 100.0
+      energy: 90.0
     })
 
     const device = await waitForDeviceBySourceId(apiContext, energyMeterSourceId)
     expect(device).toBeDefined()
+    const waitForEnergy = (energy: number) =>
+      waitFor(
+        `energy meter ${energyMeterSourceId} to report ${energy}`,
+        async () => (await getDevice(apiContext, device!.id)).state?.energy === energy,
+      )
 
     const meter = await json<{ id: string }>(
       await apiContext.post('/api/utility/meters', {
@@ -90,10 +95,12 @@ test.describe('Utility Billing @smoke', () => {
     const t1 = new Date('2026-05-14T10:00:00Z')
     await apiContext.post('/api/test/clock', { data: { nowUtc: t1.toISOString() } })
     await patchVirtualState(virtualApiContext, energyMeterSourceId, { energy: 100.0 })
+    await waitForEnergy(100)
 
     const t2 = new Date('2026-05-14T11:00:00Z')
     await apiContext.post('/api/test/clock', { data: { nowUtc: t2.toISOString() } })
     await patchVirtualState(virtualApiContext, energyMeterSourceId, { energy: 110.0 })
+    await waitForEnergy(110)
 
     let row: { groupKey: string; usage: number; estimatedTotalCost: number } | undefined
     const aggDeadline = Date.now() + 20_000
