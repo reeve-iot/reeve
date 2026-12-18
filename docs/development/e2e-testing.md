@@ -139,7 +139,12 @@ and holds every native type the backend loaded), and waits for the healthcheck o
 file the pool writes once the backend has accepted its session. Every native plugin type runs in that pool, and a start
 fails at once while it is away. A reset of the database keeps the pool rows and their placements, the applications
 (`core.workload_applications` and `core.workload_application_releases`) and the workload rows they own, and
-`resetDatabase` of the specs calls the seed endpoint after every reset, so a reset of every table gets the pool back.
+`resetDatabase` of the specs calls the seed endpoint after every reset. A reset of every table (`scope=all`) keeps the
+row of the pool `default` with its token and removes every other pool and every placement, which the seed endpoint
+gives back. Both scopes keep the pool certificate authority (the `poolCluster` row of `integration.integration_settings`)
+and remove the other integration settings. The `default-pool` process outlives every reset: a token the backend no
+longer knows ends it with exit code 5, and a certificate authority the backend made again after a restart is one its
+silo does not trust.
 
 Stop the stack with `docker compose -f deploy/docker-compose.e2e.yml down`, and read the backend's log with the same
 file and `logs backend`.

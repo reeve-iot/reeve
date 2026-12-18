@@ -246,6 +246,10 @@ updated raises nothing. The text is written by the replica that sees the fault, 
   address.
 - "Replica reeve-0 refuses the certificate of a silo of pool 'garage': StaleToken ..." The silo still runs on a token
   that was rotated out, or its certificate expired. Restart the pool so it fetches a new certificate.
+- "Replica reeve-0 refuses the certificate of a silo of pool 'garage': NotIssuedByTheCa ..." The silo's certificate was
+  issued by a pool certificate authority the backend no longer holds: its row in `integration.integration_settings`
+  (`poolCluster`, `ca`) was deleted or the database was restored from a backup older than it, and the backend made a
+  new one when it started. Restart the pool so it fetches a certificate of the current authority.
 - "Replica reeve-0 finds no active gateway of pool 'garage'." No silo of the pool is registered as active.
 - "Replica reeve-0 refuses pool 'garage': build_mismatch. The pool is build X, this backend is build Y." A silo of the
   pool runs another build than the replica ([updating the pools](#updating-the-pools)).
