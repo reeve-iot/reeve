@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Envelope;
+using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Protocol;
@@ -351,6 +352,40 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         first.IsCompleted.Should().BeFalse();
         release.SetResult();
         await first.WaitAsync(Guard);
+    }
+
+    [Fact]
+    public async Task A_signal_to_a_viewer_replica_that_hangs_does_not_hold_up_the_ordered_host_calls_of_the_instance_to_its_own_home()
+    {
+        var instance = Guid.NewGuid();
+        var instanceBinding = Guid.NewGuid();
+        var viewerBinding = Guid.NewGuid();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var viewer = new ScriptedObserver(async (_, _) =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+            return new CallResult.Ok(Encoding.UTF8.GetBytes("{}"));
+        });
+        var home = new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(Encoding.UTF8.GetBytes("{}"))));
+        var client = await cluster.ClientAsync();
+        var registry = client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId);
+        await registry.Register(new BackendRegistration("replica-viewer", null, client.CreateObjectReference<IPoolHostObserver>(viewer))).WaitAsync(Guard);
+        await registry.Register(new BackendRegistration("replica-home", null, client.CreateObjectReference<IPoolHostObserver>(home))).WaitAsync(Guard);
+        cluster.Runtime.Homes.Remember(instanceBinding, "replica-home");
+        var calls = new HostCalls(new HostCallIdentity(instance, instanceBinding, "owner", true), cluster.Host);
+        var empty = PoolProtocolJson.Default.PoolEmpty;
+        var ask = PoolPluginJson.Default.InstanceRef;
+
+        var parked = calls.OrderedAsync("host.camera.signal", new InstanceRef(instance), ask, empty, new PoolRoute.Binding(viewerBinding, "replica-viewer"), CancellationToken.None);
+        await entered.Task.WaitAsync(Guard);
+        await calls.OrderedAsync("host.device-event", new InstanceRef(instance), ask, empty, CancellationToken.None).WaitAsync(Guard);
+
+        parked.IsCompleted.Should().BeFalse();
+        home.Calls.Should().ContainSingle().Which.Home.Should().Be("replica-home");
+        release.SetResult();
+        await parked.WaitAsync(Guard);
     }
 
     [Fact]

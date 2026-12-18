@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Files;
@@ -23,7 +23,7 @@ internal sealed class PooledPluginFactories(
     IOptions<PluginsOptions> pluginsOptions,
     PooledCallBudgets budgets,
     PooledHandles handles,
-    IReplicaIdentity replica)
+    ViewerHomes viewerHomes)
 {
     public PooledPluginFactory Create(NativePluginEntry entry) =>
         Create(entry.PluginTypeId, entry.Version, entry.AssemblyPath, entry.Declared);
@@ -48,5 +48,5 @@ internal sealed class PooledPluginFactories(
             budgets,
             handles,
             pluginsOptions.Value.CacheMaxEntries,
-            replica.ReplicaId);
+            viewerHomes);
 }

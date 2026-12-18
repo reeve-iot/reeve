@@ -38,6 +38,7 @@ internal sealed class GrainPooledInstance : PooledInstance
     private readonly IPooledFunnel funnel;
     private readonly string? loadedSha;
     private readonly PooledHealth health;
+    private readonly IDisposable viewers;
     private volatile bool reachable = true;
 
     public GrainPooledInstance(
@@ -53,7 +54,8 @@ internal sealed class GrainPooledInstance : PooledInstance
         TimeSpan menuInterval,
         InstanceState.Running running,
         GrainPoolCaller caller,
-        Func<GrainPooledInstance, ICameraWebRtcSource> webRtc)
+        Func<GrainPooledInstance, ICameraWebRtcSource> webRtc,
+        IDisposable viewers)
         : base(
             instanceId,
             pluginTypeId,
@@ -66,6 +68,7 @@ internal sealed class GrainPooledInstance : PooledInstance
             new RemoteMenu(HasMenu(running.Contracts), menuInterval))
     {
         this.poolId = poolId;
+        this.viewers = viewers;
         Incarnation = running.Incarnation;
         loadedSha = running.LoadedBuild.AssemblySha256;
         funnel = new GrainFunnel(caller, instanceId);
@@ -94,6 +97,8 @@ internal sealed class GrainPooledInstance : PooledInstance
     public void Observe(InstanceHealth observed) => health.Offer(ReportOf(observed));
 
     public void Reach(bool connected) => reachable = connected;
+
+    public void Retire() => viewers.Dispose();
 
     public override Task StartAsync(CancellationToken cancellationToken) => throw NoLifecycle();
 

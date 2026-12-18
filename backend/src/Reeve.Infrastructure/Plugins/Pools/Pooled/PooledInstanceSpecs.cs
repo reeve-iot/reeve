@@ -143,7 +143,7 @@ internal sealed partial class PooledInstanceSpecs(
 
     public async Task ReleaseAsync(InstanceReleaseRequest request, PoolReplicaId observer)
     {
-        if (bindings.Find(request.BindingId, observer) is not { } binding || binding.SubjectId != request.InstanceId)
+        if (bindings.Find(request.BindingId, observer) is not { Kind: PooledBindingKind.Instance } binding || binding.SubjectId != request.InstanceId)
         {
             return;
         }
@@ -160,6 +160,7 @@ internal sealed partial class PooledInstanceSpecs(
     public async Task<IReadOnlyList<Guid>> ReleaseAllAsync(PoolReplicaId observer)
     {
         var released = new List<Guid>();
+        bindings.UnbindViewers(observer);
         foreach (var instanceId in bindings.InstancesBoundTo(observer))
         {
             if (bindings.FindInstance(instanceId, observer) is { } binding)

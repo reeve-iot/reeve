@@ -1,3 +1,7 @@
+using System.Collections.Concurrent;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
+
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 
 internal sealed class PooledViewerSeat(PooledBinding binding, string? homeHint, Action release) : IDisposable
@@ -66,24 +70,50 @@ internal sealed class InstanceViewerSeats(Func<PooledBinding?> current, int max)
     };
 }
 
+internal sealed class ViewerHomes(IReplicaIdentity replica, Func<string, bool> registered)
+{
+    public string ReplicaId => replica.ReplicaId;
+
+    public bool IsRegistered(string poolId) => registered(poolId);
+}
+
 internal sealed class GrainViewerSeats(
-    PooledBindings bindings, string pluginTypeId, Guid instanceId, PoolReplicaId observer, string homeReplicaId, int max) : IPooledViewerSeats
+    PooledBindings bindings, string pluginTypeId, Guid instanceId, string poolId, ViewerHomes homes, int max) : IPooledViewerSeats, IDisposable
 {
     private readonly SeatLimit limit = new(max);
+    private readonly PoolReplicaId observer = PoolHostObservers.IdOf(homes.ReplicaId, poolId);
+    private readonly ConcurrentDictionary<Guid, PooledBinding> live = new();
+    private int retired;
 
     public ViewerSeat Take()
     {
+        if (Volatile.Read(ref retired) != 0 || !homes.IsRegistered(poolId))
+        {
+            return new ViewerSeat.NotRunning();
+        }
+
         if (!limit.TryTake())
         {
             return new ViewerSeat.Full();
         }
 
         var binding = new PooledBinding(PooledBindingKind.Viewer, pluginTypeId, instanceId, observer, DenyAllHostServices.Instance);
+        live[binding.BindingId] = binding;
         bindings.Bind(binding);
-        return new ViewerSeat.Granted(new PooledViewerSeat(binding, homeReplicaId, () =>
+        return new ViewerSeat.Granted(new PooledViewerSeat(binding, homes.ReplicaId, () =>
         {
+            live.TryRemove(binding.BindingId, out _);
             bindings.Unbind(binding);
             limit.Return();
         }));
+    }
+
+    public void Dispose()
+    {
+        Interlocked.Exchange(ref retired, 1);
+        foreach (var binding in live.Values)
+        {
+            bindings.Unbind(binding);
+        }
     }
 }

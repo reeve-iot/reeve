@@ -49,7 +49,7 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
 
             foreach (var gone in held.Where(pair => pair.Value.PoolId == poolId && !running.ContainsKey(pair.Key)).Select(pair => pair.Key).ToList())
             {
-                held.Remove(gone);
+                Drop(gone);
             }
 
             foreach (var (instanceId, state) in running)
@@ -81,7 +81,7 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         {
             foreach (var gone in held.Where(pair => !known.Contains(pair.Value.PoolId)).Select(pair => pair.Key).ToList())
             {
-                held.Remove(gone);
+                Drop(gone);
             }
 
             foreach (var gone in states.Where(pair => !known.Contains(pair.Value.PoolId)).Select(pair => pair.Key).ToList())
@@ -270,11 +270,20 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
 
         if (registry.FindRegistered(state.LoadedBuild.PluginTypeId)?.Factory is PooledPluginFactory factory)
         {
+            Drop(instanceId);
             held[instanceId] = new Held(poolId, factory.CreateProxy(poolId, instanceId, state, callers().For(poolId), SupervisorTimings.EnsureInterval));
         }
         else
         {
-            held.Remove(instanceId);
+            Drop(instanceId);
+        }
+    }
+
+    private void Drop(Guid instanceId)
+    {
+        if (held.Remove(instanceId, out var gone))
+        {
+            gone.Instance.Retire();
         }
     }
 

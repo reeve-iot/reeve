@@ -16,7 +16,10 @@ public sealed class PooledViewerSeatsTests
     private readonly Guid instanceId = Guid.NewGuid();
     private readonly PoolReplicaId observer = PoolHostObservers.IdOf(Home, "pool-a");
 
-    private GrainViewerSeats Seats(int max = 2) => new(bindings, TypeId, instanceId, observer, Home, max);
+    private bool registered = true;
+
+    private GrainViewerSeats Seats(int max = 2) =>
+        new(bindings, TypeId, instanceId, "pool-a", new ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity(Home), _ => registered), max);
 
     [Fact]
     public void A_seat_is_a_viewer_binding_of_the_instance_in_the_pool_replica_of_this_backend_and_names_this_backend_as_its_home()
@@ -60,16 +63,47 @@ public sealed class PooledViewerSeatsTests
     }
 
     [Fact]
-    public void Losing_the_pool_replica_ends_the_binding_of_every_seat()
+    public void Releasing_the_viewer_bindings_of_a_pool_replica_ends_every_seat_of_it_and_no_other()
     {
         var seats = Seats();
         var one = seats.Take().Should().BeOfType<ViewerSeat.Granted>().Subject.Seat;
         var two = seats.Take().Should().BeOfType<ViewerSeat.Granted>().Subject.Seat;
+        var elsewhere = new PooledBinding(PooledBindingKind.Viewer, TypeId, instanceId, PoolHostObservers.IdOf(Home, "pool-b"), DenyAll());
+        bindings.Bind(elsewhere);
 
-        bindings.UnbindReplica(observer);
+        bindings.UnbindViewers(observer);
 
         one.Binding.Ended.IsCancellationRequested.Should().BeTrue();
         two.Binding.Ended.IsCancellationRequested.Should().BeTrue();
+        elsewhere.Ended.IsCancellationRequested.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Retiring_the_seats_of_a_replaced_proxy_ends_every_open_seat_and_takes_no_more()
+    {
+        var seats = Seats();
+        var open = seats.Take().Should().BeOfType<ViewerSeat.Granted>().Subject.Seat;
+        var released = seats.Take().Should().BeOfType<ViewerSeat.Granted>().Subject.Seat;
+        released.Dispose();
+
+        seats.Dispose();
+
+        open.Binding.Ended.IsCancellationRequested.Should().BeTrue();
+        seats.Take().Should().BeOfType<ViewerSeat.NotRunning>();
+    }
+
+    [Fact]
+    public void No_seat_is_taken_before_the_observer_of_this_replica_is_registered_with_the_pool()
+    {
+        registered = false;
+        var seats = Seats();
+
+        var before = seats.Take();
+        registered = true;
+        var after = seats.Take();
+
+        before.Should().BeOfType<ViewerSeat.NotRunning>();
+        after.Should().BeOfType<ViewerSeat.Granted>();
     }
 
     [Fact]

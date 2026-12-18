@@ -39,6 +39,8 @@ internal sealed partial class PoolObserverRegistrar(
     public Task WhenRegisteredAsync(string poolId, CancellationToken cancellationToken) =>
         registered.GetOrAdd(poolId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task.WaitAsync(cancellationToken);
 
+    public bool IsRegistered(string poolId) => registered.TryGetValue(poolId, out var signal) && signal.Task.IsCompletedSuccessfully;
+
     public async Task RoundAsync(CancellationToken cancellationToken)
     {
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);

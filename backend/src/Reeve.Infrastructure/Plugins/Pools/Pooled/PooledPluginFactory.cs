@@ -33,7 +33,7 @@ internal sealed class PooledPluginFactory(
     PooledCallBudgets budgets,
     PooledHandles handles,
     int cacheMaxEntries,
-    string backendReplicaId) : IPluginFactory, IPluginCapabilitySource
+    ViewerHomes viewerHomes) : IPluginFactory, IPluginCapabilitySource
 {
     private readonly PluginFactoryDescriptor factory = declared.Factory
         ?? throw new ArgumentException("A pooled plugin factory needs a declared factory.", nameof(declared));
@@ -91,15 +91,14 @@ internal sealed class PooledPluginFactory(
         new(pluginTypeId, version, assemblyPath, await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false), declared);
 
     internal GrainPooledInstance CreateProxy(
-        string poolId, Guid instanceId, InstanceState.Running running, GrainPoolCaller caller, TimeSpan menuInterval) =>
-        new(
+        string poolId, Guid instanceId, InstanceState.Running running, GrainPoolCaller caller, TimeSpan menuInterval)
+    {
+        var seats = new GrainViewerSeats(bindings, pluginTypeId, instanceId, poolId, viewerHomes, PooledWebRtcSource.MaxSessionsPerInstance);
+        return new(
             instanceId, pluginTypeId, poolId, assignments, calls, timeProvider, loggerFactory, contractBound, budgets, menuInterval, running, caller,
-            owner => new PooledWebRtcSource(
-                owner,
-                new GrainViewerSeats(
-                    bindings, pluginTypeId, instanceId, PoolHostObservers.IdOf(backendReplicaId, poolId), backendReplicaId, PooledWebRtcSource.MaxSessionsPerInstance),
-                handles,
-                loggerFactory));
+            owner => new PooledWebRtcSource(owner, seats, handles, loggerFactory),
+            seats);
+    }
 
     internal PooledRemotePlugin CreateRemote(
         RemoteEntry entry, IPoolForward forward, Action<RemoteKey> forget, TimeSpan menuInterval, PoolCallbackSessions callbacks) =>

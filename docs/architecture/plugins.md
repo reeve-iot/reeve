@@ -2253,19 +2253,24 @@ it makes one call with the instance's owner and the 10 s bound of the camera rea
 table are described with [the pool's instances](#the-pool-runs-plugin-instances); this section is the backend's end of
 them.
 
-A session is a handle of a viewer binding, an entry in `PooledHandles` under the session id the backend chose, and
-it is never closed for being idle. The viewer binding (`PooledBindingKind.Viewer`) is one the replica of the viewer
-issues for the session in its own pool replica, with the plugin type and the instance as its subject and no host
-services, so the session needs neither the binding of the instance nor the replica that issued it. The open names the
-viewer binding and the id of the viewer's replica, which the pool sends as the home hint of every signal of the session:
-the host call goes to that replica's observer through `IHostRegistryGrain.Home`, whatever home the pool holds for the
-instance's own binding, and a replica that is not registered is answered as an unreachable one. A pooled plugin of the
-pool's own session uses the instance's binding as the viewer binding and names no home. The handle's resource is the session's signal sink (`PooledSignalSink`), which holds
-the viewer's sink. `OpenWebRtcSessionAsync` opens the handle first, because the plugin may raise a signal before its
-open returns, and only then sends `plugin.camera.webrtc.open` with the caller's token and a deadline of 30 s. A signal
-that crosses meanwhile (`host.camera.signal`, accepted for an Instance binding and a Viewer binding only) is queued in the sink, and the sink
-hands nothing to the viewer until the pool has answered that it opened the session. An answer that is not opened, a
-failure and a cancellation close the handle, so a viewer is never told anything about a session it was refused:
+A session is a handle of a viewer binding, an entry in `PooledHandles` under the session id the backend chose, and it is
+never closed for being idle. The viewer binding (`PooledBindingKind.Viewer`) is one the replica of the viewer issues for
+the session in its own pool replica, with the plugin type and the instance as its subject and no host services, so the
+session needs neither the binding of the instance nor the replica that issued it. A replica takes a seat, and so a
+viewer binding, only after its observer is registered with the pool; before that the open fails with the
+pool-not-running failure. The open names the viewer binding and the id of the viewer's replica, which the pool sends as
+the home hint of every signal of the session, on a lane of the viewer binding of its own: the host call goes to that
+replica's observer through `IHostRegistryGrain.Home`, whatever home the pool holds for the instance's own binding, and a
+viewer that hangs holds no call of the instance to its home. A replica that is not registered is answered as an
+unreachable one, and so is a viewer binding that is gone (`instance_unknown`): the pool then ends the session and
+disposes the plugin's session. A pooled plugin of the pool's own session uses the instance's binding as the viewer
+binding and names no home. The handle's resource is the session's signal sink (`PooledSignalSink`), which holds the
+viewer's sink. `OpenWebRtcSessionAsync` opens the handle first, because the plugin may raise a signal before its open
+returns, and only then sends `plugin.camera.webrtc.open` with the caller's token and a deadline of 30 s. A signal that
+crosses meanwhile (`host.camera.signal`, accepted for an Instance binding and a Viewer binding only) is queued in the
+sink, and the sink hands nothing to the viewer until the pool has answered that it opened the session. An answer that is
+not opened, a failure and a cancellation close the handle, so a viewer is never told anything about a session it was
+refused:
 
 - The pool answers opened: the caller gets the session, and the sink starts handing over what it holds.
 - The pool answers a refusal: the caller gets an opening without a session, with the refusal's reason and its detail cut
@@ -2281,8 +2286,9 @@ failure and a cancellation close the handle, so a viewer is never told anything 
 The pool may have kept the session just as the call failed. A sent open that failed with a timeout, a cancellation or
 any code but `session_ended` is therefore followed by a `plugin.camera.webrtc.close` for the same session id, sent in
 the background with the close bound of 10 s (`PooledWebRtcSession.CloseBound`) and observed; a close of a session the
-pool does not hold succeeds. An open answered opened on a binding that has ended meanwhile is closed the same way. A
-session that does not open, and a session that is disposed, give its viewer binding up, which ends it.
+pool does not hold succeeds. An open answered opened on a binding that has ended meanwhile is closed the same way. On
+the grain transport a session that does not open, and a session that is disposed, give their viewer binding up, which
+ends it; on the session transport the instance's binding serves and stays.
 
 The sink queues at most 256 signals (`PooledSignalSink.MaxQueued`) and one pump per sink hands them to the viewer's sink
 in order. A signal that finds the queue full is dropped, and the first drop of a session is logged at warning level
@@ -2295,19 +2301,21 @@ viewer's sink that ignores the token keeps the pump alive, and the pump holds no
 `SendAsync` makes one `plugin.camera.webrtc.send` call with a deadline of 30 s. The relay awaits each send, so the sends
 of a session reach the pool in order, and reach the plugin in order only while it honours its token, as for any call
 with a deadline. `DisposeAsync` runs once: it sends `plugin.camera.webrtc.close` with the close bound unless the binding
-ended and then closes the handle, which disposes the sink, and gives the viewer binding up. It never throws, and a close that failed is logged at debug
-level.
+ended and then closes the handle, which disposes the sink, and gives the viewer binding up. It never throws, and a close
+that failed is logged at debug level.
 
-When the pool is lost, which is the end of the grace of its session (on the grain transport, the release of the
-bindings of its pool replica after the replica lost its client for 2 minutes), the viewer binding of every session of
-that replica ends before its handles close: every sink queues one `End` signal with the
-end reason `Unknown`, also on a full queue, and accepts nothing after it, and the handle's disposal still hands over
-what was queued. The callback only queues, so the unbinding never waits for a viewer. From then on the `SendAsync` and
-the `DisposeAsync` of a session send nothing and do not throw. An open on the session transport fails with the
+When the pool is lost, which is the end of the grace of its session (on the grain transport, the release of the bindings
+of its pool replica after the replica lost its client for 2 minutes, which ends the viewer bindings of that pool replica
+too), and on the grain transport also when the instance's proxy is replaced or dropped (a reload, a stop or a move of
+the instance), the viewer binding of every session ends before its handles close: every sink queues one `End` signal
+with the end reason `Unknown`, also on a full queue, and accepts nothing after it, and the handle's disposal still hands
+over what was queued. The callback only queues, so the unbinding never waits for a viewer. From then on the `SendAsync`
+and the `DisposeAsync` of a session send nothing and do not throw. An open on the session transport fails with the
 pool-not-running failure without a call, and one on the grain transport takes a new viewer binding and makes its call,
-which fails as any call to a pool the replica cannot reach. The media plane negotiates a host-negotiated ingest through the same source and keeps the session for as
-long as the ingest runs: that session is a handle like a viewer's, so it counts among the 48 for its whole life, its
-collector receives the `End` (which it ignores once it has the answer), and the plane's later dispose sends nothing.
+which fails as any call to a pool the replica cannot reach. The media plane negotiates a host-negotiated ingest through
+the same source and keeps the session for as long as the ingest runs: that session is a handle like a viewer's, so it
+counts among the 48 for its whole life, its collector receives the `End` (which it ignores once it has the answer), and
+the plane's later dispose sends nothing.
 
 #### A WebRTC session at a backend that does not host the pool
 

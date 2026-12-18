@@ -171,6 +171,14 @@ internal sealed partial class PooledBindings
         return [.. removed.Where(binding => binding.Kind == PooledBindingKind.Instance).Select(binding => binding.SubjectId)];
     }
 
+    public void UnbindViewers(PoolReplicaId replicaId)
+    {
+        foreach (var binding in bindings.Values.Where(binding => binding.Kind == PooledBindingKind.Viewer && binding.ReplicaId == replicaId).ToList())
+        {
+            Unbind(binding);
+        }
+    }
+
     public PooledBinding? Find(Guid bindingId, PoolReplicaId replicaId) =>
         bindings.TryGetValue(bindingId, out var binding) && binding.ReplicaId == replicaId && !binding.StartAbandoned ? binding : null;
 

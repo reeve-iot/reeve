@@ -285,7 +285,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
                 Options.Create(new PluginsOptions()),
                 new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions()), Options.Create(new WorkloadObservationReplicationOptions())),
                 new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
-                new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"))
+                new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true))
             .Create(typeId, "1.0.0", assemblyPath, Declaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [typeId] = factory },

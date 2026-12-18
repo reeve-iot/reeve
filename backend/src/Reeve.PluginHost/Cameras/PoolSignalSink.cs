@@ -41,7 +41,7 @@ internal sealed partial class PoolSignalSink(Guid instanceId, Guid sessionId, Po
         {
             End();
         }
-        catch (HostCallFailedException failure) when (failure.Code == HandleCodes.Unknown)
+        catch (HostCallFailedException failure) when (BackendLost(failure.Code))
         {
             End();
             backendLostSession(sessionId);
@@ -51,6 +51,9 @@ internal sealed partial class PoolSignalSink(Guid instanceId, Guid sessionId, Po
             LogRaiseFailed(logger, sessionId, exception is HostCallFailedException failure ? failure.Code : exception.GetType().Name);
         }
     }
+
+    private bool BackendLost(string code) =>
+        code == HandleCodes.Unknown || (viewer.HomeHint is not null && code is PluginCallCodes.InstanceUnknown or PoolCallCodes.SessionEnded);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A signal of the WebRTC session {SessionId} could not be delivered to the backend ({Failure}) and was dropped.")]
     private static partial void LogRaiseFailed(ILogger logger, Guid sessionId, string failure);

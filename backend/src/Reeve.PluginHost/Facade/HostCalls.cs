@@ -58,7 +58,7 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         CancellationToken cancellationToken)
     {
         ThrowIfClosed();
-        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal) with { Route = route }, cancellationToken);
+        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal) with { Route = route, Lane = PoolOwners.Lane(route.BindingId) }, cancellationToken);
     }
 
     public Task<TResponse> CallAsync<TRequest, TResponse>(

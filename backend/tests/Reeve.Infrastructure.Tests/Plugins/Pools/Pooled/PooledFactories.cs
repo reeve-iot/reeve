@@ -54,7 +54,7 @@ internal static class PooledFactories
             budgets,
             handles,
             cacheMaxEntries,
-            "test-replica");
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
 
     public static PooledPluginFactories FactoriesOver(
         IPoolReplicas replicas, PoolCalls calls, PooledBindings bindings, TimeProvider timeProvider, PluginsOptions? options = null,
@@ -74,7 +74,7 @@ internal static class PooledFactories
             Options.Create(options ?? new PluginsOptions()),
             PooledTestBudgets.Defaults,
             new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
-            new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"));
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
 
     public static PooledPluginTypes TypesOver(
         IPoolReplicas replicas,
