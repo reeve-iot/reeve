@@ -702,7 +702,11 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 }
                 else
                 {
-                    poolAuthority ??= await ReadPoolAuthorityAsync();
+                    if (KeepsPoolAuthorityAcrossResets)
+                    {
+                        poolAuthority ??= await ReadPoolAuthorityAsync();
+                    }
+
                     await TruncateAllApplicationTablesAsync();
                 }
 
@@ -752,6 +756,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             resetLock.Release();
         }
     }
+
+    protected virtual bool KeepsPoolAuthorityAcrossResets => false;
 
     private async Task<string?> ReadPoolAuthorityAsync()
     {
