@@ -108,7 +108,7 @@ public sealed class PoolReconnectTests
             new InstanceBuild(Type, "sha", "digest", 1),
             JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
             new InstanceHealth(status, message, DateTimeOffset.UnixEpoch),
-            7), [])]);
+            7), [])], ObservationStamps.Fixed);
 
     private sealed class Roster : IPoolClientRoster
     {

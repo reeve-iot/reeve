@@ -157,9 +157,9 @@ public sealed class PooledProxiesTests
         var fault = new Fault(InstanceFaults.TypeNotFound, "type_not_found: no such type", new Dictionary<string, string>());
         var waiting = proxies.WhenStartedAsync(instance, 3, CancellationToken.None);
 
-        proxies.Apply(Pool, new PoolObserved(2, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(fault), [])]));
+        proxies.Apply(Pool, new PoolObserved(2, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(fault), [])], ObservationStamps.Fixed));
         var beforeItsGeneration = waiting.IsCompleted;
-        proxies.Apply(Pool, new PoolObserved(3, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(fault), [])]));
+        proxies.Apply(Pool, new PoolObserved(3, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(fault), [])], ObservationStamps.Fixed));
 
         beforeItsGeneration.Should().BeFalse();
         (await waiting).Should().Be(new PooledStart.Failed(fault));
@@ -170,17 +170,40 @@ public sealed class PooledProxiesTests
     [Fact]
     public void A_pool_is_settling_while_it_lists_an_instance_starting_or_stopping_and_not_once_the_instance_runs_whatever_its_health()
     {
+        var connected = ConnectedPools.Of(Pool);
         proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting(), [])));
-        proxies.Settling().Should().Equal(Pool);
+        proxies.Settling(connected).Select(pool => pool.PoolId).Should().Equal(Pool);
 
         proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Degraded, "connecting")));
-        proxies.Settling().Should().BeEmpty();
+        proxies.Settling(connected).Should().BeEmpty();
 
         proxies.Apply(Pool, Observed(new ObservedInstance(instance, 7, new InstanceState.Stopping(), [])));
-        proxies.Settling().Should().Equal(Pool);
+        proxies.Settling(connected).Select(pool => pool.PoolId).Should().Equal(Pool);
 
         proxies.Apply(Pool, Observed());
-        proxies.Settling().Should().BeEmpty();
+        proxies.Settling(connected).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_pool_this_replica_is_not_connected_to_is_not_settling_though_its_last_observation_lists_an_instance_starting()
+    {
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting(), [])));
+
+        proxies.Settling(ConnectedPools.Of("pool-b")).Should().BeEmpty();
+        proxies.Settling(ConnectedPools.Of()).Should().BeEmpty();
+        proxies.Settling(ConnectedPools.Of("pool-b", Pool)).Select(pool => pool.PoolId).Should().Equal(Pool);
+    }
+
+    [Fact]
+    public void An_observation_older_than_the_last_applied_of_its_pool_changes_nothing_and_a_new_activation_starts_a_new_sequence()
+    {
+        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])], ObservationStamps.At(5)));
+
+        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.At(4)));
+        proxies.Settling(ConnectedPools.Of(Pool)).Should().BeEmpty();
+
+        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], new ObservationStamp(Guid.NewGuid(), 1)));
+        proxies.Settling(ConnectedPools.Of(Pool)).Select(pool => pool.PoolId).Should().Equal(Pool);
     }
 
     [Fact]
@@ -191,7 +214,7 @@ public sealed class PooledProxiesTests
         proxies.Find(instance).Should().BeNull();
     }
 
-    private PoolObserved Observed(params ObservedInstance[] instances) => new(1, "build", instances);
+    private PoolObserved Observed(params ObservedInstance[] instances) => new(1, "build", instances, ObservationStamps.Fixed);
 
     private ObservedInstance Running(long incarnation, InstanceHealthStatus status, string? message) => RunningOf(instance, incarnation, status, message);
 

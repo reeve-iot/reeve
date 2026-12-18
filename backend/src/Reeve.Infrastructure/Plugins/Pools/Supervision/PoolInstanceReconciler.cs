@@ -81,8 +81,7 @@ internal sealed partial class PoolInstanceReconciler(
                 return;
             }
 
-            var settling = proxies.Settling();
-            await Task.WhenAll(roster.Connected().Where(pool => settling.Contains(pool.PoolId)).Select(pool => ObserveAsync(pool, cancellationToken))).ConfigureAwait(false);
+            await Task.WhenAll(proxies.Settling(roster.Connected()).Select(pool => ObserveAsync(pool, cancellationToken))).ConfigureAwait(false);
         }
         finally
         {
@@ -203,7 +202,7 @@ internal sealed partial class PoolInstanceReconciler(
                 await (settling ? SettleAsync(stoppingToken) : PassAsync(stoppingToken)).ConfigureAwait(false);
                 tick ??= timer.WaitForNextTickAsync(stoppingToken).AsTask();
                 changed ??= signal.WaitAsync(stoppingToken);
-                settle ??= proxies.Settling().Count > 0 ? Task.Delay(SettleInterval, clock, stoppingToken) : null;
+                settle ??= proxies.Settling(roster.Connected()).Count > 0 ? Task.Delay(SettleInterval, clock, stoppingToken) : null;
                 var first = await Task.WhenAny(settle is null ? [tick, changed, connection] : [tick, changed, connection, settle]).ConfigureAwait(false);
                 await first.ConfigureAwait(false);
                 settling = first == settle;

@@ -55,6 +55,26 @@ public sealed class SupervisorCoreTests
     }
 
     [Fact]
+    public async Task Every_change_of_state_stamps_a_later_observation_an_unchanged_state_keeps_its_stamp_and_another_activation_starts_its_own_sequence()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        control.Hold(id, "start");
+        var before = core.Observed().Stamp;
+
+        await core.EnsureAsync(Set(2, (id, 1)));
+        await control.Calls(1);
+        var changed = core.Observed().Stamp;
+
+        before.Precedes(changed).Should().BeTrue();
+        core.Observed().Stamp.Should().Be(changed);
+        var another = Core().Observed().Stamp;
+        another.Activation.Should().NotBe(changed.Activation);
+        changed.Precedes(another).Should().BeFalse();
+        another.Precedes(changed).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_set_that_dismisses_an_instance_during_its_start_stops_it_once_the_start_ends_and_an_older_set_cannot_revive_it()
     {
         var id = Guid.NewGuid();

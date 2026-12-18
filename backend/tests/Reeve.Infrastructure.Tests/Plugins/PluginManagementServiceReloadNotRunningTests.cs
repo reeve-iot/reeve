@@ -29,6 +29,7 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
     private readonly Guid _instanceId = Guid.NewGuid();
     private readonly IPluginInstanceManager _instances = Substitute.For<IPluginInstanceManager>();
     private readonly FixedPoolHostRefusals _refusals = FixedPoolHostRefusals.Never();
+    private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
     private readonly ReeveDbContext _db = new(new DbContextOptionsBuilder<ReeveDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
         .Options);
@@ -192,6 +193,60 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
             .Should().ThrowAsync<PluginNotInputException>();
     }
 
+    [Fact]
+    public async Task An_accepted_reload_of_a_supervised_instance_answers_success_while_this_replica_still_reads_it_starting()
+    {
+        _db.PluginInstances.Add(new PluginInstance(_instanceId, "plugin.test", "Reload Test", true, DateTimeOffset.UnixEpoch));
+        await _db.SaveChangesAsync();
+        _instances.GetHealthSnapshot(_instanceId).Returns(
+            new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, null, "plugin.test"));
+        _instances.IsSupervised(_instanceId).Returns(true);
+        _instances.IsInstanceRunning(_instanceId).Returns(false);
+        _instances.ReloadPluginInstanceAsync(_instanceId, Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+
+        var answer = await CreateService().ReloadInstanceAsync(Guid.NewGuid(), _instanceId, CancellationToken.None);
+
+        answer.InstanceId.Should().Be(_instanceId);
+        await _audit.Received(1).WriteAsync(Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.reload.completed"), Arg.Any<CancellationToken>());
+        await _audit.DidNotReceive().WriteAsync(Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.reload.failed"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_response_of_a_supervised_instance_lists_no_action_flows()
+    {
+        _db.PluginInstances.Add(new PluginInstance(_instanceId, "plugin.test", "Actions Test", true, DateTimeOffset.UnixEpoch));
+        await _db.SaveChangesAsync();
+        _instances.GetHealthSnapshot(_instanceId).Returns(
+            new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, null, "plugin.test"));
+        _instances.GetLoadedOrRemotePlugin(_instanceId).Returns(new ActionPlugin());
+        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
+        var flows = new Reeve.Infrastructure.Plugins.Flows.PluginFlows(
+            new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, _instances), null!, registry, _instances);
+        var service = CreateService(flows);
+
+        var offered = await service.GetInstanceAsync(Guid.NewGuid(), _instanceId, CancellationToken.None);
+        _instances.IsSupervised(_instanceId).Returns(true);
+        var supervised = await service.GetInstanceAsync(Guid.NewGuid(), _instanceId, CancellationToken.None);
+
+        offered.InstanceActions.Should().Contain(action => action.Kind == Reeve.Contracts.PluginInstanceActionKind.Flow);
+        supervised.InstanceActions.Should().NotContain(action => action.Kind == Reeve.Contracts.PluginInstanceActionKind.Flow);
+    }
+
+    private sealed class ActionPlugin : BarePlugin, Reeve.PluginAbstractions.Actions.IInstanceActionFlowProvider
+    {
+        public IReadOnlyCollection<Reeve.PluginAbstractions.Actions.IInstanceActionFlow> InstanceActionFlows => [new Flow()];
+
+        private sealed class Flow : Reeve.PluginAbstractions.Actions.IInstanceActionFlow
+        {
+            public string ActionId => "commission";
+            public string Label => "Commission a device";
+            public Reeve.PluginAbstractions.Configuration.ConfigFlowStep StartStep => Reeve.PluginAbstractions.Configuration.ConfigFlowStep.Form("s1", "Enter code", []);
+            public Task<Reeve.PluginAbstractions.Configuration.ConfigFlowResult> SubmitAsync(
+                string stepId, IReadOnlyDictionary<string, object?> answers, Reeve.PluginAbstractions.Actions.InstanceActionContext context, CancellationToken cancellationToken)
+                => Task.FromResult<Reeve.PluginAbstractions.Configuration.ConfigFlowResult>(new Reeve.PluginAbstractions.Configuration.ConfigFlowResult.Finish(new()));
+        }
+    }
+
     private async Task ReloadNotRunningAsync()
     {
         _db.PluginInstances.Add(new PluginInstance(_instanceId, "plugin.test", "Reload Test", true, DateTimeOffset.UnixEpoch));
@@ -218,7 +273,7 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
         return thrown.Which.Message;
     }
 
-    private PluginManagementService CreateService()
+    private PluginManagementService CreateService(Reeve.Infrastructure.Plugins.Flows.IPluginFlows? flows = null)
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
@@ -231,7 +286,7 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             _instances,
             Substitute.For<IPluginAssemblyChangeStore>(),
-            Substitute.For<IAuditWriter>(),
+            _audit,
             Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
                 _db,
                 DataProtectionProvider.Create(nameof(PluginManagementServiceReloadNotRunningTests)),
@@ -252,7 +307,7 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
             distributedLockProvider: Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
             pluginHealthView: TestPluginHealth.Local(_instances),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            flows: Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(),
+            flows: flows ?? Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(),
             poolHostRefusals: _refusals);
     }
 

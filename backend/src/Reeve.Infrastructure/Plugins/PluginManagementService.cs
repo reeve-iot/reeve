@@ -1559,7 +1559,7 @@ public sealed partial class PluginManagementService(
 
         stopwatch.Stop();
 
-        if (!pluginInstanceManager.IsInstanceRunning(instanceId))
+        if (!pluginInstanceManager.IsSupervised(instanceId) && !pluginInstanceManager.IsInstanceRunning(instanceId))
         {
             await auditWriter.WriteAsync(new ApplicationAuditEntry(
                 actorUserId,

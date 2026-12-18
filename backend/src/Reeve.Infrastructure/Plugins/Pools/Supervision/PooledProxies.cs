@@ -1,5 +1,6 @@
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
@@ -18,6 +19,7 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
     private readonly Dictionary<Guid, (string PoolId, InstanceState State)> states = [];
     private readonly List<(Guid InstanceId, long Floor, TaskCompletionSource<PooledStart> Signal)> waiting = [];
     private readonly Dictionary<string, long> observedAt = new(StringComparer.Ordinal);
+    private readonly PoolObservationOrder order = new();
     private readonly List<(string PoolId, long Generation, TaskCompletionSource Signal)> generationWaiting = [];
 
     public bool TableKnown => true;
@@ -30,6 +32,11 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
             .ToDictionary(instance => instance.InstanceId, instance => instance.State!);
         lock (gate)
         {
+            if (!order.Admits(poolId, observed.Stamp))
+            {
+                return;
+            }
+
             foreach (var gone in states.Where(pair => pair.Value.PoolId == poolId).Select(pair => pair.Key).ToList())
             {
                 states.Remove(gone);
@@ -86,6 +93,8 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
             {
                 observedAt.Remove(gone);
             }
+
+            order.Retain(known);
         }
     }
 
@@ -100,14 +109,15 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         }
     }
 
-    public IReadOnlySet<string> Settling()
+    public IReadOnlyList<ConnectedPool> Settling(IReadOnlyList<ConnectedPool> connected)
     {
         lock (gate)
         {
-            return states.Values
+            var settling = states.Values
                 .Where(entry => entry.State is InstanceState.Starting or InstanceState.Stopping)
                 .Select(entry => entry.PoolId)
                 .ToHashSet(StringComparer.Ordinal);
+            return [.. connected.Where(pool => settling.Contains(pool.PoolId))];
         }
     }
 

@@ -321,6 +321,31 @@ public sealed class PoolObservationApplierTests
         resyncs.Asked.Should().Be(2);
     }
 
+    [Fact]
+    public async Task An_observation_older_than_the_last_applied_of_its_pool_counts_no_restart_and_asks_for_no_resync()
+    {
+        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.At(5)));
+        await resyncs.NextAsync();
+        var started = manager.GetHealthSnapshot(instance).RestartCount;
+
+        applier.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.At(4)));
+        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.At(6)));
+
+        records.Get(instance)!.Status.Should().Be(InstanceStatus.Running);
+        manager.GetHealthSnapshot(instance).RestartCount.Should().Be(started);
+        resyncs.Asked.Should().Be(1);
+    }
+
+    [Fact]
+    public void An_observation_of_a_new_activation_is_applied_whatever_its_sequence()
+    {
+        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.At(5)));
+
+        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("restarted pool")], new ObservationStamp(Guid.NewGuid(), 1)));
+
+        manager.FaultedPlugins[instance].ErrorMessage.Should().Be("restarted pool");
+    }
+
     private sealed class ResyncRequests : IWorkloadSessionResyncRequester
     {
         private readonly System.Threading.Channels.Channel<Guid> asked = System.Threading.Channels.Channel.CreateUnbounded<Guid>();
@@ -351,5 +376,5 @@ public sealed class PoolObservationApplierTests
             new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
             incarnation), []);
 
-    private static PoolObserved Observed(params ObservedInstance[] instances) => new(1, "build", instances);
+    private static PoolObserved Observed(params ObservedInstance[] instances) => new(1, "build", instances, ObservationStamps.Fixed);
 }

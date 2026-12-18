@@ -15,8 +15,11 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
     private readonly Dictionary<Guid, List<Waiter>> waiters = [];
     private readonly HashSet<(long Held, long Incoming)> staleWarned = [];
 
+    private readonly Guid activation = Guid.NewGuid();
+
     private Dictionary<Guid, InstanceEntry> entries = [];
     private long generation;
+    private long sequence;
     private SupervisorState written = new();
     private bool closed;
 
@@ -113,7 +116,8 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
             return new PoolObserved(
                 generation,
                 poolBuild,
-                [.. entries.OrderBy(pair => pair.Key).Select(pair => new ObservedInstance(pair.Key, InstanceMachine.IncarnationOf(pair.Value), InstanceMachine.Observe(pair.Value), []))]);
+                [.. entries.OrderBy(pair => pair.Key).Select(pair => new ObservedInstance(pair.Key, InstanceMachine.IncarnationOf(pair.Value), InstanceMachine.Observe(pair.Value), []))],
+                new ObservationStamp(activation, sequence));
         }
     }
 
@@ -169,6 +173,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
 
             entries = draft.Entries;
             generation = draft.Generation;
+            sequence++;
             foreach (var instanceId in waiters.Keys.ToList())
             {
                 Settle(instanceId);

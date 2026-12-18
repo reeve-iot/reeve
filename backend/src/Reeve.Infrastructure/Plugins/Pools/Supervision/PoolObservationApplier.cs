@@ -27,10 +27,42 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
     [SingleNodeState("The instances each pool's latest observation lists as starting or running, so that this replica does not mark as faulted what a peer's set keeps running. A peer replica keeps its own, and a restarted process learns it from its first observation.")]
     private readonly ConcurrentDictionary<string, IReadOnlySet<Guid>> live = new(StringComparer.Ordinal);
 
+    [SingleNodeState("The stamp of the latest observation of each pool this process applied, so that an older answer that arrives later changes nothing. A peer replica orders its own, and a restarted process starts from its first observation.")]
+    private readonly PoolObservationOrder order = new();
+
+    private readonly Lock gate = new();
+
     [SingleNodeState("The pools whose not-connected alert was open at the latest pass. A peer replica reads the alert itself, and a restarted process reads it again on its first pass.")]
     private IReadOnlySet<string> lost = new HashSet<string>(StringComparer.Ordinal);
 
     public void Apply(string poolId, PoolObserved observed)
+    {
+        lock (gate)
+        {
+            if (order.Admits(poolId, observed.Stamp))
+            {
+                Adopt(poolId, observed);
+            }
+        }
+    }
+
+    public void Lose(IReadOnlySet<string> poolIds)
+    {
+        lock (gate)
+        {
+            LoseAll(poolIds);
+        }
+    }
+
+    public void Refuse(string poolId, IReadOnlyList<RefusedInstance> refused)
+    {
+        lock (gate)
+        {
+            RefuseAll(poolId, refused);
+        }
+    }
+
+    private void Adopt(string poolId, PoolObserved observed)
     {
         var manager = managerOf();
         var seen = observed.Instances.Select(instance => instance.InstanceId).ToHashSet();
@@ -54,7 +86,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         }
     }
 
-    public void Lose(IReadOnlySet<string> poolIds)
+    private void LoseAll(IReadOnlySet<string> poolIds)
     {
         lost = poolIds;
         var manager = managerOf();
@@ -67,7 +99,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         }
     }
 
-    public void Refuse(string poolId, IReadOnlyList<RefusedInstance> refused)
+    private void RefuseAll(string poolId, IReadOnlyList<RefusedInstance> refused)
     {
         var manager = managerOf();
         var listed = refused.Select(instance => instance.InstanceId).ToHashSet();
