@@ -104,6 +104,32 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
     }
 
     [Fact]
+    public async Task A_replica_restarted_while_the_pool_keeps_running_has_the_instances_homed_on_it_reloaded_and_their_commands_and_host_calls_answer_again()
+    {
+        await RunAsync("pooled-home-restart", async (rig, instanceId, deviceId) =>
+        {
+            await rig.HomeOnAsync(rig.C, instanceId);
+            var before = PoolHostArrangement.RunningOf(rig.B.Services, instanceId)!.Incarnation;
+
+            await rig.RestartCAsync();
+            await Waits.UntilAsync(
+                () => PoolHostArrangement.RunningOf(rig.B.Services, instanceId) is { } running && running.Incarnation != before,
+                "the instance whose bindings died with the former run of its home is reloaded while its pool keeps running",
+                PoolHostBounds.Settled);
+            await PoolHostArrangement.WaitRunningAsync(rig.C.Services, instanceId);
+            using var fromB = await rig.SendEchoAsync(rig.B, deviceId);
+            using var fromC = await rig.SendEchoAsync(rig.C, deviceId);
+
+            fromB.StatusCode.Should().Be(HttpStatusCode.OK, await fromB.Content.ReadAsStringAsync());
+            fromC.StatusCode.Should().Be(HttpStatusCode.OK, await fromC.Content.ReadAsStringAsync());
+            await Waits.UntilAsync(
+                async () => (await PoolHostArrangement.RawStateOfAsync(rig.B.Services, deviceId))?.Contains("ping", StringComparison.Ordinal) == true,
+                "the state the plugin reported through its host call is stored",
+                PoolHostBounds.Settled);
+        });
+    }
+
+    [Fact]
     public async Task The_plugin_endpoint_answers_from_either_replica_for_an_instance_with_the_endpoint_grant_and_404_for_one_without()
     {
         await RunRigAsync("pooled-endpoint-grant", async rig =>

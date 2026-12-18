@@ -19,6 +19,8 @@ internal interface IInstanceSpecSource
     Task ReleaseAsync(InstanceReleaseRequest request, PoolReplicaId observer);
 
     Task<IReadOnlyList<Guid>> ReleaseAllAsync(PoolReplicaId observer);
+
+    bool Holds(Guid instanceId, PoolReplicaId observer);
 }
 
 internal readonly record struct SpecRow(Reeve.Cluster.IGeneration? BuiltOn, PluginInstanceRow? Row);
@@ -169,6 +171,8 @@ internal sealed partial class PooledInstanceSpecs(
 
         return released;
     }
+
+    public bool Holds(Guid instanceId, PoolReplicaId observer) => bindings.FindInstance(instanceId, observer) is not null;
 
     private async Task<InstanceSpecResponse> AssembleCoreAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)
     {

@@ -99,7 +99,7 @@ internal sealed partial class PoolInstanceReconciler(
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
-            Observe(pool.PoolId, await supervisors.ObserveAsync(pool, bound.Token).ConfigureAwait(false));
+            Observe(pool.PoolId, await supervisors.ObserveAsync(pool, bound.Token).ConfigureAwait(false), cancellationToken);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
         {
@@ -250,7 +250,7 @@ internal sealed partial class PoolInstanceReconciler(
             {
                 case PoolDesired.Silent silent:
                     Report(pool.PoolId, $"silent: {silent.Reason}", () => LogSilent(logger, pool.PoolId, silent.Reason));
-                    Observe(pool.PoolId, await supervisors.ObserveAsync(pool, bound.Token).ConfigureAwait(false));
+                    Observe(pool.PoolId, await supervisors.ObserveAsync(pool, bound.Token).ConfigureAwait(false), cancellationToken);
                     return false;
                 case PoolDesired.Ready ready:
                     reported.TryRemove(pool.PoolId, out _);
@@ -277,14 +277,15 @@ internal sealed partial class PoolInstanceReconciler(
     {
         Report(pool.PoolId, $"ensured: {desired.Generation}/{desired.Instances.Count}", () => LogEnsured(logger, pool.PoolId, desired.Generation, desired.Instances.Count));
         var observed = await supervisors.EnsureAsync(pool, desired, bound).ConfigureAwait(false);
-        Observe(pool.PoolId, observed);
+        Observe(pool.PoolId, observed, cancellationToken);
         return !resetting || await ResetAsync(pool, observed, desired.Generation, cancellationToken).ConfigureAwait(false);
     }
 
-    private void Observe(string poolId, PoolObserved observed)
+    private void Observe(string poolId, PoolObserved observed, CancellationToken cancellationToken)
     {
         proxies.Apply(poolId, observed);
         applier.Apply(poolId, observed);
+        Reload(reaper.Orphaned(poolId, observed), cancellationToken);
     }
 
     private async Task<bool> ResetAsync(ConnectedPool pool, PoolObserved observed, long generation, CancellationToken cancellationToken)

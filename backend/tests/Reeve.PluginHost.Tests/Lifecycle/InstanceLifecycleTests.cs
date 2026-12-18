@@ -40,6 +40,20 @@ public sealed class InstanceLifecycleTests
     }
 
     [Fact]
+    public async Task A_running_instance_names_the_backend_replica_that_issued_its_current_binding_as_its_home()
+    {
+        var lifecycle = Lifecycle();
+        await lifecycle.StartAsync(V1, 1);
+        specs.Home = "backend-b";
+
+        var reloaded = await lifecycle.ReloadAsync(V1, 1);
+        var confirmed = await lifecycle.StartAsync(V1, 1);
+
+        reloaded.Should().BeOfType<InstanceState.Running>().Which.HomeReplicaId.Should().Be("backend-b");
+        confirmed.Should().BeOfType<InstanceState.Running>().Which.HomeReplicaId.Should().Be("backend-b");
+    }
+
+    [Fact]
     public async Task A_start_of_a_running_instance_answers_running_without_creating_it_again()
     {
         var lifecycle = Lifecycle();
@@ -443,6 +457,8 @@ public sealed class InstanceLifecycleTests
         private long lastGeneration;
         private int releases;
 
+        public string Home { get; set; } = "backend-a";
+
         public int Pulls => Volatile.Read(ref pulls);
 
         public long LastGeneration => Volatile.Read(ref lastGeneration);
@@ -467,7 +483,8 @@ public sealed class InstanceLifecycleTests
                     instanceId,
                     Guid.NewGuid(),
                     new Dictionary<string, string>(),
-                    new ScopeGrant(build.PluginTypeId, "Plugin.dll", build.AssemblySha256, "replica", [], false, [], 2, [], null, 100, null)));
+                    new ScopeGrant(build.PluginTypeId, "Plugin.dll", build.AssemblySha256, "replica", [], false, [], 2, [], null, 100, null)),
+                Home);
             return Task.FromResult(result);
         }
 

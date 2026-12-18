@@ -20,6 +20,7 @@ internal static class PoolSupervisionRegistration
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IInstanceSpecSource>(),
             () => sp.GetRequiredService<PoolHostObservers>(),
             instanceId => sp.GetRequiredService<PooledProxies>().StateOf(instanceId) is Reeve.PluginHost.Grains.InstanceState.Running running ? running.Incarnation : null,
+            sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>().ReplicaId,
             sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IPooledInstances, PooledInstances>();
         services.AddSingleton(sp => new RegistryPooledTypeBuilds(

@@ -78,6 +78,22 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
+    public async Task An_instance_an_ensure_or_a_settle_read_shows_running_on_a_binding_this_replica_lost_is_reloaded_without_waiting_for_its_pool_to_return()
+    {
+        reaper.Orphaned(PoolId, Arg.Is<PoolObserved>(observed => observed == supervisors.Observed)).Returns([Reap(7)]);
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.WhenReloadedAsync();
+        await operations.Received(1).OperateAsync(instance, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
+        proxies.Apply(PoolId, new PoolObserved(41, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.Fixed));
+        await reconciler.SettleAsync(CancellationToken.None);
+        await reconciler.WhenReloadedAsync();
+
+        await operations.Received(2).OperateAsync(instance, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task A_settle_read_observes_only_the_pools_that_list_an_instance_starting_or_stopping_and_sends_no_desired_set()
     {
         roster.Add("pool-b");

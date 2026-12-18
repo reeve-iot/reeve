@@ -6,6 +6,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.PluginHost.Grains;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Supervision;
@@ -14,12 +15,14 @@ public sealed class PoolBindingReaperTests
 {
     private readonly FakeTimeProvider clock = new();
     private readonly IInstanceSpecSource specs = Substitute.For<IInstanceSpecSource>();
-    private readonly PoolHostObservers observers = new(() => [], "replica-a", TimeProvider.System, NullLoggerFactory.Instance);
+    private const string Replica = "replica-a";
+
+    private readonly PoolHostObservers observers = new(() => [], Replica, TimeProvider.System, NullLoggerFactory.Instance);
     private readonly Dictionary<Guid, long?> incarnations = [];
     private readonly PoolBindingReaper reaper;
     private static readonly IReadOnlySet<string> Known = new HashSet<string> { "pool-a" };
 
-    public PoolBindingReaperTests() => reaper = new PoolBindingReaper(() => specs, () => observers, instanceId => incarnations.GetValueOrDefault(instanceId), clock);
+    public PoolBindingReaperTests() => reaper = new PoolBindingReaper(() => specs, () => observers, instanceId => incarnations.GetValueOrDefault(instanceId), Replica, clock);
 
     [Fact]
     public async Task A_pool_that_returns_after_its_bindings_were_released_hands_back_those_instances_once()
@@ -94,4 +97,40 @@ public sealed class PoolBindingReaperTests
 
         await specs.DidNotReceiveWithAnyArgs().ReleaseAllAsync(default);
     }
+
+    [Fact]
+    public void A_running_instance_homed_on_this_replica_whose_binding_this_process_does_not_hold_is_handed_out_once_per_incarnation()
+    {
+        var lost = Guid.NewGuid();
+        var held = Guid.NewGuid();
+        var elsewhere = Guid.NewGuid();
+        var unhomed = Guid.NewGuid();
+        var starting = Guid.NewGuid();
+        specs.Holds(held, Arg.Any<PoolReplicaId>()).Returns(true);
+
+        var first = reaper.Orphaned("pool-a", Observed(
+            (lost, Running(7, Replica)), (held, Running(8, Replica)), (elsewhere, Running(9, "replica-b")), (unhomed, Running(10, null)), (starting, new InstanceState.Starting())));
+        var again = reaper.Orphaned("pool-a", Observed((lost, Running(7, Replica))));
+        var restarted = reaper.Orphaned("pool-a", Observed((lost, Running(11, Replica))));
+
+        first.Should().Equal(new ReapedInstance("pool-a", lost, 7));
+        again.Should().BeEmpty();
+        restarted.Should().Equal(new ReapedInstance("pool-a", lost, 11));
+    }
+
+    [Fact]
+    public void Whether_this_process_holds_a_binding_is_asked_of_the_observer_this_process_offers_the_pool()
+    {
+        var instance = Guid.NewGuid();
+        specs.Holds(instance, observers.For("pool-a").ReplicaId).Returns(true);
+
+        reaper.Orphaned("pool-a", Observed((instance, Running(7, Replica)))).Should().BeEmpty();
+        reaper.Orphaned("pool-b", Observed((instance, Running(7, Replica)))).Should().ContainSingle();
+    }
+
+    private static PoolObserved Observed(params (Guid Instance, InstanceState State)[] instances) =>
+        new(1, "build", [.. instances.Select(instance => new ObservedInstance(instance.Instance, 1, instance.State, []))], new ObservationStamp(Guid.Empty, 1, 1));
+
+    private static InstanceState.Running Running(long incarnation, string? home) =>
+        new([], new InstanceBuild("type", "sha", "digest", 1), Array.Empty<byte>(), new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), incarnation, home);
 }

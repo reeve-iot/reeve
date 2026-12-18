@@ -16,7 +16,10 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.PluginHost.Grains;
 using Reeve.Infrastructure.Workloads.Gateway;
 
 using SourceHealth = Reeve.Domain.Entities.SourceHealth;
@@ -46,9 +49,18 @@ internal sealed class PoolHostArrangement
     private readonly HashSet<FencedReplica> stopped = [];
     private readonly List<string> installedTypes = [];
 
-    private PoolHostArrangement(ClusterAcceptanceFactory factory, FencedReplica b, FencedReplica c, PoolReplicaBridge bridgeB, PoolReplicaBridge bridgeC)
+    private readonly string name;
+    private readonly Action<IServiceCollection>? servicesAtC;
+    private readonly IReadOnlyDictionary<string, string> settings;
+
+    private PoolHostArrangement(
+        ClusterAcceptanceFactory factory, string name, Action<IServiceCollection>? servicesAtC, IReadOnlyDictionary<string, string> settings,
+        FencedReplica b, FencedReplica c, PoolReplicaBridge bridgeB, PoolReplicaBridge bridgeC)
     {
         this.factory = factory;
+        this.name = name;
+        this.servicesAtC = servicesAtC;
+        this.settings = settings;
         B = b;
         C = c;
         BridgeB = bridgeB;
@@ -57,11 +69,11 @@ internal sealed class PoolHostArrangement
 
     public FencedReplica B { get; }
 
-    public FencedReplica C { get; }
+    public FencedReplica C { get; private set; }
 
     public PoolReplicaBridge BridgeB { get; }
 
-    public PoolReplicaBridge BridgeC { get; }
+    public PoolReplicaBridge BridgeC { get; private set; }
 
     public ProbeFile Probe => probe;
 
@@ -84,7 +96,7 @@ internal sealed class PoolHostArrangement
             c = await factory.StartReplicaAsync($"{name}-c", Quickly(servicesAtC), settings);
             bridgeB = await PoolReplicaBridge.StartAsync(b.Server);
             var bridgeC = await PoolReplicaBridge.StartAsync(c.Server);
-            return new PoolHostArrangement(factory, b, c, bridgeB, bridgeC);
+            return new PoolHostArrangement(factory, name, servicesAtC, settings, b, c, bridgeB, bridgeC);
         }
         catch
         {
@@ -479,6 +491,34 @@ internal sealed class PoolHostArrangement
             .SingleAsync(item => item.Id == deviceId);
         var source = device.Sources.Single();
         return (source.Health, source.OfflineByHost, device.Availability);
+    }
+
+    public async Task RestartCAsync()
+    {
+        var replicaId = C.ReplicaId;
+        await BridgeC.DisposeAsync();
+        await StopAsync(C);
+        C = await factory.StartReplicaAsync($"{name}-c-again", Quickly(servicesAtC), settings, replicaId: replicaId);
+        BridgeC = await PoolReplicaBridge.StartAsync(C.Server);
+    }
+
+    public static InstanceState.Running? RunningOf(IServiceProvider host, Guid instanceId) =>
+        host.GetRequiredService<PooledProxies>().StateOf(instanceId) as InstanceState.Running;
+
+    public async Task HomeOnAsync(FencedReplica home, Guid instanceId)
+    {
+        for (var attempt = 1; RunningOf(home.Services, instanceId)?.HomeReplicaId != home.ReplicaId; attempt++)
+        {
+            attempt.Should().BeLessThanOrEqualTo(3, "a reload right after {0} registers again pulls the spec from {0}", home.ReplicaId);
+            var before = RunningOf(home.Services, instanceId)?.Incarnation;
+            await home.Services.GetRequiredService<PoolObserverRegistrar>().RoundAsync(CancellationToken.None);
+            using var reload = await ReloadAsync(home, instanceId);
+            reload.StatusCode.Should().Be(HttpStatusCode.OK, await reload.Content.ReadAsStringAsync());
+            await Waits.UntilAsync(
+                () => RunningOf(home.Services, instanceId) is { } running && running.Incarnation != before,
+                $"replica {home.ReplicaId} observes the reloaded instance running",
+                PoolHostBounds.Settled);
+        }
     }
 
     public async Task StopAsync(FencedReplica replica)

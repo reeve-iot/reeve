@@ -29,7 +29,7 @@ internal sealed class HostInstanceSpecs(IPoolCaller host, BindingHomes homes) : 
                 new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Urgent),
                 cancellationToken).ConfigureAwait(false);
             homes.Remember(response.Create.BindingId, response.HomeReplicaId);
-            return new InstanceSpecResult.Spec(response.Create);
+            return new InstanceSpecResult.Spec(response.Create, response.HomeReplicaId);
         }
         catch (PoolCallException exception) when (exception.Code == PoolCallCodes.RequestTooLarge)
         {

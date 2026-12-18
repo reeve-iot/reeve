@@ -182,6 +182,8 @@ internal sealed class ScriptedInstanceSpecs : IInstanceSpecs
 {
     public const string Secret = "hunter2-the-secret";
 
+    public string Home { get; set; } = "backend-a";
+
     private int pulls;
     private int releases;
 
@@ -215,7 +217,8 @@ internal sealed class ScriptedInstanceSpecs : IInstanceSpecs
                 instanceId,
                 Guid.NewGuid(),
                 new Dictionary<string, string> { ["password"] = Secret },
-                new ScopeGrant(build.PluginTypeId, "Plugin.dll", build.AssemblySha256, "replica", [], false, [], 2, [], null, 100, build.FilesDigest)));
+                new ScopeGrant(build.PluginTypeId, "Plugin.dll", build.AssemblySha256, "replica", [], false, [], 2, [], null, 100, build.FilesDigest)),
+                Home);
         return result;
     }
 

@@ -1,5 +1,6 @@
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Grains;
 using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
@@ -11,9 +12,11 @@ internal interface IPoolBindingReaper
     Task<IReadOnlyList<ReapedInstance>> PassAsync(IReadOnlySet<string> known, IReadOnlySet<string> connected, CancellationToken cancellationToken);
 
     void PutBack(ReapedInstance instance);
+
+    IReadOnlyList<ReapedInstance> Orphaned(string poolId, PoolObserved observed);
 }
 
-internal sealed class PoolBindingReaper(Func<IInstanceSpecSource> specs, Func<PoolHostObservers> observers, Func<Guid, long?> incarnationOf, TimeProvider clock) : IPoolBindingReaper
+internal sealed class PoolBindingReaper(Func<IInstanceSpecSource> specs, Func<PoolHostObservers> observers, Func<Guid, long?> incarnationOf, string replicaId, TimeProvider clock) : IPoolBindingReaper
 {
     public static readonly TimeSpan Grace = TimeSpan.FromMinutes(2);
 
@@ -24,6 +27,9 @@ internal sealed class PoolBindingReaper(Func<IInstanceSpecSource> specs, Func<Po
 
     [SingleNodeState("The instances whose bindings this process released for each pool, until the pool is connected again and they are handed back to be reloaded. A peer replica keeps its own, and a restarted process holds no binding to release.")]
     private readonly Dictionary<string, List<ReapedInstance>> released = new(StringComparer.Ordinal);
+
+    [SingleNodeState("The incarnation of each instance homed on this replica that this process found running without its binding and asked to reload. A peer replica keeps its own, and a restarted process asks again for what its former run issued.")]
+    private readonly Dictionary<Guid, long> reissued = [];
 
     public async Task<IReadOnlyList<ReapedInstance>> PassAsync(IReadOnlySet<string> known, IReadOnlySet<string> connected, CancellationToken cancellationToken)
     {
@@ -75,6 +81,28 @@ internal sealed class PoolBindingReaper(Func<IInstanceSpecSource> specs, Func<Po
         }
 
         return reload;
+    }
+
+    public IReadOnlyList<ReapedInstance> Orphaned(string poolId, PoolObserved observed)
+    {
+        var observer = observers().For(poolId).ReplicaId;
+        var orphaned = new List<ReapedInstance>();
+        lock (gate)
+        {
+            foreach (var instance in observed.Instances)
+            {
+                if (instance.State is InstanceState.Running running
+                    && string.Equals(running.HomeReplicaId, replicaId, StringComparison.Ordinal)
+                    && !(reissued.TryGetValue(instance.InstanceId, out var asked) && asked == running.Incarnation)
+                    && !specs().Holds(instance.InstanceId, observer))
+                {
+                    reissued[instance.InstanceId] = running.Incarnation;
+                    orphaned.Add(new ReapedInstance(poolId, instance.InstanceId, running.Incarnation));
+                }
+            }
+        }
+
+        return orphaned;
     }
 
     public void PutBack(ReapedInstance instance)

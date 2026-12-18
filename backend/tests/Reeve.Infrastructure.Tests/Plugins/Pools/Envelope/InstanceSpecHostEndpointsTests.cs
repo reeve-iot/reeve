@@ -71,6 +71,8 @@ public sealed class InstanceSpecHostEndpointsTests
     {
         public Task<IReadOnlyList<Guid>> ReleaseAllAsync(PoolReplicaId observer) => Task.FromResult<IReadOnlyList<Guid>>([]);
 
+        public bool Holds(Guid instanceId, PoolReplicaId observer) => false;
+
         public InstanceSpecResponse? Response { get; set; }
 
         public PoolCallException? Refusal { get; set; }

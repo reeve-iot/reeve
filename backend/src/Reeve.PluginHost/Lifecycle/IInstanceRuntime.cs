@@ -39,7 +39,7 @@ internal abstract record InstanceSpecResult
     {
     }
 
-    public sealed record Spec(CreateInstanceRequest Create) : InstanceSpecResult;
+    public sealed record Spec(CreateInstanceRequest Create, string HomeReplicaId) : InstanceSpecResult;
 
     public sealed record Refused(Fault Fault) : InstanceSpecResult;
 }
