@@ -233,8 +233,8 @@ if pool["environment"]["REEVE_POOL_SILO_PORT"] == pool["environment"]["REEVE_POO
 ready = pool["environment"]["REEVE_POOL_READY_FILE"]
 if pool["healthcheck"]["test"][-1] != "test -f " + ready:
     sys.exit("the e2e pool healthcheck does not read the readiness file: %r" % pool["healthcheck"]["test"])
-if "default-pool" not in backend["depends_on"] or pool.get("depends_on"):
-    sys.exit("the e2e backend does not depend on the pool alone")
+if "default-pool" in backend["depends_on"] or pool.get("depends_on"):
+    sys.exit("compose ties the e2e backend and the pool together: up.sh starts the pool only after it seeds the pool row")
 image = {key: backend["environment"].get("Workloads__ProductImages__Components__plugin-pool__" + key) for key in ("Ref", "Digest")}
 if image["Ref"] != "ghcr.io/reeve-iot/reeve-plugin-pool" or image["Digest"] != "sha256:" + "0" * 64:
     sys.exit("the e2e backend does not pin the pool image it deploys to the digest up.sh pushed: %r" % image)
