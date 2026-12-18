@@ -21,7 +21,7 @@ public sealed class GrainPooledInstanceHealthTests
     private const string Type = "fixture.plugin";
 
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
-    private static readonly DateTimeOffset Started = new(2026, 12, 18, 9, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Started = new(2020, 1, 1, 9, 0, 0, TimeSpan.Zero);
 
     private readonly Guid instance = Guid.NewGuid();
     private readonly HealthGrains grains = new();
@@ -74,6 +74,34 @@ public sealed class GrainPooledInstanceHealthTests
 
         afterOlder.Status.Should().Be(PluginHealthStatus.Healthy);
         afterNewer.Should().Match<PluginHealthReport>(report => report.Status == PluginHealthStatus.Unhealthy && report.Message == "lost the bus");
+    }
+
+    [Fact]
+    public async Task A_read_that_started_before_an_observation_was_placed_does_not_replace_it_and_a_failed_read_s_own_clock_does_not_hold_off_a_later_observation()
+    {
+        proxies.Apply(Pool, Observed(InstanceHealthStatus.Degraded, "starting", Started));
+        grains.Answer = new PluginHealthReport(PluginHealthStatus.Degraded, "read before the sweep", Started.AddSeconds(1));
+        var held = grains.Hold();
+        proxies.HealthOf(instance);
+        await grains.Entered.WaitAsync(HangGuard);
+        proxies.Apply(Pool, Observed(InstanceHealthStatus.Healthy, "swept", Started.AddSeconds(2)));
+        held.SetResult();
+        await Proxy().HealthSettled.WaitAsync(HangGuard);
+        var afterLateRead = proxies.HealthOf(instance)!;
+        await Proxy().HealthSettled.WaitAsync(HangGuard);
+
+        grains.NotRunning = true;
+        proxies.HealthOf(instance);
+        await Proxy().HealthSettled.WaitAsync(HangGuard);
+        var failed = proxies.HealthOf(instance)!;
+        await Proxy().HealthSettled.WaitAsync(HangGuard);
+        proxies.Apply(Pool, Observed(InstanceHealthStatus.Healthy, "swept again", Started.AddSeconds(3)));
+        var afterFailure = proxies.HealthOf(instance)!;
+
+        afterLateRead.Message.Should().Be("swept");
+        failed.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        failed.CheckedAtUtc.Should().BeAfter(Started.AddSeconds(3));
+        afterFailure.Message.Should().Be("swept again");
     }
 
     [Fact]
@@ -134,6 +162,17 @@ public sealed class GrainPooledInstanceHealthTests
 
         public bool NotRunning { get; set; }
 
+        private TaskCompletionSource? held;
+        private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Entered => entered.Task;
+
+        public TaskCompletionSource Hold()
+        {
+            held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return held;
+        }
+
         public IReadOnlyList<(PoolCallRoute Route, PoolCall Call)> Calls
         {
             get
@@ -145,16 +184,25 @@ public sealed class GrainPooledInstanceHealthTests
             }
         }
 
-        public Task<CallResult> CallAsync(PoolCallRoute route, PoolCall call, CancellationToken cancellationToken)
+        public async Task<CallResult> CallAsync(PoolCallRoute route, PoolCall call, CancellationToken cancellationToken)
         {
+            TaskCompletionSource? waiting;
             lock (gate)
             {
                 calls.Add((route, call));
+                waiting = held;
+                held = null;
             }
 
-            return Task.FromResult<CallResult>(NotRunning
+            entered.TrySetResult();
+            if (waiting is not null)
+            {
+                await waiting.Task;
+            }
+
+            return NotRunning
                 ? new CallResult.NotRunning()
-                : new CallResult.Ok(JsonSerializer.SerializeToUtf8Bytes(Answer, PoolPluginJson.Default.PluginHealthReport)));
+                : new CallResult.Ok(JsonSerializer.SerializeToUtf8Bytes(Answer, PoolPluginJson.Default.PluginHealthReport));
         }
     }
 }

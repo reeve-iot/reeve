@@ -10,6 +10,8 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
     private readonly object gate = new();
     private PluginHealthReport current = new(PluginHealthStatus.Unknown, null, timeProvider.GetUtcNow());
     private Task settled = Task.CompletedTask;
+    private DateTimeOffset reportedAt = DateTimeOffset.MinValue;
+    private long placed;
     private bool refreshing;
 
     public PluginHealthReport Current
@@ -38,7 +40,7 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
     {
         lock (gate)
         {
-            current = Bounded(report);
+            Place(report);
         }
     }
 
@@ -46,9 +48,9 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
     {
         lock (gate)
         {
-            if (report.CheckedAtUtc >= current.CheckedAtUtc)
+            if (report.CheckedAtUtc >= reportedAt)
             {
-                current = Bounded(report);
+                Place(report);
             }
         }
     }
@@ -57,6 +59,7 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
     {
         PluginHealthReport report;
         TaskCompletionSource? refresh = null;
+        long since = 0;
         lock (gate)
         {
             report = current;
@@ -65,40 +68,74 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<str
                 refreshing = true;
                 refresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 settled = refresh.Task;
+                since = placed;
             }
         }
 
         if (refresh is not null)
         {
-            _ = Task.Run(() => RefreshAsync(refresh));
+            _ = Task.Run(() => RefreshAsync(refresh, since));
         }
 
         return report;
     }
 
-    private async Task RefreshAsync(TaskCompletionSource refresh)
+    private async Task RefreshAsync(TaskCompletionSource refresh, long since)
     {
-        PluginHealthReport report;
+        Refreshed refreshed;
         try
         {
-            report = Bounded(await read().ConfigureAwait(false));
+            refreshed = new Refreshed.Answered(await read().ConfigureAwait(false));
         }
         catch (PoolCallException exception)
         {
-            report = Failed(exception);
+            refreshed = new Refreshed.Failed(Failed(exception));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            report = Unhealthy($"The plugin's health could not be read: {exception.Message}");
+            refreshed = new Refreshed.Failed(Unhealthy($"The plugin's health could not be read: {exception.Message}"));
         }
 
         lock (gate)
         {
-            current = report;
+            if (placed == since)
+            {
+                Keep(refreshed);
+            }
+
             refreshing = false;
         }
 
         refresh.SetResult();
+    }
+
+    private void Keep(Refreshed refreshed)
+    {
+        switch (refreshed)
+        {
+            case Refreshed.Answered answered:
+                Place(answered.Report);
+                break;
+            case Refreshed.Failed failed:
+                current = failed.Report;
+                break;
+            default:
+                throw new InvalidOperationException($"The refresh outcome {refreshed.GetType().Name} is not a known case.");
+        }
+    }
+
+    private void Place(PluginHealthReport report)
+    {
+        current = Bounded(report);
+        reportedAt = report.CheckedAtUtc;
+        placed++;
+    }
+
+    private abstract record Refreshed
+    {
+        public sealed record Answered(PluginHealthReport Report) : Refreshed;
+
+        public sealed record Failed(PluginHealthReport Report) : Refreshed;
     }
 
     private static PluginHealthReport Bounded(PluginHealthReport report) =>
