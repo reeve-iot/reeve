@@ -51,6 +51,27 @@ public sealed class PoolClientViewTests
     }
 
     [Fact]
+    public void A_client_whose_gateway_connected_before_the_client_finished_starting_is_connected_only_once_it_has_started()
+    {
+        var view = new PoolClientView("garage", clock, logger);
+        var link = new PoolClientLink(view);
+        view.SetRows(new PoolRows.Gateways([]));
+
+        link.Gateways(true);
+        view.Status.State.Should().NotBeOfType<PoolClientState.Connected>();
+        view.Lost.IsCancellationRequested.Should().BeTrue();
+
+        link.Started();
+        view.Status.State.Should().BeOfType<PoolClientState.Connected>();
+
+        link.Gateways(false);
+        view.Status.State.Should().NotBeOfType<PoolClientState.Connected>();
+
+        link.Gateways(true);
+        view.Status.State.Should().BeOfType<PoolClientState.Connected>();
+    }
+
+    [Fact]
     public void A_refused_silo_that_leaves_does_not_make_the_remaining_gateway_read_as_refused()
     {
         var view = new PoolClientView("garage", clock, logger);

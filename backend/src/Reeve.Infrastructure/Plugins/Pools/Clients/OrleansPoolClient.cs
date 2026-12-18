@@ -11,6 +11,7 @@ internal sealed partial class OrleansPoolClient : IPoolClient
     private readonly string poolId;
     private readonly IHost host;
     private readonly PoolClientView view;
+    private readonly PoolClientLink link;
     private readonly IReadOnlyList<X509Certificate2> certificates;
     private readonly IClusterClient client;
     private readonly TimeSpan stopBudget;
@@ -18,7 +19,7 @@ internal sealed partial class OrleansPoolClient : IPoolClient
     private readonly CancellationTokenSource stopping = new();
     private Task starting = Task.CompletedTask;
 
-    public OrleansPoolClient(string poolId, IHost host, PoolClientView view, IReadOnlyList<X509Certificate2> certificates, DateTimeOffset certificateNotAfter, DateTimeOffset authorityNotAfter, TimeSpan stopBudget, ILogger logger)
+    public OrleansPoolClient(string poolId, IHost host, PoolClientView view, PoolClientLink link, IReadOnlyList<X509Certificate2> certificates, DateTimeOffset certificateNotAfter, DateTimeOffset authorityNotAfter, TimeSpan stopBudget, ILogger logger)
     {
         this.poolId = poolId;
         this.host = host;
@@ -26,6 +27,7 @@ internal sealed partial class OrleansPoolClient : IPoolClient
         CertificateNotAfter = certificateNotAfter;
         AuthorityNotAfter = authorityNotAfter;
         this.view = view;
+        this.link = link;
         this.certificates = certificates;
         this.stopBudget = stopBudget;
         this.logger = logger;
@@ -78,6 +80,7 @@ internal sealed partial class OrleansPoolClient : IPoolClient
         try
         {
             await host.StartAsync(stopping.Token).ConfigureAwait(false);
+            link.Started();
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {

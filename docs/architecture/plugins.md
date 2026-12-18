@@ -4061,9 +4061,12 @@ answers `BuildMismatch`, and the provider lists no gateway until every active si
 link is and the last verdict of the certificate validator. A client whose start ended for good is `NotCreated`; then a
 mismatch wins; a gateway link makes the client `Connected` whatever the other rows say; otherwise the state is
 `Connecting` (nothing read yet), `NoGateway`, `Refused(reason)` (a silo's certificate was refused, as a rotated-out
-token or an expired certificate), `Unreachable(gateways)` or `Unreadable(reason)`. Only the gateway-count handler sets
-the link, and `NotCreated` also stands for a client the factory could not build. `PoolClientView` keeps when the current
-kind of fault began.
+token or an expired certificate), `Unreachable(gateways)` or `Unreadable(reason)`. `PoolClientLink` sets the link: it is
+connected when the gateway-count handler reports a connected gateway and the client has finished starting. Orleans reports
+the first gateway before the client has read the cluster's grain manifest, and until then the client resolves no grain
+interface to a grain type, so a call made in that window would fail at once; the client therefore reads as connected only
+after its start. `NotCreated` also stands for a client the factory could not build. `PoolClientView` keeps when the
+current kind of fault began.
 
 **The alert.** Each replica reports its faults in the status member `PoolClientFaults`: the pool, the kind, when it
 began, the gateways, the reason or the two builds. `ReplicaStatusAlertReconciler` raises `plugin.pool_not_connected`
