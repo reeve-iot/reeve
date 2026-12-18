@@ -7,6 +7,13 @@ internal sealed class FixedObservers(IPoolHostObserver? observer) : IHostObserve
 {
     private readonly List<string?> homes = [];
 
+    public IReadOnlyList<string>? Live { get; set; } = [];
+
+    public bool Unreadable { get; set; }
+
+    public Task<IReadOnlyList<string>?> LiveAsync(CancellationToken cancellationToken) =>
+        Unreadable ? throw new InvalidOperationException("The registry cannot be read.") : Task.FromResult(Live);
+
     public IReadOnlyList<string?> Homes
     {
         get

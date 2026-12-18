@@ -13,7 +13,9 @@ internal interface IPoolBindingReaper
 
     void PutBack(ReapedInstance instance);
 
-    IReadOnlyList<ReapedInstance> Orphaned(string poolId, PoolObserved observed);
+    bool NeedsRoster(PoolObserved observed);
+
+    IReadOnlyList<ReapedInstance> Orphaned(string poolId, HomeRoster roster, PoolObserved observed);
 }
 
 internal sealed class PoolBindingReaper(Func<IInstanceSpecSource> specs, Func<PoolHostObservers> observers, Func<Guid, long?> incarnationOf, string replicaId, TimeProvider clock) : IPoolBindingReaper
@@ -28,7 +30,7 @@ internal sealed class PoolBindingReaper(Func<IInstanceSpecSource> specs, Func<Po
     [SingleNodeState("The instances whose bindings this process released for each pool, until the pool is connected again and they are handed back to be reloaded. A peer replica keeps its own, and a restarted process holds no binding to release.")]
     private readonly Dictionary<string, List<ReapedInstance>> released = new(StringComparer.Ordinal);
 
-    [SingleNodeState("The incarnation of each instance homed on this replica that this process found running without its binding and asked to reload. A peer replica keeps its own, and a restarted process asks again for what its former run issued.")]
+    [SingleNodeState("The incarnation of each instance that this process found running with a binding home that is lost, and asked to reload. A peer replica keeps its own, and a restarted process asks again for what its former run issued.")]
     private readonly Dictionary<Guid, long> reissued = [];
 
     public async Task<IReadOnlyList<ReapedInstance>> PassAsync(IReadOnlySet<string> known, IReadOnlySet<string> connected, CancellationToken cancellationToken)
@@ -83,7 +85,10 @@ internal sealed class PoolBindingReaper(Func<IInstanceSpecSource> specs, Func<Po
         return reload;
     }
 
-    public IReadOnlyList<ReapedInstance> Orphaned(string poolId, PoolObserved observed)
+    public bool NeedsRoster(PoolObserved observed) =>
+        observed.Instances.Any(instance => instance.State is InstanceState.Running { HomeReplicaId: { } home } && !string.Equals(home, replicaId, StringComparison.Ordinal));
+
+    public IReadOnlyList<ReapedInstance> Orphaned(string poolId, HomeRoster roster, PoolObserved observed)
     {
         var observer = observers().For(poolId).ReplicaId;
         var orphaned = new List<ReapedInstance>();
@@ -92,9 +97,8 @@ internal sealed class PoolBindingReaper(Func<IInstanceSpecSource> specs, Func<Po
             foreach (var instance in observed.Instances)
             {
                 if (instance.State is InstanceState.Running running
-                    && string.Equals(running.HomeReplicaId, replicaId, StringComparison.Ordinal)
                     && !(reissued.TryGetValue(instance.InstanceId, out var asked) && asked == running.Incarnation)
-                    && !specs().Holds(instance.InstanceId, observer))
+                    && Orphans(instance.InstanceId, running, observer, roster))
                 {
                     reissued[instance.InstanceId] = running.Incarnation;
                     orphaned.Add(new ReapedInstance(poolId, instance.InstanceId, running.Incarnation));
@@ -104,6 +108,13 @@ internal sealed class PoolBindingReaper(Func<IInstanceSpecSource> specs, Func<Po
 
         return orphaned;
     }
+
+    private bool Orphans(Guid instanceId, InstanceState.Running running, PoolReplicaId observer, HomeRoster roster) => running.HomeReplicaId switch
+    {
+        null => false,
+        var home when string.Equals(home, replicaId, StringComparison.Ordinal) => !specs().Holds(instanceId, observer),
+        var home => roster.HasLeft(home) && roster.Acts(replicaId),
+    };
 
     public void PutBack(ReapedInstance instance)
     {

@@ -23,6 +23,7 @@ public sealed class PoolObserverRegistrarTests
     private readonly FakeTimeProvider clock = new();
     private readonly List<ConnectedPool> connected = [];
     private readonly EndedCapture capture = new();
+    private readonly RecordedRemovals removals = new();
     private readonly List<string> known = [];
     private readonly PoolHostObservers observers;
     private readonly IReplicaPhase phase = Substitute.For<IReplicaPhase>();
@@ -169,6 +170,40 @@ public sealed class PoolObserverRegistrarTests
     }
 
     [Fact]
+    public async Task A_pool_client_the_replica_drops_is_first_told_to_unregister_this_replica_and_a_client_it_never_registered_through_is_left_alone()
+    {
+        var pool = Pool("garage");
+        var registry = RegistryOf(pool.Client, "garage");
+        var registrar = Registrar(() => null);
+        await registrar.StartAsync(CancellationToken.None);
+        await registrar.RoundAsync(CancellationToken.None);
+
+        await removals.Remove("garage", pool.Client);
+        await removals.Remove("garage", Substitute.For<IClusterClient>());
+        await removals.Remove("orchard", pool.Client);
+        await registrar.StopAsync(CancellationToken.None);
+
+        await registry.Received(1).Unregister("replica-1");
+    }
+
+    [Fact]
+    public async Task A_pool_that_does_not_answer_the_unregistration_does_not_hold_the_removal_of_its_client_beyond_the_deadline()
+    {
+        var pool = Pool("garage");
+        var registry = RegistryOf(pool.Client, "garage");
+        registry.Unregister(Arg.Any<string>()).Returns(new TaskCompletionSource().Task);
+        var registrar = Registrar(() => null);
+        await registrar.StartAsync(CancellationToken.None);
+        await registrar.RoundAsync(CancellationToken.None);
+
+        var removing = removals.Remove("garage", pool.Client);
+        removing.IsCompleted.Should().BeFalse();
+        clock.Advance(PoolObserverRegistrar.UnregisterDeadline);
+        await removing.WaitAsync(Guard);
+        await registrar.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public async Task A_replica_that_does_not_serve_or_is_in_safe_mode_registers_nothing()
     {
         var pool = Pool("garage");
@@ -240,7 +275,7 @@ public sealed class PoolObserverRegistrarTests
         roster.NextConnectionAsync(Arg.Any<CancellationToken>()).Returns(call => connection.Task.WaitAsync(call.Arg<CancellationToken>()));
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-1");
-        return new PoolObserverRegistrar(roster, observers, identity, egress, phase, safeMode, clock, NullLogger<PoolObserverRegistrar>.Instance);
+        return new PoolObserverRegistrar(roster, removals, observers, identity, egress, phase, safeMode, clock, NullLogger<PoolObserverRegistrar>.Instance);
     }
 
     private sealed class EndedCapture : IPoolHostEndpoints
@@ -249,4 +284,13 @@ public sealed class PoolObserverRegistrarTests
 
         public void Register(Reeve.PluginHost.Protocol.Session.IPoolHandlers session, PoolReplicaId replicaId) => Ended = session.Ended;
     }
+}
+
+internal sealed class RecordedRemovals : IPoolClientRemovals
+{
+    private readonly List<Func<string, IClusterClient, Task>> handlers = [];
+
+    public void BeforeRemoval(Func<string, IClusterClient, Task> handler) => handlers.Add(handler);
+
+    public Task Remove(string poolId, IClusterClient client) => Task.WhenAll(handlers.Select(handler => handler(poolId, client)));
 }

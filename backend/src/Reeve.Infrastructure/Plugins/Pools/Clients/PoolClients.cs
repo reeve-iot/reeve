@@ -4,7 +4,7 @@ using Reeve.Application.ReplicaStatus;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
-public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSettings settings, TimeProvider clock, ILogger<PoolClients> logger) : IPoolClients, IPoolClientRoster, IPoolClientFaultSource, IAsyncDisposable
+public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSettings settings, TimeProvider clock, ILogger<PoolClients> logger) : IPoolClients, IPoolClientRoster, IPoolClientRemovals, IPoolClientFaultSource, IAsyncDisposable
 {
     private abstract record Held(string Fingerprint)
     {
@@ -20,6 +20,8 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
     private bool closed;
 
     private readonly HashSet<string> warned = [];
+
+    private readonly List<Func<string, Orleans.IClusterClient, Task>> removals = [];
 
     private TaskCompletionSource connectedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -124,7 +126,40 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
         await RetireAsync(Swap(poolId, next)).ConfigureAwait(false);
     }
 
-    private async Task RemoveAsync(string poolId) => await RetireAsync(Swap(poolId, null)).ConfigureAwait(false);
+    public void BeforeRemoval(Func<string, Orleans.IClusterClient, Task> handler)
+    {
+        lock (removals)
+        {
+            removals.Add(handler);
+        }
+    }
+
+    private async Task RemoveAsync(string poolId)
+    {
+        var previous = Swap(poolId, null);
+        if (previous is Held.Running running)
+        {
+            Func<string, Orleans.IClusterClient, Task>[] handlers;
+            lock (removals)
+            {
+                handlers = [.. removals];
+            }
+
+            foreach (var handler in handlers)
+            {
+                try
+                {
+                    await handler(poolId, running.Client.Client).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    LogNotDisposed(logger, exception.Message);
+                }
+            }
+        }
+
+        await RetireAsync(previous).ConfigureAwait(false);
+    }
 
     private Held? Swap(string poolId, Held? next)
     {

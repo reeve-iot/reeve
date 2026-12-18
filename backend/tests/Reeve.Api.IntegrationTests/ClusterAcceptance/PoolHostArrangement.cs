@@ -529,6 +529,16 @@ internal sealed class PoolHostArrangement
         }
     }
 
+    public static Task WaitRegistryKnowsLiveReplicasAsync(FencedReplica at) =>
+        Waits.UntilAsync(
+            async () =>
+            {
+                var pool = at.Services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().First();
+                return await pool.Client.GetGrain<IHostRegistryGrain>(pool.PoolId).Replicas() is not null;
+            },
+            "the registry of the pool lists the live replicas after its warm-up",
+            Reeve.PluginHost.Grains.Envelope.HostRegistryTimings.RegisterInterval + PoolHostBounds.Settled);
+
     public static IPluginInstanceManager ManagerOf(IServiceProvider host) => host.GetRequiredService<IPluginInstanceManager>();
 
     public static async Task Within(Task task, TimeSpan bound, string because)

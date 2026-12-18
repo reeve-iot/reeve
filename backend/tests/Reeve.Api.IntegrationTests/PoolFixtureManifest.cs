@@ -59,7 +59,8 @@ internal static class PoolFixtureManifest
             manifest["permissions"] = new JsonArray(
                 JsonValue.Create("devices.read"),
                 JsonValue.Create(Reeve.PluginAbstractions.PluginPermissions.HttpEndpoints),
-                JsonValue.Create(Reeve.PluginAbstractions.PluginPermissions.WorkloadsCommand));
+                JsonValue.Create(Reeve.PluginAbstractions.PluginPermissions.WorkloadsCommand),
+                JsonValue.Create(Reeve.PluginAbstractions.PluginPermissions.Storage));
         }
 
         return manifest.ToJsonString();

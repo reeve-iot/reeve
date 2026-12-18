@@ -28,6 +28,8 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
             return Read(new CallResult.Unreachable(), responseInfo);
         }
 
+        var lost = home is null ? CancellationToken.None : homes.LostOf(home);
+
         var result = await lanes.RunAsync(
             options.Lane,
             options.Deadline,
@@ -35,7 +37,7 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
             cancellationToken,
             remaining =>
             {
-                var call = EnvelopeSend.Start(token => SendAsync(new HostCall(options.Binding, target, payload, remaining, home), home, token), remaining, clock, cancellationToken);
+                var call = EnvelopeSend.Start(token => SendAsync(new HostCall(options.Binding, target, payload, remaining, home), home, token), remaining, clock, cancellationToken, lost);
                 return (call.Result, call.Settled);
             }).ConfigureAwait(false);
         return Read(result, responseInfo);

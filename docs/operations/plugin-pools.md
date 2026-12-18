@@ -237,6 +237,13 @@ without a restart of the backend. The backend's certificate is valid for a year 
 connected again within about 10 seconds of the new silo becoming active, and its instances start on the new silo. The
 replica writes one Warning when a pool's fault changes and one Information line when the pool connects again.
 
+A pooled instance's host calls go to the backend replica that answered its spec, its home. When a backend replica is
+replaced by one with another replica id, such as a replaced Helm pod, the instances homed on it are reloaded without
+operator action: a replica that stops tells the pools at once, and one that crashes is forgotten by the pools after
+90 seconds, and then the live replica with the lowest replica id reloads each of its instances, whose new binding comes
+from a live replica. A call of the plugin that was waiting for the old home, an open upload, a read handle or a camera
+viewer of the old binding ends with an error; an upload that did not commit stores nothing.
+
 A replica that cannot connect raises `plugin.pool_not_connected` for a pool whose [required process
 count](#a-pools-required-process-count) is 1, two minutes after the fault began, so a pool that is starting or being
 updated raises nothing. The text is written by the replica that sees the fault, one sentence per gateway and replica:
@@ -704,7 +711,6 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 |---|---|---|
 | An instance of a pooled type reads Unknown with "pool unreachable" on one replica and Healthy on another | The first replica holds a proxy of an instance of a pool whose gateway it cannot reach (the pool's client of that replica is not connected), so the instance does not count as running there | Open the gateway port of the pool to that replica ([what "not connected" means](#what-not-connected-means)); the proxy is current again at the replica's next pass |
 | The system status lists an instance of a pooled type with a state beside its health: Starting, Running, Stopping, Backing off, Refused, Outcome unknown or Pool unreachable | The state is the pool supervisor's own. Backing off is a failed start or stop that the supervisor retries with growing delays; Refused is the replica refusing the type (see the fault text); Outcome unknown is a start or stop that did not report in its budget; Pool unreachable is an instance of a pool that is lost everywhere | Backing off and Outcome unknown need no action; fix the fault text of a Refused instance, or the pool for an unreachable one |
-| A pooled instance runs but its device commands fail and its devices stop updating after a backend replica was replaced by one with another replica id (a new pod name) | The instance's binding was issued by the replica that left, and its host calls go to that replica's id. A replica that restarts under its own id reloads the instances homed on it by itself | Reload the instance; its new binding comes from a live replica |
 | An instance reads Unknown with "starting in its pool" or "stopping in its pool" | The supervisor of the pool reports that lifecycle step in flight | Wait; a step the pool does not finish within its budget ends as a failed start with its back-off |
 | An instance of a pooled type does not start or does not follow an upgrade, and a replica logs "This replica sends no desired set to the pool" at Information | That replica loaded another version of a type than the cluster installed, or has not loaded it, so it stays silent for the pool rather than send an old build; another replica that has loaded the build sends the set | Wait until the replica has applied the upgrade, or restart it. A pool no replica sends to keeps running what it ran |
 | The devices of a pooled instance read Offline while the instance runs | The host of the pool lost the pool's session and queued an outage record for its devices. When another replica admitted the pool and started the instance before that record was written, the record lands after the start's lift | The next report of the plugin or the next start of the instance brings the devices back. Restart the instance to bring them back at once |

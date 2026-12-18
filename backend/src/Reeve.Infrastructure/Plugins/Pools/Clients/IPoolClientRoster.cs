@@ -12,3 +12,8 @@ public interface IPoolClientRoster
 
     Task NextConnectionAsync(CancellationToken cancellationToken);
 }
+
+public interface IPoolClientRemovals
+{
+    void BeforeRemoval(Func<string, IClusterClient, Task> handler);
+}

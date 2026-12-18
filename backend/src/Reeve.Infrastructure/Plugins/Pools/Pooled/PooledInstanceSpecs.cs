@@ -109,8 +109,8 @@ internal sealed partial class PooledInstanceSpecs(
 {
     private PluginInstanceManager manager => managerOf();
 
-    [SingleNodeState("The event sinks of the instance bindings this process issued to its pool observers, kept until the pool releases the binding. A peer replica issues and releases its own, and a restarted process holds none because every binding it issued ended with it.")]
-    private readonly ConcurrentDictionary<Guid, IAsyncDisposable> sinks = new();
+    [SingleNodeState("The host services and event sinks of the instance bindings this process issued to its pool observers, kept until the binding ends. A peer replica issues and ends its own, and a restarted process holds none because every binding it issued ended with it.")]
+    private readonly ConcurrentDictionary<Guid, (IPluginHostServices Host, IAsyncDisposable Sink)> resources = new();
 
     public async Task<InstanceSpecResponse> AssembleAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)
     {
@@ -149,8 +149,9 @@ internal sealed partial class PooledInstanceSpecs(
         }
 
         var current = bindings.FindInstance(request.InstanceId, observer)?.BindingId == binding.BindingId;
+        var held = Take(binding.BindingId);
         bindings.Unbind(binding);
-        await DisposeAsync(binding.HostServices, sinks.TryRemove(request.BindingId, out var sink) ? sink : null).ConfigureAwait(false);
+        await DisposeAsync(held).ConfigureAwait(false);
         if (current)
         {
             await manager.WorkloadIngestion.RetireAsync(request.InstanceId, blockFutureResolutions: false).ConfigureAwait(false);
@@ -174,6 +175,15 @@ internal sealed partial class PooledInstanceSpecs(
     }
 
     public bool Holds(Guid instanceId, PoolReplicaId observer) => bindings.FindInstance(instanceId, observer) is not null;
+
+    public void Hold(PooledBinding binding, IPluginHostServices host, IAsyncDisposable sink)
+    {
+        resources[binding.BindingId] = (host, sink);
+        _ = binding.Ended.Register(() => _ = DisposeAsync(Take(binding.BindingId)));
+    }
+
+    private (IPluginHostServices Host, IAsyncDisposable Sink)? Take(Guid bindingId) =>
+        resources.TryRemove(bindingId, out var held) ? held : null;
 
     private async Task<InstanceSpecResponse> AssembleCoreAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)
     {
@@ -222,7 +232,7 @@ internal sealed partial class PooledInstanceSpecs(
             }
 
             assembled = await factory.AssembleSpecAsync(instanceId, config.Config, host, observer, source.AssemblySha256, cancellationToken).ConfigureAwait(false);
-            sinks[assembled.Value.Binding.BindingId] = sink;
+            Hold(assembled.Value.Binding, host, sink);
             await PluginInstanceStartInputs.ClearUnreadableSecretsIssueAsync(instanceId, issues, logger).ConfigureAwait(false);
             await manager.WorkloadIngestion.ActivateAsync(instanceId).ConfigureAwait(false);
             return new InstanceSpecResponse(assembled.Value.Request, replica.ReplicaId);
@@ -234,10 +244,12 @@ internal sealed partial class PooledInstanceSpecs(
             if (issued is not null)
             {
                 bindings.Unbind(issued);
-                sinks.TryRemove(issued.BindingId, out _);
+            }
+            else
+            {
+                await DisposeAsync(host, sink).ConfigureAwait(false);
             }
 
-            await DisposeAsync(host, sink).ConfigureAwait(false);
             if (current)
             {
                 await manager.WorkloadIngestion.RetireAsync(instanceId, blockFutureResolutions: false).ConfigureAwait(false);
@@ -262,6 +274,9 @@ internal sealed partial class PooledInstanceSpecs(
             _ => throw InstanceSpecAdmission.Unavailable(manager.NotLoadedText(pluginTypeId)),
         };
     }
+
+    private Task DisposeAsync((IPluginHostServices Host, IAsyncDisposable Sink)? held) =>
+        held is { } both ? DisposeAsync(both.Host, both.Sink) : Task.CompletedTask;
 
     private async Task DisposeAsync(IPluginHostServices? host, IAsyncDisposable? sink)
     {

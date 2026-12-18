@@ -19,6 +19,7 @@ public static class PoolClusterServiceCollectionExtensions
         services.AddSingleton<IPoolClientFactory, OrleansPoolClientFactory>();
         services.AddSingleton<PoolClients>();
         services.AddSingleton<IPoolClients>(sp => sp.GetRequiredService<PoolClients>());
+        services.AddSingleton<IPoolClientRemovals>(sp => sp.GetRequiredService<PoolClients>());
         services.AddSingleton<IPoolClientFaultSource>(sp => sp.GetRequiredService<PoolClients>());
         services.AddSingleton<PoolClientSupervisor>();
         services.AddSingleton<IPoolClientIntake>(sp => sp.GetRequiredService<PoolClientSupervisor>());
