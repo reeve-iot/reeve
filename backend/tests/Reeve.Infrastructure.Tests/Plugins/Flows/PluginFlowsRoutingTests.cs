@@ -134,6 +134,21 @@ public sealed class PluginFlowsRoutingTests
     }
 
     [Fact]
+    public void A_supervised_instance_offers_no_actions_whatever_its_plugin_declares()
+    {
+        var instanceId = Guid.NewGuid();
+        var plugin = Substitute.For<IReevePlugin, IInstanceActionFlowProvider>();
+        var flow = Substitute.For<IInstanceActionFlow>();
+        flow.ActionId.Returns("action");
+        flow.Label.Returns("Action");
+        ((IInstanceActionFlowProvider)plugin).InstanceActionFlows.Returns([flow]);
+        instances.GetLoadedOrRemotePlugin(instanceId).Returns(plugin);
+        instances.IsSupervised(instanceId).Returns(true);
+
+        Build().Actions(instanceId).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_repair_of_a_pooled_type_goes_to_the_pool_though_its_instance_is_not_running()
     {
         RegisterPooled();

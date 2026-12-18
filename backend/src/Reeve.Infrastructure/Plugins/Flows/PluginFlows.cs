@@ -58,7 +58,12 @@ internal sealed class PluginFlows(
             : inProcess.RepairSubmitAsync(pluginTypeId, stepId, answers, context, bound, cancellationToken);
 
     public IReadOnlyList<ActionEntry> Actions(Guid instanceId) =>
-        instances.GetLoadedOrRemotePlugin(instanceId) is PooledInstance ? pooled.Actions(instanceId) : inProcess.Actions(instanceId);
+        (instances.IsSupervised(instanceId), instances.GetLoadedOrRemotePlugin(instanceId)) switch
+        {
+            (true, _) => [],
+            (false, PooledInstance) => pooled.Actions(instanceId),
+            _ => inProcess.Actions(instanceId),
+        };
 
     public Task<FlowAnswer<ConfigFlowStep>> ActionStartAsync(Guid instanceId, string actionId, CancellationToken cancellationToken) =>
         instances.GetPlugin(instanceId) is PooledInstance
