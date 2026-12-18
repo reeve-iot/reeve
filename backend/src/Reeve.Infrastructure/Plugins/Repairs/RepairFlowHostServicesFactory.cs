@@ -57,14 +57,14 @@ public sealed class RepairFlowHostServicesFactory(
         using var scope = scopeFactory.CreateScope();
         var registry = scope.ServiceProvider.GetRequiredService<PluginRegistry>();
         var factory = registry.Find(pluginTypeId);
-        var builtInFallback = factory is null
-            ? PluginManifestPermissions.Empty
+        var loadedDeclaration = factory is null
+            ? null
             : PluginRequestedPermissionsResolver.FromFactory(factory);
         try
         {
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             return await PluginRequestedPermissionsResolver
-                .ResolveAsync(db, pluginTypeId, builtInFallback, ct)
+                .ResolveAsync(db, pluginTypeId, loadedDeclaration, ct)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)

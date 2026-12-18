@@ -22,5 +22,5 @@ internal sealed class PooledPartsPlacement(
     }
 
     public Task<bool> WouldRefuseForMissingProxyAddressAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken) =>
-        egress.WouldRefuseStartAsync(pluginTypeId, new PluginManifestPermissions([], [], [], []), poolId, cancellationToken);
+        egress.WouldRefuseStartAsync(pluginTypeId, registrar.CurrentOf(pluginTypeId)?.RequestedFallback, poolId, cancellationToken);
 }

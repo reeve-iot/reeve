@@ -86,6 +86,20 @@ public sealed class PooledEndpointGrantTests
     }
 
     [Fact]
+    public void An_uninstalled_type_whose_instance_still_runs_serves_no_endpoint()
+    {
+        var generation = Substitute.For<IGeneration>();
+        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(
+            new Dictionary<string, PluginTypeEntry> { [PluginTypeState.Fold(Type)] = new(Type, null, null, null, DateTimeOffset.UnixEpoch) }
+                .ToFrozenDictionary()));
+        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType)
+            .Returns(new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
+        generations.Current.Returns(generation);
+
+        proxies.Find(instance)!.HttpEndpoints.Should().BeFalse();
+    }
+
+    [Fact]
     public void A_replica_before_its_first_generation_serves_no_endpoint()
     {
         generations.Current.Returns((IGeneration?)null);

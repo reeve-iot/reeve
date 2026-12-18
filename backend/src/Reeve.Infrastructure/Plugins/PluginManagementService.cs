@@ -351,7 +351,7 @@ public sealed partial class PluginManagementService(
         var factory = pluginRegistry.Find(instance.PluginTypeId);
         var (repositoryId, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
             dbContext, instance.PluginTypeId,
-            factory is null ? PluginManifestPermissions.Empty : PluginRequestedPermissionsResolver.FromFactory(factory), ct);
+            factory is null ? null : PluginRequestedPermissionsResolver.FromFactory(factory), ct);
         if (!PluginConfigHostToken.AnyIn(requested.Hosts))
             return [];
 
@@ -372,7 +372,7 @@ public sealed partial class PluginManagementService(
     {
         var (_, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
             dbContext, pluginTypeId,
-            factory is null ? PluginManifestPermissions.Empty : PluginRequestedPermissionsResolver.FromFactory(factory), ct);
+            factory is null ? null : PluginRequestedPermissionsResolver.FromFactory(factory), ct);
         return requested.Hosts;
     }
 
