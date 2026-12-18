@@ -18,7 +18,7 @@ internal sealed partial class PluginFilesHostEndpoints(PoolFileOffers offers, IL
             PluginFilesTargets.List,
             json.PluginFilesListRequest,
             json.PluginFilesListResponse,
-            (request, _, _) => Task.FromResult(List(replicaId, request)));
+            (request, _, cancellationToken) => ListAsync(replicaId, request, cancellationToken));
         session.Handle(
             PluginFilesTargets.Read,
             json.PluginFileReadRequest,
@@ -27,9 +27,9 @@ internal sealed partial class PluginFilesHostEndpoints(PoolFileOffers offers, IL
         session.Ended.Register(offered.Dispose);
     }
 
-    private PluginFilesListResponse List(PoolReplicaId replicaId, PluginFilesListRequest request)
+    private async Task<PluginFilesListResponse> ListAsync(PoolReplicaId replicaId, PluginFilesListRequest request, CancellationToken cancellationToken)
     {
-        var list = Offered(replicaId, request.PluginTypeId, request.Digest);
+        var list = await OfferedAsync(replicaId, request.PluginTypeId, request.Digest, cancellationToken).ConfigureAwait(false);
         return new PluginFilesListResponse(list.Files.Select(file => new PluginFileEntry(file.Path, file.Size, file.Sha256)).ToList());
     }
 
@@ -40,7 +40,7 @@ internal sealed partial class PluginFilesHostEndpoints(PoolFileOffers offers, IL
             throw Refused(replicaId);
         }
 
-        var list = Offered(replicaId, request.PluginTypeId, request.Digest);
+        var list = await OfferedAsync(replicaId, request.PluginTypeId, request.Digest, cancellationToken).ConfigureAwait(false);
         var file = list.Files.FirstOrDefault(listed => string.Equals(listed.Path, request.Path, StringComparison.Ordinal));
         if (file is null || request.Offset < 0 || request.Offset > file.Size)
         {
@@ -74,14 +74,16 @@ internal sealed partial class PluginFilesHostEndpoints(PoolFileOffers offers, IL
         }
     }
 
-    private PluginFileList Offered(PoolReplicaId replicaId, string pluginTypeId, string digest)
+    private async Task<PluginFileList> OfferedAsync(PoolReplicaId replicaId, string pluginTypeId, string digest, CancellationToken cancellationToken)
     {
         if (pluginTypeId.Length is 0 or > MaxTypeIdChars || !IsDigest(digest))
         {
             throw Refused(replicaId);
         }
 
-        return offers.Find(replicaId, pluginTypeId, digest) ?? throw Refused(replicaId);
+        return offers.Find(replicaId, pluginTypeId, digest)
+            ?? await offers.FindByDigestAsync(replicaId, pluginTypeId, digest, cancellationToken).ConfigureAwait(false)
+            ?? throw Refused(replicaId);
     }
 
     private PoolCallException Refused(PoolReplicaId replicaId)

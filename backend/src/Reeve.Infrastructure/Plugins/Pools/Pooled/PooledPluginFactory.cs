@@ -1,7 +1,11 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Files;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.PluginHost.Grains;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -73,15 +77,23 @@ internal sealed class PooledPluginFactory(
         new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, offers, config, host, replicas, assignments, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
 
     internal async Task<AssembledSpec> AssembleSpecAsync(
-        Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host, PoolReplicaId replicaId, CancellationToken cancellationToken)
+        Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host, PoolReplicaId replicaId, string assemblySha256, CancellationToken cancellationToken)
     {
         var poolId = assignments.PoolOf(pluginTypeId) ?? throw PooledCallFailures.TypeUnplaced(pluginTypeId);
-        var assemblySha256 = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
         var offer = await offers.ForAsync(replicaId, poolId, pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, instanceId, replicaId, host);
         var settings = PooledSpecs.Bind(egress, bindings, bound, poolId, static () => { });
         return new AssembledSpec(bound, PooledSpecs.Request(instanceId, bound, config, pluginTypeId, offer, assemblySha256, host, settings, cacheMaxEntries));
     }
+
+    internal async Task<PooledTypeSource> SourceAsync(CancellationToken cancellationToken) =>
+        new(pluginTypeId, version, assemblyPath, await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false), declared);
+
+    internal GrainPooledInstance CreateProxy(
+        string poolId, Guid instanceId, InstanceState.Running running, GrainPoolCaller caller, TimeSpan menuInterval) =>
+        new(
+            instanceId, pluginTypeId, poolId, assignments, calls, timeProvider, loggerFactory, contractBound, budgets, menuInterval, running, caller,
+            owner => new PooledWebRtcSource(owner, () => bindings.FindInstance(instanceId), handles, loggerFactory));
 
     internal PooledRemotePlugin CreateRemote(
         RemoteEntry entry, IPoolForward forward, Action<RemoteKey> forget, TimeSpan menuInterval, PoolCallbackSessions callbacks) =>

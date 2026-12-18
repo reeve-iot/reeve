@@ -15,6 +15,8 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -202,6 +204,54 @@ public sealed class TestResetApiTests
         await factory.AwaitAppliedAsync(e2eFactory.Services);
 
         assignments.PoolOf(typeId).Should().BeNull("scope=all truncates the pools and the placements, and a type with no row is unplaced");
+    }
+
+    [Fact]
+    public async Task Both_scopes_keep_the_pool_certificate_authority_so_a_backend_started_after_the_reset_trusts_the_silos_certified_before_it()
+    {
+        using var e2eFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("E2E"));
+        using var client = e2eFactory.CreateClient();
+        var issuedBefore = await e2eFactory.Services.GetRequiredService<IPoolCertificateAuthority>().IssueBackendClientAsync(CancellationToken.None);
+
+        foreach (var path in new[] { "/api/test/reset", "/api/test/reset?scope=all" })
+        {
+            (await client.PostAsync(path, null)).EnsureSuccessStatusCode();
+
+            var restartedAuthority = new PoolCertificateAuthority(e2eFactory.Services.GetRequiredService<PoolCaStore>(), TimeProvider.System);
+            var issuedAfter = await restartedAuthority.IssueBackendClientAsync(CancellationToken.None);
+            issuedAfter.CaCertificate.Should().Equal(issuedBefore.CaCertificate,
+                $"{path} must not drop the authority the running pool's silo was certified by, or the next backend start mints another and refuses that silo");
+        }
+    }
+
+    [Fact]
+    public async Task A_reset_of_every_scope_keeps_the_default_pool_and_its_token_and_removes_every_other_pool()
+    {
+        var token = PoolTokens.Generate();
+        using var e2eFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("E2E").UseSetting("E2E:PoolToken", token.Raw));
+        using var client = e2eFactory.CreateClient();
+        (await client.PostAsync("/api/test/plugins/pools/default", null)).EnsureSuccessStatusCode();
+        var otherPoolId = $"reset-pool-{Guid.NewGuid():N}"[..24];
+        await SeedPoolAssignmentAsync(e2eFactory.Services, $"reset.assigned.{Guid.NewGuid():N}", otherPoolId);
+
+        (await client.PostAsync("/api/test/reset?scope=all", null)).EnsureSuccessStatusCode();
+
+        using (var scope = e2eFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            (await PoolTokenOwners.FindAsync(db, token.Raw, CancellationToken.None)).Should().Be(new PoolOwner("default", token.Hash),
+                "the default pool's process outlives the reset, and a token the backend no longer knows ends it with exit code 5");
+            (await db.PluginPools.AnyAsync(pool => pool.Id == otherPoolId)).Should().BeFalse();
+        }
+
+        (await client.PostAsync("/api/test/plugins/pools/default", null)).EnsureSuccessStatusCode();
+        using (var scope = e2eFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            (await PoolTokenOwners.FindAsync(db, token.Raw, CancellationToken.None)).Should().Be(new PoolOwner("default", token.Hash),
+                "seeding again after the reset finds the kept row and leaves its token");
+            (await db.PluginPools.SingleAsync(pool => pool.IsDefault)).Id.Should().Be("default");
+        }
     }
 
     private static async Task SeedPoolAssignmentAsync(IServiceProvider services, string typeId, string poolId)

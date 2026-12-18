@@ -45,13 +45,13 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
 
     public void Dispose() => _stopping.Dispose();
 
-    private PluginPoolAssignmentConvergence Convergence(bool safeMode = false, IWaitingInstanceStarts? starts = null)
+    private PluginPoolAssignmentConvergence Convergence(bool safeMode = false)
     {
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginPoolAssignmentConvergence(
             _scopes, _running, _records, new SafeModeState(safeMode, safeMode ? "test" : null), Options.Create(new PluginsOptions()), _time,
-            _log, lifetime, starts ?? Substitute.For<IWaitingInstanceStarts>());
+            _log, lifetime);
     }
 
     private PluginRuntimeRecords Records()
@@ -216,63 +216,10 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_newly_placed_type_has_its_waiting_instances_started_without_a_restart()
-    {
-        _records.MarkBootFinished();
-        var starts = Substitute.For<IWaitingInstanceStarts>();
-        Func<string, bool>? selected = null;
-        starts.RecoverInstancesAsync(Arg.Do<Func<string, bool>>(selector => selected = selector), Arg.Any<CancellationToken>()).Returns(1);
-
-        await Convergence(starts: starts).RunAsync(CancellationToken.None, new HashSet<string> { TypeT }).WaitAsync(Bound);
-
-        await starts.Received(1).RecoverInstancesAsync(Arg.Any<Func<string, bool>>(), Arg.Any<CancellationToken>());
-        selected!(TypeT.ToUpperInvariant()).Should().BeTrue();
-        selected("acme-other").Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_pass_that_placed_no_type_starts_no_waiting_instance()
-    {
-        _records.MarkBootFinished();
-        var starts = Substitute.For<IWaitingInstanceStarts>();
-
-        await Convergence(starts: starts).RunAsync(CancellationToken.None).WaitAsync(Bound);
-
-        await starts.DidNotReceive().RecoverInstancesAsync(Arg.Any<Func<string, bool>>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task The_reconciler_hands_the_types_placed_since_the_previous_generation_to_the_convergence()
-    {
-        var convergence = Substitute.For<IPluginPoolAssignmentConvergence>();
-        convergence.RunAsync(Arg.Any<CancellationToken>(), Arg.Any<IReadOnlySet<string>?>()).Returns(Task.CompletedTask);
-        var services = new ServiceCollection().AddSingleton(convergence).BuildServiceProvider();
-        var factory = new ReconcileDbContextFactory(Options.Create(new ClusterOptions()), Substitute.For<IServiceProvider>());
-        var reconciler = new PluginPoolAssignmentStateReconciler(factory, services);
-        var previous = PluginPoolAssignmentState.Build([new PluginPoolAssignment("acme-old", "main", DateTimeOffset.UnixEpoch)], null);
-        var next = PluginPoolAssignmentState.Build(
-            [new PluginPoolAssignment("acme-old", "main", DateTimeOffset.UnixEpoch), new PluginPoolAssignment("acme-new", "main", DateTimeOffset.UnixEpoch)],
-            previous);
-
-        await reconciler.ResultOf(next, previous).Deferred!(Substitute.For<IGeneration>(), CancellationToken.None);
-
-        await convergence.Received(1).RunAsync(
-            Arg.Any<CancellationToken>(), Arg.Is<IReadOnlySet<string>?>(placed => placed!.SetEquals(new[] { "acme-new" })));
-    }
-
-    [Fact]
-    public void The_first_generation_places_nothing_because_the_boot_recovery_starts_the_instances()
-    {
-        var first = PluginPoolAssignmentState.Build([new PluginPoolAssignment("acme-old", "main", DateTimeOffset.UnixEpoch)], null);
-
-        first.PlacedSince(null).Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task Every_assignment_generation_runs_the_convergence_with_the_token_of_its_supersession()
     {
         var convergence = Substitute.For<IPluginPoolAssignmentConvergence>();
-        convergence.RunAsync(Arg.Any<CancellationToken>(), Arg.Any<IReadOnlySet<string>?>()).Returns(Task.CompletedTask);
+        convergence.RunAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         var services = new ServiceCollection().AddSingleton(convergence).BuildServiceProvider();
         var factory = new ReconcileDbContextFactory(Options.Create(new ClusterOptions()), Substitute.For<IServiceProvider>());
         var reconciler = new PluginPoolAssignmentStateReconciler(factory, services);
@@ -280,7 +227,7 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
 
         await reconciler.ResultOf(PluginPoolAssignmentState.Build([], null)).Deferred!(Substitute.For<IGeneration>(), superseded.Token);
 
-        await convergence.Received(1).RunAsync(superseded.Token, Arg.Any<IReadOnlySet<string>?>());
+        await convergence.Received(1).RunAsync(superseded.Token);
     }
 
     [Fact]

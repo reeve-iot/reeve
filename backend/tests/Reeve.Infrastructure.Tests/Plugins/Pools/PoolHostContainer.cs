@@ -39,8 +39,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     private const int ClockHeartbeatSeconds = 30;
 
     private readonly ServiceProvider provider;
-    private readonly List<PoolLossRecovery> recoveries = [];
-    private readonly List<PoolPublishRecovery> publishRecoveries = [];
+    private readonly List<PoolSessionLossCleanup> recoveries = [];
     private readonly Lock processesGate = new();
     private readonly List<ConnectedPoolProcess> externalProcesses = [];
     private readonly List<string> externalTokens = [];
@@ -294,22 +293,12 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     private string Printable(string text) =>
         HoldsNoExternalToken(text) ? text : "[withheld: the text holds a token]";
 
-    public PoolLossRecovery NewLossRecovery(IPluginInstanceManager manager, IPoolPublications? publications = null)
+    public PoolSessionLossCleanup NewSessionLossCleanup(IPoolPublications? publications = null)
     {
-        var recovery = new PoolLossRecovery(
-            publications ?? PoolDirectory, Bindings, manager, ExternalSessions, NSubstitute.Substitute.For<IPoolLossOutage>(), provider.GetRequiredService<ILogger<PoolLossRecovery>>());
-        recoveries.Add(recovery);
-        return recovery;
-    }
-
-    public async Task StartPublishRecoveryAsync(PluginInstanceManager manager, PluginRuntimeRecords records)
-    {
-        records.MarkBootFinished();
-        var recovery = new PoolPublishRecovery(
-            PoolDirectory, manager, provider.GetRequiredService<IPoolAssignments>(), new SafeModeState(false, null),
-            provider.GetRequiredService<ILogger<PoolPublishRecovery>>());
-        publishRecoveries.Add(recovery);
-        await recovery.StartAsync(CancellationToken.None).WaitAsync(Guard);
+        var cleanup = new PoolSessionLossCleanup(
+            publications ?? PoolDirectory, Bindings, ExternalSessions, provider.GetRequiredService<ILogger<PoolSessionLossCleanup>>());
+        recoveries.Add(cleanup);
+        return cleanup;
     }
 
     public IReadOnlyList<string> ErrorsOf<T>() =>
@@ -526,11 +515,6 @@ internal sealed class PoolHostContainer : IAsyncDisposable
                 await recovery.StopAsync(CancellationToken.None).WaitAsync(Guard);
             }
 
-            foreach (var recovery in publishRecoveries)
-            {
-                await recovery.StopAsync(CancellationToken.None).WaitAsync(Guard);
-            }
-
         }
         finally
         {
@@ -541,11 +525,6 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             finally
             {
                 foreach (var recovery in recoveries)
-                {
-                    recovery.Dispose();
-                }
-
-                foreach (var recovery in publishRecoveries)
                 {
                     recovery.Dispose();
                 }

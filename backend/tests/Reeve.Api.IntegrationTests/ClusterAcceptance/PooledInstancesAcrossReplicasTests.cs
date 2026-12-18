@@ -1,0 +1,239 @@
+using System.Net;
+using System.Net.Http.Json;
+using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Reeve.Contracts;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared;
+
+namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
+
+[Collection("ClusterAcceptance")]
+public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory factory) : IDisposable
+{
+    private readonly Guid defaultUserId = TestAuthHandler.UserId;
+
+    public void Dispose() => AcceptanceIdentity.Set(defaultUserId);
+
+    [Fact]
+    public async Task An_enabled_instance_of_a_pooled_type_runs_and_answers_a_device_command_from_either_replica()
+    {
+        await RunAsync("pooled-command", async (rig, instanceId, deviceId) =>
+        {
+            using var first = await rig.SendEchoAsync(rig.B, deviceId);
+            using var second = await rig.SendEchoAsync(rig.C, deviceId);
+
+            first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+            second.StatusCode.Should().Be(HttpStatusCode.OK, await second.Content.ReadAsStringAsync());
+            PoolHostArrangement.ManagerOf(rig.B.Services).IsInstanceRunning(instanceId).Should().BeTrue();
+            PoolHostArrangement.ManagerOf(rig.C.Services).IsInstanceRunning(instanceId).Should().BeTrue();
+        });
+    }
+
+    [Fact]
+    public async Task The_reload_api_reloads_a_running_pooled_instance_from_either_replica_and_audits_each_reload_once()
+    {
+        await RunAsync("pooled-reload", async (rig, instanceId, _) =>
+        {
+            using var reload = await rig.ReloadAsync(rig.C, instanceId);
+
+            reload.StatusCode.Should().Be(HttpStatusCode.OK, await reload.Content.ReadAsStringAsync());
+            (await rig.AuditedReloadsAsync(instanceId)).Should().Equal("plugin.reload.completed", "plugin.reload.requested");
+        });
+    }
+
+    [Fact]
+    public async Task The_reload_api_answers_409_for_an_instance_that_is_disabled_and_404_for_one_that_does_not_exist()
+    {
+        await RunAsync("pooled-reload-refused", async (rig, instanceId, _) =>
+        {
+            using var disabled = await rig.B.Client.PutAsJsonAsync($"/api/plugins/instances/{instanceId}/enabled", new SetPluginInstanceEnabledRequest(false));
+            disabled.StatusCode.Should().Be(HttpStatusCode.OK, await disabled.Content.ReadAsStringAsync());
+
+            using var refused = await rig.ReloadAsync(rig.C, instanceId);
+            using var missing = await rig.ReloadAsync(rig.C, Guid.NewGuid());
+
+            refused.StatusCode.Should().Be(HttpStatusCode.Conflict, await refused.Content.ReadAsStringAsync());
+            missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        });
+    }
+
+    [Fact]
+    public async Task The_status_of_a_replica_shows_the_state_the_supervisor_observed_for_the_instance()
+    {
+        await RunAsync("pooled-status", async (rig, instanceId, _) =>
+        {
+            var running = await HealthAsync(rig.C.Services, instanceId);
+            var runningHere = await HealthAsync(rig.B.Services, instanceId);
+            using var disabled = await rig.B.Client.PutAsJsonAsync($"/api/plugins/instances/{instanceId}/enabled", new SetPluginInstanceEnabledRequest(false));
+            disabled.StatusCode.Should().Be(HttpStatusCode.OK, await disabled.Content.ReadAsStringAsync());
+            await Waits.UntilAsync(
+                async () => !PoolHostArrangement.ManagerOf(rig.C.Services).IsInstanceRunning(instanceId)
+                    && (await HealthIfKnownAsync(rig.C.Services, instanceId))?.SupervisorState is null,
+                "the other replica sees the instance stopped in its pool",
+                PoolHostBounds.Registered);
+
+            var stopped = await HealthIfKnownAsync(rig.C.Services, instanceId);
+
+            running.Status.Should().NotBe("Unknown");
+            running.SupervisorState.Should().Be("Running");
+            runningHere.SupervisorState.Should().Be("Running");
+            new[] { null, "Unknown" }.Should().Contain(stopped?.Status);
+        });
+    }
+
+    [Fact]
+    public async Task A_health_change_of_the_plugin_shows_on_another_replica_from_its_next_read_without_waiting_for_a_sweep()
+    {
+        await RunAsync("pooled-health", async (rig, instanceId, _) =>
+        {
+            var input = PoolHostArrangement.ManagerOf(rig.C.Services).GetInputPlugin(instanceId)!;
+            await input.SendDeviceCommandAsync(PoolHostArrangement.DeviceSourceId, "set-health", "\"Degraded\"", CancellationToken.None);
+            var manager = PoolHostArrangement.ManagerOf(rig.B.Services);
+            var proxy = (GrainPooledInstance)rig.B.Services.GetRequiredService<PooledProxies>().Find(instanceId)!.Plugin;
+            await proxy.HealthSettled.WaitAsync(PoolHostBounds.Rest);
+
+            manager.GetHealth(instanceId);
+            await proxy.HealthSettled.WaitAsync(PoolHostBounds.Rest);
+
+            manager.GetHealth(instanceId).Status.Should().Be(PluginHealthStatus.Degraded);
+        });
+    }
+
+    [Fact]
+    public async Task A_replica_restarted_while_the_pool_keeps_running_has_the_instances_homed_on_it_reloaded_and_their_commands_and_host_calls_answer_again()
+    {
+        await RunAsync("pooled-home-restart", async (rig, instanceId, deviceId) =>
+        {
+            await rig.HomeOnAsync(rig.C, instanceId);
+            var before = PoolHostArrangement.RunningOf(rig.B.Services, instanceId)!.Incarnation;
+
+            await rig.RestartCAsync();
+            await Waits.UntilAsync(
+                () => PoolHostArrangement.RunningOf(rig.B.Services, instanceId) is { } running && running.Incarnation != before,
+                "the instance whose bindings died with the former run of its home is reloaded while its pool keeps running",
+                PoolHostBounds.Settled);
+            await PoolHostArrangement.WaitRunningAsync(rig.C.Services, instanceId);
+            using var fromB = await rig.SendEchoAsync(rig.B, deviceId);
+            using var fromC = await rig.SendEchoAsync(rig.C, deviceId);
+
+            fromB.StatusCode.Should().Be(HttpStatusCode.OK, await fromB.Content.ReadAsStringAsync());
+            fromC.StatusCode.Should().Be(HttpStatusCode.OK, await fromC.Content.ReadAsStringAsync());
+            await Waits.UntilAsync(
+                async () => (await PoolHostArrangement.RawStateOfAsync(rig.B.Services, deviceId))?.Contains("ping", StringComparison.Ordinal) == true,
+                "the state the plugin reported through its host call is stored",
+                PoolHostBounds.Settled);
+        });
+    }
+
+    [Fact]
+    public async Task The_plugin_endpoint_answers_from_either_replica_for_an_instance_with_the_endpoint_grant_and_404_for_one_without()
+    {
+        await RunRigAsync("pooled-endpoint-grant", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            await rig.InstallAsync(PoolHostArrangement.RemoteTypeId);
+            await rig.InstallAsync();
+            await rig.AssignAsync(rig.B, pool, PoolHostArrangement.RemoteTypeId);
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool, PoolHostArrangement.RemoteTypeId);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var granted = await rig.CreateInstanceAsync(enabled: true, PoolHostArrangement.RemoteTypeId, new Dictionary<string, string> { ["http"] = "length" });
+            var ungranted = await rig.CreateInstanceAsync(enabled: true);
+            foreach (var replica in new[] { rig.B, rig.C })
+            {
+                await PoolHostArrangement.WaitRunningAsync(replica.Services, granted);
+                await PoolHostArrangement.WaitRunningAsync(replica.Services, ungranted);
+            }
+
+            using var fromB = await rig.PostEndpointAsync(rig.B, PoolHostArrangement.RemoteTypeId, "abc");
+            using var fromC = await rig.PostEndpointAsync(rig.C, PoolHostArrangement.RemoteTypeId, "abc");
+            using var withoutGrantOnB = await rig.PostEndpointAsync(rig.B, PoolHostArrangement.PluginTypeId, "x");
+            using var withoutGrantOnC = await rig.PostEndpointAsync(rig.C, PoolHostArrangement.PluginTypeId, "x");
+
+            fromB.StatusCode.Should().Be(HttpStatusCode.OK, await fromB.Content.ReadAsStringAsync());
+            (await fromB.Content.ReadAsStringAsync()).Should().Be("3");
+            fromC.StatusCode.Should().Be(HttpStatusCode.OK, await fromC.Content.ReadAsStringAsync());
+            withoutGrantOnB.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            withoutGrantOnC.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        });
+    }
+
+    [Fact]
+    public async Task A_type_whose_build_the_pool_refuses_is_assigned_to_a_pool_with_only_a_silo_and_its_instance_reads_refused_with_the_verification_text()
+    {
+        const string impostorTypeId = "pool-fixture-impostor";
+        await RunRigAsync("pooled-refused-build", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            await rig.InstallAsync(impostorTypeId);
+            await rig.AssignAsync(rig.B, pool, impostorTypeId);
+            await rig.WaitAssignedEverywhereAsync(pool, impostorTypeId);
+            var instanceId = await rig.CreateInstanceAsync(enabled: true, impostorTypeId);
+
+            foreach (var replica in new[] { rig.B, rig.C })
+            {
+                await Waits.UntilAsync(
+                    async () => await HealthAsync(replica.Services, instanceId) is { SupervisorState: "Refused" } health
+                        && health.Message?.Contains(impostorTypeId, StringComparison.Ordinal) == true,
+                    $"replica {replica.ReplicaId} reads the instance of the refused build as Refused with the verification text",
+                    PoolHostBounds.Settled);
+            }
+        });
+    }
+
+    private static async Task<Reeve.Application.ReplicaStatus.PluginInstanceHealthStatus> HealthAsync(IServiceProvider host, Guid instanceId) =>
+        (await host.GetRequiredService<IPluginFaultSnapshot>().HealthOfAsync([instanceId], CancellationToken.None)).Single();
+
+    private static async Task<Reeve.Application.ReplicaStatus.PluginInstanceHealthStatus?> HealthIfKnownAsync(IServiceProvider host, Guid instanceId) =>
+        (await host.GetRequiredService<IPluginFaultSnapshot>().HealthOfAsync([instanceId], CancellationToken.None)).SingleOrDefault();
+
+    private async Task RunRigAsync(string name, Func<PoolHostArrangement, Task> history)
+    {
+        var rig = await PoolHostArrangement.StartAsync(factory, name);
+        Exception? failure = null;
+        try
+        {
+            await history(rig);
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+            throw;
+        }
+        finally
+        {
+            await rig.FinishAsync(failure);
+        }
+    }
+
+    private async Task RunAsync(string name, Func<PoolHostArrangement, Guid, Guid, Task> history)
+    {
+        var rig = await PoolHostArrangement.StartAsync(factory, name);
+        Exception? failure = null;
+        try
+        {
+            var pool = await rig.CreatePoolAsync();
+            await rig.InstallAsync();
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var instanceId = await rig.CreateInstanceAsync(enabled: true);
+            var deviceId = await rig.SeedDeviceAsync(instanceId);
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            await PoolHostArrangement.WaitRunningAsync(rig.C.Services, instanceId);
+            await history(rig, instanceId, deviceId);
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+            throw;
+        }
+        finally
+        {
+            await rig.FinishAsync(failure);
+        }
+    }
+}

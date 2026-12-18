@@ -1,7 +1,9 @@
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Reload;
 using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginHost.Lifecycle;
 
@@ -9,6 +11,11 @@ internal sealed class PoolInstanceRuntime(PoolInstanceHost instances) : IInstanc
 {
     public async Task<InstanceCapabilities> CreateAsync(CreateInstanceRequest spec, CancellationToken cancellationToken) =>
         (await instances.CreateAsync(spec, cancellationToken).ConfigureAwait(false)).Capabilities;
+
+    public async Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, CancellationToken cancellationToken) =>
+        build is { EntryPath: { } entry, FilesDigest: { } digest }
+            ? await instances.DescribeAsync(new DescribeTypeRequest(entry, build.PluginTypeId, digest), cancellationToken).ConfigureAwait(false)
+            : null;
 
     public async Task<PluginHealthReport> StartAsync(Guid instanceId, CancellationToken cancellationToken) =>
         (await instances.StartInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)).Health;

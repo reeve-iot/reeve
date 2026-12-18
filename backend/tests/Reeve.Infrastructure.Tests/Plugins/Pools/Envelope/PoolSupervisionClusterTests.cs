@@ -1,9 +1,21 @@
 using System.Text;
 using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
 using Orleans;
 using Orleans.Runtime;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Grains.Envelope;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Lifecycle;
 using Reeve.PluginHost.Supervision;
@@ -26,12 +38,15 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        cluster = await EnvelopeCluster.StartAsync(_ => { }, _ => { }, lifecycle: new PoolLifecycle(runtime, specs, "build-1"), runtimeClock: clock);
+        cluster = await EnvelopeCluster.StartAsync(ServeHealth, _ => { }, lifecycle: new PoolLifecycle(runtime, specs, "build-1"), runtimeClock: clock);
         client = await cluster.ClientAsync();
         supervisor = client.GetGrain<IPoolSupervisorGrain>(EnvelopeCluster.PoolId);
     }
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
+
+    private void ServeHealth(PoolHandlerRegistry handlers) =>
+        handlers.Handle(LifecycleTargets.Health, PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport, (request, _, token) => runtime.HealthAsync(request.InstanceId, token));
 
     private static InstanceBuild Build(long version) => new("fixture.plugin", "sha", null, version);
 
@@ -59,6 +74,42 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     private static InstanceState StateOf(PoolObserved observed, Guid id) => observed.Instances.Single(instance => instance.InstanceId == id).State;
 
     private static bool Holds(byte[] bytes, byte[] needle) => bytes.AsSpan().IndexOf(needle) >= 0;
+
+    [Fact]
+    public async Task An_instance_the_pool_lost_with_its_silo_is_started_again_by_the_next_ensure_of_a_new_silo_on_the_same_storage()
+    {
+        var id = Guid.NewGuid();
+        await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+        (await Settled(id)).Should().BeOfType<OperatorAnswer.Accepted>();
+        StateOf(await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard), id).Should().BeOfType<InstanceState.Running>();
+        var survivor = new ScriptedInstanceRuntime();
+
+        await cluster.RestartSiloAsync(new PoolLifecycle(survivor, new ScriptedInstanceSpecs(), "build-1"));
+        var observed = await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+        (await Settled(id)).Should().BeOfType<OperatorAnswer.Accepted>();
+        var again = await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+
+        survivor.Steps(id).Should().Contain("create").And.Contain("start");
+        StateOf(again, id).Should().BeOfType<InstanceState.Running>();
+        observed.Instances.Should().ContainSingle(instance => instance.InstanceId == id);
+    }
+
+    [Fact]
+    public async Task An_observe_answers_what_the_supervisor_holds_and_changes_nothing()
+    {
+        var id = Guid.NewGuid();
+        runtime.Hold("create");
+        var ensured = await supervisor.Ensure(Set(3, (id, 1))).WaitAsync(Guard);
+
+        var observed = await supervisor.Observe().WaitAsync(Guard);
+        var again = await supervisor.Observe().WaitAsync(Guard);
+
+        observed.Generation.Should().Be(3);
+        StateOf(observed, id).Should().BeOfType<InstanceState.Starting>();
+        again.Should().BeEquivalentTo(observed);
+        ensured.Generation.Should().Be(observed.Generation);
+        runtime.Let("create");
+    }
 
     [Fact]
     public async Task An_ensure_starts_the_listed_instances_without_waiting_for_them_and_observes_them_running()
@@ -399,4 +450,40 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     }
 
     private static long IncarnationOf(PoolObserved observed, Guid id) => observed.Instances.Single(instance => instance.InstanceId == id).Incarnation;
+
+    [Fact]
+    public async Task A_replica_s_proxy_reads_the_health_the_instance_has_now_while_the_supervisor_still_holds_the_health_of_its_start()
+    {
+        var id = Guid.NewGuid();
+        await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+        (await Settled(id)).Should().BeOfType<OperatorAnswer.Accepted>();
+        var proxies = ProxiesOverTheCluster();
+        proxies.Apply(EnvelopeCluster.PoolId, await supervisor.Observe().WaitAsync(Guard));
+        runtime.HealthMessage = "ready";
+
+        var first = proxies.HealthOf(id);
+        await ((GrainPooledInstance)proxies.Find(id)!.Plugin).HealthSettled.WaitAsync(Guard);
+        var second = proxies.HealthOf(id);
+        var held = StateOf(await supervisor.Observe().WaitAsync(Guard), id);
+
+        first!.Message.Should().BeNull();
+        second.Should().Match<PluginHealthReport>(report => report.Status == PluginHealthStatus.Healthy && report.Message == "ready");
+        held.Should().BeOfType<InstanceState.Running>().Which.Health.Message.Should().BeNull();
+    }
+
+    private PooledProxies ProxiesOverTheCluster()
+    {
+        var replicas = Substitute.For<IPoolReplicas>();
+        var bindings = new PooledBindings();
+        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), bindings, TimeProvider.System)
+            .Create("fixture.plugin", "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration);
+        var registry = new PluginRegistry(
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { ["fixture.plugin"] = factory },
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
+            versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["fixture.plugin"] = "1.0.0" });
+        var clients = Substitute.For<IPoolClients>();
+        clients.For(EnvelopeCluster.PoolId).Returns(new PoolClientResult.Connected(client));
+        var callers = new GrainPoolCallers(clients, bindings, TimeProvider.System);
+        return new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
+    }
 }

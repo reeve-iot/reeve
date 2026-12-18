@@ -6,6 +6,8 @@ namespace Reeve.Infrastructure.Plugins;
 
 public interface IPluginInstanceManager
 {
+    Task WhenStartedAsync(Guid instanceId, string pluginTypeId, CancellationToken cancellationToken) => Task.CompletedTask;
+
     Task StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
     Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
     Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
@@ -68,6 +70,8 @@ public interface IPluginInstanceManager
     IReevePlugin? GetLoadedPlugin(Guid instanceId) => GetPlugin(instanceId);
 
     IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) => GetLoadedPlugin(instanceId);
+
+    bool IsSupervised(Guid instanceId) => false;
 
     bool HasRemoteInstanceOf(string pluginTypeId) => false;
 

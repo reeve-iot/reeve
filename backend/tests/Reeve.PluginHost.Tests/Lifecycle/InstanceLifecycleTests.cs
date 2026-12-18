@@ -7,6 +7,7 @@ using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Lifecycle;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Lifecycle;
@@ -36,6 +37,20 @@ public sealed class InstanceLifecycleTests
         running.Contracts.Should().Contain("drain");
         runtime.Log.Should().Equal("create", "start");
         specs.Pulls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_running_instance_names_the_backend_replica_that_issued_its_current_binding_as_its_home()
+    {
+        var lifecycle = Lifecycle();
+        await lifecycle.StartAsync(V1, 1);
+        specs.Home = "backend-b";
+
+        var reloaded = await lifecycle.ReloadAsync(V1, 1);
+        var confirmed = await lifecycle.StartAsync(V1, 1);
+
+        reloaded.Should().BeOfType<InstanceState.Running>().Which.HomeReplicaId.Should().Be("backend-b");
+        confirmed.Should().BeOfType<InstanceState.Running>().Which.HomeReplicaId.Should().Be("backend-b");
     }
 
     [Fact]
@@ -311,6 +326,60 @@ public sealed class InstanceLifecycleTests
     }
 
     [Fact]
+    public async Task The_description_of_the_type_the_pool_took_is_sent_with_the_spec_request_of_every_start_and_reload()
+    {
+        var described = new PluginTypeDescriptor("fixture.plugin", null, new PluginPartsDescriptor([], [], []));
+        runtime.Described = described;
+        var lifecycle = Lifecycle();
+
+        await lifecycle.StartAsync(V1, 1);
+        specs.LastDescribed.Should().BeSameAs(described);
+        runtime.Described = null;
+        await lifecycle.ReloadAsync(V2, 2);
+
+        specs.LastDescribed.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_type_the_assembly_does_not_export_is_reported_to_the_backend_with_the_spec_request_and_its_refusal_stands()
+    {
+        runtime.FailWith("describe", new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly exports no plugin type 'fixture.plugin'."));
+        specs.Refusal = new Fault(InstanceFaults.TypeNotFound, "type_not_found: The assembly exports no plugin type 'fixture.plugin'.", new Dictionary<string, string>());
+
+        var state = await Lifecycle().StartAsync(V1, 1);
+
+        specs.LastDescription.Should().Be(new TypeDescription.NotExported(new DescribeRefusal(PluginCallCodes.TypeNotFound, "The assembly exports no plugin type 'fixture.plugin'.")));
+        var failed = state.Should().BeOfType<InstanceState.Failed>().Subject;
+        failed.Fault.Code.Should().Be(InstanceFaults.TypeNotFound);
+        InstanceFaults.IsRefusal(failed.Fault.Code).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(PluginCallCodes.AssemblyNotLoadable)]
+    [InlineData(PluginCallCodes.FactoryFailed)]
+    public async Task A_description_the_pool_cannot_take_because_the_build_is_not_loadable_is_a_refusal_and_asks_for_no_spec(string code)
+    {
+        runtime.FailWith("describe", new PoolCallException(code, "The assembly cannot be loaded."));
+
+        var state = await Lifecycle().StartAsync(V1, 1);
+
+        state.Should().BeOfType<InstanceState.Failed>().Which.Fault.Code.Should().Be(InstanceFaults.NotStartable);
+        specs.Pulls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_description_that_fails_for_another_reason_is_a_failure_that_is_retried_and_asks_for_no_spec()
+    {
+        runtime.FailWith("describe", new PoolCallException(PoolCallCodes.SessionEnded, "The call was cut."));
+
+        var state = await Lifecycle().StartAsync(V1, 1);
+
+        var failed = state.Should().BeOfType<InstanceState.Failed>().Subject;
+        InstanceFaults.IsRefusal(failed.Fault.Code).Should().BeFalse();
+        specs.Pulls.Should().Be(0);
+    }
+
+    [Fact]
     public async Task An_instance_keeps_its_incarnation_while_it_runs_and_a_reload_gives_it_a_new_one_and_a_confirmation_refreshes_the_health()
     {
         var lifecycle = Lifecycle();
@@ -388,6 +457,8 @@ public sealed class InstanceLifecycleTests
         private long lastGeneration;
         private int releases;
 
+        public string Home { get; set; } = "backend-a";
+
         public int Pulls => Volatile.Read(ref pulls);
 
         public long LastGeneration => Volatile.Read(ref lastGeneration);
@@ -396,9 +467,15 @@ public sealed class InstanceLifecycleTests
 
         public Fault? Refusal { get; set; }
 
-        public Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, CancellationToken cancellationToken)
+        public PluginTypeDescriptor? LastDescribed { get; private set; }
+
+        public TypeDescription? LastDescription { get; private set; }
+
+        public Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, TypeDescription description, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref pulls);
+            LastDescription = description;
+            LastDescribed = (description as TypeDescription.Described)?.Descriptor;
             Volatile.Write(ref lastGeneration, generation);
             InstanceSpecResult result = Refusal is { } fault
                 ? new InstanceSpecResult.Refused(fault)
@@ -406,7 +483,8 @@ public sealed class InstanceLifecycleTests
                     instanceId,
                     Guid.NewGuid(),
                     new Dictionary<string, string>(),
-                    new ScopeGrant(build.PluginTypeId, "Plugin.dll", build.AssemblySha256, "replica", [], false, [], 2, [], null, 100, null)));
+                    new ScopeGrant(build.PluginTypeId, "Plugin.dll", build.AssemblySha256, "replica", [], false, [], 2, [], null, 100, null)),
+                Home);
             return Task.FromResult(result);
         }
 
@@ -476,6 +554,18 @@ public sealed class InstanceLifecycleTests
                 {
                     failures[step] = exception;
                 }
+            }
+        }
+
+        public PluginTypeDescriptor? Described { get; set; }
+
+        public Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, CancellationToken cancellationToken)
+        {
+            lock (gate)
+            {
+                return failures.TryGetValue("describe", out var failure)
+                    ? Task.FromException<PluginTypeDescriptor?>(failure)
+                    : Task.FromResult(Described);
             }
         }
 

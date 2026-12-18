@@ -39,6 +39,18 @@ public sealed class FlowStartRouterTests
     }
 
     [Fact]
+    public async Task A_start_for_a_supervised_instance_is_refused_400_with_its_cause_and_neither_runs_here_nor_asks_an_owner()
+    {
+        var response = await ExecuteAsync(await RouteAsync(new FlowStartPlacement.SupervisedInstance(Guid.NewGuid())));
+
+        response.Status.Should().Be(StatusCodes.Status400BadRequest);
+        response.ErrorCode.Should().Be(FlowSubmitRouter.SupervisedInstanceCode);
+        JsonElement.Parse(response.Body).GetProperty("detail").GetString().Should().Be(FlowSubmitRouter.SupervisedInstanceText);
+        ranHere.Should().Be(0);
+        await owners.DidNotReceiveWithAnyArgs().AskOwnerAsync(default!, default!, default!, default!, default);
+    }
+
+    [Fact]
     public async Task A_start_placed_at_a_pool_host_asks_the_owner_of_the_pool_with_its_kind_the_wait_and_the_take_budget_and_runs_nothing_here()
     {
         OwnerKey? key = null;

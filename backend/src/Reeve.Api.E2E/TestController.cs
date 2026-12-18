@@ -27,6 +27,7 @@ namespace Reeve.Api.E2E;
 public sealed class TestController : ControllerBase
 {
     private const string RequestBodyIsRequiredMessage = "Request body is required.";
+    private const string DefaultPoolId = "default";
 
     private readonly E2ETestClock _clock;
     private readonly ReeveDbContext _dbContext;
@@ -136,11 +137,18 @@ public sealed class TestController : ControllerBase
                       'integration.workload_tokens',
                       -- The workload settings rows hold the provider configuration and the gateway URLs, so a reset
                       -- that truncates them removes that configuration.
-                      'integration.workload_settings'
+                      'integration.workload_settings',
+                      'integration.integration_settings'
                   )
               """
             : $$"""
-                  AND format('%I.%I', schemaname, tablename) NOT IN ('core.runtime_settings', {{installationIdentity}})
+                  AND format('%I.%I', schemaname, tablename) NOT IN (
+                      'core.runtime_settings',
+                      {{installationIdentity}},
+                      'integration.integration_settings',
+                      'integration.plugin_pools',
+                      'integration.plugin_pool_assignments'
+                  )
               """;
 
         await _dbContext.Database.ExecuteSqlRawAsync(
@@ -193,6 +201,7 @@ public sealed class TestController : ControllerBase
             END $$;
             """,
             cancellationToken);
+        await KeepThePoolStackAsync(preserveSubstrate, cancellationToken);
 
         _dbContext.ChangeTracker.Clear();
         _workloads.ChangeTracker.Clear();
@@ -212,6 +221,30 @@ public sealed class TestController : ControllerBase
         }
 
         return Ok();
+    }
+
+    private async Task KeepThePoolStackAsync(bool preserveSubstrate, CancellationToken cancellationToken)
+    {
+        await _dbContext.IntegrationSettings
+            .Where(setting => setting.IntegrationKey != Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey)
+            .ExecuteDeleteAsync(cancellationToken);
+        if (preserveSubstrate)
+        {
+            return;
+        }
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await _dbContext.PluginPoolAssignments.AppendedToChangeLog().ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.PluginPools.Where(pool => pool.Id != DefaultPoolId).AppendedToChangeLog().ExecuteDeleteAsync(cancellationToken);
+        var seq = await _changeLog.AppendAsync(
+            transaction.GetDbTransaction(),
+            [
+                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolAssignmentState.AggregateType),
+                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolState.AggregateType),
+            ],
+            cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        await _changeAck.WaitAppliedAsync(seq, cancellationToken);
     }
 
     private async Task DisablePluginInstancesAsync(CancellationToken cancellationToken)
@@ -341,7 +374,7 @@ public sealed class TestController : ControllerBase
         var hash = Reeve.Infrastructure.Plugins.Pools.External.PoolTokens.Hash(token);
         var protectedToken = services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.External.PoolTokenProtector>()
             .Protect(new Reeve.Infrastructure.Plugins.Pools.External.GeneratedPoolToken(token, hash));
-        const string poolId = "default";
+        const string poolId = DefaultPoolId;
         var row = await _dbContext.PluginPools.SingleOrDefaultAsync(pool => pool.Id == poolId, cancellationToken);
         if (row is null)
         {

@@ -199,28 +199,12 @@ public abstract class PooledAdapterEndToEndTests : PooledManagerTestBase, IAsync
     public async Task After_the_pool_is_lost_frames_are_dropped_through_the_sink_s_log_and_flow_again_after_the_pool_connects_again()
     {
         var probe = await StartAsync();
-        var restartMayRun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var observingManager = Substitute.For<IPluginInstanceManager>();
-        observingManager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
-            {
-                await restartMayRun.Task;
-                return await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
-            });
         var observed = new ObservedReplicas(container.PoolDirectory);
-        await container.NewLossRecovery(observingManager, observed).StartAsync(CancellationToken.None);
-        await container.StartPublishRecoveryAsync(manager, _records);
-        await observed.FirstServedAsync(Guard).GuardedAsync("the recovery to hold the first pool");
+        await container.NewSessionLossCleanup(observed).StartAsync(CancellationToken.None);
+        await observed.FirstServedAsync(Guard).GuardedAsync("the cleanup to hold the first pool");
 
-        try
-        {
-            await container.LosePoolAsync();
-            await Sink.OnDataAsync(WorkloadInstance, DataFrame("dropped"), CancellationToken.None).AsTask().GuardedAsync("the frame to be dropped");
-        }
-        finally
-        {
-            restartMayRun.TrySetResult();
-        }
+        await container.LosePoolAsync();
+        await Sink.OnDataAsync(WorkloadInstance, DataFrame("dropped"), CancellationToken.None).AsTask().GuardedAsync("the frame to be dropped");
 
         container.WarningsOf<DevicePipelineWorkloadSessionSink>().Should().ContainSingle().Which.Should().Contain("frame dropped");
         container.ErrorsOf<DevicePipelineWorkloadSessionSink>().Should().BeEmpty("a frame dropped while the pool is gone is a Warning");

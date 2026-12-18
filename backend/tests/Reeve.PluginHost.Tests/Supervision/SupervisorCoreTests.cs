@@ -55,6 +55,101 @@ public sealed class SupervisorCoreTests
     }
 
     [Fact]
+    public async Task Every_change_of_state_stamps_a_later_observation_and_an_unchanged_state_keeps_its_stamp()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        await core.ResumeAsync(new SupervisorState());
+        control.Hold(id, "start");
+        var before = core.Observed().Stamp;
+
+        await core.EnsureAsync(Set(2, (id, 1)));
+        await control.Calls(1);
+        var changed = core.Observed().Stamp;
+
+        before.Precedes(changed).Should().BeTrue();
+        changed.Precedes(before).Should().BeFalse();
+        core.Observed().Stamp.Should().Be(changed);
+    }
+
+    [Fact]
+    public async Task A_reactivation_stores_a_later_epoch_before_it_answers_so_every_observation_of_the_earlier_activation_precedes_its_own()
+    {
+        var id = Guid.NewGuid();
+        var first = Core();
+        await first.ResumeAsync(new SupervisorState());
+        control.Answer(id, () => Running(1));
+        await first.EnsureAsync(Set(1, (id, 1)));
+        await control.Calls(1);
+        await first.EnsureAsync(Set(2, (id, 1)));
+        var late = first.Observed().Stamp;
+        first.Close();
+        var stored = store.Writes[^1];
+
+        var second = Core();
+        await second.ResumeAsync(stored);
+        var resumed = second.Observed().Stamp;
+
+        resumed.Epoch.Should().Be(stored.Epoch + 1);
+        store.Writes.Should().Contain(state => state.Epoch == resumed.Epoch && state.Lineage == resumed.Lineage);
+        resumed.Sequence.Should().BeLessThan(late.Sequence);
+        late.Precedes(resumed).Should().BeTrue();
+        resumed.Precedes(late).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_supervisor_whose_stored_state_was_emptied_starts_a_new_lineage_that_no_earlier_observation_orders_against()
+    {
+        var first = Core();
+        await first.ResumeAsync(new SupervisorState());
+        var earlier = first.Observed().Stamp;
+
+        var emptied = Core();
+        await emptied.ResumeAsync(new SupervisorState());
+        var fresh = emptied.Observed().Stamp;
+
+        fresh.Lineage.Should().NotBe(earlier.Lineage);
+        earlier.Precedes(fresh).Should().BeFalse();
+        fresh.Precedes(earlier).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_reload_of_a_running_instance_sent_to_a_deactivated_supervisor_answers_an_unknown_outcome_and_runs_nothing()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        control.Answer(id, () => Running(1));
+        await core.EnsureAsync(Set(1, (id, 1)));
+        (await Operate(core, id, new InstanceOperation.Start())).Should().BeOfType<OperatorAnswer.Accepted>();
+        core.Close();
+
+        var answer = await Operate(core, id, new InstanceOperation.Reload()).WaitAsync(Guard);
+
+        answer.Should().BeOfType<OperatorAnswer.Refused>().Which.Code.Should().Be(OperatorCodes.Unconfirmed);
+        control.Log.Should().Equal($"start:{id}");
+    }
+
+    [Fact]
+    public async Task An_operation_whose_commit_meets_a_deactivation_answers_an_unknown_outcome_and_runs_nothing()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        control.Answer(id, () => Running(1));
+        await core.EnsureAsync(Set(1, (id, 1)));
+        (await Operate(core, id, new InstanceOperation.Start())).Should().BeOfType<OperatorAnswer.Accepted>();
+        store.Hold();
+
+        var stop = Operate(core, id, new InstanceOperation.Stop());
+        await store.Entered;
+        core.Close();
+        store.Let();
+        var answer = await stop.WaitAsync(Guard);
+
+        answer.Should().BeOfType<OperatorAnswer.Refused>().Which.Code.Should().Be(OperatorCodes.Unconfirmed);
+        control.Log.Should().Equal($"start:{id}");
+    }
+
+    [Fact]
     public async Task A_set_that_dismisses_an_instance_during_its_start_stops_it_once_the_start_ends_and_an_older_set_cannot_revive_it()
     {
         var id = Guid.NewGuid();
@@ -419,11 +514,15 @@ public sealed class SupervisorCoreTests
     private sealed class RecordingStore : ISupervisorStore
     {
         private TaskCompletionSource? held;
-        private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task Entered => entered.Task.WaitAsync(Guard);
 
-        public void Hold() => held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Hold()
+        {
+            entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
 
         public void Let() => held?.TrySetResult();
 

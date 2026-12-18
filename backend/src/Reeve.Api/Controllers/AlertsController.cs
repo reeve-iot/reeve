@@ -11,6 +11,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Alerts.Delivery;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.PluginAbstractions;
 
@@ -132,7 +133,7 @@ public sealed class AlertsController(
 
         var page = await query.ListAsync(viewer, new AlertListQuery(box, kind, minSeverity, state, needsAttention, suppressed, subjectType,
             subjectId, pluginInstanceId, limit, offset, maxSeverity, suppression, boxId), cancellationToken);
-        return Ok(new AlertListResponse(page.Items.Select(item => AlertMapper.ToDto(item, viewer)).ToArray(), page.Total, page.AttentionCount, page.CriticalCount));
+        return Ok(new AlertListResponse(page.Items.Select(item => AlertMapper.ToDto(item, viewer, plugins)).ToArray(), page.Total, page.AttentionCount, page.CriticalCount));
     }
 
     [HttpGet("bubble")]
@@ -141,7 +142,7 @@ public sealed class AlertsController(
     {
         if (!TryViewer(out var viewer)) return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         var page = await query.BubbleAsync(viewer, cancellationToken);
-        return Ok(new AlertListResponse(page.Items.Select(item => AlertMapper.ToDto(item, viewer)).ToArray(), page.Total, page.AttentionCount, page.CriticalCount));
+        return Ok(new AlertListResponse(page.Items.Select(item => AlertMapper.ToDto(item, viewer, plugins)).ToArray(), page.Total, page.AttentionCount, page.CriticalCount));
     }
 
     [HttpPost("{id:guid}/bubble-dismiss")]
@@ -218,7 +219,7 @@ public sealed class AlertsController(
         }
 
         var item = await query.GetAsync(viewer, id, cancellationToken);
-        return item is null ? NoContent() : Ok(AlertMapper.ToDto(item, viewer));
+        return item is null ? NoContent() : Ok(AlertMapper.ToDto(item, viewer, plugins));
     }
 
     private bool TryViewer(out AlertViewer viewer)
@@ -235,12 +236,12 @@ public sealed class AlertsController(
 
 internal static class AlertMapper
 {
-    public static AlertDto ToDto(AlertListItem item, AlertViewer viewer)
+    public static AlertDto ToDto(AlertListItem item, AlertViewer viewer, IPluginInstanceManager plugins)
     {
         var alert = item.Alert;
         var kind = AlertKindCatalog.All[alert.Kind];
         return new AlertDto(alert.Id, alert.Kind, kind.Box.ToString(), kind.Lifecycle.ToString(), alert.Severity.ToString(), alert.State.ToString(),
-            alert.Active, alert.Payload.Message, alert.Payload.FixHint, alert.Payload.RepairFlowId, kind.DocumentationPath, alert.Payload.DocsUrl,
+            alert.Active, alert.Payload.Message, alert.Payload.FixHint, RepairOffers.Offered(alert.PluginInstanceId, alert.Payload.RepairFlowId, () => plugins), kind.DocumentationPath, alert.Payload.DocsUrl,
             AlertRoutes.ResolveFixRoute(kind, alert.Parameters), alert.Parameters, alert.PluginInstanceId, alert.Occurrence, alert.OccurrenceCount,
             alert.FirstSeenAtUtc, alert.LastSeenAtUtc, alert.ResolvedAtUtc, alert.AttentionEpoch, alert.AttentionSinceUtc, item.NeedsAttention,
             item.Suppressed, AlertRules.AcknowledgementCovers(alert), alert.AcknowledgedBy, alert.AcknowledgedAtUtc,

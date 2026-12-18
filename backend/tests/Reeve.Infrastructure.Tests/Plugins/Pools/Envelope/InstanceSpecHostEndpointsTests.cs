@@ -32,12 +32,12 @@ public sealed class InstanceSpecHostEndpointsTests
         source.Response = new InstanceSpecResponse(Create(instanceId), "replica-a");
         using var observer = Observer();
 
-        var result = await observer.HostCall(new HostCall(null, HostInstanceTargets.Spec, Write(new InstanceSpecRequest(instanceId, "fixture.plugin", 4), PoolPluginJson.Default.InstanceSpecRequest), null, null));
+        var result = await observer.HostCall(new HostCall(null, HostInstanceTargets.Spec, Write(new InstanceSpecRequest(instanceId, "fixture.plugin", 4, "ab12", null, null), PoolPluginJson.Default.InstanceSpecRequest), null, null));
 
         var answer = JsonSerializer.Deserialize(result.Should().BeOfType<CallResult.Ok>().Subject.Payload.Span, PoolPluginJson.Default.InstanceSpecResponse)!;
         answer.HomeReplicaId.Should().Be("replica-a");
         answer.Create.Config.Should().ContainKey("host");
-        source.Assembled.Should().ContainSingle().Which.Should().Be((new InstanceSpecRequest(instanceId, "fixture.plugin", 4), replica));
+        source.Assembled.Should().ContainSingle().Which.Should().Be((new InstanceSpecRequest(instanceId, "fixture.plugin", 4, "ab12", null, null), replica));
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class InstanceSpecHostEndpointsTests
         source.Refusal = new PoolCallException(InstanceFaults.NotStartable, "The instance is disabled.");
         using var observer = Observer();
 
-        var result = await observer.HostCall(new HostCall(null, HostInstanceTargets.Spec, Write(new InstanceSpecRequest(Guid.NewGuid(), "fixture.plugin", 1), PoolPluginJson.Default.InstanceSpecRequest), null, null));
+        var result = await observer.HostCall(new HostCall(null, HostInstanceTargets.Spec, Write(new InstanceSpecRequest(Guid.NewGuid(), "fixture.plugin", 1, "ab12", null, null), PoolPluginJson.Default.InstanceSpecRequest), null, null));
 
         var fault = result.Should().BeOfType<CallResult.Failed>().Subject.Fault;
         fault.Code.Should().Be(InstanceFaults.NotStartable);
@@ -69,6 +69,10 @@ public sealed class InstanceSpecHostEndpointsTests
 
     private sealed class RecordingSource : IInstanceSpecSource
     {
+        public Task<IReadOnlyList<Guid>> ReleaseAllAsync(PoolReplicaId observer) => Task.FromResult<IReadOnlyList<Guid>>([]);
+
+        public bool Holds(Guid instanceId, PoolReplicaId observer) => false;
+
         public InstanceSpecResponse? Response { get; set; }
 
         public PoolCallException? Refusal { get; set; }

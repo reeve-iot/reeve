@@ -36,7 +36,7 @@ public sealed class GatedPoolCallerOverCallerTests
         using var gate = new GatedPoolCaller(inner, clock, 1);
         var binding = Guid.NewGuid();
         var first = Call(gate, new PoolCallOptions(Owner: "a"));
-        var second = Call(gate, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(30), Lane: "lane", Owner: "a", Class: PoolCallClass.Normal, Binding: binding));
+        var second = Call(gate, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(30), Lane: "lane", Owner: "a", Class: PoolCallClass.Normal, Route: new PoolRoute.Binding(binding)));
         await inner.Entered(1).WaitAsync(Guard);
 
         clock.Advance(TimeSpan.FromSeconds(10));

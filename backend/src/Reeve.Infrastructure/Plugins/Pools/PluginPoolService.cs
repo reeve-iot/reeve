@@ -47,7 +47,8 @@ public sealed class PluginPoolService(
     PoolTokenProtector tokenProtector,
     IWorkloadInstanceRepository workloadInstances,
     IWorkloadOperationsService workloadOperations,
-    IActiveWorkloadIntentProvider activeIntents) : IPluginPoolService
+    IActiveWorkloadIntentProvider activeIntents,
+    Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster> clients) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -587,7 +588,8 @@ public sealed class PluginPoolService(
             return;
         }
 
-        if (mayForward && await assignmentForward().ForwardAsync(actorUserId, caller, typeId, poolId, cancellationToken))
+        var supervisedOnly = await SupervisedOnlyAsync(poolId, cancellationToken);
+        if (!supervisedOnly && mayForward && await assignmentForward().ForwardAsync(actorUserId, caller, typeId, poolId, cancellationToken))
         {
             return;
         }
@@ -597,20 +599,39 @@ public sealed class PluginPoolService(
             throw PoolAssignmentRefusals.PoolInGrace(current, sessions.Grace);
         }
 
-        var replica = await ReachableReplicaAsync(factory, typeId, poolId, cancellationToken);
-
-        await VerifyAsync(
-            factory is null
-                ? token => partsPlacement.VerifyInAsync(replica, typeId, token)
-                : token => factory.VerifyInAsync(replica, token),
-            typeId, poolId, cancellationToken);
+        await RefuseMissingEgressAsync(factory, typeId, poolId, cancellationToken);
+        if (!supervisedOnly)
+        {
+            var replica = await ReachableReplicaAsync(typeId, poolId, cancellationToken);
+            await VerifyAsync(
+                factory is null
+                    ? token => partsPlacement.VerifyInAsync(replica, typeId, token)
+                    : token => factory.VerifyInAsync(replica, token),
+                typeId, poolId, cancellationToken);
+        }
 
         ApplyAssignment(row, typeId, poolId);
 
         await SaveAssignmentAsync(actorUserId, typeId, current, poolId, cancellationToken);
     }
 
-    private async Task<PoolReplica> ReachableReplicaAsync(
+    private async Task<bool> SupervisedOnlyAsync(string poolId, CancellationToken cancellationToken)
+    {
+        if (replicas.TryGetLocal(poolId) is not null || !clients().Connected().Any(pool => pool.PoolId == poolId))
+        {
+            return false;
+        }
+
+        if (!coordinationMode.IsClustered)
+        {
+            return true;
+        }
+
+        var hosts = await hostTable().ReadAsync(cancellationToken);
+        return hosts.Known && hosts.HostOf(poolId) is null;
+    }
+
+    private async Task RefuseMissingEgressAsync(
         PooledPluginFactory? factory, string typeId, string poolId, CancellationToken cancellationToken)
     {
         var refusedForEgress = factory is not null
@@ -620,7 +641,10 @@ public sealed class PluginPoolService(
         {
             throw PoolAssignmentRefusals.EgressProxyNotConfigured(typeId, poolId);
         }
+    }
 
+    private async Task<PoolReplica> ReachableReplicaAsync(string typeId, string poolId, CancellationToken cancellationToken)
+    {
         if (replicas.TryGetLocal(poolId) is not { } replica)
         {
             if (await hostRefusals().ForAssignmentAsync(typeId, poolId, cancellationToken) is { } notHost)

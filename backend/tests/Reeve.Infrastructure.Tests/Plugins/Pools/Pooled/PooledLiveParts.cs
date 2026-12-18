@@ -98,6 +98,7 @@ internal sealed class PooledLiveParts : IAsyncDisposable
         services.AddSingleton<IAlertLookup>(Alerts);
         services.AddSingleton<IOpenAlertReader>(Alerts);
         services.AddSingleton(clock);
+        services.AddSingleton(Substitute.For<IPluginInstanceManager>());
         services.AddSingleton(sp => new TriggerArmAlerts(
             facts, Alerts, Alerts, clock, sp.GetRequiredService<ILoggerFactory>().CreateLogger<TriggerArmAlerts>()));
     }

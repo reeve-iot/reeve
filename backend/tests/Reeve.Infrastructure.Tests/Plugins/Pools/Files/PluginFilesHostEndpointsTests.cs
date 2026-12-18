@@ -57,6 +57,65 @@ public sealed class PluginFilesHostEndpointsTests
     }
 
     [Fact]
+    public async Task A_digest_of_a_loaded_type_is_served_to_any_replica_even_when_no_offer_was_made_to_it()
+    {
+        var paths = new Paths();
+        await using var rig = new FilesRig(paths: () => paths);
+        rig.Write(Entry, "entry");
+        paths.Of[FilesRig.TypeId] = rig.EntryPath;
+        var digest = (await rig.Lists.OfAsync(rig.EntryPath, CancellationToken.None)).Digest;
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+
+        var list = await FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
+        var chunk = await FilesRig.ReadAsync(pair, FilesRig.TypeId, digest, Entry, 0);
+
+        list.Files.Should().ContainSingle().Which.Path.Should().Be(Entry);
+        chunk.End.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_digest_that_is_not_the_build_the_replica_holds_of_the_type_is_not_served()
+    {
+        var paths = new Paths();
+        await using var rig = new FilesRig(paths: () => paths);
+        rig.Write(Entry, "entry");
+        paths.Of[FilesRig.TypeId] = rig.EntryPath;
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+
+        var list = () => FilesRig.ListAsync(pair, FilesRig.TypeId, new string('a', 64));
+        var unloaded = () => FilesRig.ListAsync(pair, "unloaded.plugin", new string('a', 64));
+
+        (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered);
+        (await RefusalOf(unloaded)).Code.Should().Be(PluginFilesCodes.NotOffered);
+    }
+
+    [Fact]
+    public async Task A_digest_is_not_served_to_a_pool_the_type_is_not_assigned_to()
+    {
+        var paths = new Paths();
+        await using var rig = new FilesRig(paths: () => paths);
+        rig.Write(Entry, "entry");
+        paths.Of[FilesRig.TypeId] = rig.EntryPath;
+        var digest = (await rig.Lists.OfAsync(rig.EntryPath, CancellationToken.None)).Digest;
+        var other = FilesRig.ReplicaOf("another-pool");
+        paths.Barred.Add(other.ReplicaId);
+        var pair = await rig.ConnectAsync(other);
+
+        var list = () => FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
+
+        (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered);
+    }
+
+    private sealed class Paths : IPooledTypePaths
+    {
+        public Dictionary<string, string> Of { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public HashSet<PoolReplicaId> Barred { get; } = [];
+
+        public string? PathOf(string pluginTypeId, PoolReplicaId asking) => Barred.Contains(asking) ? null : Of.GetValueOrDefault(pluginTypeId);
+    }
+
+    [Fact]
     public async Task A_digest_offered_for_another_type_is_not_served()
     {
         await using var rig = new FilesRig();

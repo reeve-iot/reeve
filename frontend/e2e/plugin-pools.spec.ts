@@ -10,6 +10,7 @@ const POOLS_PATH = '/app/admin/plugin-pools'
 const POOLED_TYPE = 'virtual-devices'
 const DEFAULT_POOL = 'default'
 const POOL_API = '/api/plugins/pools'
+const POOL_APPLICATION_TYPE = 'plugin-pool'
 const POLL_TIMEOUT_MS = 60_000
 const TEST_TIMEOUT_MS = 420_000
 const DEPLOY_TIMEOUT_MS = 180_000
@@ -20,6 +21,7 @@ interface PoolView {
   since: string | null
   isDefault: boolean
   applicationId: string | null
+  replicaId: string | null
   types: Array<{ pluginTypeId: string; instances: Array<{ runningPoolId: string | null }> }> | null
 }
 
@@ -165,6 +167,18 @@ async function removePoolsOtherThanDefault(api: APIRequestContext) {
     const removal = await api.delete(`${POOL_API}/${pool.id}`)
     expect(removal.ok(), `delete the pool ${pool.id}: ${removal.status()}`).toBe(true)
   }
+  await expect
+    .poll(async () => terminatingPoolWorkloads(api), { timeout: DEPLOY_TIMEOUT_MS })
+    .toEqual([])
+}
+
+async function terminatingPoolWorkloads(api: APIRequestContext) {
+  const response = await api.get('/api/workloads')
+  expect(response.ok(), `list the workloads: ${response.status()}`).toBe(true)
+  const { instances } = (await response.json()) as { instances: Array<{ id: string; pluginTypeId: string; state: string }> }
+  return instances
+    .filter((instance) => instance.pluginTypeId === POOL_APPLICATION_TYPE && instance.state === 'Terminating')
+    .map((instance) => instance.id)
 }
 
 function newPoolId() {

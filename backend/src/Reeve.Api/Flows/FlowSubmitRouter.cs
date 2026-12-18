@@ -39,6 +39,11 @@ public sealed partial class FlowSubmitRouter(
     internal const string NoHostText =
         "No replica can take this request for the plugin's pool now. Check the pool in the cluster status and try again (not_pool_host).";
 
+    internal const string SupervisedInstanceCode = "flow_unavailable_for_supervised_instance";
+
+    internal const string SupervisedInstanceText =
+        "Flows of this plugin instance are not available in this build: the instance runs under its pool's supervisor, and its action, repair and configuration flows need scopes in the pool that this build does not open yet. Nothing was started.";
+
     internal const string StartNoAnswerText =
         "The server running this plugin did not finish starting the flow in time. The flow may have been started and holds one of your active flow slots until it expires; check before trying again.";
 
@@ -119,8 +124,12 @@ public sealed partial class FlowSubmitRouter(
                     new OwnerBudget(wait + ForwardingSlack, TakeBudget, PoolHostKey.OwnerWait),
                     cancellationToken);
                 return Started(answer, host.PoolId, kind, noAnswerText);
-            default:
+            case FlowStartPlacement.SupervisedInstance:
+                return ErrorResult(StatusCodes.Status400BadRequest, SupervisedInstanceCode, SupervisedInstanceText);
+            case FlowStartPlacement.Here:
                 return await runHere(cancellationToken);
+            default:
+                throw new InvalidOperationException($"The flow start placement {placement.GetType().Name} is not a known case.");
         }
     }
 

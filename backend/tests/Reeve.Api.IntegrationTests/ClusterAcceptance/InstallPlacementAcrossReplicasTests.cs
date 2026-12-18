@@ -25,10 +25,6 @@ public sealed class InstallPlacementAcrossReplicasTests(ClusterAcceptanceFactory
 
             var instanceId = await rig.CreateInstanceAsync(enabled: true);
 
-            await PoolHostArrangement.Within(
-                rig.Probe.WaitForLineAsync($"started {process.ProcessId}"),
-                PoolHostBounds.PoolStart,
-                "the instance starts in the pool process the install named");
             await rig.WaitAssignedEverywhereAsync(pool);
             await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
             await PoolHostArrangement.WaitRemoteAsync(rig.C.Services, instanceId);

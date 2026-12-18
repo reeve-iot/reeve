@@ -334,30 +334,20 @@ public abstract class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncL
     }
 
     [Fact]
-    public async Task Instances_restart_on_the_next_replica_after_the_pool_is_lost()
+    public async Task An_instance_works_again_on_the_pool_that_returned_after_a_loss_when_it_is_restarted()
     {
         var probe = NewProbe();
         SetConfig(("probe", probe.Path));
         var first = await container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {first.ProcessId}");
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var gatedManager = Substitute.For<IPluginInstanceManager>();
-        gatedManager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
-            {
-                await gate.Task;
-                return await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
-            });
         var observed = new ObservedReplicas(container.PoolDirectory);
-        var recovery = container.NewLossRecovery(gatedManager, observed);
+        var recovery = container.NewSessionLossCleanup(observed);
         await recovery.StartAsync(CancellationToken.None);
-        await container.StartPublishRecoveryAsync(manager, _records);
         await observed.FirstServedAsync(HangGuard);
 
         await container.LosePoolAsync();
         var faulted = manager.GetHealth(_instanceId);
-        gate.SetResult();
         var second = await container.PoolReturnsAsync();
         await InstanceStartsOnTheReturnedPoolAsync(manager, probe, second);
 
@@ -379,24 +369,16 @@ public abstract class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncL
         PluginOAuthRefreshContexts.TryGet(_instanceId, out var registered).Should().BeTrue();
         registered!.TokenEndpoint.Should().Be(RefreshContext.TokenEndpoint);
         registered.ClientId.Should().Be(RefreshContext.ClientId);
-        var contextAtRestart = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var observingManager = Substitute.For<IPluginInstanceManager>();
-        observingManager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
-            {
-                contextAtRestart.TrySetResult(PluginOAuthRefreshContexts.TryGet(call.Arg<Guid>(), out _));
-                return await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
-            });
         var observed = new ObservedReplicas(container.PoolDirectory);
-        var recovery = container.NewLossRecovery(observingManager, observed);
+        var recovery = container.NewSessionLossCleanup(observed);
         await recovery.StartAsync(CancellationToken.None);
-        await container.StartPublishRecoveryAsync(manager, _records);
         await observed.FirstServedAsync(HangGuard);
 
         await container.LosePoolAsync();
         var second = await Awaited(container.PoolReturnsAsync(), "the returned pool replica to serve", probe);
+        await Awaited(container.Logs.WhenLoggedAsync((_, message) => message.StartsWith($"The session of pool {PoolIds.Default} was ", StringComparison.Ordinal)), "the cleanup of the lost session to end its bindings", probe);
 
-        (await Awaited(contextAtRestart.Task, "the loss recovery to restart the instance", probe)).Should().BeFalse();
+        PluginOAuthRefreshContexts.TryGet(_instanceId, out _).Should().BeFalse("the cleanup of the lost session removed the refresh context with the binding");
         await Awaited(InstanceStartsOnTheReturnedPoolAsync(manager, probe, second), "the instance to start in the returned pool", probe);
         second.ProcessId.Should().NotBe(first.ProcessId);
         var lines = probe.Lines();

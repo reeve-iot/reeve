@@ -973,7 +973,7 @@ public sealed class GatedPoolCallerTests
         var bindings = Enumerable.Range(0, Scopes).Select(_ => Guid.NewGuid()).ToList();
 
         var held = Enumerable.Range(1, calls)
-            .Select(number => Call(caller, number, new PoolCallOptions(Owner: PoolOwners.Type("Vendor.Thing"), Binding: bindings[(number - 1) % Scopes])))
+            .Select(number => Call(caller, number, new PoolCallOptions(Owner: PoolOwners.Type("Vendor.Thing"), Route: new PoolRoute.Binding(bindings[(number - 1) % Scopes]))))
             .ToList();
         for (var number = 1; number <= PoolCallLimits.MaxOutstandingPerOwner; number++)
         {
@@ -1063,9 +1063,9 @@ public sealed class GatedPoolCallerTests
         var bindingA = Guid.NewGuid();
         var bindingB = Guid.NewGuid();
 
-        var parked = Call(caller, 1, new PoolCallOptions(Lane: PoolOwners.Lane(bindingA), Owner: owner, Binding: bindingA));
+        var parked = Call(caller, 1, new PoolCallOptions(Lane: PoolOwners.Lane(bindingA), Owner: owner, Route: new PoolRoute.Binding(bindingA)));
         await peer.Entered(1).WaitAsync(HangGuard);
-        var other = Call(caller, 2, new PoolCallOptions(Lane: PoolOwners.Lane(bindingB), Owner: owner, Binding: bindingB));
+        var other = Call(caller, 2, new PoolCallOptions(Lane: PoolOwners.Lane(bindingB), Owner: owner, Route: new PoolRoute.Binding(bindingB)));
         await peer.Entered(2).WaitAsync(HangGuard);
         peer.Release(2);
         await other.WaitAsync(HangGuard);

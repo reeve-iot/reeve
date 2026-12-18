@@ -41,7 +41,7 @@ public sealed partial class PoolClientSupervisor(
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
-        await clients.ApplyAsync(new Dictionary<string, string>(), CancellationToken.None).ConfigureAwait(false);
+        await clients.CloseAsync().ConfigureAwait(false);
     }
 
     private IReadOnlyDictionary<string, string> CurrentTokenHashes() =>

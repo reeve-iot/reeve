@@ -48,7 +48,7 @@ public sealed record HostedPoolStatus(
 
 public sealed record SecretWaitStatus(Guid InstanceId, string Reason);
 
-public sealed record PluginInstanceHealthStatus(Guid InstanceId, string Status, string? Message);
+public sealed record PluginInstanceHealthStatus(Guid InstanceId, string Status, string? Message, string? SupervisorState = null);
 
 public sealed record SecretProviderStatus(string ProviderId, string Status, string? Reason, DateTimeOffset CheckedAtUtc)
 {

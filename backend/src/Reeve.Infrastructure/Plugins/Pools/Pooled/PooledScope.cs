@@ -72,7 +72,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
                 request,
                 requestInfo,
                 responseInfo,
-                new PoolCallOptions(deadline, Owner: owner, Class: PoolCallClass.Normal, Binding: BindingId, Work: work),
+                new PoolCallOptions(deadline, Owner: owner, Class: PoolCallClass.Normal, Route: new PoolRoute.Binding(BindingId), Work: work),
                 bound.Token).ConfigureAwait(false);
         }
         catch (PoolCallException exception)

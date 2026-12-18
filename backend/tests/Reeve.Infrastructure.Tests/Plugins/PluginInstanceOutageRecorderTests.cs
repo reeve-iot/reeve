@@ -131,17 +131,6 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_pool_that_was_lost_is_recorded_as_an_outage_in_a_clustered_fleet_until_a_start_lifts_it()
-    {
-        await StartAsync(clustered: true);
-
-        _recorder!.NotePoolLost(_instanceId);
-        _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
-
-        (await _outage.WaitForAsync(2)).Should().Equal(("record", _instanceId), ("lift", _instanceId));
-    }
-
-    [Fact]
     public async Task A_repeated_status_records_nothing_more()
     {
         await StartAsync(clustered: false);

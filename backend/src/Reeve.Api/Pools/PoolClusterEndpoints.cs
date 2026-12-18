@@ -43,7 +43,14 @@ public static class PoolClusterEndpoints
         Call(group, PoolClusterRoutes.MembershipReadAll, PoolClusterJson.Default.MembershipDataWire, async (scope, stores, cancellationToken) =>
         {
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
-            return MembershipDataWire.From(await table.ReadAllAsync(cancellationToken).ConfigureAwait(false));
+            try
+            {
+                return MembershipDataWire.From(await table.ReadAllAsync(cancellationToken).ConfigureAwait(false));
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return MembershipDataWire.From(new MembershipTableData([], new TableVersion(0, string.Empty)));
+            }
         });
         Call(group, PoolClusterRoutes.MembershipInsert, PoolClusterJson.Default.InsertRowRequest, PoolClusterJson.Default.RowWriteResult, async (scope, request, stores, cancellationToken) =>
         {
@@ -55,7 +62,7 @@ public static class PoolClusterEndpoints
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
             return new RowWriteResult(await table.UpdateRowAsync(request.Entry.ToEntry(), request.ETag, request.Version.ToVersion(), cancellationToken).ConfigureAwait(false));
         });
-        Call(group, PoolClusterRoutes.MembershipIAmAlive, PoolClusterJson.Default.MembershipEntryWire, async (scope, request, stores, cancellationToken) =>
+        Call(group, PoolClusterRoutes.MembershipIAmAlive, PoolClusterJson.Default.IAmAliveRequest, async (scope, request, stores, cancellationToken) =>
         {
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
             await table.UpdateIAmAliveAsync(request.ToEntry(), cancellationToken).ConfigureAwait(false);

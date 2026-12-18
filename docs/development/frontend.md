@@ -592,6 +592,7 @@ The system status page is a catalogue of boxes in a fixed order. A box with a pr
 - A 409 on replica removal means the replica came back or changed.
 - The safe-mode banner refreshes on every realtime connect, because a replica that engages safe mode drops the socket and the reconnect is the event that matters.
 - Plugin switches that matter in safe mode show on the Cluster tab.
+- A faulted or unhealthy plugin instance shows the pool supervisor's state (`supervisorState`) in a chip beside its health. The state is absent for an instance no supervisor drives, and the labels live in `supervisorStates.ts`. The set is closed and equals the backend's `SupervisorState`; an unknown value shows as sent.
 
 ## Utility meters
 

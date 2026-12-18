@@ -7,6 +7,7 @@ using Orleans;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Protocol;
@@ -18,6 +19,8 @@ namespace Reeve.Api.IntegrationTests.PoolCluster;
 public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    private static readonly TimeSpan RedialGuard = TimeSpan.FromSeconds(20);
 
     private readonly PoolClusterRig rig;
 
@@ -105,6 +108,27 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
     }
 
     [Fact]
+    public async Task A_silo_replaced_by_a_new_one_on_the_same_address_is_dialled_again_by_the_client_without_a_call_of_its_own()
+    {
+        var pool = await rig.DeployAsync();
+        var ports = FreePortPair();
+        var first = await StartSiloAsync(pool, PoolBuild.Current, ports);
+        await ConnectedAsync(pool.Id);
+        using (var guard = new CancellationTokenSource(HangGuard))
+        {
+            await rig.Host.Services.GetRequiredService<PoolObserverRegistrar>().WhenRegisteredAsync(pool.Id, guard.Token);
+        }
+
+        await first.DisposeAsync();
+        await EventuallyAsync(() => Clients.For(pool.Id) is not PoolClientResult.Connected);
+        await using var second = await StartSiloAsync(pool, PoolBuild.Current, ports);
+
+        await EventuallyAsync(() => Clients.For(pool.Id) is PoolClientResult.Connected, RedialGuard);
+        var connected = (PoolClientResult.Connected)Clients.For(pool.Id);
+        (await connected.Client.GetGrain<IPoolSiloProbeGrain>("probe").Answer("replaced").WaitAsync(HangGuard)).Should().Be("answered replaced");
+    }
+
+    [Fact]
     public async Task A_deleted_pool_loses_its_client()
     {
         var pool = await rig.DeployAsync();
@@ -115,9 +139,9 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
         await EventuallyAsync(() => Clients.For(pool.Id) is PoolClientResult.Unknown);
     }
 
-    private static async Task EventuallyAsync(Func<bool> condition)
+    private static async Task EventuallyAsync(Func<bool> condition, TimeSpan? guard = null)
     {
-        using var timeout = new CancellationTokenSource(HangGuard);
+        using var timeout = new CancellationTokenSource(guard ?? HangGuard);
         while (!condition())
         {
             await Task.Delay(TimeSpan.FromMilliseconds(50), timeout.Token);
@@ -139,10 +163,12 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
         return (((IPEndPoint)first.LocalEndpoint).Port, ((IPEndPoint)second.LocalEndpoint).Port);
     }
 
-    private static async Task<StartedSilo> StartSiloAsync(PoolClusterRig.Pool pool, string build)
+    private static Task<StartedSilo> StartSiloAsync(PoolClusterRig.Pool pool, string build) => StartSiloAsync(pool, build, FreePortPair());
+
+    private static async Task<StartedSilo> StartSiloAsync(PoolClusterRig.Pool pool, string build, (int Silo, int Gateway) ports)
     {
         var identity = await PoolCertificateFetch.FetchAsync(pool.Backend, CancellationToken.None);
-        var (siloPort, gatewayPort) = FreePortPair();
+        var (siloPort, gatewayPort) = ports;
         var endpoints = new PoolSiloEndpointSettings(siloPort, gatewayPort, IPAddress.Loopback, null, null);
         var plan = new PoolSiloPlan(identity, pool.Backend, endpoints, new PoolAdvertisementChoice.Advertised(IPAddress.Loopback, siloPort, gatewayPort), build, PoolFileDirectory.Resolve(pool.Id, Path.Combine(Path.GetTempPath(), "reeve-silo-" + Guid.NewGuid().ToString("N"))));
         var silo = await PoolSilo.StartAsync(plan, new NoLogs(), CancellationToken.None).WaitAsync(HangGuard);

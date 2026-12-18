@@ -245,9 +245,3 @@ internal static class InstanceMachine
 
     private static InvalidOperationException UnknownWant(Want want) => new($"The want {want} is not a known case.");
 }
-
-internal static class OperatorCodes
-{
-    public const string NotEnabled = "instance_not_enabled";
-    public const string NotRunning = "instance_not_running";
-}

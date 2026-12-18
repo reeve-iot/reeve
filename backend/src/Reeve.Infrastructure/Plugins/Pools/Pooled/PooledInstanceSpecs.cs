@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains.Supervision;
@@ -16,6 +17,10 @@ internal interface IInstanceSpecSource
     Task<InstanceSpecResponse> AssembleAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken);
 
     Task ReleaseAsync(InstanceReleaseRequest request, PoolReplicaId observer);
+
+    Task<IReadOnlyList<Guid>> ReleaseAllAsync(PoolReplicaId observer);
+
+    bool Holds(Guid instanceId, PoolReplicaId observer);
 }
 
 internal readonly record struct SpecRow(Reeve.Cluster.IGeneration? BuiltOn, PluginInstanceRow? Row);
@@ -56,9 +61,40 @@ internal static class InstanceSpecAdmission
 
     public static PoolCallException Unavailable(string message) => new(InstanceFaults.SpecUnavailable, message);
 
+    public static PoolCallException VerificationRefusal(SpecRow read, long generation, PooledTypeRefusal refusal) =>
+        (read.BuiltOn is { } built && built.Head >= generation, refusal.Code) switch
+        {
+            (true, InstanceFaults.TypeNotFound) => new PoolCallException(InstanceFaults.TypeNotFound, NativePluginRefusals.Occurrence(refusal.Code, refusal.Problem)),
+            (var caughtUp, _) => Refused(caughtUp, refusal.Problem),
+        };
+
     private static PoolCallException Refused(bool caughtUp, string message) => caughtUp
         ? new PoolCallException(InstanceFaults.NotStartable, message)
         : Unavailable($"{message} The backend has not caught up with the desired set yet.");
+}
+
+internal static class SpecVerification
+{
+    public static void Check(IPooledTypeJudge judge, InstanceSpecRequest request, SpecRow read, PooledTypeSource source, string poolId)
+    {
+        if (!string.Equals(source.AssemblySha256, request.AssemblySha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw InstanceSpecAdmission.Unavailable(
+                $"This replica holds another build of '{request.PluginTypeId}' than the desired set names; the next ensure asks again.");
+        }
+
+        var refusal = request switch
+        {
+            { Refused: { } refused } when PooledTypeVerification.RefusesTheBuild(refused.Code) => judge.Refuse(poolId, source, refused),
+            { Refused: { } refused } => throw new PoolCallException(InstanceFaults.NotStartable, $"The start of plugin instance {request.InstanceId} reports a description failure '{refused.Code}' that does not judge a build."),
+            { Described: { } described } => judge.Judge(poolId, source, described),
+            _ => throw new PoolCallException(InstanceFaults.NotStartable, $"The start of plugin instance {request.InstanceId} carries no description of '{request.PluginTypeId}'."),
+        };
+        if (refusal is not null)
+        {
+            throw InstanceSpecAdmission.VerificationRefusal(read, request.Generation, refusal);
+        }
+    }
 }
 
 internal sealed partial class PooledInstanceSpecs(
@@ -68,6 +104,7 @@ internal sealed partial class PooledInstanceSpecs(
     Func<PoolHostObservers> observersOf,
     Func<IPoolAssignments> assignmentsOf,
     IReplicaIdentity replica,
+    IPooledTypeJudge judge,
     ILogger<PooledInstanceSpecs> logger) : IInstanceSpecSource
 {
     private PluginInstanceManager manager => managerOf();
@@ -83,9 +120,26 @@ internal sealed partial class PooledInstanceSpecs(
         }
         catch (PooledPluginCallException exception)
         {
+            LogSpecRefused(logger, request.InstanceId, request.PluginTypeId, exception.Code, exception.Message);
             throw new PoolCallException(exception.Code, exception.Message);
         }
+        catch (PoolCallException exception)
+        {
+            LogSpecRefused(logger, request.InstanceId, request.PluginTypeId, exception.Code, exception.Message);
+            throw;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogSpecFailed(logger, exception, request.InstanceId, request.PluginTypeId);
+            throw;
+        }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The spec of plugin instance {InstanceId} ({PluginTypeId}) was refused to its pool ({Code}): {Message}")]
+    private static partial void LogSpecRefused(ILogger logger, Guid instanceId, string pluginTypeId, string code, string message);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The spec of plugin instance {InstanceId} ({PluginTypeId}) could not be assembled for its pool.")]
+    private static partial void LogSpecFailed(ILogger logger, Exception exception, Guid instanceId, string pluginTypeId);
 
     public async Task ReleaseAsync(InstanceReleaseRequest request, PoolReplicaId observer)
     {
@@ -94,15 +148,38 @@ internal sealed partial class PooledInstanceSpecs(
             return;
         }
 
+        var current = bindings.FindInstance(request.InstanceId, observer)?.BindingId == binding.BindingId;
         bindings.Unbind(binding);
         await DisposeAsync(binding.HostServices, sinks.TryRemove(request.BindingId, out var sink) ? sink : null).ConfigureAwait(false);
+        if (current)
+        {
+            await manager.WorkloadIngestion.RetireAsync(request.InstanceId, blockFutureResolutions: false).ConfigureAwait(false);
+        }
     }
+
+    public async Task<IReadOnlyList<Guid>> ReleaseAllAsync(PoolReplicaId observer)
+    {
+        var released = new List<Guid>();
+        foreach (var instanceId in bindings.InstancesBoundTo(observer))
+        {
+            if (bindings.FindInstance(instanceId, observer) is { } binding)
+            {
+                await ReleaseAsync(new InstanceReleaseRequest(instanceId, binding.BindingId), observer).ConfigureAwait(false);
+                released.Add(instanceId);
+            }
+        }
+
+        return released;
+    }
+
+    public bool Holds(Guid instanceId, PoolReplicaId observer) => bindings.FindInstance(instanceId, observer) is not null;
 
     private async Task<InstanceSpecResponse> AssembleCoreAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)
     {
         var instanceId = request.InstanceId;
         var read = await rows.ReadAsync(instanceId, cancellationToken).ConfigureAwait(false);
-        if (InstanceSpecAdmission.Refusal(request, read, assignmentsOf().PoolOf(request.PluginTypeId), observersOf().PoolOf(observer)) is { } refusal)
+        var askingPoolId = observersOf().PoolOf(observer);
+        if (InstanceSpecAdmission.Refusal(request, read, assignmentsOf().PoolOf(request.PluginTypeId), askingPoolId) is { } refusal)
         {
             throw refusal;
         }
@@ -110,6 +187,9 @@ internal sealed partial class PooledInstanceSpecs(
         var builtOn = read.BuiltOn;
 
         var factory = FactoryOf(instanceId, request.PluginTypeId);
+        var source = await factory.SourceAsync(cancellationToken).ConfigureAwait(false);
+        SpecVerification.Check(judge, request, read, source, askingPoolId!);
+        manager.RuntimeRecords.SetStartingVersion(instanceId, request.PluginTypeId, factory.Version);
         var sensitiveFields = factory.ConfigurationSchema
             .Where(field => field.Sensitive)
             .Select(field => field.Name)
@@ -130,18 +210,38 @@ internal sealed partial class PooledInstanceSpecs(
         using var scope = manager.ScopeFactory.CreateScope();
         var sink = manager.CreateEventSink(instanceId, request.PluginTypeId, scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>());
         IPluginHostServices? host = null;
+        AssembledSpec? assembled = null;
         try
         {
             host = await PluginInstanceStartInputs.CreateHostServicesAsync(
                 manager, instanceId, request.PluginTypeId, repositoryId, requested, systemUserId, sink, issues, builtOn, config.Config, factory.ConfigurationSchema, cancellationToken).ConfigureAwait(false);
-            var assembled = await factory.AssembleSpecAsync(instanceId, config.Config, host, observer, cancellationToken).ConfigureAwait(false);
-            sinks[assembled.Binding.BindingId] = sink;
+            if (!manager.GenerationGuard.TryRegister(instanceId, builtOn, static () => true))
+            {
+                throw InstanceSpecAdmission.Unavailable($"Plugin instance {instanceId} changed while its spec was assembled; the next ensure asks again.");
+            }
+
+            assembled = await factory.AssembleSpecAsync(instanceId, config.Config, host, observer, source.AssemblySha256, cancellationToken).ConfigureAwait(false);
+            sinks[assembled.Value.Binding.BindingId] = sink;
             await PluginInstanceStartInputs.ClearUnreadableSecretsIssueAsync(instanceId, issues, logger).ConfigureAwait(false);
-            return new InstanceSpecResponse(assembled.Request, replica.ReplicaId);
+            await manager.WorkloadIngestion.ActivateAsync(instanceId).ConfigureAwait(false);
+            return new InstanceSpecResponse(assembled.Value.Request, replica.ReplicaId);
         }
         catch
         {
+            var issued = assembled?.Binding;
+            var current = issued is not null && bindings.FindInstance(instanceId, observer)?.BindingId == issued.BindingId;
+            if (issued is not null)
+            {
+                bindings.Unbind(issued);
+                sinks.TryRemove(issued.BindingId, out _);
+            }
+
             await DisposeAsync(host, sink).ConfigureAwait(false);
+            if (current)
+            {
+                await manager.WorkloadIngestion.RetireAsync(instanceId, blockFutureResolutions: false).ConfigureAwait(false);
+            }
+
             throw;
         }
     }

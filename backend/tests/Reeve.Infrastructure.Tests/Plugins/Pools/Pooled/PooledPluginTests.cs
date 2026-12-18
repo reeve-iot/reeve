@@ -757,7 +757,7 @@ public sealed class PooledPluginTests
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Ok("1.0.0")));
         var observed = new ObservedReplicas(rig.Publications);
-        var recovery = new PoolLossRecovery(observed, rig.Bindings, manager, Substitute.For<IExternalPoolSessions>(), Substitute.For<IPoolLossOutage>(), NullLogger<PoolLossRecovery>.Instance);
+        var recovery = new PoolSessionLossCleanup(observed, rig.Bindings, Substitute.For<IExternalPoolSessions>(), NullLogger<PoolSessionLossCleanup>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         await observed.FirstServedAsync(HangGuard);
         try

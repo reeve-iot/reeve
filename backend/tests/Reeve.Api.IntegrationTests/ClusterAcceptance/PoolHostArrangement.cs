@@ -16,7 +16,10 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.PluginHost.Grains;
 using Reeve.Infrastructure.Workloads.Gateway;
 
 using SourceHealth = Reeve.Domain.Entities.SourceHealth;
@@ -40,14 +43,24 @@ internal sealed class PoolHostArrangement
     private readonly ClusterAcceptanceFactory factory;
     private readonly ProbeFile probe = new();
     private readonly List<ConnectedPoolProcess> processes = [];
+    private readonly List<IAsyncDisposable> silos = [];
     private readonly List<Guid> instances = [];
     private readonly List<string> pools = [];
     private readonly HashSet<FencedReplica> stopped = [];
     private readonly List<string> installedTypes = [];
 
-    private PoolHostArrangement(ClusterAcceptanceFactory factory, FencedReplica b, FencedReplica c, PoolReplicaBridge bridgeB, PoolReplicaBridge bridgeC)
+    private readonly string name;
+    private readonly Action<IServiceCollection>? servicesAtC;
+    private readonly IReadOnlyDictionary<string, string> settings;
+
+    private PoolHostArrangement(
+        ClusterAcceptanceFactory factory, string name, Action<IServiceCollection>? servicesAtC, IReadOnlyDictionary<string, string> settings,
+        FencedReplica b, FencedReplica c, PoolReplicaBridge bridgeB, PoolReplicaBridge bridgeC)
     {
         this.factory = factory;
+        this.name = name;
+        this.servicesAtC = servicesAtC;
+        this.settings = settings;
         B = b;
         C = c;
         BridgeB = bridgeB;
@@ -56,11 +69,11 @@ internal sealed class PoolHostArrangement
 
     public FencedReplica B { get; }
 
-    public FencedReplica C { get; }
+    public FencedReplica C { get; private set; }
 
     public PoolReplicaBridge BridgeB { get; }
 
-    public PoolReplicaBridge BridgeC { get; }
+    public PoolReplicaBridge BridgeC { get; private set; }
 
     public ProbeFile Probe => probe;
 
@@ -79,11 +92,11 @@ internal sealed class PoolHostArrangement
         PoolReplicaBridge? bridgeB = null;
         try
         {
-            b = await factory.StartReplicaAsync($"{name}-b", servicesAtB, settings);
-            c = await factory.StartReplicaAsync($"{name}-c", servicesAtC, settings);
+            b = await factory.StartReplicaAsync($"{name}-b", Quickly(servicesAtB), settings);
+            c = await factory.StartReplicaAsync($"{name}-c", Quickly(servicesAtC), settings);
             bridgeB = await PoolReplicaBridge.StartAsync(b.Server);
             var bridgeC = await PoolReplicaBridge.StartAsync(c.Server);
-            return new PoolHostArrangement(factory, b, c, bridgeB, bridgeC);
+            return new PoolHostArrangement(factory, name, servicesAtC, settings, b, c, bridgeB, bridgeC);
         }
         catch
         {
@@ -105,6 +118,17 @@ internal sealed class PoolHostArrangement
             throw;
         }
     }
+
+    private static Action<IServiceCollection> Quickly(Action<IServiceCollection>? configure) => services =>
+    {
+        services.AddSingleton(Reeve.Infrastructure.Plugins.Pools.Clients.PoolClientSettings.Default with
+        {
+            RetryDelay = TimeSpan.FromMilliseconds(250),
+            MaxRetryDelay = TimeSpan.FromMilliseconds(250),
+            GatewayRefresh = TimeSpan.FromMilliseconds(250),
+        });
+        configure?.Invoke(services);
+    };
 
     public Task InstallAsync() => InstallAsync(PluginTypeId);
 
@@ -178,7 +202,47 @@ internal sealed class PoolHostArrangement
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         db.PluginPools.Add(pool);
         await db.SaveChangesAsync();
-        return new HostedPool(poolId, token);
+        var hosted = new HostedPool(poolId, token);
+        silos.Add(await StartSiloAsync(hosted));
+        await Task.WhenAll(new[] { B, C }.Select(replica => Waits.UntilAsync(
+            () => replica.Services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().Any(connected => connected.PoolId == poolId),
+            $"replica {replica.ReplicaId} connects its client to the silo of {poolId}",
+            PoolHostBounds.Admission)));
+        return hosted;
+    }
+
+    private async Task<IAsyncDisposable> StartSiloAsync(HostedPool pool)
+    {
+        var exits = new List<int>();
+        var backend = new Reeve.PluginHost.Cluster.PoolBackendClient(B.Client, B.Client.BaseAddress!, pool.Token, exits.Add);
+        var identity = await Reeve.PluginHost.Cluster.PoolCertificateFetch.FetchAsync(backend, CancellationToken.None);
+        using var first = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        using var second = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        first.Start();
+        second.Start();
+        var siloPort = ((IPEndPoint)first.LocalEndpoint).Port;
+        var gatewayPort = ((IPEndPoint)second.LocalEndpoint).Port;
+        first.Stop();
+        second.Stop();
+        var endpoints = new Reeve.PluginHost.Cluster.PoolSiloEndpointSettings(siloPort, gatewayPort, IPAddress.Loopback, null, null);
+        var files = Reeve.PluginHost.Files.PoolFileDirectory.Resolve(pool.Id, Path.Combine(Path.GetTempPath(), "reeve-pooled-" + Guid.NewGuid().ToString("N")));
+        files.Prepare();
+        var plan = new Reeve.PluginHost.Cluster.PoolSiloPlan(
+            identity, backend, endpoints, new Reeve.PluginHost.Cluster.PoolAdvertisementChoice.Advertised(IPAddress.Loopback, siloPort, gatewayPort), Reeve.PluginHost.Protocol.PoolBuild.Current, files);
+        return await Reeve.PluginHost.Cluster.PoolSilo.StartAsync(plan, new SilentLogs(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
+    private sealed class SilentLogs : Microsoft.Extensions.Logging.ILoggerFactory
+    {
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+
+        public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider)
+        {
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     public ConnectedPoolProcess StartProcess(PoolReplicaBridge bridge, HostedPool pool)
@@ -345,12 +409,8 @@ internal sealed class PoolHostArrangement
 
     public static Task WaitRemoteAsync(IServiceProvider host, Guid instanceId) =>
         Waits.UntilAsync(
-            () =>
-            {
-                var manager = ManagerOf(host);
-                return !manager.IsInstanceRunning(instanceId) && manager.GetPlugin(instanceId) is not null;
-            },
-            "the instance manager of the replica hands out a remote object of the instance that runs in a pool another replica hosts",
+            () => ManagerOf(host).GetPlugin(instanceId) is not null,
+            "the instance manager of the replica hands out the proxy of the instance that runs in its pool",
             PoolHostBounds.StatusView(host));
 
     public Task<HttpResponseMessage> PostEndpointAsync(FencedReplica at, string typeId, string body) =>
@@ -433,6 +493,34 @@ internal sealed class PoolHostArrangement
         return (source.Health, source.OfflineByHost, device.Availability);
     }
 
+    public async Task RestartCAsync()
+    {
+        var replicaId = C.ReplicaId;
+        await BridgeC.DisposeAsync();
+        await StopAsync(C);
+        C = await factory.StartReplicaAsync($"{name}-c-again", Quickly(servicesAtC), settings, replicaId: replicaId);
+        BridgeC = await PoolReplicaBridge.StartAsync(C.Server);
+    }
+
+    public static InstanceState.Running? RunningOf(IServiceProvider host, Guid instanceId) =>
+        host.GetRequiredService<PooledProxies>().StateOf(instanceId) as InstanceState.Running;
+
+    public async Task HomeOnAsync(FencedReplica home, Guid instanceId)
+    {
+        for (var attempt = 1; RunningOf(home.Services, instanceId)?.HomeReplicaId != home.ReplicaId; attempt++)
+        {
+            attempt.Should().BeLessThanOrEqualTo(3, "a reload right after {0} registers again pulls the spec from {0}", home.ReplicaId);
+            var before = RunningOf(home.Services, instanceId)?.Incarnation;
+            await home.Services.GetRequiredService<PoolObserverRegistrar>().RoundAsync(CancellationToken.None);
+            using var reload = await ReloadAsync(home, instanceId);
+            reload.StatusCode.Should().Be(HttpStatusCode.OK, await reload.Content.ReadAsStringAsync());
+            await Waits.UntilAsync(
+                () => RunningOf(home.Services, instanceId) is { } running && running.Incarnation != before,
+                $"replica {home.ReplicaId} observes the reloaded instance running",
+                PoolHostBounds.Settled);
+        }
+    }
+
     public async Task StopAsync(FencedReplica replica)
     {
         if (stopped.Add(replica))
@@ -474,13 +562,20 @@ internal sealed class PoolHostArrangement
         foreach (var instanceId in instances)
         {
             await AttemptAsync(failures, async () =>
-                (await Within(client.DeleteAsync($"/api/plugins/instances/{instanceId}"), PoolHostBounds.Rest, "the instance is deleted"))
-                    .IsSuccessStatusCode.Should().BeTrue("the instance is deleted so the type can be uninstalled"));
+            {
+                using var delete = await Within(B.Client.DeleteAsync($"/api/plugins/instances/{instanceId}"), PoolHostBounds.Rest, "the instance is deleted");
+                delete.IsSuccessStatusCode.Should().BeTrue("the instance is deleted so the type can be uninstalled: {0}", await delete.Content.ReadAsStringAsync());
+            });
         }
 
         foreach (var process in processes)
         {
             await AttemptAsync(failures, async () => await process.DisposeAsync());
+        }
+
+        foreach (var silo in silos)
+        {
+            await AttemptAsync(failures, async () => await silo.DisposeAsync());
         }
 
         foreach (var typeId in installedTypes)

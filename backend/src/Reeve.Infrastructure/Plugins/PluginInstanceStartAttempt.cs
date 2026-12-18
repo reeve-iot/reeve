@@ -74,8 +74,12 @@ internal sealed class PluginInstanceStartAttempt(
             return rowExit;
         if (RefuseUnstartable() is { } unstartable)
             return unstartable;
+        if (LeftToSupervisor() is { } supervised)
+            return supervised;
         if (await ResolveFactoryAsync().ConfigureAwait(false) is { } unresolved)
             return unresolved;
+        if (factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory && owner.SupervisorHolds)
+            return LeftToSupervisorExit();
         if (await SkipNotPoolHostAsync().ConfigureAwait(false) is { } hostedElsewhere)
             return hostedElsewhere;
 
@@ -99,6 +103,17 @@ internal sealed class PluginInstanceStartAttempt(
         await HashAssemblyAsync().ConfigureAwait(false);
 
         return new PluginInstanceManager.CallExit(new CallResult.Ok(loadedVersion), null);
+    }
+
+    private PluginInstanceManager.CallExit? LeftToSupervisor() =>
+        owner.SupervisorHolds && owner.Registry.FindRegistered(pluginTypeId)?.Factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory
+            ? LeftToSupervisorExit()
+            : null;
+
+    private PluginInstanceManager.CallExit LeftToSupervisorExit()
+    {
+        owner.EnsurePooledInstances();
+        return new PluginInstanceManager.CallExit(new CallResult.NotApplicable(), null);
     }
 
     private async Task<PluginInstanceManager.CallExit?> ReadRowAsync()

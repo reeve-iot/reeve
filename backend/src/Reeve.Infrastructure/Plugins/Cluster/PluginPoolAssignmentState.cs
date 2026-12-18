@@ -11,11 +11,6 @@ public sealed class PluginPoolAssignmentState(FrozenDictionary<string, string> p
 
     public string? TryPoolOf(string pluginTypeId) => pools.GetValueOrDefault(PluginGrantState.Fold(pluginTypeId));
 
-    public IReadOnlySet<string> PlacedSince(PluginPoolAssignmentState? previous) =>
-        previous is null
-            ? FrozenSet<string>.Empty
-            : pools.Keys.Where(typeId => !previous.Pools.ContainsKey(typeId)).ToFrozenSet(StringComparer.Ordinal);
-
     public static PluginPoolAssignmentState Build(IReadOnlyList<PluginPoolAssignment> assignments, PluginPoolAssignmentState? previous)
     {
         var built = assignments.ToFrozenDictionary(assignment => PluginGrantState.Fold(assignment.PluginTypeId), assignment => assignment.PoolId, StringComparer.Ordinal);

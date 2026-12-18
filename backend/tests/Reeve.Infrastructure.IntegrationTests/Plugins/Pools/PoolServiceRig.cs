@@ -50,7 +50,7 @@ internal static class PoolServiceRig
             applications ?? Substitute.For<IWorkloadApplicationService>(),
             Tokens,
             workloads ?? Substitute.For<IWorkloadInstanceRepository>(),
-            workloadOperations, Substitute.For<IActiveWorkloadIntentProvider>());
+            workloadOperations, Substitute.For<IActiveWorkloadIntentProvider>(), () => Reeve.Tests.Shared.NoPoolClients.Instance);
     }
 
     public static PluginRegistry EmptyRegistry() =>

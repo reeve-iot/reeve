@@ -125,8 +125,6 @@ services:
         condition: service_healthy
       jaeger:
         condition: service_started
-      default-pool:
-        condition: service_started
 
   default-pool:
     image: ${E2E_BACKEND_IMAGE:-reeve-e2e-backend:local}

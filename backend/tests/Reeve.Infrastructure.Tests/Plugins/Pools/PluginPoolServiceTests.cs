@@ -65,6 +65,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly FakeTimeProvider time = new(Now);
     private readonly PoolReplicaDirectory directory;
     private readonly IOwnershipCoordinationMode coordination = Substitute.For<IOwnershipCoordinationMode>();
+    private readonly FakeClientRoster clientRoster = new();
     private readonly PluginPoolsOptions poolsOptions = new();
     private readonly RecordingSessions sessions;
     private readonly List<IDisposable> publications = [];
@@ -278,6 +279,17 @@ public sealed class PluginPoolServiceTests : IDisposable
         refused.Message.Should().Contain(TypeId).And.Contain("edge");
         await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
         await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_pool_that_only_its_silo_serves_takes_the_assignment_here_without_a_session_and_without_verification()
+    {
+        clientRoster.Connect("edge");
+
+        await AssignAsync("edge");
+
+        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
+        (await db.PluginPoolAssignments.SingleAsync(assignment => assignment.PluginTypeId == TypeId)).PoolId.Should().Be("edge");
     }
 
     [Fact]
@@ -540,7 +552,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, new PoolFailures(), identity, () => hostTable, () => new PoolHostRefusals(hostRule, () => hostTable, generations, processIdentity), () => NoAssignmentForward.Instance, new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents);
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, new PoolFailures(), identity, () => hostTable, () => new PoolHostRefusals(hostRule, () => hostTable, generations, processIdentity), () => NoAssignmentForward.Instance, new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance);
 
         var act = () => AssignAsync(poolId, service);
 
@@ -1912,7 +1924,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-request-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, new PoolFailures(), identity, () => hostTable, () => new PoolHostRefusals(hostRule, () => hostTable, generations, processIdentity), () => NoAssignmentForward.Instance, new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents);
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, new PoolFailures(), identity, () => hostTable, () => new PoolHostRefusals(hostRule, () => hostTable, generations, processIdentity), () => NoAssignmentForward.Instance, new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance);
 
         await ((Func<Task>)(() => DeployAsync(service, "garage", "Garage"))).Should().ThrowAsync<UnauthorizedAccessException>();
         await ((Func<Task>)(() => service.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
@@ -2155,7 +2167,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         }.ToFrozenDictionary()));
 
     private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null, ReeveDbContext? context = null) =>
-        new(context ?? db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, new PoolFailures(), identity, () => hostTable, () => new PoolHostRefusals(hostRule, () => hostTable, generations, processIdentity), () => new PoolAssignmentForward(hostRule, () => typeForward), partsPlacement, applications, tokens, workloads, workloadOperations, activeIntents);
+        new(context ?? db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, new PoolFailures(), identity, () => hostTable, () => new PoolHostRefusals(hostRule, () => hostTable, generations, processIdentity), () => new PoolAssignmentForward(hostRule, () => typeForward), partsPlacement, applications, tokens, workloads, workloadOperations, activeIntents, () => clientRoster);
 
     private (PluginPoolService Service, IPoolCaller Caller) ServiceOverARefusingEdgePool()
     {
@@ -2180,6 +2192,20 @@ public sealed class PluginPoolServiceTests : IDisposable
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [TypeId] = pooled },
             new DiscoveryMatcherIndex([]));
         return (Sut(registryOverride: realRegistry), caller);
+    }
+
+    private sealed class FakeClientRoster : Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster
+    {
+        private readonly List<string> connected = [];
+
+        public void Connect(string poolId) => connected.Add(poolId);
+
+        public IReadOnlyList<Reeve.Infrastructure.Plugins.Pools.Clients.ConnectedPool> Connected() =>
+            [.. connected.Select(poolId => new Reeve.Infrastructure.Plugins.Pools.Clients.ConnectedPool(poolId, Substitute.For<Orleans.IClusterClient>()))];
+
+        public IReadOnlySet<string> Known() => connected.ToHashSet();
+
+        public Task NextConnectionAsync(CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
     }
 
     private void HostsAre(params PoolHost[] hosts) => hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.Of(hosts));

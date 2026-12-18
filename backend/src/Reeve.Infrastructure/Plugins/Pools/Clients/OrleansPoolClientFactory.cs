@@ -35,6 +35,7 @@ public sealed class OrleansPoolClientFactory(
     {
         var clusterId = PoolClusterIds.ClusterIdOf(poolId);
         var view = new PoolClientView(poolId, clock, loggers.CreateLogger<PoolClientView>());
+        var link = new PoolClientLink(view);
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Services.AddSingleton<ILoggerFactory>(new OrleansLoggerFactory(loggers));
         builder.Services.AddSingleton<IGatewayListProvider>(new PoolGatewayListProvider(poolId, membership, settings.ExpectedBuild, view, settings.GatewayRefresh));
@@ -51,20 +52,21 @@ public sealed class OrleansPoolClientFactory(
                 options.MaxMessageBodySize = PoolPayloadLimits.MaxEnvelopeMessageBytes;
             });
             client.Configure<GatewayOptions>(options => options.GatewayListRefreshPeriod = settings.GatewayRefresh);
+            client.Configure<TypeManagementOptions>(options => options.TypeMapRefreshInterval = settings.GatewayRefresh);
             var attempts = 0;
             client.UseConnectionRetryFilter(async (_, token) =>
             {
                 await Task.Delay(settings.RetryDelayFor(attempts++), clock, token).ConfigureAwait(false);
                 return true;
             });
-            client.AddGatewayCountChangedHandler((_, change) => view.SetLink(change.NumberOfConnectedGateways > 0 ? new PoolLink.Connected() : new PoolLink.Connecting()));
+            client.AddGatewayCountChangedHandler((_, change) => link.Gateways(change.NumberOfConnectedGateways > 0));
             client.UseTls(certificate, options =>
             {
                 options.RemoteCertificateMode = RemoteCertificateMode.RequireCertificate;
                 options.RemoteCertificateValidation = (remote, _, _) => Admit(validator.Validate(remote), view);
             });
         });
-        return new OrleansPoolClient(poolId, builder.Build(), view, certificates, new DateTimeOffset(certificate.NotAfter.ToUniversalTime()), new DateTimeOffset(ca.NotAfter.ToUniversalTime()), settings.StopBudget, loggers.CreateLogger<OrleansPoolClient>());
+        return new OrleansPoolClient(poolId, builder.Build(), view, link, certificates, new DateTimeOffset(certificate.NotAfter.ToUniversalTime()), new DateTimeOffset(ca.NotAfter.ToUniversalTime()), settings.StopBudget, loggers.CreateLogger<OrleansPoolClient>());
     }
 
     private static bool Admit(CertificateVerdict verdict, PoolClientView view)

@@ -13,6 +13,11 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Envelope;
 
+internal interface IPoolObserverRegistrations
+{
+    Task WhenRegisteredAsync(string poolId, CancellationToken cancellationToken);
+}
+
 internal sealed partial class PoolObserverRegistrar(
     IPoolClientRoster roster,
     PoolHostObservers observers,
@@ -21,7 +26,7 @@ internal sealed partial class PoolObserverRegistrar(
     IReplicaPhase phase,
     ISafeModeState safeMode,
     TimeProvider clock,
-    ILogger<PoolObserverRegistrar> logger) : BackgroundService
+    ILogger<PoolObserverRegistrar> logger) : BackgroundService, IPoolObserverRegistrations
 {
     private readonly SemaphoreSlim round = new(1, 1);
 

@@ -366,7 +366,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     [Fact]
     public async Task A_rotated_token_ends_the_pool_process_with_exit_code_0_and_a_line_that_names_the_rotation_and_no_Error()
     {
-        await container.NewLossRecovery(Substitute.For<IPluginInstanceManager>()).StartAsync(CancellationToken.None);
+        await container.NewSessionLossCleanup().StartAsync(CancellationToken.None);
         var process = await container.StartExternalPoolAsync(External);
         var external = await container.ExternalReplicaAsync(External);
 
@@ -377,15 +377,15 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
 
         container.HoldsNoExternalToken(process.ErrorText).Should().BeTrue("the pool writes no token");
         await container.PassGraceOfLostPoolAsync(External);
-        await container.Logs.WhenLoggedAsync((_, message) => message.StartsWith($"Pool {External} was ", StringComparison.Ordinal)).WaitAsync(HangGuard);
+        await container.Logs.WhenLoggedAsync((_, message) => message.StartsWith($"The session of pool {External} was ", StringComparison.Ordinal)).WaitAsync(HangGuard);
         closed.Should().BeTrue();
         exitCode.Should().Be(0);
         process.ErrorText.Should().Contain($"The backend asked the pool {External} to shut down: its token was rotated. The pool ends with exit code 0.");
         process.ErrorText.Should().NotContain("fail:").And.NotContain("crit:").And.NotContain("The session ended with");
-        var walk = container.Logs.Categorized.Single(entry => entry.Category == typeof(PoolLossRecovery).FullName && entry.Message.StartsWith($"Pool {External} was ", StringComparison.Ordinal));
+        var walk = container.Logs.Categorized.Single(entry => entry.Category == typeof(PoolSessionLossCleanup).FullName && entry.Message.StartsWith($"The session of pool {External} was ", StringComparison.Ordinal));
         walk.Level.Should().Be(LogLevel.Information);
-        walk.Message.Should().Be($"Pool {External} was closed (its token was rotated); restarting its 0 plugin instances.");
-        container.Logs.Categorized.Should().NotContain(entry => entry.Category == typeof(PoolLossRecovery).FullName && entry.Level >= LogLevel.Warning);
+        walk.Message.Should().Be($"The session of pool {External} was closed (its token was rotated); the bindings it held ended (0 of them for instances).");
+        container.Logs.Categorized.Should().NotContain(entry => entry.Category == typeof(PoolSessionLossCleanup).FullName && entry.Level >= LogLevel.Warning);
         container.ExternalSessions.TryTakeCloseReason(external.ReplicaId, out _).Should().BeFalse("the walk took the reason");
     }
 
@@ -457,7 +457,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         _records.MarkBootFinished();
         return new(
             container.Services.GetRequiredService<IMisplacedScopes>(), manager, _records, new SafeModeState(false, null),
-            Options.Create(new PluginsOptions()), convergenceTime, NullLogger<PluginPoolAssignmentConvergence>.Instance, _lifetime, manager);
+            Options.Create(new PluginsOptions()), convergenceTime, NullLogger<PluginPoolAssignmentConvergence>.Instance, _lifetime);
     }
 
     private PluginInstance Instance() => new(_instanceId, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow);

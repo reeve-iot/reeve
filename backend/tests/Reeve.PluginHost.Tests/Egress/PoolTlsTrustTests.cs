@@ -58,7 +58,7 @@ public sealed class PoolTlsTrustTests
         var call = rig.Backend.Calls.Should().ContainSingle().Subject;
         call.Target.Should().Be(EgressTargets.TlsRoots);
         call.Request.Should().Be(new InstanceRef(rig.InstanceId));
-        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolTlsTrust.RootsDeadline, null, PoolOwners.Instance(rig.InstanceId), Class: PoolCallClass.Urgent));
+        (call.Options with { Route = null }).Should().Be(new PoolCallOptions(PoolTlsTrust.RootsDeadline, null, PoolOwners.Instance(rig.InstanceId), Class: PoolCallClass.Urgent));
     }
 
     [Fact]

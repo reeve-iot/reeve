@@ -724,6 +724,35 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
+    public async Task UpdateInstanceAsync_enabling_answers_once_the_instance_manager_saw_it_start_like_a_create_or_an_enable()
+    {
+        var factory = CreateFactory("plugin.test");
+        var (service, _) = CreateService(
+            nameof(UpdateInstanceAsync_enabling_answers_once_the_instance_manager_saw_it_start_like_a_create_or_an_enable),
+            new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory });
+        var created = await service.CreateInstanceAsync(actorUserId,
+            new CreatePluginInstanceRequest("plugin.test", "Adapter", false, new Dictionary<string, string> { ["host"] = "h" }),
+            CancellationToken.None);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pluginInstanceManager.WhenStartedAsync(created.Id, "plugin.test", Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            asked.TrySetResult();
+            return started.Task;
+        });
+
+        var update = service.UpdateInstanceAsync(actorUserId, created.Id,
+            new UpdatePluginInstanceRequest("Adapter", true, new Dictionary<string, string> { ["host"] = "h" }),
+            CancellationToken.None);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var answeredBeforeTheStart = update.IsCompleted;
+        started.SetResult();
+        await update.WaitAsync(TimeSpan.FromSeconds(30));
+
+        answeredBeforeTheStart.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task UpdateInstanceAsync_disabling_holds_the_workloads_before_the_plugin_stops()
     {
         var factory = CreateFactory("plugin.test");

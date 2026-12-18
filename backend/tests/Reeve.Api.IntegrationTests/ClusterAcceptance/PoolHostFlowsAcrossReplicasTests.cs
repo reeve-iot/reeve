@@ -40,12 +40,11 @@ public sealed class PoolHostFlowsAcrossReplicasTests(ClusterAcceptanceFactory fa
             done.RootElement.GetProperty("done").GetBoolean().Should().BeTrue("the flow that another replica relayed to the host finished through the replica that received the request");
             var instanceId = done.RootElement.GetProperty("pluginInstanceId").GetGuid();
             rig.Track(instanceId);
-            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {process.ProcessId}"), PoolHostBounds.PoolStart, "the instance the flow created starts in the pool process at the host");
             await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
         });
     }
 
-    [Fact]
+    [Fact(Skip = "Action flows of supervised instances need grain scopes, task reeve-qd8q.11; until then their start is refused flow_unavailable_for_supervised_instance.")]
     public async Task An_action_flow_started_at_the_other_replica_for_an_instance_at_the_host_runs_its_submit()
     {
         await RunAsync("pool-host-action-flow", async rig =>

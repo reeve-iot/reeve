@@ -233,8 +233,9 @@ fenced or is in safe mode holds none. The client reads the pool's gateways from 
 with the backend's certificate and accepts only a silo whose certificate carries the pool row's current token. A
 rotated token rebuilds the client at once, and a pool whose silo is started with the new token is reachable again
 without a restart of the backend. The backend's certificate is valid for a year and a client is rebuilt with a new one
-30 days before it ends. The replica writes one Warning when a pool's fault changes and one Information line when the
-pool connects again.
+30 days before it ends. A pool whose silo is replaced, such as a pool process restarted on the same address, is
+connected again within about 10 seconds of the new silo becoming active, and its instances start on the new silo. The
+replica writes one Warning when a pool's fault changes and one Information line when the pool connects again.
 
 A replica that cannot connect raises `plugin.pool_not_connected` for a pool whose [required process
 count](#a-pools-required-process-count) is 1, two minutes after the fault began, so a pool that is starting or being
@@ -246,6 +247,10 @@ updated raises nothing. The text is written by the replica that sees the fault, 
   address.
 - "Replica reeve-0 refuses the certificate of a silo of pool 'garage': StaleToken ..." The silo still runs on a token
   that was rotated out, or its certificate expired. Restart the pool so it fetches a new certificate.
+- "Replica reeve-0 refuses the certificate of a silo of pool 'garage': NotIssuedByTheCa ..." The silo's certificate was
+  issued by a pool certificate authority the backend no longer holds: its row in `integration.integration_settings`
+  (`poolCluster`, `ca`) was deleted or the database was restored from a backup older than it, and the backend made a
+  new one when it started. Restart the pool so it fetches a certificate of the current authority.
 - "Replica reeve-0 finds no active gateway of pool 'garage'." No silo of the pool is registered as active.
 - "Replica reeve-0 refuses pool 'garage': build_mismatch. The pool is build X, this backend is build Y." A silo of the
   pool runs another build than the replica ([updating the pools](#updating-the-pools)).
@@ -438,6 +443,12 @@ retryable `plugin-pool-lost`, an alert is dropped and a flow call is answered `R
 type: when the host of its pool is no longer the process that owns the flow, the flow's next step ends it with an error
 that says to start it again, and where no host is known the step answers `Retry` with the text of the refusal.
 
+**A pool that only its silo serves.** When this replica holds no session of the pool, no replica reports one, and its client
+of the pool's silo is connected, the assignment is made here and the type is not verified in the pool: a build that the
+pool refuses is not refused at the assignment (`verification_refused` is a session path). The verification happens when an
+instance starts, in `host.instance.spec`, and every instance of the type then reads Refused with the verification text
+until the type is installed again or moved.
+
 ## Network egress of a pool
 
 A plugin that holds `http.outbound` reaches the network through the backend's SOCKS5 proxy, where its grant applies. A
@@ -507,6 +518,14 @@ backend started, and from the moment its session ends.
   one that was published and lost is named at once. After a type is moved, an instance whose fault names the pool it
   left is in neither list until its next start attempt, which is up to one recovery sweep
   (`Plugins:InstanceSweepInterval`, 60 seconds by default).
+- **Devices of a running instance.** The proxies of a pool one replica cannot reach read Unknown with "pool unreachable"
+  on that replica, and the instance stays recorded as running. The alert alone does not change the devices: the devices
+  of the pool's instances read Offline only while the alert is marked as lost everywhere, which is the case when no
+  replica hosts the pool, or when every serving replica reports the pool as not connected or reports a client fault for
+  it older than the alert's wait. The replicas then record the instances as Faulted with "pool unreachable". An alert that
+  names only some replicas (a gateway one replica cannot reach while another does) leaves the devices as they are. When
+  the alert clears, or stops being lost everywhere, and the pool lists the instances as running, they and their devices
+  come back.
 - **The start.** A start for a pool that is not connected does not wait: it fails at once with
   `pool_not_running` and the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected
   (pool_not_running).", and the instance starts when the pool connects or at the first sweep after. The backend
@@ -524,6 +543,13 @@ backend started, and from the moment its session ends.
   applies. An alert for a subscriber of such a type waits up to 30 seconds for the pool and is dropped, so the only
   notifier of a site does not belong in the pool whose absence it must announce. A flow step answers `Retry` or fails at
   once.
+- **A delete.** Deleting an instance whose pool this replica has no client for answers 409 ("delete unfinished"), and a
+  disable answers 503, unless the pool's Orleans membership table, which the backend stores, shows no live silo. A silo is
+  live while its row is Active and its `IAmAlive` (or start time) is not older than Orleans' own staleness bound for that
+  table, `IAmAliveTablePublishTimeout` times `NumMissedTableIAmAliveLimit` (1.5 minutes with Orleans' defaults). With no
+  live silo nothing can be running, so the stop is accepted at once. After a backend restart, while the client is still
+  connecting, a silo that keeps running its set makes the delete wait: it succeeds once the pool is connected again,
+  the silo has been silent for the bound, or the type has left the pool. A table that cannot be read counts as live.
 - **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
   verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
 
@@ -569,17 +595,33 @@ the database, admits the session, and a second dial is refused with `pool_hosted
 ([the session and the gateway's limits](#the-session-and-the-gateways-limits)). A pool that dials again after its
 session ended may be admitted by another replica, which then is the host.
 
-- **What runs where.** The plugin instances of a type that runs in a pool start on the host of the pool
-  only. A replica that is not the host skips the start without a fault, a back-off or an alert, and forwards what a
-  person, an automation or another plugin does with the running instance to the host: device commands, a resync, a
-  redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of actions and the start and
-  the end of an action, diagnostics, onboarding and notification sinks, and a camera's snapshots, streams, media origin
-  and plane ingest and the live WebRTC viewing of it, the start of a configuration, options, repair or action flow (the
+- **What runs where.** The plugin instances of a type that runs in a pool are started, stopped and reloaded by the
+  pool's supervisor inside the pool, and every serving replica of the backend sends it the set of instances to run
+  ([who drives the supervisor](../architecture/plugins.md#who-drives-the-supervisor)): there is no host of the instances,
+  any replica reaches a running instance directly, and a replica that has not yet loaded the build the cluster
+  installed sends nothing for the pool and logs that once at Information. Every replica holds a proxy for each running
+  instance of a pool it is connected to, built from what the supervisor observed, and a call to the instance (a device
+  command, a resync, a redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of
+  actions, diagnostics, onboarding, notification sinks, the observation of a workload, and a camera's snapshots, streams,
+  media origin and plane ingest) goes from the replica that took it straight to the instance, whichever replica started
+  it. The replica that shows an instance's health reads it from the instance: each read answers the last report and
+  fetches the next one, so a change of the plugin's health shows from the second read after it, without waiting for
+  the 30-second pass. The live WebRTC viewing of a camera works on the replica that issued the instance's binding only
+  until the viewer's replica carries the session.
+  The reload of an instance by the REST route and the stop of a disable or a delete go through the supervisor of its pool
+  from the replica that took the call, which audits them once. A reload the supervisor accepts answers success; the
+  replica then reads the pool's state again. Every state the supervisor reports carries an epoch that each
+  activation of the supervisor stores one higher and a number that grows with each change, and a replica ignores a report older than the last one it applied for that pool. A refusal answers 409 with the supervisor's text, a pool
+  that does not answer within the cluster's `ActionTimeBudget` less 2 s (53 s by default), or whose supervisor is deactivated during the operation, answers 504
+  `plugin_operation_unconfirmed` while the supervisor carries on, and a pool the replica has no client for answers 503
+  `plugin_pool_unreachable`. Enabling an instance writes its row and the supervisor starts it; the create, the enable, or an edit that enables it answers once the replica that took it sees the instance running or failed, or after 20 seconds. Flows of pooled instances (action, repair and options flows) are not available in this build: their start answers 400
+  `flow_unavailable_for_supervised_instance`, and their alerts, and the alerts handed to alert subscribers, offer no repair flow. What still goes to the host of the pool's session: a
+  replica that is not the host forwards the start of a configuration, options, repair or action flow (the
   host of the pool owns the flow and every later step of it goes there; where no host is known the start answers
   `not_pool_host`, 503, and a start the host took and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: the flow may have
   been started and holds one of your active flow slots until it expires, a repair flow ends by itself 15 minutes after
   its last use), a peer call from a plugin of any replica to a plugin instance of the pool (instances of a type the
-  caller lists as peers are listed from every replica), and the reload of an instance by the REST route (the host runs
+  caller lists as peers are listed from every replica), and the reload of an instance that no supervisor runs by the REST route (the host runs
   the reload, writes its audit entries and answers with its own replica id; the reload dialogue then confirms from the
   fleet health that names that replica, whichever replica serves the page, and accepts only a report the host published
   after the reload ended, and shows the loaded and pending build of the host or says it cannot read them). A reload the
@@ -659,6 +701,11 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 
 | Symptom | Cause | What to do |
 |---|---|---|
+| An instance of a pooled type reads Unknown with "pool unreachable" on one replica and Healthy on another | The first replica holds a proxy of an instance of a pool whose gateway it cannot reach (the pool's client of that replica is not connected), so the instance does not count as running there | Open the gateway port of the pool to that replica ([what "not connected" means](#what-not-connected-means)); the proxy is current again at the replica's next pass |
+| The system status lists an instance of a pooled type with a state beside its health: Starting, Running, Stopping, Backing off, Refused, Outcome unknown or Pool unreachable | The state is the pool supervisor's own. Backing off is a failed start or stop that the supervisor retries with growing delays; Refused is the replica refusing the type (see the fault text); Outcome unknown is a start or stop that did not report in its budget; Pool unreachable is an instance of a pool that is lost everywhere | Backing off and Outcome unknown need no action; fix the fault text of a Refused instance, or the pool for an unreachable one |
+| A pooled instance runs but its device commands fail and its devices stop updating after a backend replica was replaced by one with another replica id (a new pod name) | The instance's binding was issued by the replica that left, and its host calls go to that replica's id. A replica that restarts under its own id reloads the instances homed on it by itself | Reload the instance; its new binding comes from a live replica |
+| An instance reads Unknown with "starting in its pool" or "stopping in its pool" | The supervisor of the pool reports that lifecycle step in flight | Wait; a step the pool does not finish within its budget ends as a failed start with its back-off |
+| An instance of a pooled type does not start or does not follow an upgrade, and a replica logs "This replica sends no desired set to the pool" at Information | That replica loaded another version of a type than the cluster installed, or has not loaded it, so it stays silent for the pool rather than send an old build; another replica that has loaded the build sends the set | Wait until the replica has applied the upgrade, or restart it. A pool no replica sends to keeps running what it ran |
 | The devices of a pooled instance read Offline while the instance runs | The host of the pool lost the pool's session and queued an outage record for its devices. When another replica admitted the pool and started the instance before that record was written, the record lands after the start's lift | The next report of the plugin or the next start of the instance brings the devices back. Restart the instance to bring them back at once |
 
 [clustered]: running-multiple-replicas.md#plugin-pools

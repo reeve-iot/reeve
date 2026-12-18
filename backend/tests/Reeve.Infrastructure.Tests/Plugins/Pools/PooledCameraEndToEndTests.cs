@@ -243,9 +243,8 @@ public abstract class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncL
         }
 
         var observed = new ObservedReplicas(container.PoolDirectory);
-        await container.NewLossRecovery(manager, observed).StartAsync(CancellationToken.None);
-        await container.StartPublishRecoveryAsync(manager, _records);
-        await observed.FirstServedAsync(Guard).GuardedAsync("the recovery to hold the first pool");
+        await container.NewSessionLossCleanup(observed).StartAsync(CancellationToken.None);
+        await observed.FirstServedAsync(Guard).GuardedAsync("the cleanup to hold the first pool");
 
         await container.LosePoolAsync();
         var second = await container.PoolReturnsAsync();

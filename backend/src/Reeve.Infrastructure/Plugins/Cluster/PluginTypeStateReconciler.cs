@@ -30,7 +30,7 @@ public sealed partial class PluginTypeStateReconciler(ReconcileDbContextFactory 
             LogPluginTypeStateRead(logger, context.Head, context.PassNumber, context.FullLoad, installed, uninstalledCount);
         }
 
-        return new ReconcileResult(state) { Deferred = (generation, superseded) => services.GetRequiredService<IPluginTypeCatchUp>().RunAsync(generation, superseded) };
+        return new ReconcileResult(state) { Deferred = (generation, superseded) => services.GetRequiredService<IPluginTypeCatchUp>().RunAsync(generation, superseded).AfterAsync(services) };
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "plugin_type state read at head {Head} (pass {Pass}, full {Full}): {Installed} installed, {Uninstalled} uninstalled type(s).")]

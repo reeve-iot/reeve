@@ -5,6 +5,7 @@ using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginHost.Lifecycle;
 
@@ -112,17 +113,19 @@ internal sealed partial class InstanceLifecycle(
         var attempted = false;
         try
         {
-            var spec = await BoundAsync(token => specs.PullAsync(instanceId, build, generation, token)).ConfigureAwait(true) switch
+            var description = await DescribeAsync(build).ConfigureAwait(true);
+            var pulled = await BoundAsync(token => specs.PullAsync(instanceId, build, generation, description, token)).ConfigureAwait(true) switch
             {
-                InstanceSpecResult.Spec pulled => pulled.Create,
+                InstanceSpecResult.Spec issued => issued,
                 InstanceSpecResult.Refused refused => throw new StartRefused(refused.Fault),
                 var other => throw new InvalidOperationException($"The spec result {other.GetType().Name} is not a known case."),
             };
+            var spec = pulled.Create;
             binding = spec.BindingId;
             attempted = true;
             var capabilities = await BoundAsync(token => runtime.CreateAsync(spec, token)).ConfigureAwait(true);
             var health = await BoundAsync(token => runtime.StartAsync(instanceId, token)).ConfigureAwait(true);
-            var running = new Live(build, spec.BindingId, capabilities, HealthOf(health), Interlocked.Increment(ref tokens));
+            var running = new Live(build, spec.BindingId, pulled.HomeReplicaId, capabilities, HealthOf(health), Interlocked.Increment(ref tokens));
             Volatile.Write(ref live, running);
             await RestoreAsync(carried).ConfigureAwait(true);
             return RunningState(running);
@@ -133,6 +136,22 @@ internal sealed partial class InstanceLifecycle(
             Volatile.Write(ref live, null);
             await AbandonAsync(attempted, binding).ConfigureAwait(true);
             return new InstanceState.Failed(FaultOf(exception));
+        }
+    }
+
+    private async Task<TypeDescription> DescribeAsync(InstanceBuild build)
+    {
+        try
+        {
+            return new TypeDescription.Described(await BoundAsync(token => runtime.DescribeAsync(build, token)).ConfigureAwait(true));
+        }
+        catch (PoolCallException exception) when (DescribeFaults.Judges(exception.Code))
+        {
+            return exception.Code switch
+            {
+                PluginCallCodes.TypeNotFound => new TypeDescription.NotExported(new DescribeRefusal(exception.Code, exception.Message)),
+                _ => throw new StartRefused(new Fault(InstanceFaults.NotStartable, exception.Message, exception.Data)),
+            };
         }
     }
 
@@ -260,7 +279,8 @@ internal sealed partial class InstanceLifecycle(
             running.Build,
             JsonSerializer.SerializeToUtf8Bytes(running.Capabilities.Facts, PoolPluginJson.Default.InstanceFacts),
             running.Health,
-            running.Incarnation);
+            running.Incarnation,
+            running.Home);
 
     private static InstanceHealth HealthOf(PluginHealthReport report) =>
         new(Enum.Parse<InstanceHealthStatus>(report.Status.ToString()), report.Message, report.CheckedAtUtc);
@@ -294,7 +314,7 @@ internal sealed partial class InstanceLifecycle(
     [LoggerMessage(Level = LogLevel.Debug, Message = "A cleanup step of the instance {InstanceId} failed.")]
     private static partial void LogCleanupFailed(ILogger logger, Exception exception, Guid instanceId);
 
-    private sealed record Live(InstanceBuild Build, Guid Binding, InstanceCapabilities Capabilities, InstanceHealth Health, long Incarnation);
+    private sealed record Live(InstanceBuild Build, Guid Binding, string Home, InstanceCapabilities Capabilities, InstanceHealth Health, long Incarnation);
 
     private sealed class StartRefused(Fault fault) : Exception(fault.Message)
     {

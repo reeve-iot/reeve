@@ -371,44 +371,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_lost_pool_that_connects_from_outside_has_its_instances_stopped_and_reported_without_a_wait()
-    {
-        var second = await rig.AddPoolAsync("second");
-        rig.Assignments.Assign(FixtureTypeId, "second");
-        InstallPoolFixture();
-        SetConfig();
-        manager = NewManager(pooledTypes: ManagerTypesAssigned());
-        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
-        var restarting = Substitute.For<IPluginInstanceManager>();
-        var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        restarting.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(async call =>
-        {
-            var result = await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
-            restarted.TrySetResult(result);
-            return result;
-        });
-        var seen = new CountingPublications(rig.Publications);
-        var loss = new PoolLossRecovery(seen, rig.Bindings, restarting, Substitute.For<IExternalPoolSessions>(), Substitute.For<IPoolLossOutage>(), NullLogger<PoolLossRecovery>.Instance);
-        using var lossService = loss;
-        await loss.StartAsync(CancellationToken.None);
-        await seen.WhenSeenAsync(2).WaitAsync(HangGuard);
-
-        try
-        {
-            await second.LoseAsync();
-            var result = await restarted.Task.WaitAsync(HangGuard);
-
-            result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Contain("the pool 'second' is not connected");
-            manager.IsInstanceRunning(_instanceId).Should().BeFalse("the instance was stopped");
-            manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning);
-        }
-        finally
-        {
-            await loss.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
-        }
-    }
-
-    [Fact]
     public async Task A_failure_of_another_kind_ends_the_stretch_and_the_next_start_without_a_pool_is_reported_in_full_again()
     {
         var logger = new RecordingLogger<PluginInstanceManager>();

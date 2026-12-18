@@ -274,7 +274,7 @@ public sealed class HostCallsTests
 
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, BindingId));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, new PoolRoute.Binding(BindingId)));
     }
 
     [Fact]
@@ -289,7 +289,7 @@ public sealed class HostCallsTests
 
         caller.Options.Take(2).Should().OnlyContain(options =>
             options.Owner == PoolOwners.Instance(InstanceId) && options.Binding == BindingId && options.Lane == PoolOwners.Lane(BindingId) && options.Lane != PoolOwners.Instance(InstanceId));
-        caller.Options[2].Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, BindingId));
+        caller.Options[2].Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, new PoolRoute.Binding(BindingId)));
     }
 
     [Fact]
@@ -302,8 +302,8 @@ public sealed class HostCallsTests
         await calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options[0].Should().Be(new PoolCallOptions(PoolDeadlines.Call, PoolOwners.Lane(BindingId), PoolOwners.Type("Vendor.Thing"), PoolCallClass.Normal, BindingId));
-        caller.Options[1].Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Type("Vendor.Thing"), PoolCallClass.Normal, BindingId));
+        caller.Options[0].Should().Be(new PoolCallOptions(PoolDeadlines.Call, PoolOwners.Lane(BindingId), PoolOwners.Type("Vendor.Thing"), PoolCallClass.Normal, new PoolRoute.Binding(BindingId)));
+        caller.Options[1].Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Type("Vendor.Thing"), PoolCallClass.Normal, new PoolRoute.Binding(BindingId)));
     }
 
     [Fact]

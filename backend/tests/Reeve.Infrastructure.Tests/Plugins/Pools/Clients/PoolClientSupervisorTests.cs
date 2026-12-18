@@ -1,4 +1,6 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -59,6 +61,27 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
 
         factory.Created.Should().ContainSingle();
         clients.For("garage").Should().BeOfType<PoolClientResult.NotConnected>();
+    }
+
+    [Fact]
+    public async Task A_replica_host_whose_run_already_disposed_its_container_is_stopped_again_by_its_retirement_without_failing()
+    {
+        phase.Set(ReplicaPhase.Serving);
+        SetPools(Hashes);
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Services.AddSingleton(_ => clients);
+        builder.Services.AddSingleton(services => new PoolClientSupervisor(services.GetRequiredService<PoolClients>(), phase, generations, safeMode, clock, NullLogger<PoolClientSupervisor>.Instance));
+        builder.Services.AddHostedService(services => services.GetRequiredService<PoolClientSupervisor>());
+        using var host = builder.Build();
+        var running = host.RunAsync();
+        await phase.Waiting;
+
+        host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+        await running;
+        var retiring = () => host.StopAsync(CancellationToken.None);
+
+        await retiring.Should().NotThrowAsync();
+        factory.Created.Should().ContainSingle().Which.Disposed.Should().BeTrue();
     }
 
     [Fact]

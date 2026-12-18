@@ -47,8 +47,9 @@ E2E_POOL_IMAGE_DIGEST="$(docker inspect -f '{{range .RepoDigests}}{{println .}}{
 export E2E_POOL_IMAGE_DIGEST
 if [[ -n "${GITHUB_ENV:-}" ]]; then echo "E2E_POOL_IMAGE_DIGEST=${E2E_POOL_IMAGE_DIGEST}" >> "${GITHUB_ENV}"; fi
 
-echo "==> docker compose up"
-docker compose up -d "${COMPOSE_BUILD_ARGS[@]}"
+echo "==> docker compose up, without the default pool until its row exists"
+mapfile -t STACK_SERVICES < <(docker compose config --services | grep -vx default-pool)
+docker compose up -d "${COMPOSE_BUILD_ARGS[@]}" "${STACK_SERVICES[@]}"
 
 echo
 echo "==> waiting for the backend to answer on 127.0.0.1:${BACKEND_PORT:-5000}"
@@ -68,6 +69,10 @@ echo "==> seeding the default pool row the pool process dials with"
 curl -sf -o /dev/null -m 60 -X POST -H 'Content-Type: application/json' -d '{}' \
   "http://127.0.0.1:${BACKEND_PORT:-5000}/api/test/plugins/pools/default" \
   || { echo 'seeding the default pool row was refused' >&2; docker compose logs --no-color --tail 60 backend >&2 || true; exit 1; }
+
+echo
+echo "==> starting the default pool"
+docker compose up -d --no-build --no-deps default-pool
 
 echo
 echo "==> waiting for the default pool to be admitted"

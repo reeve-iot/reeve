@@ -3,7 +3,9 @@ using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using Reeve.Application.Plugins;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.PluginHost.Grains.Supervision;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -436,7 +438,59 @@ public sealed partial class PluginInstanceManager
         }
     }
 
-    private Task<CallExit> ExecuteAsync(Guid id, InstanceLane lane, LaneOperation operation) => operation.Kind switch
+    private Task<CallExit> ExecuteAsync(Guid id, InstanceLane lane, LaneOperation operation) =>
+        operation.Kind != LaneRequestKind.Forget && OwnedBySupervisor(id) ? SupervisedExitAsync(id, operation) : ExecuteInProcessAsync(id, lane, operation);
+
+    private async Task<CallExit> SupervisedExitAsync(Guid id, LaneOperation operation)
+    {
+        EnsurePooledInstances();
+        return operation.Kind switch
+        {
+            LaneRequestKind.Start => await SupervisedStartAsync(id, operation.StartToken).ConfigureAwait(false),
+            LaneRequestKind.Restart or LaneRequestKind.Reload => SupervisedExitOf(id, await OperateSupervisedAsync(id, PoolOperationKind.Reload, operation.StartToken).ConfigureAwait(false), PoolOperationKind.Reload),
+            LaneRequestKind.Stop => SupervisedExitOf(id, await OperateSupervisedAsync(id, PoolOperationKind.Stop, operation.StopToken).ConfigureAwait(false), PoolOperationKind.Stop),
+            LaneRequestKind.ReloadForGrant or LaneRequestKind.ReloadForPool => new CallExit(new CallResult.NotApplicable(), null),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
+    }
+
+    private Task<PoolOperation> OperateSupervisedAsync(Guid id, PoolOperationKind kind, CancellationToken cancellationToken) =>
+        pooledInstances!.OperateAsync(id, kind, cancellationToken);
+
+    private async Task<CallExit> SupervisedStartAsync(Guid id, CancellationToken cancellationToken) =>
+        await pooledInstances!.WhenStartedAsync(id, PluginLifecycleCall.Budget, cancellationToken).ConfigureAwait(false) switch
+        {
+            PooledStart.Running => new CallExit(new CallResult.Ok(null), null),
+            PooledStart.Failed failed => FailedSupervised(PoolOperationKind.Start, failed.Fault.Message, new InvalidOperationException(failed.Fault.Message)),
+            PooledStart.Unconfirmed => StartUnconfirmed(id),
+            var other => throw new InvalidOperationException($"The pooled start {other.GetType().Name} is not a known case."),
+        };
+
+    private static CallExit StartUnconfirmed(Guid id)
+    {
+        var reason = $"Plugin instance {id} did not run in its pool within {PluginLifecycleCall.Budget.TotalSeconds:0} seconds; its pool supervisor carries on.";
+        return FailedSupervised(PoolOperationKind.Start, reason, new PluginOperationUnconfirmedException(reason));
+    }
+
+    private static CallExit SupervisedExitOf(Guid id, PoolOperation answer, PoolOperationKind kind) => (answer, kind) switch
+    {
+        (PoolOperation.Accepted, PoolOperationKind.Stop) => new CallExit(new CallResult.Stopped(), null),
+        (PoolOperation.Accepted, _) => new CallExit(new CallResult.Ok(null), null),
+        (PoolOperation.NotPlaced, PoolOperationKind.Stop) => new CallExit(new CallResult.Stopped(), null),
+        (PoolOperation.Refused { Code: OperatorCodes.NotRunning }, _) => new CallExit(new CallResult.Gone(), ExceptionDispatchInfo.Capture(new PluginInstanceNotRunningException(id))),
+        (PoolOperation.Refused refused, PoolOperationKind.Stop) => FailedSupervised(kind, refused.Message, new PluginOperationUnconfirmedException(refused.Message)),
+        (PoolOperation.Refused refused, _) => FailedSupervised(kind, refused.Message, new InvalidOperationException(refused.Message)),
+        (PoolOperation.Unconfirmed unconfirmed, _) => FailedSupervised(kind, unconfirmed.Reason, new PluginOperationUnconfirmedException(unconfirmed.Reason)),
+        (PoolOperation.NotPlaced notPlaced, _) => FailedSupervised(kind, notPlaced.Reason, new InvalidOperationException(notPlaced.Reason)),
+        (PoolOperation.Unreachable unreachable, _) => FailedSupervised(kind, unreachable.Reason, new PluginPoolUnreachableException(unreachable.Reason)),
+        _ => throw new InvalidOperationException($"The pool operation answer {answer.GetType().Name} is not a known case."),
+    };
+
+    private static CallExit FailedSupervised(PoolOperationKind kind, string reason, Exception failure) => new(
+        kind == PoolOperationKind.Stop ? new CallResult.FailedToStop(reason, null) : new CallResult.Failed(reason, null),
+        ExceptionDispatchInfo.Capture(failure));
+
+    private Task<CallExit> ExecuteInProcessAsync(Guid id, InstanceLane lane, LaneOperation operation) => operation.Kind switch
     {
         LaneRequestKind.Start => operation.MayStart
             ? StartInstanceInternalAsync(id, lane, operation)
