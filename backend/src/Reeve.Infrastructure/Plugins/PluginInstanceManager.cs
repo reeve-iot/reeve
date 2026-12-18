@@ -249,7 +249,7 @@ public sealed partial class PluginInstanceManager(
     {
         if (pooledInstances is { } pooled && pooled.ServesLiveType(pluginTypeId))
         {
-            await pooled.WhenRunningAsync(instanceId, StartedWait, cancellationToken).ConfigureAwait(false);
+            await pooled.WhenStartedAsync(instanceId, StartedWait, cancellationToken).ConfigureAwait(false);
         }
     }
 

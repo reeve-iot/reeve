@@ -38,7 +38,7 @@ public sealed class SupervisedInstanceManagerTests
     [Fact]
     public async Task A_start_of_an_instance_its_pool_supervisor_runs_waits_for_its_proxy_and_loads_nothing_in_process()
     {
-        pooled.WhenRunningAsync(owned, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(true);
+        pooled.WhenStartedAsync(owned, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(new PooledStart.Running());
 
         var result = await manager.StartInstanceWithResultAsync(owned, CancellationToken.None);
 
@@ -50,12 +50,25 @@ public sealed class SupervisedInstanceManagerTests
     [Fact]
     public async Task A_start_whose_proxy_does_not_appear_within_its_deadline_fails_as_unconfirmed()
     {
-        pooled.WhenRunningAsync(owned, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(false);
+        pooled.WhenStartedAsync(owned, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(new PooledStart.Unconfirmed());
 
         var start = () => manager.StartInstanceAsync(owned, CancellationToken.None);
 
         (await manager.StartInstanceWithResultAsync(owned, CancellationToken.None)).Should().BeOfType<CallResult.Failed>();
         await start.Should().ThrowAsync<PluginOperationUnconfirmedException>();
+    }
+
+    [Fact]
+    public async Task A_start_that_fails_in_its_pool_fails_with_the_fault_of_the_pool_and_is_not_unconfirmed()
+    {
+        var fault = new Reeve.PluginHost.Grains.Fault(InstanceFaults.StartFailed, "The plugin threw on start.", new Dictionary<string, string>());
+        pooled.WhenStartedAsync(owned, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(new PooledStart.Failed(fault));
+
+        var result = await manager.StartInstanceWithResultAsync(owned, CancellationToken.None);
+        var start = () => manager.StartInstanceAsync(owned, CancellationToken.None);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be("The plugin threw on start.");
+        (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Should().NotBeOfType<PluginOperationUnconfirmedException>();
     }
 
     [Fact]

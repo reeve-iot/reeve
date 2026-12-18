@@ -16,7 +16,7 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
 
     private readonly Dictionary<Guid, Held> held = [];
     private readonly Dictionary<Guid, (string PoolId, InstanceState State)> states = [];
-    private readonly List<(Guid InstanceId, TaskCompletionSource Signal)> waiting = [];
+    private readonly List<(Guid InstanceId, long Floor, TaskCompletionSource<PooledStart> Signal)> waiting = [];
     private readonly Dictionary<string, long> observedAt = new(StringComparer.Ordinal);
     private readonly List<(string PoolId, long Generation, TaskCompletionSource Signal)> generationWaiting = [];
 
@@ -50,13 +50,16 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
                 Keep(poolId, instanceId, state);
             }
 
-            foreach (var waiter in waiting.Where(waiter => held.ContainsKey(waiter.InstanceId)).ToList())
+            observedAt[poolId] = Math.Max(observedAt.GetValueOrDefault(poolId), observed.Generation);
+            foreach (var waiter in waiting.ToList())
             {
-                waiting.Remove(waiter);
-                waiter.Signal.TrySetResult();
+                if (Settled(waiter.InstanceId, waiter.Floor) is { } settled)
+                {
+                    waiting.Remove(waiter);
+                    waiter.Signal.TrySetResult(settled);
+                }
             }
 
-            observedAt[poolId] = Math.Max(observedAt.GetValueOrDefault(poolId), observed.Generation);
             foreach (var waiter in generationWaiting.Where(waiter => waiter.PoolId == poolId && waiter.Generation <= observed.Generation).ToList())
             {
                 generationWaiting.Remove(waiter);
@@ -116,22 +119,30 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         }
     }
 
-    public Task WhenRunningAsync(Guid instanceId, CancellationToken cancellationToken)
+    public Task<PooledStart> WhenStartedAsync(Guid instanceId, long floor, CancellationToken cancellationToken)
     {
-        TaskCompletionSource signal;
+        TaskCompletionSource<PooledStart> signal;
         lock (gate)
         {
-            if (held.TryGetValue(instanceId, out var found) && found.Instance.Reachable)
+            if (Settled(instanceId, floor) is { } settled)
             {
-                return Task.CompletedTask;
+                return Task.FromResult(settled);
             }
 
-            signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            waiting.Add((instanceId, signal));
+            signal = new TaskCompletionSource<PooledStart>(TaskCreationOptions.RunContinuationsAsynchronously);
+            waiting.Add((instanceId, floor, signal));
         }
 
-        return AwaitAsync(instanceId, signal, cancellationToken);
+        return AwaitAsync(signal, cancellationToken);
     }
+
+    private PooledStart? Settled(Guid instanceId, long floor) =>
+        (held.TryGetValue(instanceId, out var found) && found.Instance.Reachable, states.GetValueOrDefault(instanceId)) switch
+        {
+            (true, _) => new PooledStart.Running(),
+            (false, (var poolId, InstanceState.Failed failed)) when observedAt.GetValueOrDefault(poolId) >= floor => new PooledStart.Failed(failed.Fault),
+            _ => null,
+        };
 
     public async Task WhenObservedAtAsync(string poolId, long generation, CancellationToken cancellationToken)
     {
@@ -162,11 +173,11 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         }
     }
 
-    private async Task AwaitAsync(Guid instanceId, TaskCompletionSource signal, CancellationToken cancellationToken)
+    private async Task<PooledStart> AwaitAsync(TaskCompletionSource<PooledStart> signal, CancellationToken cancellationToken)
     {
         try
         {
-            await signal.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await signal.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

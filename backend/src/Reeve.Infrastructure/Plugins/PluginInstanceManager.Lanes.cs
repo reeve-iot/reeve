@@ -457,15 +457,19 @@ public sealed partial class PluginInstanceManager
     private Task<PoolOperation> OperateSupervisedAsync(Guid id, PoolOperationKind kind, CancellationToken cancellationToken) =>
         pooledInstances!.OperateAsync(id, kind, cancellationToken);
 
-    private async Task<CallExit> SupervisedStartAsync(Guid id, CancellationToken cancellationToken)
-    {
-        if (await pooledInstances!.WhenRunningAsync(id, PluginLifecycleCall.Budget, cancellationToken).ConfigureAwait(false))
+    private async Task<CallExit> SupervisedStartAsync(Guid id, CancellationToken cancellationToken) =>
+        await pooledInstances!.WhenStartedAsync(id, PluginLifecycleCall.Budget, cancellationToken).ConfigureAwait(false) switch
         {
-            return new CallExit(new CallResult.Ok(null), null);
-        }
+            PooledStart.Running => new CallExit(new CallResult.Ok(null), null),
+            PooledStart.Failed failed => FailedSupervised(PoolOperationKind.Start, failed.Fault.Message, new InvalidOperationException(failed.Fault.Message)),
+            PooledStart.Unconfirmed => StartUnconfirmed(id),
+            var other => throw new InvalidOperationException($"The pooled start {other.GetType().Name} is not a known case."),
+        };
 
-        var unconfirmed = new PluginOperationUnconfirmedException($"Plugin instance {id} did not run in its pool within {PluginLifecycleCall.Budget.TotalSeconds:0} seconds; its pool supervisor carries on.");
-        return new CallExit(new CallResult.Failed(unconfirmed.Message, null), ExceptionDispatchInfo.Capture(unconfirmed));
+    private static CallExit StartUnconfirmed(Guid id)
+    {
+        var reason = $"Plugin instance {id} did not run in its pool within {PluginLifecycleCall.Budget.TotalSeconds:0} seconds; its pool supervisor carries on.";
+        return FailedSupervised(PoolOperationKind.Start, reason, new PluginOperationUnconfirmedException(reason));
     }
 
     private static CallExit SupervisedExitOf(Guid id, PoolOperation answer, PoolOperationKind kind) => (answer, kind) switch

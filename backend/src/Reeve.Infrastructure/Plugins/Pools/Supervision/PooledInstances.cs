@@ -21,7 +21,7 @@ public interface IPooledInstances
 
     Task<PoolOperation> OperateAsync(Guid instanceId, PoolOperationKind kind, CancellationToken cancellationToken);
 
-    Task<bool> WhenRunningAsync(Guid instanceId, TimeSpan deadline, CancellationToken cancellationToken);
+    Task<PooledStart> WhenStartedAsync(Guid instanceId, TimeSpan deadline, CancellationToken cancellationToken);
 
     IReadOnlyList<(Guid InstanceId, string PluginTypeId, string PoolId)> Running();
 }
@@ -47,18 +47,17 @@ internal sealed class PooledInstances(IClusterGenerations generations, PluginReg
     public Task<PoolOperation> OperateAsync(Guid instanceId, PoolOperationKind kind, CancellationToken cancellationToken) =>
         operations.OperateAsync(instanceId, kind, cancellationToken);
 
-    public async Task<bool> WhenRunningAsync(Guid instanceId, TimeSpan deadline, CancellationToken cancellationToken)
+    public async Task<PooledStart> WhenStartedAsync(Guid instanceId, TimeSpan deadline, CancellationToken cancellationToken)
     {
         using var limit = new CancellationTokenSource(deadline, clock);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
-            await proxies.WhenRunningAsync(instanceId, bound.Token).ConfigureAwait(false);
-            return true;
+            return await proxies.WhenStartedAsync(instanceId, generations.Current?.Head ?? 0, bound.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            return false;
+            return new PooledStart.Unconfirmed();
         }
     }
 
