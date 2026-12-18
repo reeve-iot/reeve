@@ -62,7 +62,7 @@ public static class PoolClusterEndpoints
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
             return new RowWriteResult(await table.UpdateRowAsync(request.Entry.ToEntry(), request.ETag, request.Version.ToVersion(), cancellationToken).ConfigureAwait(false));
         });
-        Call(group, PoolClusterRoutes.MembershipIAmAlive, PoolClusterJson.Default.MembershipEntryWire, async (scope, request, stores, cancellationToken) =>
+        Call(group, PoolClusterRoutes.MembershipIAmAlive, PoolClusterJson.Default.IAmAliveRequest, async (scope, request, stores, cancellationToken) =>
         {
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
             await table.UpdateIAmAliveAsync(request.ToEntry(), cancellationToken).ConfigureAwait(false);

@@ -42,8 +42,7 @@ public sealed class PoolClusterMembershipTests : IClassFixture<PoolClusterHost>
         (await table.UpdateRow(insertedEntry, insertedEtag, inserted.Version.Next())).Should().BeFalse("the etag is stale");
 
         var alive = DateTime.UtcNow.AddMinutes(5);
-        insertedEntry.IAmAliveTime = alive;
-        await table.UpdateIAmAlive(insertedEntry);
+        await table.UpdateIAmAlive(new MembershipEntry { SiloAddress = silo, IAmAliveTime = alive });
 
         var final = await table.ReadAll();
         var (finalEntry, _) = final.Members.Should().ContainSingle().Which;

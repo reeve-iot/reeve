@@ -71,6 +71,17 @@ public sealed record InitializeMembershipRequest(bool TryInitTableVersion);
 
 public sealed record SiloRequest(string Silo);
 
+public sealed record IAmAliveRequest(string Silo, DateTime IAmAliveTime)
+{
+    public static IAmAliveRequest From(MembershipEntry entry) => new(entry.SiloAddress.ToParsableString(), entry.IAmAliveTime);
+
+    public MembershipEntry ToEntry() => new()
+    {
+        SiloAddress = MembershipWireParsing.Silo(Silo),
+        IAmAliveTime = IAmAliveTime,
+    };
+}
+
 public sealed record InsertRowRequest(MembershipEntryWire Entry, TableVersionWire Version);
 
 public sealed record UpdateRowRequest(MembershipEntryWire Entry, string ETag, TableVersionWire Version);

@@ -64,5 +64,5 @@ public sealed class HttpMembershipTable(PoolBackendClient backend) : IMembership
     public Task UpdateIAmAlive(MembershipEntry entry) => UpdateIAmAliveAsync(entry, CancellationToken.None);
 
     public Task UpdateIAmAliveAsync(MembershipEntry entry, CancellationToken cancellationToken) =>
-        backend.PostAsync(PoolClusterRoutes.MembershipIAmAlive, MembershipEntryWire.From(entry), Json.MembershipEntryWire, cancellationToken);
+        backend.PostAsync(PoolClusterRoutes.MembershipIAmAlive, IAmAliveRequest.From(entry), Json.IAmAliveRequest, cancellationToken);
 }

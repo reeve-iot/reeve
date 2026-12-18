@@ -3926,7 +3926,8 @@ number, a grain id that is not one) answers 400.
 | Certificate | `certificate` | The pool certificate authority |
 
 `initialize` runs Orleans' own initialisation for the pool's table every time, which is idempotent and creates the
-version row again when it is missing. There is no route that deletes a cluster: only the backend, when it deletes a pool,
+version row again when it is missing. `i-am-alive` carries the silo address and its time only, the two fields Orleans
+fills in the entry it hands the table for it. There is no route that deletes a cluster: only the backend, when it deletes a pool,
 removes the rows of its cluster.
 
 **The scope is the token's and nothing else.** The pool id comes from the token. No request carries a cluster id, a
