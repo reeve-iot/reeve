@@ -82,9 +82,12 @@ internal sealed class PoolOperations(
         {
             var head = kind == PoolOperationKind.Stop ? await HeadOfRowChangeAsync(instanceId, bound.Token).ConfigureAwait(false) : generations.Current!.Head;
             var answered = await SendAsync(connected, instanceId, kind, head, bound.Token).ConfigureAwait(false);
-            return kind == PoolOperationKind.Stop && answered is PoolOperation.Accepted or PoolOperation.Stale
-                ? await ConfirmStoppedAsync(connected, instanceId, head, bound.Token).ConfigureAwait(false)
-                : answered;
+            return (kind, answered) switch
+            {
+                (PoolOperationKind.Stop, PoolOperation.Accepted or PoolOperation.Stale) => await ConfirmStoppedAsync(connected, instanceId, head, bound.Token).ConfigureAwait(false),
+                (_, PoolOperation.Accepted) => await ObservedAfterAsync(connected, answered, bound.Token).ConfigureAwait(false),
+                _ => answered,
+            };
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -163,6 +166,12 @@ internal sealed class PoolOperations(
         return stopped
             ? new PoolOperation.Accepted()
             : new PoolOperation.Unconfirmed($"The instance {instanceId} is not known to have stopped in its pool; the supervisor carries on.");
+    }
+
+    private async Task<PoolOperation> ObservedAfterAsync(ConnectedPool pool, PoolOperation answered, CancellationToken cancellationToken)
+    {
+        await ObserveAsync(pool, cancellationToken).ConfigureAwait(false);
+        return answered;
     }
 
     private async Task<bool> EnsuredAtAsync(string poolId, long head, CancellationToken cancellationToken)

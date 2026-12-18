@@ -294,6 +294,31 @@ public sealed class PoolOperationsTests
     [Theory]
     [InlineData(PoolOperationKind.Reload)]
     [InlineData(PoolOperationKind.Start)]
+    public async Task An_accepted_reload_or_start_applies_the_observation_that_follows_it_so_this_replica_no_longer_reads_the_instance_starting(PoolOperationKind kind)
+    {
+        proxies.Apply(PoolId, new PoolObserved(10, "b", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])]));
+        supervisors.Observed = new PoolObserved(10, "b", [new ObservedInstance(instance, 0, new InstanceState.Failed(new Fault("instance_start_failed", "after", new Dictionary<string, string>())), [])]);
+
+        var answer = await Operations().OperateAsync(instance, kind, CancellationToken.None);
+
+        answer.Should().BeOfType<PoolOperation.Accepted>();
+        sink.Received(1).Apply(PoolId, supervisors.Observed);
+        proxies.Settling().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_refused_reload_applies_no_observation()
+    {
+        supervisors.Answer = _ => new OperatorAnswer.Refused("instance_not_running", "not running");
+
+        await Operations().OperateAsync(instance, PoolOperationKind.Reload, CancellationToken.None);
+
+        sink.DidNotReceiveWithAnyArgs().Apply(default!, default!);
+    }
+
+    [Theory]
+    [InlineData(PoolOperationKind.Reload)]
+    [InlineData(PoolOperationKind.Start)]
     public async Task A_reload_or_start_on_a_replica_that_has_read_no_generation_is_unreachable_and_throws_nothing(PoolOperationKind kind)
     {
         proxies.Apply(PoolId, new PoolObserved(1, "b", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])]));

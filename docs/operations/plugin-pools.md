@@ -602,7 +602,8 @@ session ended may be admitted by another replica, which then is the host.
   it. The health of an instance is the health the supervisor observed on its last ensure. The live WebRTC viewing of a
   camera works on the replica that issued the instance's binding only until the viewer's replica carries the session.
   The reload of an instance by the REST route and the stop of a disable or a delete go through the supervisor of its pool
-  from the replica that took the call, which audits them once. A refusal answers 409 with the supervisor's text, a pool
+  from the replica that took the call, which audits them once. Once the supervisor accepts a reload, the replica reads
+  the pool's state again before it answers, so it never answers a completed reload as an instance that stopped. A refusal answers 409 with the supervisor's text, a pool
   that does not answer within the cluster's `ActionTimeBudget` less 2 s (53 s by default) answers 504
   `plugin_operation_unconfirmed` while the supervisor carries on, and a pool the replica has no client for answers 503
   `plugin_pool_unreachable`. Enabling an instance writes its row and the supervisor starts it; the create or the enable answers once the replica that took it sees the instance running or failed, or after 20 seconds. What still goes to the host of the pool's session: a
