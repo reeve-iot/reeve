@@ -83,7 +83,8 @@ public sealed partial class ConfigFlowOrchestratorTests
         TimeProvider? submitClock = null,
         Reeve.Infrastructure.Plugins.OAuth.IPluginOAuthEgress? oauthEgress = null,
         Reeve.Application.Configuration.IDeploymentCapabilities? capabilities = null,
-        Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory? issueRegistries = null)
+        Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory? issueRegistries = null,
+        Reeve.Infrastructure.Plugins.Flows.IPluginFlows? pluginFlows = null)
     {
         auditWriter ??= Substitute.For<IAuditWriter>();
         var mgmtService = managementService ?? Substitute.For<IPluginManagementService>();
@@ -155,7 +156,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         }
 
         var resolver = typeResolver ?? new RegistryTypeResolver(registry);
-        var flows = new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager);
+        var flows = pluginFlows ?? new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager);
         var runner = new ConfigFlowEndHookRunner(
             redis, relay, flows, resolver, lifetime ?? Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
             options, time ?? TimeProvider.System, loggerFactory.CreateLogger<ConfigFlowEndHookRunner>());
@@ -1952,6 +1953,26 @@ public sealed partial class ConfigFlowOrchestratorTests
             (await orchestrator.GetPlacementAsync(TestUserId, flowId, CancellationToken.None)).Owner.Should().Be(here,
                 "every submit of the flow must reach the process that holds the plugin's work for it");
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_flow_is_placed_to_roam_exactly_when_its_type_runs_in_a_pool(bool pooled)
+    {
+        var store = new InMemoryConfigFlowStore();
+        var configFactory = new TwoStepPluginFactory();
+        var registry = BuildRegistry(configFactory);
+        var flows = Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>();
+        flows.IsPooled(configFactory.PluginTypeId).Returns(pooled);
+        flows.ConfigStartAsync(configFactory.PluginTypeId, Arg.Any<IPluginFactory>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Reeve.Infrastructure.Plugins.Flows.FlowAnswer<ConfigFlowStep>.Found(ConfigFlowStep.InfoMessage("first", "First")));
+        var orchestrator = BuildOrchestrator(store, registry, pluginFlows: flows);
+        var (flowId, _) = await orchestrator.StartAsync(TestUserId, configFactory.PluginTypeId, CancellationToken.None);
+
+        var placement = await orchestrator.GetPlacementAsync(TestUserId, flowId, CancellationToken.None);
+
+        placement.Roaming.Should().Be(pooled);
     }
 
     [Fact]

@@ -10,25 +10,23 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
 {
     private ScopeOpen? opened;
 
-    public Task Open(ScopeOpen open)
+    public async Task<CallResult> Open(ScopeOpen open)
     {
-        Forget();
-        opened = open;
-        runtime.Homes.Remember(open.Binding, open.HomeReplicaId);
-        return Task.CompletedTask;
+        await ForgetAsync().ConfigureAwait(true);
+        var result = await runtime.OpenScopeAsync(open.Opening, CancellationToken.None).ConfigureAwait(true);
+        if (result is CallResult.Ok)
+        {
+            opened = open;
+            runtime.Homes.Remember(open.Binding, open.HomeReplicaId);
+        }
+
+        return result;
     }
 
-    public Task Close()
-    {
-        Forget();
-        return Task.CompletedTask;
-    }
+    public async Task Close() => await ForgetAsync().ConfigureAwait(true);
 
-    public override Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
-    {
-        Forget();
-        return Task.CompletedTask;
-    }
+    public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken) =>
+        await ForgetAsync().ConfigureAwait(true);
 
     public Task<CallResult> Call(PoolCall call, CancellationToken cancellationToken = default)
     {
@@ -41,12 +39,15 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
         return runtime.CallScopeAsync(pluginTypeId, subjectId, call, cancellationToken);
     }
 
-    private void Forget()
+    private async Task ForgetAsync()
     {
-        if (opened is { } previous)
+        if (opened is not { } previous)
         {
-            runtime.Homes.Forget(previous.Binding);
-            opened = null;
+            return;
         }
+
+        opened = null;
+        runtime.Homes.Forget(previous.Binding);
+        await runtime.Scopes.CloseAsync(previous.Binding, CancellationToken.None).ConfigureAwait(true);
     }
 }

@@ -15,6 +15,17 @@ internal static class PluginPoolHostedServices
         services.AddSingleton<PooledScopes>();
         services.AddSingleton<IPooledScopes>(sp => sp.GetRequiredService<PooledScopes>());
         services.AddSingleton<IMisplacedScopes>(sp => sp.GetRequiredService<PooledScopes>());
+        services.AddSingleton<IFlowScopes>(sp => new GrainFlowScopes(
+            sp.GetRequiredService<PluginAssemblyHashes>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.IPoolFileOffers>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.GrainPoolCallers>(),
+            sp.GetRequiredService<PooledBindings>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess>(),
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<PluginsOptions>>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolCalls>().Failures,
+            sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>().ReplicaId,
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GrainFlowScopes>>()));
         return services;
     }
 

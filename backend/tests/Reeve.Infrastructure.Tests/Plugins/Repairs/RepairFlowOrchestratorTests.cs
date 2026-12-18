@@ -53,8 +53,8 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         await services.DisposeAsync();
     }
 
-    private RepairFlowOrchestrator Build(PluginRegistry registry, Reeve.Application.Repairs.IRepairFlowSessionStore? store = null) =>
-        new(new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager),
+    private RepairFlowOrchestrator Build(PluginRegistry registry, Reeve.Application.Repairs.IRepairFlowSessionStore? store = null, Reeve.Infrastructure.Plugins.Flows.IPluginFlows? pluginFlows = null) =>
+        new(pluginFlows ?? new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager),
             services.GetRequiredService<IServiceScopeFactory>(), clock,
             NullLogger<RepairFlowOrchestrator>.Instance, store ?? new InMemoryRepairFlowSessionStore(clock), relay,
             new EphemeralDataProtectionProvider(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
@@ -125,6 +125,25 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
 
         result.FirstStep.Id.Should().Be("confirm-restart",
             "the registry-factory fallback must still resolve repair flows for non-isolated / not-currently-running instances");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_repair_flow_is_placed_to_roam_exactly_when_its_type_runs_in_a_pool(bool pooled)
+    {
+        var (_, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter");
+        var flows = Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>();
+        flows.IsPooled("factory-plugin").Returns(pooled);
+        flows.RepairStartAsync(Arg.Any<Guid>(), "factory-plugin", "restart_adapter", Arg.Any<CancellationToken>())
+            .Returns(Reeve.Infrastructure.Plugins.Flows.FlowAnswer<ConfigFlowStep>.Found(ConfigFlowStep.InfoMessage("confirm-restart", "Fix it")));
+        var orchestrator = Build(EmptyRegistry(), pluginFlows: flows);
+        var userId = Guid.NewGuid();
+        var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
+
+        var placement = await orchestrator.GetPlacementAsync(userId, started.FlowId, CancellationToken.None);
+
+        placement.Roaming.Should().Be(pooled);
     }
 
     [Fact]

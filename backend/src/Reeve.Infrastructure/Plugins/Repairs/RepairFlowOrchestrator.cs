@@ -270,7 +270,7 @@ public sealed partial class RepairFlowOrchestrator(
     public async Task<FlowPlacement> GetPlacementAsync(Guid userId, string flowId, CancellationToken cancellationToken)
     {
         var session = await LoadAndValidateAsync(userId, flowId, cancellationToken);
-        return new FlowPlacement(session.Owner, SubmitTimeout);
+        return new FlowPlacement(session.Owner, SubmitTimeout, flows.IsPooled(session.PluginTypeId));
     }
 
     public async Task<Guid> GetIssueIdAsync(Guid userId, string flowId, CancellationToken cancellationToken) =>

@@ -27,7 +27,7 @@ public sealed class ActionFlowForwardRefusalTests
         var instanceId = Guid.NewGuid();
         orchestrator.StartActionFlowAsync(UserId, instanceId, "pair", Arg.Any<CancellationToken>())
             .ThrowsAsync(new PluginInstanceForwardRefusedException(code, "nothing ran"));
-        var controller = new PluginActionFlowController(orchestrator, Reeve.Api.Tests.Flows.StartsHere.Instance, Reeve.Api.Tests.Flows.FlowRouters.Plain())
+        var controller = new PluginActionFlowController(orchestrator)
         {
             ControllerContext = new ControllerContext
             {

@@ -11,9 +11,10 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Envelope;
 
-internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, PooledBindings bindings, TimeProvider clock, Func<IGrainFactory, IPoolGrains>? grainsOf = null) : IPoolCaller
+internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, PooledBindings bindings, TimeProvider clock, Func<IGrainFactory, IPoolGrains>? grainsOf = null, Func<IGrainFactory, IPoolScopeGrains>? scopesOf = null) : IPoolCaller
 {
     private readonly Func<IGrainFactory, IPoolGrains> grainsOf = grainsOf ?? (client => new ClusterClientGrains(client));
+    private readonly Func<IGrainFactory, IPoolScopeGrains> scopesOf = scopesOf ?? (client => new ClusterClientScopeGrains(client));
 
     public async Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
@@ -36,6 +37,33 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && resolved.Binding is { } binding && binding.Ended.IsCancellationRequested)
         {
             throw BindingEnded(binding);
+        }
+    }
+
+    public bool IsConnected => clients.For(poolId) is PoolClientResult.Connected { Lost.IsCancellationRequested: false };
+
+    public async Task OpenScopeAsync(PooledBinding binding, ScopeOpen open, TimeSpan deadline, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var connected = ConnectedOf(clients.For(poolId));
+        var key = ScopeKeys.Of(binding.PluginTypeId, binding.SubjectId);
+        var result = await EnvelopeSend.RunAsync(_ => scopesOf(connected.Client).OpenAsync(key, open), deadline, clock, cancellationToken, connected.Lost).ConfigureAwait(false);
+        _ = Settle(result, connected.Lost.IsCancellationRequested);
+    }
+
+    public async Task CloseScopeAsync(PooledBinding binding, TimeSpan deadline, CancellationToken cancellationToken)
+    {
+        var connected = ConnectedOf(clients.For(poolId));
+        var key = ScopeKeys.Of(binding.PluginTypeId, binding.SubjectId);
+        using var expiry = new CancellationTokenSource(deadline, clock);
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
+        try
+        {
+            await scopesOf(connected.Client).CloseAsync(key).WaitAsync(bound.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            throw new PoolCallException(PoolCallCodes.SessionEnded, $"The scope of the pool {poolId} could not be closed: {exception.GetType().Name}.");
         }
     }
 
@@ -84,9 +112,12 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
             : bytes;
     }
 
-    private TResponse Read<TResponse>(CallResult result, JsonTypeInfo<TResponse> responseInfo, bool connectionLost) => result switch
+    private TResponse Read<TResponse>(CallResult result, JsonTypeInfo<TResponse> responseInfo, bool connectionLost) =>
+        Deserialize(Settle(result, connectionLost), responseInfo);
+
+    private ReadOnlyMemory<byte> Settle(CallResult result, bool connectionLost) => result switch
     {
-        CallResult.Ok ok => Deserialize(ok.Payload, responseInfo),
+        CallResult.Ok ok => ok.Payload,
         CallResult.Failed failed => throw PoolCallException.Cut(failed.Fault.Code, failed.Fault.Message, failed.Fault.Data),
         CallResult.NotRunning => throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance or scope the call names is not running in the pool {poolId}."),
         CallResult.Unreachable => throw new PoolCallException(PoolCallCodes.SessionEnded, $"The pool {poolId} could not be reached; the call was not sent."),

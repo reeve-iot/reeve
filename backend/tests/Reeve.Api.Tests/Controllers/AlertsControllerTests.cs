@@ -110,7 +110,7 @@ public sealed class AlertsControllerTests
     }
 
     [Fact]
-    public async Task An_alert_of_a_supervised_instance_offers_no_repair_flow_and_one_of_another_instance_keeps_its_offer()
+    public async Task An_alert_of_a_supervised_instance_offers_its_repair_flow_as_one_of_another_instance_does()
     {
         var supervised = Guid.NewGuid();
         var other = Guid.NewGuid();
@@ -121,7 +121,7 @@ public sealed class AlertsControllerTests
         var result = await Controller(PermissionCodes.IntegrationsManage).List(null, null, null, null, null, null, null, null, null, CancellationToken.None);
 
         ((AlertListResponse)((OkObjectResult)result.Result!).Value!).Items.Select(item => (item.PluginInstanceId, item.RepairFlowId))
-            .Should().Equal((supervised, null), (other, "reauth"));
+            .Should().Equal((supervised, "reauth"), (other, "reauth"));
     }
 
     private static AlertListItem Repairable(Guid instanceId) => new(

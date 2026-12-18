@@ -6,4 +6,5 @@ namespace Reeve.PluginHost.Grains;
 public sealed record ScopeOpen(
     [property: Id(0)] Guid Binding,
     [property: Id(1)] ScopeKind Kind,
-    [property: Id(2)] string HomeReplicaId);
+    [property: Id(2)] string HomeReplicaId,
+    [property: Id(3)] ReadOnlyMemory<byte> Opening);

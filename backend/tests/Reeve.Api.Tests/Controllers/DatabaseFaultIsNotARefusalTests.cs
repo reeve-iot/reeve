@@ -40,7 +40,7 @@ public sealed class DatabaseFaultIsNotARefusalTests
         var orchestrator = Substitute.For<IConfigFlowOrchestrator>();
         orchestrator.StartActionFlowAsync(UserId, Arg.Any<Guid>(), "commission", Arg.Any<CancellationToken>())
             .Returns<Task<(string, ConfigFlowStep)>>(_ => throw fault);
-        var controller = WithUser(new PluginActionFlowController(orchestrator, Reeve.Api.Tests.Flows.StartsHere.Instance, Reeve.Api.Tests.Flows.FlowRouters.Plain()));
+        var controller = WithUser(new PluginActionFlowController(orchestrator));
 
         var act = () => controller.Start(Guid.NewGuid(), "commission", CancellationToken.None);
 
@@ -53,7 +53,7 @@ public sealed class DatabaseFaultIsNotARefusalTests
         var orchestrator = Substitute.For<IConfigFlowOrchestrator>();
         orchestrator.StartActionFlowAsync(UserId, Arg.Any<Guid>(), "commission", Arg.Any<CancellationToken>())
             .Returns<Task<(string, ConfigFlowStep)>>(_ => throw new InvalidOperationException("The plugin is not running."));
-        var controller = WithUser(new PluginActionFlowController(orchestrator, Reeve.Api.Tests.Flows.StartsHere.Instance, Reeve.Api.Tests.Flows.FlowRouters.Plain()));
+        var controller = WithUser(new PluginActionFlowController(orchestrator));
 
         var result = await controller.Start(Guid.NewGuid(), "commission", CancellationToken.None);
 

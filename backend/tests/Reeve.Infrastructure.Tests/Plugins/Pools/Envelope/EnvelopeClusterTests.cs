@@ -148,7 +148,7 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         var beforeOpen = () => ScopeProbe(replica, binding);
         (await beforeOpen.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
 
-        await replica.Client.GetGrain<ITypeScopeGrain>(key).Open(new ScopeOpen(binding.BindingId, ScopeKind.Run, replica.ReplicaId));
+        await replica.Client.GetGrain<ITypeScopeGrain>(key).Open(new ScopeOpen(binding.BindingId, ScopeKind.Run, replica.ReplicaId, ReadOnlyMemory<byte>.Empty));
         var answer = await ScopeProbe(replica, binding);
         answer.Build.Should().Be($"{binding.BindingId:N}|{subject:N}|fixture.plugin");
 
@@ -446,9 +446,9 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
 
-        await grain.Open(new ScopeOpen(first, ScopeKind.Run, "replica-a"));
+        await grain.Open(new ScopeOpen(first, ScopeKind.Run, "replica-a", ReadOnlyMemory<byte>.Empty));
         cluster.Runtime.Homes.HomeOf(first).Should().Be("replica-a");
-        await grain.Open(new ScopeOpen(second, ScopeKind.Run, "replica-b"));
+        await grain.Open(new ScopeOpen(second, ScopeKind.Run, "replica-b", ReadOnlyMemory<byte>.Empty));
         cluster.Runtime.Homes.HomeOf(first).Should().BeNull();
         cluster.Runtime.Homes.HomeOf(second).Should().Be("replica-b");
         await grain.Close();

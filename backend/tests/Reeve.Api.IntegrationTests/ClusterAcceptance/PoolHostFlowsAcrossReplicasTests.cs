@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
-using Reeve.Application.Plugins;
+using Reeve.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -11,49 +11,39 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 public sealed class PoolHostFlowsAcrossReplicasTests(ClusterAcceptanceFactory factory) : IDisposable
 {
     private const string ActionId = "pair";
+    private const string RepairFlowId = "fixture-repair";
 
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
 
     public void Dispose() => AcceptanceIdentity.Set(defaultUserId);
 
     [Fact]
-    public async Task A_configuration_flow_started_at_the_other_replica_for_a_type_in_the_pool_at_the_host_completes_through_it_and_creates_the_instance()
+    public async Task A_configuration_flow_started_at_one_replica_is_submitted_at_the_other_and_creates_the_instance()
     {
-        await RunAsync("pool-host-config-flow", async rig =>
+        await RunAsync("pool-flow-config", async rig =>
         {
-            var pool = await rig.CreatePoolAsync();
-            var process = rig.StartProcess(rig.BridgeB, pool);
-            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
-            await rig.AssignAsync(rig.B, pool);
-            await rig.WaitAssignedEverywhereAsync(pool);
-            await HostKnownAtAsync(rig, pool);
-
             using var start = await rig.StartConfigFlowAsync(rig.C, PoolHostArrangement.PluginTypeId);
             start.StatusCode.Should().Be(HttpStatusCode.OK, await start.Content.ReadAsStringAsync());
             using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
             var flowId = started.RootElement.GetProperty("flowId").GetString()!;
+
             using var submit = await rig.SubmitFlowAsync(
-                rig.C, flowId, "start", new Dictionary<string, object?> { ["host"] = "example", ["probe"] = rig.Probe.Path });
+                rig.B, flowId, "start", new Dictionary<string, object?> { ["host"] = "example", ["probe"] = rig.Probe.Path });
 
             submit.StatusCode.Should().Be(HttpStatusCode.OK, await submit.Content.ReadAsStringAsync());
             using var done = JsonDocument.Parse(await submit.Content.ReadAsStringAsync());
-            done.RootElement.GetProperty("done").GetBoolean().Should().BeTrue("the flow that another replica relayed to the host finished through the replica that received the request");
+            done.RootElement.GetProperty("done").GetBoolean().Should().BeTrue("the step ran in the pool for a flow another replica started");
             var instanceId = done.RootElement.GetProperty("pluginInstanceId").GetGuid();
             rig.Track(instanceId);
             await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
         });
     }
 
-    [Fact(Skip = "Action flows of supervised instances need grain scopes, task reeve-qd8q.11; until then their start is refused flow_unavailable_for_supervised_instance.")]
-    public async Task An_action_flow_started_at_the_other_replica_for_an_instance_at_the_host_runs_its_submit()
+    [Fact]
+    public async Task An_action_flow_of_a_pooled_instance_started_at_one_replica_runs_its_submit_at_the_other()
     {
-        await RunAsync("pool-host-action-flow", async rig =>
+        await RunAsync("pool-flow-action", async rig =>
         {
-            var pool = await rig.CreatePoolAsync();
-            var process = rig.StartProcess(rig.BridgeB, pool);
-            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
-            await rig.AssignAsync(rig.B, pool);
-            await rig.WaitAssignedEverywhereAsync(pool);
             var instanceId = await rig.CreateInstanceAsync(enabled: true);
             await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
             await PoolHostArrangement.WaitRemoteAsync(rig.C.Services, instanceId);
@@ -62,44 +52,37 @@ public sealed class PoolHostFlowsAcrossReplicasTests(ClusterAcceptanceFactory fa
             start.StatusCode.Should().Be(HttpStatusCode.OK, await start.Content.ReadAsStringAsync());
             using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
             var flowId = started.RootElement.GetProperty("flowId").GetString()!;
-            using var submit = await rig.SubmitFlowAsync(rig.C, flowId, started.RootElement.GetProperty("step").GetProperty("id").GetString()!, new Dictionary<string, object?>());
+            using var submit = await rig.SubmitFlowAsync(rig.B, flowId, started.RootElement.GetProperty("step").GetProperty("id").GetString()!, new Dictionary<string, object?>());
 
             submit.StatusCode.Should().Be(HttpStatusCode.OK, await submit.Content.ReadAsStringAsync());
             using var done = JsonDocument.Parse(await submit.Content.ReadAsStringAsync());
-            done.RootElement.GetProperty("done").GetBoolean().Should().BeTrue("the submit ran at the host that owns the flow");
+            done.RootElement.GetProperty("done").GetBoolean().Should().BeTrue("the submit ran in the pool, where the instance runs");
         });
     }
 
     [Fact]
-    public async Task A_start_for_a_pool_that_no_replica_hosts_answers_503_not_pool_host()
+    public async Task An_alert_of_a_pooled_instance_offers_its_repair_and_the_repair_flow_runs_its_steps_in_the_pool_from_either_replica()
     {
-        await RunAsync("pool-host-flow-no-host", async rig =>
+        await RunAsync("pool-flow-repair", async rig =>
         {
-            var pool = await rig.CreatePoolAsync();
-            var process = rig.StartProcess(rig.BridgeB, pool);
-            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
-            await rig.AssignAsync(rig.B, pool);
-            await rig.WaitAssignedEverywhereAsync(pool);
-            await HostKnownAtAsync(rig, pool);
-            await process.DisposeAsync();
-            await Waits.UntilAsync(
-                async () => (await rig.PoolOfAsync(rig.C, pool.Id)).HostReplicaId is null,
-                $"replica {rig.C.ReplicaId} no longer names a host of the pool {pool.Id}",
-                PoolHostBounds.PoolLossRecorded(rig.B.Services) + PoolHostBounds.StatusView(rig.C.Services));
+            var instanceId = await rig.CreateInstanceAsync(enabled: true);
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            await PoolHostArrangement.WaitRemoteAsync(rig.C.Services, instanceId);
+            var alertId = await rig.RaiseRepairableAlertAsync(instanceId, RepairFlowId);
 
-            using var start = await rig.StartConfigFlowAsync(rig.C, PoolHostArrangement.PluginTypeId);
+            var offered = await rig.C.Client.GetFromJsonAsync<AlertListResponse>("/api/alerts");
+            using var start = await rig.StartRepairFlowAsync(rig.C, alertId);
+            start.StatusCode.Should().Be(HttpStatusCode.OK, await start.Content.ReadAsStringAsync());
+            using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+            var flowId = started.RootElement.GetProperty("flowId").GetString()!;
+            using var submit = await rig.SubmitRepairFlowAsync(rig.B, alertId, flowId, started.RootElement.GetProperty("step").GetProperty("id").GetString()!);
 
-            start.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable, await start.Content.ReadAsStringAsync());
-            using var problem = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
-            problem.RootElement.GetProperty("errorCode").GetString().Should().Be(PluginInstanceNotPoolHostException.ErrorCode);
+            offered!.Items.Single(item => item.Id == alertId).RepairFlowId.Should().Be(RepairFlowId);
+            submit.StatusCode.Should().Be(HttpStatusCode.OK, await submit.Content.ReadAsStringAsync());
+            using var answered = JsonDocument.Parse(await submit.Content.ReadAsStringAsync());
+            answered.RootElement.GetProperty("message").GetString().Should().Contain("The fixture repair has no step", "the step was answered by the plugin's repair flow in the pool");
         });
     }
-
-    private static Task HostKnownAtAsync(PoolHostArrangement rig, PoolHostArrangement.HostedPool pool) =>
-        Waits.UntilAsync(
-            async () => (await rig.PoolOfAsync(rig.C, pool.Id)).HostReplicaId == rig.B.ReplicaId,
-            $"the pool list of replica {rig.C.ReplicaId} names replica {rig.B.ReplicaId} as the host",
-            PoolHostBounds.StatusView(rig.C.Services));
 
     private async Task RunAsync(string name, Func<PoolHostArrangement, Task> history)
     {
@@ -107,6 +90,10 @@ public sealed class PoolHostFlowsAcrossReplicasTests(ClusterAcceptanceFactory fa
         Exception? failure = null;
         try
         {
+            var pool = await rig.CreatePoolAsync();
+            await rig.InstallAsync();
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool);
             await history(rig);
         }
         catch (Exception exception)

@@ -72,7 +72,7 @@ public abstract class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLi
                 services.AddSingleton<IPooledBindingCleanup>(unbound);
                 services.RemoveAll<PooledPluginFlows>();
                 services.AddSingleton(provider => new PooledPluginFlows(
-                    provider.GetRequiredService<IPooledScopes>(),
+                    provider.GetRequiredService<PooledScopes>(),
                     provider.GetRequiredService<IPluginInstanceManager>(),
                     provider.GetRequiredService<PluginRegistry>(),
                     flowTime,

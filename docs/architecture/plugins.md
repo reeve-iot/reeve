@@ -4866,22 +4866,17 @@ start, submit and ended calls of an action flow) goes to the pool when the insta
 action submit for an instance that is not running answers `NotRunning` without opening a scope, and one whose type has
 no pooled factory in the registry fails with an `InvalidOperationException` that names the type.
 
-**The host of the pool owns the flow.** A flow start for a type or an instance whose pool another backend hosts is
-relayed whole, before anything is written, to the process that hosts the pool, as `configflow.start` (configuration,
-options and action) or `repairflow.start` (repair; [the relay](cluster.md#flow-starts-of-a-pooled-type-run-at-the-host-of-its-pool)).
-The host runs the start with the code it runs for a start of its own, so the flow's state, its owner and its end hook are
-written there, and every later submit, the end and the expiry route to the host as for any flow. The backend that
-received the request decides where the start runs from the host table of the type's pool, or for an action from the
-remote entry of the running instance. Where no host is known the answer is 503 `not_pool_host`. A relay that took the
-start and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: a configuration, options or action flow may have been started
-and then holds one of the user's active flow slots until it expires, and a repair flow may have been started and ends by
-itself 15 minutes after its last use. A start is never retried, and the 504 is not retried by the client either.
-
-**A flow whose owner is no longer the host of its pool.** A flow is not moved. At its next submit, where the pool's host
-is known and is not the flow's owner, the submit ends the flow with an error that says to start it again. Where no host is
-known the submit answers a retry with the refusal's text, as before. The end hook that cannot reach the pool stays a
-warning. An action flow that a race wrote at the backend that received the start (the instance moved between the
-placement and the start) ends the same way at its first submit.
+**Any replica runs the flow.** A flow of a pooled type keeps its work in the pool, in the type's factory, so the backend
+that receives a start or a submit runs it, whichever replica started the flow
+([the relay](cluster.md#flows-of-a-pooled-type-run-on-any-replica)). A start is never relayed. A submit that arrives at a
+replica other than the flow's recorded owner takes the flow over by the check-and-set that adopts a flow whose owner is
+gone, then runs. The replica opens the scope of the call through `ITypeScopeGrain`, whose key is the type id and the
+flow's subject (the pending instance of a configuration or options flow, the instance of an action or repair flow): its
+`Open` carries the binding, the restricted host services' grant and the replica's id, so the pool's host calls of the step
+return to the replica that issued it. The call goes to the grain by the binding, and a scope that was never opened, or that
+came back empty after its silo restarted, answers `NotRunning`. Opening a scope for a key that holds another binding
+closes the held one, so two flows of one instance that run a step in the same instant end the earlier one's call with an
+instance-unknown answer, which the flow reads as a lost session.
 
 A plugin call is one scope: the backend opens it with the plugin type id, the installed assembly, a subject id and the
 host services of the call, makes the call and closes the scope, whatever the call did. After an answer the close is

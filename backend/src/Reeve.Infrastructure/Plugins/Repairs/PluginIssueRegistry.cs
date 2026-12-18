@@ -270,7 +270,7 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
                     after.Severity.ToString(),
                     after.Payload.Message,
                     after.Payload.FixHint,
-                    RepairOffers.Offered(pluginInstanceId, after.Payload.RepairFlowId, scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>),
+                    after.Payload.RepairFlowId,
                     now);
                 await alertBus.PublishAsync(raised, cancellationToken);
             }

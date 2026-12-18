@@ -29,7 +29,7 @@ public sealed class PluginFlowsRoutingTests
 
     private static readonly IReadOnlyDictionary<string, object?> NoAnswers = new Dictionary<string, object?>();
 
-    private readonly IPooledScopes scopes = Substitute.For<IPooledScopes>();
+    private readonly IFlowScopes scopes = Substitute.For<IFlowScopes>();
     private readonly PluginRegistry registry = PooledFactories.EmptyRegistry(TimeProvider.System);
     private readonly IPluginInstanceManager instances = Substitute.For<IPluginInstanceManager>();
 
@@ -134,18 +134,24 @@ public sealed class PluginFlowsRoutingTests
     }
 
     [Fact]
-    public void A_supervised_instance_offers_no_actions_whatever_its_plugin_declares()
+    public async Task A_supervised_instance_offers_the_actions_of_its_pooled_plugin_and_starts_them_in_the_pool()
     {
+        var replica = new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, new ActionsCaller(), CancellationToken.None);
+        var replicas = Substitute.For<IPoolReplicas>();
+        replicas.TryGetLocal(PoolIds.Default).Returns(replica);
+        replicas.Find(replica.ReplicaId).Returns(replica);
         var instanceId = Guid.NewGuid();
-        var plugin = Substitute.For<IReevePlugin, IInstanceActionFlowProvider>();
-        var flow = Substitute.For<IInstanceActionFlow>();
-        flow.ActionId.Returns("action");
-        flow.Label.Returns("Action");
-        ((IInstanceActionFlowProvider)plugin).InstanceActionFlows.Returns([flow]);
+        var plugin = PooledPluginOf(instanceId, replicas);
+        await plugin.StartAsync(CancellationToken.None);
+        instances.GetPlugin(instanceId).Returns(plugin);
         instances.GetLoadedOrRemotePlugin(instanceId).Returns(plugin);
         instances.IsSupervised(instanceId).Returns(true);
+        var flows = Build();
 
-        Build().Actions(instanceId).Should().BeEmpty();
+        var started = await flows.ActionStartAsync(instanceId, "action", CancellationToken.None);
+
+        flows.Actions(instanceId).Should().ContainSingle().Which.ActionId.Should().Be("action");
+        started.Value!.Id.Should().Be("first");
     }
 
     [Fact]
