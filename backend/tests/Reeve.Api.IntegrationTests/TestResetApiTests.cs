@@ -236,11 +236,22 @@ public sealed class TestResetApiTests
 
         (await client.PostAsync("/api/test/reset?scope=all", null)).EnsureSuccessStatusCode();
 
-        using var scope = e2eFactory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        (await PoolTokenOwners.FindAsync(db, token.Raw, CancellationToken.None)).Should().Be(new PoolOwner("default", token.Hash),
-            "the default pool's process outlives the reset, and a token the backend no longer knows ends it with exit code 5");
-        (await db.PluginPools.AnyAsync(pool => pool.Id == otherPoolId)).Should().BeFalse();
+        using (var scope = e2eFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            (await PoolTokenOwners.FindAsync(db, token.Raw, CancellationToken.None)).Should().Be(new PoolOwner("default", token.Hash),
+                "the default pool's process outlives the reset, and a token the backend no longer knows ends it with exit code 5");
+            (await db.PluginPools.AnyAsync(pool => pool.Id == otherPoolId)).Should().BeFalse();
+        }
+
+        (await client.PostAsync("/api/test/plugins/pools/default", null)).EnsureSuccessStatusCode();
+        using (var scope = e2eFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            (await PoolTokenOwners.FindAsync(db, token.Raw, CancellationToken.None)).Should().Be(new PoolOwner("default", token.Hash),
+                "seeding again after the reset finds the kept row and leaves its token");
+            (await db.PluginPools.SingleAsync(pool => pool.IsDefault)).Id.Should().Be("default");
+        }
     }
 
     private static async Task SeedPoolAssignmentAsync(IServiceProvider services, string typeId, string poolId)

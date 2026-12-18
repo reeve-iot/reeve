@@ -233,8 +233,18 @@ public sealed class TestController : ControllerBase
             return;
         }
 
-        await _dbContext.PluginPoolAssignments.ExecuteDeleteAsync(cancellationToken);
-        await _dbContext.PluginPools.Where(pool => pool.Id != DefaultPoolId).ExecuteDeleteAsync(cancellationToken);
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await _dbContext.PluginPoolAssignments.AppendedToChangeLog().ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.PluginPools.Where(pool => pool.Id != DefaultPoolId).AppendedToChangeLog().ExecuteDeleteAsync(cancellationToken);
+        var seq = await _changeLog.AppendAsync(
+            transaction.GetDbTransaction(),
+            [
+                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolAssignmentState.AggregateType),
+                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolState.AggregateType),
+            ],
+            cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        await _changeAck.WaitAppliedAsync(seq, cancellationToken);
     }
 
     private async Task DisablePluginInstancesAsync(CancellationToken cancellationToken)
