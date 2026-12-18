@@ -78,6 +78,25 @@ public sealed class SpecReleaseTests
         await ingestion.Received(1).RetirePluginInstanceAsync(other, false);
     }
 
+    [Fact]
+    public async Task Releasing_every_binding_of_a_lost_pool_also_ends_the_viewer_bindings_of_its_observer_and_a_release_names_no_viewer_binding()
+    {
+        var replicaId = observers.For("pool-a").ReplicaId;
+        var elsewhere = observers.For("pool-b").ReplicaId;
+        var viewer = new PooledBinding(PooledBindingKind.Viewer, Type, instance, replicaId, Substitute.For<IPluginHostServices>());
+        var standing = new PooledBinding(PooledBindingKind.Viewer, Type, instance, elsewhere, Substitute.For<IPluginHostServices>());
+        bindings.Bind(viewer);
+        bindings.Bind(standing);
+
+        await specs.ReleaseAsync(new InstanceReleaseRequest(instance, viewer.BindingId), replicaId);
+        var untouched = viewer.Ended.IsCancellationRequested;
+        await specs.ReleaseAllAsync(replicaId);
+
+        untouched.Should().BeFalse("a release names an instance binding only");
+        viewer.Ended.IsCancellationRequested.Should().BeTrue();
+        standing.Ended.IsCancellationRequested.Should().BeFalse();
+    }
+
     private PooledBinding Bind(PoolReplicaId replicaId, Guid? instanceId = null)
     {
         var binding = new PooledBinding(PooledBindingKind.Instance, Type, instanceId ?? instance, replicaId, Substitute.For<IPluginHostServices>());

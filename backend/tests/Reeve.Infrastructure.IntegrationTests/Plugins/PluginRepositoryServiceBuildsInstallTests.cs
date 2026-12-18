@@ -247,7 +247,8 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallBudgets(
                 Options.Create(new Reeve.Infrastructure.Onboarding.DeviceOnboardingServiceOptions()),
                 Options.Create(new Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions())),
-            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles(TimeProvider.System, NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>.Instance));
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles(TimeProvider.System, NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>.Instance),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
     }
 
     private PluginsOptions BootOptions(bool requireSignature) =>

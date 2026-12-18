@@ -2588,6 +2588,9 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification>>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeJudge>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification>());
+        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(
+            sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
+            poolId => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.PoolObserverRegistrar>().IsRegistered(poolId)));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories>();
         services.AddSingleton<NativePluginBoot>(sp => NativePluginBootReader.Read(
             sp.GetRequiredService<IOptions<PluginsOptions>>().Value,

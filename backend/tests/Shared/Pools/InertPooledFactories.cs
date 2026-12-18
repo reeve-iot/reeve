@@ -27,6 +27,7 @@ internal static class InertPooledFactories
             NullLoggerFactory.Instance,
             Options.Create(new PluginsOptions()),
             new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions()), Options.Create(new WorkloadObservationReplicationOptions())),
-            new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+            new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
     }
 }

@@ -22,7 +22,7 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
     {
         cancellationToken.ThrowIfCancellationRequested();
         var payload = Write(request, requestInfo);
-        var home = options.Binding is { } binding ? homes.HomeOf(binding) : null;
+        var home = HomeOf(options);
         if (options.Binding is not null && home is null)
         {
             return Read(new CallResult.Unreachable(), responseInfo);
@@ -40,6 +40,13 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
             }).ConfigureAwait(false);
         return Read(result, responseInfo);
     }
+
+    private string? HomeOf(PoolCallOptions options) => options.Route switch
+    {
+        PoolRoute.Binding { HomeHint: { } hint } => hint,
+        PoolRoute.Binding binding => homes.HomeOf(binding.BindingId),
+        _ => null,
+    };
 
     private static ReadOnlyMemory<byte> Write<TRequest>(TRequest request, JsonTypeInfo<TRequest> requestInfo)
     {

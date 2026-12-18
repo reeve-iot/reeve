@@ -15,7 +15,7 @@ internal sealed class CameraHostEndpoints(HostEndpoints endpoints, PooledHandles
             PoolProtocolJson.Default.PoolEmpty,
             request => request.InstanceId,
             SignalAsync,
-            BindingKinds.Instance);
+            BindingKinds.Instance | BindingKinds.Viewer);
 
     private Task<PoolEmpty> SignalAsync(PooledBinding binding, CameraSignalRequest request, CancellationToken cancellationToken)
     {

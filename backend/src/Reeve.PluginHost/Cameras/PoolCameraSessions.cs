@@ -13,10 +13,10 @@ internal sealed partial class PoolCameraSessions(Guid instanceId, HostCalls call
     private readonly Dictionary<Guid, Entry> entries = [];
     private bool closed;
 
-    public async Task<WebRtcOpenAnswer> OpenAsync(ICameraWebRtcSource source, string sourceId, Guid sessionId, CancellationToken cancellationToken)
+    public async Task<WebRtcOpenAnswer> OpenAsync(ICameraWebRtcSource source, string sourceId, Guid sessionId, PoolRoute.Binding viewer, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var entry = Reserve(sessionId);
+        var entry = Reserve(sessionId, viewer);
         CameraWebRtcOpening opening;
         try
         {
@@ -112,9 +112,9 @@ internal sealed partial class PoolCameraSessions(Guid instanceId, HostCalls call
         }
     }
 
-    private Entry Reserve(Guid sessionId)
+    private Entry Reserve(Guid sessionId, PoolRoute.Binding viewer)
     {
-        var sink = new PoolSignalSink(instanceId, sessionId, calls, BackendLostSession, logger);
+        var sink = new PoolSignalSink(instanceId, sessionId, viewer, calls, BackendLostSession, logger);
         var entry = new Entry(sink);
         lock (gate)
         {
