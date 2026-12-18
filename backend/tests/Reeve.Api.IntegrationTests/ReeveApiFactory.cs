@@ -60,6 +60,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly Dictionary<(string Schema, string Table), string> migrationSeededRows = [];
 
     private string? truncateStatement;
+    private string? poolAuthority;
     private readonly string postgresContainerName = $"reeve-it-postgres-{Guid.NewGuid():N}";
     private readonly string redisContainerName = $"reeve-it-redis-{Guid.NewGuid():N}";
     private readonly int postgresPort = GetFreeTcpPort();
@@ -701,6 +702,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 }
                 else
                 {
+                    poolAuthority ??= await ReadPoolAuthorityAsync();
                     await TruncateAllApplicationTablesAsync();
                 }
 
@@ -715,6 +717,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
                 var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
                 await RemoveBootstrapAdminWithTrackedDeletesTheBulkGuardAllowsAsync(dbContext);
+                await RestorePoolAuthorityAsync(dbContext, poolAuthority);
 
                 scope.ServiceProvider
                     .GetRequiredService<Reeve.Workloads.Core.WorkloadOrchestratorSettingsCache>()
@@ -748,6 +751,33 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             resetLock.Release();
         }
+    }
+
+    private async Task<string?> ReadPoolAuthorityAsync()
+    {
+        using var scope = Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().IntegrationSettings
+            .AsNoTracking()
+            .Where(setting => setting.IntegrationKey == Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey
+                && setting.SettingKey == Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.SettingKey)
+            .Select(setting => setting.ValueJson)
+            .SingleOrDefaultAsync();
+    }
+
+    private static async Task RestorePoolAuthorityAsync(ReeveDbContext dbContext, string? valueJson)
+    {
+        if (valueJson is null)
+        {
+            return;
+        }
+
+        dbContext.IntegrationSettings.Add(new IntegrationSetting(
+            Guid.NewGuid(),
+            Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey,
+            Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.SettingKey,
+            valueJson,
+            DateTimeOffset.UtcNow));
+        await dbContext.SaveChangesAsync();
     }
 
     private async Task DeleteRateLimitCountersAsync()

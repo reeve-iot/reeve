@@ -522,8 +522,10 @@ internal sealed class PoolHostArrangement
         foreach (var instanceId in instances)
         {
             await AttemptAsync(failures, async () =>
-                (await Within(client.DeleteAsync($"/api/plugins/instances/{instanceId}"), PoolHostBounds.Rest, "the instance is deleted"))
-                    .IsSuccessStatusCode.Should().BeTrue("the instance is deleted so the type can be uninstalled"));
+            {
+                using var delete = await Within(B.Client.DeleteAsync($"/api/plugins/instances/{instanceId}"), PoolHostBounds.Rest, "the instance is deleted");
+                delete.IsSuccessStatusCode.Should().BeTrue("the instance is deleted so the type can be uninstalled: {0}", await delete.Content.ReadAsStringAsync());
+            });
         }
 
         foreach (var process in processes)

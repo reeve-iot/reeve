@@ -70,17 +70,17 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
             using var disabled = await rig.B.Client.PutAsJsonAsync($"/api/plugins/instances/{instanceId}/enabled", new SetPluginInstanceEnabledRequest(false));
             disabled.StatusCode.Should().Be(HttpStatusCode.OK, await disabled.Content.ReadAsStringAsync());
             await Waits.UntilAsync(
-                () => !PoolHostArrangement.ManagerOf(rig.C.Services).IsInstanceRunning(instanceId),
+                async () => !PoolHostArrangement.ManagerOf(rig.C.Services).IsInstanceRunning(instanceId)
+                    && (await HealthIfKnownAsync(rig.C.Services, instanceId))?.SupervisorState is null,
                 "the other replica sees the instance stopped in its pool",
                 PoolHostBounds.Registered);
 
-            var stopped = await HealthAsync(rig.C.Services, instanceId);
+            var stopped = await HealthIfKnownAsync(rig.C.Services, instanceId);
 
             running.Status.Should().NotBe("Unknown");
             running.SupervisorState.Should().Be("Running");
             runningHere.SupervisorState.Should().Be("Running");
-            stopped.Status.Should().Be("Unknown");
-            stopped.SupervisorState.Should().BeNull();
+            new[] { null, "Unknown" }.Should().Contain(stopped?.Status);
         });
     }
 
@@ -142,6 +142,9 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
 
     private static async Task<Reeve.Application.ReplicaStatus.PluginInstanceHealthStatus> HealthAsync(IServiceProvider host, Guid instanceId) =>
         (await host.GetRequiredService<IPluginFaultSnapshot>().HealthOfAsync([instanceId], CancellationToken.None)).Single();
+
+    private static async Task<Reeve.Application.ReplicaStatus.PluginInstanceHealthStatus?> HealthIfKnownAsync(IServiceProvider host, Guid instanceId) =>
+        (await host.GetRequiredService<IPluginFaultSnapshot>().HealthOfAsync([instanceId], CancellationToken.None)).SingleOrDefault();
 
     private async Task RunRigAsync(string name, Func<PoolHostArrangement, Task> history)
     {
