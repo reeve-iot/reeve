@@ -78,6 +78,24 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
+    public async Task A_settle_read_observes_only_the_pools_that_list_an_instance_starting_or_stopping_and_sends_no_desired_set()
+    {
+        roster.Add("pool-b");
+        proxies.Apply(PoolId, new PoolObserved(41, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])]));
+        proxies.Apply("pool-b", new PoolObserved(41, "build", [new ObservedInstance(Guid.NewGuid(), 0, new InstanceState.Stopped(), [])]));
+        supervisors.Observed = new PoolObserved(41, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(new Fault("instance_start_failed", "The start failed.", new Dictionary<string, string>())), [])]);
+        var reconciler = Reconciler();
+
+        await reconciler.SettleAsync(CancellationToken.None);
+        await reconciler.SettleAsync(CancellationToken.None);
+
+        supervisors.Observed_.Should().Equal(PoolId);
+        supervisors.Ensured.Should().BeEmpty();
+        sink.Applied.Should().ContainSingle().Which.Should().BeSameAs(supervisors.Observed);
+        proxies.Settling().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_pass_that_reaps_nothing_reloads_nothing()
     {
         await Reconciler().PassAsync(CancellationToken.None);

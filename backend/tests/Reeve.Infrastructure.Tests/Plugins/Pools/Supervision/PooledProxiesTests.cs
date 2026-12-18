@@ -151,16 +151,19 @@ public sealed class PooledProxiesTests
     }
 
     [Fact]
-    public void An_instance_that_is_starting_or_not_yet_healthy_is_unsettled_until_the_pool_reports_it_healthy()
+    public void A_pool_is_settling_while_it_lists_an_instance_starting_or_stopping_and_not_once_the_instance_runs_whatever_its_health()
     {
         proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting(), [])));
-        proxies.AnyUnsettled().Should().BeTrue();
+        proxies.Settling().Should().Equal(Pool);
 
         proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Degraded, "connecting")));
-        proxies.AnyUnsettled().Should().BeTrue();
+        proxies.Settling().Should().BeEmpty();
 
-        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Healthy, null)));
-        proxies.AnyUnsettled().Should().BeFalse();
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 7, new InstanceState.Stopping(), [])));
+        proxies.Settling().Should().Equal(Pool);
+
+        proxies.Apply(Pool, Observed());
+        proxies.Settling().Should().BeEmpty();
     }
 
     [Fact]

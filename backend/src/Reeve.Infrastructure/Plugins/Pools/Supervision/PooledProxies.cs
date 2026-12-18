@@ -83,12 +83,14 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         }
     }
 
-    public bool AnyUnsettled()
+    public IReadOnlySet<string> Settling()
     {
         lock (gate)
         {
-            return states.Values.Any(entry => entry.State is InstanceState.Starting or InstanceState.Stopping)
-                || held.Values.Any(proxy => proxy.Instance.Reachable && proxy.Instance.GetHealth().Status is not PluginHealthStatus.Healthy);
+            return states.Values
+                .Where(entry => entry.State is InstanceState.Starting or InstanceState.Stopping)
+                .Select(entry => entry.PoolId)
+                .ToHashSet(StringComparer.Ordinal);
         }
     }
 

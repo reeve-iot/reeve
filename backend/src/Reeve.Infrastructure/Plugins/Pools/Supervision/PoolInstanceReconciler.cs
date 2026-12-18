@@ -34,7 +34,7 @@ internal sealed partial class PoolInstanceReconciler(
 
     public static readonly TimeSpan OperateDeadline = TimeSpan.FromSeconds(10);
 
-    public static readonly TimeSpan SettleInterval = TimeSpan.FromSeconds(3);
+    public static readonly TimeSpan SettleInterval = TimeSpan.FromSeconds(1);
 
     private readonly SemaphoreSlim round = new(1, 1);
     private readonly Lock reloadGate = new();
@@ -71,7 +71,40 @@ internal sealed partial class PoolInstanceReconciler(
         }
     }
 
+    public async Task SettleAsync(CancellationToken cancellationToken)
+    {
+        await round.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!PoolClientDemand.Serves(phase.Current, safeMode.IsActive) || generations.Current is null)
+            {
+                return;
+            }
+
+            var settling = proxies.Settling();
+            await Task.WhenAll(roster.Connected().Where(pool => settling.Contains(pool.PoolId)).Select(pool => ObserveAsync(pool, cancellationToken))).ConfigureAwait(false);
+        }
+        finally
+        {
+            round.Release();
+        }
+    }
+
     internal Task WhenReloadedAsync() => Volatile.Read(ref reloads);
+
+    private async Task ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken)
+    {
+        using var limit = new CancellationTokenSource(EnsureDeadline, clock);
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+        try
+        {
+            Observe(pool.PoolId, await supervisors.ObserveAsync(pool, bound.Token).ConfigureAwait(false));
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
+        {
+            LogNotObserved(logger, exception, pool.PoolId);
+        }
+    }
 
     private void Reload(IReadOnlyList<ReapedInstance> instances, CancellationToken cancellationToken)
     {
@@ -161,18 +194,20 @@ internal sealed partial class PoolInstanceReconciler(
         Task? changed = null;
         Task? connection = null;
         Task? settle = null;
+        var settling = false;
         try
         {
             while (true)
             {
                 connection ??= roster.NextConnectionAsync(stoppingToken);
-                await PassAsync(stoppingToken).ConfigureAwait(false);
+                await (settling ? SettleAsync(stoppingToken) : PassAsync(stoppingToken)).ConfigureAwait(false);
                 tick ??= timer.WaitForNextTickAsync(stoppingToken).AsTask();
                 changed ??= signal.WaitAsync(stoppingToken);
-                settle ??= proxies.AnyUnsettled() ? Task.Delay(SettleInterval, clock, stoppingToken) : null;
+                settle ??= proxies.Settling().Count > 0 ? Task.Delay(SettleInterval, clock, stoppingToken) : null;
                 var first = await Task.WhenAny(settle is null ? [tick, changed, connection] : [tick, changed, connection, settle]).ConfigureAwait(false);
                 await first.ConfigureAwait(false);
-                if (first == settle)
+                settling = first == settle;
+                if (settling)
                 {
                     settle = null;
                 }
@@ -309,6 +344,9 @@ internal sealed partial class PoolInstanceReconciler(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The supervisor of the pool {PoolId} could not be ensured; the next pass tries again.")]
     private static partial void LogNotEnsured(ILogger logger, Exception exception, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The supervisor of the pool {PoolId} could not be observed while one of its instances was starting or stopping; the next pass reads it again.")]
+    private static partial void LogNotObserved(ILogger logger, Exception exception, string poolId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The start of the failed plugin instance {InstanceId} could not be requested after the grants converged.")]
     private static partial void LogNotRestarted(ILogger logger, Exception exception, Guid instanceId);
