@@ -109,7 +109,7 @@ public sealed class PoolClusterCertificateTests : IClassFixture<PoolClusterHost>
     public async Task A_leaf_never_outlives_the_authority_and_an_expired_authority_refuses_to_issue()
     {
         await ClearAuthorityAsync();
-        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var clock = new FakeTimeProvider(HostClock.GetUtcNow());
         var authority = new PoolCertificateAuthority(NewStore(clock), clock);
         using var ca = (await authority.IssueBackendClientAsync(CancellationToken.None)).LoadCaCertificate();
         var authorityEnds = new DateTimeOffset(ca.NotAfter.ToUniversalTime());
@@ -138,10 +138,12 @@ public sealed class PoolClusterCertificateTests : IClassFixture<PoolClusterHost>
         stored.Should().NotContain(Convert.ToBase64String(ca.Export(X509ContentType.Cert)));
     }
 
+    private TimeProvider HostClock => rig.Host.Services.GetRequiredService<TimeProvider>();
+
     private PoolCaStore NewStore(TimeProvider? clock = null) => new(
         rig.Host.Services.GetRequiredService<IServiceScopeFactory>(),
         rig.Host.Services.GetRequiredService<IDataProtectionProvider>(),
-        clock ?? TimeProvider.System);
+        clock ?? HostClock);
 
     private async Task ClearAuthorityAsync()
     {
