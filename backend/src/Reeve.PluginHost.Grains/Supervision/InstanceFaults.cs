@@ -21,4 +21,5 @@ public static class OperatorCodes
 {
     public const string NotEnabled = "instance_not_enabled";
     public const string NotRunning = "instance_not_running";
+    public const string Unconfirmed = "operation_unconfirmed";
 }

@@ -141,6 +141,7 @@ internal sealed class PoolOperations(
         {
             (OperatorAnswer.Accepted, _) => new PoolOperation.Accepted(),
             (OperatorAnswer.Stale, PoolOperationKind.Stop) => new PoolOperation.Stale(),
+            (OperatorAnswer.Refused { Code: OperatorCodes.Unconfirmed } refused, _) => new PoolOperation.Unconfirmed(refused.Message),
             (OperatorAnswer.Refused refused, PoolOperationKind.Stop) => new PoolOperation.Unconfirmed($"The instance {instanceId} may not have stopped: {refused.Message}"),
             (OperatorAnswer.Refused refused, _) => new PoolOperation.Refused(refused.Code, refused.Message),
             (OperatorAnswer.Stale, _) => new PoolOperation.Refused(Stale, "The configuration of the instance changed while the operation was sent. Try again."),

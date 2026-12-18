@@ -11,6 +11,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Alerts.Delivery;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.PluginAbstractions;
 
@@ -240,14 +241,11 @@ internal static class AlertMapper
         var alert = item.Alert;
         var kind = AlertKindCatalog.All[alert.Kind];
         return new AlertDto(alert.Id, alert.Kind, kind.Box.ToString(), kind.Lifecycle.ToString(), alert.Severity.ToString(), alert.State.ToString(),
-            alert.Active, alert.Payload.Message, alert.Payload.FixHint, RepairOffered(alert, plugins), kind.DocumentationPath, alert.Payload.DocsUrl,
+            alert.Active, alert.Payload.Message, alert.Payload.FixHint, RepairOffers.Offered(alert.PluginInstanceId, alert.Payload.RepairFlowId, plugins), kind.DocumentationPath, alert.Payload.DocsUrl,
             AlertRoutes.ResolveFixRoute(kind, alert.Parameters), alert.Parameters, alert.PluginInstanceId, alert.Occurrence, alert.OccurrenceCount,
             alert.FirstSeenAtUtc, alert.LastSeenAtUtc, alert.ResolvedAtUtc, alert.AttentionEpoch, alert.AttentionSinceUtc, item.NeedsAttention,
             item.Suppressed, AlertRules.AcknowledgementCovers(alert), alert.AcknowledgedBy, alert.AcknowledgedAtUtc,
             item.Suppressions.Select(s => new AlertSuppressionDto(s.Mode.ToString(), s.Severity.ToString(), s.UntilUtc, s.SetAtUtc, s.SetBy, s.Note)).ToArray(),
             AlertAccess.MayAct(alert.Kind, viewer.PermissionCodes), alert.Payload.MetadataJson);
     }
-
-    private static string? RepairOffered(AlertRecord alert, IPluginInstanceManager plugins) =>
-        alert.PluginInstanceId is { } instanceId && plugins.IsSupervised(instanceId) ? null : alert.Payload.RepairFlowId;
 }

@@ -13,8 +13,14 @@ internal sealed class SupervisorState
     [Id(1)]
     public List<PersistedInstance> Instances { get; set; } = [];
 
+    [Id(2)]
+    public Guid Lineage { get; set; }
+
+    [Id(3)]
+    public long Epoch { get; set; }
+
     public bool Matches(SupervisorState other) =>
-        Generation == other.Generation && Instances.SequenceEqual(other.Instances);
+        Generation == other.Generation && Lineage == other.Lineage && Epoch == other.Epoch && Instances.SequenceEqual(other.Instances);
 }
 
 [GenerateSerializer, Alias("reeve.pool.PersistedWant")]
@@ -52,9 +58,11 @@ internal static class SupervisorSnapshots
 {
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
-    public static SupervisorState Of(long generation, IReadOnlyDictionary<Guid, InstanceEntry> entries) =>
+    public static SupervisorState Of(Guid lineage, long epoch, long generation, IReadOnlyDictionary<Guid, InstanceEntry> entries) =>
         new()
         {
+            Lineage = lineage,
+            Epoch = epoch,
             Generation = generation,
             Instances = [.. entries.OrderBy(pair => pair.Key).Select(pair => Persisted(pair.Key, pair.Value))],
         };

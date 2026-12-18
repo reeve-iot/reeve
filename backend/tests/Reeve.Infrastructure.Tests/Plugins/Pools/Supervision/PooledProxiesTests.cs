@@ -195,14 +195,14 @@ public sealed class PooledProxiesTests
     }
 
     [Fact]
-    public void An_observation_older_than_the_last_applied_of_its_pool_changes_nothing_and_a_new_activation_starts_a_new_sequence()
+    public void An_observation_older_than_the_last_applied_of_its_pool_changes_nothing_and_a_later_epoch_starts_a_new_sequence()
     {
         proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])], ObservationStamps.At(5)));
 
         proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.At(4)));
         proxies.Settling(ConnectedPools.Of(Pool)).Should().BeEmpty();
 
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], new ObservationStamp(Guid.NewGuid(), 1)));
+        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.InEpoch(2, 1)));
         proxies.Settling(ConnectedPools.Of(Pool)).Select(pool => pool.PoolId).Should().Equal(Pool);
     }
 

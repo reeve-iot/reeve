@@ -58,10 +58,12 @@ internal sealed partial class PoolInstanceReconciler(
             var inputs = DesiredInputs.Of(generation);
             var requested = resets.Requested;
             var connected = roster.Connected();
-            proxies.Retain(roster.Known());
+            var known = roster.Known();
+            proxies.Retain(known);
+            applier.Retain(known);
             var connectedIds = connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal);
             proxies.Reach(connectedIds);
-            var reload = await reaper.PassAsync(roster.Known(), connectedIds, cancellationToken).ConfigureAwait(false);
+            var reload = await reaper.PassAsync(known, connectedIds, cancellationToken).ConfigureAwait(false);
             await Task.WhenAll(connected.Select(pool => ReconcileAndSpendAsync(pool, inputs, requested, cancellationToken))).ConfigureAwait(false);
             Reload(reload, cancellationToken);
         }

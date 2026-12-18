@@ -82,6 +82,10 @@ public sealed class PoolReconcilerTests : IAsyncLifetime
         public void Lose(IReadOnlySet<string> poolIds)
         {
         }
+
+        public void Retain(IReadOnlySet<string> known)
+        {
+        }
     }
 
     private sealed record StartedSilo(PoolSilo Silo) : IAsyncDisposable

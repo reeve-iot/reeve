@@ -10,14 +10,18 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
 
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
+    private static readonly OperatorAnswer.Refused Deactivated = new(
+        OperatorCodes.Unconfirmed,
+        "The pool supervisor was deactivated before the operation finished; whether it takes effect is not known, and the next activation carries on from the stored state.");
+
     private readonly SemaphoreSlim mutation = new(1, 1);
     private readonly Lock gate = new();
     private readonly Dictionary<Guid, List<Waiter>> waiters = [];
     private readonly HashSet<(long Held, long Incoming)> staleWarned = [];
 
-    private readonly Guid activation = Guid.NewGuid();
-
     private Dictionary<Guid, InstanceEntry> entries = [];
+    private Guid lineage;
+    private long epoch;
     private long generation;
     private long sequence;
     private SupervisorState written = new();
@@ -30,8 +34,10 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         {
             var draft = new Draft(persisted.Instances.ToDictionary(instance => instance.InstanceId, SupervisorSnapshots.Resume), persisted.Generation);
             written = persisted;
+            lineage = persisted.Lineage == Guid.Empty ? Guid.NewGuid() : persisted.Lineage;
+            epoch = persisted.Epoch + 1;
             draft.Sweep(clock.GetUtcNow());
-            await CommitAsync(draft, strict: false).ConfigureAwait(true);
+            await CommitAsync(draft, strict: true).ConfigureAwait(true);
         }
         finally
         {
@@ -88,7 +94,11 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
 
             var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries), generation);
             draft.Apply(instanceId, InstanceMachine.EventOf(operation, operatorGeneration), clock.GetUtcNow());
-            await CommitAsync(draft, strict: true).ConfigureAwait(true);
+            if (await CommitAsync(draft, strict: true).ConfigureAwait(true) == Commit.Closed)
+            {
+                return Deactivated;
+            }
+
             waiter = new Waiter(InstanceMachine.GoalOf(operation));
             lock (gate)
             {
@@ -117,7 +127,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
                 generation,
                 poolBuild,
                 [.. entries.OrderBy(pair => pair.Key).Select(pair => new ObservedInstance(pair.Key, InstanceMachine.IncarnationOf(pair.Value), InstanceMachine.Observe(pair.Value), []))],
-                new ObservationStamp(activation, sequence));
+                new ObservationStamp(lineage, epoch, sequence));
         }
     }
 
@@ -126,10 +136,9 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         lock (gate)
         {
             closed = true;
-            var refusal = new OperatorAnswer.Refused(OperatorCodes.NotRunning, "The pool supervisor was deactivated before the operation finished.");
             foreach (var waiter in waiters.Values.SelectMany(list => list).ToList())
             {
-                waiter.Completion.TrySetResult(refusal);
+                waiter.Completion.TrySetResult(Deactivated);
             }
 
             waiters.Clear();
@@ -156,9 +165,9 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         }
     }
 
-    private async Task CommitAsync(Draft draft, bool strict)
+    private async Task<Commit> CommitAsync(Draft draft, bool strict)
     {
-        var snapshot = SupervisorSnapshots.Of(draft.Generation, draft.Entries);
+        var snapshot = SupervisorSnapshots.Of(lineage, epoch, draft.Generation, draft.Entries);
         if (strict)
         {
             await WriteAsync(snapshot).ConfigureAwait(true);
@@ -168,7 +177,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         {
             if (closed)
             {
-                return;
+                return Commit.Closed;
             }
 
             entries = draft.Entries;
@@ -189,6 +198,8 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         {
             _ = RunAsync(instanceId, effect);
         }
+
+        return Commit.Applied;
     }
 
     private async Task WriteAsync(SupervisorState snapshot)
@@ -301,6 +312,12 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The supervisor state could not be stored; the next change stores it again.")]
     private static partial void LogNotPersisted(ILogger logger, Exception exception);
+
+    private enum Commit
+    {
+        Applied,
+        Closed,
+    }
 
     private sealed record Waiter(OperatorGoal Goal)
     {

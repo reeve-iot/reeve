@@ -337,13 +337,50 @@ public sealed class PoolObservationApplierTests
     }
 
     [Fact]
-    public void An_observation_of_a_new_activation_is_applied_whatever_its_sequence()
+    public void An_observation_of_a_later_epoch_is_applied_whatever_its_sequence_and_a_late_one_of_the_earlier_epoch_changes_nothing()
+    {
+        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.InEpoch(1, 5)));
+
+        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("reactivated supervisor")], ObservationStamps.InEpoch(2, 1)));
+        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.InEpoch(1, 9)));
+
+        manager.FaultedPlugins[instance].ErrorMessage.Should().Be("reactivated supervisor");
+    }
+
+    [Fact]
+    public void An_observation_of_a_new_lineage_is_applied_whatever_its_epoch_and_sequence()
+    {
+        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.InEpoch(7, 5)));
+
+        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("emptied supervisor state")], new ObservationStamp(Guid.NewGuid(), 1, 1)));
+
+        manager.FaultedPlugins[instance].ErrorMessage.Should().Be("emptied supervisor state");
+    }
+
+    [Fact]
+    public async Task A_resync_is_asked_once_the_observation_is_applied_so_that_another_thread_reaches_the_applier_meanwhile()
+    {
+        var reached = false;
+        resyncs.WhileAsked = () => reached = Task.Run(() => applier.Lose(Lost())).Wait(TimeSpan.FromSeconds(10));
+
+        applier.Apply(Pool, Observed(Running(1)));
+        await resyncs.NextAsync();
+
+        reached.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_pool_no_longer_known_forgets_its_last_stamp_so_that_its_next_observation_is_applied_whatever_its_sequence()
     {
         applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.At(5)));
+        applier.Retain(new HashSet<string>(StringComparer.Ordinal) { Pool });
+        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("kept pool")], ObservationStamps.At(4)));
+        manager.FaultedPlugins.Should().NotContainKey(instance);
 
-        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("restarted pool")], new ObservationStamp(Guid.NewGuid(), 1)));
+        applier.Retain(new HashSet<string>(StringComparer.Ordinal));
+        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("forgotten pool")], ObservationStamps.At(4)));
 
-        manager.FaultedPlugins[instance].ErrorMessage.Should().Be("restarted pool");
+        manager.FaultedPlugins[instance].ErrorMessage.Should().Be("forgotten pool");
     }
 
     private sealed class ResyncRequests : IWorkloadSessionResyncRequester
@@ -353,8 +390,11 @@ public sealed class PoolObservationApplierTests
 
         public int Asked => Volatile.Read(ref count);
 
+        public Action? WhileAsked { get; set; }
+
         public ValueTask<int> RequestResyncAsync(Guid pluginInstanceId, CancellationToken cancellationToken = default)
         {
+            WhileAsked?.Invoke();
             Interlocked.Increment(ref count);
             asked.Writer.TryWrite(pluginInstanceId);
             return ValueTask.FromResult(1);

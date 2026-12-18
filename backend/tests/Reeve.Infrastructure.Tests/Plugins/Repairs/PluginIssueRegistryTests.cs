@@ -24,6 +24,7 @@ public sealed class PluginIssueRegistryTests : IAsyncDisposable
     private readonly InMemoryAlertStore store = new();
     private readonly TestClock clock = new(new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly CapturingAuditWriter audit = new();
+    private readonly Reeve.Infrastructure.Plugins.IPluginInstanceManager plugins = Substitute.For<Reeve.Infrastructure.Plugins.IPluginInstanceManager>();
 
     public PluginIssueRegistryTests()
     {
@@ -31,6 +32,7 @@ public sealed class PluginIssueRegistryTests : IAsyncDisposable
         collection.AddSingleton<IAlertRegistry>(store);
         collection.AddSingleton<IAlertLookup>(store);
         collection.AddSingleton<IOpenAlertReader>(store);
+        collection.AddSingleton(plugins);
         services = collection.BuildServiceProvider();
     }
 
@@ -764,6 +766,23 @@ public sealed class PluginIssueRegistryTests : IAsyncDisposable
         await registry.RaiseIssueAsync(second, CancellationToken.None);
 
         await bus.Received(2).PublishAsync(Arg.Any<RepairsIssueRaisedEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_published_issue_offers_its_repair_flow_only_while_its_instance_is_not_supervised_in_a_pool()
+    {
+        var bus = Substitute.For<ISystemAlertBus>();
+        var published = new List<RepairsIssueRaisedEvent>();
+        bus.When(candidate => candidate.PublishAsync(Arg.Any<RepairsIssueRaisedEvent>(), Arg.Any<CancellationToken>()))
+            .Do(call => published.Add(call.Arg<RepairsIssueRaisedEvent>()));
+        var registry = Build(bus);
+        await registry.RaiseIssueAsync("in-process", PluginAbstractionsIssueSeverity.Error, "Broken here.", repairFlowId: "fix-it");
+
+        plugins.IsSupervised(pluginInstanceId).Returns(true);
+        await registry.RaiseIssueAsync("supervised", PluginAbstractionsIssueSeverity.Error, "Broken in the pool.", repairFlowId: "fix-it");
+
+        published.Select(raised => (raised.Code, raised.RepairFlowId)).Should().Equal(("in-process", "fix-it"), ("supervised", (string?)null));
+        AlertFor("supervised").Payload.RepairFlowId.Should().Be("fix-it");
     }
 
     [Fact]

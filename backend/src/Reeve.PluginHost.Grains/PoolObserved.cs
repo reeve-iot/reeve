@@ -11,10 +11,12 @@ public sealed record ObservedInstance(
 
 [GenerateSerializer, Immutable, Alias("reeve.pool.ObservationStamp")]
 public sealed record ObservationStamp(
-    [property: Id(0)] Guid Activation,
-    [property: Id(1)] long Sequence)
+    [property: Id(0)] Guid Lineage,
+    [property: Id(1)] long Epoch,
+    [property: Id(2)] long Sequence)
 {
-    public bool Precedes(ObservationStamp later) => Activation == later.Activation && Sequence < later.Sequence;
+    public bool Precedes(ObservationStamp later) =>
+        Lineage == later.Lineage && (Epoch < later.Epoch || (Epoch == later.Epoch && Sequence < later.Sequence));
 }
 
 [GenerateSerializer, Immutable, Alias("reeve.pool.PoolObserved")]

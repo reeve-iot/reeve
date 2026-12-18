@@ -96,6 +96,14 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
+    public async Task A_pass_hands_the_applier_the_pools_this_replica_knows_so_that_it_forgets_the_order_of_the_others()
+    {
+        await Reconciler().PassAsync(CancellationToken.None);
+
+        sink.Retained.Should().ContainSingle().Which.Should().BeEquivalentTo([PoolId, "pool-unreachable"]);
+    }
+
+    [Fact]
     public async Task A_pass_that_reaps_nothing_reloads_nothing()
     {
         await Reconciler().PassAsync(CancellationToken.None);
@@ -681,6 +689,10 @@ public sealed class PoolInstanceReconcilerTests
         public List<IReadOnlySet<string>> Lost { get; } = [];
 
         public void Lose(IReadOnlySet<string> poolIds) => Lost.Add(poolIds);
+
+        public List<IReadOnlySet<string>> Retained { get; } = [];
+
+        public void Retain(IReadOnlySet<string> known) => Retained.Add(known);
     }
 
     private sealed class FakeLossAlerts : IPoolLossAlerts

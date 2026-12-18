@@ -80,6 +80,16 @@ public sealed class PoolOperationsTests
     }
 
     [Fact]
+    public async Task A_reload_the_supervisor_could_not_finish_because_it_was_deactivated_is_unconfirmed_and_not_a_refusal()
+    {
+        supervisors.Answer = _ => new OperatorAnswer.Refused(OperatorCodes.Unconfirmed, "The pool supervisor was deactivated before the operation finished.");
+
+        var answer = await Operations().OperateAsync(instance, PoolOperationKind.Reload, CancellationToken.None);
+
+        answer.Should().Be(new PoolOperation.Unconfirmed("The pool supervisor was deactivated before the operation finished."));
+    }
+
+    [Fact]
     public async Task A_stale_start_is_sent_again_once_with_the_head_this_replica_reads_now_never_with_the_held_generation()
     {
         supervisors.Answer = generation => generation < 20 ? new OperatorAnswer.Stale(50) : new OperatorAnswer.Accepted();
