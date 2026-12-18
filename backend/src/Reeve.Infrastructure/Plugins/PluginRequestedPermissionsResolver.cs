@@ -55,15 +55,27 @@ internal static class PluginRequestedPermissionsResolver
     }
 
     public static async Task<(Guid RepositoryId, PluginManifestPermissions Requested)> ResolveAsync(
-        ReeveDbContext db, string pluginTypeId, PluginManifestPermissions builtInFallback,
+        ReeveDbContext db, string pluginTypeId, PluginManifestPermissions? loadedDeclaration,
         CancellationToken cancellationToken)
     {
         var installed = await ResolveInstalledAsync(
             await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false),
-            pluginTypeId, builtInFallback, new EfPluginReleaseManifests(db), cancellationToken).ConfigureAwait(false);
+            pluginTypeId, loadedDeclaration ?? PluginManifestPermissions.Empty, new EfPluginReleaseManifests(db), cancellationToken).ConfigureAwait(false);
         if (installed is { } recorded)
             return recorded;
 
+        if (loadedDeclaration is { } declared && !await UninstalledAsync(db, pluginTypeId, cancellationToken).ConfigureAwait(false))
+            return (PluginGrant.BundledRepositoryId, declared);
+
+        return await FromCatalogueAsync(db, pluginTypeId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static Task<bool> UninstalledAsync(ReeveDbContext db, string pluginTypeId, CancellationToken cancellationToken) =>
+        db.PluginUninstallTombstones.AsNoTracking().AnyAsync(tombstone => tombstone.TypeId == pluginTypeId, cancellationToken);
+
+    private static async Task<(Guid RepositoryId, PluginManifestPermissions Requested)> FromCatalogueAsync(
+        ReeveDbContext db, string pluginTypeId, CancellationToken cancellationToken)
+    {
         var releasesRaw = await db.PluginRepositoryReleases.AsNoTracking()
             .Where(r => !r.IsYanked)
             .ToListAsync(cancellationToken)
@@ -82,7 +94,7 @@ internal static class PluginRequestedPermissionsResolver
         }
 
         if (matches.Count == 0)
-            return (PluginGrant.BundledRepositoryId, builtInFallback);
+            return (PluginGrant.BundledRepositoryId, PluginManifestPermissions.Empty);
 
         if (matches.Select(m => m.RepositoryId).Distinct().Count() > 1)
         {

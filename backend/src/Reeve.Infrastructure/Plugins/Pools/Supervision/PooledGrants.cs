@@ -14,8 +14,13 @@ internal static class PooledGrants
             return false;
         }
 
-        var repositoryId = generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType)
-            .Types.GetValueOrDefault(PluginTypeState.Fold(pluginTypeId))?.RepositoryId ?? PluginGrant.BundledRepositoryId;
+        var entry = generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Types.GetValueOrDefault(PluginTypeState.Fold(pluginTypeId));
+        if (PluginTypeState.Uninstalled(entry))
+        {
+            return false;
+        }
+
+        var repositoryId = entry?.RepositoryId ?? PluginGrant.BundledRepositoryId;
         var stored = generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Lookup(repositoryId, pluginTypeId);
         return PluginEffectiveGrant.Resolve(repositoryId, PluginRequestedPermissionsResolver.FromFactory(factory), stored).Codes.Contains(code);
     }

@@ -16,7 +16,7 @@ internal sealed class PoolEgressAccess(
         WouldRefuseStartAsync(factory.PluginTypeId, PluginRequestedPermissionsResolver.FromFactory(factory), poolId, cancellationToken);
 
     public async Task<bool> WouldRefuseStartAsync(
-        string pluginTypeId, PluginManifestPermissions builtInFallback, string poolId, CancellationToken cancellationToken)
+        string pluginTypeId, PluginManifestPermissions? loadedDeclaration, string poolId, CancellationToken cancellationToken)
     {
         if (proxy.AdvertisedEndPoint is not null)
         {
@@ -26,7 +26,7 @@ internal sealed class PoolEgressAccess(
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var (repositoryId, requested) = await PluginRequestedPermissionsResolver
-            .ResolveAsync(db, pluginTypeId, builtInFallback, cancellationToken)
+            .ResolveAsync(db, pluginTypeId, loadedDeclaration, cancellationToken)
             .ConfigureAwait(false);
         var stored = await grantStore.LoadAsync(repositoryId, pluginTypeId, cancellationToken).ConfigureAwait(false);
         var effective = PluginEffectiveGrant.Resolve(repositoryId, requested, stored);

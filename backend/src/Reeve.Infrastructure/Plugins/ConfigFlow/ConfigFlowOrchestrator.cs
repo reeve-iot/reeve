@@ -118,13 +118,13 @@ public sealed partial class ConfigFlowOrchestrator(
         string pluginTypeId, CancellationToken ct)
     {
         var factory = pluginRegistry.Find(pluginTypeId);
-        var builtInFallback = factory is null
-            ? PluginManifestPermissions.Empty
+        var loadedDeclaration = factory is null
+            ? null
             : PluginRequestedPermissionsResolver.FromFactory(factory);
         try
         {
             return await PluginRequestedPermissionsResolver
-                .ResolveAsync(dbContext, pluginTypeId, builtInFallback, ct)
+                .ResolveAsync(dbContext, pluginTypeId, loadedDeclaration, ct)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)

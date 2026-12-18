@@ -95,6 +95,7 @@ public sealed class PluginTypeRequiresConsentTests
             Guid.NewGuid(), publisher, "1.0.0", DateTimeOffset.UnixEpoch,
             ManifestFor("acme.thermostat", "1.0.0"),
             "https://example.invalid/acme-thermostat-1.0.0.zip", Sha256, isYanked: false, DateTimeOffset.UnixEpoch));
+        db.PluginInstallations.Add(new PluginInstallation(publisher, "acme.thermostat", "1.0.0", Guid.Empty, DateTimeOffset.UnixEpoch));
         db.PluginGrants.Add(new PluginGrant(
             publisher, "acme.thermostat", Array.Empty<string>(), Array.Empty<string>(),
             Array.Empty<string>(), DateTimeOffset.UnixEpoch));
