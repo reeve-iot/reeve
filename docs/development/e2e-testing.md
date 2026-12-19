@@ -196,7 +196,7 @@ mirror of `ghcr.io` (`E2E_MIRROR_REGISTRY`, default `127.0.0.1:5010`), deletes e
 back first, and waits until `virtual-devices`, the pooled type the stack installs, runs in `default`. Its tests deploy a
 pool in the panel and move the type to it, refuse its deletion while it holds the type, give it a new token and wait for
 it to connect again, make it the default, and assign a type again after a reset. Each step is proved at the API, by
-polling for the state a deploy, a session's end or a move's walk produces. A deploy waits up to three minutes, because
+polling for the state a deploy, a restart or a move's walk produces. A deploy waits up to three minutes, because
 the provider pulls the pool image from the mirror. No token is read: Reeve hands it to the pool's workload. The spec
 switches off the trace, the screenshot and the video, and each test sets its own timeout. A pool a test leaves is
 deleted after it and before the next one, which tears its workload down.
