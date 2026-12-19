@@ -29,7 +29,7 @@ public sealed class PluginFlowsRoutingTests
 
     private static readonly IReadOnlyDictionary<string, object?> NoAnswers = new Dictionary<string, object?>();
 
-    private readonly IFlowScopes scopes = Substitute.For<IFlowScopes>();
+    private readonly ITypeScopes scopes = Substitute.For<ITypeScopes>();
     private readonly PluginRegistry registry = PooledFactories.EmptyRegistry(TimeProvider.System);
     private readonly IPluginInstanceManager instances = Substitute.For<IPluginInstanceManager>();
 

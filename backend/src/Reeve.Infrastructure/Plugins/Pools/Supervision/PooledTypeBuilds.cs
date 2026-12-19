@@ -34,11 +34,12 @@ internal sealed class RegistryPooledTypeBuilds(
     IPluginFileLists lists,
     Func<PluginRuntimeRecords> records,
     IPoolAssignments assignments,
-    Func<PoolHostObservers> observers) : IPooledTypeBuilds, IPooledTypePaths
+    Func<PoolHostObservers> observers,
+    Func<string, string?> partsPathOf) : IPooledTypeBuilds, IPooledTypePaths
 {
     public string? PathOf(string pluginTypeId, PoolReplicaId asking) =>
         observers().PoolOf(asking) is { } poolId && string.Equals(assignments.PoolOf(pluginTypeId), poolId, StringComparison.Ordinal)
-            ? (registry.FindRegistered(pluginTypeId)?.Factory as PooledPluginFactory)?.AssemblyPath
+            ? (registry.FindRegistered(pluginTypeId)?.Factory as PooledPluginFactory)?.AssemblyPath ?? partsPathOf(pluginTypeId)
             : null;
 
     public PooledTypeLoad LoadOf(string pluginTypeId, string? installedVersion) => registry.FindRegistered(pluginTypeId) switch

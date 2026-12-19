@@ -572,16 +572,13 @@ kind `plugin.pool-type-forward`, through `IOwnerRouter` to the owner of the pool
 but the pool the type is assigned to, which it reads from the committed assignment, so no status report is involved:
 right after a pool moves the call reaches the new host. A pool whose key no replica owns within 2 s ends as
 `not_pool_host`. The request carries the sender's build, the pool, the pool replica, the plugin type, the operation, the body,
-the caller's deadline at send time and, for a block, the forwarding process, a call id and the run the block executes in:
-the run's owner, its execution id and the script trigger chain, outermost workflow last. The host trusts the run as it
-trusts the actor of `pool.assign`, because the forward is a channel between peer backends of one build; it refuses a
-block forward without a run as `malformed_request`. It is the answer of the instance
+and the caller's deadline at send time. It is the answer of the instance
 forward that comes back, with the statuses `ok`, `failed`, `refused`, `not-host`, `host_fenced`, `build_mismatch`,
 `forward_too_large` and `unreadable`. The host answers in this order, and the first that applies ends the check:
 `build_mismatch`; `refused` for an operation outside its table; `not-host` when it does not publish a live session of
 that pool (the pool replica field is written empty and not read);
 `host_fenced`; then it runs the operation and answers `ok` with the body, or `failed` with the code, message and data of
-the failure. The operations are `block.execute`, `alert.deliver` and `pool.assign`. The body of `pool.assign` is the acting user's id
+the failure. The operations are `alert.deliver` and `pool.assign`. The body of `pool.assign` is the acting user's id
 and the caller (`Actor` or `System`) and its answer is an empty object; the host runs the assignment of the type to its
 pool under that user, within 90 s, and never forwards it again. The host stops an operation at the deadline the forward carried and answers `deadline_exceeded` when it
 does. A `failed` answer is turned back into the failure the pool call would have been, at the sender, by the rules of a local
@@ -595,56 +592,16 @@ answered ends in "forward unconfirmed" and may have run, a request or an answer 
 large, and the text says which of the two it was. Nothing is retried. The texts of a type forward name the pool, never an instance
 or a replica.
 
-The call runs at the host as a whole, with services the host builds. Nothing of a type scope is split between two backends,
-and the only thing that crosses back during a call is the reveal of a block's secret input, which rides
-`plugin.pool-callback` ([the block](plugins.md#a-block-of-a-type-whose-pool-another-backend-hosts)). A script host call
-of a forwarded block is served at the host as the carried run's owner, and a workflow the script triggers starts at the
-host ([the script host](plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)). The forward holds one
-of the host's 64 inbound slots while it runs, as an instance forward does. Like the other pool forwards, `plugin.pool-type-forward`
-is an ungated Ask kind: a build without its handler answers `NotTaken`, and the sender ends `forward_not_taken`.
+The forward holds one of the host's 64 inbound slots while it runs, as an instance forward does. Like the other pool forwards,
+`plugin.pool-type-forward` is an ungated Ask kind: a build without its handler answers `NotTaken`, and the sender ends
+`forward_not_taken`. A workflow block is not forwarded: a run on any replica opens its scope as a scope grain of the pool
+and calls it directly ([the block](plugins.md#a-block-reaches-its-pool-from-the-replica-that-runs-the-workflow)).
 
-### A workflow run starts at the host of its pools
+### A workflow run starts where it is asked
 
-A run whose pooled blocks all belong to pools another backend hosts is started at that backend, so its block calls are
-local there instead of one `plugin.pool-type-forward` per block. Two starts are placed this way: the run of a trigger
-fire and a debug run. A workflow started by a script, a run started through the library's `/execute` endpoint, a run
-resumed after a restart and a sub-workflow (which runs in its parent's process) start where they are asked.
-
-- Where a run starts is decided before admission, from the workflow's current version and every workflow it calls,
-  followed through their current versions. Each block type that belongs to a pooled plugin type names the pool its type
-  is assigned to in the committed assignment. A run with no pooled block, or with a block of a pool this replica hosts,
-  or on a backend that is not clustered, starts here. Otherwise it goes whole to the owner of the host key of the first
-  of its pools in ordinal order, with the list of every pool it names. The sender cannot know whether those pools share
-  one host; the host can.
-- The placement is a forecast. Each block call still reads where its type is placed when it runs and forwards the call
-  when that is another backend ([the type forward](#a-call-for-a-type-of-a-pool-another-backend-hosts)). A type that moves
-  to another pool while the run is going, a run whose pools have several hosts and a run that started here because the
-  host did not take it all end correctly, through the per-block forward.
-- A fire start is the request kind `workflow.fire-start`, a debug start `workflow.debug-start`. Both go through
-  `IOwnerRouter` with an answer bound of 30 s, a take bound of 5 s and the host key's owner wait of 2 s. The host checks,
-  in order: that it can read the request (`unreadable`), that it is not fenced (`fenced`), that it publishes a live
-  session of every pool the request names (`not-host`) and, for a fire, that one of its run workers is free to start
-  it now (`busy`). A host whose workers are all taken declines rather than queue the start, so two replicas whose runs
-  each start at the other never hold their workers waiting on each other, and the start then runs where it was asked.
-  A request that fails a check is declined and nothing ran.
-- A fire start runs on the host's trigger run lane through the same start the host uses for a fire of its own, and the
-  host answers once admission has decided (admitted, queued, refused or failed). The sender holds the fire's admission
-  ordering ticket until that answer, so the order of one automation's fires stays best effort across the move, bounded
-  as on one replica by `AdmissionOrderWaitSeconds` ([the order](automation.md#a-fire-queues-its-run-and-never-runs-it-on-the-thread-that-fired)).
-  The host takes the start only onto a free worker, so it starts as soon after the sender's match check as a local start
-  does. A debug start re-reads
-  the caller as a forwarded flow submit does, checks the automations permission and the session's owner at the host, and
-  answers with the response the host gave: status, body, content type and `Retry-After` are relayed unchanged.
-- A start the host declined or did not take (no owner within 2 s, not taken, too large) starts here. A start the host
-  took and did not answer is not started here, because it may have run at the host: a fire is logged at warning and a
-  debug start answers 504 with a text that says the run may have started. Nothing is retried.
-- Both kinds are ungated Ask kinds: a build without the handler answers `NotTaken`, and the sender starts the run itself.
-  The handlers are not behind the safe-mode fence of the HTTP pipeline; only a fenced replica declines them.
-- A failure to read the placement itself (the workflow's versions in PostgreSQL) ends the start without running it: a fire
-  is logged as a failed run, and a debug start answers 500. It is not started here on a guess.
-- The caller of a forwarded debug start is installed as the request's principal at the host for the length of the start,
-  so a personal access token's scope bounds every permission the start reads (automations, scripting) as it does for a
-  start at the replica the token reached.
+A run starts on the replica that is asked to start it: the one that holds the trigger's fire, the one a debug request
+reached, or the one that resumes it. Which pools its blocks are in does not move it. The run opens a scope grain of each
+pool it needs and calls it from where it runs ([the block](plugins.md#a-block-reaches-its-pool-from-the-replica-that-runs-the-workflow)).
 
 ### A WebRTC session for a viewer at another backend
 
@@ -655,7 +612,7 @@ the backend's own replica and process, the source id and the session id. The hos
 for its own viewers, under the id the forwarder chose, and holds it with the forwarder's process. `CanNegotiate` is a plain
 forward of the pool read. A viewer's signal is a forward of the send, and the end of the session a forward of the close; a
 close for a session the host does not hold is answered `failed` with the code `gone` (the status `gone` would make the sender forget the instance) and counts as done.
-A callback holds one of the forwarder's 64 inbound slots until it is answered, as a forward holds one at the host. The kind also carries the secret reveal of a forwarded block execute, with its own bound: the session is held for the length of the execute with the bound `RevealCallbackBudget` (20 s), and the host waits that plus the relay's send overhead for the answer.
+A callback holds one of the forwarder's 64 inbound slots until it is answered, as a forward holds one at the host.
 
 Each signal the plugin raises is sent to the forwarder as the member request kind `plugin.pool-callback`, process-addressed
 and sent without a roster read, one at a time and in the order the plugin raised them: the host's queue of 256 signals per

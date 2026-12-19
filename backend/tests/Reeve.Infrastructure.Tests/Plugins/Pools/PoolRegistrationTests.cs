@@ -104,12 +104,11 @@ public sealed class PoolRegistrationTests
             .Should().BeOfType<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardSender>();
         ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardRelayHandler>(provider).Should().NotBeNull();
         provider.GetServices<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolTypeOperation>().Select(operation => operation.Name)
-            .Should().Contain(Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardOperations.BlockExecute)
-            .And.Contain(Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardOperations.AlertDeliver)
+            .Should().Contain(Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardOperations.AlertDeliver)
             .And.Contain(Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardOperations.PoolAssign);
         provider.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>().Should().BeSameAs(provider.GetRequiredService<SystemAlertBus>());
         provider.GetRequiredService<IPooledAlertSubscribers>().Should().BeOfType<PooledAlertSubscribers>();
-        provider.GetRequiredService<PooledBlockRuntime>().Forwarding.Should().NotBeNull();
+        provider.GetRequiredService<PooledBlockRuntime>().Scopes.Should().BeOfType<GrainTypeScopes>();
     }
 
     [Fact]
@@ -120,7 +119,7 @@ public sealed class PoolRegistrationTests
 
         var facadeScope = run.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Automations.Seams.WorkflowBlockFacadeScope>();
 
-        facadeScope.Runtime.Scopes.Should().BeOfType<PooledScopes>();
+        facadeScope.Runtime.Scopes.Should().BeOfType<GrainTypeScopes>();
         facadeScope.Runtime.Bindings.Should().BeSameAs(provider.GetRequiredService<PooledBindings>());
     }
 

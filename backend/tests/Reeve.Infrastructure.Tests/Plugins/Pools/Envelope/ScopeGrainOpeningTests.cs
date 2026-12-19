@@ -137,6 +137,26 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
         scopeHost.Opened.Should().ContainSingle().Which.Describe.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task A_scope_whose_home_leaves_the_live_replicas_is_closed_in_the_pool_and_answers_not_running_while_the_scope_of_a_live_home_keeps_serving()
+    {
+        var departing = await BackendAsync("replica-a");
+        var staying = await BackendAsync("replica-b");
+        var lost = departing.Bind(PooledBindingKind.Type, "Fixture.Plugin", Guid.NewGuid());
+        var kept = staying.Bind(PooledBindingKind.Type, "Fixture.Plugin", Guid.NewGuid());
+        await departing.Caller().OpenScopeAsync(lost, Open(lost, "replica-a"), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
+        await staying.Caller().OpenScopeAsync(kept, Open(kept, "replica-b"), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
+        cluster.Runtime.Homes.Settle(new HashSet<string> { "replica-a", "replica-b" });
+
+        cluster.Runtime.Homes.Settle(new HashSet<string> { "replica-b" });
+        await scopeHost.ClosedAsync().WaitAsync(Guard);
+        var afterLoss = () => Probe(departing, lost);
+
+        scopeHost.Closed.Should().Equal(lost.BindingId);
+        (await afterLoss.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        (await Probe(staying, kept)).Build.Should().StartWith($"{kept.BindingId:N}");
+    }
+
     private static void RegisterScopeTargets(PoolHandlerRegistry handlers) =>
         handlers.Handle("test.scope.probe", PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, (_, context, _) =>
             Task.FromResult(new PoolPingResponse(1, $"{context.Meta[PoolRequestMeta.Binding]}|{context.Meta[PoolRequestMeta.Subject]}|{context.Meta[PoolRequestMeta.Type]}")));

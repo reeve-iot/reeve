@@ -161,7 +161,7 @@ public sealed class TriggerStartCancellationTests
             Substitute.For<IWorkflowEngine>(), TestTriggerSync.Reloader(), new SafeModeState(false, null),
             logger, dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving(), TestTriggerSync.Lanes(), TestTriggerSync.HereStarts());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         try
         {

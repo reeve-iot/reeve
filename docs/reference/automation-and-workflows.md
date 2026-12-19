@@ -724,8 +724,7 @@ the panel or by deleting its pod, stops it ([plugin pools](../operations/plugin-
 
 The inputs and outputs of `Host.TriggerWorkflowAsync` cross as JSON values: a whole number arrives as a `long`, any
 other number as a `double`, text, a date or an id as a `string`, a list or an object as a `JsonElement`, so a script
-reads `(long)outputs["Count"]`. In a forwarded block execution the triggered workflow runs within the 5-minute forward
-budget.
+reads `(long)outputs["Count"]`.
 
 A workflow that holds the block, or calls a workflow that does, does not start while no plugin has registered the
 block (the plugin is not installed, or its pool has not described it yet): the start is refused with

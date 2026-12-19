@@ -3,6 +3,7 @@ using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
@@ -19,6 +20,9 @@ public sealed class RegistryPooledTypeBuildsTests
 
     private readonly PluginRuntimeRecords records = TestPluginRuntimeRecords.Create();
     private readonly RegistryPooledTypeBuilds builds;
+    private readonly FixedPoolAssignments assignments = new();
+    private readonly PoolHostObservers observers = new(() => [], "replica-a", TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+    private string? partsPath;
 
     public RegistryPooledTypeBuildsTests()
     {
@@ -27,8 +31,27 @@ public sealed class RegistryPooledTypeBuildsTests
             Substitute.For<IPluginAssemblyHashes>(),
             Substitute.For<IPluginFileLists>(),
             () => records,
-            Substitute.For<IPoolAssignments>(),
-            () => throw new InvalidOperationException());
+            assignments,
+            () => observers,
+            _ => partsPath);
+    }
+
+    [Fact]
+    public void A_type_that_has_only_parts_is_read_from_the_path_of_its_parts_owner_by_the_pool_it_is_assigned_to()
+    {
+        assignments.Assign(Type, "garage");
+        partsPath = "/plugins/fixture.plugin.dll";
+
+        builds.PathOf(Type, observers.For("garage").ReplicaId).Should().Be(partsPath);
+    }
+
+    [Fact]
+    public void A_type_that_has_only_parts_is_not_read_by_a_pool_it_is_not_assigned_to()
+    {
+        assignments.Assign(Type, "garage");
+        partsPath = "/plugins/fixture.plugin.dll";
+
+        builds.PathOf(Type, observers.For("attic").ReplicaId).Should().BeNull();
     }
 
     [Fact]

@@ -19,7 +19,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Envelope;
 
-public sealed class GrainFlowScopesTests : IAsyncLifetime
+public sealed class GrainTypeScopesTests : IAsyncLifetime
 {
     private const string TypeId = "fixture.plugin";
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(90);
@@ -194,7 +194,7 @@ public sealed class GrainFlowScopesTests : IAsyncLifetime
         second.IsRunning.Should().BeTrue();
     }
 
-    private GrainFlowScopes Scopes(IPoolClients? clients = null)
+    private GrainTypeScopes Scopes(IPoolClients? clients = null)
     {
         var assignments = new FixedPoolAssignments();
         assignments.Assign(TypeId, EnvelopeCluster.PoolId);
@@ -209,7 +209,7 @@ public sealed class GrainFlowScopesTests : IAsyncLifetime
             judge,
             new PoolFailures(),
             "replica-a",
-            NullLogger<GrainFlowScopes>.Instance);
+            NullLogger<GrainTypeScopes>.Instance);
     }
 
     private PooledScopeRequest Request(Guid? subject = null)

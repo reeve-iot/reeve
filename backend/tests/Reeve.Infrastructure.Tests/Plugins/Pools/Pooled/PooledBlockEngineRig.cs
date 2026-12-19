@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Automations;
 using Reeve.Application.Authorization;
@@ -78,7 +79,12 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
         services.AddWorkflowContextOver(database);
         services.AddSingleton(hostFactory);
         services.AddSingleton(systemUsers);
-        services.AddSingleton(container.Services.GetRequiredService<PooledBlockRuntime>());
+        var sessionRuntime = new PooledBlockRuntime(
+            new SessionTypeScopes(container.Services.GetRequiredService<PooledScopes>()),
+            container.Services.GetRequiredService<PooledBindings>(),
+            container.Services.GetRequiredService<PooledHandles>(),
+            container.Services.GetRequiredService<ISystemClock>());
+        services.AddSingleton(sessionRuntime);
         services.AddWorkflowBlockFacadeScope();
         services.AddScoped<IWorkflowAuthorization>(_ => new ReeveWorkflowAuthorization(Substitute.For<IAuthorizationService>()));
         services.AddScoped<IWorkflowAuditSink>(_ => new ReeveWorkflowAuditSink(Substitute.For<IAuditWriter>(), NullLogger<ReeveWorkflowAuditSink>.Instance));

@@ -2551,7 +2551,7 @@ be retried. Every attempt opens the run's scope for the plugin type, or reuses i
   still loaded, and otherwise loads one from the old build's
   digest, so the scope runs on the build its run was compiled for, and the context of the new build stays until its last
   scope closes.
-- The call is `plugin.block.execute` under the owner `type:<id>/blocks`, with the engine's token and no deadline. A backend that does not host the pool forwards the execution instead, with a deadline ([below](#a-block-of-a-type-whose-pool-another-backend-hosts)).
+- The call is `plugin.block.execute` under the owner `type:<id>/blocks`, with the engine's token and no deadline, through the scope's grain ([below](#a-block-reaches-its-pool-from-the-replica-that-runs-the-workflow)).
 - The end of the run scope starts the close of its pool scopes and does not wait for them, because the backend never
   blocks on a pool call and a close can take 30 s when a block ignores its cancelled token; the close is observed, and
   the host services of the facade are disposed right after the closes were started. A binding can therefore outlive its
@@ -2671,83 +2671,37 @@ binding, which holds at most 64 open handles (`PooledHandleLimits.MaxPerInstance
 library refusal such as `secret-unresolved` keeps its code and ends the call as `block_failed` of kind `coded`; any
 other fault reaches it as a `HostCallFailedException`.
 
-A block of a type whose pool another backend hosts reveals through a callback to the backend that runs the workflow; [its section](#a-block-of-a-type-whose-pool-another-backend-hosts) describes it.
+A secret input is revealed by the replica that runs the workflow; [its section](#a-block-reaches-its-pool-from-the-replica-that-runs-the-workflow) describes it.
 
-### A block of a type whose pool another backend hosts
+### A block reaches its pool from the replica that runs the workflow
 
-A backend that does not host the pool of a block's type forwards the execution to the backend that does. In
-`ExecuteAsync`, after the inputs are written, the proxy asks `IPoolHostRule` (by the type id, through the pool the type
-is placed in, so a type that has blocks and no plugin instances is forwarded as a pooled type is) whether the pool of
-the type is hosted elsewhere. A type that is placed in no pool has no host to forward to. When the rule names a pool,
-the execution goes to the owner of the pool's host key as the
-operation `block.execute` of the relay kind `plugin.pool-type-forward`, with the `BlockExecuteRequest` as its body and
-the run beside it: the run's owner, its execution id and the script trigger chain the block runs on
-([the forward](cluster.md#a-call-for-a-type-of-a-pool-another-backend-hosts)). Inputs are written, and outputs are read
-with the port types of the run, at the forwarding backend, as for a local execute. Where no replica owns the pool's
-host key within 2 s, the execution fails with `plugin-not-pool-host` and nothing ran.
+The run's scope of a plugin type is an `ITypeScopeGrain` of the type's pool, keyed by the type and the binding. The
+replica that runs the workflow opens it, through `ITypeScopes`, with the first block of the type the run executes. The
+open carries the binding, the grant of the run's facade, the run's owner, execution and trigger chain, and the id of the
+opening replica, so the scope's binding has that replica as its home. The home answers every host call of the
+binding: the secret reveal of a block and the script host calls reach the replica that runs the workflow, wherever the
+pool's silo is. `plugin.block.execute` is an envelope call on the same grain, so a run on any replica executes its blocks
+in the pool without a second hop through another backend. Which replica runs a workflow is therefore no longer decided by
+the pools its blocks are in: a run starts where its trigger or its operator started it.
 
-A run whose pooled blocks all sit in pools another backend hosts is started at that backend in the first place, so
-its blocks run there without this forward ([the run start](cluster.md#a-workflow-run-starts-at-the-host-of-its-pools)).
-The forward stays the rule each execution follows: a block decides where to run when it runs, not when its run started.
+The grain is the only copy of the scope's state. A scope that was never opened, came back empty after its silo restarted,
+or was closed answers every call with `NotRunning`, which the proxy raises as the failure of a lost pool, and the node
+goes through its error policy. The scope is closed with its run, and also when its home leaves: the pool reads the live
+backend replicas from its registry, and a scope whose home is no longer among them is closed in the pool, because what
+opened it died with its replica. A call to a scope that was closed that way answers `NotRunning`.
 
-The host runs the operation as a whole with services it builds for that execute, and ends every one of them in a
-`finally`, after success, failure and cancellation: a dependency injection scope, the type's grant facade built as the
-workflow sandbox builds it, a type scope opened with the carried run pinned to its binding, called with
-`plugin.block.execute` under `type:<id>/blocks` and closed, and a reveal handle when the request asks for one. A
-`block.execute` that carries no run is refused with `malformed_request` before anything is built: every sender executes
-a block in a run. The forward is a channel between peer backends of one build, so the host takes the carried owner as
-it takes the actor of a forwarded assignment; the pool still names no one. A write the block makes through its facade is a write of the host and
-falls under [the stated exception](constraints.md#a-configuration-write-is-answered-once-every-serving-replica-has-applied-it)
-to the acknowledgement of configuration writes.
+A block call has no deadline of its own, as a local execute never had. The call and the response travel as one envelope
+message of at most 2 MiB; an input that does not fit fails the node with `plugin-block-input-too-large` and an output
+that does not fit with `block-output-too-large`.
 
-What a forwarded execute costs and what it does not carry:
+A refusal of the type's verification is reached when the scope opens: the pool describes the type with the first scope of
+a build, and the backend judges the description against the declaration it holds ([the withdrawal](#the-pool-verifies-a-type-before-its-first-use)
+follows it).
 
-- It is bounded: `ForwardedBlockBudget` is 5 minutes, which the host enforces and the engine's cancellation still cancels at
-  the forwarding backend. A local execute has no deadline. The end of the budget, and an unconfirmed forward, fail the node
-  with `plugin-block-forward-timeout`: the block may have run.
-- It carries less than a local execute. The request and the response each have to fit the replica relay (the sealed
-  envelope, 1 MiB) and not the pool call's frame. The envelope costs about 900 bytes and a character counts as the bytes the
-  JSON writes: 512 KiB of ASCII in one input seals to about 525,000 bytes, and 170 KiB of CJK characters, three bytes each,
-  to about 523,000.
-- It holds one of the host's 64 inbound slots of the relay while it runs, costs two more pool calls (the open and the close
-  of the scope) and one more facade build at the host. The facade that the sandbox of the forwarding backend builds first is
-  built and not used.
-- Nothing is retried by the forward.
-
-The failures of the forward end the node with a code of their own:
-
-| The forward ends with | The node fails with | Ran |
-|---|---|---|
-| `build_mismatch` | `plugin-block-forward-build-mismatch` | nothing |
-| `not-host` | `plugin-block-forward-not-host` | nothing |
-| `host_fenced` | `plugin-block-forward-host-fenced` | nothing |
-| `forward_not_taken` | `plugin-block-forward-not-taken` | nothing |
-| `forward_refused` | `plugin-block-forward-refused` | nothing |
-| `forward_failed`, a relay failure, an answer that cannot be read | `plugin-block-forward-failed` | may have |
-| the end of the budget, "forward unconfirmed" | `plugin-block-forward-timeout` | may have |
-| a request that does not fit the relay | `plugin-block-input-too-large` | nothing |
-| an answer that does not fit the relay | `block-output-too-large` | the block ran |
-| a block of a run a script started whose places are taken at the host ([below](#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)) | `plugin-block-nested-places-taken` | nothing |
-| a failure of the block or of the host's pool call | the row of [the table above](#a-workflow-block-executes-in-a-type-scope) that its code names | |
-
-A refusal of the type's verification is reached at the host only, where the scope opens ([the withdrawal](#the-pool-verifies-a-type-before-its-first-use)
-follows it there). The forwarding backend keeps the type's parts registered and learns the refusal as the failure of the
-forwarded call, a plain failure whose message starts with the code of the refusal. Nothing is broadcast.
-
-**A secret input of a forwarded block.** The forwarding backend holds a callback session keyed by the call id for the
-length of the execute, and the reveal handle the host opens is backed by the callback: `host.block.secret.reveal` at the
-host sends `plugin.pool-callback` to the forwarding process with the input's name. The forwarding backend reveals the
-value it sent through the run's `Secrets`, as a local reveal does, and answers `ok` with a body that holds either the
-plaintext entries (no entries for an input that holds none) or a fault: a code, a message and whether the code is a
-workflow code. The code is the workflow code of a refusing library when it has one, and otherwise the code the pool fault
-of the failure has. The receiver never throws: a refusal reaches the host inside an `ok` answer, and the host rebuilds the
-fault in the shape a local reveal's refusal has and hands it to the pool unchanged, so the pool's reveal ends with the
-same `workflowCode` as it does locally. A value that does not fit the relay is answered as such a fault, without the value.
-The session's bound is the length of one reveal, `RevealCallbackBudget`, 20 s, which is below the pool's 30 s host call; the
-host waits that plus the relay's send overhead for the answer. A reveal that ends late, fails or gets no answer ends the
-callback session, as every pool callback does: that reveal and every later reveal of the same execute fail with the code
-`plugin-block-reveal-unavailable`, and the execute goes on and ends as the plugin decides. A reveal that a library refused
-does not end the session. Plaintext crosses only inside the sealed envelope of the relay ([secrets](security/secrets-and-audit.md#secret-headers-of-workflow-nodes)).
+**A secret input of a block.** The proxy opens a reveal handle on the binding. `host.block.secret.reveal` from the pool
+is a host call of the binding, answered by its home, which reveals the value it sent through the run's `Secrets`. The
+plaintext crosses only inside the host call of the pool cluster's mutually authenticated connection
+([secrets](security/secrets-and-audit.md#secret-headers-of-workflow-nodes)).
 
 ### A script block of a pooled type reaches the host as the run's owner
 
@@ -2783,16 +2737,15 @@ value. `ScriptHostEndpoints` serves them on the backend:
   `InvalidOperationException`.
 - The run is pinned to the binding. The proxy of a block captures the run's owner, its execution id and the script
   trigger chain from its context before it opens the run's scope, and the scope open passes them to the binding; nothing
-  is read from the pool, so the pool cannot name another user. A forwarded execution carries the run in the forward, and
-  the backend that hosts the pool pins it to the scope it opens for that execution, so a script host call is served
-  there, on the host, as the run's owner and in its execution, and a workflow the script triggers starts on the host. A
+  is read from the pool, so the pool cannot name another user. The binding's home is the replica that runs the
+  workflow, so a script host call is served there as the run's owner and in its execution, and a workflow the script
+  triggers starts there. A
   scope of a trigger, an alert subscriber or a flow carries no run.
 - The handler builds `ScriptHostServices` as the binding's owner and execution, so every operation authorizes as the
   owner.
 - `host.script.workflows.trigger` restores the binding's trigger chain before it starts the workflow, so a cycle and a
   chain deeper than ten are refused. It has no deadline and runs under the owner
-  `type:<id>/script-triggers`, and its token ends with the binding, so on a forwarded execution the forward's budget of
-  five minutes ends it with the scope. It answers exactly one of the outputs, a refused start
+  `type:<id>/script-triggers`, and its token ends with the binding, so it ends with the scope. It answers exactly one of the outputs, a refused start
   (its reason, and for a refusal over a version's compilation the refused workflow, version and problems) or a parked
   run, and the pool throws `WorkflowStartRefusedException`, `WorkflowVersionRefusedException` or
   `WorkflowParkedException`. An output that cannot be written as JSON fails with
@@ -2802,9 +2755,7 @@ A workflow a script starts may run a block of the same type, and that block need
 the block that started it holds one. The backend counts the places it has taken under each work owner and each work on
 each replica, and a block executing in a run that a script started is refused with `plugin-block-nested-places-taken`
 when the sixteen places of its type or the 32 places of the `blocks` work that all types share are taken, instead of
-queueing behind blocks that wait for it. A forwarded block is counted at the backend that hosts the pool, together with
-that backend's own blocks, and refused there by the chain it carries; the forwarding backend ends the node with the same
-code. The limit of 48 calls per session is not counted and still queues. Any other
+queueing behind blocks that wait for it. The places are counted at the replica that runs the workflow. The limit of 48 calls per session is not counted and still queues. Any other
 block queues as before.
 
 ### What proves the workflow blocks of a pooled type
@@ -2826,11 +2777,9 @@ the tests that lose the pool end its session from the test body:
 | A node without retry goes through its error policy with the code `plugin-pool-lost` | `Losing_the_pool_mid_execution_sends_a_node_without_retry_through_its_error_policy` |
 | An output over one call fails the node with `block-output-too-large`, the pool serves on and no log line holds the value | `A_block_that_returns_five_megabytes_fails_the_node_and_leaves_the_pool_serving` |
 | A secret input is revealed in the backend, and only when the block asks (through the real sandbox and pool, without a workflow run) | `A_secret_input_is_revealed_only_when_the_block_asks` |
-| A block of a type whose pool another backend hosts is forwarded whole and every outcome of the forward ends the node as its own coded error | `PooledBlockForwardTests` |
-| The host builds, calls and closes the scope and the facade of a forwarded execute after success, failure and cancellation | `ForwardedBlockExecutionTests` |
-| A forwarded execute carries the run's owner, execution and trigger chain, the host serves the script host as that owner on that chain, refuses a forward without a run, and refuses a block of a script's run whose places are taken | `PooledBlockForwardTests`, `ForwardedBlockExecutionTests`, `PoolTypeForwardHostTests` |
-| A reveal of a forwarded execute is answered with the plaintext, with a fault inside `ok`, and with no answer, and the next reveal of that execute | `BlockRevealForwardTests`, `RevealCallbackReceiverTests`, `RevealCallbackSenderTests` |
-| A workflow run at a backend that does not host the pool runs a block of the type and gets a secret input revealed | `PoolHostBlocksAcrossReplicasTests` (the integration project) |
+| A block of a run on either replica executes in the pool through the scope grain, and a secret input is revealed by the replica that runs the workflow even when another replica is registered | `GrainRunScopeBlockTests` |
+| A workflow run at either replica runs a block of a pooled type and gets a secret input revealed, and a run scope whose home replica stopped is closed and answers `NotRunning` | `PoolHostBlocksAcrossReplicasTests` (the integration project) |
+| A scope whose home leaves the live replicas is closed in the pool | `ScopeGrainOpeningTests` |
 | A new run uses the updated assembly while a running execution finishes on the old one | `An_updated_assembly_serves_new_runs_while_a_running_execution_finishes_on_the_old_code` |
 | A run compiled before an update that removes a port still runs, and a run compiled after it does not compile when a node maps the port | `A_run_compiled_before_an_update_that_removes_a_port_still_runs_on_the_code_it_was_compiled_against`, `A_run_started_after_an_update_that_removes_a_port_does_not_compile_when_a_node_maps_it` |
 | A parked run that is due at a process start resumes after the blocks are registered and is not abandoned | `A_parked_run_is_resumed_once_the_blocks_are_registered` |
@@ -4586,8 +4535,8 @@ clustered host runs its pools with Kubernetes or the Manual provider.
   names the instance: it is forwarded ([the instances of a pool another backend hosts](#the-instances-of-a-pool-another-backend-hosts)),
   and `not_pool_host` is what a backend answers that has no host, no readable table or no entry for it, what a forward
   ends with when no replica owns the pool's host key, and what the type-level calls that are not forwarded
-  (verification) answer. The assignment of a type is forwarded to the host ([moving a type](#moving-a-type)). A block and an alert of a pooled type are forwarded to
-  the host ([blocks](#a-block-of-a-type-whose-pool-another-backend-hosts)) and end as `not_pool_host` only where no replica owns the pool's host key. The configuration, options, repair and action flows of a pooled type are not relayed to the host: [any replica runs them](#flows).
+  (verification) answer. The assignment of a type is forwarded to the host ([moving a type](#moving-a-type)). An alert of a pooled type is forwarded to
+  the host and ends as `not_pool_host` only where no replica owns the pool's host key. A block is not forwarded: [any replica runs it](#a-block-reaches-its-pool-from-the-replica-that-runs-the-workflow). The configuration, options, repair and action flows of a pooled type are not relayed to the host: [any replica runs them](#flows).
 - **A forwarded call that ends without a result.** `gone`, `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`,
   `forward_not_taken`, `forward_too_large` and `not_pool_host` mean nothing ran, and each entry point answers them as it answers
   `not_pool_host`: 400 with the code for a device command, a resync and a test notification, 503 for a plugin's HTTP

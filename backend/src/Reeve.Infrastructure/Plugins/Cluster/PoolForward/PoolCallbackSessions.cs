@@ -19,16 +19,13 @@ internal sealed partial class PoolCallbackSessions(
 
     public ReplicaProcess Local => relay.Local;
 
-    public void Hold(Guid sessionId, Guid? hostProcessId, string poolId, IPoolCallbackReceiver receiver, TimeSpan? bound = null)
+    public void Hold(Guid sessionId, Guid hostProcessId, string poolId, IPoolCallbackReceiver receiver)
     {
         lock (gate)
         {
-            sessions[sessionId] = new Held(sessionId, hostProcessId, poolId, receiver, bound ?? deliveryBound);
+            sessions[sessionId] = new Held(sessionId, hostProcessId, poolId, receiver);
         }
     }
-
-    public bool AnswerFits(string? body) =>
-        relay.AnswerSize(PoolCallbackWire.WriteAnswer(new PoolCallbackAnswer(PoolCallbackStatus.Ok, body))) <= relay.MaxPayloadBytes;
 
     public bool Release(Guid sessionId) => Take(sessionId) is not null;
 
@@ -75,7 +72,7 @@ internal sealed partial class PoolCallbackSessions(
     }
 
     private static bool NamesHost(RemoteRefresh refresh, Held held) =>
-        held.HostProcessId is null || (refresh.PoolHostProcesses.TryGetValue(held.PoolId, out var host) && host == held.HostProcessId);
+        refresh.PoolHostProcesses.TryGetValue(held.PoolId, out var host) && host == held.HostProcessId;
 
     private (Held? Held, string? Refusal) Claim(PoolCallbackRequest request)
     {
@@ -126,7 +123,7 @@ internal sealed partial class PoolCallbackSessions(
 
     private async Task<string> DeliverAsync(Held held, PoolCallbackRequest request, CancellationToken cancellationToken)
     {
-        using var bound = new CancellationTokenSource(held.Bound, time);
+        using var bound = new CancellationTokenSource(deliveryBound, time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, bound.Token);
         try
         {
@@ -193,17 +190,15 @@ internal sealed partial class PoolCallbackSessions(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The receiver of a pool callback session failed to end it.")]
     private static partial void LogEndFailed(ILogger logger, Exception exception);
 
-    private sealed class Held(Guid sessionId, Guid? hostProcessId, string poolId, IPoolCallbackReceiver receiver, TimeSpan bound)
+    private sealed class Held(Guid sessionId, Guid hostProcessId, string poolId, IPoolCallbackReceiver receiver)
     {
         public Guid SessionId { get; } = sessionId;
 
-        public Guid? HostProcessId { get; } = hostProcessId;
+        public Guid HostProcessId { get; } = hostProcessId;
 
         public string PoolId { get; } = poolId;
 
         public IPoolCallbackReceiver Receiver { get; } = receiver;
-
-        public TimeSpan Bound { get; } = bound;
 
         public long Last { get; set; }
     }

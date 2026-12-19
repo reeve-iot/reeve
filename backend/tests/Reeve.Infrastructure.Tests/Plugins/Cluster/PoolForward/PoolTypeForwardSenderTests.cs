@@ -18,9 +18,9 @@ public sealed class PoolTypeForwardSenderTests
     private readonly PoolTypeForwardRig rig = new(operations: FakePoolTypeOperation.Answering(PoolTypeForwardOperations.AlertDeliver, "{\"n\":42}"));
 
     private Task<JsonElement> Forward(
-        TimeSpan? deadline = null, JsonElement? body = null, Guid? callId = null, CancellationToken cancellationToken = default, PoolTypeForwardRun? run = null) =>
+        TimeSpan? deadline = null, JsonElement? body = null, CancellationToken cancellationToken = default) =>
         rig.Sender.ForwardAsync(
-            rig.Destination, PoolTypeForwardOperations.AlertDeliver, body ?? PoolForwardRig.Json("{}"), deadline ?? TimeSpan.FromSeconds(30), callId, run, cancellationToken);
+            rig.Destination, PoolTypeForwardOperations.AlertDeliver, body ?? PoolForwardRig.Json("{}"), deadline ?? TimeSpan.FromSeconds(30), cancellationToken);
 
     private void RouterAnswers(OwnerAnswer answer) => rig.RouterAnswers(answer);
 
@@ -48,38 +48,6 @@ public sealed class PoolTypeForwardSenderTests
             Reeve.PluginHost.Protocol.PoolBuild.Current, PoolTypeForwardRig.PoolId, PoolTypeForwardRig.PluginTypeId,
             PoolTypeForwardOperations.AlertDeliver, 9000L));
         request.Body.GetRawText().Should().Be("{\"q\":1}");
-        (request.Forwarder, request.CallId).Should().Be((null, Guid.Empty));
-    }
-
-    [Fact]
-    public async Task A_call_id_makes_the_request_name_this_process_as_the_forwarder_and_the_call()
-    {
-        var callId = Guid.NewGuid();
-
-        await Forward(callId: callId);
-
-        var request = PoolTypeForwardWire.ReadRequest((string)rig.Sends().Single().GetArguments()[2]!);
-        (request.Forwarder, request.CallId).Should().Be((rig.SenderRelay.Local, callId));
-    }
-
-    [Fact]
-    public async Task A_run_makes_the_request_carry_its_owner_its_execution_and_its_trigger_chain()
-    {
-        var run = new PoolTypeForwardRun(Guid.NewGuid(), Guid.NewGuid(), [Guid.NewGuid(), Guid.NewGuid()]);
-
-        await Forward(run: run);
-
-        var carried = PoolTypeForwardWire.ReadRequest((string)rig.Sends().Single().GetArguments()[2]!).Run!;
-        (carried.OwnerUserId, carried.ExecutionId).Should().Be((run.OwnerUserId, run.ExecutionId));
-        carried.TriggerChain.Should().Equal(run.TriggerChain);
-    }
-
-    [Fact]
-    public async Task A_forward_without_a_run_carries_none()
-    {
-        await Forward();
-
-        PoolTypeForwardWire.ReadRequest((string)rig.Sends().Single().GetArguments()[2]!).Run.Should().BeNull();
     }
 
     [Fact]

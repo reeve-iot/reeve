@@ -13,12 +13,12 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal interface IFlowScopes
+internal interface ITypeScopes
 {
     Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken);
 }
 
-internal sealed class GrainFlowScopes(
+internal sealed class GrainTypeScopes(
     PluginAssemblyHashes hashes,
     IPoolFileOffers offers,
     IPoolAssignments assignments,
@@ -29,7 +29,7 @@ internal sealed class GrainFlowScopes(
     IPooledTypeJudge judge,
     PoolFailures failures,
     string backendReplicaId,
-    ILogger<GrainFlowScopes> logger) : IFlowScopes, IOpenScopePaths
+    ILogger<GrainTypeScopes> logger) : ITypeScopes, IOpenScopePaths
 {
     private readonly PooledWorkPlaces places = new();
 
@@ -63,7 +63,7 @@ internal sealed class GrainFlowScopes(
         try
         {
             answer = await caller.OpenScopeAsync(
-                bound, new ScopeOpen(bound.BindingId, ScopeKind.Flow, backendReplicaId, opening, request.SubjectId, describe), PoolDeadlines.Call, cancellationToken).ConfigureAwait(false);
+                bound, new ScopeOpen(bound.BindingId, request.Run is null ? ScopeKind.Flow : ScopeKind.Run, backendReplicaId, opening, request.SubjectId, describe), PoolDeadlines.Call, cancellationToken).ConfigureAwait(false);
         }
         catch (PoolCallException exception) when (describe && PooledTypeVerification.RefusesTheBuild(exception.Code))
         {

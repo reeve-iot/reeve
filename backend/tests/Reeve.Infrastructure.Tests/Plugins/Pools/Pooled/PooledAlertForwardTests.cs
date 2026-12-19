@@ -22,7 +22,7 @@ public sealed class PooledAlertForwardTests
         var rig = await PooledAlertRig.StartAsync();
         await rig.Scopes.LosePoolAsync();
         var forward = new RecordingPoolTypeForward();
-        forward.Answer = (_, _, _, _, _, _) => Task.FromResult(PoolTypeForwardWire.WriteAlertAnswer(new PoolTypeAlertAnswer(PoolTypeAlertOutcomes.Queued)));
+        forward.Answer = (_, _, _, _) => Task.FromResult(PoolTypeForwardWire.WriteAlertAnswer(new PoolTypeAlertAnswer(PoolTypeAlertOutcomes.Queued)));
         var forwarding = new PooledAlertForwarding(new FixedHeldPool(held), () => forward);
         return (rig, forward, rig.NewSubscriber(forwarding: forwarding));
     }
@@ -58,7 +58,7 @@ public sealed class PooledAlertForwardTests
     {
         var (rig, forward, subscriber) = await StartAsync();
         await using var _ = rig;
-        forward.Answer = (_, _, _, _, _, _) => Task.FromResult(PoolTypeForwardWire.WriteAlertAnswer(new PoolTypeAlertAnswer(outcome)));
+        forward.Answer = (_, _, _, _) => Task.FromResult(PoolTypeForwardWire.WriteAlertAnswer(new PoolTypeAlertAnswer(outcome)));
 
         await PublishAsync(subscriber, "front-door");
         await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(Wait);
@@ -125,7 +125,7 @@ public sealed class PooledAlertForwardTests
         await using var _ = rig;
         var first = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
-        forward.Answer = (_, _, _, _, _, _) =>
+        forward.Answer = (_, _, _, _) =>
             Interlocked.Increment(ref calls) == 1
                 ? first.Task
                 : Task.FromResult(PoolTypeForwardWire.WriteAlertAnswer(new PoolTypeAlertAnswer(PoolTypeAlertOutcomes.Queued)));

@@ -46,8 +46,7 @@ public sealed partial class TriggerSyncRunner(
     ReplicaEligibility eligibility,
     ITriggerSyncSource syncSource,
     IReplicaPhase phase,
-    TriggerLanes lanes,
-    Placement.FireStartForwarding fireStarts) : Placement.IForwardedFireRuns
+    TriggerLanes lanes)
 {
     private static readonly TimeSpan TriggerStartTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan NotServingRetryPause = TimeSpan.FromMilliseconds(250);
@@ -787,31 +786,12 @@ public sealed partial class TriggerSyncRunner(
         var run = await matchGate.AdmitRunAsync(fire.AutomationId, fire.TriggerId, fire.Identity, fire.LastKnownRun, ct);
         if (run is null) return;
 
-        var start = new Placement.FireRunStart(
+        var start = new FireRunStart(
             fire.AutomationId, fire.TriggerId, run.WorkflowId, fire.Payload, run.InputParametersJson, run.IsDebugMode, fire.Dropped);
-        if (await fireStarts.StartAtPoolHostAsync(start, ct) is not Placement.ForwardedStart.RunHere)
-        {
-            admissionDecided();
-            return;
-        }
-
         await StartHereAsync(start, _ => admissionDecided(), ct);
     }
 
-    bool Placement.IForwardedFireRuns.TryEnqueue(Placement.FireRunStart start, Action<WorkflowAdmissionDecision?> decided) =>
-        runDispatcher.TryEnqueueOnFreeWorker(start.AutomationId, start.TriggerId, async ct =>
-        {
-            try
-            {
-                await StartHereAsync(start, decision => decided(decision), ct);
-            }
-            finally
-            {
-                decided(null);
-            }
-        });
-
-    private async Task StartHereAsync(Placement.FireRunStart start, Action<WorkflowAdmissionDecision> admissionDecided, CancellationToken ct)
+    private async Task StartHereAsync(FireRunStart start, Action<WorkflowAdmissionDecision> admissionDecided, CancellationToken ct)
     {
         try
         {

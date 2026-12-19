@@ -35,7 +35,7 @@ internal sealed class PoolTypeForwardRig
         Operations = operations;
         Host = new PoolTypeForwardHost(HostRelay, new PoolCalls(() => Replicas), Eligibility, operations, Time, NullLogger<PoolTypeForwardHost>.Instance);
         SenderRouter.SendOverhead.Returns(TimeSpan.FromSeconds(4));
-        Sender = new PoolTypeForwardSender(SenderRouter, SenderRelay, new PoolCalls(() => Replicas));
+        Sender = new PoolTypeForwardSender(SenderRouter, new PoolCalls(() => Replicas));
         Destination = new PoolTypeForwardDestination(PoolId, PluginTypeId);
         SenderRouter.AskOwnerAsync(
                 Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
