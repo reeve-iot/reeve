@@ -343,8 +343,7 @@ ask ([constraint](constraints.md#a-request-to-another-replica-goes-through-the-r
 A request for a unit kind's holder (the Matter link's verbs and its holder question) goes over the library's keyed ask to
 the `matter-bridge-link` unit instead.
 
-A request for whoever owns a keyed resource's key goes through `IOwnerRouter` and not the relay. The pool forwards and
-the flow starts of a pooled type use it, keyed by [the pool's host key](plugins.md#which-replica-hosts-a-pool)
+A request for whoever owns a keyed resource's key goes through `IOwnerRouter` and not the relay. The pool forwards use it, keyed by [the pool's host key](plugins.md#which-replica-hosts-a-pool)
 (`plugin-pool-host`, the pool id). The router seals the request as the relay does, with no process, refuses one that
 does not fit before it sends it, and asks the library's keyed ask with three bounds: the answer budget plus its 2 s
 ask share, a take bound and an owner wait. The owner's member dispatcher answers it: the dispatcher is registered as the
@@ -416,39 +415,21 @@ is never forwarded again, and when the owner is gone the receiver adopts the flo
 The web application and the companion retry a busy owner for 249 s, which covers the longest stop and the lease of a
 replica killed before it wrote `draining`.
 
-### Flow starts of a pooled type run at the host of its pool
+### Flows of a pooled type run on any replica
 
-A flow of a plugin type that runs in a pool is owned by the process that hosts the pool. A start that arrives at another
-replica is relayed whole to that process, before anything is written, as `configflow.start` (configuration, options and
-action) or `repairflow.start` (repair), and runs there through the same code the host runs for a start of its own. The
-flow's owner is the host process, so every later submit, the end and the expiry already route to it, and the
-hosting replica needs no forward in its pool calls.
+A flow of a plugin type that runs in a pool keeps its work in the pool, in the type's factory, not in a backend process, so
+no replica owns it in the sense above. A start runs on the replica that received it. A submit arriving at another replica
+than the flow's recorded owner is not forwarded: that replica takes the flow over with the same check-and-set that
+adopts a flow whose owner is gone (`FlowPlacement.Roaming`), so one takeover wins and a replica that loses it answers
+503 `FLOW_OWNER_BUSY`, which the client retries. The step then runs here: the replica opens a scope in the pool, calls it
+and closes it (see [plugins](plugins.md)).
 
-- Where a start runs is decided before it runs: here, or at the owner of the pool's host key. A start of a type
-  assigned to a pool this replica does not hold, and an action start of an instance that does not run here, goes to the
-  owner of the host key of the type's pool through `IOwnerRouter`. A pool whose key no replica owns within 2 s answers
-  503 `not_pool_host`.
-- The caller is rebuilt as a submit's is, the permission set is read again from the database or the token, and the
-  integrations permission (configuration, options, action) or the right to act on the alert's kind (repair) is checked at
-  the host. The sender has already checked both. A fenced host does not serve the pool's host key, so the start finds no
-  owner and answers 503 `not_pool_host`, or `FLOW_OWNER_BUSY` when it was delivered before the fence; a host never relays
-  a start again.
-- The sender waits the type's catch-up timeout plus the 30 s pool call plus a margin of 10 s for a configuration or an
-  options start, and the pool call plus the margin for an action and a repair start. The host has 5 s to take it.
-- A host that did not take the start answers 503 `FLOW_OWNER_BUSY`. A host that took it and did not answer in time gives
-  504 `FLOW_OWNER_NO_ANSWER`: the flow may have been started, and a configuration, options or action flow then holds one
-  of the user's active flow slots until it expires, while a repair flow ends by itself 15 minutes after its last use. A
-  host that failed answers 500. A start that does not fit the relay is not sent and answers 413. A relayed answer is the host's
-  answer unchanged, except that a 503 for a type that is not loaded carries no `Retry-After` header. Nothing is retried.
-- The five flow kinds (`configflow.start`, `configflow.submit`, `configflow.end`, `repairflow.start`, `repairflow.submit`) are
-  ungated Ask kinds: a build without the handler answers `NotTaken`, so the sender answers 503 `FLOW_OWNER_BUSY`. The
-  relay handlers, start and submit alike, are registered by one hosted service and are not behind the safe-mode fence of
-  the HTTP pipeline; only a fenced replica refuses them.
-- A start that the sender placed here and a race that then finds the instance at another host can still write an action
-  flow at the sender. Its first submit ends it with the text that says to start it again.
-- A flow whose owner is no longer the host of its pool is not moved. At its next submit, where a host is known and it
-  is not the flow's owner, the answer ends the flow with an error that says to start it again. Where no host is known the
-  submit answers a retry with the refusal's text. The end hook that cannot reach the pool stays a warning.
+- No start is relayed. `configflow.start` and `repairflow.start` do not exist, and a start refuses nothing because of the
+  replica it arrived at.
+- `configflow.submit`, `repairflow.submit` and `configflow.end` still exist, for the flows of types that run in the
+  backend process.
+- A step of a flow whose pool this replica has no client for fails as the call of an instance does: a configuration, options
+  or repair step answers a retry, and a start answers the pool's absence.
 
 ### Plugin calls go to the connection-lease holder
 
@@ -652,7 +633,7 @@ resumed after a restart and a sub-workflow (which runs in its parent's process) 
   as on one replica by `AdmissionOrderWaitSeconds` ([the order](automation.md#a-fire-queues-its-run-and-never-runs-it-on-the-thread-that-fired)).
   The host takes the start only onto a free worker, so it starts as soon after the sender's match check as a local start
   does. A debug start re-reads
-  the caller as a forwarded flow start does, checks the automations permission and the session's owner at the host, and
+  the caller as a forwarded flow submit does, checks the automations permission and the session's owner at the host, and
   answers with the response the host gave: status, body, content type and `Retry-After` are relayed unchanged.
 - A start the host declined or did not take (no owner within 2 s, not taken, too large) starts here. A start the host
   took and did not answer is not started here, because it may have run at the host: a fire is logged at warning and a

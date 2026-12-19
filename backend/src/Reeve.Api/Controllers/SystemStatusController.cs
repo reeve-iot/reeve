@@ -61,7 +61,6 @@ public sealed class SystemStatusController(
     Reeve.Application.Configuration.IDeploymentCapabilities deploymentCapabilities,
     Reeve.Application.Configuration.IDeclaredCapabilities declaredCapabilities,
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
-    Reeve.Infrastructure.Plugins.IPluginInstanceManager plugins,
     Reeve.Application.Configuration.Snapshots.IAppliedSnapshotStatusReader? snapshotStatus = null) : ReeveControllerBase
 {
     private const string ClusterKey = "cluster";
@@ -648,7 +647,7 @@ public sealed class SystemStatusController(
     }
 
     private AlertDto[] AlertsOf(IReadOnlyList<AlertListItem> items, AlertViewer viewer) =>
-        items.Select(item => AlertMapper.ToDto(item, viewer, plugins)).ToArray();
+        items.Select(item => AlertMapper.ToDto(item, viewer)).ToArray();
 
     private async Task<SystemStatusBox> ReadDevicesBoxAsync(AlertViewer viewer, IReadOnlyDictionary<string, int>? attentionByKind, CancellationToken cancellationToken)
     {

@@ -39,7 +39,7 @@ internal sealed partial class PooledScopes(
     PoolEgressAccess egress,
     IOptions<PluginsOptions> pluginsOptions,
     IPoolHostRefusals refusals,
-    ILogger<PooledScopes> logger) : IPooledScopes, IMisplacedScopes
+    ILogger<PooledScopes> logger) : IPooledScopes, IMisplacedScopes, IFlowScopes, IOpenScopePaths
 {
     [SingleNodeState("The scopes this process holds open in the pool replicas it opened them on, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its pools ended with it.")]
     private readonly ConcurrentDictionary<Guid, (PooledBinding Binding, string AssemblyPath)> held = new();
@@ -153,7 +153,7 @@ internal sealed partial class PooledScopes(
         catch (Exception exception)
         {
             bindings.Unbind(bound);
-            _ = PooledScope.CloseRemoteAsync(calls, logger, bound.ReplicaId, bound.BindingId, request.PluginTypeId);
+            _ = PooledScope.CloseRemoteAsync(new SessionScopeTransport(calls, bound.ReplicaId, bound.BindingId), logger, bound.BindingId, request.PluginTypeId);
             if (exception is PoolCallException unanswered)
             {
                 throw calls.Failures.Map(unanswered, replica.PoolId);
@@ -162,7 +162,7 @@ internal sealed partial class PooledScopes(
             throw;
         }
 
-        var opened = new PooledScope(bound, replica.PoolId, hash, calls, bindings, places, logger);
+        var opened = new PooledScope(bound, replica.PoolId, hash, new SessionScopeTransport(calls, bound.ReplicaId, bound.BindingId), calls.Failures, bindings, places, logger);
         live[bound.BindingId] = opened;
         _ = bound.Ended.Register(() => live.TryRemove(bound.BindingId, out _));
         return opened;

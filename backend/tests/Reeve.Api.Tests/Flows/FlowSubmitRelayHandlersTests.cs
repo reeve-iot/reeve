@@ -41,7 +41,7 @@ public sealed class FlowSubmitRelayHandlersTests : IAsyncLifetime
             .AddSingleton(tokens)
             .BuildServiceProvider();
         var router = new FlowSubmitRouter(
-            relay, Substitute.For<IOwnerRouter>(), eligibility, Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()), NullLogger<FlowSubmitRouter>.Instance);
+            relay, eligibility, Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()), NullLogger<FlowSubmitRouter>.Instance);
         hosted = new FlowSubmitRelayHandlers(
             relay, services.GetRequiredService<IServiceScopeFactory>(), accessor, router,
             Substitute.For<IConfigFlowEndNotifier>());

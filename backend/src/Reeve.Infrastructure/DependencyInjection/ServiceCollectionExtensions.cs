@@ -1719,11 +1719,6 @@ public static class ServiceCollectionExtensions
             .Bind(configuration.GetSection(ConfigFlowOptions.SectionName));
         services.AddSingleton<IConfigFlowStore, RedisConfigFlowStore>();
         services.AddScoped<IConfigFlowOrchestrator, ConfigFlowOrchestrator>();
-        services.AddScoped<Reeve.Application.Abstractions.IFlowStartPlacement>(sp => new Reeve.Infrastructure.Plugins.Flows.FlowStartPlacementService(
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>(),
-            sp.GetRequiredService<Reeve.Cluster.IClusterGenerations>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstanceManager>(),
-            sp.GetRequiredService<Reeve.Application.Alerts.IAlertLookup>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.ConfigFlow.ConfigFlowEndHookRunner>();
         services.AddSingleton<IConfigFlowEndNotifier>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.ConfigFlow.ConfigFlowEndHookRunner>());
         services.AddReeveJob<ConfigFlowReconciliationJob>(ConfigFlowReconciliationJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);

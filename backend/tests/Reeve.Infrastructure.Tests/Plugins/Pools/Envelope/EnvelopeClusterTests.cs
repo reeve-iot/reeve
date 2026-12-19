@@ -143,12 +143,12 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         var replica = await BackendAsync("replica-a");
         var subject = Guid.NewGuid();
         var binding = replica.Bind(PooledBindingKind.Type, "Fixture.Plugin", subject);
-        var key = ScopeKeys.Of("Fixture.Plugin", subject);
+        var key = ScopeKeys.Of("Fixture.Plugin", binding.BindingId);
 
         var beforeOpen = () => ScopeProbe(replica, binding);
         (await beforeOpen.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
 
-        await replica.Client.GetGrain<ITypeScopeGrain>(key).Open(new ScopeOpen(binding.BindingId, ScopeKind.Run, replica.ReplicaId));
+        await replica.Client.GetGrain<ITypeScopeGrain>(key).Open(new ScopeOpen(binding.BindingId, ScopeKind.Run, replica.ReplicaId, ReadOnlyMemory<byte>.Empty, subject, false));
         var answer = await ScopeProbe(replica, binding);
         answer.Build.Should().Be($"{binding.BindingId:N}|{subject:N}|fixture.plugin");
 
@@ -156,7 +156,7 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         var staleBinding = () => ScopeProbe(replica, other);
         (await staleBinding.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
 
-        await replica.Client.GetGrain<ITypeScopeGrain>(key).Close();
+        await replica.Client.GetGrain<ITypeScopeGrain>(key).Close(binding.BindingId);
         var afterClose = () => ScopeProbe(replica, binding);
         (await afterClose.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
     }
@@ -439,21 +439,18 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_scope_that_is_opened_again_with_another_binding_forgets_the_home_of_the_old_one_and_a_closed_scope_forgets_its_home()
+    public async Task A_closed_scope_forgets_its_home_and_a_close_naming_another_binding_changes_nothing()
     {
         var replica = await BackendAsync("replica-a");
         var grain = replica.Client.GetGrain<ITypeScopeGrain>(ScopeKeys.Of("Fixture.Plugin", Guid.NewGuid()));
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
+        var held = Guid.NewGuid();
 
-        await grain.Open(new ScopeOpen(first, ScopeKind.Run, "replica-a"));
-        cluster.Runtime.Homes.HomeOf(first).Should().Be("replica-a");
-        await grain.Open(new ScopeOpen(second, ScopeKind.Run, "replica-b"));
-        cluster.Runtime.Homes.HomeOf(first).Should().BeNull();
-        cluster.Runtime.Homes.HomeOf(second).Should().Be("replica-b");
-        await grain.Close();
+        await grain.Open(new ScopeOpen(held, ScopeKind.Run, "replica-a", ReadOnlyMemory<byte>.Empty, Guid.NewGuid(), false));
+        await grain.Close(Guid.NewGuid());
+        cluster.Runtime.Homes.HomeOf(held).Should().Be("replica-a");
+        await grain.Close(held);
 
-        cluster.Runtime.Homes.HomeOf(second).Should().BeNull();
+        cluster.Runtime.Homes.HomeOf(held).Should().BeNull();
     }
 
     [Fact]

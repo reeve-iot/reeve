@@ -7,10 +7,10 @@ namespace Reeve.PluginHost.Grains;
 public interface ITypeScopeGrain : IGrainWithStringKey
 {
     [Alias("Open")]
-    Task Open(ScopeOpen open);
+    Task<CallResult> Open(ScopeOpen open);
 
     [AlwaysInterleave, Alias("Close")]
-    Task Close();
+    Task Close(Guid binding);
 
     [ResponseTimeout(Envelope.EnvelopeTimeouts.ResponseCeiling)]
     [Alias("Call")]

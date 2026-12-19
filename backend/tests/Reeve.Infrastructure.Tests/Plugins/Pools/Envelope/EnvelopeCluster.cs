@@ -62,7 +62,8 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         Action<PoolHandlerRegistry> registerScope,
         TimeProvider? hostClock = null,
         PoolLifecycle? lifecycle = null,
-        TimeProvider? runtimeClock = null)
+        TimeProvider? runtimeClock = null,
+        IScopeHost? scopes = null)
     {
         var (siloPort, gatewayPort) = FreePortPair();
         var handlers = new PoolHandlerRegistry();
@@ -89,7 +90,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
                 {
                     var homes = new BindingHomes();
                     host = new ObserverHostCaller(new RegistryHostObservers(services.GetRequiredService<IGrainFactory>(), PoolId), homes, hostClock ?? TimeProvider.System);
-                    runtime = new PoolEnvelopeRuntime(handlers, scopeHandlers, lifecycleHandlers, homes, withClock ?? TimeProvider.System, NullLogger.Instance, withLifecycle ?? ScriptedLifecycle.Idle());
+                    runtime = new PoolEnvelopeRuntime(handlers, scopeHandlers, lifecycleHandlers, homes, withClock ?? TimeProvider.System, NullLogger.Instance, withLifecycle ?? ScriptedLifecycle.Idle(), scopes ?? InertScopeHost.Instance);
                     return runtime;
                 });
             });

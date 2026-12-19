@@ -2,6 +2,8 @@ using Orleans;
 using Orleans.Concurrency;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Envelope;
 
@@ -10,25 +12,38 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
 {
     private ScopeOpen? opened;
 
-    public Task Open(ScopeOpen open)
+    public async Task<CallResult> Open(ScopeOpen open)
     {
-        Forget();
+        if (opened is not null)
+        {
+            return new CallResult.Failed(new Fault(PluginCallCodes.InstanceExists, "This scope is already open.", new Dictionary<string, string>()));
+        }
+
         opened = open;
-        runtime.Homes.Remember(open.Binding, open.HomeReplicaId);
-        return Task.CompletedTask;
+        var result = await runtime.OpenScopeAsync(open.Opening, open.Describe, CancellationToken.None).ConfigureAwait(true);
+        if (result is CallResult.Ok)
+        {
+            runtime.Homes.Remember(open.Binding, open.HomeReplicaId);
+            return result;
+        }
+
+        opened = null;
+        return result;
     }
 
-    public Task Close()
+    public async Task Close(Guid binding)
     {
-        Forget();
-        return Task.CompletedTask;
+        if (opened?.Binding != binding)
+        {
+            return;
+        }
+
+        await ForgetAsync().ConfigureAwait(true);
+        DeactivateOnIdle();
     }
 
-    public override Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
-    {
-        Forget();
-        return Task.CompletedTask;
-    }
+    public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken) =>
+        await ForgetAsync().ConfigureAwait(true);
 
     public Task<CallResult> Call(PoolCall call, CancellationToken cancellationToken = default)
     {
@@ -37,16 +52,19 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
             return Task.FromResult<CallResult>(new CallResult.NotRunning());
         }
 
-        var (pluginTypeId, subjectId) = ScopeKeys.Parse(this.GetPrimaryKeyString());
-        return runtime.CallScopeAsync(pluginTypeId, subjectId, call, cancellationToken);
+        var (pluginTypeId, _) = ScopeKeys.Parse(this.GetPrimaryKeyString());
+        return runtime.CallScopeAsync(pluginTypeId, scope.Subject, call, cancellationToken);
     }
 
-    private void Forget()
+    private async Task ForgetAsync()
     {
-        if (opened is { } previous)
+        if (opened is not { } previous)
         {
-            runtime.Homes.Forget(previous.Binding);
-            opened = null;
+            return;
         }
+
+        opened = null;
+        runtime.Homes.Forget(previous.Binding);
+        await runtime.Scopes.CloseAsync(previous.Binding, CancellationToken.None).ConfigureAwait(true);
     }
 }

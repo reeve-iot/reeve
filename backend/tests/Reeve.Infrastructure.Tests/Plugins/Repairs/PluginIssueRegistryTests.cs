@@ -769,7 +769,7 @@ public sealed class PluginIssueRegistryTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_published_issue_offers_its_repair_flow_only_while_its_instance_is_not_supervised_in_a_pool()
+    public async Task A_published_issue_offers_its_repair_flow_whether_or_not_its_instance_is_supervised_in_a_pool()
     {
         var bus = Substitute.For<ISystemAlertBus>();
         var published = new List<RepairsIssueRaisedEvent>();
@@ -781,7 +781,7 @@ public sealed class PluginIssueRegistryTests : IAsyncDisposable
         plugins.IsSupervised(pluginInstanceId).Returns(true);
         await registry.RaiseIssueAsync("supervised", PluginAbstractionsIssueSeverity.Error, "Broken in the pool.", repairFlowId: "fix-it");
 
-        published.Select(raised => (raised.Code, raised.RepairFlowId)).Should().Equal(("in-process", "fix-it"), ("supervised", (string?)null));
+        published.Select(raised => (raised.Code, raised.RepairFlowId)).Should().Equal(("in-process", "fix-it"), ("supervised", "fix-it"));
         AlertFor("supervised").Payload.RepairFlowId.Should().Be("fix-it");
     }
 

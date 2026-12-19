@@ -21,8 +21,9 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
     private readonly EnvelopeDispatcher scopeDispatcher;
     private readonly IReadOnlyList<object> owned;
 
-    public PoolEnvelopeRuntime(PoolHandlerRegistry instanceHandlers, PoolHandlerRegistry scopeHandlers, PoolHandlerRegistry lifecycleHandlers, BindingHomes homes, TimeProvider clock, ILogger logger, PoolLifecycle lifecycle, IReadOnlyList<object>? owned = null)
+    public PoolEnvelopeRuntime(PoolHandlerRegistry instanceHandlers, PoolHandlerRegistry scopeHandlers, PoolHandlerRegistry lifecycleHandlers, BindingHomes homes, TimeProvider clock, ILogger logger, PoolLifecycle lifecycle, IScopeHost scopes, IReadOnlyList<object>? owned = null)
     {
+        Scopes = scopes;
         Homes = homes;
         Clock = clock;
         Lifecycle = lifecycle;
@@ -34,6 +35,8 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
     }
 
     public BindingHomes Homes { get; }
+
+    public IScopeHost Scopes { get; }
 
     public TimeProvider Clock { get; }
 
@@ -66,7 +69,7 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         instanceHandlers.Seal();
         scopeHandlers.Seal();
         lifecycleHandlers.Seal();
-        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(new PoolInstanceRuntime(instances), new HostInstanceSpecs(caller, homes), PoolBuild.Current), [watch, types, instances, files, caller]);
+        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(new PoolInstanceRuntime(instances), new HostInstanceSpecs(caller, homes), PoolBuild.Current), types, [watch, types, instances, files, caller]);
     }
 
     public async Task<CallResult> CallInstanceAsync(Guid instanceId, PoolCall call, CancellationToken cancellationToken) =>
@@ -76,6 +79,23 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
 
     public async Task<CallResult> CallScopeAsync(string pluginTypeId, Guid subjectId, PoolCall call, CancellationToken cancellationToken) =>
         Answer(await scopeDispatcher.RunAsync(ContextOf(call, subjectId, pluginTypeId), call.Payload, call.Deadline, cancellationToken).ConfigureAwait(false));
+
+    public async Task<CallResult> OpenScopeAsync(ReadOnlyMemory<byte> opening, bool describe, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return new CallResult.Ok(await Scopes.OpenAsync(opening, describe, cancellationToken).ConfigureAwait(false));
+        }
+        catch (PoolCallException exception)
+        {
+            return new CallResult.Failed(new Fault(exception.Code, exception.Message, exception.Data));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException and not OutOfMemoryException)
+        {
+            logger.LogWarning("A scope could not be opened: {ExceptionType}.", exception.GetType().Name);
+            return new CallResult.Failed(new Fault(PoolCallCodes.HandlerFailed, "The scope could not be opened.", new Dictionary<string, string>()));
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {

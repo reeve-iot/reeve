@@ -1,0 +1,165 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
+using Reeve.Infrastructure.Plugins.Pools.Files;
+using Reeve.PluginHost.Grains;
+using Reeve.Workloads.Abstractions;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
+
+internal interface IFlowScopes
+{
+    Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken);
+}
+
+internal sealed class GrainFlowScopes(
+    PluginAssemblyHashes hashes,
+    IPoolFileOffers offers,
+    IPoolAssignments assignments,
+    Func<GrainPoolCallers> callers,
+    PooledBindings bindings,
+    PoolEgressAccess egress,
+    IOptions<PluginsOptions> pluginsOptions,
+    IPooledTypeJudge judge,
+    PoolFailures failures,
+    string backendReplicaId,
+    ILogger<GrainFlowScopes> logger) : IFlowScopes, IOpenScopePaths
+{
+    private readonly PooledWorkPlaces places = new();
+
+    [SingleNodeState("The flow scopes this process holds open, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its flows ended with it.")]
+    private readonly ConcurrentDictionary<Guid, string> held = new();
+
+    [SingleNodeState("The builds this process has had a pool describe and judged to match their declaration. A peer replica judges for itself, and a restarted process asks the pool again on the first flow of each build.")]
+    private readonly ConcurrentDictionary<string, bool> judged = new(StringComparer.Ordinal);
+
+    public IReadOnlyCollection<string> OpenAssemblyPaths() => [.. held.Values];
+
+    public async Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken)
+    {
+        var poolId = assignments.PoolOf(request.PluginTypeId) ?? throw PooledCallFailures.TypeUnplaced(request.PluginTypeId);
+        var caller = callers().For(poolId);
+        if (!caller.IsConnected)
+        {
+            throw failures.PoolNotRunningForOpen(poolId);
+        }
+
+        var replicaId = PoolHostObservers.IdOf(backendReplicaId, poolId);
+        var hash = await hashes.OfAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
+        var offer = await offers.ForAsync(replicaId, poolId, request.PluginTypeId, request.AssemblyPath, cancellationToken).ConfigureAwait(false);
+        var source = new PooledTypeSource(request.PluginTypeId, request.Version, request.AssemblyPath, hash, request.Declared);
+        var judgedKey = $"{poolId}\n{request.PluginTypeId.ToLowerInvariant()}\n{hash}\n{offer.FilesDigest}";
+        var describe = !judged.ContainsKey(judgedKey);
+        var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replicaId, request.HostServices, request.Run);
+        var opening = Bind(request, bound, poolId, hash, offer);
+        var transport = new GrainScopeTransport(caller, bound);
+        ReadOnlyMemory<byte> answer;
+        try
+        {
+            answer = await caller.OpenScopeAsync(
+                bound, new ScopeOpen(bound.BindingId, ScopeKind.Flow, backendReplicaId, opening, request.SubjectId, describe), PoolDeadlines.Call, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PoolCallException exception) when (describe && PooledTypeVerification.RefusesTheBuild(exception.Code))
+        {
+            bindings.Unbind(bound);
+            var refusal = judge.Refuse(poolId, source, new DescribeRefusal(exception.Code, exception.Message));
+            throw PooledCallFailures.Verification(refusal.Code, refusal.Problem);
+        }
+        catch (PoolCallException exception) when (exception.Code is PoolCallCodes.DeadlineExceeded or PoolCallCodes.SessionEnded)
+        {
+            bindings.Unbind(bound);
+            _ = PooledScope.CloseRemoteAsync(transport, logger, bound.BindingId, request.PluginTypeId);
+            throw failures.Map(exception, poolId);
+        }
+        catch (PoolCallException exception)
+        {
+            bindings.Unbind(bound);
+            throw failures.Map(exception, poolId);
+        }
+        catch
+        {
+            bindings.Unbind(bound);
+            _ = PooledScope.CloseRemoteAsync(transport, logger, bound.BindingId, request.PluginTypeId);
+            throw;
+        }
+
+        if (describe)
+        {
+            await JudgeAsync(source, poolId, judgedKey, answer, bound, transport, request.PluginTypeId).ConfigureAwait(false);
+        }
+
+        held[bound.BindingId] = request.AssemblyPath;
+        _ = bound.Ended.Register(() => held.TryRemove(bound.BindingId, out _));
+        return new PooledScope(bound, poolId, hash, transport, failures, bindings, places, logger);
+    }
+
+    private async Task JudgeAsync(
+        PooledTypeSource source, string poolId, string judgedKey, ReadOnlyMemory<byte> answer, PooledBinding bound, GrainScopeTransport transport, string pluginTypeId)
+    {
+        PooledTypeRefusal? refusal;
+        try
+        {
+            var described = JsonSerializer.Deserialize(answer.Span, PoolPluginJson.Default.PluginTypeDescriptor)
+                ?? throw new PoolCallException(PoolCallCodes.MalformedResponse, "The pool described the plugin type with an empty answer.");
+            refusal = judge.Judge(poolId, source, described);
+        }
+        catch
+        {
+            await EndAsync(bound, transport, pluginTypeId).ConfigureAwait(false);
+            throw;
+        }
+
+        if (refusal is null)
+        {
+            judged[judgedKey] = true;
+            return;
+        }
+
+        await EndAsync(bound, transport, pluginTypeId).ConfigureAwait(false);
+        throw PooledCallFailures.Verification(refusal.Code, refusal.Problem);
+    }
+
+    private async Task EndAsync(PooledBinding bound, GrainScopeTransport transport, string pluginTypeId)
+    {
+        bindings.Unbind(bound);
+        await PooledScope.CloseRemoteAsync(transport, logger, bound.BindingId, pluginTypeId).ConfigureAwait(false);
+    }
+
+    private byte[] Bind(PooledScopeRequest request, PooledBinding bound, string poolId, string hash, PoolFileOffer offer)
+    {
+        var settings = egress.Open(bound, poolId);
+        try
+        {
+            var grant = ScopeGrants.From(
+                request.PluginTypeId,
+                offer.AssemblyPath,
+                hash,
+                request.HostServices,
+                PooledFacades.NamesHeldBy(request.HostServices, PooledBindingKind.Type),
+                settings,
+                pluginsOptions.Value.CacheMaxEntries,
+                offer.FilesDigest);
+            bindings.Bind(bound);
+            return JsonSerializer.SerializeToUtf8Bytes(new OpenScopeRequest(bound.BindingId, request.SubjectId, grant), PoolPluginJson.Default.OpenScopeRequest);
+        }
+        catch
+        {
+            try
+            {
+                egress.Close(bound);
+            }
+            finally
+            {
+                bindings.Unbind(bound);
+            }
+
+            throw;
+        }
+    }
+}

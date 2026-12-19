@@ -622,13 +622,7 @@ session ended may be admitted by another replica, which then is the host.
   activation of the supervisor stores one higher and a number that grows with each change, and a replica ignores a report older than the last one it applied for that pool. A refusal answers 409 with the supervisor's text, a pool
   that does not answer within the cluster's `ActionTimeBudget` less 2 s (53 s by default), or whose supervisor is deactivated during the operation, answers 504
   `plugin_operation_unconfirmed` while the supervisor carries on, and a pool the replica has no client for answers 503
-  `plugin_pool_unreachable`. Enabling an instance writes its row and the supervisor starts it; the create, the enable, or an edit that enables it answers once the replica that took it sees the instance running or failed, or after 20 seconds. Flows of pooled instances (action, repair and options flows) are not available in this build: their start answers 400
-  `flow_unavailable_for_supervised_instance`, and their alerts, and the alerts handed to alert subscribers, offer no repair flow. What still goes to the host of the pool's session: a
-  replica that is not the host forwards the start of a configuration, options, repair or action flow (the
-  host of the pool owns the flow and every later step of it goes there; where no host is known the start answers
-  `not_pool_host`, 503, and a start the host took and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: the flow may have
-  been started and holds one of your active flow slots until it expires, a repair flow ends by itself 15 minutes after
-  its last use), a peer call from a plugin of any replica to a plugin instance of the pool (instances of a type the
+  `plugin_pool_unreachable`. Enabling an instance writes its row and the supervisor starts it; the create, the enable, or an edit that enables it answers once the replica that took it sees the instance running or failed, or after 20 seconds. Configuration, options, action and repair flows of pooled types run on any replica: the replica that receives a start or a step opens a scope of the flow in the pool, and a submit that arrives at another replica than the one that started the flow takes the flow over. What still goes to the host of the pool's session: a peer call from a plugin of any replica to a plugin instance of the pool (instances of a type the
   caller lists as peers are listed from every replica), and the reload of an instance that no supervisor runs by the REST route (the host runs
   the reload, writes its audit entries and answers with its own replica id; the reload dialogue then confirms from the
   fleet health that names that replica, whichever replica serves the page, and accepts only a report the host published

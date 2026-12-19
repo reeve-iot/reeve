@@ -369,6 +369,33 @@ internal sealed class PoolHostArrangement
             PoolHostBounds.PoolStart,
             "the flow step is answered");
 
+    public Task<HttpResponseMessage> StartRepairFlowAsync(FencedReplica at, Guid alertId) =>
+        Within(
+            at.Client.PostAsync($"/api/alerts/{alertId}/repair/start", null),
+            PoolHostBounds.PoolStart,
+            "the repair flow start is answered");
+
+    public Task<HttpResponseMessage> SubmitRepairFlowAsync(FencedReplica at, Guid alertId, string flowId, string stepId) =>
+        Within(
+            at.Client.PostAsJsonAsync($"/api/alerts/{alertId}/repair/{flowId}/submit", new RepairFlowSubmitRequest(stepId, new Dictionary<string, object?>())),
+            PoolHostBounds.PoolStart,
+            "the repair flow step is answered");
+
+    public async Task<Guid> RaiseRepairableAlertAsync(Guid instanceId, string repairFlowId)
+    {
+        await using var scope = B.Services.CreateAsyncScope();
+        var now = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow;
+        var fingerprint = Reeve.Domain.Alerts.PluginIssueAlerts.FingerprintOf(instanceId, "pool-fixture-issue");
+        await scope.ServiceProvider.GetRequiredService<Reeve.Application.Alerts.IAlertRegistry>().RaiseAsync(
+            new Reeve.Application.Alerts.AlertRaiseRequest(
+                fingerprint,
+                Reeve.Domain.Entities.IssueSeverity.Warning,
+                new Reeve.Domain.Alerts.AlertPayload("The pooled instance needs a repair.", null, repairFlowId, null, null),
+                now));
+        await factory.AwaitAppliedAsync(C.Services);
+        return (await scope.ServiceProvider.GetRequiredService<Reeve.Application.Alerts.IAlertLookup>().FindAsync(fingerprint.Hash))!.Id;
+    }
+
     public async Task<Guid> SeedDeviceAsync(Guid instanceId)
     {
         var deviceId = await factory.CreateLogicalDeviceAsync("Light", "Pool fixture device", null, instanceId, DeviceSourceId);

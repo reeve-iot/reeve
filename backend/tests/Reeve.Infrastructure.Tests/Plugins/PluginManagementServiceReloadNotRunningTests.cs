@@ -212,7 +212,7 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
     }
 
     [Fact]
-    public async Task The_response_of_a_supervised_instance_lists_no_action_flows()
+    public async Task The_response_of_a_supervised_instance_lists_its_action_flows_as_any_other_does()
     {
         _db.PluginInstances.Add(new PluginInstance(_instanceId, "plugin.test", "Actions Test", true, DateTimeOffset.UnixEpoch));
         await _db.SaveChangesAsync();
@@ -229,7 +229,7 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
         var supervised = await service.GetInstanceAsync(Guid.NewGuid(), _instanceId, CancellationToken.None);
 
         offered.InstanceActions.Should().Contain(action => action.Kind == Reeve.Contracts.PluginInstanceActionKind.Flow);
-        supervised.InstanceActions.Should().NotContain(action => action.Kind == Reeve.Contracts.PluginInstanceActionKind.Flow);
+        supervised.InstanceActions.Should().Contain(action => action.Kind == Reeve.Contracts.PluginInstanceActionKind.Flow);
     }
 
     private sealed class ActionPlugin : BarePlugin, Reeve.PluginAbstractions.Actions.IInstanceActionFlowProvider

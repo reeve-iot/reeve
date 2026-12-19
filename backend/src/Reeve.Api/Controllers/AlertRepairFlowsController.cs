@@ -20,8 +20,7 @@ namespace Reeve.Api.Controllers;
 public sealed class AlertRepairFlowsController(
     IAlertQuery alerts,
     IRepairFlowOrchestrator repairFlowOrchestrator,
-    FlowSubmitRouter submitRouter,
-    IFlowStartPlacement startPlacement) : ReeveControllerBase
+    FlowSubmitRouter submitRouter) : ReeveControllerBase
 {
     /// <summary>Start the repair flow associated with an issue.</summary>
     [HttpPost("start")]
@@ -41,16 +40,7 @@ public sealed class AlertRepairFlowsController(
         {
             return refused;
         }
-        var placement = await startPlacement.ForRepairAsync(id, cancellationToken);
-        return await submitRouter.StartAsync(
-            FlowSubmitRouter.RepairFlowStart,
-            placement,
-            new FlowStartEnvelope<RepairFlowStartCall>(userId, new RepairFlowStartCall(id), FlowSubmitRouter.PatTokenIdOf(User)),
-            FlowStartJsonContext.Repair,
-            FlowSubmitRouter.PooledStartWait,
-            FlowSubmitRouter.RepairStartNoAnswerText,
-            ct => StartRepairFlowHereAsync(repairFlowOrchestrator, userId, id, ct),
-            cancellationToken);
+        return await StartRepairFlowHereAsync(repairFlowOrchestrator, userId, id, cancellationToken);
     }
 
     internal static async Task<ObjectResult> StartRepairFlowHereAsync(

@@ -71,7 +71,7 @@ public sealed class GrainPoolCallerTests
     }
 
     [Fact]
-    public async Task A_type_binding_is_routed_to_the_scope_grain_of_its_type_and_subject()
+    public async Task A_type_binding_is_routed_to_the_scope_grain_of_its_type_and_binding()
     {
         var rig = new Rig();
         var subject = Guid.NewGuid();
@@ -79,7 +79,7 @@ public sealed class GrainPoolCallerTests
 
         await rig.Caller().CallAsync("plugin.block.execute", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
-        rig.Grains.Calls.Should().ContainSingle().Which.Route.Should().Be(new PoolCallRoute.Scope($"fixture.plugin/{subject:N}"));
+        rig.Grains.Calls.Should().ContainSingle().Which.Route.Should().Be(new PoolCallRoute.Scope($"fixture.plugin/{binding.BindingId:N}"));
     }
 
     [Fact]

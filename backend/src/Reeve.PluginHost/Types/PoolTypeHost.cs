@@ -12,7 +12,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Types;
 
-public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
+public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, Envelope.IScopeHost
 {
     private readonly IPoolCaller host;
     private readonly PoolPluginFiles files;
@@ -186,6 +186,32 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
     private static bool Serves(PoolTypeScope scope, PoolRequestContext context) =>
         (!context.Meta.TryGetValue(PoolRequestMeta.Subject, out var subject) || subject == scope.SubjectId.ToString("N"))
         && (!context.Meta.TryGetValue(PoolRequestMeta.Type, out var type) || string.Equals(type, scope.Type.PluginTypeId, StringComparison.OrdinalIgnoreCase));
+
+    async Task<ReadOnlyMemory<byte>> Envelope.IScopeHost.OpenAsync(ReadOnlyMemory<byte> opening, bool describe, CancellationToken cancellationToken)
+    {
+        var request = System.Text.Json.JsonSerializer.Deserialize(opening.Span, PoolPluginJson.Default.OpenScopeRequest)
+            ?? throw new PoolCallException(PluginCallCodes.PluginArgumentInvalid, "The scope open request is empty.");
+        await OpenAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!describe)
+        {
+            return ReadOnlyMemory<byte>.Empty;
+        }
+
+        try
+        {
+            var described = await instances.DescribeAsync(
+                new DescribeTypeRequest(request.Grant.AssemblyPath, request.Grant.PluginTypeId, request.Grant.FilesDigest), cancellationToken).ConfigureAwait(false);
+            return System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(described, PoolPluginJson.Default.PluginTypeDescriptor);
+        }
+        catch
+        {
+            await CloseAsync(request.BindingId, new TeardownClock(PoolDeadlines.Teardown, timeProvider), CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    Task Envelope.IScopeHost.CloseAsync(Guid bindingId, CancellationToken cancellationToken) =>
+        CloseAsync(bindingId, new TeardownClock(PoolDeadlines.Teardown, timeProvider), cancellationToken);
 
     private async Task OpenAsync(OpenScopeRequest request, CancellationToken cancellationToken)
     {

@@ -28,7 +28,7 @@ public sealed class RemotePluginFlowsTests
 
     private PluginFlows Flows() => new(
         new InProcessPluginFlows(rig.Registry, instances),
-        new PooledPluginFlows(Substitute.For<IPooledScopes>(), instances, rig.Registry, TimeProvider.System, NullLogger<PooledPluginFlows>.Instance),
+        new PooledPluginFlows(Substitute.For<IFlowScopes>(), instances, rig.Registry, TimeProvider.System, NullLogger<PooledPluginFlows>.Instance),
         rig.Registry,
         instances);
 

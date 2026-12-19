@@ -277,14 +277,37 @@ public sealed class FlowSubmitRouterTests
         received.Request.Answers["attempt"].Should().BeOfType<JsonElement>().Which.GetInt32().Should().Be(2);
     }
 
+    [Fact]
+    public async Task A_submit_of_a_flow_that_runs_in_a_pool_is_taken_over_from_its_recorded_owner_and_run_here_without_forwarding()
+    {
+        var response = await ExecuteAsync(await RouteAsync(owner: Peer, roaming: true));
+
+        response.Status.Should().Be(StatusCodes.Status200OK);
+        adoptedFrom.Should().Equal(Peer);
+        ranHere.Should().Be(1);
+        await relay.DidNotReceiveWithAnyArgs().SendAsync(default!, default!, default!, default, default, default);
+    }
+
+    [Fact]
+    public async Task A_pooled_flow_whose_takeover_lost_to_another_replica_answers_owner_busy()
+    {
+        adoptionWins = false;
+
+        var response = await ExecuteAsync(await RouteAsync(owner: Peer, roaming: true));
+
+        response.ShouldAskToRetry();
+        ranHere.Should().Be(0);
+        await relay.DidNotReceiveWithAnyArgs().SendAsync(default!, default!, default!, default, default, default);
+    }
+
     private void Answer(ReplicaRelayOutcome outcome) =>
         relay.SendAsync(Peer, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
             .Returns(outcome);
 
-    private Task<IActionResult> RouteAsync(ReplicaProcess? owner) =>
+    private Task<IActionResult> RouteAsync(ReplicaProcess? owner, bool roaming = false) =>
         Router().SubmitAsync(
             FlowSubmitRouter.ConfigFlowSubmit,
-            new FlowPlacement(owner, SubmitTimeout),
+            new FlowPlacement(owner, SubmitTimeout, roaming),
             new FlowSubmitEnvelope<ConfigFlowSubmitRequest>(Guid.NewGuid(), "flow-1", new ConfigFlowSubmitRequest("step", new Dictionary<string, object?>())),
             (from, _) =>
             {
@@ -300,7 +323,7 @@ public sealed class FlowSubmitRouterTests
             CancellationToken.None);
 
     private FlowSubmitRouter Router() =>
-        new(relay, Substitute.For<IOwnerRouter>(), eligibility, Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()), NullLogger<FlowSubmitRouter>.Instance);
+        new(relay, eligibility, Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()), NullLogger<FlowSubmitRouter>.Instance);
 
     private static async Task<Response> ExecuteAsync(IActionResult result)
     {
