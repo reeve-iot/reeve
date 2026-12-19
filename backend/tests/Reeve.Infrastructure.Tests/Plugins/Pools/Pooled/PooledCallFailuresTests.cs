@@ -42,15 +42,6 @@ public sealed class PooledCallFailuresTests
     }
 
     [Fact]
-    public void A_start_without_a_pool_that_connects_from_outside_says_not_connected_and_keeps_the_code()
-    {
-        var failure = PooledCallFailures.PoolNotConnectedForStart(TypeId, Garage);
-
-        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
-        failure.Message.Should().Contain("while the pool 'garage' is not connected").And.NotContain("not running ").And.NotContain("within");
-    }
-
-    [Fact]
     public void A_missing_proxy_address_is_a_failed_start_that_is_neither_a_lost_pool_nor_a_verdict()
     {
         var failure = PooledCallFailures.ProxyAddressMissing(TypeId, Garage);

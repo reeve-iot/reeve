@@ -168,7 +168,7 @@ describe('PluginPoolsPage', () => {
     expect(within(screen.getByTestId('pool-garage')).getByText(/connected since/i)).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-garage')).getByText(/build 1\.0\.0/i)).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-attic')).getByText(/not connected since/i)).toBeInTheDocument()
-    expect(within(screen.getByTestId('pool-cellar')).getByText(/has not connected since the backend started/i))
+    expect(within(screen.getByTestId('pool-cellar')).getByText(/this replica holds no client for this pool/i))
       .toBeInTheDocument()
   })
 
@@ -178,7 +178,7 @@ describe('PluginPoolsPage', () => {
     await renderApp({ path: PATH })
 
     const card = await screen.findByTestId('pool-default')
-    expect(within(card).getByText(/has not connected since the backend started/i)).toBeInTheDocument()
+    expect(within(card).getByText(/this replica holds no client for this pool/i)).toBeInTheDocument()
     expect(within(card).getByText('Not connected')).toBeInTheDocument()
     expect(within(card).getByRole('button', { name: /new token for default pool/i })).toBeEnabled()
     expect(within(card).getByRole('button', { name: /delete default pool/i })).toBeEnabled()
@@ -363,8 +363,7 @@ describe('PluginPoolsPage', () => {
     [409, 'pool_not_connected', "The plugin type 'zigbee2mqtt' cannot be assigned to the pool 'attic': the pool is not connected. Start the pool and try again."],
     [409, 'type_not_offered', "The plugin type 'zigbee2mqtt' is installed at version 2.0.0, but this host does not offer that release. The type's registration record and its instances say why."],
     [409, 'plugin_files_unreadable', "The assembly 'Zigbee2Mqtt.dll' of the plugin cannot be read."],
-    [504, 'assignment_unconfirmed', "The assignment of the plugin type 'zigbee2mqtt' to the pool 'attic' by replica 'reeve-1', which hosts the pool, was not confirmed. It may have been assigned; read the pool list before you try again."],
-    [503, 'not-host', "Replica 'reeve-1' no longer hosts the pool 'attic'. Nothing ran. Try again once the cluster status shows its host."],
+    [409, 'pool_not_answering', "The plugin type 'zigbee2mqtt' cannot be assigned to the pool 'attic': the pool could not complete the verification. Nothing was changed; try again."],
   ])('shows the text of a %i answer with the code %s and keeps the move dialog', async (status, code, detail) => {
     listPools([defaultPool, poolWithTypes, awayPool])
     server.use(http.put('/api/plugins/pools/:poolId/types/:typeId', () => refusal(status, code, detail)))

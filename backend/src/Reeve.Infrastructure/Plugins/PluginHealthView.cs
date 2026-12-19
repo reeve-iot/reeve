@@ -70,6 +70,7 @@ public sealed partial class PluginHealthView(
         var reportTimes = read is null ? null : ReportTimesOf(read);
         var rowsByInstance = await ReadRowsAsync(enabled, cancellationToken).ConfigureAwait(false);
         var standingFaults = live ? plugins.StandingFaults().ToDictionary(fault => fault.InstanceId) : null;
+        var poolsLost = read is null ? null : PoolsLostOnEveryReplica(read);
         foreach (var instance in enabled)
         {
             var reports = ReportsOf(published, instance.Id);
@@ -84,18 +85,32 @@ public sealed partial class PluginHealthView(
                 rows.Select(row => new WorkloadHealthFact(row.WorkloadId, row.State, row.StateMessage)).ToArray(),
                 new SessionFact(session.Reading, session.SessionRows.Select(row => row.State).ToArray()),
                 awaitingFirstReport: picked.ReplicaId is null && time.GetUtcNow() - instance.UpdatedAtUtc < FirstReportGrace,
-                poolNotRunningText: PoolNotRunningText(instance, standingFaults));
+                poolNotRunningText: PoolNotRunningText(instance, standingFaults, poolsLost));
         }
 
         return result;
     }
 
-    private string? PoolNotRunningText(PluginInstance instance, Dictionary<Guid, StandingPluginFault>? standingFaults)
+    private static HashSet<string> PoolsLostOnEveryReplica(ReplicaRoster read)
+    {
+        var serving = read.Reports.Values.Where(report => !report.SafeMode).ToArray();
+        if (serving.Length == 0)
+            return [];
+        return serving
+            .Select(report => (report.PoolClientFaults ?? []).Select(fault => fault.PoolId).ToHashSet(StringComparer.Ordinal))
+            .Aggregate((common, next) => { common.IntersectWith(next); return common; });
+    }
+
+    private string? PoolNotRunningText(PluginInstance instance, Dictionary<Guid, StandingPluginFault>? standingFaults, HashSet<string>? poolsLost)
     {
         if (poolAbsence.IsUnplaced(instance.PluginTypeId))
             return PooledCallFailures.TypeUnplacedText(instance.PluginTypeId);
-        return standingFaults is not null && poolAbsence.Of(instance.PluginTypeId, standingFaults.GetValueOrDefault(instance.Id)) is { } absence
-            ? poolFailures.PoolNotRunningHealth(absence.PoolId)
+        if (standingFaults is not null)
+            return poolAbsence.Of(instance.PluginTypeId, standingFaults.GetValueOrDefault(instance.Id)) is { } absence
+                ? poolFailures.PoolNotRunningHealth(absence.PoolId)
+                : null;
+        return poolsLost is not null && poolAbsence.PooledPoolOf(instance.PluginTypeId) is { } poolId && poolsLost.Contains(poolId)
+            ? poolFailures.PoolNotRunningHealth(poolId)
             : null;
     }
 

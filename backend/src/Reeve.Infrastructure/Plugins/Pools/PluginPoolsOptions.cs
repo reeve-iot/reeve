@@ -12,7 +12,6 @@ public sealed class PluginPoolsOptions
     public const string SectionName = "Plugins:Pools";
 
     public PoolEgressProxyOptions? EgressProxy { get; set; }
-
 }
 
 public sealed class PoolEgressProxyOptions
@@ -38,6 +37,12 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
         "Managed:Pools is not read: Reeve deploys every plugin pool itself, from Settings > Plugins > Pools, and keeps its token. "
         + "Remove the Managed:Pools section (and every Managed__Pools__ variable) and start again, then deploy the pools you need in the panel.";
 
+    internal const string LeftoverHeartbeatText =
+        "Plugins:Pools:HeartbeatSeconds is not read: a pool and the backend are one Orleans cluster, whose membership decides when a pool is gone. "
+        + "Remove the setting (and Plugins__Pools__HeartbeatSeconds) and start again.";
+
+    private const string HeartbeatKey = PluginPoolsOptions.SectionName + ":HeartbeatSeconds";
+
     private const string ManagedPoolsSection = "Managed:Pools";
 
     private const string KeyPrefix = PluginPoolsOptions.SectionName + ":Default:";
@@ -50,6 +55,11 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
         if (HasLeftoverDefaultSettings())
         {
             failures.Add(LeftoverDefaultSettingsText);
+        }
+
+        if (configuration[HeartbeatKey] is not null)
+        {
+            failures.Add(LeftoverHeartbeatText);
         }
 
         if (configuration.GetSection(ManagedPoolsSection).Exists())

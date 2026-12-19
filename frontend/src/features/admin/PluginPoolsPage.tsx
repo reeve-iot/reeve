@@ -64,7 +64,7 @@ function PoolState({ pool }: { pool: PluginPoolResponse }) {
         </Typography>
       ) : (
         <Typography variant="body2" color="textSecondary">
-          Has not connected since the backend started
+          This replica holds no client for this pool
         </Typography>
       )}
     </>

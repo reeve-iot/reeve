@@ -118,18 +118,6 @@ public sealed class SpecReleaseTests
     }
 
     [Fact]
-    public async Task A_binding_that_ends_without_a_release_because_its_pool_session_was_lost_releases_its_host_services_and_its_event_sink()
-    {
-        var replicaId = observers.For("pool-a").ReplicaId;
-        Held(replicaId, out var host, out var sink);
-
-        bindings.UnbindReplica(replicaId);
-
-        await host.Disposed.WaitAsync(Guard);
-        await sink.Disposed.WaitAsync(Guard);
-    }
-
-    [Fact]
     public async Task The_release_of_a_held_binding_disposes_its_host_services_and_its_event_sink_before_it_answers_and_only_once()
     {
         var replicaId = observers.For("pool-a").ReplicaId;

@@ -110,8 +110,7 @@ public sealed class PluginDiagnosticsService(
             LastDeviceEvents: deviceEvents,
             PluginCustomData: pluginCustomData,
             View: view,
-            ReplicaId: replicaIdentity.ReplicaId,
-            HealthReplicaId: null);
+            ReplicaId: replicaIdentity.ReplicaId);
     }
 
     private async Task<DiagnosticsViewDescriptor?> BuildPluginViewAsync(
@@ -537,8 +536,7 @@ public sealed record PluginDiagnosticsPayload(
     IReadOnlyDictionary<string, object?>? PluginCustomData,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     DiagnosticsViewDescriptor? View,
-    string ReplicaId,
-    string? HealthReplicaId = null);
+    string ReplicaId);
 
 public sealed record PluginDiagnosticsAuditEntry(
     DateTimeOffset TimestampUtc,

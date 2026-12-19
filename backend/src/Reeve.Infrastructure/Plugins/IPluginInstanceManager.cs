@@ -72,8 +72,6 @@ public interface IPluginInstanceManager
 
     bool IsSupervised(Guid instanceId) => false;
 
-    bool HasRemoteInstanceOf(string pluginTypeId) => false;
-
     bool IsSingleCopy(Guid instanceId) => false;
 
     PluginIncarnation? GetPluginIncarnation(Guid instanceId);

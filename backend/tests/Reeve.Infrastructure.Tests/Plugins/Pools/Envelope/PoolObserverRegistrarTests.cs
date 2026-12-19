@@ -29,6 +29,7 @@ public sealed class PoolObserverRegistrarTests
     private readonly PoolHostObservers observers;
     private readonly IReplicaPhase phase = Substitute.For<IReplicaPhase>();
     private readonly ISafeModeState safeMode = Substitute.For<ISafeModeState>();
+    private readonly Dictionary<string, DateTimeOffset> connectedSince = [];
     private TaskCompletionSource connection = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public PoolObserverRegistrarTests()
@@ -266,6 +267,28 @@ public sealed class PoolObserverRegistrarTests
     }
 
     [Fact]
+    public async Task A_registration_made_over_an_earlier_connection_of_the_client_no_longer_counts_until_the_next_round_registers_again()
+    {
+        var pool = Pool("garage");
+        RegistryOf(pool.Client, "garage");
+        connectedSince["garage"] = clock.GetUtcNow();
+        var registrar = Registrar(() => null);
+        await registrar.RoundAsync(CancellationToken.None);
+        await registrar.WhenRegisteredAsync("garage", CancellationToken.None).WaitAsync(Guard);
+        registrar.IsRegistered("garage").Should().BeTrue();
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        connectedSince["garage"] = clock.GetUtcNow();
+        var waiting = registrar.WhenRegisteredAsync("garage", CancellationToken.None);
+
+        waiting.IsCompleted.Should().BeFalse("the pool silo restarted and its registry is empty until this replica registers again");
+        registrar.IsRegistered("garage").Should().BeFalse();
+        await registrar.RoundAsync(CancellationToken.None);
+        await waiting.WaitAsync(Guard);
+        registrar.IsRegistered("garage").Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Registering_now_returns_only_once_the_pool_has_the_registration_even_when_its_registry_is_not_yet_known_to_the_client()
     {
         var pool = Pool("garage");
@@ -380,6 +403,7 @@ public sealed class PoolObserverRegistrarTests
         var roster = Substitute.For<IPoolClientRoster>();
         roster.Connected().Returns(_ => connected.ToList());
         roster.Known().Returns(_ => (IReadOnlySet<string>)known.ToHashSet());
+        roster.SinceOf(Arg.Any<string>()).Returns(call => connectedSince.TryGetValue(call.Arg<string>(), out var since) ? since : (DateTimeOffset?)null);
         roster.NextConnectionAsync(Arg.Any<CancellationToken>()).Returns(call => connection.Task.WaitAsync(call.Arg<CancellationToken>()));
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-1");

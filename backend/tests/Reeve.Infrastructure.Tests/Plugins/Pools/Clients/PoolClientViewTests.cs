@@ -34,6 +34,24 @@ public sealed class PoolClientViewTests
     }
 
     [Fact]
+    public void The_start_moves_when_a_connecting_client_becomes_connected_and_when_a_connected_client_loses_its_link()
+    {
+        var view = new PoolClientView("garage", clock, logger);
+        view.SetRows(new PoolRows.Gateways([]));
+        var connecting = clock.GetUtcNow();
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        view.SetLink(new PoolLink.Connected());
+        view.Status.State.Should().BeOfType<PoolClientState.Connected>();
+        view.Status.Since.Should().Be(connecting + TimeSpan.FromMinutes(1));
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        view.SetLink(new PoolLink.Connecting());
+        view.Status.State.Should().BeOfType<PoolClientState.Connecting>();
+        view.Status.Since.Should().Be(connecting + TimeSpan.FromMinutes(2));
+    }
+
+    [Fact]
     public void One_warning_is_written_per_change_of_fault_kind_and_one_information_when_the_pool_connects_again()
     {
         var view = new PoolClientView("garage", clock, logger);

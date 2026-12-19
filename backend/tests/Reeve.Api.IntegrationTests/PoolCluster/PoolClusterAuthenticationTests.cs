@@ -1,5 +1,8 @@
 using System.Net;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginHost;
 using Reeve.PluginHost.Cluster;
@@ -11,10 +14,12 @@ namespace Reeve.Api.IntegrationTests.PoolCluster;
 [Collection("IntegrationTests")]
 public sealed class PoolClusterAuthenticationTests : IClassFixture<PoolClusterHost>
 {
+    private readonly ReeveApiFactory factory;
     private readonly PoolClusterRig rig;
 
     public PoolClusterAuthenticationTests(ReeveApiFactory factory, PoolClusterHost host)
     {
+        this.factory = factory;
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
         rig = new PoolClusterRig(factory, host);
     }
@@ -97,6 +102,60 @@ public sealed class PoolClusterAuthenticationTests : IClassFixture<PoolClusterHo
         first.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         second.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         third.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task A_refused_credential_and_the_first_refusal_by_the_limit_are_logged_as_warnings_once_the_limit_stops_the_flood()
+    {
+        var logs = new CapturedLogs();
+        using var limited = PoolClusterRig.WithPermits(factory, 2, services => services.AddLogging(builder => builder.AddProvider(logs)));
+
+        using var missing = await rig.RawPostAsync(PoolClusterRoutes.MembershipReadAll, null, host: limited);
+        using var invalid = await rig.RawPostAsync(PoolClusterRoutes.MembershipReadAll, PoolTokens.Generate().Raw, host: limited);
+        using var firstLimited = await rig.RawPostAsync(PoolClusterRoutes.MembershipReadAll, PoolTokens.Generate().Raw, host: limited);
+        using var secondLimited = await rig.RawPostAsync(PoolClusterRoutes.MembershipReadAll, PoolTokens.Generate().Raw, host: limited);
+
+        firstLimited.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        secondLimited.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        var warnings = logs.Warnings("Reeve.Pools.Cluster");
+        warnings.Should().ContainSingle(text => text.Contains("No pool cluster credential was presented"));
+        warnings.Should().ContainSingle(text => text.Contains("credential presented") && text.Contains("is not valid"));
+        warnings.Should().ContainSingle(text => text.Contains("rate limit exceeded"));
+    }
+
+    private sealed class CapturedLogs : ILoggerProvider
+    {
+        private readonly List<(string Category, LogLevel Level, string Text)> lines = [];
+
+        public IReadOnlyList<string> Warnings(string category)
+        {
+            lock (lines)
+            {
+                return [.. lines.Where(line => line.Category == category && line.Level == LogLevel.Warning).Select(line => line.Text)];
+            }
+        }
+
+        public ILogger CreateLogger(string categoryName) => new Capturing(this, categoryName);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Capturing(CapturedLogs owner, string category) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                lock (owner.lines)
+                {
+                    owner.lines.Add((category, logLevel, formatter(state, exception)));
+                }
+            }
+        }
     }
 
     [Fact]

@@ -296,7 +296,7 @@ describe('PluginInstallDialog — the pool a native plugin runs in', () => {
   })
 
   it('aFailedPoolListBlocksTheInstallWithTheReasonThatPoolsCouldNotBeRead', async () => {
-    server.use(http.get('/api/plugins/pools', () => HttpResponse.json({ error: 'pool_hosts_unreadable' }, { status: 503 })))
+    server.use(http.get('/api/plugins/pools', () => HttpResponse.json({ error: 'internal_error' }, { status: 500 })))
 
     wrap(<PluginInstallDialog {...baseProps} manifestJson={NON_DEPLOYMENT_MANIFEST} />)
 

@@ -213,7 +213,8 @@ public sealed partial class ReplicaStatusAlertReconciler(
         {
             var replicas = group.Select(item => item.ReplicaId).Distinct(StringComparer.Ordinal).ToArray();
             var text = string.Join(" ", group.SelectMany(item => PoolClientFaultText.Sentences(item.ReplicaId, item.Fault)).Distinct(StringComparer.Ordinal));
-            Add(desired, PoolNotConnected, new() { ["poolId"] = group.Key }, _ => text,
+            Add(desired, PoolNotConnected, new() { ["poolId"] = group.Key },
+                kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string> { [ReasonParameter] = text }),
                 new PoolAlertMetadata(replicas, group.Key, everywhere.Contains(group.Key)), ApplicationJsonContext.Default.PoolAlertMetadata);
         }
     }

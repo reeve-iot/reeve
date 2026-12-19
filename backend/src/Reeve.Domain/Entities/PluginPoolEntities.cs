@@ -73,7 +73,7 @@ public sealed partial class PluginPool
 
     public const int MaxRequiredProcesses = 1;
 
-    public const string RequiredProcessesRuleText = "A pool's required process count is 0 (no alert when a pool that connects to a clustered backend is away) or 1.";
+    public const string RequiredProcessesRuleText = "A pool's required process count is 0 (no alert when the pool is away) or 1.";
 
     public static bool IsRequiredProcesses(int count) => count is >= 0 and <= MaxRequiredProcesses;
 

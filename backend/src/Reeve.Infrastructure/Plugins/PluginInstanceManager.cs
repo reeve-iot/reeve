@@ -755,8 +755,6 @@ public sealed partial class PluginInstanceManager(
     public bool IsInstanceRunning(Guid instanceId) =>
         runningPlugins.ContainsKey(instanceId) || (pooledInstances?.IsRunning(instanceId) ?? false);
 
-    internal Task AbandonedCallsSettled(Guid instanceId) => abandonedCalls.Settled(instanceId);
-
     public IOutputPlugin? GetOutputPlugin(Guid instanceId) =>
         TryGetDispatchable(instanceId, out var plugin, out _) ? PluginCapabilities.Of<IOutputPlugin>(plugin) : RemoteCapability<IOutputPlugin>(instanceId);
 
@@ -1202,7 +1200,7 @@ public sealed partial class PluginInstanceManager(
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: type '{PluginTypeId}' is registration-only (e.g. a workflow-block or trigger provider) and has no runnable instance; skipping start.")]
     internal static partial void LogSkippedRegistrationOnlyType(ILogger logger, Guid instanceId, string pluginTypeId);
 
-        [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) was not started: its row is {Row}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) was not started: its row is {Row}.")]
     internal static partial void LogPluginInstanceNotStartedRow(ILogger logger, Guid instanceId, string pluginTypeId, string row);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} stopped.")]
