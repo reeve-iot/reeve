@@ -48,6 +48,7 @@ public sealed partial class TriggerSyncRunner(
     IReplicaPhase phase)
 {
     private static readonly TimeSpan TriggerStartTimeout = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan TriggerProbeTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan NotServingRetryPause = TimeSpan.FromMilliseconds(250);
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ReplicaEligibility _eligibility = eligibility;
@@ -315,6 +316,7 @@ public sealed partial class TriggerSyncRunner(
     private async Task ReconcileActiveTriggersAsync(
         IReadOnlyList<TriggerSyncRow> activeTriggers, CancellationToken cancellationToken)
     {
+        var lost = await LostTriggersAsync(activeTriggers, cancellationToken).ConfigureAwait(false);
         foreach (var trigger in activeTriggers)
         {
             var lane = TriggerLanes.LaneOf(trigger);
@@ -322,7 +324,7 @@ public sealed partial class TriggerSyncRunner(
             {
                 if (existing.Identity == new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson)
                     && triggerRegistry.Find(trigger.TriggerTypeId) is not null
-                    && !await IsLostAsync(existing.Plugin, cancellationToken))
+                    && !lost.Contains(trigger.Id))
                 {
                     existing.LastKnownRun = trigger.RunParameters;
                     _armedLanes[trigger.Id] = lane;
@@ -336,8 +338,29 @@ public sealed partial class TriggerSyncRunner(
         }
     }
 
-    private static async Task<bool> IsLostAsync(ITriggerPlugin plugin, CancellationToken cancellationToken) =>
-        plugin is ILosableTrigger losable && await losable.IsLostAsync(cancellationToken).ConfigureAwait(false);
+    private async Task<bool> IsLostWithinBoundAsync(ILosableTrigger trigger, CancellationToken cancellationToken)
+    {
+        using var bound = new CancellationTokenSource(TriggerProbeTimeout, _timeProvider);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, bound.Token);
+        try
+        {
+            return await trigger.IsLostAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (bound.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    private async Task<HashSet<Guid>> LostTriggersAsync(IReadOnlyList<TriggerSyncRow> activeTriggers, CancellationToken cancellationToken)
+    {
+        var probes = activeTriggers
+            .Where(trigger => _activeTriggers.TryGetValue(trigger.Id, out var armed) && armed.Plugin is ILosableTrigger)
+            .Select(async trigger => (trigger.Id, Lost: await IsLostWithinBoundAsync((ILosableTrigger)_activeTriggers[trigger.Id].Plugin, cancellationToken).ConfigureAwait(false)))
+            .ToArray();
+        var answers = await Task.WhenAll(probes).ConfigureAwait(false);
+        return answers.Where(answer => answer.Lost).Select(answer => answer.Id).ToHashSet();
+    }
 
     private HashSet<Guid> WarnOnDanglingDeviceReferences(
         TriggerLoop loop,

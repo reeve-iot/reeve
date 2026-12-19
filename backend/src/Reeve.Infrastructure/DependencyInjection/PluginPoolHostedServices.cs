@@ -28,6 +28,7 @@ internal static class PluginPoolHostedServices
             sp.GetRequiredService<IPooledTypeJudge>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolCalls>().Failures,
             sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>().ReplicaId,
+            sp.GetRequiredService<Reeve.Infrastructure.Cluster.ReplicaProcessIdentity>().Local.ProcessId.ToString("N"),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GrainTypeScopes>>()));
         return services;
     }

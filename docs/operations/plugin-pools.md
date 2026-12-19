@@ -445,8 +445,8 @@ pool is published. The reason lives in the memory of the backend, so after a res
 A start that fails in the new pool, after the old copy stopped, leaves the instance stopped: its health carries the
 failure's text, the list shows no running pool and no move refusal, and it stays down until the cause is removed.
 
-During a move a block and a flow call in flight in the old pool are cut: a block fails with the
-retryable `plugin-pool-lost` and a flow call is answered `Retry`. An alert delivery in flight finishes in the old pool,
+During a move a block and a flow call in flight in the old pool are not cut: they finish in the old pool, and the next
+block or flow call goes to the new one. An alert delivery in flight finishes in the old pool,
 and the subscriber's next ensure or alert opens its scope in the new one. A trigger of the type is armed again in the new
 pool by the trigger host's next pass. A flow is not moved with its
 type: when the host of its pool is no longer the process that owns the flow, the flow's next step ends it with an error
@@ -549,8 +549,8 @@ backend started, and from the moment its session ends.
   pool connects to it, or at its next pass
   ([triggers](../reference/automation-and-workflows.md#re-arming-and-bounded-starts)). A workflow block of a type in a
   pool fails at once with `plugin-pool-lost`, retryable, and the workflow's retry rule
-  applies. An alert for a subscriber of such a type is dropped while the pool is away, and the subscriber is activated
-  again by the replica's next 30 second ensure, so the only notifier of a site does not belong in the pool whose absence
+  applies. An alert for a subscriber of such a type waits up to 30 seconds for the pool to connect and is dropped after that,
+  and the subscriber is activated again by the replica's next 30 second ensure, so the only notifier of a site does not belong in the pool whose absence
   it must announce. A flow step answers `Retry` or fails at once.
 - **A delete.** Deleting an instance whose pool this replica has no client for answers 409 ("delete unfinished"), and a
   disable answers 503, unless the pool's Orleans membership table, which the backend stores, shows no live silo. A silo is

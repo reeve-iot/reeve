@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginHost.Grains;
@@ -23,6 +24,7 @@ internal sealed partial class PooledAlertSubscriber(
     IPluginHostServices hostServices,
     ITypeScopes scopes,
     IPoolAssignments assignments,
+    Func<IPoolClientRoster> roster,
     TimeProvider time,
     ILogger logger) : ISystemAlertSubscriber, IAsyncDisposable
 {
@@ -86,7 +88,7 @@ internal sealed partial class PooledAlertSubscriber(
             await scopeGate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                await ScopeAsync(probe: true, token).ConfigureAwait(false);
+                await ScopeAsync(token).ConfigureAwait(false);
             }
             finally
             {
@@ -230,30 +232,44 @@ internal sealed partial class PooledAlertSubscriber(
             await scopeGate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                for (var attempt = 1; ; attempt++)
+                var scopeGone = false;
+                var waited = false;
+                while (true)
                 {
                     step = "open";
-                    if (await ScopeAsync(probe: false, token).ConfigureAwait(false) is not { } current)
-                    {
-                        LogNotPlaced(logger, owner.PluginTypeId, subscriberType, alert.Code);
-                        return;
-                    }
-
-                    step = "deliver";
                     try
                     {
-                        await current.CallAsync(
-                            AlertTargets.Deliver,
-                            new AlertDeliveryRequest(alert),
-                            PoolPluginJson.Default.AlertDeliveryRequest,
-                            PoolProtocolJson.Default.PoolEmpty,
-                            DeliveryBound,
-                            token).ConfigureAwait(false);
-                        return;
+                        if (await ScopeAsync(token).ConfigureAwait(false) is not { } current)
+                        {
+                            LogNotPlaced(logger, owner.PluginTypeId, subscriberType, alert.Code);
+                            return;
+                        }
+
+                        step = "deliver";
+                        try
+                        {
+                            await current.CallAsync(
+                                AlertTargets.Deliver,
+                                new AlertDeliveryRequest(alert),
+                                PoolPluginJson.Default.AlertDeliveryRequest,
+                                PoolProtocolJson.Default.PoolEmpty,
+                                DeliveryBound,
+                                token).ConfigureAwait(false);
+                            return;
+                        }
+                        catch (PooledPluginCallException exception) when (exception.Code == PluginCallCodes.InstanceUnknown && !scopeGone)
+                        {
+                            scopeGone = true;
+                            Discard(current);
+                        }
                     }
-                    catch (PooledPluginCallException exception) when (exception.Code == PluginCallCodes.InstanceUnknown && attempt == 1)
+                    catch (PooledPluginCallException exception) when (exception.UnsettledPoolId is not null && !waited)
                     {
-                        Discard(current);
+                        waited = true;
+                        if (!await WaitForPoolAsync(token).ConfigureAwait(false))
+                        {
+                            throw;
+                        }
                     }
                 }
             }
@@ -272,11 +288,11 @@ internal sealed partial class PooledAlertSubscriber(
         }
     }
 
-    private async Task<PooledScope?> ScopeAsync(bool probe, CancellationToken token)
+    private async Task<PooledScope?> ScopeAsync(CancellationToken token)
     {
         if (scope is { } held)
         {
-            if (held.IsRunning && !Misplaced(held) && (!probe || await held.IsOpenAsync(token).ConfigureAwait(false)))
+            if (!Misplaced(held) && await held.ProbeAsync(token).ConfigureAwait(false) is not ScopeState.Gone)
             {
                 return held;
             }
@@ -295,6 +311,27 @@ internal sealed partial class PooledAlertSubscriber(
         await ActivateAsync(opened, token).ConfigureAwait(false);
         scope = opened;
         return opened;
+    }
+
+    private async Task<bool> WaitForPoolAsync(CancellationToken token)
+    {
+        using var bound = new CancellationTokenSource(DeliveryBound, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, bound.Token);
+        try
+        {
+            var connection = roster().NextConnectionAsync(linked.Token);
+            if (assignments.PoolOf(owner.PluginTypeId) is { } poolId && roster().Connected()?.Any(connected => connected.PoolId == poolId) == true)
+            {
+                return true;
+            }
+
+            await connection.ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (bound.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     private bool Misplaced(PooledScope held) =>

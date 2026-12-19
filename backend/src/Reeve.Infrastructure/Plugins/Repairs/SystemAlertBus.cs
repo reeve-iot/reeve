@@ -193,7 +193,7 @@ internal sealed class SystemAlertBus(
                 var replacement = await BuildOneAsync(scope.ServiceProvider, slot.Entry, seen.Grant, builtOn, cancellationToken)
                     .ConfigureAwait(false);
                 BuiltSubscriber? previous = null;
-                bool Swap() { previous = slot.ReplaceCurrent(replacement); return true; }
+                bool Swap() { previous = slot.ReplaceCurrent(replacement); StartEnsuring(replacement); return true; }
                 if (!(guard is null ? Swap() : guard.TryArm(slot.Entry.OwnerPluginTypeId, builtOn, Swap)))
                 {
                     await DisposeBuiltAsync(replacement, slot.Entry).ConfigureAwait(false);
@@ -284,6 +284,7 @@ internal sealed class SystemAlertBus(
                 retiring.Add((slot, slot.ReplaceWith(plan[index].Type, built[index])));
             else
                 added.Add(new SubscriberSlot(plan[index].Type) { Current = built[index] });
+            StartEnsuring(built[index]);
         }
 
         foreach (var slot in withdrawn)
@@ -433,6 +434,12 @@ internal sealed class SystemAlertBus(
         {
             logger.LogWarning(ex, "Disposing the pooled alert subscriber '{Type}' (owner '{Owner}') threw.", entry.Name, entry.OwnerPluginTypeId);
         }
+    }
+
+    private static void StartEnsuring(BuiltSubscriber built)
+    {
+        if (built.Subscriber is PooledAlertSubscriber pooled)
+            pooled.StartEnsuring();
     }
 
     private static string ShortNameOf(string name) => name[(name.LastIndexOfAny(['.', '+']) + 1)..];

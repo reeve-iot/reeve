@@ -88,7 +88,7 @@ internal sealed class ProbedTransport : IScopeTransport
             : Task.FromResult((TResponse)(object)new PoolEmpty());
     }
 
-    public Task<bool> IsOpenAsync(CancellationToken cancellationToken)
+    public Task<ScopeState> ProbeAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref probes);
         lock (gate)
@@ -96,7 +96,7 @@ internal sealed class ProbedTransport : IScopeTransport
             Changed();
         }
 
-        return Answers ? Task.FromResult(Open) : Task.FromException<bool>(new PoolCallException(PoolCallCodes.SessionEnded, "The pool cannot be asked."));
+        return Task.FromResult(!Answers ? ScopeState.Unreachable : Open ? ScopeState.Open : ScopeState.Gone);
     }
 
     public Task CloseAsync() => Task.CompletedTask;
@@ -138,8 +138,22 @@ internal sealed class ProbedScopes(PooledBindings bindings, string poolId = Prob
         }
     }
 
+    public List<PooledScopeRequest> Requests { get; } = [];
+
+    public int FailOpens { get; set; }
+
     public Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken)
     {
+        lock (gate)
+        {
+            Requests.Add(request);
+            if (FailOpens > 0)
+            {
+                FailOpens--;
+                return Task.FromException<PooledScope>(new PoolFailures().PoolNotRunningForOpen(poolId));
+            }
+        }
+
         var binding = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, PoolReplicaId.New(), request.HostServices, request.Run);
         bindings.Bind(binding);
         var transport = new ProbedTransport();

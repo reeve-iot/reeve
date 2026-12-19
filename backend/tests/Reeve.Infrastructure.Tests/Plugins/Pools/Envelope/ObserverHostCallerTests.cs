@@ -59,7 +59,7 @@ public sealed class ObserverHostCallerTests
 
     public static TheoryData<CallResult, bool> BindingAnswers => new()
     {
-        { new CallResult.NotRunning(), true },
+        { new CallResult.NotRunning(), false },
         { new CallResult.Failed(new Fault(PluginCallCodes.InstanceUnknown, "The binding is not bound here.", new Dictionary<string, string>())), true },
         { new CallResult.Failed(new Fault("host_failed", "the host said no", new Dictionary<string, string>())), false },
         { new CallResult.Unreachable(), false },

@@ -7,7 +7,7 @@ internal interface IHostObservers
 {
     Task<IPoolHostObserver?> FindAsync(string? home, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<string>?> LiveAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyDictionary<string, string>?> IncarnationsAsync(CancellationToken cancellationToken);
 }
 
 internal sealed class RegistryHostObservers(IGrainFactory grains, string poolId) : IHostObservers
@@ -18,6 +18,6 @@ internal sealed class RegistryHostObservers(IGrainFactory grains, string poolId)
         return (home is null ? registry.Any() : registry.Home(home)).WaitAsync(cancellationToken);
     }
 
-    public Task<IReadOnlyList<string>?> LiveAsync(CancellationToken cancellationToken) =>
-        grains.GetGrain<IHostRegistryGrain>(poolId).Replicas().WaitAsync(cancellationToken);
+    public Task<IReadOnlyDictionary<string, string>?> IncarnationsAsync(CancellationToken cancellationToken) =>
+        grains.GetGrain<IHostRegistryGrain>(poolId).Incarnations().WaitAsync(cancellationToken);
 }

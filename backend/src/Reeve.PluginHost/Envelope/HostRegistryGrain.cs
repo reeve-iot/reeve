@@ -34,6 +34,11 @@ internal sealed class HostRegistryGrain(TimeProvider clock) : Grain, IHostRegist
             ? null
             : [.. entries.Where(pair => Live(pair.Value)).Select(pair => pair.Key).Order(StringComparer.Ordinal)]);
 
+    public Task<IReadOnlyDictionary<string, string>?> Incarnations() =>
+        Task.FromResult<IReadOnlyDictionary<string, string>?>(clock.GetUtcNow() - activatedAt < Warmup
+            ? null
+            : entries.Where(pair => Live(pair.Value)).ToDictionary(pair => pair.Key, pair => pair.Value.Registration.Incarnation, StringComparer.Ordinal));
+
     public Task<IPoolHostObserver?> Home(string replicaId) =>
         Task.FromResult(entries.TryGetValue(replicaId, out var entry) && Live(entry) ? entry.Registration.Observer : null);
 

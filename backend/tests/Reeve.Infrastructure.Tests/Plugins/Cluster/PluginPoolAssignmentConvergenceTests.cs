@@ -56,7 +56,7 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginPoolAssignmentConvergence(
-            _reloader, _running, _records, new SafeModeState(safeMode, safeMode ? "test" : null), Options.Create(new PluginsOptions()), _time,
+            _reloader, Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPoolTypeReleases>(), Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPartsPlacement>(), _running, _records, new SafeModeState(safeMode, safeMode ? "test" : null), Options.Create(new PluginsOptions()), _time,
             _log, lifetime);
     }
 

@@ -454,7 +454,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     {
         _records.MarkBootFinished();
         return new(
-            container.Services.GetRequiredService<Reeve.Infrastructure.Automations.AutomationTriggerReloader>(), manager, _records, new SafeModeState(false, null),
+            container.Services.GetRequiredService<Reeve.Infrastructure.Automations.AutomationTriggerReloader>(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPoolTypeReleases>(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPartsPlacement>(), manager, _records, new SafeModeState(false, null),
             Options.Create(new PluginsOptions()), convergenceTime, NullLogger<PluginPoolAssignmentConvergence>.Instance, _lifetime);
     }
 

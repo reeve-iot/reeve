@@ -65,7 +65,7 @@ internal sealed partial class PooledBlockEngineRig
 
     public async Task UninstallAsync(string pluginTypeId)
     {
-        var scopes = new ObservedReleases(Container.Services.GetRequiredService<IPooledScopes>());
+        var scopes = new ObservedReleases(new SessionPoolTypeReleases(Container.Services.GetRequiredService<IPooledScopes>()));
         new PooledTypeRelease(
             scopes, InertTypeVerification.Instance, Registrar, Live!.TriggerRegistry, Live.Reloader,
             Container.Services.GetRequiredService<ILoggerFactory>().CreateLogger<PooledTypeRelease>())
@@ -82,20 +82,20 @@ internal sealed partial class PooledBlockEngineRig
         return returned;
     }
 
-    private sealed class ObservedReleases(IPooledScopes inner) : IPooledScopes
+    private sealed class ObservedReleases(IPoolTypeReleases inner) : IPoolTypeReleases
     {
         private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task Released => released.Task;
 
-        public Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken) =>
-            inner.OpenAsync(request, cancellationToken);
+        public Task ReleaseOutsideAssignedPoolAsync(IEnumerable<string> pluginTypeIds, CancellationToken cancellationToken) =>
+            inner.ReleaseOutsideAssignedPoolAsync(pluginTypeIds, cancellationToken);
 
-        public async Task ReleaseTypeAsync(string pluginTypeId, CancellationToken cancellationToken)
+        public async Task ReleaseEverywhereAsync(string pluginTypeId, CancellationToken cancellationToken)
         {
             try
             {
-                await inner.ReleaseTypeAsync(pluginTypeId, cancellationToken);
+                await inner.ReleaseEverywhereAsync(pluginTypeId, cancellationToken);
             }
             finally
             {

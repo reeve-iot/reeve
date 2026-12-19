@@ -38,7 +38,18 @@ internal sealed class PooledTriggerPlugin(
             return false;
         }
 
-        return scope is { } current && (MovedFrom(current) || !await current.IsOpenAsync(cancellationToken).ConfigureAwait(false));
+        if (scope is not { } current)
+        {
+            return false;
+        }
+
+        if (MovedFrom(current) || await current.ProbeAsync(cancellationToken).ConfigureAwait(false) == ScopeState.Gone)
+        {
+            Volatile.Write(ref lost, 1);
+            return true;
+        }
+
+        return false;
     }
 
     public async Task StartAsync(TriggerContext context, CancellationToken cancellationToken)
@@ -95,7 +106,7 @@ internal sealed class PooledTriggerPlugin(
         }
 
         held.MarkStopped();
-        if (!current.IsRunning)
+        if (Volatile.Read(ref lost) != 0 || !current.IsRunning)
         {
             return;
         }

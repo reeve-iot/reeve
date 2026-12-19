@@ -224,7 +224,7 @@ unarmed until the process restarts, and System status shows `automation.trigger_
 A trigger of a plugin that runs in a pool is armed again after its pool restarted. The restart ends the trigger's scope
 in the pool, and the trigger host asks every pooled trigger's scope on each pass whether it is still open: a trigger whose
 scope is not open, does not answer, or whose type moved to another pool is stopped and started again in the same pass.
-The passes run every 30 s and when an automation changes, when a pool connects to the trigger host and when a type
+The passes run every 30 s and when an automation changes, when the trigger host registers with a pool and when a type
 moves, so a restarted pool's triggers are armed again at the pass after the pool is back. A start while the pool is not
 connected fails at once instead of waiting for it, and System status shows `automation.trigger_unarmed` only under the
 same bound as any failed start (30 s and two passes). A trigger of a pooled type is armed at the trigger host, as any

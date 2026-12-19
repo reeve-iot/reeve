@@ -13,10 +13,10 @@ internal sealed partial class HomeLossWatch(IHostObservers observers, BindingHom
     {
         try
         {
-            var live = await observers.LiveAsync(cancellationToken).ConfigureAwait(false);
+            var live = await observers.IncarnationsAsync(cancellationToken).ConfigureAwait(false);
             if (live is not null)
             {
-                homes.Settle(live.ToHashSet(StringComparer.Ordinal));
+                homes.Settle(live);
             }
 
             if (failing)

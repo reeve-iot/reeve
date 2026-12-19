@@ -52,12 +52,29 @@ public sealed class PooledTriggerEnsureTests
     }
 
     [Fact]
-    public async Task A_trigger_whose_scope_cannot_be_asked_is_lost()
+    public async Task A_trigger_whose_pool_cannot_be_reached_is_kept_and_decided_by_the_first_answer_after_the_pool_is_back()
     {
         var trigger = await StartedAsync();
         scopes.Latest.Answers = false;
+        scopes.Latest.Open = false;
 
-        (await trigger.IsLostAsync(CancellationToken.None)).Should().BeTrue("no answer from the pool counts as not running");
+        (await trigger.IsLostAsync(CancellationToken.None)).Should().BeFalse("the state of the scope is unknown while the pool cannot be asked");
+
+        scopes.Latest.Answers = true;
+
+        (await trigger.IsLostAsync(CancellationToken.None)).Should().BeTrue("the first answer after the pool is back says the grain came back empty");
+    }
+
+    [Fact]
+    public async Task A_trigger_known_lost_sends_no_stop_to_its_empty_scope()
+    {
+        var trigger = await StartedAsync();
+        scopes.Latest.Open = false;
+        (await trigger.IsLostAsync(CancellationToken.None)).Should().BeTrue();
+
+        await ((ITriggerPlugin)trigger).StopAsync(CancellationToken.None);
+
+        scopes.Latest.CountOf(TriggerTargets.Stop).Should().Be(0);
     }
 
     [Fact]
@@ -85,6 +102,7 @@ public sealed class PooledTriggerEnsureTests
     {
         _ = await StartedAsync();
 
+        scopes.Requests.Should().ContainSingle().Which.Kind.Should().Be(Reeve.PluginHost.Grains.ScopeKind.Trigger);
         scopes.Latest.Calls.Select(call => call.Target).Should().Equal(TriggerTargets.Arm);
     }
 }

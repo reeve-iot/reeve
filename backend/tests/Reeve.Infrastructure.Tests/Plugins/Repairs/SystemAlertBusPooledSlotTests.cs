@@ -214,6 +214,30 @@ public sealed class SystemAlertBusPooledSlotTests
     }
 
     [Fact]
+    public async Task A_slot_starts_ensuring_its_scope_once_the_replacement_is_committed_and_not_before()
+    {
+        await using var rig = await BusRig.StartAsync();
+        var activated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Alerts.OnActivate = (_, _, _) =>
+        {
+            activated.TrySetResult();
+            return Task.CompletedTask;
+        };
+        var bus = await rig.NewBusAsync();
+
+        var superseded = await bus.ReplaceOwnedAsync(ScopeRig.TypeId, [rig.Alerts.Entry()], _ => false, CancellationToken.None);
+
+        superseded.Result.Should().Be(AlertSubscriberReplacementResult.Superseded);
+        activated.Task.IsCompleted.Should().BeFalse("a subscriber that was never installed ensures nothing");
+        rig.Alerts.Scopes.Opened.Should().BeEmpty();
+
+        var replaced = await bus.ReplaceOwnedAsync(ScopeRig.TypeId, [rig.Alerts.Entry()], RegistryCommits.Immediate, CancellationToken.None);
+
+        replaced.Result.Should().Be(AlertSubscriberReplacementResult.Replaced);
+        await activated.Task.WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
+    [Fact]
     public async Task A_publish_under_a_parked_pooled_delivery_reaches_the_other_slots_at_once()
     {
         await using var rig = await BusRig.StartAsync();

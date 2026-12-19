@@ -20,6 +20,8 @@ public interface IPluginPoolAssignmentConvergence
 
 internal sealed partial class PluginPoolAssignmentConvergence(
     AutomationTriggerReloader triggerReloader,
+    IPoolTypeReleases releases,
+    IPooledPartsPlacement parts,
     IRunningPluginPools instances,
     PluginRuntimeRecords runtimeRecords,
     ISafeModeState safeMode,
@@ -97,6 +99,8 @@ internal sealed partial class PluginPoolAssignmentConvergence(
         try
         {
             triggerReloader.RequestSyncHere();
+            await releases.ReleaseOutsideAssignedPoolAsync(
+                instances.Misplaced().Select(instance => instance.PluginTypeId).Concat(parts.Types().Select(type => type.PluginTypeId)), interrupted).ConfigureAwait(false);
             List<(MisplacedInstance, Task<PluginInstanceManager.LaneAnswer>)> requested = [];
             foreach (var instance in instances.Misplaced())
             {

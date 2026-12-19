@@ -85,4 +85,50 @@ public sealed class TriggerLoopTests
         rig.Feed.Stopped.Should().Be(1);
         rig.Pooled.Stopped.Should().Be(1, "the second leader pass armed it again and the feed stop left it");
     }
+
+    [Fact]
+    public async Task Probes_that_hang_are_asked_together_and_bounded_and_neither_restart_their_triggers_nor_hold_up_the_other_lanes()
+    {
+        var rig = new TriggerLaneRig();
+        for (var count = 0; count < 50; count++)
+        {
+            rig.Add(TriggerLaneRig.PooledTypeId);
+        }
+
+        rig.Add(TriggerLaneRig.LeaderTypeId);
+        await rig.PassAsync(TriggerLoop.Leader);
+        rig.Pooled.HangProbe = true;
+        rig.Leader.Lost = false;
+
+        var pass = rig.PassAsync(TriggerLoop.Leader);
+        await rig.Pooled.WhenProbingAsync(50);
+
+        rig.Time.Advance(TriggerSyncRunner.TriggerProbeTimeout);
+        await pass;
+
+        rig.Pooled.Created.Should().Be(50, "a trigger whose probe gave no answer is kept");
+        rig.Pooled.Stopped.Should().Be(0);
+        rig.Leader.Created.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Only_the_triggers_that_answered_not_open_are_restarted_when_others_give_no_answer()
+    {
+        var rig = new TriggerLaneRig();
+        rig.Add(TriggerLaneRig.PooledTypeId);
+        rig.Add(TriggerLaneRig.LeaderTypeId);
+        await rig.PassAsync(TriggerLoop.Leader);
+        rig.Pooled.HangProbe = true;
+        rig.Leader.Lost = true;
+
+        var pass = rig.PassAsync(TriggerLoop.Leader);
+        await rig.Pooled.WhenProbingAsync(1);
+
+        rig.Time.Advance(TriggerSyncRunner.TriggerProbeTimeout);
+        await pass;
+
+        rig.Pooled.Stopped.Should().Be(0);
+        rig.Leader.Stopped.Should().Be(1);
+        rig.Leader.Created.Should().Be(2);
+    }
 }

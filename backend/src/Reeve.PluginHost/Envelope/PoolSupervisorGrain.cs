@@ -27,6 +27,8 @@ internal sealed class PoolSupervisorGrain(
 
     public Task<PoolObserved> Ensure(DesiredInstances desired) => core.EnsureAsync(desired);
 
+    public Task ReleaseType(string pluginTypeId) => runtime.Scopes.ReleaseAsync(pluginTypeId, CancellationToken.None);
+
     public Task<PoolObserved> Observe() => Task.FromResult(core.Observed());
 
     public Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation, long generation) => core.OperateAsync(instanceId, operation, generation);

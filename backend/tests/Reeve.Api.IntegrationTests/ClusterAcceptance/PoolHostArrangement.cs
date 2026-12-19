@@ -223,10 +223,6 @@ internal sealed class PoolHostArrangement
             () => host.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().Any(connected => connected.PoolId == pool.Id),
             "a replica connects its client to the silo of the pool",
             PoolHostBounds.Admission)));
-        foreach (var host in new[] { B.Services, C.Services })
-        {
-            await host.GetRequiredService<PoolObserverRegistrar>().RoundAsync(CancellationToken.None);
-        }
     }
 
     private async Task<IAsyncDisposable> StartSiloAsync(HostedPool pool)

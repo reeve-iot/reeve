@@ -42,7 +42,7 @@ public sealed class PoolHostAlertsAcrossReplicasTests(ClusterAcceptanceFactory f
     }
 
     [Fact]
-    public async Task A_pooled_alert_subscriber_whose_silo_was_lost_receives_the_next_alert_after_the_ensure_activated_it_again()
+    public async Task An_alert_raised_between_the_loss_of_the_silo_and_its_return_is_delivered_after_the_pool_connects_again()
     {
         await RunAsync("pool-alert-silo-lost", async rig =>
         {
@@ -52,15 +52,12 @@ public sealed class PoolHostAlertsAcrossReplicasTests(ClusterAcceptanceFactory f
             await rig.WaitAssignedEverywhereAsync(pool);
             await rig.WaitConnectedEverywhereAsync(pool);
             await rig.LoseSiloAsync(pool);
-            await rig.WaitConnectedEverywhereAsync(pool);
+
+            await rig.B.Services.GetRequiredService<ISystemAlertBus>().PublishAsync(Alert("between-loss-and-return"));
 
             await Waits.UntilAsync(
-                async () =>
-                {
-                    await rig.B.Services.GetRequiredService<ISystemAlertBus>().PublishAsync(Alert("after-loss"));
-                    return await AuditedAsync(rig, "after-loss");
-                },
-                "the subscriber is activated again in the new silo and receives the alert",
+                async () => await AuditedAsync(rig, "between-loss-and-return"),
+                "the alert raised while the silo was away waits for the pool to connect again and the subscriber, activated again, receives it",
                 PoolHostBounds.PoolStart);
         });
     }

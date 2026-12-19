@@ -138,6 +138,18 @@ internal sealed class CountingTriggerFactory(string triggerTypeId) : ITriggerPlu
 
     public bool Lost { get; set; }
 
+    public bool HangProbe { get; set; }
+
+    private readonly SemaphoreSlim probed = new(0);
+
+    public async Task WhenProbingAsync(int count)
+    {
+        for (var seen = 0; seen < count; seen++)
+        {
+            await probed.WaitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
     public int Created => Volatile.Read(ref created);
 
     public int Started => Volatile.Read(ref started);
@@ -162,7 +174,16 @@ internal sealed class CountingTriggerFactory(string triggerTypeId) : ITriggerPlu
 
     private sealed class Plugin(CountingTriggerFactory owner) : ITriggerPlugin, Reeve.Infrastructure.Automations.ILosableTrigger
     {
-        public Task<bool> IsLostAsync(CancellationToken cancellationToken) => Task.FromResult(owner.Lost);
+        public async Task<bool> IsLostAsync(CancellationToken cancellationToken)
+        {
+            if (owner.HangProbe)
+            {
+                owner.probed.Release();
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+
+            return owner.Lost;
+        }
 
         public Task StartAsync(TriggerContext context, CancellationToken cancellationToken)
         {

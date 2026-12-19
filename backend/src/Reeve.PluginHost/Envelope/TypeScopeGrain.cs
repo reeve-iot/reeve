@@ -36,7 +36,7 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
 
         if (result is CallResult.Ok)
         {
-            runtime.Homes.Remember(open.Binding, open.HomeReplicaId);
+            runtime.Homes.Remember(open.Binding, open.HomeReplicaId, open.HomeIncarnation);
             CloseWhenHomeIsLost(open);
             DelayDeactivation(TimeSpan.MaxValue);
             return result;
@@ -76,7 +76,7 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
     private void CloseWhenHomeIsLost(ScopeOpen open)
     {
         var self = GrainFactory.GetGrain<ITypeScopeGrain>(this.GetPrimaryKeyString());
-        homeEnd = CancellationTokenSource.CreateLinkedTokenSource(runtime.Homes.LostOf(open.HomeReplicaId), runtime.Homes.RefusedOf(open.Binding));
+        homeEnd = CancellationTokenSource.CreateLinkedTokenSource(runtime.Homes.LostOf(open.HomeReplicaId, open.HomeIncarnation), runtime.Homes.RefusedOf(open.Binding));
         homeLoss = homeEnd.Token.UnsafeRegister(_ => _ = CloseLostAsync(self, open.Binding), null);
     }
 

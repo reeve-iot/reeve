@@ -28,7 +28,7 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
             return Read(new CallResult.Unreachable(), responseInfo);
         }
 
-        var lost = home is null ? CancellationToken.None : homes.LostOf(home);
+        var lost = options.Binding is { } owned ? homes.LostOfBinding(owned) : home is null ? CancellationToken.None : homes.LostOf(home);
 
         var result = await lanes.RunAsync(
             options.Lane,
@@ -50,7 +50,6 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
 
     private static bool HomeDoesNotKnow(CallResult result) => result switch
     {
-        CallResult.NotRunning => true,
         CallResult.Failed failed => failed.Fault.Code == PluginCallCodes.InstanceUnknown,
         _ => false,
     };

@@ -48,20 +48,20 @@ internal sealed partial class PooledScope : IAsyncDisposable
 
     public bool IsRunning => !Ended.IsCancellationRequested && transport.IsRunning;
 
-    public async Task<bool> IsOpenAsync(CancellationToken cancellationToken)
+    public async Task<ScopeState> ProbeAsync(CancellationToken cancellationToken)
     {
-        if (!IsRunning)
+        if (Ended.IsCancellationRequested)
         {
-            return false;
+            return ScopeState.Gone;
         }
 
         try
         {
-            return await transport.IsOpenAsync(cancellationToken).ConfigureAwait(false);
+            return await transport.ProbeAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
         {
-            return false;
+            return ScopeState.Unreachable;
         }
     }
 

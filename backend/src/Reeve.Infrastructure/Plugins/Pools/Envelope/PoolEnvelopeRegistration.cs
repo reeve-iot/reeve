@@ -22,6 +22,8 @@ internal static class PoolEnvelopeRegistration
             sp.GetRequiredService<IPoolClientRemovals>(),
             sp.GetRequiredService<PoolHostObservers>(),
             sp.GetRequiredService<IReplicaIdentity>(),
+            sp.GetRequiredService<ReplicaProcessIdentity>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Automations.AutomationTriggerReloader>(),
             () => sp.GetRequiredService<PoolEgressProxy>().AdvertisedEndPoint,
             sp.GetRequiredService<IReplicaPhase>(),
             sp.GetRequiredService<ISafeModeState>(),

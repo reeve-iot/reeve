@@ -31,31 +31,32 @@ public sealed class PoolHostTriggerLaneTests(ClusterAcceptanceFactory factory) :
             await rig.AssignAsync(rig.B, pool);
             await rig.WaitAssignedEverywhereAsync(pool);
             await rig.WaitConnectedEverywhereAsync(pool);
-            var ensure = holder.GetRequiredService<AutomationTriggerReloader>();
+            var runner = holder.GetRequiredService<TriggerSyncRunner>();
 
             var workflowId = await CreateFiringAutomationAsync(rig);
 
             await Waits.UntilAsync(
-                async () =>
-                {
-                    ensure.RequestSyncHere();
-                    return await SucceededRunsAsync(rig, workflowId) >= 1;
-                },
+                async () => await SucceededRunsAsync(rig, workflowId) >= 1,
                 "the trigger the trigger host armed in the pool fires and its run completes",
                 PoolHostBounds.PoolStart);
+            await rig.Probe.WaitForLineAsync("start");
 
             var runsBeforeLoss = await SucceededRunsAsync(rig, workflowId);
             await rig.LoseSiloAsync(pool);
             await rig.WaitConnectedEverywhereAsync(pool);
 
             await Waits.UntilAsync(
-                async () =>
-                {
-                    ensure.RequestSyncHere();
-                    return await SucceededRunsAsync(rig, workflowId) > runsBeforeLoss;
-                },
-                "the next ensure arms the trigger again in the new silo and it fires",
+                async () => await SucceededRunsAsync(rig, workflowId) > runsBeforeLoss,
+                "the ensure after the replicas registered with the new silo arms the trigger again and it fires",
                 PoolHostBounds.PoolStart);
+            await rig.Probe.WaitForLineAsync("start", 2);
+
+            for (var pass = 0; pass < 3; pass++)
+            {
+                await runner.RunCycleAsync(CancellationToken.None, TriggerLoop.Leader);
+            }
+
+            rig.Probe.Lines().Count(line => line == "start").Should().Be(2, "an armed trigger whose scope answers open is not armed again by later passes");
         });
     }
 
@@ -73,7 +74,7 @@ public sealed class PoolHostTriggerLaneTests(ClusterAcceptanceFactory factory) :
                 "api/automations",
                 new CreateAutomationRequest(
                     "Pool trigger lane", null, workflow!.Id, null,
-                    [new CreateAutomationTriggerRequest(PoolHostArrangement.FiringTriggerTypeId, """{"fire":"start"}""")])),
+                    [new CreateAutomationTriggerRequest(PoolHostArrangement.FiringTriggerTypeId, System.Text.Json.JsonSerializer.Serialize(new { fire = "start", probe = rig.Probe.Path }))])),
             PoolHostBounds.Rest,
             "the automation is created");
         automationResponse.StatusCode.Should().Be(HttpStatusCode.Created, await automationResponse.Content.ReadAsStringAsync());

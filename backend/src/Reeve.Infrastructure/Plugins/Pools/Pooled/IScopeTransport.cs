@@ -9,6 +9,13 @@ using Reeve.Infrastructure.Plugins.Pools.Envelope;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
+internal enum ScopeState
+{
+    Open,
+    Gone,
+    Unreachable,
+}
+
 internal interface IScopeTransport
 {
     bool IsRunning { get; }
@@ -21,7 +28,7 @@ internal interface IScopeTransport
         PoolCallOptions options,
         CancellationToken cancellationToken);
 
-    Task<bool> IsOpenAsync(CancellationToken cancellationToken);
+    Task<ScopeState> ProbeAsync(CancellationToken cancellationToken);
 
     Task CloseAsync();
 }
@@ -39,7 +46,8 @@ internal sealed class SessionScopeTransport(PoolCalls calls, PoolReplicaId repli
         CancellationToken cancellationToken) =>
         calls.CallAsync(replicaId, target, request, requestInfo, responseInfo, options, cancellationToken);
 
-    public Task<bool> IsOpenAsync(CancellationToken cancellationToken) => Task.FromResult(IsRunning);
+    public Task<ScopeState> ProbeAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(IsRunning ? ScopeState.Open : ScopeState.Gone);
 
     public Task CloseAsync() =>
         calls.CallAsync(
@@ -65,7 +73,24 @@ internal sealed class GrainScopeTransport(GrainPoolCaller caller, PooledBinding 
         CancellationToken cancellationToken) =>
         caller.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
 
-    public Task<bool> IsOpenAsync(CancellationToken cancellationToken) => caller.ScopeIsOpenAsync(binding, PooledScope.ProbeBound, cancellationToken);
+    public async Task<ScopeState> ProbeAsync(CancellationToken cancellationToken)
+    {
+        if (!caller.IsConnected)
+        {
+            return ScopeState.Unreachable;
+        }
+
+        try
+        {
+            return await caller.ScopeIsOpenAsync(binding, PooledScope.ProbeBound, cancellationToken).ConfigureAwait(false)
+                ? ScopeState.Open
+                : ScopeState.Gone;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
+        {
+            return ScopeState.Unreachable;
+        }
+    }
 
     public Task CloseAsync() => caller.CloseScopeAsync(binding, PoolDeadlines.Call, CancellationToken.None);
 }

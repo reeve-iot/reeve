@@ -18,6 +18,9 @@ public interface IHostRegistryGrain : IGrainWithStringKey
     [ReadOnly, Alias("Replicas")]
     Task<IReadOnlyList<string>?> Replicas();
 
+    [ReadOnly, Alias("Incarnations")]
+    Task<IReadOnlyDictionary<string, string>?> Incarnations();
+
     [Alias("Unregister")]
     Task Unregister(string replicaId);
 }
