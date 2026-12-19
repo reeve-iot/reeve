@@ -28,7 +28,7 @@ does not stop the instance.
 The plugin pings each node and drops a connection that has been silent for 60 seconds. It reconnects with
 exponential backoff from one second to a 60-second cap.
 
-The plugin has one copy, in its pool at the pool's host, and the process that holds a node's connection-ownership lease
+The plugin has one copy, in its pool, and the process that holds a node's connection-ownership lease
 is the one that connects. A command that reaches another replica goes to the instance in the pool. The pool grants the
 lease itself, so a command for a node the instance does not hold fails as having no holder and can safely be sent again.
 The plugin never retries a command by itself.

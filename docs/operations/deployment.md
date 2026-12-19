@@ -463,7 +463,7 @@ either end.
 | Media plane workload pod | Cluster DNS | UDP and TCP 53 | The media plane application is deployed |
 | Viewers and cameras | Media plane workload pod | 8189, UDP and TCP, from any source | The media plane application is deployed and published |
 | Media plane workload pod | Cameras and STUN servers | Addresses and ports your plugins and the plane's `stunUrls` choose; STUN queries are UDP egress and the answers return on 8189 | The media plane application is deployed |
-| Pool workload pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend that holds the pool's session | A pool is deployed |
+| Pool workload pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend replica that holds the binding | A pool is deployed |
 | Pool workload pods | Cluster DNS | UDP and TCP 53 | A pool is deployed |
 | Pool workload pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | A pool is deployed |
 | Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |

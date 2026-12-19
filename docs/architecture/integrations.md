@@ -136,7 +136,7 @@ it for a while:
   skewed timestamp.
 - State built from adapter frames is observable; effects stay in the ingestor. The replica
   holding an adapter's session receives its frames. A pooled plugin on a cluster has one copy: the
-  replica that holds the session forwards each telemetry, discovery and data frame to the host of the pool, so that copy receives
+  replica that holds the session sends each telemetry, discovery and data frame to the instance in its pool, so that copy receives
   the frames of every session, one call per frame and in order within a session. With observation replication on, a plugin that
   opts in also receives, on every other replica, the frame kinds it lists, through an observer that
   applies state and nothing else. That one copy replicates nothing. The ingestor on the owner keeps every effect (device events,

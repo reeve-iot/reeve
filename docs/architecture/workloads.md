@@ -485,23 +485,20 @@ never mis-attributed.
 - Plugin-specific DATA frames go to the plugin's ingestor uninterpreted. An unclaimed kind is dropped,
   but observably.
 - For a pooled plugin on a cluster, the snapshot entries, states, discoveries and data frames of a
-  session at any replica reach the one copy at the host of the pool, each as one forwarded call that is awaited before the
-  next frame is read. The order within a session holds. Across two sessions of one workload (a handover between replicas
-  while frames are in flight) it does not, and the new session's snapshot re-asserts. A snapshot of k entries is k calls
-  that share the host's 64 inbound slots with every other forwarded request; entries that find them full end
-  `forward_not_taken` and are dropped, and the next reconnect re-asserts them. One call is bounded by its own 30 s, well
-  inside the 270 s after which the gateway closes a stalled session. A snapshot is one dispatch: when a hanging host makes
-  its entries each wait their 30 s, the gateway closes the session after the stall bound and the reconnect sends the
-  snapshot again. A failed call drops its frame, logs one error per
+  session at any replica reach the one copy in the pool, each as one call on the instance's grain that is awaited before
+  the next frame is read. The order within a session holds. Across two sessions of one workload (a handover between
+  replicas while frames are in flight) it does not, and the new session's snapshot re-asserts. One call is bounded by
+  its own 30 s, well inside the 270 s after which the gateway closes a stalled session. A snapshot is one dispatch: when
+  a hanging pool makes its entries each wait their 30 s, the gateway closes the session after the stall bound and the
+  reconnect sends the snapshot again. A failed call drops its frame, logs one error per
   plugin instance every 10 minutes, and again after the instance's lifecycle changes on this replica (a local start or
-  stop, or a new incarnation at the host), and leaves the session open. A call that failed because the pool has no host or
-  is not connected (a pool restarting) logs at Warning instead, under its own 10-minute mute per plugin instance, so that
+  stop, or a new incarnation in the pool), and leaves the session open. A call that failed because the pool is not
+  connected (a pool restarting) logs at Warning instead, under its own 10-minute mute per plugin instance, so that
   it does not hide an Error of the same instance: the start of the instance after the pool returns resyncs the sessions
   and re-asserts the dropped frame. A plugin's observation delivery, checkpoint and restore calls that fail for the same
   reason log at Warning as well, and the observation gap that follows recovers them.
-- A frame for an instance whose pool has no host this replica knows is dropped with a warning that names the pool and says
-  no replica hosts it or the host is not known. When another replica hosts the pool but this replica's table does not yet
-  hold the instance, the warning says the instance is not running.
+- A frame for an instance that is not running is dropped with a warning that names the instance and says nothing can
+  interpret the frame.
 - When a pooled instance is deleted, a replica that neither served the delete nor runs a copy keeps its cached owner and
   sink for the instance until it restarts. No frames arrive for them, because the workloads are torn down before the row
   is deleted.
@@ -564,14 +561,14 @@ replicas](../operations/running-multiple-replicas.md).
 Replication exists so that several copies of a plugin see one session. A pooled plugin has one copy when the
 installation is clustered and its type is placed in a pool
 ([plugins](plugins.md#a-pooled-instances-adapter-observation-and-checkpoints)). For such an owner the opt-in
-resolves Off on every backend, the pool's host included: its session appends no frame and builds no checkpointer and no
+resolves Off on every backend: no session appends a frame and builds no checkpointer and no
 dispatch gate, no replica follows its workloads, and the plugin gets no observation, gap notice or checkpoint call. No
 frames are replicated. An in-process plugin and an installation of one backend keep the setting's answer.
 
 The observation view follows from the same fact. For a plugin with one copy it answers `Local` while any backend holds
 the session, and `Unavailable` while none is known to hold it. It cannot know the holes of a session another backend
 holds. The same holds for the admin diagnostics of an instance, which read the view of the owning plugin on whichever
-backend serves the request; a backend that knows no host of the pool reads `Unavailable`.
+backend serves the request; a backend whose client of the pool is not connected reads `Unavailable`.
 
 ### Replication is data, not coordination
 

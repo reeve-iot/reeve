@@ -146,9 +146,9 @@ and is for the observation members of the data-frame router (the consumer, the i
 the observation follow set only: it answers a copy that runs in this process and never a remote object.
 `GetLoadedOrRemotePlugin` is the lookup of management listings, views, navigation, the action list and diagnostics,
 and of the data-frame router's telemetry and data-frame ingestors and its "is the owner running" question, so that a
-backend that does not host a pool forwards an adapter's frames to the one copy; it answers the local copy, else a
-remote object. A remote object stands for an
-instance that runs in a pool another backend hosts: the accessors that answer one (`GetPlugin`, `GetInputPlugin`,
+backend sends an adapter's frames to the one copy; it answers the local copy, else a
+proxy. A proxy stands for an
+instance that runs in a pool: the accessors that answer one (`GetPlugin`, `GetInputPlugin`,
 `GetOutputPlugin(s)`, `GetOnboardingProviders`, `GetRunningEndpointPlugin`, `GetPluginTypeId(Async)`,
 `GetPeerCallableInstances`) hand it out only
 while this replica serves the cluster, the instance does not run here and the pool in
@@ -183,7 +183,7 @@ host abandons the call and faults the instance.
 
 ### Plugins hold no device state and lease before connecting
 
-A plugin's code runs in one pool, at the pool's host. A pool process is
+A plugin's code runs in one pool. A pool process is
 replaced or moved, and a frozen or cut-off process can outlive its replacement until it learns that its silo was declared
 dead, so a plugin keeps no device state in memory. It takes the connection-ownership lease before opening a long-lived
 connection, polls it, and self-fences when it is lost. A probe failure counts as lease loss. A pooled plugin gets the
@@ -514,13 +514,13 @@ The pool egress proxy offers username and password authentication and no other m
 "no authentication". Credentials are per binding, an instance's or a type scope's, and per start or open, held in
 memory, and refused once the binding is unbound: its instance is disposed, its start fails or is cancelled, its scope is
 closed or its open fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
-session or an abandoned replica is after the grace of the pool's session has ended, and the connections opened with them
+connection or an abandoned replica is after the loss is confirmed, and the connections opened with them
 end at that moment. Another binding of the same pool can read a binding's credentials in the pool. They cross the pools'
 network in clear and protect one binding and its allowlist, and so do every destination host name and port and the whole
 request and answer of a plain-HTTP target, which TLS on the pool's gateway URL does not cover. A connection is judged against
 the grant of the binding its credentials name, never against anything the client sends. The proxy has one listener,
 started only when `Plugins:Pools:EgressProxy` is set and not in safe mode; it serves every pool. Port 0 is accepted only on a loopback listen address, where the
-system chooses the port. A credential is valid at the replica that holds its binding's pool session. The pool a binding
+system chooses the port. A credential is valid at the replica that holds its binding. The pool a binding
 runs in is told the advertised address, and a binding with an egress gate is refused while no address is configured. The
 lines of the listener name the end point it belongs to, and the pool host's warning for a request that failed because it
 could not reach the proxy names the proxy by host and port; the pool host writes it to its own output under the
@@ -886,7 +886,7 @@ The cluster library stops every unit kind at fence step 0, and every held mutex 
 
 A new periodic job is a unit kind (`AddReeveJob`). A new per-key exclusion is a held mutex. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
 
-A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, a pool callback answers `fenced` and the host ends the session, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays on the cluster bus have no fenced path. A pool forward travels by the pool's host key instead: a fenced replica serves no key, so the library does not deliver them to it, a request it was running when the fence came is cancelled and ends unconfirmed at the sender, and the forward's own `host_fenced` check answers only a request delivered in the moment before the fence stopped the key.
+A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays on the cluster bus have no fenced path.
 
 ### A request that stays open ends when the host stops
 
@@ -913,7 +913,7 @@ Rate limits are not a cluster primitive. The named policies and the failed-login
 
 ### A request to another replica goes through the relay port, sealed
 
-A request one replica sends another (a flow step or end, a redescribe, the replica logs, the recovery restart, a plugin's holder call, a callback to a forwarding process) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask. A request for a keyed resource's owner (a pool forward, a type forward) goes through `IOwnerRouter`, sealed as every relay request is, and its callers map the router's three results (`Ran`, `NotRun`, `Unconfirmed`) instead of reading the library's outcomes.
+A request one replica sends another (a flow step or end, a redescribe, the replica logs, the recovery restart or a plugin's holder call) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask. A request for a keyed resource's owner goes through `IOwnerRouter`, sealed as every relay request is, and its callers map the router's three results (`Ran`, `NotRun`, `Unconfirmed`) instead of reading the library's outcomes.
 
 The library writes requests and answers to Redis in plain text, so they are sealed with ASP.NET Data Protection under the purpose `Reeve.ReplicaRequestRelay` before they reach Redis. A handler's failure reaches the library with no text.
 

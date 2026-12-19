@@ -82,10 +82,10 @@ replica whose pool is
 not connected stays ready; its signals are the `Faulted` instances (on a host with `Coordination:Clustered` unset, or a
 clustered host whose roster read fails, the system status line of each pooled instance that found the pool away when it
 started, with the cause `Pool`, linking to the Pools tab; on a clustered host the cause `Pool` is read from the roster's
-reports instead, for an instance of a pool when no replica hosts the pool; an instance whose own call was running when
-the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which instances the pool's alert
+reports instead, for an instance of a pool that every serving replica reports a client fault of; an instance whose own
+call was running when the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which instances the pool's alert
 counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the alert
-`plugin.pool_not_connected` while an instance waits for the pool ([what "not connected"
+`plugin.pool_not_connected` while a replica's client of the pool is faulted ([what "not connected"
 means](plugin-pools.md#what-not-connected-means)). For a
 [pool](../architecture/plugins.md#the-connection-of-a-pool) that is not connected, the signals are the same instances and
 the same alert, raised from the clients' faults of the replicas. The shipped Prometheus rules do not see a pool that never
@@ -344,7 +344,6 @@ advises.
 | Login attempts | Result | Authentication health |
 | Analytics routing | Source (`raw` or `hourly`) | Which store analytics queries land on; a ratio near zero or one means the routing threshold is mistuned for the workload |
 | Database activity and query timing | — | Connection pressure and slow queries |
-| Pool restarts | `pool_id` | A session of a [pool](../architecture/plugins.md#the-connection-of-a-pool) that ended without the backend's request. The backend counts each such lost session, so a rate that stays above zero for a pool that nobody stopped is a crash loop or a pool that cannot hold its session; the pool's own log and the Warning "Pool … is not connected: its session ended" name the cause |
 | Observation replication | Workload id, plus kind, reason, outcome, side or path | Traffic replicated per workload, stream bytes against their share, gaps by reason, how far replicas trail the owner, handovers by outcome, paused writers and the budget report |
 
 To compare the query plan and timing of a changed statement against the current one on a scaled copy of production

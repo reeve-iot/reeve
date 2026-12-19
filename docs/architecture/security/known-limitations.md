@@ -91,9 +91,8 @@ provider](../../operations/plugin-pools.md#with-the-manual-provider)). Every nat
 shares that pool's process; no configuration separates two pooled types of one pool from each other. See [the pool
 process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
-The proxy credentials are valid on the replica that holds the pool's session only. They are drawn at each start or scope
-open and kept in memory, and no other replica can check them, so a pool has to dial the proxy of the replica it is
-connected to; presented to another replica's proxy, a credential is answered as wrong credentials.
+The proxy credentials are valid on the replica that holds the binding only. They are drawn at each start or scope
+open and kept in memory, and no other replica can check them, so a pool has to dial the proxy of the replica that holds the binding; presented to another replica's proxy, a credential is answered as wrong credentials.
 
 Further consequences an operator should know:
 

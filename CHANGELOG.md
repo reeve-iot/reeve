@@ -65,9 +65,7 @@ Upgrading:
   A type that moves to another pool starts its instances there only after the pool it left reports them stopped, or is
   lost everywhere ([the move of a type](docs/architecture/plugins.md#a-type-moved-to-another-pool-waits-for-the-copy-it-left)).
 - **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
-  replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). The
-  request of `plugin.pool-type-forward` changed: a forwarded block execution carries the run's owner, its execution and
-  the script trigger chain, so that the backend that hosts a pool serves the script host to the run there.
+  replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)).
 - **Install the C# Script plugin before you rely on scripts.** The backend no longer ships the C# Script block; a
   workflow that holds it does not start until the plugin `csharp-script` is installed from the plugin catalogue
   ([breaking changes for scripts](#breaking-changes-for-scripts),
@@ -169,8 +167,6 @@ Upgrading:
 - **Breaking:** HTTP goes through the plugin's outbound egress: `CreateHttpClient` needs the plugin's `http.outbound`
   grant, `GuardEgress` has no effect, and the operator's egress configuration decides what a script reaches.
 - **Breaking:** the `Reeve.Api.Contracts` types are not available to a script.
-- **Breaking:** in a forwarded block execution, a workflow the script triggers is bounded by the forward's budget of
-  five minutes.
 
 ### Added
 
@@ -180,12 +176,10 @@ Upgrading:
 - **C# scripts in a plugin pool.** A native plugin of type `csharp-script` may register the block `CSharpScript` when
   its block is privileged and C# scripting is on. Its scripts get the script host when the plugin holds
   `workflows.script-host`: every call acts as the workflow owner in the run's execution, `Time` reads the backend's
-  clock, `TriggerWorkflowAsync` waits without a deadline of its own (an execution forwarded to the backend that hosts
-  the pool ends with the forward's five-minute budget), and a block of the type in a workflow a script started fails
+  clock, `TriggerWorkflowAsync` waits without a deadline of its own, and a block of the type in a workflow a script started fails
   with `plugin-block-nested-places-taken` when all 16 places of the type, or all 32 block places the types share, are
-  taken. An execution forwarded to the
-  backend that hosts the pool carries its run, so the script host serves it there as the same owner, and a workflow it
-  triggers starts there ([plugins](docs/architecture/plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)).
+  taken. The script host serves a block execution in the pool as the same owner, and a workflow it
+  triggers starts on the replica that took the run ([plugins](docs/architecture/plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)).
 - **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
   and stop, removal that keeps the data by default, and boot-time enforcement. A type may be single per installation,
   and a plugin with an application type's id gets no instance ([applications](docs/architecture/applications.md)).
@@ -238,16 +232,6 @@ Upgrading:
   (`Reeve.PluginAbstractions.CSharpScriptEnvironment`). A `Device` or `Room` port value is the SDK's `DeviceRef` or
   `RoomRef`, which a script can name; its JSON form is still the id string, and an id that is not in the canonical `D`
   form is refused.
-- On a clustered host, a call for a pool another replica hosts (a device command, a block, an alert, an assignment, a
-  flow start) finds the host by the pool's host key in PostgreSQL instead of the status reports, so it reaches a pool
-  that moved within the 2 to 4 s its key takes to follow, not one or two status intervals later, and a pool without a
-  host answers `not_pool_host` after a 2 s wait instead of waiting for the reports to go stale. While PostgreSQL cannot be read
-  such a call ends without running ([requests between replicas](docs/architecture/cluster.md#requests-between-replicas)).
-- On a clustered host, the run of a trigger fire and a debug run start at the replica that hosts the pools of their
-  pooled blocks, blocks of called workflows included, when another replica hosts all of them, so those blocks run
-  without a forward per execution. A host that declines or does not take the start leaves the run where it was asked;
-  each block call still goes to its pool's host by itself, so a type that moves while a run goes still completes
-  ([the run start](docs/architecture/cluster.md#a-workflow-run-starts-at-the-host-of-its-pools)).
 - The media plane's read timeout and hardware encoder are parameters of the deployed plane, which every replica reads,
   instead of backend settings; `Cameras:MediaPlane` keeps only `ViewerStunUrls`, `IngestAddress`, `PathReadyWait`,
   `IngestCandidateGrace` and `IngestCapacity` ([backend settings](docs/reference/media-plane.md#backend-settings)).
@@ -277,7 +261,7 @@ Upgrading:
 ### Fixed
 
 - A workload frame dropped while its plugin pool restarts is logged at Warning, not Error: a dispatch or an observation
-  call that failed because no replica hosts the pool or the pool is not connected is recovered by the resync after the
+  call that failed because the pool is not connected is recovered by the resync after the
   pool returns, and every other failure still logs at Error.
 - `POST /api/workflows/{id}/execute` answered 500, and the host logged an error, for a run cancelled while a block ran
   and for a run its own timeout stopped. A cancelled run now stops within one heartbeat and answers 499 while the
@@ -288,9 +272,6 @@ Upgrading:
 - A workflow expression's `${now}` and its fields read the backend's clock, in a run and in the expression preview,
   through ReeveWorkflow 1.4.0 (`@reeve-iot/workflow-*` 1.4.0 in the web app). They read the system clock, so the
   end-to-end test clock did not reach them.
-- After the host of a plugin pool moved on a clustered backend, a workload session held by the former host had its
-  device frames dropped and its devices stayed Offline. The former host now resolves the frames of the instance again
-  when its own start ends not hosting the pool, and asks its sessions to reconnect when the new host starts the instance.
 - A script that catches the failure of a `Host` call no longer leaves an error entry on the backend for it: the
   facades logged every caller's error as `host_failed` at Error. A device adapter that does not answer in time is
   logged at Warning, and an unexpected failure still at Error.
@@ -382,7 +363,7 @@ Upgrading from 1.3.0:
   default heartbeat) follows the setting. The old key is ignored, so a value set under it has no effect; see [plugin
   pools](docs/operations/configuration.md#plugin-pools).
 - The host refuses to start when `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` is not below
-  [the pool grace](docs/architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace); with the default
+  the pool grace; with the default
   heartbeat and safety margin that is a time to live of 33 seconds or more. Raise `Plugins:Pools:HeartbeatSeconds` or
   lower `ClusterMutex:TimeToLive`. The refusal holds for every host.
 - **The backend launches no pool process and speaks no pipes.** A pool is a process that dials the backend with a token,
@@ -704,8 +685,8 @@ Upgrading from 1.3.0:
   `trigger-host` kind leaves them armed. A failure to arm one raises the new alert `automation.pooled_trigger_unarmed`,
   one per automation and pool, where `automation.trigger_unarmed` covers the leader-owned and feed-driven triggers. A
   pooled trigger that meets the not-pool-host refusal in a race is logged at Information and no longer waits for a
-  replica of the pool. See [the trigger
-  lanes](docs/architecture/automation.md#triggers-lie-in-three-lanes-feed-host-and-leader).
+  replica of the pool. See the trigger
+  lanes.
 - The start of a configuration, options, repair or action flow of a plugin type whose pool another replica hosts is
   relayed to the replica that hosts the pool, which then owns the flow, where a replica that does not host the pool
   answered `not_pool_host` before. Where no host is known the start answers 503 `not_pool_host`, where the type-keyed
@@ -713,8 +694,8 @@ Upgrading from 1.3.0:
   been started and holds one of the user's active flow slots until it expires (a repair flow ends by itself 15 minutes
   after its last use). A flow is not moved with its pool: its next step ends it with an error that says to start it
   again once another replica hosts the pool. The relay kinds `configflow.start` and `repairflow.start` are new and need
-  no gate; a replica without their handler answers `NotTaken`. See [flows of a pooled
-  type](docs/architecture/cluster.md#flow-starts-of-a-pooled-type-run-at-the-host-of-its-pool).
+  no gate; a replica without their handler answers `NotTaken`. See flows of a pooled
+  type.
 - A workflow block of a plugin type whose pool another replica hosts runs at the host of the pool, where a replica that does
   not host the pool failed the node with `plugin-not-pool-host` before, and an alert for a subscriber of such a type is
   delivered to the subscriber at the host, where it was dropped with a warning. The execution is bounded by five
@@ -722,9 +703,9 @@ Upgrading from 1.3.0:
   when the forward fails; a secret input of the block is revealed by the replica that runs the workflow, over the same
   relay, and the plaintext crosses it only sealed. The relay kind `plugin.pool-type-forward` is new and needs no gate; a
   replica without its handler answers `NotTaken`. An alert that more than one replica publishes is delivered once for each
-  publishing replica, and alerts are not kept in order across replicas. See [a block of a type whose pool another backend
-  hosts](docs/architecture/plugins.md#a-block-of-a-type-whose-pool-another-backend-hosts) and [the type
-  forward](docs/architecture/cluster.md#a-call-for-a-type-of-a-pool-another-backend-hosts).
+  publishing replica, and alerts are not kept in order across replicas. See a block of a type whose pool another backend
+  hosts and the type
+  forward.
 - The assignment of a type to a pool that another replica hosts is made by that host, under the acting user, where the
   replica that received the request answered `not_pool_host`. The forward codes that mean nothing ran answer 503 with
   their own code, and an end the host did not confirm answers 504 `assignment_unconfirmed`: it may have been assigned, so
@@ -1125,7 +1106,7 @@ Upgrading from 1.2.0:
   Every native plugin type runs in it, as the breaking changes above describe. The backend refuses to start when
   `Reeve.PluginHost.dll` is missing from its directory or a `Plugins:Pools:Default` setting is out of range; the image
   ships the file and the defaults need no configuration. See
-  [configuration](docs/operations/configuration.md#the-default-pool-process).
+  configuration.
 - The meters a plugin names in `Reeve.Plugins.*` are collected from the pool that runs the plugin and exported by the
   backend under the same meter, instrument and tag names. The pool reports every five seconds, so a value reaches the
   exporters up to five seconds after the plugin records it, and the measurements of the last seconds before a pool

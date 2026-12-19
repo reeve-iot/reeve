@@ -318,8 +318,8 @@ not hold exactly one `REEVE_POOL_TOKEN` of the token's form, writes its variable
 can read, and starts the stack's `roll-pool` service with that file and the pool image of the build that rendered it.
 The pool keeps its build while any replica runs it. Once no replica does, the harness reveals the env artifact again on a
 replica of the build every replica runs and starts the pool on that build's image. A pool is admitted only by replicas
-of its own build, so a type in the pool runs on its host, and the harness sends the fixture's endpoint call to the
-replica that hosts the pool.
+of its own build, so a type in the pool is reachable from the replicas of that build, and the harness sends the
+fixture's endpoint call to one of them.
 
 The fixtures are native plugins in `tools/roll-harness/plugins/`, built against the SDK packages of
 `Directory.Packages.props`, declared with `reeve-plugindev declare` and pushed unsigned with `oras` to the stack's
@@ -337,7 +337,7 @@ polls for an absence.
 | 1 | sign-in and configuration write | a cookie issued by one replica is accepted by the others. A room, a helper and an automation written through a replica of each build answer 201 and are read back once on the other replicas |
 | 2 | one owner per unit kind | the candidate's `unit:` capabilities contain every baseline one except the kinds the harness lists as removed (`REMOVED_UNIT_KINDS`). Each `reeve_cluster.owned` row of a baseline kind has a live owner holding its capability; a row of a listed kind is not judged |
 | 3 | outsider refused | a candidate process started with `--roll-from-for-testing 99.0.0` exits 76 and records a `[window] ` reason with no consecutive failure and no member row. `/api/system/status` shows the replica as `Refused` with its `refusalReason` |
-| 4 | an event fires once | a StateChange trigger on the switch the fixture reports. Per step the fire claim keys are cleared, OFF then ON is posted to the endpoint on the pool's host, every replica shows each state, and exactly one run and one `holder-claim:fire:*` key are expected. The stack widens `Workflow:Engine:FireDedupWindowSeconds` to 120 s so the key outlives the wait for the run |
+| 4 | an event fires once | a StateChange trigger on the switch the fixture reports. Per step the fire claim keys are cleared, OFF then ON is posted to the endpoint of one replica, every replica shows each state, and exactly one run and one `holder-claim:fire:*` key are expected. The stack widens `Workflow:Engine:FireDedupWindowSeconds` to 120 s so the key outlives the wait for the run |
 | 5 | plugin update | on a mixed step an update of a deployment-bearing plugin answers 409 `host_builds_mixed` on a replica of each build. After the leg's last replacement the same call is accepted |
 | 6 | parameter encryption | a fresh sentinel written to a workload parameter is absent from `workloads.workload_instances` and `enc:v1:` is present (a direct read) |
 

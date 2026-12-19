@@ -446,8 +446,7 @@ detail is what the viewer is shown. Name the camera, not the gate.
 
 `CanNegotiateAsync` is the side-effect-free half. It defaults to true, and a plugin that owns every camera it publishes
 can leave it alone. Override it where that is not so: a plugin that answers true for a camera it cannot serve advertises
-a transport each session then fails. A native plugin has one copy, at the host of its pool, and a backend that does not
-host the pool forwards the question to it, so the answer is the same on every backend.
+a transport each session then fails. A native plugin has one copy, in its pool, and every backend asks that copy, so the answer is the same on every backend.
 
 The rules the types cannot state:
 

@@ -407,7 +407,7 @@ that says to start it again, and where no host is known the step answers `Retry`
 
 **How the build is verified.** The replica that serves the request asks the pool's supervisor to describe the type, and the
 pool fetches the build's files from that replica, which is the one the verdict is about. A replica that is not registered
-with the pool cannot be fetched from, and the request is refused with `pool_not_answering`.
+with the pool within 10 seconds cannot be fetched from, and the request is refused with `pool_not_answering`.
 
 ## Network egress of a pool
 
@@ -455,11 +455,14 @@ gateway of the replica's own build. It is not connected before the client's firs
 and from the moment the client loses it.
 
 - **Health.** An instance of a type assigned to the pool reads `Faulted` with the cause `Pool` and "The pool '<id>'
-  that runs this plugin is not connected." The system status lists it with a link to the Pools tab.
+  that runs this plugin is not connected." The system status lists it with a link to the Pools tab. On a clustered
+  backend the cause is read from the replicas' reports: it holds while every serving replica reports a fault of its
+  client of the pool, the same input as the alert's lost-everywhere mark. On one replica it holds while that replica's
+  client is not connected.
 - **The alert.** `plugin.pool_not_connected` is raised for every pool whose [required process
   count](#a-pools-required-process-count) is 1 while a replica's client of the pool has been faulted for two minutes
   (a build mismatch, a refused certificate, a gateway that does not answer). It needs no waiting instance. It names the
-  pool and the replicas that report the fault, and says "any replica" ([how the alert is
+  pool and the replicas that report the fault ([how the alert is
   filled](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)). An instance whose start met the absent pool raises no
   `plugin.load_fault` of its own, and an instance with another fault keeps its own alert. The check runs every 30 seconds
   and clears at the first pass after the pool is back. After a type is moved, an instance whose fault names the pool it

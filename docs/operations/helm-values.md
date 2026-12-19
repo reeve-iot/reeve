@@ -802,8 +802,8 @@ listens on every address on `backend.poolEgressProxy.port` (default 1080), and e
 address, which the chart gives the backend container as `REEVE_POD_IP` (the downward API's `status.podIP`; a `$(VAR)`
 reference expands only from a variable earlier in the list, [define interdependent environment
 variables](https://kubernetes.io/docs/tasks/inject-data-application/define-interdependent-environment-variables/)). A
-binding's credentials live in the memory of the backend that holds the pool's session, so a pool reaches the proxy of
-that backend and no other, at that pod's address; a Service name would send the pool to any backend. The port is not on
+binding's credentials live in the memory of the backend replica that holds the binding, so a pool reaches the proxy of
+that backend and no other, at that pod's address; a Service name would send the pool to any backend, not the one that holds the binding. The port is not on
 the backend Service, and the chart ships no network policy: a pool pod in the workloads namespace must be able to reach
 the backend pods' port, see [Network policy](deployment.md#network-policy). Only the credentials of a live grant admit a
 dial. The proxy listens on `0.0.0.0` only, so a cluster whose pod addresses are IPv6 (IPv6-only, or dual-stack with IPv6

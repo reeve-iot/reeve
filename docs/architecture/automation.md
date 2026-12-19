@@ -204,7 +204,7 @@ Some failures have no signal:
 
 - A trigger of a pool that is not connected raises `automation.trigger_unarmed` as any trigger that cannot be armed does,
   after 30 s and two passes. The pool's own absence alert covers the pool itself, and only once the pool's required
-  process count is above 0 and the first dial window has passed.
+  process count is above 0.
 - A trigger armed twice because the trigger host moved between two passes fires twice, until the old host's scope ends
   (its home is lost, or its trigger host stops it). A fire without a fire key is not de-duplicated.
 
