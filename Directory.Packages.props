@@ -6,8 +6,8 @@
   <ItemGroup>
     <PackageVersion Include="Appium.WebDriver" Version="9.1.0" />
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
-    <PackageVersion Include="AWSSDK.Core" Version="4.1.100.1" />
-    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.1" />
+    <PackageVersion Include="AWSSDK.Core" Version="4.1.100.2" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.2" />
     <PackageVersion Include="CmdScale.EntityFrameworkCore.TimescaleDB" Version="10.6.1" />
     <PackageVersion Include="CmdScale.EntityFrameworkCore.TimescaleDB.Design" Version="10.6.1" />
     <PackageVersion Include="CommunityToolkit.Maui" Version="18.0.0" />
@@ -103,7 +103,7 @@
     <PackageVersion Include="Serilog.Settings.Configuration" Version="11.0.1" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />
     <PackageVersion Include="Serilog.Sinks.Grafana.Loki" Version="9.0.2" />
-    <PackageVersion Include="StackExchange.Redis" Version="3.5.15" />
+    <PackageVersion Include="StackExchange.Redis" Version="3.6.0" />
     <PackageVersion Include="Swashbuckle.AspNetCore" Version="11.0.1" />
     <PackageVersion Include="System.Reflection.MetadataLoadContext" Version="10.0.16" />
     <PackageVersion Include="Testcontainers" Version="4.17.0" />
