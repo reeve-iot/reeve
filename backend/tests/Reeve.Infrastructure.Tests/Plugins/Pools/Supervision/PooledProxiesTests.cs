@@ -86,8 +86,8 @@ public sealed class PooledProxiesTests
 
         proxies.Apply(Pool, state switch
         {
-            "failed" => Observed(new ObservedInstance(instance, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())), [])),
-            "stopped" => Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])),
+            "failed" => Observed(new ObservedInstance(instance, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())))),
+            "stopped" => Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped())),
             _ => Observed(),
         });
 
@@ -133,7 +133,7 @@ public sealed class PooledProxiesTests
     {
         InstanceState observed = state == "starting" ? new InstanceState.Starting() : new InstanceState.Stopping();
 
-        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, observed, [])));
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, observed)));
 
         proxies.IsRunning(instance).Should().BeFalse();
         proxies.HealthOf(instance).Should().Match<PluginHealthReport>(report => report.Status == PluginHealthStatus.Unknown && report.Message!.Contains(text));
@@ -157,9 +157,9 @@ public sealed class PooledProxiesTests
         var fault = new Fault(InstanceFaults.TypeNotFound, "type_not_found: no such type", new Dictionary<string, string>());
         var waiting = proxies.WhenStartedAsync(instance, 3, CancellationToken.None);
 
-        proxies.Apply(Pool, new PoolObserved(2, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(fault), [])], ObservationStamps.Fixed));
+        proxies.Apply(Pool, new PoolObserved(2, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(fault))], ObservationStamps.Fixed));
         var beforeItsGeneration = waiting.IsCompleted;
-        proxies.Apply(Pool, new PoolObserved(3, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(fault), [])], ObservationStamps.Fixed));
+        proxies.Apply(Pool, new PoolObserved(3, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(fault))], ObservationStamps.Fixed));
 
         beforeItsGeneration.Should().BeFalse();
         (await waiting).Should().Be(new PooledStart.Failed(fault));
@@ -171,13 +171,13 @@ public sealed class PooledProxiesTests
     public void A_pool_is_settling_while_it_lists_an_instance_starting_or_stopping_and_not_once_the_instance_runs_whatever_its_health()
     {
         var connected = ConnectedPools.Of(Pool);
-        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting(), [])));
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting())));
         proxies.Settling(connected).Select(pool => pool.PoolId).Should().Equal(Pool);
 
         proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Degraded, "connecting")));
         proxies.Settling(connected).Should().BeEmpty();
 
-        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 7, new InstanceState.Stopping(), [])));
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 7, new InstanceState.Stopping())));
         proxies.Settling(connected).Select(pool => pool.PoolId).Should().Equal(Pool);
 
         proxies.Apply(Pool, Observed());
@@ -187,7 +187,7 @@ public sealed class PooledProxiesTests
     [Fact]
     public void A_pool_this_replica_is_not_connected_to_is_not_settling_though_its_last_observation_lists_an_instance_starting()
     {
-        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting(), [])));
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting())));
 
         proxies.Settling(ConnectedPools.Of("pool-b")).Should().BeEmpty();
         proxies.Settling(ConnectedPools.Of()).Should().BeEmpty();
@@ -197,30 +197,98 @@ public sealed class PooledProxiesTests
     [Fact]
     public void An_observation_older_than_the_last_applied_of_its_pool_changes_nothing_and_a_later_epoch_starts_a_new_sequence()
     {
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])], ObservationStamps.At(5)));
+        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.At(5)));
 
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.At(4)));
+        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.At(4)));
         proxies.Settling(ConnectedPools.Of(Pool)).Should().BeEmpty();
 
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.InEpoch(2, 1)));
+        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.InEpoch(2, 1)));
         proxies.Settling(ConnectedPools.Of(Pool)).Select(pool => pool.PoolId).Should().Equal(Pool);
     }
 
     [Fact]
     public void A_type_this_replica_has_no_pooled_factory_for_gets_no_proxy()
     {
-        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 7, RunningState("unknown.plugin", 7, InstanceHealthStatus.Healthy, null), [])));
+        proxies.Apply(Pool, Observed(new ObservedInstance(instance, 7, RunningState("unknown.plugin", 7, InstanceHealthStatus.Healthy, null))));
 
         proxies.Find(instance).Should().BeNull();
     }
 
+    [Fact]
+    public void A_running_instance_that_subscribed_to_a_feed_is_a_feed_target_with_the_scope_it_published()
+    {
+        var all = Guid.NewGuid();
+        var none = Guid.NewGuid();
+        proxies.Apply(Pool, Observed(
+            Subscribed(instance, new DeviceFeeds(true, false, false, ["Lock", "Climate"])),
+            Subscribed(all, new DeviceFeeds(false, true, true, [])),
+            Subscribed(none, new DeviceFeeds(true, true, false, []))));
+
+        var targets = proxies.FeedTargets;
+
+        targets.Select(target => target.InstanceId).Should().BeEquivalentTo([instance, all, none]);
+        targets.Should().OnlyContain(target => target.PoolId == Pool);
+        var named = targets.Single(target => target.InstanceId == instance);
+        named.Feeds.Should().BeEquivalentTo(new DeviceFeeds(true, false, false, ["Lock", "Climate"]));
+        named.Scope.Admits("lock").Should().BeTrue();
+        named.Scope.Admits("light").Should().BeFalse();
+        targets.Single(target => target.InstanceId == all).Scope.IsAllTypes.Should().BeTrue();
+        var denied = targets.Single(target => target.InstanceId == none).Scope;
+        denied.IsAllTypes.Should().BeFalse();
+        denied.Admits("lock").Should().BeFalse();
+    }
+
+    [Fact]
+    public void An_instance_without_feeds_one_that_is_not_running_and_one_a_later_observation_drops_are_no_feed_targets()
+    {
+        var starting = Guid.NewGuid();
+        var silent = Guid.NewGuid();
+        proxies.Apply(Pool, Observed(
+            Subscribed(instance, new DeviceFeeds(true, false, true, [])),
+            new ObservedInstance(starting, 0, new InstanceState.Starting()),
+            Subscribed(silent, null)));
+        proxies.FeedTargets.Select(target => target.InstanceId).Should().Equal(instance);
+
+        proxies.Apply(Pool, new PoolObserved(2, "build", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.At(2)));
+
+        proxies.FeedTargets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_feed_target_follows_the_feeds_of_the_latest_observation_and_an_older_observation_changes_nothing()
+    {
+        proxies.Apply(Pool, new PoolObserved(1, "build", [Subscribed(instance, new DeviceFeeds(true, false, true, []))], ObservationStamps.At(5)));
+
+        proxies.Apply(Pool, new PoolObserved(1, "build", [Subscribed(instance, null)], ObservationStamps.At(4)));
+        var older = proxies.FeedTargets.Count;
+        proxies.Apply(Pool, new PoolObserved(1, "build", [Subscribed(instance, new DeviceFeeds(false, true, true, []))], ObservationStamps.At(6)));
+
+        older.Should().Be(1);
+        proxies.FeedTargets.Single().Feeds.Should().BeEquivalentTo(new DeviceFeeds(false, true, true, []));
+    }
+
+    [Fact]
+    public void The_feed_targets_of_a_pool_the_replica_no_longer_knows_go_with_it_and_another_pool_keeps_its_own()
+    {
+        var other = Guid.NewGuid();
+        proxies.Apply(Pool, Observed(Subscribed(instance, new DeviceFeeds(true, false, true, []))));
+        proxies.Apply("pool-b", Observed(Subscribed(other, new DeviceFeeds(true, false, true, []))));
+
+        proxies.Retain(new HashSet<string> { "pool-b" });
+
+        proxies.FeedTargets.Select(target => target.InstanceId).Should().Equal(other);
+    }
+
+    private static ObservedInstance Subscribed(Guid id, DeviceFeeds? feeds) =>
+        new(id, 1, RunningState(Type, 1, InstanceHealthStatus.Healthy, null) with { Feeds = feeds });
+
     private PoolObserved Observed(params ObservedInstance[] instances) => new(1, "build", instances, ObservationStamps.Fixed);
 
     private ObservedInstance Running(long incarnation, InstanceHealthStatus status, string? message, DateTimeOffset? checkedAt = null) =>
-        new(instance, incarnation, RunningState(Type, incarnation, status, message, checkedAt), []);
+        new(instance, incarnation, RunningState(Type, incarnation, status, message, checkedAt));
 
     private static ObservedInstance RunningOf(Guid id, long incarnation, InstanceHealthStatus status, string? message) =>
-        new(id, incarnation, RunningState(Type, incarnation, status, message), []);
+        new(id, incarnation, RunningState(Type, incarnation, status, message));
 
     private static InstanceState.Running RunningState(string type, long incarnation, InstanceHealthStatus status, string? message, DateTimeOffset? checkedAt = null) =>
         new(

@@ -5,7 +5,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
@@ -81,7 +80,7 @@ public abstract class PooledBindingEndToEndTests : PooledManagerTestBase, IAsync
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {replica.ProcessId}");
         var older = container.Bindings.FindInstance(_instanceId, replica.ReplicaId)!;
-        SetConfig(("probe", probe.Path), ("hold-lease", "held-resource"), ("feed", "state"));
+        SetConfig(("probe", probe.Path), ("hold-lease", "held-resource"));
 
         try
         {
@@ -97,7 +96,7 @@ public abstract class PooledBindingEndToEndTests : PooledManagerTestBase, IAsync
             lines.Should().Contain(["leak:acquire:ObjectDisposedException", "leak:subscribe:ObjectDisposedException", "leak:cache:ObjectDisposedException"], string.Join(" | ", lines));
             ownership.Calls.Should().Be(1);
             container.Leases.HeldBy(newer).Should().Be(1);
-            container.Handles.Count<object>(newer).Should().Be(1);
+            container.Handles.Count<object>(newer).Should().Be(0);
             cache.ReceivedCalls().Should().BeEmpty();
         }
         finally

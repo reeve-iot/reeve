@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Feeds;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -58,12 +59,8 @@ internal sealed class PluginScopedTypedDeviceStateFeed(
         }
     }
 
-    private bool ShouldDeliver(TypedDeviceSnapshot snapshot)
-    {
-        if (ownershipIndex.TryGet(pluginInstanceId, snapshot.SourceId, out var own)
-            && own.LogicalDeviceId == snapshot.LogicalDeviceId) return true;
-        return ownershipIndex.TryGetSource(snapshot.LogicalDeviceId, snapshot.SourceId, out _) && scope.Admits(snapshot.DeviceType);
-    }
+    private bool ShouldDeliver(TypedDeviceSnapshot snapshot) =>
+        PluginFeedAdmission.AdmitsTyped(ownershipIndex, pluginInstanceId, scope, snapshot.LogicalDeviceId, snapshot.SourceId, snapshot.DeviceType);
 
     private sealed record Subscription(Func<TypedDeviceSnapshot, CancellationToken, Task> Relay, PluginFeedSubscriberQueue<TypedDeviceSnapshot> Queue);
 }

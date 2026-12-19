@@ -33,6 +33,12 @@ internal sealed class PluginInstanceGrain(
     public Task<CallResult> Call(PoolCall call, CancellationToken cancellationToken = default) =>
         runtime.CallInstanceAsync(this.GetPrimaryKey(), call, cancellationToken);
 
+    public Task Feed(FeedDelivery delivery)
+    {
+        runtime.Lifecycle.Instances.Feed(this.GetPrimaryKey(), delivery);
+        return Task.CompletedTask;
+    }
+
     private InstanceState Keep(InstanceState state)
     {
         if (state is InstanceState.Running)

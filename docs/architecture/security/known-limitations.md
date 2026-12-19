@@ -536,10 +536,9 @@ These are not security boundaries, but an operator reading the figures they affe
 - **A state handler of a pooled plugin has 30 seconds.** A handler of the device state feeds runs under that deadline
   in a pool and its token is cancelled when it passes, after which that update is dropped. A handler that ignores its
   token leaves one invocation running in the pool process for each update that passes its deadline. A handler that does
-  not return holds one of the 16 call places the instance has from the backend
-  until the deadline, and the next update of that subscription takes the place again. The 8 subscriptions an instance
-  may have cannot take all 16, but hung handlers of several instances can fill the 48 places of the pool replica's
-  direction and delay the other instances' commands until the deadlines pass.
+  not return holds nothing of the backend's: the handler and its queue run in the pool, a delivery is a one-way call
+  that returns when the pool has queued it, and the next update of that subscription is delivered when the deadline has
+  passed.
 - **A refusal kept for a pool outlives that pool's restart.** A native type that the pool
   refused at its first use stays refused after the pool's process restarts, though the operator may have repaired the
   pool's image or files directory. A refusal of the pool the type is assigned to withdraws the type's blocks, triggers

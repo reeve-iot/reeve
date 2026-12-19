@@ -71,6 +71,30 @@ public sealed class GrainPoolCallerTests
     }
 
     [Fact]
+    public async Task A_feed_reaches_the_instance_grain_of_its_key_as_one_delivery()
+    {
+        var rig = new Rig();
+        var instance = Guid.NewGuid();
+        var delivery = new FeedDelivery(FeedChannel.Typed, Encoding.UTF8.GetBytes("{}"), Guid.NewGuid(), 1);
+
+        await rig.Caller().FeedAsync(instance, delivery);
+
+        rig.Grains.Fed.Should().ContainSingle().Which.Should().Be((instance, delivery));
+        rig.Grains.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_feed_to_a_pool_that_is_not_connected_is_refused_as_a_session_that_ended_and_reaches_no_grain()
+    {
+        var rig = new Rig { Result = new PoolClientResult.NotConnected("down") };
+
+        var feed = () => rig.Caller().FeedAsync(Guid.NewGuid(), new FeedDelivery(FeedChannel.State, Encoding.UTF8.GetBytes("{}"), Guid.NewGuid(), 1));
+
+        (await feed.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        rig.Grains.Fed.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_type_binding_is_routed_to_the_scope_grain_of_its_type_and_binding()
     {
         var rig = new Rig();
@@ -305,6 +329,29 @@ public sealed class GrainPoolCallerTests
 
     private sealed class RecordingGrains : IPoolGrains
     {
+        private readonly List<(Guid Instance, FeedDelivery Delivery)> fed = [];
+
+        public IReadOnlyList<(Guid Instance, FeedDelivery Delivery)> Fed
+        {
+            get
+            {
+                lock (fed)
+                {
+                    return [.. fed];
+                }
+            }
+        }
+
+        public Task FeedAsync(Guid instanceId, FeedDelivery delivery)
+        {
+            lock (fed)
+            {
+                fed.Add((instanceId, delivery));
+            }
+
+            return Task.CompletedTask;
+        }
+
         private readonly List<(PoolCallRoute Route, PoolCall Call)> calls = [];
 
         public Func<PoolCall, CancellationToken, Task<CallResult>> Script { get; set; } = (_, _) => Task.FromResult<CallResult>(new CallResult.Ok(EmptyAnswer));

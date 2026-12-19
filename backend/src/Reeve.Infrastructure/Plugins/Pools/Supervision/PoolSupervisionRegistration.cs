@@ -47,6 +47,7 @@ internal static class PoolSupervisionRegistration
         services.AddSingleton<IPoolHomes, ClusterPoolHomes>();
         services.AddSingleton<IPoolObserverRegistrations>(sp => sp.GetRequiredService<PoolObserverRegistrar>());
         services.AddHostedService<PoolInstanceReconciler>();
+        services.AddHostedService<PooledFeedForwarder>();
         return services;
     }
 }

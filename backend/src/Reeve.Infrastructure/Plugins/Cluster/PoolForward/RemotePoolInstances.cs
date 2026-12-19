@@ -76,8 +76,7 @@ internal sealed partial class RemotePoolInstances(
                 .Select(replicaId => read.Reports.GetValueOrDefault(replicaId)?.ProcessId)
                 .OfType<Guid>()
                 .ToHashSet(),
-            hosts.Where(pair => pair.Value.HostProcessId is not null).ToDictionary(pair => pair.Key, pair => pair.Value.HostProcessId!.Value, StringComparer.Ordinal),
-            hosts.Values.Any(host => host.FeedSubscribed));
+            hosts.Where(pair => pair.Value.HostProcessId is not null).ToDictionary(pair => pair.Key, pair => pair.Value.HostProcessId!.Value, StringComparer.Ordinal));
 
     private void Notify(RemoteRefresh refresh)
     {

@@ -217,7 +217,7 @@ public sealed class GrainPooledInstanceHealthTests
     private GrainPooledInstance Proxy() => (GrainPooledInstance)proxies.Find(instance)!.Plugin;
 
     private PoolObserved Observed(InstanceHealthStatus status, string? message, DateTimeOffset checkedAt) =>
-        new(1, "build", [new ObservedInstance(instance, 7, Running(status, message, checkedAt), [])], ObservationStamps.Fixed);
+        new(1, "build", [new ObservedInstance(instance, 7, Running(status, message, checkedAt))], ObservationStamps.Fixed);
 
     private static InstanceState.Running Running(InstanceHealthStatus status, string? message, DateTimeOffset checkedAt) =>
         new(
@@ -229,6 +229,8 @@ public sealed class GrainPooledInstanceHealthTests
 
     private sealed class HealthGrains : IPoolGrains
     {
+        public Task FeedAsync(Guid instanceId, FeedDelivery delivery) => Task.CompletedTask;
+
         private readonly object gate = new();
         private readonly List<(PoolCallRoute Route, PoolCall Call)> calls = [];
 

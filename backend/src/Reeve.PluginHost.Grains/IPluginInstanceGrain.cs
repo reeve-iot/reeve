@@ -1,4 +1,5 @@
 using Orleans;
+using Orleans.Concurrency;
 
 namespace Reeve.PluginHost.Grains;
 
@@ -23,4 +24,8 @@ public interface IPluginInstanceGrain : IGrainWithGuidKey
     [ResponseTimeout(Envelope.EnvelopeTimeouts.ResponseCeiling)]
     [Alias("Call")]
     Task<CallResult> Call(PoolCall call, CancellationToken cancellationToken = default);
+
+    [OneWay]
+    [Alias("Feed")]
+    Task Feed(FeedDelivery delivery);
 }

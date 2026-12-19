@@ -6,6 +6,8 @@ namespace Reeve.Infrastructure.Plugins.Pools.Envelope;
 internal interface IPoolGrains
 {
     Task<CallResult> CallAsync(PoolCallRoute route, PoolCall call, CancellationToken cancellationToken);
+
+    Task FeedAsync(Guid instanceId, FeedDelivery delivery);
 }
 
 internal sealed class ClusterClientGrains(IGrainFactory grains) : IPoolGrains
@@ -16,6 +18,8 @@ internal sealed class ClusterClientGrains(IGrainFactory grains) : IPoolGrains
         PoolCallRoute.Scope scope => grains.GetGrain<ITypeScopeGrain>(scope.Key).Call(call, cancellationToken),
         _ => throw new InvalidOperationException($"The call route {route.GetType().Name} is not a known case."),
     };
+
+    public Task FeedAsync(Guid instanceId, FeedDelivery delivery) => grains.GetGrain<IPluginInstanceGrain>(instanceId).Feed(delivery);
 }
 
 internal interface IPoolScopeGrains

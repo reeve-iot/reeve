@@ -51,7 +51,7 @@ internal sealed class PooledRig : IAsyncDisposable
         HostRule = poolHostRule ?? FixedPoolHostRule.Never();
         var mainFiles = PoolFileDirectory.Resolve(PoolIds.Default, mainFilesRoot);
         mainFiles.Prepare();
-        main = new WiredPool(Pair, HostTime, ReplicaId, Time, Bindings, BackendLog, FeedSubscribes.Enqueue, HostRule, () => Registry, mainFiles);
+        main = new WiredPool(Pair, HostTime, ReplicaId, Time, Bindings, BackendLog, HostRule, () => Registry, mainFiles);
         new PluginFilesHostEndpoints(Offers, NullLogger<PluginFilesHostEndpoints>.Instance).Register(Pair.A, ReplicaId);
         var mainReplica = new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, main.Calls, lost.Token);
         main.Calls.Prepare = (request, token) => OfferedAsync(mainReplica, request, token);
@@ -92,7 +92,6 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public bool CopiesEndedBeforeTeardown => Volatile.Read(ref copiesEndedBeforeTeardown);
 
-    public ConcurrentQueue<FeedSubscribeRequest> FeedSubscribes { get; } = new();
 
     public RecordingLogger<HostEndpoints> BackendLog { get; } = new();
 
@@ -302,7 +301,7 @@ internal sealed class PooledRig : IAsyncDisposable
             Pair = new SessionPair(null, rig.Time);
             var filesDirectory = PoolFileDirectory.Resolve(poolId, filesRoot);
             filesDirectory.Prepare();
-            Wired = new WiredPool(Pair, new ObservedTimeProvider(), ReplicaId, rig.Time, rig.Bindings, rig.BackendLog, _ => { }, rig.HostRule, () => rig.Registry, filesDirectory);
+            Wired = new WiredPool(Pair, new ObservedTimeProvider(), ReplicaId, rig.Time, rig.Bindings, rig.BackendLog, rig.HostRule, () => rig.Registry, filesDirectory);
             new PluginFilesHostEndpoints(rig.Offers, NullLogger<PluginFilesHostEndpoints>.Instance).Register(Pair.A, ReplicaId);
             Replica = new PoolReplica(poolId, ReplicaId, Environment.ProcessId, Wired.Calls, lost.Token);
             Wired.Calls.Prepare = (request, token) => rig.OfferedAsync(Replica, request, token);
@@ -346,7 +345,6 @@ internal sealed class PooledRig : IAsyncDisposable
             ObservedTimeProvider backendTime,
             PooledBindings bindings,
             RecordingLogger<HostEndpoints> backendLog,
-            Action<FeedSubscribeRequest> onFeedSubscribe,
             IPoolHostRule poolHostRule,
             Func<PluginRegistry> registry,
             PoolFileDirectory filesDirectory)
@@ -368,11 +366,6 @@ internal sealed class PooledRig : IAsyncDisposable
             new DataHostEndpoints(new HostEndpoints(bindings, backendLog), bindings).Register(pair.A, replicaId);
             new WorkloadHostEndpoints(new HostEndpoints(bindings, backendLog), poolHostRule).Register(pair.A, replicaId);
             new PeerHostEndpoints(new HostEndpoints(bindings, backendLog)).Register(pair.A, replicaId);
-            pair.A.Handle(FeedTargets.Subscribe, PoolFeedJson.Default.FeedSubscribeRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) =>
-            {
-                onFeedSubscribe(request);
-                return Task.FromResult(new PoolEmpty());
-            });
             backendCaller = new GatedPoolCaller(pair.A, backendTime);
             Calls = new RecordingPoolCaller(backendCaller);
         }

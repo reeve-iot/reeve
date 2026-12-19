@@ -273,14 +273,15 @@ internal sealed partial class InstanceLifecycle(
         }
     }
 
-    private static InstanceState.Running RunningState(Live running) =>
+    private InstanceState.Running RunningState(Live running) =>
         new(
             running.Capabilities.Contracts,
             running.Build,
             JsonSerializer.SerializeToUtf8Bytes(running.Capabilities.Facts, PoolPluginJson.Default.InstanceFacts),
             running.Health,
             running.Incarnation,
-            running.Home);
+            running.Home,
+            runtime.FeedsOf(instanceId));
 
     private static InstanceHealth HealthOf(PluginHealthReport report) =>
         new(Enum.Parse<InstanceHealthStatus>(report.Status.ToString()), report.Message, report.CheckedAtUtc);

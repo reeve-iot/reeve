@@ -133,29 +133,4 @@ public sealed class HostedInstanceStatusTests
         var olderText = written.GetRawText().Replace("\"pluginTypeId\":\"pool-fixture\",", string.Empty, StringComparison.Ordinal);
         ReeveStatusValues.Parse(JsonDocument.Parse(olderText).RootElement)!.HostedPools!.Single().Instances[0].PluginTypeId.Should().BeNull();
     }
-
-    [Fact]
-    public void The_feed_subscription_flag_survives_the_status_section_and_a_section_without_it_reads_as_unknown()
-    {
-        var values = new ReeveStatusValues
-        {
-            ProcessId = Guid.NewGuid(),
-            ProcessStartedAtUtc = Start,
-            SafeMode = false,
-            PluginFaultsKnown = true,
-            FaultedPlugins = [],
-            PluginsWaitingForSecret = [],
-            SecretProvidersKnown = true,
-            SecretProviders = [],
-            HeldUnitKinds = [],
-            HostedPools = [new HostedPoolStatus("garage", Guid.NewGuid(), Start, "build-1", [], true), new HostedPoolStatus("cellar", Guid.NewGuid(), Start, "build-1", [])],
-        };
-        var written = JsonSerializer.SerializeToElement(values.ToSectionValues());
-
-        ReeveStatusValues.Parse(written)!.HostedPools!.Select(pool => pool.FeedSubscribed).Should().Equal(new bool?[] { true, null });
-
-        var olderText = written.GetRawText().Replace("\"feedSubscribed\":true", "\"x\":1", StringComparison.Ordinal).Replace(",\"feedSubscribed\":null", string.Empty, StringComparison.Ordinal);
-        olderText.Should().NotContain("feedSubscribed");
-        ReeveStatusValues.Parse(JsonDocument.Parse(olderText).RootElement)!.HostedPools!.Select(pool => pool.FeedSubscribed).Should().Equal(new bool?[] { null, null });
-    }
 }

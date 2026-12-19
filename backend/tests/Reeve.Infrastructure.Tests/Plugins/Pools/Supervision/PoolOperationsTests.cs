@@ -105,7 +105,7 @@ public sealed class PoolOperationsTests
     public async Task A_stale_stop_goes_straight_to_the_observation_and_is_never_refused()
     {
         supervisors.Answer = _ => new OperatorAnswer.Stale(50);
-        supervisors.Observed = new PoolObserved(50, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])], ObservationStamps.Fixed);
+        supervisors.Observed = new PoolObserved(50, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.Fixed);
 
         var answer = await Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
 
@@ -187,7 +187,7 @@ public sealed class PoolOperationsTests
     [Fact]
     public async Task An_instance_the_pool_lists_with_an_unknown_outcome_is_not_taken_for_stopped()
     {
-        supervisors.Observed = new PoolObserved(10, "b", [new ObservedInstance(instance, 0, new InstanceState.Failed(new Fault(InstanceFaults.LifecycleTimeout, "unknown", new Dictionary<string, string>())), [])], ObservationStamps.Fixed);
+        supervisors.Observed = new PoolObserved(10, "b", [new ObservedInstance(instance, 0, new InstanceState.Failed(new Fault(InstanceFaults.LifecycleTimeout, "unknown", new Dictionary<string, string>())))], ObservationStamps.Fixed);
 
         var answer = await Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
 
@@ -197,7 +197,7 @@ public sealed class PoolOperationsTests
     [Fact]
     public async Task An_observation_older_than_the_head_of_the_stop_does_not_confirm_it_when_no_ensure_at_the_head_follows_within_the_ensure_deadline()
     {
-        supervisors.Observed = new PoolObserved(9, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])], ObservationStamps.Fixed);
+        supervisors.Observed = new PoolObserved(9, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.Fixed);
 
         var operation = Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
         await signal.WaitAsync(CancellationToken.None).WaitAsync(Guard);
@@ -225,7 +225,7 @@ public sealed class PoolOperationsTests
     [Fact]
     public async Task An_instance_the_row_of_which_is_gone_is_stopped_in_the_pool_a_proxy_knows_it_in()
     {
-        proxies.Apply(PoolId, new PoolObserved(1, "b", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.Fixed));
+        proxies.Apply(PoolId, new PoolObserved(1, "b", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.Fixed));
         var generation = Substitute.For<IGeneration>();
         generation.Head.Returns(12);
         generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(FrozenDictionary<Guid, PluginInstanceRowState>.Empty));
@@ -233,7 +233,7 @@ public sealed class PoolOperationsTests
         generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty));
         generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
         generations.Current.Returns(generation);
-        supervisors.Observed = new PoolObserved(12, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])], ObservationStamps.Fixed);
+        supervisors.Observed = new PoolObserved(12, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.Fixed);
 
         var answer = await Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
 
@@ -284,7 +284,7 @@ public sealed class PoolOperationsTests
     [Fact]
     public async Task A_stop_the_supervisor_accepted_while_the_pool_still_lists_the_instance_running_is_unconfirmed()
     {
-        supervisors.Observed = new PoolObserved(10, "b", [new ObservedInstance(instance, 3, new InstanceState.Starting(), [])], ObservationStamps.Fixed);
+        supervisors.Observed = new PoolObserved(10, "b", [new ObservedInstance(instance, 3, new InstanceState.Starting())], ObservationStamps.Fixed);
 
         var answer = await Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
 
@@ -294,7 +294,7 @@ public sealed class PoolOperationsTests
     [Fact]
     public async Task A_confirmed_stop_applies_the_fresh_observation_to_the_proxies_and_the_records()
     {
-        supervisors.Observed = new PoolObserved(10, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])], ObservationStamps.Fixed);
+        supervisors.Observed = new PoolObserved(10, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.Fixed);
 
         await Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
 
@@ -306,8 +306,8 @@ public sealed class PoolOperationsTests
     [InlineData(PoolOperationKind.Start)]
     public async Task An_accepted_reload_or_start_applies_the_observation_that_follows_it_so_this_replica_no_longer_reads_the_instance_starting(PoolOperationKind kind)
     {
-        proxies.Apply(PoolId, new PoolObserved(10, "b", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.Fixed));
-        supervisors.Observed = new PoolObserved(10, "b", [new ObservedInstance(instance, 0, new InstanceState.Failed(new Fault("instance_start_failed", "after", new Dictionary<string, string>())), [])], ObservationStamps.Fixed);
+        proxies.Apply(PoolId, new PoolObserved(10, "b", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.Fixed));
+        supervisors.Observed = new PoolObserved(10, "b", [new ObservedInstance(instance, 0, new InstanceState.Failed(new Fault("instance_start_failed", "after", new Dictionary<string, string>())))], ObservationStamps.Fixed);
 
         var answer = await Operations().OperateAsync(instance, kind, CancellationToken.None);
 
@@ -331,7 +331,7 @@ public sealed class PoolOperationsTests
     [InlineData(PoolOperationKind.Start)]
     public async Task A_reload_or_start_on_a_replica_that_has_read_no_generation_is_unreachable_and_throws_nothing(PoolOperationKind kind)
     {
-        proxies.Apply(PoolId, new PoolObserved(1, "b", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.Fixed));
+        proxies.Apply(PoolId, new PoolObserved(1, "b", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.Fixed));
         generations.Current.Returns((IGeneration?)null);
 
         var answer = await Operations().OperateAsync(instance, kind, CancellationToken.None);

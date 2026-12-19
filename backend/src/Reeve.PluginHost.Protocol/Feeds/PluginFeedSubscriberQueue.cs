@@ -1,13 +1,13 @@
 using Microsoft.Extensions.Logging;
 
-namespace Reeve.Infrastructure.Plugins;
+namespace Reeve.PluginHost.Protocol.Feeds;
 
-internal readonly record struct PluginFeedItemKey(Guid LogicalDeviceId, string SourceId);
+public readonly record struct PluginFeedItemKey(Guid LogicalDeviceId, string SourceId);
 
-internal sealed class PluginFeedSubscriberQueue<T> : IDisposable
+public sealed class PluginFeedSubscriberQueue<T> : IDisposable
 {
-    internal const int Capacity = 256;
-    internal static readonly TimeSpan OverflowWarningInterval = TimeSpan.FromMinutes(1);
+    public const int Capacity = 256;
+    public static readonly TimeSpan OverflowWarningInterval = TimeSpan.FromMinutes(1);
 
     private readonly Guid _pluginInstanceId;
     private readonly string _feedName;
@@ -42,7 +42,7 @@ internal sealed class PluginFeedSubscriberQueue<T> : IDisposable
         Completion = Task.Run(() => ConsumeAsync(shutdownToken), CancellationToken.None);
     }
 
-    internal Task Completion { get; }
+    public Task Completion { get; }
 
     public void Enqueue(T item)
     {

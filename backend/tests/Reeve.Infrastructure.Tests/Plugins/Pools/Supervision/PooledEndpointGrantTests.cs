@@ -45,7 +45,7 @@ public sealed class PooledEndpointGrantTests
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
         proxies = new PooledProxies(registry, () => callers, generations, TimeProvider.System);
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 1, Running(), [])], ObservationStamps.Fixed));
+        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 1, Running())], ObservationStamps.Fixed));
     }
 
     private static readonly Guid Installed = Guid.NewGuid();

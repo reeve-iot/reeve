@@ -413,7 +413,6 @@ public sealed class HostCallsTests
 
     [Theory]
     [InlineData(HostLimitResources.Handles, 64)]
-    [InlineData(HostLimitResources.Subscriptions, 8)]
     [InlineData(HostLimitResources.Leases, 256)]
     public async Task A_reached_limit_is_an_invalid_operation_naming_the_resource(string resource, int limit)
     {

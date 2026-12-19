@@ -7,12 +7,10 @@ using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.Feeds;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.Tests.Shared;
@@ -31,7 +29,6 @@ public abstract class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsync
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly InMemoryObjectStorage storage = new();
     private readonly List<ProbeFile> probes = [];
-    private DeviceFeeds? deviceFeeds;
     private protected PoolHostContainer container = null!;
     private protected PluginInstanceManager manager = null!;
 
@@ -58,7 +55,6 @@ public abstract class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsync
             }
             finally
             {
-                deviceFeeds?.Dispose();
                 foreach (var probe in probes)
                 {
                     probe.Dispose();
@@ -100,18 +96,6 @@ public abstract class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsync
         access.Storage.Returns(storage);
         host.Host.TryGet<IObjectStorageAccess>().Returns(access);
         host.Host.Has<IObjectStorageAccess>().Returns(true);
-    }
-
-    private protected DeviceFeeds DeviceReadIsGranted(PluginDeviceTypeScope? scope = null)
-    {
-        var feeds = new DeviceFeeds(_instanceId, scope ?? PluginDeviceTypeScope.AllTypes);
-        var access = Substitute.For<IDeviceReadAccess>();
-        access.StateFeed.Returns(feeds.ScopedState);
-        access.TypedStateFeed.Returns(feeds.ScopedTyped);
-        host.Host.TryGet<IDeviceReadAccess>().Returns(access);
-        host.Host.Has<IDeviceReadAccess>().Returns(true);
-        deviceFeeds = feeds;
-        return feeds;
     }
 
     private protected ProbeFile NewProbe()
@@ -161,107 +145,26 @@ public abstract class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsync
     }
 
     [Fact]
-    public async Task Subscriptions_and_open_streams_end_when_the_instance_is_disposed()
+    public async Task Open_streams_end_when_the_instance_is_disposed()
     {
         StorageIsGranted();
-        var feeds = DeviceReadIsGranted();
         storage.Seed(ObjectKey, Pattern(3 * StorageWireLimits.ChunkBytes));
         var probe = NewProbe();
-        SetConfig(("storage", ObjectKey), ("probe", probe.Path), ("facade", "storage.open"), ("feed", "state"));
+        SetConfig(("storage", ObjectKey), ("probe", probe.Path), ("facade", "storage.open"));
         var (_, binding) = await StartAsync(probe);
         var stream = storage.OpenedStreams.Single();
-        var heldOpen = (container.Handles.Count<IAsyncDisposable>(binding), stream.Disposed, feeds.State.Held);
+        var heldOpen = (container.Handles.Count<IAsyncDisposable>(binding), stream.Disposed);
 
         var stopped = await manager.StopInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
         await stream.DisposedSignal.WaitAsync(HangGuard);
-        await feeds.State.Unsubscribed.WaitAsync(HangGuard);
 
         stopped.Should().BeOfType<CallResult.Stopped>();
-        heldOpen.Should().Be((2, false, 1));
+        heldOpen.Should().Be((1, false));
         FacadeOutcome.Of(probe).Should().ContainSingle().Which.Should().Be(new FacadeOutcome(false, "\"opened\""));
         container.Handles.Count<IAsyncDisposable>(binding).Should().Be(0);
-        feeds.State.Held.Should().Be(0);
         stream.Disposed.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task A_pooled_plugin_receives_the_device_states_it_subscribed_to()
-    {
-        var feeds = DeviceReadIsGranted();
-        var probe = NewProbe();
-        SetConfig(("probe", probe.Path), ("feed", "state"));
-        _ = await StartAsync(probe);
-
-        await feeds.PublishStateAsync("fixture-1", "{\"on\":true}");
-        await probe.WaitForLineAsync("feed:fixture-1:{\"on\":true}");
-
-        probe.Lines().Count(line => line.StartsWith("feed:", StringComparison.Ordinal)).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task A_pooled_plugin_receives_the_typed_device_states_it_subscribed_to()
-    {
-        var feeds = DeviceReadIsGranted();
-        var probe = NewProbe();
-        SetConfig(("probe", probe.Path), ("feed", "typed"));
-        _ = await StartAsync(probe);
-
-        await feeds.PublishTypedAsync("fixture-1", "light", true, new Dictionary<string, JsonElement> { ["on"] = JsonSerializer.SerializeToElement(true) });
-        await probe.WaitForLineAsync("typed-feed:fixture-1:light:{\"on\":true}");
-
-        probe.Lines().Count(line => line.StartsWith("typed-feed:", StringComparison.Ordinal)).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task A_pooled_plugin_sees_the_foreign_devices_of_its_device_types_only()
-    {
-        var feeds = DeviceReadIsGranted(PluginDeviceTypeScope.FromNames(["Light"]));
-        var probe = NewProbe();
-        SetConfig(("probe", probe.Path), ("feed", "state"));
-        _ = await StartAsync(probe);
-
-        await feeds.PublishForeignStateAsync("foreign-lock", "Lock", "{\"locked\":true}");
-        await feeds.PublishForeignStateAsync("foreign-light", "Light", "{\"on\":true}");
-        await Guarded(probe.WaitForLineAsync("feed:foreign-light:{\"on\":true}"), "the admitted foreign state to reach the plugin");
-
-        probe.Lines().Where(line => line.StartsWith("feed:", StringComparison.Ordinal)).Should().Equal("feed:foreign-light:{\"on\":true}");
-    }
-
-    [Fact]
-    public async Task The_feed_works_again_after_the_pool_is_lost_and_connects_again()
-    {
-        var feeds = DeviceReadIsGranted();
-        var probe = NewProbe();
-        SetConfig(("probe", probe.Path), ("feed", "state"));
-        var first = await Guarded(container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the first pool replica");
-        _ = await StartAsync(probe);
-        await feeds.PublishStateAsync("fixture-1", "{\"n\":1}");
-        await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":1}"), "the first state to reach the plugin");
-        var observed = new ObservedReplicas(container.PoolDirectory);
-        var recovery = container.NewSessionLossCleanup(observed);
-        await recovery.StartAsync(CancellationToken.None);
-        await Guarded(observed.FirstServedAsync(HangGuard), "the cleanup to see the first pool replica");
-
-        await container.LosePoolAsync();
-
-        var second = await Guarded(container.PoolReturnsAsync(), "the relaunched pool replica");
-        await Guarded(InstanceStartsOnTheReturnedPoolAsync(manager, probe, second), "the instance to start in the relaunched pool");
-        await Guarded(feeds.State.Unsubscribed, "the old subscription to be released");
-        await feeds.PublishStateAsync("fixture-1", "{\"n\":2}");
-        await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":2}"), "the second state to reach the relaunched plugin");
-        await feeds.PublishStateAsync("fixture-1", "{\"n\":3}");
-        await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":3}"), "the third state to reach the relaunched plugin");
-
-        second.ProcessId.Should().NotBe(first.ProcessId);
-        var lines = probe.Lines();
-        var relaunched = lines.Skip(lines.ToList().IndexOf($"started {second.ProcessId}") + 1).Where(line => line.StartsWith("feed:", StringComparison.Ordinal)).ToList();
-        relaunched.Should().Equal(["feed:fixture-1:{\"n\":2}", "feed:fixture-1:{\"n\":3}"], string.Join(" | ", lines));
-        feeds.State.Held.Should().Be(1);
-    }
-}
-
-public sealed class PooledStreamsEndToEndTestsOverWebSocket : PooledStreamsEndToEndTests
-{
     [Fact]
     public async Task The_stream_plugin_started_through_the_manager_runs_in_the_connecting_process()
     {

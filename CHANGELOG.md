@@ -37,6 +37,13 @@ Upgrading:
   and `WorkflowBlock.<plugin type id>` to that category. The pool drops a line when its console queue is full. The backend's secret masking no
   longer applies to them: a plugin that logs a secret has a bug
   ([observability](docs/operations/observability.md#secret-masking)).
+- **A pooled plugin's device state feeds are served by the pool.** The queue and the handler of a feed subscription run
+  in the pool, and every backend replica sends the states it ingests straight to the instance's grain, so the cluster-bus
+  channel `pooled_feed_states` and the `feedSubscribed` member of the status section's hosted pools are gone, and a
+  slow handler no longer holds a place of the instance's calls from the backend. An instance holds as many handlers as it
+  subscribes (the limit of 8 is gone), `Subscribe` makes no call and cannot time out, and a handler subscribed after the
+  instance started is known to the backends within 30 s
+  ([the state feed of a pooled plugin](docs/operations/running-multiple-replicas.md#the-state-feed-of-a-pooled-plugin)).
 - **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
   replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). The
   request of `plugin.pool-type-forward` changed: a forwarded block execution carries the run's owner, its execution and

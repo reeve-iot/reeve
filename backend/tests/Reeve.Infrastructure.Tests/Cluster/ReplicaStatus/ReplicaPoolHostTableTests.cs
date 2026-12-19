@@ -43,14 +43,14 @@ public sealed class ReplicaPoolHostTableTests
         Rows("reeve-0", "reeve-1", "reeve-2");
     }
 
-    private ReplicaPoolHostTable Table(bool clustered = true, Microsoft.Extensions.Logging.ILogger<ReplicaPoolHostTable>? logger = null, Func<Guid, bool>? holdsFeedSubscription = null)
+    private ReplicaPoolHostTable Table(bool clustered = true, Microsoft.Extensions.Logging.ILogger<ReplicaPoolHostTable>? logger = null)
     {
         mode.IsClustered.Returns(clustered);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         var reader = new ReplicaRosterReader(bootState, status, time, new RecoveryReplicaIdentity("reeve-0"), mode,
             Options.Create(new CoordinationOptions()), clock, NullLogger<ReplicaRosterReader>.Instance);
-        return new ReplicaPoolHostTable(reader, new LocalHostedPools(presence, placements, manager, Substitute.For<IPluginAssemblyChangeStore>(), holdsFeedSubscription),
+        return new ReplicaPoolHostTable(reader, new LocalHostedPools(presence, placements, manager, Substitute.For<IPluginAssemblyChangeStore>()),
             processIdentity, logger ?? NullLogger<ReplicaPoolHostTable>.Instance);
     }
 
@@ -130,24 +130,6 @@ public sealed class ReplicaPoolHostTableTests
         host.Instances.Should().Equal(instance);
         hosts.HostOf("cellar")!.HostReplicaId.Should().Be("reeve-2");
         hosts.HostOf("attic").Should().BeNull();
-    }
-
-    [Fact]
-    public async Task A_pool_reports_that_it_holds_a_feed_subscription_whether_another_member_or_this_replica_hosts_it()
-    {
-        var own = Guid.NewGuid();
-        OwnSession("attic", Now.AddMinutes(-3), own);
-        Members(
-            Member("reeve-0", "active", true, Reeve(ownProcess, TimeSpan.Zero, [])),
-            Active("reeve-1", TimeSpan.Zero, Hosted("garage", Now.AddMinutes(-2)) with { FeedSubscribed = true }),
-            Active("reeve-2", TimeSpan.Zero, Hosted("cellar", Now.AddMinutes(-1)), Hosted("shed", Now.AddMinutes(-1)) with { FeedSubscribed = false }));
-
-        var hosts = await Table(holdsFeedSubscription: replica => replica == own).ReadAsync();
-
-        hosts.HostOf("garage")!.FeedSubscribed.Should().BeTrue();
-        hosts.HostOf("attic")!.FeedSubscribed.Should().BeTrue();
-        hosts.HostOf("cellar")!.FeedSubscribed.Should().BeFalse();
-        hosts.HostOf("shed")!.FeedSubscribed.Should().BeFalse();
     }
 
     [Fact]

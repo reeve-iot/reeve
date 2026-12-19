@@ -801,10 +801,11 @@ a value.
 Three more rules hold for every wire record, and a test enforces each. Every `byte[]` member travels as unpadded
 base64url text through one converter that every serializer context of the protocol library registers, so the escaping of
 a message never turns a `+` into six bytes and the size that fits a frame does not depend on the content. A string enum
-on the wire (`FeedKind`, `DeviceType`, `CapabilityKind`, `UnmappedPropertyValueType` and `BasicTileVisibility`) accepts
+on the wire (`DeviceType`, `CapabilityKind`, `UnmappedPropertyValueType` and `BasicTileVisibility`) accepts
 exactly one of the names the contract writes for it, through the strict enum converter, so a name the enum declares for
-the wire (`auto` for `BasicTileVisibility.Auto`) is the name and its member name is not: `FeedKind` carries the
-converter as an attribute on the enum, and each serializer context registers it for the other enums it reaches. A
+the wire (`auto` for `BasicTileVisibility.Auto`) is the name and its member name is not: an enum the protocol library
+declares carries the converter as an attribute (`FlowStepMode`), and each serializer context registers it for the other
+enums it reaches. A
 number, defined or not, a list of names, another casing or a padded name is a malformed payload, and a test finds every
 string enum a context reaches. A record that holds a secret overrides `PrintMembers` so that the secret is absent from
 its text: the egress settings (the proxy password), the OAuth refresh context and its set request (the client secret),
@@ -813,13 +814,13 @@ record prints its secret also lists the records that carry one without an overri
 `CreateInstanceRequest` through its `Grant`, carry the egress settings, `PushDeviceListResponse` the device tokens), and
 fails for a wire record with a member whose name says secret, password, token or credential that is not on its list.
 
-The target names are constants of the protocol library, in 38 static classes named `*Targets`, which hold 90 `host.*`
+The target names are constants of the protocol library, in 37 static classes named `*Targets`, which hold 88 `host.*`
 targets the backend answers. A class holds the targets of one feature, and a feature has one class or two. A feature
 whose targets all run one way has one class (`LifecycleTargets`, `InputTargets`, `SinkTargets`, `BaselineTargets`,
 `DeviceTargets`, `SceneTargets`, `SettingsTargets`, `OAuthTargets`, `CacheTargets`, `PushTargets`, `WorkloadTargets`,
 `ObservationTargets`, `MetricsTargets`, `EgressTargets`, `StorageTargets`, `FlowTargets`, `ScopeTargets`,
 `AlertTargets` and the classes of the views, diagnostics, removal, discovery, onboarding, endpoint, adapter and drain
-calls). A feature with calls in both directions either holds both in one class (`PeerTargets`, `FeedTargets`,
+calls). A feature with calls in both directions either holds both in one class (`PeerTargets`,
 `LeaseTargets`) or has a class for each direction, the `host.*` one named `*HostTargets` (`BlockTargets` and
 `BlockHostTargets`, `TriggerTargets` and `TriggerHostTargets`, `CameraTargets` and `CameraHostTargets`). The pool's own
 built-in calls are `PoolTargets`. The holder calls are named like the input calls they forward: `host.holder.command`
@@ -1099,8 +1100,8 @@ only:
   host services that the backend builds for the flows of a factory a host registers itself always hold an
   `IPluginConnectionOwnership`; type-level code in a type scope holds none.
 - Device state feeds. `Subscribe` of `StateFeed` and of `TypedStateFeed` throws `NotSupportedException` ("A state feed
-  belongs to a plugin instance.") without a call, `Unsubscribe` does nothing, and the `host.feed.*` targets refuse a
-  Type binding `facade_not_granted`. Every other member of `IDeviceReadAccess` works as for an instance.
+  belongs to a plugin instance.") without a call, and `Unsubscribe` does nothing. Every other member of
+  `IDeviceReadAccess` works as for an instance.
 - The OAuth refresh context. The pool forwards a refresh context only for an instance, and
   `host.oauth.refresh-context.set` and `.clear` refuse a Type binding `facade_not_granted`.
 
@@ -1351,7 +1352,7 @@ places to the calls of instances, the scope calls and the trigger arms. The bloc
 can still fill the 48 together. The backend's `plugin.scope.open`, `plugin.scope.close` and `plugin.type.release` carry
 no owner, so a type whose own calls fill its 16 places still opens and closes its scopes. The owner of an instance is
 `PoolOwners.Instance`: every host service call of an instance, and the backend's command, resync, redescribe,
-notification and peer calls and state feed deliveries to it, carry it as owner, as do the camera calls (media origin,
+notification and peer calls to it, carry it as owner, as do the camera calls (media origin,
 plane ingest, WebRTC open, send, can-negotiate and close), the adapter frame calls (`plugin.adapter.discovered`,
 `plugin.adapter.state` and `plugin.adapter.data-frame`), the observation and checkpoint calls (`plugin.adapter.observe`,
 `plugin.adapter.gap`, `plugin.adapter.checkpoint.create` and `plugin.adapter.checkpoint.restore`), the drain calls
@@ -1382,7 +1383,7 @@ covers the time in the queue: a call that is still queued when its deadline pass
 a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a call
 that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not tracked. The
 backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe, notifications,
-peer calls, state feed deliveries, the open of a scope, the describe of a type before its first use, the start and ended
+peer calls, the open of a scope, the describe of a type before its first use, the start and ended
 calls of a flow, the menu read, discovery scans and HTTP endpoint requests, the arm of a workflow trigger and the
 activation and the delivery of an alert subscriber, 40 s for the stop of a trigger, 10 s for the camera media origin and
 plane ingest reads, 30 s for the open and the sends of a WebRTC session, 10 s for its can-negotiate and close, 30 s for
@@ -1497,14 +1498,13 @@ the last seconds are lost, and a pool that restarts starts its counters from zer
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
-The backend answers the 90 `host.*` targets: the six baseline targets by calling the binding's own host services:
+The backend answers the 88 `host.*` targets: the six baseline targets by calling the binding's own host services:
 `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its
 kind names, `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect`
 call the binding's data protector. The gated targets are listed in [a pooled plugin's host
 services](#a-pooled-plugins-host-services), the four egress targets are described in [a pooled plugin's HTTP
-egress](#a-pooled-plugins-http-egress), the storage and feed targets in [handles and object
-storage](#a-pooled-instances-handles-and-object-storage) and [device state
-feeds](#a-pooled-instances-device-state-feeds), and the six lease and holder targets in [the connection
+egress](#a-pooled-plugins-http-egress), the storage targets in [handles and object
+storage](#a-pooled-instances-handles-and-object-storage), and the six lease and holder targets in [the connection
 lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend), and `host.metrics.report` records a pool's
 plugin meters on the replica's mirrors (see the paragraph on plugin metrics above); `host.tls.roots` answers from the
 backend's TLS options to any binding of the calling replica, with no grant, because the roots are public certificates.
@@ -1521,10 +1521,10 @@ kind, Instance or Type. An Instance binding belongs to a plugin instance, and it
 binding belongs to a type scope, and its subject is the subject id the scope was opened with; a new Instance binding
 replaces the bound one of the same subject, which is ended and cleaned up, while a Type binding never replaces anything
 and is ended when it is unbound or its replica is lost. Every target accepts both kinds except these: the `host.lease.*`
-and `host.holder.*` targets, `host.oauth.refresh-context.set` and `.clear`, the `host.feed.*` targets and
+and `host.holder.*` targets, `host.oauth.refresh-context.set` and `.clear` and
 `host.camera.signal` accept Instance bindings only, and `host.trigger.fire` and `host.block.secret.reveal` accept Type
 bindings only. A target refuses a binding of the other kind `facade_not_granted`. A copy that outlives its replacement
-therefore reaches none of the new copy's leases, handles, subscriptions or refresh context. The OAuth refresh context
+therefore reaches none of the new copy's leases, handles or refresh context. The OAuth refresh context
 registered through `host.oauth.refresh-context.set` belongs to the binding that registered it: the clear of another
 binding, or the unbind of a replaced one, leaves it in place. In the pool, the host services of an instance are closed
 once the plugin's dispose has returned or thrown: every host call made through them afterwards throws
@@ -3176,13 +3176,13 @@ for every binding whose host services hold it (those of an instance always do), 
 `http.outbound`, as [a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*`
 targets are not in the table below. `IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and
 object storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are
-carried, as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is
+carried, as [subscriptions held in the pool](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is
 carried for an instance without a grant and never for a type scope, as [a pooled plugin holds its connection lease
 through the backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend) describes.
 
 | Facade | Interface | `host.*` targets |
 |---|---|---|
-| `devices.read` | `IDeviceReadAccess` | `devices.visible`, `devices.details`, `devices.get`, `devices.metadata.get`, `devices.metadata.set`, `devices.metadata.delete`, `devices.metadata.all`, `feed.subscribe`, `feed.unsubscribe` ([state feeds](#a-pooled-instances-device-state-feeds)) |
+| `devices.read` | `IDeviceReadAccess` | `devices.visible`, `devices.details`, `devices.get`, `devices.metadata.get`, `devices.metadata.set`, `devices.metadata.delete`, `devices.metadata.all` (the [state feeds](#a-pooled-instances-device-state-feeds) make no host call) |
 | `devices.control` | `IDeviceControlAccess` | `devices.command`, `devices.raw-properties` |
 | `devices.events` | `IDeviceEventContribution` | `devices.contribute-event` |
 | `scenes` | `ISceneControlAccess` | `scenes.list`, `scenes.activate` |
@@ -3223,13 +3223,13 @@ has 5 s, and the opening of a read and the commit of an upload of the object sto
 a timeout of its own, `SendAdapterCommandAndAwaitAsync` and `CatchUpAsync`, has that timeout plus 10 s, so the host's
 answer to the timeout arrives before the deadline does. A call a plugin blocks a thread on is urgent and carries the
 owner and no lane: the data protector, `GetPeers()`, the registration and removal of an OAuth refresh context,
-`Subscribe` of the device state feeds, `Limits` of the object storage and the fetch of the operator's trusted CA roots
+`Limits` of the object storage and the fetch of the operator's trusted CA roots
 (`host.tls.roots`) by `IHostTlsTrust`.
 
 An owner, an instance or the code of one plugin type, has at most 16 outstanding calls to the backend and at most 16
 from it, inside the 48 each direction allows, so one owner with slow calls cannot take every place. The calls of the
 backend that count toward the 16 of an instance are its commands, typed commands, resync, redescribe, notifications,
-peer calls and state feed deliveries to the plugin, the camera calls (media origin, plane ingest, WebRTC open, send,
+peer calls to the plugin, the camera calls (media origin, plane ingest, WebRTC open, send,
 can-negotiate and close), the adapter frame calls (`plugin.adapter.discovered`, `plugin.adapter.state` and
 `plugin.adapter.data-frame`), the observation and checkpoint calls (`plugin.adapter.observe`, `plugin.adapter.gap`,
 `plugin.adapter.checkpoint.create` and `plugin.adapter.checkpoint.restore`), the drain calls (`plugin.drain.capture` and
@@ -3243,7 +3243,7 @@ and `host.holder.command`, `host.holder.typed-command` and `host.holder.resync`,
 calls of an instance queue only its own calls, so 16 long calls of any kind never take a place from another instance.
 `host.lease.check` is reserved and counts toward none of the limits, so an instance that fills its own 16 places still
 sends the check within its 5 s deadline. The calls a plugin blocks a thread on (the data protector, `GetPeers()`, the
-registration and removal of an OAuth refresh context, `Subscribe` of the device state feeds, `Limits` of the object
+registration and removal of an OAuth refresh context, `Limits` of the object
 storage and the fetch of the trusted CA roots) are urgent and count toward none of the limits; they share the 8 urgent
 places of the pool's direction with every binding of the pool process.
 
@@ -3265,7 +3265,7 @@ exceptions of the facades, `HostCalls` consumes them.
 | `cryptography_failed` | `CryptographicException` and derived types | `CryptographicException` |
 | `host_cancelled` | an `OperationCanceledException` the facade threw while the call's own token was not cancelled | `OperationCanceledException` |
 | `deadline_exceeded` | the call missed its deadline | `TimeoutException` |
-| `limit_reached` | a limit of the backend was reached (data `resource`: `handles`, `uploads`, `subscriptions`, `leases` or `replica-uploads`, the last being the limit of the pool replica; `limit`: the number) | `InvalidOperationException` whose message names the resource and the limit; a storage operation wraps it in `IOException` |
+| `limit_reached` | a limit of the backend was reached (data `resource`: `handles`, `uploads`, `leases` or `replica-uploads`, the last being the limit of the pool replica; `limit`: the number) | `InvalidOperationException` whose message names the resource and the limit; a storage operation wraps it in `IOException` |
 | `request_too_large` | the request does not fit into a frame | `ArgumentException` that names the target and the limit |
 | `value_not_carried` | a value the plugin passed that the protocol cannot carry, or a stored value that does not bind to the type the plugin asked for | `ArgumentException` with the message |
 | `host_failed` (any other exception of a facade, with its type name and message), `busy`, `facade_not_granted`, `session_ended`, `instance_unknown`, `handler_failed`, `target_unknown`, `malformed_request`, `malformed_response`, `response_too_large` | the session or the host, not the facade's own exception; `malformed_response` also stands for an answer of the backend that the pool could not read | `HostCallFailedException`, on purpose: the list is one member beside the mapper, and a test fails for a code that is neither mapped to a public type nor on it |
@@ -3291,10 +3291,10 @@ A plugin in a pool sees the facades as follows.
 - `SendAdapterCommandAndAwaitAsync` refuses a timeout that is not positive and a timeout longer than `int.MaxValue`
   milliseconds (about 24.8 days). In `CatchUpAsync` a timeout of zero, a negative timeout and `Timeout.InfiniteTimeSpan`
   mean no wait, and a timeout longer than `int.MaxValue` milliseconds, about 24.8 days, is carried as that maximum.
-- `GetPeers()`, the registration and removal of an OAuth refresh context, `Subscribe` of the device state feeds,
+- `GetPeers()`, the registration and removal of an OAuth refresh context,
   `Limits` of the object storage and the synchronous `Read` of a storage read stream block the calling thread, because
   their members are synchronous, as the data protector does. The blocked `Read` ends at the deadline of the call.
-- A state handler runs under a deadline of 30 s and an instance holds at most 8 feed subscriptions, as described in
+- A state handler runs under a deadline of 30 s, as described in
   [the device state feeds](#a-pooled-instances-device-state-feeds).
 
 A peer call needs the capability of the target: the pool lists the `peer-calls` contract, from `ExposesPeerCalls` of the
@@ -3380,8 +3380,7 @@ storage facade on the backend, so the namespace stays the one of the plugin type
 Something a pooled binding has open in the backend and uses over several calls is a handle: an entry in `PooledHandles`,
 keyed by the binding of either kind, not by the subject id, so a replaced binding is a different key and a call that
 names a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a read of an
-object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a [limit of its
-own](#a-pooled-instances-device-state-feeds), and so is a WebRTC session of a camera plugin, with a [limit of its
+object, an upload and a key listing, and a WebRTC session of a camera plugin, with a [limit of its
 own](#a-pooled-instances-webrtc-sessions). A binding holds at most 64 handles in all, of which at most 4 are uploads, and the one that would exceed a limit is
 refused `limit_reached`, naming the resource `handles` or `uploads`. At most 48 WebRTC sessions of an instance are open
 at a replica, which the viewer seats of the instance count ([the sessions](#a-pooled-instances-webrtc-sessions)). An
@@ -3461,61 +3460,94 @@ blocking, urgent call.
 
 `IDeviceReadAccess.StateFeed` and `TypedStateFeed` of a pooled instance with `devices.read` take handlers. The pool
 keeps one `PoolStateFeeds` per instance, the stub the host services create at the first use of either feed and dispose
-with the instance, and the table of handlers lives in it. The feeds themselves, the filter by the instance's device
-types and the ownership check stay in the backend: `host.feed.subscribe` subscribes a relay to the instance's own feed,
-so the plugin sees the devices of its own device types. Host services that are not an instance's
-(`HostCallIdentity.ForInstance` is false), those of a type scope, build no `PoolStateFeeds`: `Subscribe` of either feed
-throws `NotSupportedException` ("A state feed belongs to a plugin instance.") without a call, `Unsubscribe` does
-nothing, and every other member of `IDeviceReadAccess` works as for an instance.
+with the instance, and the handlers and the queue in front of each of them live in it. `Subscribe` and `Unsubscribe`
+make no call to the backend: a subscription is memory of the instance's own run, so a plugin subscribes at its own
+start, as it always did, and an instance that is started again subscribes again, once. An instance holds as many
+handlers as it subscribes. Host services that are not an instance's (`HostCallIdentity.ForInstance` is false), those of
+a type scope, build no `PoolStateFeeds`: `Subscribe` of either feed throws `NotSupportedException` ("A state feed
+belongs to a plugin instance.") without a call, `Unsubscribe` does nothing, and every other member of
+`IDeviceReadAccess` works as for an instance.
 
-A subscription is a handle in `PooledHandles`, keyed by the binding, that is never closed for being idle, and a binding
-holds at most 8. The feed targets accept Instance bindings only, so a Type binding holds no subscription. The one beyond
-the limit is refused `limit_reached` for the resource `subscriptions`, which reaches the plugin as an
-`InvalidOperationException` from `Subscribe` that names the resource and the limit. The limit is 8 and not the 16
-outstanding calls an instance may have from the backend because a delivery is a call to the pool that carries the
-instance as its owner: 16 handlers that never return would take every such place of the instance, and 8 leave half of
-them for commands, resync, notifications and peer calls. Subscribing the same handler twice does nothing.
+**Which states reach an instance.** The instance publishes what it subscribed to in its observed state:
+`InstanceState.Running.Feeds`, a `DeviceFeeds` that says whether the state feed and whether the typed feed holds a
+handler, and the device types of the instance's grant (all of them, or the listed names; a grant of no type lists none).
+The pool builds it when the instance starts and at each confirmation of the supervisor, which is each ensure of the
+backend, every 30 s, so a handler subscribed after the start is known to the backend within one ensure interval. An
+instance that subscribed to nothing has no `Feeds`. Every serving backend replica already applies the supervisor's
+observation of each pool (`PooledProxies`), and derives from it the list of the instances to send to, which is no copy of
+its own: it is rebuilt with each observation and is empty for a pool the replica does not know.
+`PooledFeedForwarder` subscribes on each backend replica to the replica's own plain and typed feeds. For each state
+the replica ingests, it sends the state to every instance that subscribed to that feed and may see the device, by the
+rule the feed of an in-process plugin has (the device is the instance's own, or it is a device the replica knows whose
+type is among the instance's device types), with `IPluginInstanceGrain.Feed`. So the replica that ingests a state sends
+it, straight to the grain of each instance, wherever that instance runs, and no replica relays the states of another.
+Nothing is sent to an instance for a state the replica did not ingest.
 
-The queue between the feed and a handler is the backend's own, a bounded queue for each handler. Its consumer delivers
-one snapshot at a time over `plugin.feed.state` or `plugin.feed.typed` and waits for the
-plugin's handler to finish, or for the deadline below, before it delivers the next, so each source's states arrive in
-order and a slow handler holds back only its own subscription. The queue appends until 256 snapshots are queued. Once
-it is full, a snapshot of a source that already has one queued overwrites that source's newest queued snapshot, and a
-snapshot of a source with none queued displaces the oldest queued snapshot that a newer one of the same source
-supersedes, or is appended beyond 256 when there is none. No snapshot of a new source is lost. A handler that falls
-behind therefore sees a backlog of up to 256 snapshots and then only the newest of each source. The queue is bounded by
-the larger of 256 and the number of distinct sources, and the backend logs a warning when it replaces a snapshot at most
-once a minute per subscription.
+**Delivery.** `Feed` is a one-way grain call: it carries the channel, the snapshot as JSON, the sending replica's
+id of its process and a sequence number, and the replica does not wait for the pool, so a handler that falls behind never makes a
+replica wait. A state that cannot be sent (the pool is not connected, the call is refused) is dropped with a debug log
+and the instance gets the next state. A state the pool cannot take is dropped the same way: for an instance that is not
+live in the pool, still being created (a handler subscribed in the constructor misses the states published until the
+instance is live) or stopped, for an instance that subscribed to nothing, or one whose snapshot cannot be read. A state
+sent between the restart of an instance and the backend's next observation of it is dropped or delivered according to
+whether the new run has subscribed yet; the instance gets the next state in either case, because it subscribes again
+at its start. A snapshot whose JSON is over 1 MiB, one call, is not sent, and the replica logs a warning at most once a
+minute.
+
+**Order.** Orleans does not order one-way calls, so the pool does: it holds, for each channel and each device source,
+the sender and the sequence of the newest snapshot it accepted, and drops a snapshot of the same sender whose sequence is
+not higher. The snapshots of a device that one replica sends therefore reach a handler in the order the replica sent them,
+and one that was overtaken is dropped, as a state a newer one replaced. The sequence counts per replica process, and a
+new process is a new sender, so a restarted replica is never dropped for a number below its predecessor's. Two replicas
+that both ingest the states of one device have no order between them: their snapshots are delivered in the order they
+arrive. The pool holds one entry per channel and device source, and no more.
+
+**The queue.** Each handler has a queue of its own in front of it, a bounded queue with its own consumer, the one an
+in-process plugin's handler has. Its consumer delivers one snapshot at a time and waits for the plugin's handler to
+finish, or for the deadline below, before it delivers the next, so each source's states arrive in order and a slow
+handler holds back only its own subscription. The queue appends until 256 snapshots are queued. Once it is full, a
+snapshot of a source that already has one queued overwrites that source's newest queued snapshot, and a snapshot of a
+source with none queued displaces the oldest queued snapshot that a newer one of the same source supersedes, or is
+appended beyond 256 when there is none. No snapshot of a new source is lost. A handler that falls behind therefore sees
+a backlog of up to 256 snapshots and then only the newest of each source. The queue is bounded by the larger of 256 and
+the number of distinct sources, and the pool logs a warning when it replaces a snapshot at most once a minute per
+subscription.
 
 A handler has 30 s per snapshot. When the deadline passes the token the handler received is cancelled, that update is
-dropped, and the next one is delivered; the backend warns at most once a minute per subscription. The pool never enters
-the plugin's code from an endpoint: it runs the handler through the instance's invoker, and cancels its token off the
-endpoint's thread. At the deadline the backend's call ends and the pool stops waiting for the handler, so a handler that
-ignores its token may still be running when the next snapshot is delivered and the pool invokes it again: after a
-deadline a handler can run concurrently with itself.
+dropped, the pool logs a warning and the next one is delivered. The pool runs the handler on a thread of its own pool
+and stops waiting at the deadline, so a handler that ignores its token may still be running when the next snapshot is
+delivered: after a deadline a handler can run concurrently with itself. Unsubscribing a handler cancels the token of the
+snapshot it is running and drops what is queued for it.
 
 Reading `StateFeed` or `TypedStateFeed` after the instance's host services were disposed throws
 `ObjectDisposedException` when nothing touched a feed before, and `Subscribe` after it always does; unsubscribing a
-handler that was subscribed, in the plugin's own stop or dispose, is always fine.
+handler that was subscribed, in the plugin's own stop or dispose, is always fine. Disposing the host services of an
+instance, which its stop, its reload and the loss of its pool all do, drops every queue and cancels the running handlers.
 
-`Subscribe` blocks the calling thread on a host call and can throw `InvalidOperationException` (the limit of 8 or of
-open handles), `TimeoutException` (the 30 s deadline of a call) or the exception of a refused grant.
-`Unsubscribe` takes effect in the pool at once and tells the backend in the background. A delivery that crosses an
-unsubscribe invokes nothing in the pool and makes the backend drop the subscription. A subscribe that fails for a reason
-other than a refusal sends a background unsubscribe, so a call that timed out does not keep one of the 8 places. Because
-that unsubscribe is a background call, a plugin that unsubscribes a handler and subscribes another at the limit can be
-refused when its unsubscribe reaches the backend after the new subscribe; it can retry.
+### What proves the device state feeds of a pooled instance
 
-A snapshot whose JSON, after escaping, does not fit into one frame (1 MiB) is dropped with a warning. That can happen
-from about 170 KiB of state and always happens above 1 MiB. An update published while the instance is still being
-created in the pool, for instance for a handler subscribed in the plugin's constructor, is dropped as well; the
-subscription stays.
+The pool side is proven with a real pool instance host that loads the fixture plugin, but no silo; the route from a
+backend replica through the grain is proven with a real silo and real clients, over a stand-in for the pool's instance
+runtime that keeps the real `PoolStateFeeds`. Neither test loads a plugin behind a silo, so what a plugin does with a
+delivery is proven in the first and how a delivery gets to the pool in the second.
 
-Subscriptions end when the instance stops, is replaced or its pool is lost: unbinding the instance closes every handle
-of the binding, which unsubscribes the relays from the feeds before the unbinding returns. For a lost pool the unbinding
-follows the replica's `Lost` token, so it comes after the grace of the session has ended; a delivery for the replica
-that finds it unpublished or its session ended is dropped until then. An instance started again subscribes again from
-its own start, so a handler is called once per update after a restart, never twice.
+| Contract | Test |
+|---|---|
+| A handler gets the snapshot with every member, state and typed, one snapshot at a time, each device's snapshots in order, and loses only intermediate states when it falls behind | `PoolStateFeedsTests` |
+| A handler that outlasts 30 s on the clock has its token cancelled and the next snapshot is delivered; one that ignores its token does not hold it back | `PoolStateFeedsTests` |
+| A snapshot a sender's newer one overtook is dropped, another device and another sender are not held back | `PoolStateFeedsTests` |
+| Unsubscribing cancels the running handler, a disposed instance takes no subscription, and a delivery nobody subscribed to or that cannot be read is dropped | `PoolStateFeedsTests` |
+| A plugin that subscribes in its factory is reported with its feeds and its granted device types, a delivery reaches its handler in the real pool, and an instance started again subscribes again | `PoolFeedIntakeTests` |
+| The running state carries the feeds, and a confirming start refreshes them | `InstanceLifecycleTests` |
+| The supervisor's observation, read through a real silo, carries the feeds of a started instance | `PooledFeedClusterTests` |
+| States from two backend replicas reach one handler one at a time, coalesced per device and in order, while the handler is held, and the replicas do not wait for it | `PooledFeedClusterTests` |
+| Two replicas that send a device's states in turn are delivered in that order, and a state ingested on one replica is delivered once | `PooledFeedClusterTests` |
+| A restarted instance subscribes again and gets the next state, and a state sent while it is stopped is dropped | `PooledFeedClusterTests` |
+| A replica sends a state to the instances that subscribed to its channel and may see the device, never to the others, and drops a state for a pool it cannot reach without failing the ingest | `PooledFeedForwarderTests` |
+| The instances to send to follow the latest observation of each pool and go with a pool the replica no longer knows | `PooledProxiesTests` |
+| A feed reaches the grain of its instance and is refused as an ended session when the pool is not connected | `GrainPoolCallerTests` |
+
+No test builds the replica's host and checks that `PooledFeedForwarder` is among its hosted services.
 
 ### A pooled plugin holds its connection lease through the backend
 
@@ -4454,12 +4486,7 @@ without the cause.
 ### Which replica hosts a pool
 
 The `reeve` status section carries `HostedPools`: the pools this replica holds a live session of, each with the pool id,
-the pool process's replica id, the time the session was published, the build, the running instances and
-`feedSubscribed`, whether the pool replica holds at least one open device-state or typed-state feed subscription of its
-instances (a boolean of about 24 bytes per pool; a report without it comes from a build that does not say, and reads as
-no subscription). Other backends publish the states they ingest only while a fresh report of another replica says
-`feedSubscribed` ([the state feed of a plugin with one
-copy](../operations/running-multiple-replicas.md#the-state-feed-of-a-plugin-with-one-copy)). An instance is its id and
+the pool process's replica id, the time the session was published, the build and the running instances. An instance is its id and
 its incarnation (a number of this replica's process, read together with the report's `ProcessId`), the plugin type id,
 the contract names it exposes, the facts the other backends need (the discovery provider type, the onboarding kind and
 display name, the plugin's version), whether its granted codes hold `HttpEndpoints`, and the loaded and the pending
@@ -4483,7 +4510,7 @@ report of a member whose state is `joining` or `active` and whose lease is valid
 reports for one pool the latest `SinceUtc` wins, equal times going to the lower replica id. This replica is described by
 its own live sessions alone and its own report is never read, so a report that lags behind a session that has ended
 names no host. A roster that cannot be read answers "not known", which callers say instead of "no host". An entry
-carries the host's replica id and process id, the pool process's replica id, the time, the build, the instances and whether the pool holds a feed subscription.
+carries the host's replica id and process id, the pool process's replica id, the time, the build and the instances.
 
 **The pool's host key.** The backend that publishes a pool replica also owns the cluster library's keyed resource
 `plugin-pool-host` under the pool id, so a request for that key (`IOwnerRouter`, [the router](cluster.md#requests-between-replicas)) reaches the

@@ -12,8 +12,7 @@ public sealed record PoolHost(
     Guid PoolReplicaId,
     DateTimeOffset SinceUtc,
     string Build,
-    IReadOnlyList<HostedInstanceStatus> Instances,
-    bool FeedSubscribed = false);
+    IReadOnlyList<HostedInstanceStatus> Instances);
 
 public sealed class PoolHosts
 {

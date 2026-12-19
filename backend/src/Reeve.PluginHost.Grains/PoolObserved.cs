@@ -6,8 +6,7 @@ namespace Reeve.PluginHost.Grains;
 public sealed record ObservedInstance(
     [property: Id(0)] Guid InstanceId,
     [property: Id(1)] long Incarnation,
-    [property: Id(2)] InstanceState State,
-    [property: Id(3)] IReadOnlyList<string> SubscribedDeviceTypes);
+    [property: Id(2)] InstanceState State);
 
 [GenerateSerializer, Immutable, Alias("reeve.pool.ObservationStamp")]
 public sealed record ObservationStamp(

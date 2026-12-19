@@ -183,17 +183,7 @@ public static class ServiceCollectionExtensions
         services.AddReeveJob<Reeve.Infrastructure.Cluster.ClusterWorkloadAlertJob>(Reeve.Infrastructure.Cluster.ClusterWorkloadAlertJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPluginInstanceNames, Reeve.Infrastructure.Plugins.EfPluginInstanceNames>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.IReplicaRosterReader, Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaRosterReader>();
-        services.AddSingleton(sp =>
-        {
-            var handles = sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>();
-            return new Reeve.Infrastructure.Plugins.Pools.LocalHostedPools(
-                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(),
-                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolPlacements>(),
-                sp.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstanceManager>(),
-                sp.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginAssemblyChangeStore>(),
-                poolReplica => handles.Holds<Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds.PooledFeedSubscription>(
-                    new Reeve.Infrastructure.Plugins.Pools.PoolReplicaId(poolReplica)));
-        });
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.LocalHostedPools>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPoolAlertFacts>(sp => new Reeve.Infrastructure.Plugins.Pools.PoolAlertFactsReader(
             sp.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>,
@@ -298,10 +288,6 @@ public static class ServiceCollectionExtensions
             services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeButtonPressRelay,
                 Reeve.Infrastructure.Cluster.MatterBridgeButtonPressRelay>();
             services.AddHostedService<Reeve.Infrastructure.Cluster.MatterBridgeLiveStateForwarder>();
-            services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.Feeds.PooledFeedStatePublisher>();
-            services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>(sp =>
-                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.Feeds.PooledFeedStatePublisher>());
-            services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.Feeds.PooledFeedStatePublisher>());
         }
         else
         {
@@ -776,7 +762,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>(sp =>
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolCallbackSessions>());
         services.AddHostedService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolCallbackRelayHandler>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.Feeds.PooledFeedStateReceiver>();
         services.AddSingleton<ISubFacadeWiring, DefaultSubFacadeWiring>();
         services.AddSingleton<IPluginGrantStore, EfPluginGrantStore>();
         services.AddSingleton<IPluginSystemUserResolver, SystemAdminUserResolver>();
