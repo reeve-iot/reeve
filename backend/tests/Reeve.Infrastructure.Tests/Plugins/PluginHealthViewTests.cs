@@ -447,6 +447,40 @@ public sealed class PluginHealthViewTests
         health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Faulted, "not connected (pool_not_running)", "reeve-0"));
     }
 
+    [Fact]
+    public async Task On_a_clustered_backend_an_instance_of_a_pool_whose_client_every_serving_replica_reports_faulted_has_the_cause_Pool()
+    {
+        RegisterPooledType();
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-0", AdapterSessionReading.Present);
+        PublishWithPoolFault("backend-0", PoolIds.Default);
+        PublishWithPoolFault("backend-1", PoolIds.Default);
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        health.Cause.Should().Be(PluginHealthCause.Pool);
+        health.Status.Should().Be(PluginHealthStatus.Faulted);
+        health.Message.Should().Be("The pool 'default' that runs this plugin is not connected.");
+    }
+
+    [Fact]
+    public async Task On_a_clustered_backend_a_pool_that_only_some_serving_replicas_report_faulted_leaves_the_plugins_own_health()
+    {
+        RegisterPooledType();
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-0", AdapterSessionReading.Present);
+        PublishWithPoolFault("backend-0", PoolIds.Default);
+        Publish("backend-1", PluginHealthStatus.Healthy, "Ready.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        health.Cause.Should().Be(PluginHealthCause.Plugin);
+        health.Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    private void PublishWithPoolFault(string replicaId, string poolId) =>
+        published[replicaId] = new ReplicaStatusReport(replicaId, "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now, [],
+            PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, PluginHealthStatus.Healthy.ToString(), "Ready.")],
+            PoolClientFaults: [new PoolClientFaultStatus(poolId, PoolClientFaultKind.NoGateway, Now.AddMinutes(-5), [])]);
+
     private void RegisterPooledType()
     {
         assignments.Assign(Instance.PluginTypeId, PoolIds.Default);
