@@ -455,7 +455,7 @@ public sealed class PluginHealthViewTests
         PublishWithPoolFault("backend-0", PoolIds.Default);
         PublishWithPoolFault("backend-1", PoolIds.Default);
 
-        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Faulted, "pool unreachable");
 
         health.Cause.Should().Be(PluginHealthCause.Pool);
         health.Status.Should().Be(PluginHealthStatus.Faulted);
@@ -468,17 +468,17 @@ public sealed class PluginHealthViewTests
         RegisterPooledType();
         Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-0", AdapterSessionReading.Present);
         PublishWithPoolFault("backend-0", PoolIds.Default);
-        Publish("backend-1", PluginHealthStatus.Healthy, "Ready.");
+        Publish("backend-1", PluginHealthStatus.Faulted, "pool unreachable");
 
-        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Faulted, "pool unreachable");
 
         health.Cause.Should().Be(PluginHealthCause.Plugin);
-        health.Status.Should().Be(PluginHealthStatus.Healthy);
+        health.Message.Should().NotContain("is not connected");
     }
 
     private void PublishWithPoolFault(string replicaId, string poolId) =>
         published[replicaId] = new ReplicaStatusReport(replicaId, "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now, [],
-            PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, PluginHealthStatus.Healthy.ToString(), "Ready.")],
+            PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, PluginHealthStatus.Faulted.ToString(), "pool unreachable")],
             PoolClientFaults: [new PoolClientFaultStatus(poolId, PoolClientFaultKind.NoGateway, Now.AddMinutes(-5), [])]);
 
     private void RegisterPooledType()

@@ -2,6 +2,7 @@ using System.Net;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginHost;
@@ -108,7 +109,11 @@ public sealed class PoolClusterAuthenticationTests : IClassFixture<PoolClusterHo
     public async Task A_refused_credential_and_the_first_refusal_by_the_limit_are_logged_as_warnings_once_the_limit_stops_the_flood()
     {
         var logs = new CapturedLogs();
-        using var limited = PoolClusterRig.WithPermits(factory, 2, services => services.AddLogging(builder => builder.AddProvider(logs)));
+        using var limited = PoolClusterRig.WithPermits(factory, 2, services =>
+        {
+            services.RemoveAll<ILoggerFactory>();
+            services.AddSingleton<ILoggerFactory>(_ => LoggerFactory.Create(builder => builder.AddProvider(logs)));
+        });
 
         using var missing = await rig.RawPostAsync(PoolClusterRoutes.MembershipReadAll, null, host: limited);
         using var invalid = await rig.RawPostAsync(PoolClusterRoutes.MembershipReadAll, PoolTokens.Generate().Raw, host: limited);

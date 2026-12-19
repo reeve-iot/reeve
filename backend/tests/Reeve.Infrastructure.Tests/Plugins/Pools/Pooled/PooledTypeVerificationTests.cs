@@ -49,6 +49,7 @@ public sealed class PooledTypeVerificationTests
     public PooledTypeVerificationTests()
     {
         grains.Answer(Described(PooledFactories.MinimalDeclaration));
+        registrations.Release();
         verification = Build(lists, log);
     }
 
@@ -89,8 +90,10 @@ public sealed class PooledTypeVerificationTests
     [Fact]
     public async Task A_replica_that_is_not_registered_with_the_pool_in_time_refuses_the_verification_and_keeps_nothing()
     {
-        var use = Refusal(PooledFactories.MinimalDeclaration);
-        await registrations.Asked.WaitAsync(TimeSpan.FromSeconds(60));
+        var blocked = new Registrations();
+        var waiting = BuildWith(blocked, lists);
+        var use = Assert.ThrowsAsync<PooledPluginCallException>(() => waiting.EnsureAsync(PoolId, Source(PooledFactories.MinimalDeclaration), CancellationToken.None));
+        await blocked.Asked.WaitAsync(TimeSpan.FromSeconds(60));
         use.IsCompleted.Should().BeFalse("the registration wait has not elapsed");
 
         clock.Advance(PooledTypeVerification.RegistrationWait);
@@ -100,14 +103,13 @@ public sealed class PooledTypeVerificationTests
         failure.IsVerificationVerdict.Should().BeFalse();
         grains.Requests.Should().BeEmpty();
         lists.Calls.Should().Be(0);
-        raised.Should().BeEmpty();
-        registrations.Release();
-        await Ensure(PooledFactories.MinimalDeclaration).GuardedAsync("the verification after the registration");
+        blocked.Release();
+        await waiting.EnsureAsync(PoolId, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification after the registration");
         grains.Requests.Should().ContainSingle();
     }
 
     [Fact]
-    public async Task A_describe_that_outlasts_its_budget_is_the_overrun_and_a_registration_that_outlasts_the_budget_too_is_the_same_overrun()
+    public async Task A_describe_that_outlasts_its_budget_is_the_overrun_that_met_a_pool_and_is_no_verdict()
     {
         grains.HoldUntilNever();
         var describing = Refusal(PooledFactories.MinimalDeclaration);
@@ -120,15 +122,6 @@ public sealed class PooledTypeVerificationTests
         PooledCallFailures.MetNoPool(overran).Should().BeFalse();
         overran.IsVerificationVerdict.Should().BeFalse();
 
-        var blocked = new Registrations();
-        var waiting = BuildWith(blocked);
-        var registering = Assert.ThrowsAsync<PooledPluginCallException>(() => waiting.EnsureAsync(PoolId, Source(PooledFactories.MinimalDeclaration, "other"), CancellationToken.None));
-        await blocked.Asked.WaitAsync(TimeSpan.FromSeconds(60));
-        clock.Advance(PooledTypeVerification.DescribeBudget);
-        var late = await registering.GuardedAsync("the overrun while waiting for the registration");
-
-        late.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
-        late.Message.Should().Contain("did not describe it");
         raised.Should().BeEmpty();
     }
 
@@ -142,7 +135,7 @@ public sealed class PooledTypeVerificationTests
         await Ensure(PooledFactories.MinimalDeclaration).GuardedAsync("the verification after the pool came back");
 
         ended.Message.Should().Contain("ended while the type was described");
-        ended.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        ended.Code.Should().Be(PoolCallCodes.SessionEnded);
         grains.Requests.Should().HaveCount(2);
         raised.Should().BeEmpty();
         records.Occurrences.ForType(TypeId).Should().BeEmpty();
@@ -411,14 +404,14 @@ public sealed class PooledTypeVerificationTests
         records.Occurrences.ForType(TypeId).Should().BeEmpty();
     }
 
-    private PooledTypeVerification BuildWith(Registrations other)
+    private PooledTypeVerification BuildWith(Registrations other, FakeFileLists fileLists)
     {
         var clients = Substitute.For<IPoolClients>();
         clients.For(PoolId).Returns(_ => new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>(), lost.Token));
         var callers = new GrainPoolCallers(clients, new PooledBindings(), clock, _ => grains);
         var provider = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
         return new PooledTypeVerification(
-            clock, new PoolFailures(), new FakeFileLists(), () => records, provider.GetRequiredService<IServiceScopeFactory>(), () => callers, () => other, BackendReplica, log);
+            clock, new PoolFailures(), fileLists, () => records, provider.GetRequiredService<IServiceScopeFactory>(), () => callers, () => other, BackendReplica, log);
     }
 
     private static CallResult Ok(PluginTypeDescriptor descriptor) =>

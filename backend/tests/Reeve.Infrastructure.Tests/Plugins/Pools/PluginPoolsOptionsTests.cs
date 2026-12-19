@@ -59,6 +59,16 @@ public sealed class PluginPoolsOptionsTests
     }
 
     [Fact]
+    public void A_leftover_heartbeat_setting_refuses_the_start_and_says_what_to_do()
+    {
+        var result = Validator(("Plugins:Pools:HeartbeatSeconds", "30")).Validate(null, new PluginPoolsOptions());
+
+        result.Failed.Should().BeTrue();
+        result.Failures.Should().ContainSingle().Which.Should().Be(PluginPoolsOptionsValidator.LeftoverHeartbeatText);
+        PluginPoolsOptionsValidator.LeftoverHeartbeatText.Should().Contain("Plugins:Pools:HeartbeatSeconds").And.Contain("Plugins__Pools__HeartbeatSeconds");
+    }
+
+    [Fact]
     public void A_managed_section_of_another_feature_does_not_refuse_the_start()
     {
         Validator(("Managed:Indexes:Indexes:0:Key", "acme")).Validate(null, new PluginPoolsOptions()).Succeeded.Should().BeTrue();
