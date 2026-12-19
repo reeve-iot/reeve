@@ -50,10 +50,6 @@ public sealed class PluginActionFlowController(
         {
             return new NotFoundObjectResult(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found."));
         }
-        catch (PluginInstanceForwardRefusedException ex)
-        {
-            return new BadRequestObjectResult(CreateProblemWithCode(StatusCodes.Status400BadRequest, ex.ErrorCode, ex.Message));
-        }
         catch (UnauthorizedAccessException ex)
         {
             return ForbiddenFromPermission(ex, httpContext);

@@ -150,7 +150,7 @@ public sealed class GrainPoolCallerTests
         var rig = new Rig { Script = (_, _) => Task.FromResult<CallResult>(new CallResult.Ok(Encoding.UTF8.GetBytes("{\"processId\":3,\"build\":\"b\"}"))) };
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
 
-        var answer = await rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
+        var answer = await rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolPingJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
         answer.Should().Be(new PoolPingResponse(3, "b"));
     }
@@ -329,6 +329,8 @@ public sealed class GrainPoolCallerTests
 
     private sealed class RecordingGrains : IPoolGrains
     {
+        public Task<CallResult> DescribeAsync(string poolId, TypeDescribe request) => Task.FromResult<CallResult>(new CallResult.NotRunning());
+
         private readonly List<(Guid Instance, FeedDelivery Delivery)> fed = [];
 
         public IReadOnlyList<(Guid Instance, FeedDelivery Delivery)> Fed

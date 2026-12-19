@@ -31,6 +31,9 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
 
     public IReadOnlySet<string> Known() => Volatile.Read(ref held).Keys.ToHashSet(StringComparer.Ordinal);
 
+    public DateTimeOffset? SinceOf(string poolId) =>
+        Volatile.Read(ref held).TryGetValue(poolId, out var current) ? StatusOf(current).Since : null;
+
     public Task NextConnectionAsync(CancellationToken cancellationToken) =>
         Volatile.Read(ref connectedSignal).Task.WaitAsync(cancellationToken);
 

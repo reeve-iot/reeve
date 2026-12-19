@@ -13,7 +13,7 @@ internal sealed class InertTypeVerification : IPooledTypeVerification
         remove { }
     }
 
-    public Task EnsureAsync(PoolReplica replica, PooledTypeSource source, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task EnsureAsync(string poolId, PooledTypeSource source, CancellationToken cancellationToken) => Task.CompletedTask;
 
     public void Forget(string pluginTypeId)
     {

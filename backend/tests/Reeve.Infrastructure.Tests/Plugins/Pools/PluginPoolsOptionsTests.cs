@@ -59,6 +59,16 @@ public sealed class PluginPoolsOptionsTests
     }
 
     [Fact]
+    public void A_leftover_heartbeat_setting_refuses_the_start_and_says_what_to_do()
+    {
+        var result = Validator(("Plugins:Pools:HeartbeatSeconds", "30")).Validate(null, new PluginPoolsOptions());
+
+        result.Failed.Should().BeTrue();
+        result.Failures.Should().ContainSingle().Which.Should().Be(PluginPoolsOptionsValidator.LeftoverHeartbeatText);
+        PluginPoolsOptionsValidator.LeftoverHeartbeatText.Should().Contain("Plugins:Pools:HeartbeatSeconds").And.Contain("Plugins__Pools__HeartbeatSeconds");
+    }
+
+    [Fact]
     public void A_managed_section_of_another_feature_does_not_refuse_the_start()
     {
         Validator(("Managed:Indexes:Indexes:0:Key", "acme")).Validate(null, new PluginPoolsOptions()).Succeeded.Should().BeTrue();
@@ -295,38 +305,6 @@ public sealed class PluginPoolsOptionsTests
     }
 
     private static string ConnectingToken => PoolTokens.Prefix + new string('a', 43);
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(31)]
-    public void A_heartbeat_out_of_range_is_refused(int seconds)
-    {
-        var options = new PluginPoolsOptions { HeartbeatSeconds = seconds };
-
-        var result = Validator().Validate(null, options);
-
-        result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain("Plugins:Pools:HeartbeatSeconds must be between 1 and 30 seconds.");
-    }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(30)]
-    public void A_heartbeat_of_one_to_thirty_seconds_passes(int seconds)
-    {
-        var options = new PluginPoolsOptions { HeartbeatSeconds = seconds };
-
-        Validator().Validate(null, options).Succeeded.Should().BeTrue();
-    }
-
-    [Theory]
-    [InlineData(5, 30)]
-    [InlineData(10, 45)]
-    [InlineData(30, 105)]
-    public void The_session_grace_is_three_heartbeats_and_the_bound_on_the_exit_of_the_pool(int seconds, int graceSeconds)
-    {
-        new PluginPoolsOptions { HeartbeatSeconds = seconds }.SessionGrace().Should().Be(TimeSpan.FromSeconds(graceSeconds));
-    }
 
     private static PluginPoolsOptionsValidator Validator(params (string Key, string Value)[] settings) =>
         new(new ConfigurationBuilder().AddInMemoryCollection(settings.Select(setting => KeyValuePair.Create(setting.Key, (string?)setting.Value))).Build());

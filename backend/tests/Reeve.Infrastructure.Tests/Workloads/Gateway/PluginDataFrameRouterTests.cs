@@ -280,8 +280,6 @@ public sealed class PluginDataFrameRouterTests
 
     public static TheoryData<string, Func<Exception>> PoolAbsentFailures() => new()
     {
-        { "no replica hosts the pool", () => PooledCallFailures.NotPoolHost(new PoolHostRefusal("No replica hosts the pool 'pool' now.", false)) },
-        { "another replica hosts the pool", () => PooledCallFailures.NotPoolHost(new PoolHostRefusal("Another replica hosts the pool 'pool'.", true)) },
         { "the pool session ended", () => new PoolFailures().PoolNotRunning("pool") },
         { "the pool is not connected", () => new PoolFailures().PoolNotRunningForOpen("pool") },
     };
@@ -356,7 +354,7 @@ public sealed class PluginDataFrameRouterTests
     public void ResolveIngestor_returns_the_ingestor_only_when_the_loaded_plugin_implements_it()
     {
         var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never());
+        var router = new PluginDataFrameRouter(manager);
 
         var implementerId = Guid.NewGuid();
         var nonImplementerId = Guid.NewGuid();
@@ -376,7 +374,7 @@ public sealed class PluginDataFrameRouterTests
     public void ResolveDataFrameIngestor_returns_the_ingestor_only_when_the_loaded_plugin_implements_it()
     {
         var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never());
+        var router = new PluginDataFrameRouter(manager);
 
         var implementerId = Guid.NewGuid();
         var telemetryOnlyId = Guid.NewGuid();
@@ -396,7 +394,7 @@ public sealed class PluginDataFrameRouterTests
     public void ResolveObservationConsumer_returns_the_consumer_only_when_the_loaded_plugin_implements_it()
     {
         var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never());
+        var router = new PluginDataFrameRouter(manager);
 
         var implementerId = Guid.NewGuid();
         var ingestorOnlyId = Guid.NewGuid();
@@ -416,7 +414,7 @@ public sealed class PluginDataFrameRouterTests
     public void An_in_process_plugin_s_version_is_read_from_its_assembly()
     {
         var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never());
+        var router = new PluginDataFrameRouter(manager);
         var loadedId = Guid.NewGuid();
         var notLoadedId = Guid.NewGuid();
         manager.GetLoadedPlugin(loadedId).Returns(new VersionedPlugin());
@@ -428,26 +426,6 @@ public sealed class PluginDataFrameRouterTests
         expected.Should().NotBeNullOrEmpty();
         router.GetPluginVersion(loadedId).Should().Be(expected);
         router.GetPluginVersion(notLoadedId).Should().BeNull();
-    }
-
-    [Fact]
-    public async Task A_pooled_instance_s_version_is_the_one_its_pool_reported()
-    {
-        await using var rig = await PooledRig.StartAsync();
-        var pooled = rig.NewInstance();
-        var notStarted = rig.NewInstance();
-        await pooled.Plugin.StartAsync(CancellationToken.None).GuardedAsync("the pooled start");
-        var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never());
-        manager.GetLoadedPlugin(pooled.InstanceId).Returns(pooled.Plugin);
-        manager.GetLoadedPlugin(notStarted.InstanceId).Returns(notStarted.Plugin);
-
-        var reported = System.Diagnostics.FileVersionInfo.GetVersionInfo(PoolFixtureAssemblies.PathOf("PluginForPool")).ProductVersion;
-        var backend = typeof(PluginDataFrameRouter).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-
-        reported.Should().NotBeNullOrEmpty().And.NotBe(backend);
-        router.GetPluginVersion(pooled.InstanceId).Should().Be(reported);
-        router.GetPluginVersion(notStarted.InstanceId).Should().BeNull();
     }
 
     [Fact]

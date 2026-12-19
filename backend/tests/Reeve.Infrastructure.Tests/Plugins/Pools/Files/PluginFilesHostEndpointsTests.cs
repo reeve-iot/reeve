@@ -93,7 +93,7 @@ public sealed class PluginFilesHostEndpointsTests
         rig.Write(Entry, "entry");
         var digest = await rig.DigestAsync();
         var other = FilesRig.ReplicaOf("another-pool");
-        rig.Paths.Barred.Add(other.ReplicaId);
+        rig.Paths.Barred.Add(other);
         var pair = await rig.ConnectAsync(other);
 
         var list = () => FilesRig.ListAsync(pair, FilesRig.TypeId, digest);

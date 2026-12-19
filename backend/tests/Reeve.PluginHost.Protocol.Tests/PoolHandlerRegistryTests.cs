@@ -49,19 +49,19 @@ public sealed class PoolHandlerRegistryTests
     public async Task The_typed_registration_reads_the_request_and_writes_the_response_with_the_given_type_infos()
     {
         var registry = new PoolHandlerRegistry();
-        registry.Handle("a.target", PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolPingResponse, (request, _, _) => Task.FromResult(new PoolPingResponse(request.ProcessId + 1, request.Build)));
+        registry.Handle("a.target", SessionTestJson.Default.Greeting, SessionTestJson.Default.Greeting, (request, _, _) => Task.FromResult(new Greeting(request.Name + "!")));
         registry.TryFind("a.target", out var handler);
 
-        var answer = await handler!(new PoolRequestContext("a.target", new Dictionary<string, string>()), JsonSerializer.SerializeToElement(new PoolPingResponse(1, "b"), PoolProtocolJson.Default.PoolPingResponse), CancellationToken.None);
+        var answer = await handler!(new PoolRequestContext("a.target", new Dictionary<string, string>()), JsonSerializer.SerializeToElement(new Greeting("b"), SessionTestJson.Default.Greeting), CancellationToken.None);
 
-        answer.Deserialize(PoolProtocolJson.Default.PoolPingResponse).Should().Be(new PoolPingResponse(2, "b"));
+        answer.Deserialize(SessionTestJson.Default.Greeting).Should().Be(new Greeting("b!"));
     }
 
     [Fact]
     public async Task The_typed_registration_refuses_a_request_that_does_not_fit_its_type()
     {
         var registry = new PoolHandlerRegistry();
-        registry.Handle("a.target", PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, (_, _, _) => Task.FromResult(new PoolEmpty()));
+        registry.Handle("a.target", SessionTestJson.Default.Greeting, PoolProtocolJson.Default.PoolEmpty, (_, _, _) => Task.FromResult(new PoolEmpty()));
         registry.TryFind("a.target", out var handler);
 
         var call = () => handler!(new PoolRequestContext("a.target", new Dictionary<string, string>()), JsonSerializer.SerializeToElement("not an object"), CancellationToken.None);

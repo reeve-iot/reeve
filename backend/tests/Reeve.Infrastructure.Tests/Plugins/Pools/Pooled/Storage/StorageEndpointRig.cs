@@ -9,6 +9,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Tests;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
 using Reeve.Tests.Shared;
@@ -22,7 +23,7 @@ internal sealed class StorageEndpointRig : IAsyncDisposable
         Storage = new InMemoryObjectStorage(maxObjectSizeBytes, maxBytesPerRead, Clock);
         Handles = new PooledHandles(Clock, NullLogger<PooledHandles>.Instance);
         Bindings = new PooledBindings([Handles], NullLogger<PooledBindings>.Instance);
-        Pair = new SessionPair();
+        Pair = new LoopbackPair();
         new StorageHostEndpoints(new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance), Handles).Register(Pair.A, ReplicaId);
         Binding = BindInstance(Storage);
     }
@@ -37,13 +38,13 @@ internal sealed class StorageEndpointRig : IAsyncDisposable
 
     public PooledBindings Bindings { get; }
 
-    public SessionPair Pair { get; }
+    public LoopbackPair Pair { get; }
 
     public PooledBinding Binding { get; }
 
     public Guid InstanceId => Binding.SubjectId;
 
-    public static async Task<StorageEndpointRig> StartAsync(long maxObjectSizeBytes = 50L * 1024 * 1024, int maxBytesPerRead = int.MaxValue, Action<SessionPair>? beforeStart = null)
+    public static async Task<StorageEndpointRig> StartAsync(long maxObjectSizeBytes = 50L * 1024 * 1024, int maxBytesPerRead = int.MaxValue, Action<LoopbackPair>? beforeStart = null)
     {
         var rig = new StorageEndpointRig(maxObjectSizeBytes, maxBytesPerRead);
         beforeStart?.Invoke(rig.Pair);

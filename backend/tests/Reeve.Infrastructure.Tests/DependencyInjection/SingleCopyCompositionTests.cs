@@ -18,21 +18,6 @@ namespace Reeve.Infrastructure.Tests.DependencyInjection;
 
 public sealed class SingleCopyCompositionTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task The_real_composition_gives_a_pool_that_connects_a_single_copy_only_on_a_cluster(bool clustered)
-    {
-        await using var provider = Compose(clustered);
-
-        var rule = provider.GetRequiredService<IPoolHostRule>();
-
-        rule.SingleCopy("garage").Should().Be(clustered);
-        rule.SingleCopy(PoolIds.Default).Should().Be(clustered, "the default pool connects like every other pool");
-        var views = provider.GetRequiredService<IWorkloadObservationViews>().Should().BeOfType<WorkloadObservationViews>().Subject;
-        views.SingleCopy(Guid.NewGuid()).Should().BeFalse("the view's question reaches the real manager, which knows no such instance");
-    }
-
     private static ServiceProvider Compose(bool clustered)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

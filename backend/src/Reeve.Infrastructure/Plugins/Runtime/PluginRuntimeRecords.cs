@@ -122,9 +122,6 @@ public sealed class PluginRuntimeRecords
     public FaultOccurrences? RecordOccurrence(string pluginTypeId, FaultSubject subject, string? version, string reason) =>
         RaiseWhenRecorded(pluginTypeId, Occurrences.Record(pluginTypeId, subject, version, reason));
 
-    public FaultOccurrences? RecordOccurrenceUnlessRepeated(string pluginTypeId, FaultSubject subject, string? version, string reason) =>
-        RaiseWhenRecorded(pluginTypeId, Occurrences.RecordUnlessRepeated(pluginTypeId, subject, version, reason));
-
     private FaultOccurrences? RaiseWhenRecorded(string pluginTypeId, FaultOccurrences? occurrence)
     {
         if (occurrence is not null)
@@ -240,11 +237,6 @@ public sealed class PluginRuntimeRecords
 
         _instances.TryGetValue(record.InstanceId, out var previous);
         _instances[record.InstanceId] = record;
-        if (record.Status == InstanceStatus.Running)
-        {
-            Occurrences.EndStretch(new FaultSubject.Instance(record.InstanceId));
-        }
-
         RaiseChanged(record.PluginTypeId);
         if (previous?.Status != record.Status)
             InstanceStatusChanged?.Invoke(record);

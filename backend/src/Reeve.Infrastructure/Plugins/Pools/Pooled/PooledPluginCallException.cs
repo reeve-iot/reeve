@@ -18,9 +18,6 @@ public sealed class PooledPluginCallException : Exception
         Data = data;
     }
 
-    internal static PooledPluginCallException OfNotPoolHost(string message, bool namesOtherHost) =>
-        new(Reeve.Application.Plugins.PluginInstanceNotPoolHostException.ErrorCode, message, NoData) { NamesOtherHost = namesOtherHost };
-
     internal static PooledPluginCallException OfVerification(string code, string problem, string? awayPoolId = null, string? unsettledPoolId = null, string? absence = null) =>
         new(code, NativePluginRefusals.Occurrence(code, problem), NoData)
         {
@@ -28,8 +25,6 @@ public sealed class PooledPluginCallException : Exception
         };
 
     public string Code { get; }
-
-    internal bool NamesOtherHost { get; private init; }
 
     internal string? VerificationProblem { get; private init; }
 

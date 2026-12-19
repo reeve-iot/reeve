@@ -120,11 +120,9 @@ const GARAGE_POOL: PluginPoolResponse = {
   name: 'Garage pool',
   connected: true,
   since: '2026-12-15T10:01:00Z',
-  replicaId: null,
   build: '1.0.0',
   types: [],
   requiredProcesses: 1,
-  hostReplicaId: null,
   applicationId: GARAGE_APP_ID,
 }
 

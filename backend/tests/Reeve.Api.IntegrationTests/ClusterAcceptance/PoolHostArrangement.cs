@@ -42,7 +42,6 @@ internal sealed class PoolHostArrangement
 
     private readonly ClusterAcceptanceFactory factory;
     private readonly ProbeFile probe = new();
-    private readonly List<ConnectedPoolProcess> processes = [];
     private readonly Dictionary<string, IAsyncDisposable> silos = [];
     private readonly List<Guid> instances = [];
     private readonly List<string> pools = [];
@@ -55,7 +54,7 @@ internal sealed class PoolHostArrangement
 
     private PoolHostArrangement(
         ClusterAcceptanceFactory factory, string name, Action<IServiceCollection>? servicesAtC, IReadOnlyDictionary<string, string> settings,
-        FencedReplica b, FencedReplica c, PoolReplicaBridge bridgeB, PoolReplicaBridge bridgeC)
+        FencedReplica b, FencedReplica c)
     {
         this.factory = factory;
         this.name = name;
@@ -63,17 +62,11 @@ internal sealed class PoolHostArrangement
         this.settings = settings;
         B = b;
         C = c;
-        BridgeB = bridgeB;
-        BridgeC = bridgeC;
     }
 
     public FencedReplica B { get; }
 
     public FencedReplica C { get; private set; }
-
-    public PoolReplicaBridge BridgeB { get; }
-
-    public PoolReplicaBridge BridgeC { get; private set; }
 
     public ProbeFile Probe => probe;
 
@@ -89,22 +82,14 @@ internal sealed class PoolHostArrangement
         };
         FencedReplica? b = null;
         FencedReplica? c = null;
-        PoolReplicaBridge? bridgeB = null;
         try
         {
             b = await factory.StartReplicaAsync($"{name}-b", Quickly(servicesAtB), settings);
             c = await factory.StartReplicaAsync($"{name}-c", Quickly(servicesAtC), settings);
-            bridgeB = await PoolReplicaBridge.StartAsync(b.Server);
-            var bridgeC = await PoolReplicaBridge.StartAsync(c.Server);
-            return new PoolHostArrangement(factory, name, servicesAtC, settings, b, c, bridgeB, bridgeC);
+            return new PoolHostArrangement(factory, name, servicesAtC, settings, b, c);
         }
         catch
         {
-            if (bridgeB is not null)
-            {
-                await bridgeB.DisposeAsync();
-            }
-
             if (c is not null)
             {
                 await factory.StopReplicaAsync(c);
@@ -193,9 +178,11 @@ internal sealed class PoolHostArrangement
                     .Any(type => type.PluginTypeId == typeId && type.Version is null or ReleaseVersion);
     }
 
+    private static string NewPoolId() => $"pool-{Guid.NewGuid():N}"[..20];
+
     public async Task<HostedPool> CreatePoolAsync()
     {
-        var poolId = PoolDial.NewPoolId();
+        var poolId = NewPoolId();
         pools.Add(poolId);
         await using var scope = B.Services.CreateAsyncScope();
         var (pool, token) = DeployedPoolRows.New(scope.ServiceProvider, poolId, "Pool host fact", requiredProcesses: 0);
@@ -257,48 +244,6 @@ internal sealed class PoolHostArrangement
         public void Dispose()
         {
         }
-    }
-
-    public ConnectedPoolProcess StartProcess(PoolReplicaBridge bridge, HostedPool pool)
-    {
-        var process = ConnectedPoolProcess.Start(new Dictionary<string, string>
-        {
-            [ConnectedPoolProcess.PoolIdVariable] = pool.Id,
-            [ConnectedPoolProcess.UrlVariable] = bridge.Address.ToString(),
-            [ConnectedPoolProcess.TokenVariable] = pool.Token,
-        });
-        processes.Add(process);
-        return process;
-    }
-
-    public async Task WaitAdmittedAsync(FencedReplica host, ConnectedPoolProcess process, HostedPool pool, TimeSpan bound)
-    {
-        var published = host.Services.GetRequiredService<IPoolReplicas>().WaitForLocalAsync(pool.Id, CancellationToken.None);
-        await Task.WhenAll(
-            process.WaitForErrorAsync("accepted the handshake", bound: bound),
-            Within(published, bound, $"replica {host.ReplicaId} publishes the pool {pool.Id}"));
-    }
-
-    public const string HostKeyProbe = "test.pool-host-key";
-
-    public static IDisposable AnswerHostKeyProbe(FencedReplica replica) =>
-        replica.Services.GetRequiredService<IReplicaRequestRelay>().Handle(HostKeyProbe, (_, _) => Task.FromResult(replica.ReplicaId));
-
-    public static Task<OwnerAnswer> AskHostKeyAsync(FencedReplica from, string poolId) =>
-        from.Services.GetRequiredService<IOwnerRouter>().AskOwnerAsync(
-            PoolHostKey.Of(poolId),
-            HostKeyProbe,
-            "hello",
-            new OwnerBudget(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), PoolHostKey.OwnerWait),
-            CancellationToken.None);
-
-    public static async Task WaitHostKeyAsync(FencedReplica from, FencedReplica host, HostedPool pool)
-    {
-        using var answering = AnswerHostKeyProbe(host);
-        await Waits.UntilAsync(
-            async () => await AskHostKeyAsync(from, pool.Id) == new OwnerAnswer.Ran(host.ReplicaId),
-            $"replica {from.ReplicaId} reaches the pool {pool.Id} at replica {host.ReplicaId} by the pool's host key",
-            PoolHostBounds.Admission);
     }
 
     public async Task AssignAsync(FencedReplica at, HostedPool pool, string typeId = PluginTypeId)
@@ -537,10 +482,8 @@ internal sealed class PoolHostArrangement
     public async Task RestartCAsync()
     {
         var replicaId = C.ReplicaId;
-        await BridgeC.DisposeAsync();
         await StopAsync(C);
         C = await factory.StartReplicaAsync($"{name}-c-again", Quickly(servicesAtC), settings, replicaId: replicaId);
-        BridgeC = await PoolReplicaBridge.StartAsync(C.Server);
     }
 
     public static InstanceState.Running? RunningOf(IServiceProvider host, Guid instanceId) =>
@@ -619,11 +562,6 @@ internal sealed class PoolHostArrangement
             });
         }
 
-        foreach (var process in processes)
-        {
-            await AttemptAsync(failures, async () => await process.DisposeAsync());
-        }
-
         foreach (var silo in silos.Values)
         {
             await AttemptAsync(failures, async () => await silo.DisposeAsync());
@@ -647,8 +585,6 @@ internal sealed class PoolHostArrangement
             });
         }
 
-        await AttemptAsync(failures, async () => await BridgeB.DisposeAsync());
-        await AttemptAsync(failures, async () => await BridgeC.DisposeAsync());
         await AttemptAsync(failures, () => StopAsync(C));
         await AttemptAsync(failures, () => StopAsync(B));
         await AttemptAsync(failures, () =>

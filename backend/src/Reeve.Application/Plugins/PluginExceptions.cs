@@ -29,16 +29,6 @@ public sealed class PluginNotInputException(Guid instanceId)
 public sealed class PluginNotOutputException(Guid instanceId)
     : Exception($"Plugin instance '{instanceId}' is not an output plugin.");
 
-public sealed class PluginInstanceNotPoolHostException(string message) : InvalidOperationException(message)
-{
-    public const string ErrorCode = "not_pool_host";
-}
-
-public sealed class PluginInstanceForwardRefusedException(string errorCode, string message) : InvalidOperationException(message)
-{
-    public string ErrorCode { get; } = errorCode;
-}
-
 public sealed class PluginInstanceNotReloadableException(string message) : InvalidOperationException(message);
 
 public sealed class PluginOperationUnconfirmedException(string message) : Exception(message)

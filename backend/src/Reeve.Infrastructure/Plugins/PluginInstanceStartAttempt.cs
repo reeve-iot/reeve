@@ -80,8 +80,6 @@ internal sealed class PluginInstanceStartAttempt(
             return unresolved;
         if (factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory && owner.SupervisorHolds)
             return LeftToSupervisorExit();
-        if (await SkipNotPoolHostAsync().ConfigureAwait(false) is { } hostedElsewhere)
-            return hostedElsewhere;
 
         owner.RuntimeRecords.SetStartingVersion(instanceId, pluginTypeId, loadedVersion);
 
@@ -212,20 +210,6 @@ internal sealed class PluginInstanceStartAttempt(
         PluginInstanceManager.LogSkippedRegistrationOnlyType(Logger, instanceId, pluginTypeId);
         owner.RuntimeRecords.Remove(instanceId);
         return new PluginInstanceManager.CallExit(new CallResult.NotApplicable(), null);
-    }
-
-    private async Task<PluginInstanceManager.CallExit?> SkipNotPoolHostAsync()
-    {
-        if (owner.PoolHostRule.HeldPoolOf(pluginTypeId) is not { } poolId)
-            return null;
-
-        owner.SecretWaits.Clear(instanceId);
-        owner.ClearRemedy(instanceId);
-        owner.RecoveryBackoff.Reset(instanceId);
-        owner.RuntimeRecords.Remove(instanceId);
-        PluginInstanceManager.LogSkippedNotPoolHost(Logger, instanceId, pluginTypeId, poolId);
-        await owner.WorkloadIngestion.TryActivateAsync(instanceId).ConfigureAwait(false);
-        return new PluginInstanceManager.CallExit(new CallResult.NotStarted(NotStartedReason.NotPoolHost), null);
     }
 
     private async Task<PluginInstanceManager.CallExit?> ResolveFactoryAsync()
@@ -432,18 +416,7 @@ internal sealed class PluginInstanceStartAttempt(
         createdHostServices = null;
         owner.NoteStarted(instanceId);
         owner.RuntimeRecords.SetFinal(instanceId, pluginTypeId, loadedVersion, InstanceStatus.Running);
-        if (starting is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPlugin { PoolId: { } poolId } pooled)
-        {
-            PluginInstanceManager.LogPluginInstanceStartedInPool(Logger, instanceId, pluginTypeId, poolId);
-            if (pooled.AssignedElsewhere() is { } assignedPoolId)
-            {
-                _ = owner.RequestReloadForPool(instanceId, assignedPoolId);
-            }
-        }
-        else
-        {
-            PluginInstanceManager.LogPluginInstanceStartedInPlace(Logger, instanceId, pluginTypeId);
-        }
+        PluginInstanceManager.LogPluginInstanceStartedInPlace(Logger, instanceId, pluginTypeId);
         _ = owner.RequestSessionResyncAsync(instanceId);
     }
 

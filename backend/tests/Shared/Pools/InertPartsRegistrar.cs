@@ -16,7 +16,6 @@ internal static class InertPartsRegistrar
     public static PooledPartsRegistrar Create(
         WorkflowBlockRegistry blocks, NativeBootLedger ledger, PluginRuntimeRecords records, IAlertSubscriberSlots slots)
     {
-        var replicas = Substitute.For<IPoolReplicas>();
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         var reloader = new AutomationTriggerReloader();

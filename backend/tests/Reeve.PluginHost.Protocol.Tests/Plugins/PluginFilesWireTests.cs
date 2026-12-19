@@ -1,6 +1,5 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
@@ -12,23 +11,23 @@ public sealed class PluginFilesWireTests
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     [Fact]
-    public void A_chunk_of_the_largest_size_fits_one_frame()
+    public void A_chunk_of_the_largest_size_fits_one_call()
     {
         var worst = Enumerable.Range(0, PluginFilesLimits.ChunkBytes).Select(index => new byte[] { 0xFB, 0xEF, 0xBE }[index % 3]).ToArray();
 
         var json = JsonSerializer.SerializeToUtf8Bytes(new PluginFileChunk(worst, false), PoolPluginJson.Default.PluginFileChunk);
 
-        json.Length.Should().BeLessThan(PoolFrameCodec.MaxFrameBytes);
+        json.Length.Should().BeLessThan(PoolPayloadLimits.MaxEnvelopeBytes);
         JsonSerializer.Deserialize(json, PoolPluginJson.Default.PluginFileChunk)!.Data.Should().Equal(worst);
     }
 
     [Fact]
-    public async Task A_list_of_the_largest_size_fits_one_frame()
+    public async Task A_list_of_the_largest_size_fits_one_call()
     {
         var list = ListOfSerializedSize(PluginFilesLimits.MaxListBytes);
         JsonSerializer.SerializeToUtf8Bytes(list, PoolPluginJson.Default.PluginFilesListResponse).Length
             .Should().Be(PluginFilesLimits.MaxListBytes);
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         pair.B.Handle(
             PluginFilesTargets.List,
             PoolPluginJson.Default.PluginFilesListRequest,
@@ -40,7 +39,9 @@ public sealed class PluginFilesWireTests
             PluginFilesTargets.List,
             new PluginFilesListRequest("reeve.demo", "digest"),
             PoolPluginJson.Default.PluginFilesListRequest,
-            PoolPluginJson.Default.PluginFilesListResponse).WaitAsync(HangGuard);
+            PoolPluginJson.Default.PluginFilesListResponse,
+            new PoolCallOptions(),
+            CancellationToken.None).WaitAsync(HangGuard);
 
         answer.Files.Should().Equal(list.Files);
     }

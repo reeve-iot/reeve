@@ -40,11 +40,10 @@ public sealed class PoolSiloSupervisorTests : IDisposable
     }
 
     [Fact]
-    public async Task A_silo_that_is_active_marks_the_pool_ready_with_its_session_and_a_stop_ends_it_and_the_mark()
+    public async Task A_silo_that_is_active_marks_the_pool_ready_and_a_stop_ends_it_and_the_mark()
     {
         var marker = new PoolReadyMarker(directory.Combine("ready"));
         var readiness = new PoolReadiness(marker);
-        using var session = readiness.SessionConnected();
         var silo = new FakeRun();
         var run = Supervisor(new Launches(silo), readiness).RunAsync(stop.Token);
 
@@ -61,7 +60,6 @@ public sealed class PoolSiloSupervisorTests : IDisposable
     {
         var marker = new PoolReadyMarker(directory.Combine("ready"));
         var readiness = new PoolReadiness(marker);
-        using var session = readiness.SessionConnected();
         var first = new FakeRun();
         var launches = new Launches(first, new FakeRun());
         var run = Supervisor(launches, readiness).RunAsync(stop.Token);

@@ -46,8 +46,23 @@ internal sealed partial class PoolObserverRegistrar(
     [SingleNodeState("Signals for callers that wait for this process's registration with a pool; nothing else reads them.")]
     private readonly ConcurrentDictionary<string, TaskCompletionSource> registered = new(StringComparer.Ordinal);
 
+    [SingleNodeState("The moment of the pool client's connection that this process's registration was made over; a registration made over an earlier connection no longer counts.")]
+    private readonly ConcurrentDictionary<string, DateTimeOffset?> registeredOver = new(StringComparer.Ordinal);
+
     public Task WhenRegisteredAsync(string poolId, CancellationToken cancellationToken) =>
-        registered.GetOrAdd(poolId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task.WaitAsync(cancellationToken);
+        SignalOf(poolId).Task.WaitAsync(cancellationToken);
+
+    private TaskCompletionSource SignalOf(string poolId)
+    {
+        var signal = registered.GetOrAdd(poolId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        if (!signal.Task.IsCompletedSuccessfully || registeredOver.GetValueOrDefault(poolId) == roster.SinceOf(poolId))
+        {
+            return signal;
+        }
+
+        var rearmed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return registered.TryUpdate(poolId, rearmed, signal) ? rearmed : registered.GetOrAdd(poolId, rearmed);
+    }
 
     public async Task RegisterNowAsync(CancellationToken cancellationToken)
     {
@@ -57,7 +72,7 @@ internal sealed partial class PoolObserverRegistrar(
         }
     }
 
-    public bool IsRegistered(string poolId) => registered.TryGetValue(poolId, out var signal) && signal.Task.IsCompletedSuccessfully;
+    public bool IsRegistered(string poolId) => registered.ContainsKey(poolId) && SignalOf(poolId).Task.IsCompletedSuccessfully;
 
     public async Task<bool> RoundAsync(CancellationToken cancellationToken)
     {
@@ -130,6 +145,7 @@ internal sealed partial class PoolObserverRegistrar(
         {
             observers.Retire(poolId);
             registered.TryRemove(poolId, out _);
+            registeredOver.TryRemove(poolId, out _);
         }
     }
 
@@ -151,9 +167,11 @@ internal sealed partial class PoolObserverRegistrar(
         {
             using var limit = new CancellationTokenSource(HostRegistryTimings.RegisterInterval, clock);
             using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+            var over = roster.SinceOf(pool.PoolId);
             var reference = ReferenceFor(pool, observers.For(pool.PoolId));
             var registration = new BackendRegistration(replica.ReplicaId, AddressOf(egressEndpoint()), reference, process.Local.ProcessId.ToString("N"));
             await pool.Client.GetGrain<IHostRegistryGrain>(pool.PoolId).Register(registration).WaitAsync(bound.Token).ConfigureAwait(false);
+            registeredOver[pool.PoolId] = over;
             registered.GetOrAdd(pool.PoolId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
             triggerReloader.RequestSyncHere();
             return true;

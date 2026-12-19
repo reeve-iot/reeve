@@ -46,7 +46,7 @@ internal sealed class GrainPooledInstance : PooledInstance
         string pluginTypeId,
         string poolId,
         IPoolAssignments assignments,
-        PoolCalls calls,
+        PoolFailures failures,
         TimeProvider timeProvider,
         ILoggerFactory loggerFactory,
         TimeSpan contractBound,
@@ -60,7 +60,7 @@ internal sealed class GrainPooledInstance : PooledInstance
             instanceId,
             pluginTypeId,
             assignments,
-            calls,
+            failures,
             timeProvider,
             loggerFactory,
             contractBound,
@@ -72,7 +72,7 @@ internal sealed class GrainPooledInstance : PooledInstance
         Incarnation = running.Incarnation;
         loadedSha = running.LoadedBuild.AssemblySha256;
         funnel = new GrainFunnel(caller, instanceId);
-        health = new PooledHealth(ReadHealthAsync, () => calls.Failures.PoolNotRunningText(poolId, pluginTypeId), timeProvider);
+        health = new PooledHealth(ReadHealthAsync, () => failures.PoolNotRunningText(poolId, pluginTypeId), timeProvider);
         health.Prime(ReportOf(running.Health));
         var facts = JsonSerializer.Deserialize(running.Facts.Span, PoolPluginJson.Default.InstanceFacts)
             ?? throw new InvalidOperationException("The observed facts of a running instance are empty.");

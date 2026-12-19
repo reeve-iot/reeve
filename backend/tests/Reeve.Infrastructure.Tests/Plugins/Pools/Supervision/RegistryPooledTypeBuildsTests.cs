@@ -22,7 +22,6 @@ public sealed class RegistryPooledTypeBuildsTests
     private readonly RegistryPooledTypeBuilds builds;
     private readonly FixedPoolAssignments assignments = new();
     private readonly PoolHostObservers observers = new(() => [], "replica-a", TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
-    private readonly IPoolReplicas replicas = Substitute.For<IPoolReplicas>();
     private readonly IPooledTypeVerification verification = Substitute.For<IPooledTypeVerification>();
     private string? partsPath;
 
@@ -35,7 +34,6 @@ public sealed class RegistryPooledTypeBuildsTests
             () => records,
             assignments,
             () => observers,
-            () => replicas,
             () => verification,
             _ => partsPath);
     }
@@ -71,17 +69,11 @@ public sealed class RegistryPooledTypeBuildsTests
     }
 
     [Fact]
-    public void A_type_is_read_by_the_session_replica_of_the_pool_it_is_assigned_to_and_by_no_other_replica()
+    public void A_replica_that_is_no_observer_of_a_pool_reads_nothing()
     {
         assignments.Assign(Type, "garage");
         partsPath = "/plugins/fixture.plugin.dll";
-        var inGarage = PoolReplicaId.New();
-        var inAttic = PoolReplicaId.New();
-        replicas.Find(inGarage).Returns(new PoolReplica("garage", inGarage, Environment.ProcessId, Substitute.For<Reeve.PluginHost.Protocol.Session.IPoolCaller>(), CancellationToken.None));
-        replicas.Find(inAttic).Returns(new PoolReplica("attic", inAttic, Environment.ProcessId, Substitute.For<Reeve.PluginHost.Protocol.Session.IPoolCaller>(), CancellationToken.None));
 
-        builds.PathsOf(Type, inGarage).Should().Equal(partsPath);
-        builds.PathsOf(Type, inAttic).Should().BeEmpty();
         builds.PathsOf(Type, PoolReplicaId.New()).Should().BeEmpty();
     }
 

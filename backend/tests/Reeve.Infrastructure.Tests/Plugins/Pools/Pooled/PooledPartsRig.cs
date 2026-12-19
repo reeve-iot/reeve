@@ -100,7 +100,6 @@ internal sealed class PooledPartsRig : IDisposable
 
     public FakeAssemblyPaths Paths { get; } = new();
 
-    public ControllableReplicas Replicas { get; } = new();
 
     public FixedPoolAssignments Assignments { get; } = FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds);
 
@@ -155,13 +154,13 @@ internal sealed class PooledPartsRig : IDisposable
             Paths, TestTypeRegistry.Create(), Blocks, TriggerTypes, Reloader, Ledger, Records,
             new SafeModeState(safeMode, safeMode ? "test" : null), InertTriggerServices.Create(), Assignments, AlertSubscribers, Gate, Log, bootOwners ?? []);
 
-    public PooledTypeRelease Release(IPooledScopes scopes, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
-        new(new SessionPoolTypeReleases(scopes), InertTypeVerification.Instance, registrar, TriggerTypes, Reloader, log);
+    public PooledTypeRelease Release(IPoolTypeReleases releases, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
+        new(releases, InertTypeVerification.Instance, registrar, TriggerTypes, Reloader, log);
 
     public NativeRegistrar NativeRegistrar(PooledPartsRegistrar parts, IPooledTypeVerification? verification = null) =>
         new(
             NativeCatalogues.Over(new PluginsOptions()),
-            PooledFactories.FactoriesOver(Replicas, new PoolCalls(() => Replicas), new PooledBindings(), Time),
+            PooledFactories.FactoriesOver(new PooledBindings(), Time),
             Plugins, NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), Records, Ledger, Blocks, AlertSubscribers,
             parts, verification ?? InertTypeVerification.Instance);
 
@@ -210,7 +209,6 @@ internal sealed class PooledPartsRig : IDisposable
 
     public void Dispose()
     {
-        Replicas.Dispose();
         foreach (var directory in directories)
         {
             try

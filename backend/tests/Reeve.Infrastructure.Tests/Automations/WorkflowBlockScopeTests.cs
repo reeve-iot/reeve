@@ -366,22 +366,6 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_pooled_block_gets_host_services_that_carry_its_owner()
-    {
-        await using var rig = await Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledBlockRig.StartAsync();
-        var pooled = rig.Factory();
-        await using var run = rig.NewRun();
-
-        var sandbox = await rig.SandboxAsync(pooled, run);
-
-        var host = sandbox!.HostServices.Should().BeOfType<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBlockHostServices>().Subject;
-        host.Owner.Should().Be(rig.Owner);
-        host.Facade.Should().BeSameAs(rig.Facades.Single());
-        host.GrantedPermissions.Should().BeEquivalentTo(rig.Facades.Single().GrantedPermissions);
-        sandbox.BlockServices.Should().BeSameAs(DenyAllBlockServiceProvider.Instance);
-    }
-
-    [Fact]
     public async Task The_sandbox_builds_a_pooled_blocks_facade_for_its_owner_in_steady_state_and_hands_the_block_no_services()
     {
         var hostFactory = Substitute.For<IPluginHostServicesFactory>();

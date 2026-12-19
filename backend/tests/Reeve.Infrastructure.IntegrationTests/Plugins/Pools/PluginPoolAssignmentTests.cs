@@ -38,25 +38,19 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Moment = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
-    private readonly List<IDisposable> publications = [];
+    private readonly ConnectedPoolClients clients = new();
     private readonly string assemblyPath = Path.GetTempFileName();
 
-    private PooledStartIntegrationTests.StartedEgress? startedEgress;
+    private StartedEgressRig.StartedEgress? startedEgress;
 
     private PoolEgressAccess Egress =>
-        (startedEgress ??= PooledStartIntegrationTests.NewStartedEgress(world.Services.GetRequiredService<IServiceScopeFactory>())).Access;
+        (startedEgress ??= StartedEgressRig.NewStartedEgress(world.Services.GetRequiredService<IServiceScopeFactory>())).Access;
 
     public async ValueTask DisposeAsync()
     {
         if (startedEgress is not null)
         {
             await startedEgress.DisposeAsync();
-        }
-
-        foreach (var publication in publications)
-        {
-            publication.Dispose();
         }
 
         File.Delete(assemblyPath);
@@ -149,11 +143,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
         return id;
     }
 
-    private void PublishPool(string poolId)
-    {
-        var replica = new PoolReplica(poolId, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
-        publications.Add(directory.Publish(replica, _ => { }, CancellationToken.None));
-    }
+    private void PublishPool(string poolId) => clients.Connect(poolId);
 
     private sealed class TypeUnderTest
     {
@@ -172,9 +162,8 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
                     InertTypeVerification.Instance,
                     new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
                     InertFileLists.Instance,
-                    owner.directory,
                     new FixedPoolAssignments(),
-                    new PoolCalls(() => owner.directory),
+                    new PoolFailures(),
                     new PooledBindings(),
                     TimeProvider.System,
                     owner.Egress,
@@ -196,11 +185,9 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
             var view = Substitute.For<IConfigView<PluginTypeState>>();
             view.TryGet().Returns((PluginTypeState?)null);
             return new PluginPoolService(
-                db, Substitute.For<IAuthorizationService>(), clock, registry, owner.directory, view, DeploymentCapabilities.All,
-                owner.directory, Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
-                Substitute.For<IPoolPlacements>(), new PoolFailures(),
-            new Reeve.Infrastructure.Cluster.ReplicaIdentity("replica-A"), () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement(),
-                Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), new PoolTokenProtector(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>(), () => Reeve.Tests.Shared.NoPoolClients.Instance);
+                db, Substitute.For<IAuthorizationService>(), clock, registry, view, DeploymentCapabilities.All,
+                Substitute.For<IPoolPlacements>(), new PoolFailures(), new FixedPartsPlacement(),
+                Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), new PoolTokenProtector(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>(), () => owner.clients);
         }
     }
 }

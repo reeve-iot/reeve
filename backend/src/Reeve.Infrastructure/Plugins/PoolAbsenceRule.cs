@@ -1,16 +1,15 @@
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed record PoolAbsence(string PoolId, PoolPresence Presence);
+public sealed record PoolAbsence(string PoolId);
 
 public sealed class PoolAbsenceRule(
     PluginRegistry pluginRegistry,
     IPoolAssignments assignments,
-    IPoolPresence poolPresence,
-    TimeProvider time,
-    HostStartMoment hostStart)
+    Func<IPoolClientRoster> clients)
 {
     public PoolAbsence? Of(string pluginTypeId, StandingPluginFault? standing)
     {
@@ -20,12 +19,7 @@ public sealed class PoolAbsenceRule(
             return null;
         if (standing is not null && !Carries(pluginTypeId, standing))
             return null;
-        var present = poolPresence.Of(poolId);
-        if (present.Replica is not null)
-            return null;
-        if (!present.EverPublished && StillComingUp())
-            return null;
-        return new PoolAbsence(poolId, present);
+        return clients().Connected().Any(pool => string.Equals(pool.PoolId, poolId, StringComparison.Ordinal)) ? null : new PoolAbsence(poolId);
     }
 
     public string? PooledPoolOf(string pluginTypeId) =>
@@ -38,7 +32,4 @@ public sealed class PoolAbsenceRule(
         pluginRegistry.Find(pluginTypeId) is PooledPluginFactory
         && assignments.PoolOf(pluginTypeId) is { } poolId
         && string.Equals(standing.AwayPoolId, poolId, StringComparison.Ordinal);
-
-    private bool StillComingUp() =>
-        hostStart.At is not { } startedAt || time.GetUtcNow() - startedAt < PooledPlugin.FirstDialWindow;
 }

@@ -11,12 +11,7 @@ public sealed class PluginPoolsOptions
 {
     public const string SectionName = "Plugins:Pools";
 
-    public int HeartbeatSeconds { get; set; } = PoolLiveness.DefaultHeartbeatSeconds;
-
     public PoolEgressProxyOptions? EgressProxy { get; set; }
-
-    public TimeSpan SessionGrace() =>
-        TimeSpan.FromSeconds(HeartbeatSeconds) * PoolLiveness.Multiple + PoolDeadlines.SessionEndExit;
 }
 
 public sealed class PoolEgressProxyOptions
@@ -42,6 +37,12 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
         "Managed:Pools is not read: Reeve deploys every plugin pool itself, from Settings > Plugins > Pools, and keeps its token. "
         + "Remove the Managed:Pools section (and every Managed__Pools__ variable) and start again, then deploy the pools you need in the panel.";
 
+    internal const string LeftoverHeartbeatText =
+        "Plugins:Pools:HeartbeatSeconds is not read: a pool and the backend are one Orleans cluster, whose membership decides when a pool is gone. "
+        + "Remove the setting (and Plugins__Pools__HeartbeatSeconds) and start again.";
+
+    private const string HeartbeatKey = PluginPoolsOptions.SectionName + ":HeartbeatSeconds";
+
     private const string ManagedPoolsSection = "Managed:Pools";
 
     private const string KeyPrefix = PluginPoolsOptions.SectionName + ":Default:";
@@ -56,14 +57,14 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
             failures.Add(LeftoverDefaultSettingsText);
         }
 
+        if (configuration[HeartbeatKey] is not null)
+        {
+            failures.Add(LeftoverHeartbeatText);
+        }
+
         if (configuration.GetSection(ManagedPoolsSection).Exists())
         {
             failures.Add(LeftoverManagedPoolsText);
-        }
-
-        if (options.HeartbeatSeconds is < 1 or > 30)
-        {
-            failures.Add($"{PluginPoolsOptions.SectionName}:{nameof(PluginPoolsOptions.HeartbeatSeconds)} must be between 1 and 30 seconds.");
         }
 
         ValidateEgressProxy(failures, options.EgressProxy);

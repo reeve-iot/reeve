@@ -131,64 +131,6 @@ public sealed class OccurrenceLogTests
             .Should().BeTrue();
     }
 
-    [Fact]
-    public void A_repeated_reason_of_the_same_key_is_not_recorded_again()
-    {
-        var log = NewLog();
-        var id = Guid.NewGuid();
-        var first = log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a")!;
-
-        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a").Should().BeNull();
-
-        var kept = log.ForType("zwave").Should().ContainSingle().Subject;
-        kept.Count.Should().Be(1);
-        kept.LatestSequence.Should().Be(first.LatestSequence);
-    }
-
-    [Fact]
-    public void Another_reason_or_another_key_is_recorded()
-    {
-        var log = NewLog();
-        var id = Guid.NewGuid();
-        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a");
-
-        var otherReason = log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "b");
-        var otherVersion = log.RecordUnlessRepeated("zwave", Instance(id), "3.0.0", "b");
-        var otherSubject = log.RecordUnlessRepeated("zwave", Instance(Guid.NewGuid()), "2.0.0", "b");
-        var back = log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a");
-
-        otherReason!.Count.Should().Be(2);
-        otherVersion!.Count.Should().Be(1);
-        otherSubject!.Count.Should().Be(1);
-        back!.Count.Should().Be(3);
-    }
-
-    [Fact]
-    public void A_reason_recorded_the_ordinary_way_counts_as_the_latest_for_the_repeat_check()
-    {
-        var log = NewLog();
-        var id = Guid.NewGuid();
-        log.Record("zwave", Instance(id), "2.0.0", "a");
-
-        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a").Should().BeNull();
-    }
-
-    [Fact]
-    public void A_repeated_reason_is_recorded_again_once_the_stretch_of_its_subject_has_ended()
-    {
-        var log = NewLog();
-        var id = Guid.NewGuid();
-        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a");
-        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a").Should().BeNull();
-
-        log.EndStretch(Instance(Guid.NewGuid()));
-        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a").Should().BeNull("another subject's stretch ended");
-
-        log.EndStretch(Instance(id));
-        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a")!.Count.Should().Be(2);
-        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a").Should().BeNull("the new stretch is under way");
-    }
-
     private sealed class MutableClock(DateTimeOffset now) : ISystemClock
     {
         public DateTimeOffset UtcNow { get; set; } = now;

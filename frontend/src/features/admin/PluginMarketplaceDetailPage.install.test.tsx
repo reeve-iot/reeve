@@ -116,12 +116,10 @@ const poolFixture = {
   name: 'Default pool',
   connected: true,
   since: '2026-05-20T10:00:00Z',
-  replicaId: null,
   build: '1.0.0',
   types: [],
   requiredProcesses: 1,
   isDefault: true,
-  hostReplicaId: null,
 }
 
 const installedFixture = () => detailFixture({

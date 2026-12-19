@@ -13,7 +13,7 @@ public sealed class PoolBackendClient(HttpClient http, Uri backend, string token
     public string TokenFingerprint { get; } = PoolTokenFingerprint.OfToken(token);
 
     internal static PoolBackendClient ForSettings(PoolConnectSettings settings, HttpClient http, Action<int> exit) =>
-        new(http, settings.BackendHttpBase, settings.Token, exit);
+        new(http, settings.Url, settings.Token, exit);
 
     public Task<PoolBackendReply.Succeeded> PostAsync(string route, CancellationToken cancellationToken) =>
         SucceededAsync(route, null, cancellationToken);

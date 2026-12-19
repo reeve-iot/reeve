@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
-internal sealed class RecordingScopes : IPooledScopes
+internal sealed class RecordingReleases : IPoolTypeReleases
 {
     private readonly TaskCompletionSource<string> released = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -15,14 +15,13 @@ internal sealed class RecordingScopes : IPooledScopes
 
     public Func<Exception>? ReleaseFault { get; set; }
 
-    public Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    public Task ReleaseTypeAsync(string pluginTypeId, CancellationToken cancellationToken)
+    public Task ReleaseEverywhereAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
         released.TrySetResult(pluginTypeId);
         return ReleaseFault is { } fault ? Task.FromException(fault()) : Task.CompletedTask;
     }
+
+    public Task ReleaseOutsideAssignedPoolAsync(IEnumerable<string> pluginTypeIds, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 public sealed class PooledTypeReleaseTests : IDisposable
@@ -30,7 +29,7 @@ public sealed class PooledTypeReleaseTests : IDisposable
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly PooledPartsRig rig = new();
-    private readonly RecordingScopes scopes = new();
+    private readonly RecordingReleases scopes = new();
     private readonly RecordingLog<PooledTypeRelease> log = new();
 
     public void Dispose() => rig.Dispose();
@@ -81,17 +80,6 @@ public sealed class PooledTypeReleaseTests : IDisposable
     }
 
     [Fact]
-    public async Task The_release_of_an_uninstalled_type_reaches_the_pool_the_type_runs_in()
-    {
-        await using var pool = await ScopeRig.StartAsync();
-        var release = rig.Release(pool.Scopes, rig.Registrar(), log);
-
-        release.Release(ScopeRig.TypeId);
-
-        (await pool.FirstRelease.WaitAsync(HangGuard)).PluginTypeId.Should().Be(ScopeRig.TypeId);
-    }
-
-    [Fact]
     public async Task An_uninstall_of_any_native_type_releases_it_in_the_pool()
     {
         var release = rig.Release(scopes, rig.Registrar(), log);
@@ -115,16 +103,15 @@ public sealed class PooledTypeReleaseTests : IDisposable
         log.At(LogLevel.Warning).Should().ContainSingle().Which.Should().Contain("pool-fixture");
     }
 
-    private sealed class CheckingScopes(Action onRelease) : IPooledScopes
+    private sealed class CheckingScopes(Action onRelease) : IPoolTypeReleases
     {
         private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task Released => released.Task;
 
-        public Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public Task ReleaseOutsideAssignedPoolAsync(IEnumerable<string> pluginTypeIds, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public Task ReleaseTypeAsync(string pluginTypeId, CancellationToken cancellationToken)
+        public Task ReleaseEverywhereAsync(string pluginTypeId, CancellationToken cancellationToken)
         {
             onRelease();
             released.TrySetResult();
@@ -145,30 +132,4 @@ public sealed class PooledTypeReleaseTests : IDisposable
         public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config) => throw new NotSupportedException();
     }
 
-    [Fact]
-    public async Task The_release_of_an_uninstalled_type_reaches_every_published_pool()
-    {
-        await using var pool = await ScopeRig.StartAsync();
-        var second = pool.AddPool("second");
-        await second.PublishAsync();
-        pool.Assignments.Assign(ScopeRig.TypeId, "second");
-
-        await pool.Scopes.ReleaseTypeAsync(ScopeRig.TypeId, CancellationToken.None).WaitAsync(HangGuard);
-
-        pool.ReleasedIn.Select(release => release.PoolId).Should().BeEquivalentTo([PoolIds.Default, "second"]);
-        pool.ReleasedIn.Should().OnlyContain(release => release.Request.PluginTypeId == ScopeRig.TypeId);
-    }
-
-    [Fact]
-    public async Task The_release_of_an_uninstalled_type_reaches_only_the_published_pool_when_the_other_has_no_replica()
-    {
-        await using var pool = await ScopeRig.StartAsync();
-        var second = pool.AddPool("second");
-        await second.PublishAsync();
-        await second.LoseAsync();
-
-        await pool.Scopes.ReleaseTypeAsync(ScopeRig.TypeId, CancellationToken.None).WaitAsync(HangGuard);
-
-        pool.ReleasedIn.Should().ContainSingle().Which.PoolId.Should().Be(PoolIds.Default);
-    }
 }

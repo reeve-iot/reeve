@@ -17,7 +17,7 @@ internal sealed partial class PoolConnectSettings
     internal const string PoolIdShape = @"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z";
 
     internal static readonly string RefusedStartText =
-        $"Reeve.PluginHost takes no arguments and runs only as a pool that connects to a backend: set {PoolIdVariable}, {UrlVariable}, {FilesDirectoryVariable}, {PoolSiloEndpointSettings.SiloPortVariable}, {PoolSiloEndpointSettings.GatewayPortVariable} and a token ({TokenVariable} or {TokenFileVariable}) to start it.";
+        $"Reeve.PluginHost takes no arguments and runs only as a pool that joins the cluster of a backend: set {PoolIdVariable}, {UrlVariable}, {FilesDirectoryVariable}, {PoolSiloEndpointSettings.SiloPortVariable}, {PoolSiloEndpointSettings.GatewayPortVariable} and a token ({TokenVariable} or {TokenFileVariable}) to start it.";
 
     private const char FirstVisibleAscii = '!';
     private const char LastVisibleAscii = '~';
@@ -36,8 +36,6 @@ internal sealed partial class PoolConnectSettings
     public Uri Url { get; }
 
     public string Token { get; }
-
-    public Uri BackendHttpBase => new UriBuilder(Url) { Scheme = Url.Scheme == "wss" ? Uri.UriSchemeHttps : Uri.UriSchemeHttp }.Uri;
 
     public PoolFileDirectory FilesDirectory { get; }
 
@@ -115,8 +113,8 @@ internal sealed partial class PoolConnectSettings
 
         var scheme = parsed.Scheme switch
         {
-            "ws" or "http" => "ws",
-            "wss" or "https" => "wss",
+            "ws" or "http" => Uri.UriSchemeHttp,
+            "wss" or "https" => Uri.UriSchemeHttps,
             _ => null,
         };
         if (scheme is null)

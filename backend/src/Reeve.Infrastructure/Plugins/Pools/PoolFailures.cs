@@ -1,4 +1,3 @@
-using Reeve.Application.ReplicaStatus;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -40,23 +39,22 @@ public sealed class PoolFailures
             poolId,
             absence: Absent(poolId));
 
-    public string PoolNotRunningHealth(string poolId, PoolPresence presence) =>
-        presence.EverPublished
-            ? $"{PooledCallFailures.NotConnected(poolId)} Its last session ended at {presence.Since:u}."
-            : $"{PooledCallFailures.NotConnected(poolId)} It has not connected since the backend started.";
-
-    public string NoReplicaHostsHealth(string poolId) =>
-        $"{PooledCallFailures.NotConnected(poolId)} {char.ToUpperInvariant(ClusterPoolAbsence.NoHostText[0])}{ClusterPoolAbsence.NoHostText[1..]}.";
+    public string PoolNotRunningHealth(string poolId) => PooledCallFailures.NotConnected(poolId);
 
     public string PoolNotRunningText(string poolId) => PooledCallFailures.NotConnected(poolId);
-
-    public string PoolEndedReason(string poolId) => "its session ended";
 
     public PooledPluginCallException DescribeOverran(string pluginTypeId, string poolId, TimeSpan budget) =>
         PooledCallFailures.Verification(
             PoolCallCodes.DeadlineExceeded,
             $"The plugin type '{pluginTypeId}' could not be verified: the pool '{poolId}' did not describe it within {budget.TotalSeconds:0} s.",
             poolId);
+
+    public PooledPluginCallException PoolNotRegisteredForVerification(string pluginTypeId, string poolId) =>
+        PooledCallFailures.Verification(
+            PoolCallCodes.SessionEnded,
+            $"The plugin type '{pluginTypeId}' could not be verified: this backend replica is not registered with the pool '{poolId}' yet, so the pool cannot fetch the build from it. Try again in a few seconds.",
+            poolId,
+            Absent(poolId));
 
     public PooledPluginCallException PoolEndedDuringVerification(string pluginTypeId, string poolId) =>
         PooledCallFailures.Verification(

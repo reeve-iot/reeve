@@ -8,6 +8,7 @@ using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Envelope;
 
@@ -41,6 +42,14 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
     }
 
     public Task FeedAsync(Guid instanceId, FeedDelivery delivery) => grainsOf(ConnectedOf(clients.For(poolId)).Client).FeedAsync(instanceId, delivery);
+
+    public async Task<PluginTypeDescriptor> DescribeAsync(TypeDescribe request, TimeSpan deadline, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var connected = ConnectedOf(clients.For(poolId));
+        var result = await EnvelopeSend.RunAsync(_ => grainsOf(connected.Client).DescribeAsync(poolId, request), deadline, clock, cancellationToken, connected.Lost).ConfigureAwait(false);
+        return Deserialize(Settle(result, connected.Lost.IsCancellationRequested), PoolPluginJson.Default.PluginTypeDescriptor);
+    }
 
     public bool IsConnected => clients.For(poolId) is PoolClientResult.Connected { Lost.IsCancellationRequested: false };
 

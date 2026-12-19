@@ -21,14 +21,14 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
         Channel.CreateUnbounded<Change>(new UnboundedChannelOptions { SingleReader = true });
     private readonly IServiceScopeFactory _scopes;
     private readonly bool _clustered;
-    private readonly IPoolHostRule _poolHostRule;
+    private readonly IPooledCopyRule _poolHostRule;
     private readonly ILogger<PluginInstanceOutageRecorder> _logger;
 
     public PluginInstanceOutageRecorder(
         PluginRuntimeRecords records,
         IServiceScopeFactory scopes,
         IOwnershipCoordinationMode coordination,
-        IPoolHostRule poolHostRule,
+        IPooledCopyRule poolHostRule,
         ILogger<PluginInstanceOutageRecorder> logger)
     {
         _scopes = scopes;

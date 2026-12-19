@@ -61,7 +61,7 @@ describe('pool fields of the plugin contracts', () => {
   it('parses a pool that carries no types as holding none', () => {
     const parsed = pluginPoolResponseSchema.parse({
       id: 'default', name: 'Default', connected: true,
-      since: null, replicaId: null, build: null,
+      since: null, build: null,
     })
     expect(parsed.types).toEqual([])
   })
@@ -69,31 +69,15 @@ describe('pool fields of the plugin contracts', () => {
   it('parses a pool that carries no required process count as requiring one', () => {
     const parsed = pluginPoolResponseSchema.parse({
       id: 'default', name: 'Default', connected: true,
-      since: null, replicaId: null, build: null,
+      since: null, build: null,
     })
     expect(parsed.requiredProcesses).toBe(1)
-  })
-
-  it('parses a pool that carries no host as hosted by no replica', () => {
-    const parsed = pluginPoolResponseSchema.parse({
-      id: 'garage', name: 'Garage', connected: false,
-      since: null, replicaId: null, build: null,
-    })
-    expect(parsed.hostReplicaId).toBeNull()
-  })
-
-  it('parses the replica that hosts a pool', () => {
-    const parsed = pluginPoolResponseSchema.parse({
-      id: 'garage', name: 'Garage', connected: true,
-      since: null, replicaId: null, build: null, hostReplicaId: 'reeve-1',
-    })
-    expect(parsed.hostReplicaId).toBe('reeve-1')
   })
 
   it('parses a pool whose absence raises no alert', () => {
     const parsed = pluginPoolResponseSchema.parse({
       id: 'garage', name: 'Garage', connected: false,
-      since: null, replicaId: null, build: null, requiredProcesses: 0,
+      since: null, build: null, requiredProcesses: 0,
     })
     expect(parsed.requiredProcesses).toBe(0)
   })
@@ -101,13 +85,13 @@ describe('pool fields of the plugin contracts', () => {
   it('parses the types of a pool with their instances', () => {
     const parsed = pluginPoolResponseSchema.parse({
       id: 'garage', name: 'Garage', connected: true,
-      since: null, replicaId: null, build: null,
+      since: null, build: null,
       types: [{
         pluginTypeId: 'x', displayName: null,
-        instances: [{ instanceId: '5b2f6a3e-8c1d-4f6e-9a7b-0c1d2e3f4a5b', name: 'Hall', enabled: true, runningPoolId: null, moveRefusal: 'refused' }],
+        instances: [{ instanceId: '5b2f6a3e-8c1d-4f6e-9a7b-0c1d2e3f4a5b', name: 'Hall', enabled: true, runningPoolId: null}],
       }],
     })
-    expect(parsed.types?.[0].instances[0].moveRefusal).toBe('refused')
+    expect(parsed.types?.[0].instances[0].runningPoolId).toBeNull()
   })
 })
 

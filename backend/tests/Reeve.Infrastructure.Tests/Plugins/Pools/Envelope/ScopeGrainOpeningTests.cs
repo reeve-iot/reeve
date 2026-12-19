@@ -190,13 +190,13 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
     }
 
     private static void RegisterScopeTargets(PoolHandlerRegistry handlers) =>
-        handlers.Handle("test.scope.probe", PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, (_, context, _) =>
+        handlers.Handle("test.scope.probe", PoolProtocolJson.Default.PoolEmpty, PoolPingJson.Default.PoolPingResponse, (_, context, _) =>
             Task.FromResult(new PoolPingResponse(1, $"{context.Meta[PoolRequestMeta.Binding]}|{context.Meta[PoolRequestMeta.Subject]}|{context.Meta[PoolRequestMeta.Type]}")));
 
     private static ScopeOpen Open(PooledBinding binding, string home) => new(binding.BindingId, ScopeKind.Flow, home, Opening, binding.SubjectId, false);
 
     private Task<PoolPingResponse> Probe(BackendReplica replica, PooledBinding binding) =>
-        replica.Caller().CallAsync("test.scope.probe", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(Guard);
+        replica.Caller().CallAsync("test.scope.probe", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolPingJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(Guard);
 
     private async Task<BackendReplica> BackendAsync(string replicaId)
     {

@@ -125,7 +125,7 @@ public sealed class PoolHostObserverTests
     [Fact]
     public async Task A_host_call_beyond_the_inbound_limit_of_a_session_is_answered_busy()
     {
-        var limit = new PoolSessionOptions().MaxConcurrentInbound;
+        var limit = PoolCallLimits.MaxConcurrentInbound;
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new SemaphoreSlim(0);
         var observer = Observer(async (_, _) =>

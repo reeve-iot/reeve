@@ -2196,17 +2196,6 @@ refuses "(pool-6) backend.extraEnv with a proxy setting is refused in any letter
 refuses "(pool-6) backend.extraEnv with a proxy setting is refused on a clustered backend too" "a setting the chart owns or the backend refuses" \
   "${SETS[@]}" --set replicaCount=2 --set-json "backend.extraEnv=$po_env_proxy"
 
-po_ing="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=true -s templates/ingress.yaml 2>&1)"
-po_long="$(doc "$po_ing" Ingress 'rel-reeve-long$')"
-po_short="$(doc "$po_ing" Ingress 'rel-reeve$')"
-if grep -qx '          - path: /ws/pools' <<<"$po_long" \
-  && grep -q 'name: rel-reeve-backend' <<<"$(awk '/- path: \/ws\/pools$/ { p = 1; next } p && /- path:/ { exit } p' <<<"$po_long")" \
-  && ! grep -q '/ws/pools' <<<"$po_short"; then
-  ok "(pool-7) /ws/pools is in the long Ingress, to the backend, and not in the ordinary one"
-else
-  bad "(pool-7) /ws/pools must be in the long Ingress to the backend and not in the ordinary one"
-fi
-
 if po_pkg="$(sh "$CHART/../package-chart.sh" v0.0.1 "$TMP/pool-package" 2>/dev/null)" && [[ -f "$po_pkg" ]]; then
   ok "(pool-8) package-chart.sh still finds its two empty image tags and packages the chart"
 else

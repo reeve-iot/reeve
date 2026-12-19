@@ -8,6 +8,8 @@ internal interface IPoolGrains
     Task<CallResult> CallAsync(PoolCallRoute route, PoolCall call, CancellationToken cancellationToken);
 
     Task FeedAsync(Guid instanceId, FeedDelivery delivery);
+
+    Task<CallResult> DescribeAsync(string poolId, TypeDescribe request);
 }
 
 internal sealed class ClusterClientGrains(IGrainFactory grains) : IPoolGrains
@@ -20,6 +22,8 @@ internal sealed class ClusterClientGrains(IGrainFactory grains) : IPoolGrains
     };
 
     public Task FeedAsync(Guid instanceId, FeedDelivery delivery) => grains.GetGrain<IPluginInstanceGrain>(instanceId).Feed(delivery);
+
+    public Task<CallResult> DescribeAsync(string poolId, TypeDescribe request) => grains.GetGrain<IPoolSupervisorGrain>(poolId).Describe(request);
 }
 
 internal interface IPoolScopeGrains

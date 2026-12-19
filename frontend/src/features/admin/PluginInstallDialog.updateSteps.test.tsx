@@ -257,7 +257,7 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
         { pluginTypeId: WIZARD_PLUGIN_TYPE, displayName: 'Coordinator', description: '', category: 'x', instanceCount: 1, isLoaded: true, loadError: null, configurationSchema: [], poolId: null, runsInPool: true },
       ])),
       http.get('/api/plugins/pools', () => HttpResponse.json([
-        { id: 'attic', name: 'attic pool', connected: true, since: '2026-05-20T10:00:00Z', replicaId: null, build: '1.0.0', types: [], requiredProcesses: 1, hostReplicaId: null, isDefault: false },
+        { id: 'attic', name: 'attic pool', connected: true, since: '2026-05-20T10:00:00Z', build: '1.0.0', types: [], requiredProcesses: 1, isDefault: false },
       ])),
     )
     const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)

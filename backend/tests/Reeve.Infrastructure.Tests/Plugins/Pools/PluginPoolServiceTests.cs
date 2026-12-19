@@ -28,7 +28,6 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -63,12 +62,8 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly IConfigView<PluginTypeState> stateView = Substitute.For<IConfigView<PluginTypeState>>();
     private readonly IPooledTypeVerification verification = Substitute.For<IPooledTypeVerification>();
     private readonly FakeTimeProvider time = new(Now);
-    private readonly PoolReplicaDirectory directory;
-    private readonly IOwnershipCoordinationMode coordination = Substitute.For<IOwnershipCoordinationMode>();
     private readonly FakeClientRoster clientRoster = new();
     private readonly PluginPoolsOptions poolsOptions = new();
-    private readonly RecordingSessions sessions;
-    private readonly List<IDisposable> publications = [];
     private readonly ServiceProvider auditServices = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
     private readonly string assemblyPath = Path.GetTempFileName();
     private readonly Guid actor = Guid.NewGuid();
@@ -80,12 +75,6 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly IWorkloadOperationsService workloadOperations = Substitute.For<IWorkloadOperationsService>();
     private readonly IActiveWorkloadIntentProvider activeIntents = Substitute.For<IActiveWorkloadIntentProvider>();
     private static readonly Guid EdgeApplication = Guid.Parse("6f0c3f0e-1c55-4a0e-9a8f-0b6f6d1d1e01");
-    private readonly IPoolHostTable hostTable = Substitute.For<IPoolHostTable>();
-    private readonly FixedPoolHostRule hostRule = FixedPoolHostRule.Never();
-    private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
-    private readonly IReplicaIdentity identity = new ReplicaIdentity("reeve-0");
-    private readonly IPoolTypeForward typeForward = Substitute.For<IPoolTypeForward>();
-    private readonly Reeve.Infrastructure.Cluster.ReplicaProcessIdentity processIdentity = new(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
     private readonly FixedPartsPlacement partsPlacement = new();
     private readonly string databaseName = $"pool-assign-{Guid.NewGuid():N}";
     private readonly Microsoft.EntityFrameworkCore.Storage.InMemoryDatabaseRoot databaseRoot = new();
@@ -95,8 +84,6 @@ public sealed class PluginPoolServiceTests : IDisposable
         db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(databaseName, databaseRoot)
             .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
-        directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, time);
-        sessions = new RecordingSessions(db, poolsOptions);
         workloadOperations.RestartAsync(default, default)
             .ReturnsForAnyArgs(WorkloadOperationResult.Success(Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstanceState.Deploying));
         applications.RemovePluginPoolAsync(default, default, null!, default).ReturnsForAnyArgs(async call =>
@@ -108,7 +95,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         stateView.TryGet().Returns((PluginTypeState?)null);
         verification.EnsureAsync(default!, default!, default).ReturnsForAnyArgs(Task.CompletedTask);
         var pooled = PooledFactories
-            .FactoriesOver(directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: verification)
+            .FactoriesOver(new PooledBindings(), TimeProvider.System, verification: verification)
             .Create(TypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration);
         registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
@@ -123,11 +110,6 @@ public sealed class PluginPoolServiceTests : IDisposable
 
     public void Dispose()
     {
-        foreach (var publication in publications)
-        {
-            publication.Dispose();
-        }
-
         auditServices.Dispose();
         db.Dispose();
         File.Delete(assemblyPath);
@@ -282,17 +264,6 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_pool_that_only_its_silo_serves_takes_the_assignment_here_without_a_session_and_without_verification()
-    {
-        clientRoster.Connect("edge");
-
-        await AssignAsync("edge");
-
-        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
-        (await db.PluginPoolAssignments.SingleAsync(assignment => assignment.PluginTypeId == TypeId)).PoolId.Should().Be("edge");
-    }
-
-    [Fact]
     public async Task A_pool_named_default_that_is_not_connected_is_refused_as_not_connected()
     {
         await AddDefaultRowAsync();
@@ -388,40 +359,6 @@ public sealed class PluginPoolServiceTests : IDisposable
         await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
         (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("far");
         (await db.AuditEntries.CountAsync()).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_kept_refusal_of_a_pool_that_connects_from_outside_says_what_ends_it_in_the_assignments_refusal()
-    {
-        var (service, _) = ServiceOverARefusingEdgePool();
-
-        var act = () => AssignAsync("edge", service);
-
-        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
-        refused.Code.Should().Be(PoolAssignmentRefusals.VerificationRefusedCode);
-        refused.Message.Should().EndWith(KeptSentence);
-        await AssertNothingWrittenAsync();
-    }
-
-    [Fact]
-    public async Task An_assignment_answered_from_a_refusal_already_kept_carries_the_sentence_without_a_second_describe()
-    {
-        var (service, caller) = ServiceOverARefusingEdgePool();
-        await FluentActions.Awaiting(() => AssignAsync("edge", service)).Should().ThrowAsync<PoolAssignmentRefusedException>();
-
-        var act = () => AssignAsync("edge", service);
-
-        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
-        refused.Code.Should().Be(PoolAssignmentRefusals.VerificationRefusedCode);
-        refused.Message.Should().EndWith(KeptSentence);
-        await caller.Received(1).CallAsync(
-            LifecycleTargets.Describe,
-            Arg.Any<DescribeTypeRequest>(),
-            Arg.Any<JsonTypeInfo<DescribeTypeRequest>>(),
-            Arg.Any<JsonTypeInfo<PluginTypeDescriptor>>(),
-            Arg.Any<PoolCallOptions>(),
-            Arg.Any<CancellationToken>());
-        await AssertNothingWrittenAsync();
     }
 
     [Fact]
@@ -552,7 +489,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, new PoolFailures(), identity, () => hostTable, () => new PoolHostRefusals(hostRule, () => hostTable, generations, processIdentity), () => NoAssignmentForward.Instance, new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance);
+        var service = new PluginPoolService(unusable, authz, clock, registry, stateView, DeploymentCapabilities.All, placements, new PoolFailures(), new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance);
 
         var act = () => AssignAsync(poolId, service);
 
@@ -670,402 +607,6 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         await act.Should().ThrowAsync<PluginTypeNotFoundException>();
         (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("far");
-    }
-
-    [Fact]
-    public async Task A_move_of_a_type_whose_pool_lost_its_session_less_than_the_grace_ago_is_refused_and_writes_nothing()
-    {
-        await AddDefaultRowAsync();
-        PublishPool(PoolIds.Default);
-        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now.AddDays(-1)));
-        await db.SaveChangesAsync();
-        sessions.InGrace.Add("edge");
-        poolsOptions.HeartbeatSeconds = 10;
-
-        var act = () => AssignAsync(PoolIds.Default);
-
-        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
-        refused.Code.Should().Be(PoolAssignmentRefusals.PoolInGraceCode);
-        refused.Message.Should().Be(
-            $"The pool 'edge' lost its session; its instances are freed 45 seconds after that. Try again then.");
-        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
-        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
-        (await db.AuditEntries.CountAsync()).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_move_of_a_type_whose_pool_is_not_in_its_grace_is_not_refused_for_the_grace()
-    {
-        await AddDefaultRowAsync();
-        PublishPool(PoolIds.Default);
-        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now.AddDays(-1)));
-        await db.SaveChangesAsync();
-        sessions.InGrace.Add("far");
-
-        await AssignAsync(PoolIds.Default);
-
-        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be(PoolIds.Default);
-    }
-
-    [Fact]
-    public async Task A_pool_is_created_on_a_clustered_host()
-    {
-        coordination.IsClustered.Returns(true);
-
-        var created = await DeployAsync(Sut(), "garage", "Garage").WaitAsync(HangGuard);
-
-        created.Id.Should().Be("garage");
-        (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "garage")).Name.Should().Be("Garage");
-    }
-
-    [Fact]
-    public async Task An_assignment_to_a_pool_another_replica_hosts_is_forwarded_to_the_host_of_the_pool_under_the_actor_and_writes_nothing_here()
-    {
-        coordination.IsClustered.Returns(true);
-        hostRule.HostedElsewhere("edge");
-        ForwardAnswers(PoolTypeForwardWire.WriteAssignAnswer());
-
-        await AssignAsync("edge");
-
-        await typeForward.Received(1).ForwardAsync(
-            new PoolTypeForwardDestination("edge", TypeId),
-            PoolTypeForwardOperations.PoolAssign,
-            Arg.Is<JsonElement>(body => PoolTypeForwardWire.ReadAssignRequest(body) == new PoolTypeAssignRequest(actor, CapabilityCaller.Actor)),
-            PoolForwardBudget.Assign,
-            Arg.Any<CancellationToken>());
-        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
-        await AssertNothingWrittenAsync();
-    }
-
-    [Fact]
-    public async Task A_mistyped_pool_is_answered_pool_unknown_without_a_forward()
-    {
-        coordination.IsClustered.Returns(true);
-        hostRule.HostedElsewhere("nope");
-        HostsAre(new PoolHost("nope", "reeve-1", Guid.NewGuid(), Guid.NewGuid(), Now, "9.9.9", []));
-
-        var refused = (await ((Func<Task>)(() => AssignAsync("nope"))).Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
-
-        refused.Code.Should().Be(PoolAssignmentRefusals.PoolUnknownCode);
-        typeForward.ReceivedCalls().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task An_assignment_already_in_place_costs_no_forward()
-    {
-        coordination.IsClustered.Returns(true);
-        hostRule.HostedElsewhere("edge");
-        HostsAre(new PoolHost("edge", "reeve-1", Guid.NewGuid(), Guid.NewGuid(), Now, "9.9.9", []));
-        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now.AddDays(-1)));
-        await db.SaveChangesAsync();
-
-        await AssignAsync("edge");
-
-        typeForward.ReceivedCalls().Should().BeEmpty();
-        (await db.AuditEntries.CountAsync()).Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData(PoolAssignmentRefusals.TypeNotOfferedCode)]
-    [InlineData(PoolAssignmentRefusals.TypeNotPooledCode)]
-    [InlineData(PoolAssignmentRefusals.PoolUnknownCode)]
-    [InlineData(PoolAssignmentRefusals.PoolNotConnectedCode)]
-    [InlineData(PoolAssignmentRefusals.PoolNotAnsweringCode)]
-    [InlineData(PoolAssignmentRefusals.VerificationRefusedCode)]
-    [InlineData(PoolAssignmentRefusals.AssignmentChangedCode)]
-    [InlineData(PoolAssignmentRefusals.PoolInGraceCode)]
-    [InlineData(PoolAssignmentRefusals.NotPoolHostCode)]
-    [InlineData(PoolAssignmentRefusals.EgressProxyNotConfiguredCode)]
-    [InlineData(FeatureManagedException.ErrorCode)]
-    [InlineData(CapabilitySwitchedOffException.ErrorCode)]
-    public async Task Each_refusal_of_the_host_reaches_the_caller_with_its_code_and_text(string code)
-    {
-        ForwardedAssignment();
-        ForwardFails(new PooledPluginCallException(code, "host text"));
-
-        var refused = (await ((Func<Task>)(() => AssignAsync("edge"))).Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
-
-        (refused.Code, refused.Message).Should().Be((code, "host text"));
-        await AssertNothingWrittenAsync();
-    }
-
-    [Fact]
-    public async Task A_type_the_host_does_not_know_is_rebuilt_as_not_found()
-    {
-        ForwardedAssignment();
-        ForwardFails(new PooledPluginCallException(PoolAssignCodes.TypeNotFound, "host text"));
-
-        var act = () => AssignAsync("edge");
-
-        (await act.Should().ThrowAsync<PluginTypeNotFoundException>()).Which.Message.Should().Contain(TypeId);
-    }
-
-    [Fact]
-    public async Task A_permission_refused_at_the_host_is_rebuilt_as_unauthorized_with_the_host_text()
-    {
-        ForwardedAssignment();
-        ForwardFails(new PooledPluginCallException(PoolAssignCodes.Forbidden, "host text"));
-
-        var act = () => AssignAsync("edge");
-
-        (await act.Should().ThrowAsync<UnauthorizedAccessException>()).Which.Message.Should().Be("host text");
-    }
-
-    [Fact]
-    public async Task Files_the_host_cannot_read_are_rebuilt_as_the_error_that_names_the_file()
-    {
-        ForwardedAssignment();
-        ForwardFails(new PooledPluginCallException(PluginFilesUnreadableException.Code, "The file 'bin/Acme.dll' cannot be read."));
-
-        var act = () => AssignAsync("edge");
-
-        (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which.Message.Should().Contain("bin/Acme.dll");
-    }
-
-    [Theory]
-    [InlineData(PoolForwardCodes.NotHost)]
-    [InlineData(PoolForwardCodes.HostFenced)]
-    [InlineData(PoolForwardCodes.BuildMismatch)]
-    [InlineData(PoolForwardCodes.NotTaken)]
-    [InlineData(PoolForwardCodes.Refused)]
-    [InlineData(PoolTypeForwardCodes.RequestTooLarge)]
-    public async Task A_forward_that_ran_nothing_is_answered_with_its_own_code(string code)
-    {
-        ForwardedAssignment();
-        ForwardFails(new PooledPluginCallException(code, "Nothing ran. relay text"));
-
-        var refused = (await ((Func<Task>)(() => AssignAsync("edge"))).Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
-
-        (refused.Code, refused.Message).Should().Be((code, "Nothing ran. relay text"));
-        PoolAssignmentRefusals.IsForwardRefusal(refused.Code).Should().BeTrue();
-    }
-
-    [Theory]
-    [InlineData(PoolForwardCodes.Failed)]
-    [InlineData(PoolTypeForwardCodes.ResponseTooLarge)]
-    [InlineData("a_code_the_host_did_not_map")]
-    public async Task A_forward_that_may_have_run_is_answered_unconfirmed(string code)
-    {
-        ForwardedAssignment();
-        ForwardFails(new PooledPluginCallException(code, "relay text"));
-
-        await AssertUnconfirmedAsync();
-    }
-
-    [Fact]
-    public async Task A_forward_that_ends_at_its_deadline_is_answered_unconfirmed()
-    {
-        ForwardedAssignment();
-        ForwardFails(new TimeoutException("not confirmed"));
-
-        await AssertUnconfirmedAsync();
-    }
-
-    [Fact]
-    public async Task An_answer_of_the_host_that_cannot_be_read_is_answered_unconfirmed()
-    {
-        ForwardedAssignment();
-        ForwardAnswers(JsonDocument.Parse("[]").RootElement.Clone());
-
-        await AssertUnconfirmedAsync();
-    }
-
-    [Fact]
-    public async Task A_caller_that_stops_waiting_for_the_forward_is_not_told_it_was_unconfirmed()
-    {
-        ForwardedAssignment();
-        ForwardFails(new OperationCanceledException());
-
-        var act = () => AssignAsync("edge");
-
-        await act.Should().ThrowAsync<OperationCanceledException>();
-    }
-
-    [Fact]
-    public async Task The_grace_of_the_current_pool_held_here_does_not_stop_a_forwarded_move()
-    {
-        ForwardedAssignment();
-        ForwardAnswers(PoolTypeForwardWire.WriteAssignAnswer());
-        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "garage", Now.AddDays(-1)));
-        await db.SaveChangesAsync();
-        sessions.InGrace.Add("garage");
-
-        await AssignAsync("edge");
-
-        await typeForward.ReceivedWithAnyArgs(1).ForwardAsync(default!, default!, default, default, default);
-    }
-
-    [Fact]
-    public async Task The_host_refuses_a_move_while_it_holds_the_grace_of_the_current_pool()
-    {
-        PublishPool("edge");
-        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "garage", Now.AddDays(-1)));
-        await db.SaveChangesAsync();
-        sessions.InGrace.Add("garage");
-
-        var act = () => Sut().AssignHereAsync(actor, TypeId, "edge", CapabilityCaller.Actor, CancellationToken.None).WaitAsync(HangGuard);
-
-        (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which.Code.Should().Be(PoolAssignmentRefusals.PoolInGraceCode);
-        typeForward.ReceivedCalls().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task The_host_assigns_a_forwarded_type_without_forwarding_again()
-    {
-        coordination.IsClustered.Returns(true);
-        hostRule.HostedElsewhere("edge");
-        HostsAre(new PoolHost("edge", "reeve-1", Guid.NewGuid(), Guid.NewGuid(), Now, "9.9.9", []));
-        var withoutSession = () => Sut().AssignHereAsync(actor, TypeId, "edge", CapabilityCaller.Actor, CancellationToken.None).WaitAsync(HangGuard);
-
-        (await withoutSession.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which.Code.Should().Be(PoolAssignmentRefusals.NotPoolHostCode);
-        PublishPool("edge");
-        await Sut().AssignHereAsync(actor, TypeId, "edge", CapabilityCaller.Actor, CancellationToken.None).WaitAsync(HangGuard);
-
-        typeForward.ReceivedCalls().Should().BeEmpty();
-        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
-    }
-
-    [Fact]
-    public async Task The_replica_that_hosts_the_pool_assigns_the_type_as_a_host_that_is_not_clustered_does()
-    {
-        coordination.IsClustered.Returns(true);
-        var edge = PublishPool("edge");
-
-        await AssignAsync("edge");
-
-        await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
-        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
-    }
-
-    [Fact]
-    public async Task A_move_to_the_pool_the_backend_launches_is_made_by_any_replica_of_a_clustered_host()
-    {
-        coordination.IsClustered.Returns(true);
-        await AddDefaultRowAsync();
-        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now.AddDays(-1)));
-        await db.SaveChangesAsync();
-        PublishPool(PoolIds.Default);
-        hostRule.HostedElsewhere("edge");
-
-        await AssignAsync(PoolIds.Default);
-
-        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be(PoolIds.Default);
-        typeForward.ReceivedCalls().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_pool_the_backend_launches_that_has_no_session_here_stays_not_connected_on_a_clustered_host()
-    {
-        await AddDefaultRowAsync();
-        coordination.IsClustered.Returns(true);
-        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
-        await db.SaveChangesAsync();
-
-        var refused = (await ((Func<Task>)(() => AssignAsync(PoolIds.Default))).Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
-
-        refused.Code.Should().Be(PoolAssignmentRefusals.PoolNotConnectedCode);
-    }
-
-    [Fact]
-    public async Task The_forwarded_assignment_runs_at_the_host_under_the_actor_and_writes_one_audit_entry()
-    {
-        coordination.IsClustered.Returns(true);
-        var edge = PublishPool("edge");
-
-        var answer = await HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
-
-        PoolTypeForwardWire.ReadAssignAnswer(answer).Should().NotBeNull();
-        await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
-        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).Should()
-            .Match<PluginPoolAssignment>(row => row.PluginTypeId == TypeId && row.PoolId == "edge");
-        var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
-        entry.EventType.Should().Be(PluginPoolService.AssignedAuditEvent);
-        entry.UserId.Should().Be(actor);
-    }
-
-    [Fact]
-    public async Task The_forwarded_assignment_is_checked_for_permission_as_the_actor_it_carries()
-    {
-        var forwardedActor = Guid.NewGuid();
-        PublishPool("edge");
-
-        await HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", forwardedActor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
-
-        await authz.Received(1).EnsurePermissionAsync(forwardedActor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>());
-        (await db.AuditEntries.AsNoTracking().SingleAsync()).UserId.Should().Be(forwardedActor);
-    }
-
-    [Fact]
-    public async Task A_capability_switched_off_at_the_host_is_answered_with_its_code()
-    {
-        PublishPool("edge");
-        var service = Sut(DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall));
-
-        var act = () => HostOperation(service).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
-
-        (await act.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(CapabilitySwitchedOffException.ErrorCode);
-        await AssertNothingWrittenAsync();
-    }
-
-    [Fact]
-    public async Task A_refusal_of_the_assignment_at_the_host_leaves_it_as_a_call_failure_with_its_code_and_text()
-    {
-        coordination.IsClustered.Returns(true);
-        hostRule.HostedElsewhere("edge");
-        hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.NotKnown);
-
-        var act = () => HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
-
-        var failure = (await act.Should().ThrowAsync<PoolCallException>()).Which;
-        failure.Code.Should().Be(PoolAssignmentRefusals.NotPoolHostCode);
-        failure.Message.Should().Contain("cannot be told now");
-        await AssertNothingWrittenAsync();
-    }
-
-    [Fact]
-    public async Task A_type_the_host_does_not_know_is_answered_with_the_type_not_found_code()
-    {
-        PublishPool("edge");
-
-        var act = () => HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor, "acme-missing"), CancellationToken.None).WaitAsync(HangGuard);
-
-        (await act.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolAssignCodes.TypeNotFound);
-    }
-
-    [Fact]
-    public async Task A_refused_permission_at_the_host_is_answered_with_the_forbidden_code()
-    {
-        PublishPool("edge");
-        authz.EnsurePermissionAsync(actor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new UnauthorizedAccessException("no")));
-
-        var act = () => HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
-
-        (await act.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolAssignCodes.Forbidden);
-        await AssertNothingWrittenAsync();
-    }
-
-    [Fact]
-    public async Task Files_the_host_cannot_read_are_answered_with_the_unreadable_code()
-    {
-        var edge = PublishPool("edge");
-        verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new PluginFilesUnreadableException("The file 'bin/Acme.dll' cannot be read.")));
-
-        var act = () => HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
-
-        (await act.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginFilesUnreadableException.Code);
-    }
-
-    [Fact]
-    public async Task A_failure_the_host_does_not_map_is_left_to_the_forward_to_answer()
-    {
-        PublishPool("edge");
-        verification.EnsureAsync(default!, default!, default).ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("surprise")));
-
-        var act = () => HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
-
-        await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Theory]
@@ -1228,7 +769,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var refused = await RefusedAsync(() => DeployAsync(Sut(), "garage", "Garage", count));
 
         refused.Code.Should().Be(PoolRequestRefusals.RequiredProcessesInvalidCode);
-        refused.Message.Should().Be("A pool's required process count is 0 (no alert when a pool that connects to a clustered backend is away) or 1.");
+        refused.Message.Should().Be("A pool's required process count is 0 (no alert when the pool is away) or 1.");
         await AssertNoPoolRowAsync("garage");
         (await db.AuditEntries.CountAsync()).Should().Be(0);
     }
@@ -1296,27 +837,23 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         refused.Code.Should().Be(PoolRequestRefusals.PoolUnknownCode);
         refused.Message.Should().Be("The pool 'nowhere' does not exist.");
-        sessions.Closes.Should().BeEmpty();
     }
 
     [Fact]
     public async Task Rotate_is_refused_while_the_pool_is_updated_and_keeps_the_token()
     {
-        sessions.WatchedHash = "hash";
         activeIntents.GetActiveIntentIdAsync(EdgeApplication, Arg.Any<CancellationToken>()).Returns(Guid.NewGuid());
 
         var act = () => Sut().RotateTokenAsync(actor, "edge").WaitAsync(HangGuard);
 
         (await act.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
         (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "edge")).TokenHash.Should().Be("hash");
-        sessions.Closes.Should().BeEmpty();
         await workloadOperations.DidNotReceiveWithAnyArgs().RestartAsync(default, default);
     }
 
     [Fact]
     public async Task Rotate_whose_restart_meets_an_update_that_began_meanwhile_keeps_the_new_token_and_says_it_was_not_restarted()
     {
-        sessions.WatchedHash = "hash";
         var workloadId = Guid.NewGuid();
         var workload = Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.Create(
             workloadId, EdgeApplication, PluginPoolApplication.TypeId, PluginPoolApplication.TypeId, Now);
@@ -1329,13 +866,11 @@ public sealed class PluginPoolServiceTests : IDisposable
         refusal.Code.Should().Be(ApplicationRefusedException.Busy);
         refusal.Message.Should().Contain("has a new token").And.Contain("was not restarted");
         (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "edge")).TokenHash.Should().NotBe("hash");
-        sessions.Closes.Should().ContainSingle();
     }
 
     [Fact]
-    public async Task Rotate_replaces_the_hash_and_the_protected_token_closes_the_live_session_and_restarts_the_pool_s_workloads_with_it()
+    public async Task Rotate_replaces_the_hash_and_the_protected_token_and_restarts_the_pool_s_workloads_with_it()
     {
-        sessions.WatchedHash = "hash";
         var workloadId = Guid.NewGuid();
         var workload = Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.Create(
             workloadId, EdgeApplication, PluginPoolApplication.TypeId, PluginPoolApplication.TypeId, Now);
@@ -1347,11 +882,6 @@ public sealed class PluginPoolServiceTests : IDisposable
         var token = tokens.Unprotect("edge", row.ProtectedToken!);
         (row.TokenHash == PoolTokens.Hash(token)).Should().BeTrue("the stored hash is the hash of the new protected token");
         row.TokenHash.Should().NotBe("hash");
-        var close = sessions.Closes.Should().ContainSingle().Which;
-        close.PoolId.Should().Be("edge");
-        close.Reason.Should().Be(PluginPoolService.TokenRotatedCloseReason);
-        close.RowPresentAtClose.Should().BeTrue("the pool's row still exists after a rotation");
-        close.HashDifferedAtClose.Should().BeTrue("the new hash was saved before the session was closed");
         await workloadOperations.Received(1).RestartAsync(workloadId, Arg.Any<CancellationToken>());
         var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
         entry.EventType.Should().Be(PluginPoolService.TokenRotatedAuditEvent);
@@ -1369,7 +899,6 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         refused.Code.Should().Be(PoolRequestRefusals.PoolNotDeployedCode);
         (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "old")).TokenHash.Should().Be("old-hash");
-        sessions.Closes.Should().BeEmpty();
         await AssertNothingWrittenAsync();
     }
 
@@ -1396,7 +925,6 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         refused.Code.Should().Be(PoolRequestRefusals.PoolUnknownCode);
         refused.Message.Should().Be("The pool 'default' does not exist.");
-        sessions.Closes.Should().BeEmpty();
     }
 
     [Fact]
@@ -1432,7 +960,6 @@ public sealed class PluginPoolServiceTests : IDisposable
             "The pool 'edge' still holds the installed plugin types type-a, type-b, type-c, type-d, type-e, type-f, type-g, type-h, type-i, type-j and 2 more. Move them to another pool in Settings > Plugins > Pools, or uninstall them, before deleting it.");
         (await db.PluginPools.CountAsync(pool => pool.Id == "edge")).Should().Be(1);
         await applications.DidNotReceiveWithAnyArgs().RemovePluginPoolAsync(default, default, null!, default);
-        sessions.Closes.Should().BeEmpty();
         (await db.AuditEntries.CountAsync()).Should().Be(0);
     }
 
@@ -1450,7 +977,6 @@ public sealed class PluginPoolServiceTests : IDisposable
         refused.Message.Should().Contain(PartsTypeId);
         (await db.PluginPools.CountAsync(pool => pool.Id == "edge")).Should().Be(1);
         (await db.PluginPoolAssignments.CountAsync()).Should().Be(1);
-        sessions.Closes.Should().BeEmpty();
     }
 
     [Fact]
@@ -1466,7 +992,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Delete_removes_the_pool_s_application_then_the_row_and_closes_the_session()
+    public async Task Delete_removes_the_pool_s_application_then_the_row()
     {
         var rowPresentAtRemoval = false;
         applications.RemovePluginPoolAsync(actor, EdgeApplication, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
@@ -1483,10 +1009,6 @@ public sealed class PluginPoolServiceTests : IDisposable
         await applications.Received(1).RemovePluginPoolAsync(
             actor, EdgeApplication, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
         await AssertNoPoolRowAsync("edge");
-        var close = sessions.Closes.Should().ContainSingle().Which;
-        close.PoolId.Should().Be("edge");
-        close.Reason.Should().Be(PluginPoolService.DeletedCloseReason);
-        close.RowPresentAtClose.Should().BeFalse("the deletion was saved before the session was closed");
         var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
         entry.EventType.Should().Be(PluginPoolService.DeletedAuditEvent);
         entry.MetadataJson.Should().Contain("edge");
@@ -1502,7 +1024,6 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         (await act.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
         (await db.PluginPools.CountAsync(pool => pool.Id == "edge")).Should().Be(1);
-        sessions.Closes.Should().BeEmpty();
     }
 
     [Fact]
@@ -1523,117 +1044,19 @@ public sealed class PluginPoolServiceTests : IDisposable
         db.PluginPools.Add(new PluginPool("alpha", "Alpha", "hash", Now));
         db.PluginPools.Add(new PluginPool("zeta", "Zeta", "hash", Now));
         await db.SaveChangesAsync();
-        var edge = PublishPool("edge");
-        PublishPool("zeta");
-        time.Advance(TimeSpan.FromMinutes(5));
-        publications[^1].Dispose();
-        var lostAt = time.GetUtcNow();
+        PublishPool("edge");
+        clientRoster.SetSince("alpha", Now.AddMinutes(-5));
+        clientRoster.SetSince("edge", Now.AddMinutes(-3));
 
         var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
 
         list.Select(view => view.Id).Should().Equal("alpha", "edge", "zeta");
         list[0].Should().Match<PluginPoolView>(view =>
-            view.Name == "Alpha" && !view.Connected && view.Since == null && view.ReplicaId == null && view.Build == null);
+            view.Name == "Alpha" && !view.Connected && view.Since == Now.AddMinutes(-5) && view.Build == null);
         list[1].Should().Match<PluginPoolView>(view =>
-            view.Name == "Edge" && view.Connected && view.Since != null
-            && view.ReplicaId == edge.ReplicaId.Value && view.Build == PoolBuild.Current);
+            view.Name == "Edge" && view.Connected && view.Since == Now.AddMinutes(-3) && view.Build == PoolBuild.Current);
         list[2].Should().Match<PluginPoolView>(view =>
-            view.Name == "Zeta" && !view.Connected && view.Since == lostAt && view.ReplicaId == null && view.Build == null);
-    }
-
-    private static PoolHost Host(string poolId, string replicaId, Guid poolReplica, DateTimeOffset since, params Guid[] instances) =>
-        new(poolId, replicaId, Guid.NewGuid(), poolReplica, since, "9.9.9", [.. instances.Select(id => new HostedInstanceStatus(id, 1))]);
-
-    [Fact]
-    public async Task A_pool_this_replica_hosts_names_this_replica_as_its_host_on_a_clustered_host()
-    {
-        coordination.IsClustered.Returns(true);
-        PublishPool("edge");
-        hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.Of([]));
-
-        var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
-
-        list.Single(view => view.Id == "edge").HostReplicaId.Should().Be("reeve-0");
-    }
-
-    [Fact]
-    public async Task A_pool_another_replica_hosts_answers_the_host_table_and_runs_its_instances_there_on_a_clustered_host()
-    {
-        coordination.IsClustered.Returns(true);
-        var poolReplica = Guid.NewGuid();
-        var since = Now.AddMinutes(-7);
-        var instanceId = Guid.NewGuid();
-        db.PluginInstances.Add(new PluginInstance(instanceId, TypeId, "Hall", true, Now));
-        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
-        await db.SaveChangesAsync();
-        hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.Of([Host("edge", "reeve-1", poolReplica, since, instanceId)]));
-
-        var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
-
-        var edge = list.Single(view => view.Id == "edge");
-        edge.Should().Match<PluginPoolView>(view =>
-            view.Connected && view.Since == since && view.ReplicaId == poolReplica && view.Build == "9.9.9" && view.HostReplicaId == "reeve-1");
-        edge.Types.Single().Instances.Single().RunningPoolId.Should().Be("edge");
-    }
-
-    [Fact]
-    public async Task A_pool_no_replica_hosts_has_no_host_and_is_not_connected_on_a_clustered_host()
-    {
-        coordination.IsClustered.Returns(true);
-        hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.Of([]));
-
-        var edge = (await Sut().ListAsync(actor).WaitAsync(HangGuard)).Single(view => view.Id == "edge");
-
-        edge.Should().Match<PluginPoolView>(view => !view.Connected && view.HostReplicaId == null && view.ReplicaId == null && view.Build == null);
-    }
-
-    [Fact]
-    public async Task A_host_table_that_cannot_be_read_shows_the_local_view_on_a_clustered_host()
-    {
-        coordination.IsClustered.Returns(true);
-        PublishPool("edge");
-        hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.NotKnown);
-
-        var edge = (await Sut().ListAsync(actor).WaitAsync(HangGuard)).Single(view => view.Id == "edge");
-
-        edge.Should().Match<PluginPoolView>(view => view.Connected && view.HostReplicaId == "reeve-0");
-    }
-
-    [Fact]
-    public async Task A_host_table_that_cannot_be_read_refuses_the_list_when_a_pool_that_connects_is_not_held_here()
-    {
-        coordination.IsClustered.Returns(true);
-        hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.NotKnown);
-
-        var thrown = await ((Func<Task>)(() => Sut().ListAsync(actor).WaitAsync(HangGuard))).Should().ThrowAsync<PluginPoolRefusedException>();
-
-        thrown.Which.Code.Should().Be(PoolRequestRefusals.PoolHostsUnreadableCode);
-        thrown.Which.Message.Should().Contain("cannot be read");
-    }
-
-    [Fact]
-    public async Task An_unclustered_host_names_no_host_and_reads_no_host_table()
-    {
-        PublishPool("edge");
-
-        var edge = (await Sut().ListAsync(actor).WaitAsync(HangGuard)).Single(view => view.Id == "edge");
-
-        edge.Connected.Should().BeTrue();
-        edge.HostReplicaId.Should().BeNull();
-        await hostTable.DidNotReceiveWithAnyArgs().ReadAsync(default);
-    }
-
-    [Fact]
-    public async Task List_answers_a_pool_named_default_like_any_other_pool()
-    {
-        await AddDefaultRowAsync();
-        var home = PublishPool(PoolIds.Default);
-
-        var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
-
-        list.Select(view => view.Id).Should().Equal(PoolIds.Default, "edge");
-        list[0].Should().Match<PluginPoolView>(view =>
-            view.Name == "Default" && view.Connected && view.ReplicaId == home.ReplicaId.Value);
+            view.Name == "Zeta" && !view.Connected && view.Since == null && view.Build == null);
     }
 
     [Fact]
@@ -1684,23 +1107,6 @@ public sealed class PluginPoolServiceTests : IDisposable
         before.Single().Instances.Should().BeEmpty();
         after.Should().BeEmpty();
         placed.Single().Types.Select(type => type.PluginTypeId).Should().BeEquivalentTo([TypeId, PartsOnly]);
-    }
-
-    [Fact]
-    public async Task A_type_that_declares_parts_and_no_factory_is_assigned_verified_in_the_pool_and_written_as_a_row()
-    {
-        const string PartsOnly = "acme-parts";
-        registry.MarkInstanceless(PartsOnly, "1.0.0");
-        partsPlacement.Declaring(PartsOnly, "1.0.0");
-        var edge = PublishPool("edge");
-
-        await AssignAsync("edge", pluginTypeId: PartsOnly);
-
-        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).Should().Match<PluginPoolAssignment>(
-            row => row.PluginTypeId == PartsOnly && row.PoolId == "edge");
-        partsPlacement.Verified.Should().Equal([("edge", PartsOnly)]);
-        edge.PoolId.Should().Be("edge");
-        (await db.AuditEntries.AsNoTracking().SingleAsync()).EventType.Should().Be(PluginPoolService.AssignedAuditEvent);
     }
 
     [Fact]
@@ -1817,49 +1223,6 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task An_instance_is_listed_with_the_pool_it_runs_in_and_none_when_it_does_not_run()
-    {
-        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
-        var stranded = Guid.Parse("00000000-0000-4000-8000-00000000000a");
-        var settled = Guid.Parse("00000000-0000-4000-8000-00000000000b");
-        var idle = Guid.Parse("00000000-0000-4000-8000-00000000000c");
-        db.PluginInstances.Add(new PluginInstance(stranded, TypeId, "A stranded", true, Now));
-        db.PluginInstances.Add(new PluginInstance(settled, TypeId, "B settled", true, Now));
-        db.PluginInstances.Add(new PluginInstance(idle, TypeId, "C idle", false, Now));
-        await db.SaveChangesAsync();
-        placements.Running[stranded] = PoolIds.Default;
-        placements.Running[settled] = "edge";
-        placements.Refusals[(stranded, "edge")] = "the pool refused the type";
-        placements.Refusals[(settled, "edge")] = "an old reason";
-        placements.Refusals[(idle, "edge")] = "never shown";
-
-        var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
-
-        var instances = list[0].Types.Should().ContainSingle().Subject.Instances;
-        instances.Select(instance => (instance.InstanceId, instance.RunningPoolId, instance.MoveRefusal)).Should().Equal(
-            (stranded, PoolIds.Default, "the pool refused the type"),
-            (settled, "edge", null),
-            (idle, null, null));
-    }
-
-    [Fact]
-    public async Task An_instance_in_another_pool_than_its_types_is_listed_with_the_reason()
-    {
-        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
-        var stranded = Guid.NewGuid();
-        db.PluginInstances.Add(new PluginInstance(stranded, TypeId, "Stranded", true, Now));
-        await db.SaveChangesAsync();
-        placements.Running[stranded] = PoolIds.Default;
-        placements.Refusals[(stranded, "edge")] = "the pool refused the type";
-
-        var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
-
-        var instance = list[0].Types.Should().ContainSingle().Subject.Instances.Should().ContainSingle().Subject;
-        instance.RunningPoolId.Should().Be(PoolIds.Default);
-        instance.MoveRefusal.Should().Be("the pool refused the type");
-    }
-
-    [Fact]
     public async Task A_kept_reason_of_an_instance_the_database_no_longer_holds_is_not_listed()
     {
         db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
@@ -1869,8 +1232,6 @@ public sealed class PluginPoolServiceTests : IDisposable
         await db.SaveChangesAsync();
         placements.Running[kept] = PoolIds.Default;
         placements.Running[gone] = PoolIds.Default;
-        placements.Refusals[(kept, "edge")] = "the pool refused the type";
-        placements.Refusals[(gone, "edge")] = "the pool refused the type";
 
         var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
 
@@ -1892,7 +1253,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private PluginRegistry RegistryWith(string pooledTypeId)
     {
         var second = PooledFactories
-            .FactoriesOver(directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: verification)
+            .FactoriesOver(new PooledBindings(), TimeProvider.System, verification: verification)
             .Create(pooledTypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration);
         return new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
@@ -1907,11 +1268,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     {
         internal Dictionary<Guid, string> Running { get; } = [];
 
-        internal Dictionary<(Guid InstanceId, string AssignedPoolId), string> Refusals { get; } = [];
-
         public IReadOnlyDictionary<Guid, string> RunningPools() => Running;
-
-        public string? MoveRefusalOf(Guid instanceId, string assignedPoolId) => Refusals.GetValueOrDefault((instanceId, assignedPoolId));
     }
 
     [Fact]
@@ -1922,13 +1279,12 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-request-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, new PoolFailures(), identity, () => hostTable, () => new PoolHostRefusals(hostRule, () => hostTable, generations, processIdentity), () => NoAssignmentForward.Instance, new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance);
+        var service = new PluginPoolService(unusable, authz, clock, registry, stateView, DeploymentCapabilities.All, placements, new PoolFailures(), new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance);
 
         await ((Func<Task>)(() => DeployAsync(service, "garage", "Garage"))).Should().ThrowAsync<UnauthorizedAccessException>();
         await ((Func<Task>)(() => service.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
         await ((Func<Task>)(() => service.DeleteAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
         await ((Func<Task>)(() => service.ListAsync(actor))).Should().ThrowAsync<UnauthorizedAccessException>();
-        sessions.Closes.Should().BeEmpty();
     }
 
     [Fact]
@@ -1946,13 +1302,11 @@ public sealed class PluginPoolServiceTests : IDisposable
     [Fact]
     public async Task A_switched_off_capability_still_lets_a_pool_token_be_rotated_with_the_permission_asked()
     {
-        sessions.WatchedHash = "hash";
         var off = Sut(DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall));
 
         await off.RotateTokenAsync(actor, "edge").WaitAsync(HangGuard);
 
         (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "edge")).TokenHash.Should().NotBe("hash");
-        sessions.Closes.Should().ContainSingle().Which.Reason.Should().Be(PluginPoolService.TokenRotatedCloseReason);
         await authz.Received(1).EnsurePermissionAsync(actor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>());
     }
 
@@ -1964,7 +1318,6 @@ public sealed class PluginPoolServiceTests : IDisposable
         await off.DeleteAsync(actor, "edge").WaitAsync(HangGuard);
 
         await AssertNoPoolRowAsync("edge");
-        sessions.Closes.Should().ContainSingle().Which.Reason.Should().Be(PluginPoolService.DeletedCloseReason);
         await authz.Received(1).EnsurePermissionAsync(actor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>());
     }
 
@@ -1977,7 +1330,6 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         await ((Func<Task>)(() => off.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
         await ((Func<Task>)(() => off.DeleteAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
-        sessions.Closes.Should().BeEmpty();
         await AssertNothingWrittenAsync();
     }
 
@@ -2018,42 +1370,6 @@ public sealed class PluginPoolServiceTests : IDisposable
 
     private async Task AssertNoPoolRowAsync(string poolId) =>
         (await db.PluginPools.CountAsync(pool => pool.Id == poolId)).Should().Be(0, "no row of that pool is stored");
-
-    private sealed class RecordingSessions(ReeveDbContext db, PluginPoolsOptions pools) : IExternalPoolSessions
-    {
-        internal sealed record Close(string PoolId, string Reason, bool RowPresentAtClose, bool HashDifferedAtClose);
-
-        internal string? WatchedHash { get; set; }
-
-        internal List<Close> Closes { get; } = [];
-
-        internal HashSet<string> InGrace { get; } = [];
-
-        public TimeSpan Grace => pools.SessionGrace();
-
-        public bool IsInGrace(string poolId) => InGrace.Contains(poolId);
-
-        public long CloseStamp(string poolId) => 0;
-
-        public Task AcceptAsync(string poolId, string? tokenHash, long closeStamp, Stream socket, CancellationToken aborted, Func<CancellationToken, Task<string?>>? currentTokenHash, Func<Task>? handshakeAccepted = null) =>
-            throw new NotSupportedException();
-
-        public Task CloseRevokedAsync(IReadOnlyDictionary<string, string> tokenHashes, CancellationToken superseded) =>
-            throw new NotSupportedException();
-
-        public async Task<bool> CloseAsync(string poolId, string reason)
-        {
-            var row = await db.PluginPools.AsNoTracking().SingleOrDefaultAsync(pool => pool.Id == poolId);
-            Closes.Add(new Close(poolId, reason, row is not null, row is not null && row.TokenHash != WatchedHash));
-            return true;
-        }
-
-        public bool TryTakeCloseReason(PoolReplicaId replicaId, [NotNullWhen(true)] out string? reason)
-        {
-            reason = null;
-            return false;
-        }
-    }
 
     [Fact]
     public async Task Setting_the_default_of_an_unknown_pool_is_refused_as_unknown()
@@ -2139,8 +1455,7 @@ public sealed class PluginPoolServiceTests : IDisposable
 
     private PluginPoolService EgressService(PooledEgressParts parts)
     {
-        var factories = PooledFactories.FactoriesOver(
-            directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: verification, egress: parts.Access);
+        var factories = PooledFactories.FactoriesOver(new PooledBindings(), TimeProvider.System, verification: verification, egress: parts.Access);
         var types = new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
         {
             [EgressTypeId] = factories.Create(EgressTypeId, "1.0.0", assemblyPath, EgressDeclaration),
@@ -2165,36 +1480,16 @@ public sealed class PluginPoolServiceTests : IDisposable
         }.ToFrozenDictionary()));
 
     private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null, ReeveDbContext? context = null) =>
-        new(context ?? db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, new PoolFailures(), identity, () => hostTable, () => new PoolHostRefusals(hostRule, () => hostTable, generations, processIdentity), () => new PoolAssignmentForward(hostRule, () => typeForward), partsPlacement, applications, tokens, workloads, workloadOperations, activeIntents, () => clientRoster);
-
-    private (PluginPoolService Service, IPoolCaller Caller) ServiceOverARefusingEdgePool()
-    {
-        var caller = Substitute.For<IPoolCaller>();
-        var edge = new PoolReplica("edge", PoolReplicaId.New(), Environment.ProcessId, caller, CancellationToken.None);
-        publications.Add(directory.Publish(edge, _ => { }, CancellationToken.None));
-        caller.CallAsync(
-                LifecycleTargets.Describe,
-                Arg.Any<DescribeTypeRequest>(),
-                Arg.Any<JsonTypeInfo<DescribeTypeRequest>>(),
-                Arg.Any<JsonTypeInfo<PluginTypeDescriptor>>(),
-                Arg.Any<PoolCallOptions>(),
-                Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<PluginTypeDescriptor>(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly exports no such type.")));
-        var real = new PooledTypeVerification(
-            time, new PoolCalls(() => directory), InertFileLists.Instance, () => TestPluginRuntimeRecords.Create(),
-            auditServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
-        var pooled = PooledFactories
-            .FactoriesOver(directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: real)
-            .Create(TypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration);
-        var realRegistry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [TypeId] = pooled },
-            new DiscoveryMatcherIndex([]));
-        return (Sut(registryOverride: realRegistry), caller);
-    }
+        new(context ?? db, authz, clock, registryOverride ?? registry, stateView, capabilities ?? DeploymentCapabilities.All, placements, new PoolFailures(), partsPlacement, applications, tokens, workloads, workloadOperations, activeIntents, () => clientRoster);
 
     private sealed class FakeClientRoster : Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster
     {
         private readonly List<string> connected = [];
+        private readonly Dictionary<string, DateTimeOffset> since = [];
+
+        public void SetSince(string poolId, DateTimeOffset at) => since[poolId] = at;
+
+        public DateTimeOffset? SinceOf(string poolId) => since.TryGetValue(poolId, out var at) ? at : null;
 
         public void Connect(string poolId) => connected.Add(poolId);
 
@@ -2205,42 +1500,6 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         public Task NextConnectionAsync(CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
     }
-
-    private void HostsAre(params PoolHost[] hosts) => hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.Of(hosts));
-
-    private void ForwardedAssignment()
-    {
-        coordination.IsClustered.Returns(true);
-        hostRule.HostedElsewhere("edge");
-    }
-
-    private void ForwardAnswers(JsonElement answer) =>
-        typeForward.ForwardAsync(default!, default!, default, default, default).ReturnsForAnyArgs(Task.FromResult(answer));
-
-    private void ForwardFails(Exception exception) =>
-        typeForward.ForwardAsync(default!, default!, default, default, default).ReturnsForAnyArgs(Task.FromException<JsonElement>(exception));
-
-    private async Task AssertUnconfirmedAsync()
-    {
-        var refused = (await ((Func<Task>)(() => AssignAsync("edge"))).Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
-
-        refused.Code.Should().Be(PoolAssignmentRefusals.AssignmentUnconfirmedCode);
-        refused.Message.Should().Be(
-            $"The assignment of the plugin type '{TypeId}' to the pool 'edge' by the replica that hosts the pool was not confirmed. It may have been assigned; read the pool list before you try again.");
-        await AssertNothingWrittenAsync();
-    }
-
-    private ForwardedPoolAssignment HostOperation(PluginPoolService service)
-    {
-        var provider = new ServiceCollection().AddScoped(_ => service).BuildServiceProvider();
-        publications.Add(provider);
-        return new ForwardedPoolAssignment(provider.GetRequiredService<IServiceScopeFactory>());
-    }
-
-    private static PoolTypeForwardRequest ForwardedAssignment(string poolId, Guid forwardedActor, CapabilityCaller caller, string pluginTypeId = TypeId) =>
-        new(
-            PoolBuild.Current, poolId, Guid.NewGuid(), pluginTypeId, PoolTypeForwardOperations.PoolAssign,
-            PoolTypeForwardWire.WriteAssignRequest(new PoolTypeAssignRequest(forwardedActor, caller)), 30_000);
 
     private Task AssignAsync(string poolId, PluginPoolService? service = null, string pluginTypeId = TypeId) =>
         (service ?? Sut()).AssignAsync(actor, pluginTypeId, poolId).WaitAsync(HangGuard);
@@ -2266,11 +1525,10 @@ public sealed class PluginPoolServiceTests : IDisposable
                 RequirementsFingerprint = "fingerprint",
             });
 
-    private PoolReplica PublishPool(string poolId)
+    private string PublishPool(string poolId)
     {
-        var replica = new PoolReplica(poolId, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
-        publications.Add(directory.Publish(replica, _ => { }, CancellationToken.None));
-        return replica;
+        clientRoster.Connect(poolId);
+        return poolId;
     }
 
     private async Task AssertNothingWrittenAsync()

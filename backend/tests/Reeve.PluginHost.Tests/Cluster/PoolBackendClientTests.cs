@@ -74,12 +74,6 @@ public sealed class PoolBackendClientTests
     }
 
     [Fact]
-    public void The_revoked_token_exit_is_not_the_exit_of_a_refused_handshake()
-    {
-        PoolHostExitCodes.TokenRevoked.Should().NotBe(PoolHostExitCodes.HandshakeRefused);
-    }
-
-    [Fact]
     public async Task A_success_is_returned_with_its_body_and_the_request_carries_the_token_and_the_backend_path()
     {
         var exits = new List<int>();
@@ -102,7 +96,7 @@ public sealed class PoolBackendClientTests
     [Theory]
     [InlineData("ws://backend.example:8080/base", "http://backend.example:8080/base")]
     [InlineData("wss://backend.example/base", "https://backend.example/base")]
-    public void The_http_base_of_the_backend_is_the_pool_url_with_the_http_scheme(string poolUrl, string expected)
+    public void The_backend_url_is_the_pool_url_with_the_http_scheme(string poolUrl, string expected)
     {
         var read = PoolConnectSettings.TryRead(
             name => name switch
@@ -120,7 +114,7 @@ public sealed class PoolBackendClientTests
             out _);
 
         read.Should().BeTrue();
-        settings!.BackendHttpBase.Should().Be(new Uri(expected));
+        settings!.Url.Should().Be(new Uri(expected));
     }
 
     private static PoolBackendClient ClientAnswering(HttpStatusCode status, List<int> exits, string body = "") =>

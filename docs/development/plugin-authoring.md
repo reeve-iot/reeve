@@ -441,8 +441,7 @@ await context.HostServices.IssueRegistry.ClearIssueAsync("node_unavailable", nod
 
 ### Replica id, cache and released resources
 
-The replica id names the backend replica that hosts your pool. It is stable for that backend process's lifetime and
-changes when the pool moves to another backend. Set `REPLICA_ID` (typically the pod name) if you want to recognise it in
+The replica id names the backend replica that serves the call. It is stable for that backend process's lifetime. Set `REPLICA_ID` (typically the pod name) if you want to recognise it in
 logs. It is not your plugin instance id, which reaches you as the `instanceId` argument of `Create` and stays the same
 wherever the pool runs. Tell processes apart with the replica id, and use the instance id for anything that must agree
 across moves, such as a shared-subscription group name.
@@ -508,8 +507,7 @@ Motion on a camera is an event, not a state, and the host decides when a stretch
 ## Write as if the plugin ran in its own process
 
 A native plugin runs in a pool process apart from the backend, the workload of a `plugin-pool` application that Reeve
-deploys through its workload provider ([plugin pools](../operations/plugin-pools.md)). The code does not share a process with the host, and it has one copy: the instance runs in the pool
-at the pool's host, the backend replica that holds the pool's session, and nowhere else.
+deploys through its workload provider ([plugin pools](../operations/plugin-pools.md)). The code does not share a process with the host, and it has one copy: the instance runs in the pool, and nowhere else.
 The unit is one package. Every instance of the package and its type-level parts (trigger and workflow-block
 registrations, alert subscribers, config, repair and action flows) share it, and nothing else is guaranteed to share
 it, neither the host nor another package. Do not rely on static state either way: an instance runs in a load context of
@@ -800,13 +798,12 @@ of one adapter session reach your plugin one after the other, in the order the a
 them, while each call honours its token. A call ends after 30 s (see [limits of a pooled
 instance](#limits-of-a-pooled-instance)).
 
-A native plugin has one copy, and no other replica holds one. On a cluster the backend that holds an adapter session may
-not be the one that hosts the pool, and for the plugin observation replication is off: the host replicates no frames and
+A native plugin has one copy, and no other replica holds one. On a cluster any backend may hold an adapter session, and for the plugin observation replication is off: the host replicates no frames and
 never calls `ObserveAsync`, `OnObservationGapAsync` or the checkpoint members. `IWorkloadObservationView` reads `Local`
 while any backend holds the session, and `GetSessionOwnershipAsync` answers `Local` and never `Remote`. The ingestors of
 that plugin receive the telemetry, discovery and data frames of every session of its workloads, whichever backend holds
-the session: a backend that does not host the pool forwards each frame to the host as one call, the frames of one
-session arrive in the order the session sent them, and a frame that cannot be forwarded is dropped and never retried.
+the session: the backend that holds the session sends each frame to your instance as one call, the frames of one
+session arrive in the order the session sent them, and a frame that cannot be delivered is dropped and never retried.
 The frames of two sessions of one workload (the adapter reconnected to another backend) are not ordered against each
 other, and the new session's snapshot re-asserts. When the pool's process is replaced, each backend that holds a session
 of the instance asks it to reconnect once its table shows the new incarnation, so the snapshot reaches the new copy one
@@ -987,8 +984,7 @@ public sealed class MyPlugin : IInputPlugin, IDeviceSourceRemovalHandler
 ```
 
 The host calls it after an operator's removal of a source or of a whole logical device has committed. The replica that
-served the request makes the call, and forwards it to the host of your pool when it does not host it, so the handler
-runs once, in your pool. Reach a connection that another process holds the way your other commands do.
+served the request makes the call to your instance in its pool, so the handler runs once, in your pool. Reach a connection that another process holds the way your other commands do.
 One call per instance carries all of its sources in that removal. `RemainingSourceIds` is every source the instance
 still has, read after the commit.
 
@@ -1187,7 +1183,7 @@ meter, instrument and tag names. What the pool does:
   not on every round, and its measurements of that round are missing. A callback that never returns also holds back
   the pool's exit until the backend stops the pool.
 - **Disposal.** Dispose the meter when your instance is disposed. An undisposed meter keeps its instruments and series
-  until the pool restarts; the backend drops them when the meter is disposed, and all of them when the pool's session
+  until the pool restarts; the backend drops them when the meter is disposed, and all of them when the pool's process
   ends. The 256 meters and 1024 instruments are counted for the whole pool: a plugin that creates a meter per instance
   and never disposes it adds one at every create of an instance (a configuration change, an update, a recovery), and
   once the table is full no plugin of the pool gets a new instrument until a plugin disposes a meter or the pool

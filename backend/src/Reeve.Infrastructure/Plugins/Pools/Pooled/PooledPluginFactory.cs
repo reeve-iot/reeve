@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Files;
@@ -22,9 +21,8 @@ internal sealed class PooledPluginFactory(
     IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
     IPluginFileLists lists,
-    IPoolReplicas replicas,
     IPoolAssignments assignments,
-    PoolCalls calls,
+    PoolFailures failures,
     PooledBindings bindings,
     TimeProvider timeProvider,
     PoolEgressAccess egress,
@@ -64,7 +62,7 @@ internal sealed class PooledPluginFactory(
 
     public bool SupportsConfigFlow => factory.SupportsConfigFlow;
 
-    internal PoolFailures Failures => calls.Failures;
+    internal PoolFailures Failures => failures;
 
     internal string? AssignedPool => assignments.PoolOf(pluginTypeId);
 
@@ -75,7 +73,7 @@ internal sealed class PooledPluginFactory(
         new(pluginTypeId, assemblyPath, subjectId, hostServices, declared, version);
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, lists, config, host, replicas, assignments, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
+        throw new InvalidOperationException($"The plugin type '{pluginTypeId}' runs in a pool: its instances start through the supervisor of the pool, not in this process.");
 
     internal async Task<AssembledSpec> AssembleSpecAsync(
         Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host, PoolReplicaId replicaId, string assemblySha256, CancellationToken cancellationToken)
@@ -95,22 +93,20 @@ internal sealed class PooledPluginFactory(
     {
         var seats = new GrainViewerSeats(bindings, pluginTypeId, instanceId, poolId, viewerHomes, PooledWebRtcSource.MaxSessionsPerInstance);
         return new(
-            instanceId, pluginTypeId, poolId, assignments, calls, timeProvider, loggerFactory, contractBound, budgets, menuInterval, running, caller,
+            instanceId, pluginTypeId, poolId, assignments, failures, timeProvider, loggerFactory, contractBound, budgets, menuInterval, running, caller,
             owner => new PooledWebRtcSource(owner, seats, handles, loggerFactory),
             seats);
     }
 
-    internal PooledRemotePlugin CreateRemote(
-        RemoteEntry entry, IPoolForward forward, Action<RemoteKey> forget, TimeSpan menuInterval, PoolCallbackSessions callbacks) =>
-        new(entry, forward, forget, menuInterval, assignments, calls, timeProvider, loggerFactory, contractBound, budgets, callbacks);
+    internal Task VerifyAsync(CancellationToken cancellationToken) =>
+        VerifyInAsync(assignments.PoolOf(pluginTypeId) ?? throw PooledCallFailures.TypeUnplaced(pluginTypeId), cancellationToken);
 
-    internal async Task VerifyAsync(CancellationToken cancellationToken) =>
-        await PooledPlugin.VerifyTypeAsync(
-            replicas, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
-
-    internal async Task VerifyInAsync(PoolReplica replica, CancellationToken cancellationToken) =>
-        await PooledPlugin.VerifyTypeInAsync(
-            replica, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+    internal async Task VerifyInAsync(string poolId, CancellationToken cancellationToken)
+    {
+        var assemblySha256 = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
+        await verification.EnsureAsync(
+            poolId, new PooledTypeSource(pluginTypeId, version, assemblyPath, assemblySha256, declared), cancellationToken).ConfigureAwait(false);
+    }
 
     public T? TryGetCapability<T>()
         where T : class => null;

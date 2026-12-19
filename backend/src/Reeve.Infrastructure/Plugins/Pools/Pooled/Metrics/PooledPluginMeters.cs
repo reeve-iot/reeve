@@ -42,8 +42,6 @@ internal sealed partial class PooledPluginMeters(ILogger<PooledPluginMeters> log
         });
     }
 
-    public MirroredMeters? MirrorOf(PoolReplicaId replicaId) => replicas.GetValueOrDefault(replicaId);
-
     public void Dispose()
     {
         foreach (var mirrors in replicas.Values)

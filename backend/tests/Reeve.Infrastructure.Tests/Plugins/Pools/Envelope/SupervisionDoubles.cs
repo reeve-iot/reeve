@@ -87,7 +87,7 @@ internal sealed class ScriptedInstanceRuntime : IInstanceRuntime
         }
     }
 
-    public Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, CancellationToken cancellationToken) =>
+    public Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, string? home, CancellationToken cancellationToken) =>
         Task.FromResult<PluginTypeDescriptor?>(null);
 
     public Task<InstanceCapabilities> CreateAsync(CreateInstanceRequest spec, CancellationToken cancellationToken) =>

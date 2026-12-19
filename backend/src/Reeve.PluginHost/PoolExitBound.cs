@@ -29,7 +29,7 @@ internal sealed class PoolExitBound(TimeProvider timeProvider, Action<int> exit,
                     fired.Bound.Fire();
                 },
                 new Armed(this),
-                PoolDeadlines.SessionEndExit,
+                PoolDeadlines.ExitBound,
                 Timeout.InfiniteTimeSpan);
         }
     }
@@ -81,7 +81,7 @@ internal sealed class PoolExitBound(TimeProvider timeProvider, Action<int> exit,
 
         error.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"The pool did not finish its teardown within {(int)PoolDeadlines.SessionEndExit.TotalSeconds} s after its session ended; the process ends."));
+            $"The pool did not finish its teardown within {(int)PoolDeadlines.ExitBound.TotalSeconds} s after it was asked to stop; the process ends."));
         error.Flush();
         exit(exitCode);
     }

@@ -9,7 +9,7 @@ internal interface IInstanceRuntime
 {
     Task<InstanceCapabilities> CreateAsync(CreateInstanceRequest spec, CancellationToken cancellationToken);
 
-    Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, CancellationToken cancellationToken);
+    Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, string? home, CancellationToken cancellationToken);
 
     Task<PluginHealthReport> StartAsync(Guid instanceId, CancellationToken cancellationToken);
 

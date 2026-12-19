@@ -29,7 +29,7 @@ internal sealed partial class PoolSilo : IPoolSiloRun
 {
     public static readonly TimeSpan StopMargin = TimeSpan.FromSeconds(2);
 
-    public static readonly TimeSpan StopBudget = PoolDeadlines.SessionEndExit - PoolDeadlines.SessionEndTeardown - PoolDeadlines.SocketClose - StopMargin;
+    public static readonly TimeSpan StopBudget = PoolDeadlines.ExitBound - PoolDeadlines.ShutdownTeardown - StopMargin;
 
     private readonly IHost host;
     private readonly PoolIdentity identity;

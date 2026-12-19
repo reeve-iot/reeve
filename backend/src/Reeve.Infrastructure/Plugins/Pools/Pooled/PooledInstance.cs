@@ -15,7 +15,7 @@ internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySourc
 
     protected readonly string pluginTypeId;
     protected readonly IPoolAssignments assignments;
-    protected readonly PoolCalls calls;
+    protected readonly PoolFailures failures;
     protected readonly TimeProvider timeProvider;
     protected volatile string? poolId;
 
@@ -25,7 +25,7 @@ internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySourc
         Guid instanceId,
         string pluginTypeId,
         IPoolAssignments assignments,
-        PoolCalls calls,
+        PoolFailures failures,
         TimeProvider timeProvider,
         ILoggerFactory loggerFactory,
         TimeSpan contractBound,
@@ -35,7 +35,7 @@ internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySourc
         InstanceId = instanceId;
         this.pluginTypeId = pluginTypeId;
         this.assignments = assignments;
-        this.calls = calls;
+        this.failures = failures;
         this.timeProvider = timeProvider;
         this.contractBound = contractBound;
         Budgets = budgets;
@@ -48,7 +48,7 @@ internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySourc
 
     internal string? PoolId => poolId;
 
-    public PoolFailures Failures => calls.Failures;
+    public PoolFailures Failures => failures;
 
     public string? PoolForFailures => poolId ?? assignments.PoolOf(pluginTypeId);
 
@@ -115,7 +115,7 @@ internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySourc
         }
         catch (PoolCallException exception)
         {
-            throw calls.Failures.Map(exception, PoolForFailures, pluginTypeId);
+            throw failures.Map(exception, PoolForFailures, pluginTypeId);
         }
     }
 

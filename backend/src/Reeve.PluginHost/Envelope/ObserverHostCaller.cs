@@ -58,6 +58,7 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
     {
         PoolRoute.Binding { HomeHint: { } hint } => hint,
         PoolRoute.Binding binding => homes.HomeOf(binding.BindingId),
+        PoolRoute.Replica replica => replica.ReplicaId,
         _ => null,
     };
 

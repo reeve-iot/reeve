@@ -18,7 +18,7 @@ namespace Reeve.PluginHost.Instances;
 
 public sealed partial class PoolInstanceHost : IAsyncDisposable
 {
-    public static readonly TimeSpan ShutdownBudget = PoolDeadlines.SessionEndTeardown;
+    public static readonly TimeSpan ShutdownBudget = PoolDeadlines.ShutdownTeardown;
 
     public static readonly TimeSpan LateStopBudget = TimeSpan.FromSeconds(30);
 
@@ -119,9 +119,9 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
     internal bool IsDrainable(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) && slot.TryLive() is { } live && live.Capabilities.Contracts.Contains(InstanceContracts.Drain);
 
-    internal async Task<PluginTypeDescriptor> DescribeAsync(DescribeTypeRequest request, CancellationToken cancellationToken)
+    internal async Task<PluginTypeDescriptor> DescribeAsync(DescribeTypeRequest request, CancellationToken cancellationToken, string? home = null)
     {
-        var build = await files.EnsureAsync(request.PluginTypeId, request.FilesDigest, cancellationToken).ConfigureAwait(false);
+        var build = await files.EnsureAsync(request.PluginTypeId, request.FilesDigest, cancellationToken, home).ConfigureAwait(false);
         return await PluginCalls.RunAsync(
             _ => Task.FromResult(PoolLoadFailures.Translate(() => describer.Describe(PathToLoad(build, request.AssemblyPath), request.PluginTypeId))),
             cancellationToken).ConfigureAwait(false);

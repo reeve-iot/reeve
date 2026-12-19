@@ -28,13 +28,13 @@ public interface IPluginPoolService
 }
 
 public sealed record PluginPoolView(
-    string Id, string Name, bool Connected, DateTimeOffset? Since, Guid? ReplicaId,
-    string? Build, IReadOnlyList<PluginPoolTypeView> Types, int RequiredProcesses = 1, string? HostReplicaId = null, bool IsDefault = false,
+    string Id, string Name, bool Connected, DateTimeOffset? Since,
+    string? Build, IReadOnlyList<PluginPoolTypeView> Types, int RequiredProcesses = 1, bool IsDefault = false,
     Guid? ApplicationId = null);
 
 public sealed record PluginPoolTypeView(string PluginTypeId, string? DisplayName, IReadOnlyList<PluginPoolInstanceView> Instances);
 
-public sealed record PluginPoolInstanceView(Guid InstanceId, string Name, bool Enabled, string? RunningPoolId, string? MoveRefusal);
+public sealed record PluginPoolInstanceView(Guid InstanceId, string Name, bool Enabled, string? RunningPoolId);
 
 public sealed class PluginPoolRefusedException(string code, string message) : Exception(message)
 {

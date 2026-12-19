@@ -33,7 +33,7 @@ public sealed partial class PoolConnectSettingsTests
 
         read.Error.Should().BeNull();
         read.Settings!.PoolId.Should().Be("garage");
-        read.Settings.Url.Should().Be(new Uri("ws://backend.example:8080/base"));
+        read.Settings.Url.Should().Be(new Uri("http://backend.example:8080/base"));
         (read.Settings.Token == token).Should().BeTrue("the token is read unchanged");
     }
 
@@ -238,16 +238,16 @@ public sealed partial class PoolConnectSettingsTests
     }
 
     [Theory]
-    [InlineData("ws://backend.example", "ws")]
-    [InlineData("wss://backend.example", "wss")]
-    [InlineData("http://backend.example", "ws")]
-    [InlineData("https://backend.example", "wss")]
-    public void The_four_schemes_are_dialled_as_ws_or_wss(string url, string dialled)
+    [InlineData("ws://backend.example", "http")]
+    [InlineData("wss://backend.example", "https")]
+    [InlineData("http://backend.example", "http")]
+    [InlineData("https://backend.example", "https")]
+    public void The_four_schemes_are_read_as_http_or_https(string url, string read)
     {
         var variables = Environment_(token: token);
         variables[UrlVariable] = url;
 
-        Read(variables).Settings!.Url.Scheme.Should().Be(dialled);
+        Read(variables).Settings!.Url.Scheme.Should().Be(read);
     }
 
     [Fact]

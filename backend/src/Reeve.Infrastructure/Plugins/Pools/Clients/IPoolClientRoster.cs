@@ -10,6 +10,8 @@ public interface IPoolClientRoster
 
     IReadOnlySet<string> Known();
 
+    DateTimeOffset? SinceOf(string poolId);
+
     Task NextConnectionAsync(CancellationToken cancellationToken);
 }
 

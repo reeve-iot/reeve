@@ -1,0 +1,17 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Workloads.Gateway;
+using Reeve.Workloads.Abstractions;
+
+namespace Reeve.Infrastructure.Plugins.Pools.External;
+
+public sealed class PoolTokenRateLimiter(IWorkloadClock clock, IOptions<WorkloadGatewayOptions> options, ILoggerFactory loggerFactory)
+{
+    private readonly WorkloadHandshakeRateLimiter limiter = new(clock, options, loggerFactory.CreateLogger<WorkloadHandshakeRateLimiter>());
+
+    public Task<HandshakeVerdict> AcquireAsync(string? source, CancellationToken cancellationToken = default) =>
+        limiter.AcquireAsync(source, cancellationToken);
+
+    public Task ReleaseAsync(string? source, CancellationToken cancellationToken = default) =>
+        limiter.ReleaseAsync(source, cancellationToken);
+}

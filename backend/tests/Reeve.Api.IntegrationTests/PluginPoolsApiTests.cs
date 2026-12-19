@@ -21,19 +21,20 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.PluginHost.Protocol;
-using Reeve.PluginHost.Protocol.Handshake;
+using Reeve.PluginHost.Grains.PoolCluster;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Testing;
 using Xunit;
-using static Reeve.Api.IntegrationTests.PoolDial;
 
 namespace Reeve.Api.IntegrationTests;
 
 [Collection("IntegrationTests")]
 public sealed class PluginPoolsApiTests : IDisposable
 {
+    private static string NewPoolId() => $"pool-{Guid.NewGuid():N}"[..20];
+
     private static readonly Guid DefaultUserId = TestAuthHandler.UserId;
     private static readonly string DefaultUserName = TestAuthHandler.UserName;
 
@@ -263,30 +264,32 @@ public sealed class PluginPoolsApiTests : IDisposable
     }
 
     [Fact]
-    public async Task A_deployed_pool_admits_a_dial_with_its_token_and_refuses_it_after_a_rotation()
+    public async Task A_deployed_pool_is_admitted_to_its_cluster_with_its_token_and_refused_after_a_rotation()
     {
         await ArrangeAdministratorAsync();
         var poolId = NewPoolId();
-        var deploy = await DeployPoolAsync(poolId, "Garage");
-        deploy.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await DeployPoolAsync(poolId, "Garage")).StatusCode.Should().Be(HttpStatusCode.Created);
         var first = await TokenAsync(poolId);
-        await using var dial = await DialAsync(factory, poolId, first);
-        var stream = dial.Stream;
-        dial.Ack.Accepted.Should().BeTrue();
-        await factory.Services.GetRequiredService<IPoolReplicas>().WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(HangGuard);
-        await using var session = new PoolSession(stream, stream, new PoolSessionOptions(), TimeProvider.System, NullLogger.Instance);
-        var run = session.RunAsync(CancellationToken.None);
+        (await MembershipStatusAsync(first)).Should().Be(HttpStatusCode.OK);
 
         var rotate = await client.PostAsync($"/api/plugins/pools/{poolId}/token", null);
         rotate.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        var end = await run.WaitAsync(HangGuard);
-        end.Should().Be(PoolSessionEnd.PeerClosed);
-        var oldDial = await FailureOfAsync(factory, poolId, first);
-        oldDial.Should().Contain("401");
+        (await MembershipStatusAsync(first)).Should().Be(HttpStatusCode.Unauthorized);
         var second = await TokenAsync(poolId);
         (second == first).Should().BeFalse("a rotation keeps a new token");
-        (PoolTokens.Hash(second) == await TokenHashAsync(poolId)).Should().BeTrue("the pool's workload is given the token the gateway admits");
+        (PoolTokens.Hash(second) == await TokenHashAsync(poolId)).Should().BeTrue("the pool's workload is given the token the cluster endpoints admit");
+        (await MembershipStatusAsync(second)).Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_request_to_the_cluster_endpoints_without_a_token_or_with_a_made_up_one_is_refused()
+    {
+        using var http = factory.CreateClient();
+        using var anonymous = await http.PostAsync(PoolClusterRoutes.MembershipReadAll, null);
+        anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        (await MembershipStatusAsync(PoolTokens.Generate().Raw)).Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -338,7 +341,7 @@ public sealed class PluginPoolsApiTests : IDisposable
     }
 
     [Fact]
-    public async Task A_pool_row_that_Reeve_did_not_deploy_is_refused_at_the_gateway()
+    public async Task A_pool_row_that_Reeve_did_not_deploy_is_refused_at_the_cluster_endpoints()
     {
         await ArrangeAdministratorAsync();
         var poolId = NewPoolId();
@@ -350,9 +353,15 @@ public sealed class PluginPoolsApiTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var refused = await FailureOfAsync(factory, poolId, token.Raw);
+        (await MembershipStatusAsync(token.Raw)).Should().Be(HttpStatusCode.Unauthorized);
+    }
 
-        refused.Should().Contain("401");
+    private async Task<HttpStatusCode> MembershipStatusAsync(string token)
+    {
+        using var http = factory.CreateClient();
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        using var response = await http.PostAsync(PoolClusterRoutes.MembershipReadAll, null);
+        return response.StatusCode;
     }
 
     [Fact]

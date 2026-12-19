@@ -156,8 +156,8 @@ See [discovery](discovery.md) for the pipeline and
   "no session" rather than fabricating a client-side timeout for a delivery that never awaited a
   response.
 - A pooled plugin on a cluster has one copy, and the telemetry, discovery and data frames of every
-  adapter session reach it, whichever backend holds the session: the backend that holds it forwards each frame to the host
-  of the pool. A frame that cannot be forwarded is dropped and not retried, and the adapter's next snapshot re-asserts it.
+  adapter session reach it, whichever backend holds the session: the backend that holds it sends each frame to the instance
+  in its pool. A frame that cannot be delivered is dropped and not retried, and the adapter's next snapshot re-asserts it.
 - Locality-aware plugin APIs are added as default-implemented members on an existing facade —
   never as a new positional record parameter, which is binary-incompatible and kills every plugin
   built against the old constructor at load, and never as a new sub-facade interface, because each

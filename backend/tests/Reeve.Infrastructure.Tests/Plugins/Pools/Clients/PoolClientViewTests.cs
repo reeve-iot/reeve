@@ -34,6 +34,25 @@ public sealed class PoolClientViewTests
     }
 
     [Fact]
+    public void The_start_moves_whenever_the_state_changes_to_another_kind_even_when_neither_is_a_fault_kind_of_its_own()
+    {
+        var view = new PoolClientView("garage", clock, logger);
+        var started = clock.GetUtcNow();
+        view.Status.State.Should().BeOfType<PoolClientState.Connecting>();
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        view.SetRows(new PoolRows.Gateways([]));
+        view.SetLink(new PoolLink.Connected());
+        view.Status.State.Should().BeOfType<PoolClientState.Connected>();
+        view.Status.Since.Should().Be(started + TimeSpan.FromMinutes(1));
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        view.SetLink(new PoolLink.Connecting());
+        view.Status.State.Should().BeOfType<PoolClientState.Unreachable>();
+        view.Status.Since.Should().Be(started + TimeSpan.FromMinutes(2));
+    }
+
+    [Fact]
     public void One_warning_is_written_per_change_of_fault_kind_and_one_information_when_the_pool_connects_again()
     {
         var view = new PoolClientView("garage", clock, logger);

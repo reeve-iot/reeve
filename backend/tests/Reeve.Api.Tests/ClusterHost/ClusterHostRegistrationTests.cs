@@ -335,9 +335,6 @@ public sealed class ClusterHostRegistrationTests
 
         var resolution = Task.Run(() =>
         {
-            provider.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>();
-            provider.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>();
-            provider.GetRequiredService<Reeve.Application.ReplicaStatus.IPoolHostTable>();
             provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceManager>();
             provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>();
             provider.GetServices<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>().ToArray();

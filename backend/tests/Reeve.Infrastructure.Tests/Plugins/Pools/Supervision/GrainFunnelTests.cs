@@ -41,6 +41,8 @@ public sealed class GrainFunnelTests
 
     private sealed class Recording : IPoolGrains
     {
+        public Task<CallResult> DescribeAsync(string poolId, TypeDescribe request) => Task.FromResult<CallResult>(new CallResult.NotRunning());
+
         public Task FeedAsync(Guid instanceId, FeedDelivery delivery) => Task.CompletedTask;
 
         public List<(PoolCallRoute Route, PoolCall Call)> Calls { get; } = [];

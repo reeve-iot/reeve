@@ -13,7 +13,6 @@ internal sealed partial class PoolProcess
     public static readonly TimeSpan BackendCallTimeout = TimeSpan.FromSeconds(15);
 
     private readonly PoolConnectSettings settings;
-    private readonly PoolAdvertisementChoice.Advertised advertisement;
     private readonly TimeProvider timeProvider;
     private readonly ILoggerFactory loggerFactory;
     private readonly PoolExitBound exitBound;
@@ -25,7 +24,6 @@ internal sealed partial class PoolProcess
         this.backendHandler = backendHandler;
         this.launcher = launcher ?? ((backend, cancellationToken) => PoolSilo.LaunchAsync(settings.Silo, advertisement, backend, settings.FilesDirectory, loggerFactory, cancellationToken));
         this.settings = settings;
-        this.advertisement = advertisement;
         this.timeProvider = timeProvider;
         this.loggerFactory = loggerFactory;
         this.exitBound = exitBound;
@@ -63,28 +61,15 @@ internal sealed partial class PoolProcess
         using var http = backendHandler is null ? new HttpClient { Timeout = BackendCallTimeout } : new HttpClient(backendHandler, disposeHandler: false) { Timeout = BackendCallTimeout };
         var backend = PoolBackendClient.ForSettings(settings, http, revocation.Request);
         var readiness = new PoolReadiness(settings.ReadyMarker);
-        using var siloStop = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
-        var runner = new PoolHostRunner(timeProvider, loggerFactory, exitBound, settings.FilesDirectory, readiness: readiness, sessionEnded: () => _ = siloStop.CancelAsync());
-        var session = new ConnectedPoolHost(settings, timeProvider, loggerFactory, runner, new ReconnectBackoff());
+        using var stopping = linked.Token.Register(() => exitBound.Arm(PoolHostExitCodes.Ok));
         var supervisor = new PoolSiloSupervisor(
             token => launcher(backend, token),
             readiness,
             () => new ReconnectBackoff(),
             timeProvider,
             loggerFactory.CreateLogger<PoolSiloSupervisor>());
-        var silo = supervisor.RunAsync(siloStop.Token);
-        int sessionExitCode;
-        try
-        {
-            sessionExitCode = await session.RunAsync(linked.Token).ConfigureAwait(false);
-        }
-        finally
-        {
-            await siloStop.CancelAsync().ConfigureAwait(false);
-            await silo.ConfigureAwait(false);
-        }
-
-        var exitCode = revocation.Resolve(sessionExitCode);
+        await supervisor.RunAsync(linked.Token).ConfigureAwait(false);
+        var exitCode = revocation.Resolve(PoolHostExitCodes.Ok);
         LogEnds(logger, settings.PoolId, exitCode);
         return exitCode;
     }

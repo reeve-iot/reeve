@@ -1,4 +1,4 @@
-using Reeve.PluginHost.Protocol.Frames;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
@@ -72,10 +72,10 @@ internal static class PooledBlockFailures
         {
             PoolCallCodes.RequestTooLarge => new PooledBlockCodedException(
                 PooledBlockCodes.InputTooLarge,
-                $"The inputs of the block '{blockTypeId}' do not fit into one pool call of {PoolFrameCodec.MaxFrameBytes} bytes."),
+                $"The inputs of the block '{blockTypeId}' do not fit into one pool call of {PoolPayloadLimits.MaxEnvelopeBytes} bytes."),
             PoolCallCodes.ResponseTooLarge => new PooledBlockCodedException(
                 PooledBlockCodes.OutputTooLarge,
-                $"The outputs of the block '{blockTypeId}' do not fit into one pool call of {PoolFrameCodec.MaxFrameBytes} bytes."),
+                $"The outputs of the block '{blockTypeId}' do not fit into one pool call of {PoolPayloadLimits.MaxEnvelopeBytes} bytes."),
             PluginCallCodes.InstanceUnknown => PoolLost(blockTypeId),
             BlockFaults.OutputNotCarried => new PooledBlockCodedException(
                 PooledBlockCodes.OutputTypeMismatch,

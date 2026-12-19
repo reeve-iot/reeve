@@ -18,6 +18,8 @@ public abstract record PoolRoute
     public sealed record Instance(Guid InstanceId) : PoolRoute;
 
     public sealed record Binding(Guid BindingId, string? HomeHint = null) : PoolRoute;
+
+    public sealed record Replica(string ReplicaId) : PoolRoute;
 }
 
 public readonly record struct PoolCallOptions(TimeSpan? Deadline = null, string? Lane = null, string? Owner = null, PoolCallClass Class = PoolCallClass.Normal, PoolRoute? Route = null, string? Work = null)

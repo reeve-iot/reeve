@@ -41,70 +41,66 @@ ways differ in what a plugin of the pool reaches of the backend:
 | IPC namespace, user id | Its own pod's namespace, and the user id of the backend's security context | Its own IPC namespace; the image's user, the same as the backend's |
 | ServiceAccount token | None: the pod mounts no token | Not applicable |
 
-A pool holds the token of its pool, and what its plugins reach through the session is what [a pool token
+A pool holds the token of its pool, and what its plugins reach through the envelope is what [a pool token
 allows](#who-holds-a-pool-token-and-what-it-allows). A clustered install runs the same pools ([the chart's plugin
-pools](../../operations/helm-values.md#plugin-pools)). In safe mode the pool gateway answers 503 and the pool keeps
-dialling ([the route and the order of its refusals](../plugins.md#the-route-and-the-order-of-its-refusals)). Neither is
+pools](../../operations/helm-values.md#plugin-pools)). In safe mode the pool cluster endpoints answer 503 and the pool keeps
+retrying ([the pool cluster's store](../plugins.md#the-pool-clusters-store-and-certificates)). Neither is
 a boundary between the plugin types of the pool: they share its process.
 
 ## Who holds a pool token and what it allows
 
-A pool presents a token to `/ws/pools/{pool id}`: `rpt_` and 32 random bytes in the URL-safe
+A pool presents a token to the pool cluster endpoints (`/api/pool-cluster/`): `rpt_` and 32 random bytes in the URL-safe
 base64 alphabet. Reeve generates it when the pool is deployed or given a new token, and stores its hash and a copy
 protected with Data Protection, from which it hands the token to the pool's workload as the provisioned credential
-`pool-token`; the panel never shows it. Whoever holds it can start a
-pool of that id from the backend's build, and the backend then treats that process as the pool: it serves it the files
-of every build of the types assigned to the pool, hands it the configuration and the host calls of every binding the
-pool holds, and trusts what the pool says within the bounds below. The token opens no other pool, no API route and no
-session of a user, and the pool holds one session at a time, so a second holder is refused with `pool_already_connected`
-while the first is connected.
+`pool-token`; the panel never shows it. The token is how the pool is authenticated: the endpoints find the pool by the
+hash, issue it the certificate of its cluster, and keep its membership and grain state. The silo and gateway ports of the
+pool speak TLS and admit only a peer that presents a certificate the backend issued for that token, so a process without
+the token reaches neither the store nor the pool's grains. Whoever holds it can start a pool of that id from the backend's
+build, and the backend then treats that process as the pool: it serves it the files of every build of the types assigned
+to the pool, hands it the configuration and the host calls of every binding the pool holds, and trusts what the pool says
+within the bounds below. The token opens no other pool, no API route and no session of a user.
 
 The holders are the backend, whoever can read the pool's container environment or the provider's copy of its secret
 (the Docker daemon, a Kubernetes Secret, the files the Manual provider renders), whoever can read the network between a
 pool and a backend dialled over `http`, and every plugin in the pool, because a plugin runs as the pool's user and reads
 the same variable. A plugin that takes the token can dial as its own pool and as no other. Give the pool a new token
-when it may have left the pool: the new token restarts the pool's workload with it and ends the live session, so the
-old holder is refused. See [plugin
+when it may have left the pool: the new token restarts the pool's workload with it, so the
+old holder is refused at the cluster endpoints. See [plugin
 pools](../../operations/plugin-pools.md#the-token-and-its-rotation).
 
 ## What the backend takes on trust from a pool
 
-A pool speaks a private protocol to the backend, as a peer on the network. Its token admits a process the operator
-started from the backend's image, and a plugin in a pool can do everything a pool process can do over the same protocol,
+A pool speaks a private envelope protocol to the backend over grain calls, as a peer on the network. Its token admits a process the operator
+started from the backend's image, and a plugin in a pool can do everything a pool process can do over the same grains,
 so the backend bounds what it can and names what it cannot. What the backend takes on trust from a pool that was
 admitted:
 
 | What the pool names | Bound | Held in |
 |---|---|---|
-| Its build, pool id and replica id in the hello | The build is compared ordinally; the pool id must be the route's, the replica id must not be published now, and the pool presents its token | `PoolHandshake`, `ExternalPoolSessions`, `PoolGatewayEndpoint` |
+| Its build and cluster | The build is compared ordinally by each client against the silo's name, and the cluster is the pool's own, named by its id and certified for its token | `PoolRows`, `PoolClusterFilters` |
 | The binding and the subject of a `host.*` call | The binding must be one of the calling replica's, as a `Guid` in `N` format, and its subject the request's, else `instance_unknown`; a binding of the wrong kind is `facade_not_granted`. The pool holds every binding of its process, so a plugin can name any of them | `HostEndpoints` |
 | A reported certificate rejection | A host of at most 255 characters that reads as a host, a certificate text of 1024, a thumbprint of 128, at most 16 chain statuses of 64 | `EgressHostEndpoints`, `TlsReportLimits` |
 | The columns of an audit entry a plugin writes | Cut at 100 characters | `PluginAuditSink` |
 | An issue a plugin raises | Metadata up to 32 KiB, a subject of at most 256 characters, a code of at most 128, texts of at most 2000 | `PluginIssueRegistry` |
 | A text the pool answers the backend with (a health report, a view, a menu, a discovery item, an onboarding answer, a block's failure) | Cut at 2048 characters | `PoolCallLimits.CutMessage` |
 | The type id, digest, path and offset of a plugin file call | A type id of at most 512 characters, a digest of 64 lowercase hexadecimal characters, a path of at most 512 characters that is one of the list's, an offset within the listed size; a read returns at most 256 KiB; the digest must be the one of the build this replica holds of the type, asked by the pool the type is assigned to, else `plugin_files_not_offered`; the pool itself refuses a list whose digest is not the one its spec names; neither call names or answers a directory of the host | `PluginFilesHostEndpoints`, `PoolPluginFiles`, `PluginFilesLimits` |
-| The meters a pool declares | At most 256 meters net of the emptied ones and at most 1024 instruments net of the completed ones, names, units, descriptions, tags, series and buckets within the limits of `MetricsWireLimits`; a mirror lives until its session ends | `MirroredMeters`, `PooledPluginMeters` |
-| The size of a frame | At most 1 MiB, else the session ends with `frame_too_large` | `PoolFrameCodec` |
-| The host calls it makes at once | At most 64 are handled, the next is answered `busy` | `PoolSession`, `PoolSessionOptions` |
-| That it is alive | A frame of any kind within three heartbeat intervals, else the session ends | `PoolSession` |
-| The shape of a payload | A record that does not match its type is answered `malformed_request` and no handler runs | `PoolSession`, the serializer contexts of the protocol library |
+| The meters a pool declares | At most 256 meters net of the emptied ones and at most 1024 instruments net of the completed ones, names, units, descriptions, tags, series and buckets within the limits of `MetricsWireLimits`; a mirror lives until its pool replica leaves the registry | `MirroredMeters`, `PooledPluginMeters` |
+| The size of a call | At most 1 MiB, else `request_too_large` or `response_too_large` | `PoolPayloadLimits` |
+| The host calls it makes at once | At most 64 are handled, the next is answered `busy` | `PoolCallLimits.MaxConcurrentInbound` |
+| The shape of a payload | A record that does not match its type is answered `malformed_request` and no handler runs | `EnvelopeDispatcher`, the serializer contexts of the protocol library |
 
-Five things the backend takes on trust without a bound:
+Four things the backend takes on trust without a bound:
 
 - The mirrored meters' cap is net of completions. The backend counts an instrument that the pool completed as gone, and
   completing it clears its observed values only: the meter keeps the instrument, and a meter is disposed only with its
   last one. A pool that completes and recreates instruments in a meter that keeps another grows the backend's meters
-  until its session ends, and the 768 KiB of `MetricsWireLimits.MaxReportBytes`
-  is the pool's own cap on the report it builds, not one the backend enforces; the backend's bound is the frame.
-- A peer that sends heartbeats and does not read. Any frame received counts as liveness and a write has no time limit of
-  its own, so nothing ends such a session: the backend's calls through it end at their own deadlines, and the operator
-  ends it by rotating the token or deleting the pool.
+  until its replica leaves the registry, and the 768 KiB of `MetricsWireLimits.MaxReportBytes`
+  is the pool's own cap on the report it builds, not one the backend enforces; the backend's bound is the call size.
 - The budget of a plugin. The limits on outstanding and queued calls per owner are kept by the side that sends the call,
   which for a host call is the pool. The backend bounds the host calls of a pool as a whole, at most 64 at a time as
   the table above says, and holds no budget of outstanding or queued calls per plugin or per binding, because a pool
   can name any binding it holds.
-- The deadline of a host call. It is the one the pool sends: a request without one ends with its handler, a cancel frame
-  or the session, and a deadline of zero or less ends the session. A handler that runs another party, such as a pooled
+- The deadline of a host call. It is the one the pool sends: a request without one ends with its handler or a cancellation, and a deadline of zero or less is refused. A handler that runs another party, such as a pooled
   peer, carries a bound of its own.
 - The depth of a peer call. The backend takes the depth `host.peers.invoke` carries as given within 0 to 8 and refuses
   another with `malformed_request`; a pool that sends a lower depth lifts the limit of 8 for its calls.

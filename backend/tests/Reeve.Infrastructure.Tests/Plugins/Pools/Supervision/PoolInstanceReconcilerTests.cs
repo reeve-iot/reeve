@@ -876,6 +876,8 @@ public sealed class PoolInstanceReconcilerTests
 
     private sealed class FakeRoster(params string[] poolIds) : IPoolClientRoster
     {
+        public DateTimeOffset? SinceOf(string poolId) => null;
+
         private readonly List<ConnectedPool> pools = [.. poolIds.Select(poolId => new ConnectedPool(poolId, Substitute.For<IClusterClient>()))];
 
         public void Add(string poolId) => pools.Add(new ConnectedPool(poolId, Substitute.For<IClusterClient>()));

@@ -158,8 +158,7 @@ probed on and is lost when the camera changes source.
 
 ### The probe asks the owner's replica only
 
-The probe asks the plugin and media path the owner's replica holds; for a native plugin whose pool another replica
-hosts, the question is forwarded to the host. A false answer from `CanNegotiateAsync`, a throw or a timeout is no
+The probe asks the plugin and media path the owner's replica holds; for a native plugin the question goes to the instance in its pool. A false answer from `CanNegotiateAsync`, a throw or a timeout is no
 observation: a camera without a snapshot is healthy when `CanNegotiateAsync` answers true, and a WebRTC-only camera
 never raises `no-picture` and is judged by its availability alone. A WebRTC-only camera whose stream died while it still
 reports itself online goes unnoticed until it reports offline. Treating a false answer as `no-picture` would ring

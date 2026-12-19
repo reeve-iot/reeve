@@ -615,8 +615,7 @@ public sealed partial class DemoContentBuilderTests
                 currentUserAccessor: deviceAccessor,
                 accessContexts: TestAccessContexts.Create(db, Substitute.For<IMemoryCache>(), AuthorizationService, deviceAccessor),
                 ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-                logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(),
-                poolHostRefusals: FixedPoolHostRefusals.Never());
+                logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
         }
 
         public async Task GrantDeviceControlAsync(Guid userId)

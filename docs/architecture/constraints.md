@@ -146,12 +146,12 @@ and is for the observation members of the data-frame router (the consumer, the i
 the observation follow set only: it answers a copy that runs in this process and never a remote object.
 `GetLoadedOrRemotePlugin` is the lookup of management listings, views, navigation, the action list and diagnostics,
 and of the data-frame router's telemetry and data-frame ingestors and its "is the owner running" question, so that a
-backend that does not host a pool forwards an adapter's frames to the one copy; it answers the local copy, else a
-remote object. A remote object stands for an
-instance that runs in a pool another backend hosts: the accessors that answer one (`GetPlugin`, `GetInputPlugin`,
+backend sends an adapter's frames to the one copy; it answers the local copy, else a
+proxy. A proxy stands for an
+instance that runs in a pool: the accessors that answer one (`GetPlugin`, `GetInputPlugin`,
 `GetOutputPlugin(s)`, `GetOnboardingProviders`, `GetRunningEndpointPlugin`, `GetPluginTypeId(Async)`,
 `GetPeerCallableInstances`) hand it out only
-while this replica serves the cluster, `IPoolHostRule` holds for its pool, the instance does not run here and the pool in
+while this replica serves the cluster, the instance does not run here and the pool in
 the entry is the pool this replica has the type assigned to. A local copy always wins, and one that is not admitted
 answers nothing and never a remote object. `GetDiscoveryProviders`, `GetOutputPluginsOf`, `GetDeviceEventSink`,
 `GetPluginIncarnation`, `IsInstanceRunning`, `GetRunningInstanceIds`, `IsPermissionGranted`, health and the repair flow
@@ -183,7 +183,7 @@ host abandons the call and faults the instance.
 
 ### Plugins hold no device state and lease before connecting
 
-A plugin's code runs in one pool, at the pool's host. A pool process is
+A plugin's code runs in one pool. A pool process is
 replaced or moved, and a frozen or cut-off process can outlive its replacement until it learns that its silo was declared
 dead, so a plugin keeps no device state in memory. It takes the connection-ownership lease before opening a long-lived
 connection, polls it, and self-fences when it is lost. A probe failure counts as lease loss. A pooled plugin gets the
@@ -413,16 +413,11 @@ contract is synchronous there.
 
 ### The backend reaches a pool through one caller
 
-One owner receives the replica from `PoolSessionHost`, which keeps none, and calls through it for the shutdown request
-only: `ExternalPoolSessions`, with the replica `PoolSessionHost` hands it at publication; it also reads its `Lost` token
-when it admits a hello, which is no call. No other caller keeps one: every other caller holds the `PoolReplicaId` and
-calls through `PoolCalls`, which looks the replica up with `IPoolReplicas.Find`, which the pool replica directory
-answers, at each call and fails the call with `session_ended` when the replica is not published, or when its `Lost`
-token is cancelled, without touching the session. A replica that `IPoolReplicas.Abandon` unpublished is therefore never
-called, although its `Lost` token fires only after its grace. `PoolCalls` is registered once. Apart from the two owners
-above, only `PoolCalls` calls through a `PoolReplica`. A new caller takes `PoolCalls` and never a replica or a wrapper
-of its own. The instance calls of a pooled plugin go through `IPooledFunnel` below the failure mapping, whose session
-implementation takes `PoolCalls`, and the host of a pool forward replays the forwarded call through `PoolCalls`.
+Every call the backend makes into a pool goes through the `IPoolCaller` that `GrainPoolCallers` builds for the pool: a
+call on the grain of the instance or the scope, through the replica's client of the pool. It answers a closed
+`CallResult` and the failure mapping below it turns each case into the exception the caller knows. A pool the replica has
+no connected client for fails the call with `session_ended` and the reason, without sending anything. A new caller takes
+`GrainPoolCallers` and never a client or a grain reference of its own.
 
 ### A host endpoint resolves its binding within the calling replica
 
@@ -519,13 +514,13 @@ The pool egress proxy offers username and password authentication and no other m
 "no authentication". Credentials are per binding, an instance's or a type scope's, and per start or open, held in
 memory, and refused once the binding is unbound: its instance is disposed, its start fails or is cancelled, its scope is
 closed or its open fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
-session or an abandoned replica is after the grace of the pool's session has ended, and the connections opened with them
+connection or an abandoned replica is after the loss is confirmed, and the connections opened with them
 end at that moment. Another binding of the same pool can read a binding's credentials in the pool. They cross the pools'
 network in clear and protect one binding and its allowlist, and so do every destination host name and port and the whole
 request and answer of a plain-HTTP target, which TLS on the pool's gateway URL does not cover. A connection is judged against
 the grant of the binding its credentials name, never against anything the client sends. The proxy has one listener,
 started only when `Plugins:Pools:EgressProxy` is set and not in safe mode; it serves every pool. Port 0 is accepted only on a loopback listen address, where the
-system chooses the port. A credential is valid at the replica that holds its binding's pool session. The pool a binding
+system chooses the port. A credential is valid at the replica that holds its binding. The pool a binding
 runs in is told the advertised address, and a binding with an egress gate is refused while no address is configured. The
 lines of the listener name the end point it belongs to, and the pool host's warning for a request that failed because it
 could not reach the proxy names the proxy by host and port; the pool host writes it to its own output under the
@@ -891,7 +886,7 @@ The cluster library stops every unit kind at fence step 0, and every held mutex 
 
 A new periodic job is a unit kind (`AddReeveJob`). A new per-key exclusion is a held mutex. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
 
-A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, a pool callback answers `fenced` and the host ends the session, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays on the cluster bus have no fenced path. A pool forward travels by the pool's host key instead: a fenced replica serves no key, so the library does not deliver them to it, a request it was running when the fence came is cancelled and ends unconfirmed at the sender, and the forward's own `host_fenced` check answers only a request delivered in the moment before the fence stopped the key.
+A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays on the cluster bus have no fenced path.
 
 ### A request that stays open ends when the host stops
 
@@ -906,7 +901,7 @@ meets such a handshake only when a token holder's dial stalls at that instant, a
 
 Every ownership and liveness decision goes through PostgreSQL, judged on the database's clock. A unit kind's owner is its row in `reeve_cluster.owned` with a fencing token, and a held mutex is its row in `reeve_cluster.slot`. A new at-most-once or concurrency-limit decision uses one of the cluster library's primitives, and each use states its store and what it does when the store does not answer.
 
-Held slots on PostgreSQL are the workflow run slots, the camera viewer and event-media slots (they admit when the database does not answer), the OIDC refresh lease (it refuses then) and the host slot of a pool, `plugin-pool-host:{poolId}` (it refuses a new admission, `host_slot_unknown`, and a session already admitted stays and renews again when the database answers, unless the outage outlasted the slot's time to live, when the first renewal ends the session and the pool dials again; [the slot](plugins.md#one-session-per-pool-the-slot-and-the-grace)).
+Held slots on PostgreSQL are the workflow run slots, the camera viewer and event-media slots (they admit when the database does not answer), the OIDC refresh lease (it refuses then).
 
 Window claims (fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims) use the library's Redis claims with the `Grant` policy. They are taken per matching event, which does not justify a database write. While Redis does not answer, every replica that sees an event runs it. A replica that is not serving wins no claim and takes no slot.
 
@@ -918,7 +913,7 @@ Rate limits are not a cluster primitive. The named policies and the failed-login
 
 ### A request to another replica goes through the relay port, sealed
 
-A request one replica sends another (a flow step or end, a redescribe, the replica logs, the recovery restart, a plugin's holder call, a callback to a forwarding process) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask. A request for a keyed resource's owner (a pool forward, a type forward) goes through `IOwnerRouter`, sealed as every relay request is, and its callers map the router's three results (`Ran`, `NotRun`, `Unconfirmed`) instead of reading the library's outcomes.
+A request one replica sends another (a flow step or end, a redescribe, the replica logs, the recovery restart or a plugin's holder call) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask. A request for a keyed resource's owner goes through `IOwnerRouter`, sealed as every relay request is, and its callers map the router's three results (`Ran`, `NotRun`, `Unconfirmed`) instead of reading the library's outcomes.
 
 The library writes requests and answers to Redis in plain text, so they are sealed with ASP.NET Data Protection under the purpose `Reeve.ReplicaRequestRelay` before they reach Redis. A handler's failure reaches the library with no text.
 
@@ -1049,7 +1044,7 @@ Every build in a window shares the database, Redis and the cluster, so a change 
 | Contract step | a removal | [two releases](#a-contract-step-waits-two-releases-and-carries-a-marker) |
 | Full-stop release | an index built on or a rewrite of a [hot table](#a-hot-table-is-never-rebuilt-in-a-rolling-release), a renamed frozen name, the cluster timings in `ClusterHostRegistration`, a library bump the library's notes do not say rolls | `ReeveRollFrom` set to the release's own core |
 
-`plugin.pool-forward`, `plugin.pool-type-forward` and `plugin.pool-callback` are the stated exceptions to the gate on a new Ask kind: no `RequireVersionAsync` guards them. A build without the handler answers `NotTaken`, nothing runs, and the sender of a forward ends `forward_not_taken`. The three requests carry the sender's build, and a receiver of another build answers `build_mismatch` before it reads anything else. A change to a kind's payload or answer, to the target table of the instance forward or to the operation table of the type forward, is a full-stop release. The adapter frame targets `plugin.adapter.discovered`, `plugin.adapter.state` and `plugin.adapter.data-frame` are forwarded by every build that has `plugin.pool-forward`. The three flow kinds `configflow.submit`, `configflow.end` and `repairflow.submit` are ungated Ask kinds in the same way: a build without their handler answers `NotTaken`, the sender answers 503 `FLOW_OWNER_BUSY`, and nothing ran. They carry no build, so a submit reaches a handler that knows the request's shape only because every build of a window shares the shape.
+The adapter frame targets `plugin.adapter.discovered`, `plugin.adapter.state` and `plugin.adapter.data-frame` reach a pooled instance through its grain. The three flow kinds `configflow.submit`, `configflow.end` and `repairflow.submit` are ungated Ask kinds in the same way: a build without their handler answers `NotTaken`, the sender answers 503 `FLOW_OWNER_BUSY`, and nothing ran. They carry no build, so a submit reaches a handler that knows the request's shape only because every build of a window shares the shape.
 
 A rewrite of data older builds read, and boot-time work in `ReeveDatabaseInitializer` (it runs on every new replica while older ones serve), need review. The reasons are concrete: an older replica acknowledges a change-log type it has no reconciler for and serves stale state, a reconciler that reads a dropped column stalls and fences its replica, and a key formula or channel name that differs between builds lets two builds win one event or hear none.
 
@@ -1074,16 +1069,13 @@ A release that builds an index on, or rewrites, one of these tables is a full-st
 These are shared between builds by name and are never renamed or reshaped outside a full-stop release:
 
 - change-log types and their key formats
-- owned-unit kinds, keyed-resource kinds and their keys (`plugin-pool-host`, keyed by the pool id), capability names and eligibility filters
-- Redis claim key formulas (`cooldown:`, `fire:`, `babymonitor-sound:`, `babymonitor-test:`) and held-slot keys, among them `plugin-pool-host:{poolId}`
-- Ask kinds (including `device.redescribe`, `recovery.restart`, `plugin.holder-call`, `plugin.pool-forward`, `plugin.pool-type-forward`, `plugin.pool-callback` and the three flow kinds `configflow.submit`, `configflow.end` and `repairflow.submit`) and sealing purposes
+- owned-unit kinds, keyed-resource kinds and their keys, capability names and eligibility filters
+- Redis claim key formulas (`cooldown:`, `fire:`, `babymonitor-sound:`, `babymonitor-test:`) and held-slot keys
+- Ask kinds (including `device.redescribe`, `recovery.restart`, `plugin.holder-call` and the three flow kinds `configflow.submit`, `configflow.end` and `repairflow.submit`) and sealing purposes
 - the plugin connection lease key `plugin-conn:<type>:<instance>:<resource>`
 - the `plugin.holder-call` payload, including the typed `DeviceCommand` inside it. A holder refuses a field or enum value it does not know, so an addition reaches a holder only once its build knows it.
-- the `plugin.pool-forward` request (the sender's build, the pool, the pool replica, the instance, its incarnation, the target, the body and the caller's deadline at send time in milliseconds) and its answer (a status, and for `ok` the body or for `failed` the code, message and data). Both refuse a member they do not know. Both are written with relaxed JSON escaping, as the relay envelope is. The answer statuses `build_mismatch`, `refused`, `not-host`, `host_fenced`, `gone`, `not-admitted`, `forward_too_large`, `unreadable`, `ok` and `failed` and the set of targets the host forwards are frozen with them, the adapter frames `plugin.adapter.discovered`, `plugin.adapter.state` and `plugin.adapter.data-frame` among them (the observation, checkpoint, lifecycle and drain targets are not forwarded). The three WebRTC targets `plugin.camera.webrtc.open`, `.send` and `.close` are run by the host itself and not replayed to the pool: their bodies are the open request (the forwarder's replica and process, the source id and the session id the forwarder chose), the send request and the session reference, and their answers are the pool's own shapes. A host-side target answers every failure as `failed` with a code: the code of a pooled plugin failure, `deadline_exceeded`, `plugin_not_supported`, `malformed_request`, `gone` for a WebRTC session the host does not hold, and `forward_failed` for anything else. One more host-side target is frozen with them, `plugin.instance.reload` (body: the acting user; answer: the reload response of the host). The reload answers `gone` when the instance does not run on the host and one of the codes `reload_not_found`, `reload_deleting`, `reload_forbidden`, `reload_not_running` and `reload_refused` (any `InvalidOperationException` that is not a database fault, before or after the stop, and a second reload of an instance already reloading). A second, `plugin.instance.reload-preview.read` (body: the instance; answer: its loaded and pending build), only reads. Each host-side target is asked to stop at the deadline the forward carried, except the reload, which runs to its end at the host, and each name belongs to one registered set only.
-- the `plugin.pool-type-forward` request (the sender's build, the pool, the pool replica, the plugin type, the operation, the body, the caller's deadline at send time in milliseconds) and its answer, which is the answer of `plugin.pool-forward`. The request refuses a member it does not know and is written with relaxed JSON escaping. The operation `pool.assign` (body: `actorUserId` and `caller`, `Actor` or `System` written as a string, both required; answer: the empty object `{}`; a member it does not know is refused) is frozen with it, and so are the answer statuses it shares with the instance forward. The host answers in this order: `build_mismatch`, `refused` for an operation outside its table, `not-host` when it does not publish a live session of the pool, `host_fenced`, then `ok` or `failed`. The pool replica member is written as the empty id and no reader requires or reads it; both ends of a window share one build, which `build_mismatch` checks first. An operation is asked to stop at the deadline the forward carried.
-- the `plugin.pool-callback` request (the sender's build, the process of the forwarding backend, the session id, a sequence number from 1 and the body) and its answer (a status, and for `ok` an optional string). Both refuse a member they do not know and are written with relaxed JSON escaping. The answer statuses `build_mismatch`, `fenced`, `unknown-session`, `out-of-order`, `late`, `failed`, `unreadable` and `ok` are frozen with them; the host ends a session on any answer but `ok`.
 - bus channels, hub types and method names
-- the required fields of the `reeve` status section, the `hostedPools` member and its entry fields, the `poolClientFaults` member, its entry fields (`poolId`, `kind`, `sinceUtc`, `gateways`, `reason`, `expectedBuild`, `actualBuild`) and the numbers of `PoolClientFaultKind` (`NoGateway` 0, `GatewayUnreachable` 1, `BuildMismatch` 2, `MembershipUnreadable` 3, `ClientNotCreated` 4, `CertificateRefused` 5; a reader that meets another number words it generically), the process-identity keys and the Data Protection purposes
+- the required fields of the `reeve` status section, the `poolClientFaults` member, its entry fields (`poolId`, `kind`, `sinceUtc`, `gateways`, `reason`, `expectedBuild`, `actualBuild`) and the numbers of `PoolClientFaultKind` (`NoGateway` 0, `GatewayUnreachable` 1, `BuildMismatch` 2, `MembershipUnreadable` 3, `ClientNotCreated` 4, `CertificateRefused` 5; a reader that meets another number words it generically), the process-identity keys and the Data Protection purposes
 
 A replacement is a new name, gated, and the old one goes by a contract step. A renamed unit kind runs twice, a renamed
 slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. An

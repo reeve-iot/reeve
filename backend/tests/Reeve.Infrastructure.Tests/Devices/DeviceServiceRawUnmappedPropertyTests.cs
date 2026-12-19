@@ -99,8 +99,7 @@ public sealed class DeviceServiceRawUnmappedPropertyTests : IDisposable
             accessContexts: TestAccessContexts.Create(db, new MemoryCache(new MemoryCacheOptions()), authorization, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: NullLogger<DeviceService>.Instance,
-            sessionLoss: TestSessionLoss.None(),
-            poolHostRefusals: FixedPoolHostRefusals.Never());
+            sessionLoss: TestSessionLoss.None());
     }
 
     private async Task SeedControllerAsync()

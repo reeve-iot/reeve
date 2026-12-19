@@ -28,7 +28,7 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
 
     public async Task<BabyMonitorVerdict?> ProbeAsync(BabyMonitorCameraRoute route, bool withinWarmup, CancellationToken ct)
     {
-        if (plugins.GetPlugin(route.PluginInstanceId) is not { } plugin) return plugins.RemoteTableUnknown ? null : Absent(withinWarmup);
+        if (plugins.GetPlugin(route.PluginInstanceId) is not { } plugin) return Absent(withinWarmup);
         var scope = scopes.CreateAsyncScope();
         var abandoned = new Call();
         try { return await ProbeInScopeAsync(scope.ServiceProvider, plugin, route, withinWarmup, abandoned, ct); }

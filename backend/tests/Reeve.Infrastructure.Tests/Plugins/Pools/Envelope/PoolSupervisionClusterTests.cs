@@ -473,9 +473,8 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
 
     private PooledProxies ProxiesOverTheCluster()
     {
-        var replicas = Substitute.For<IPoolReplicas>();
         var bindings = new PooledBindings();
-        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), bindings, TimeProvider.System)
+        var factory = PooledFactories.FactoriesOver(bindings, TimeProvider.System)
             .Create("fixture.plugin", "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { ["fixture.plugin"] = factory },

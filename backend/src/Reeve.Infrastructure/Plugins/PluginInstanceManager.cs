@@ -70,8 +70,8 @@ public sealed partial class PluginInstanceManager(
     IPluginAssemblyPaths assemblyPaths,
     Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes pooledTypes,
     Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes assemblyHashes,
-    Reeve.Infrastructure.Plugins.Pools.IPoolHostRule poolHostRule,
-    Func<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins> remotePlugins,
+    Reeve.Infrastructure.Plugins.Pools.IPooledCopyRule poolHostRule,
+    Func<Reeve.Infrastructure.Plugins.Pools.Supervision.IRemotePlugins> remotePlugins,
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
     IHostApplicationLifetime? lifetime = null,
@@ -135,7 +135,6 @@ public sealed partial class PluginInstanceManager(
     internal ConcurrentDictionary<Guid, Reeve.Infrastructure.Plugins.Pools.Supervision.SupervisorState> SupervisorStates => supervisorStates;
     internal PluginAbandonedCalls AbandonedCalls => abandonedCalls;
     internal SecretReferenceWaitTracker SecretWaits => secretWaits;
-    internal Reeve.Infrastructure.Plugins.Pools.IPoolHostRule PoolHostRule => poolHostRule;
     internal PluginRecoveryBackoff RecoveryBackoff => recoveryBackoff;
     internal ConcurrentDictionary<string, string> LoadedAssemblyShas => loadedAssemblyShas;
     internal PluginInstanceLifecycleCalls LifecycleCalls => new(abandonedCalls, _timeProvider, logger);
@@ -238,7 +237,6 @@ public sealed partial class PluginInstanceManager(
             .Where(instance => recoveryBackoff.IsRetryDue(instance.Id, systemClock.UtcNow))
             .Where(instance => !pluginRegistry.IsInstanceless(instance.PluginTypeId))
             .Where(instance => !OwnedBySupervisor(instance.Id))
-            .Where(instance => !IsHostedElsewhere(instance.Id, instance.PluginTypeId))
             .Select(instance => instance.Id)
             .Distinct()
             .ToList();
@@ -260,9 +258,6 @@ public sealed partial class PluginInstanceManager(
     internal bool OwnedBySupervisor(Guid instanceId) => pooledInstances?.Owns(instanceId) ?? false;
 
     internal void EnsurePooledInstances() => pooledInstances?.Ensure();
-
-    private bool IsHostedElsewhere(Guid instanceId, string pluginTypeId) =>
-        poolHostRule.HoldsFor(pluginTypeId) && !faultedPlugins.ContainsKey(instanceId);
 
     internal async Task<CallExit> StartInstanceInternalAsync(Guid instanceId, InstanceLane lane, LaneOperation op)
     {
@@ -760,8 +755,6 @@ public sealed partial class PluginInstanceManager(
     public bool IsInstanceRunning(Guid instanceId) =>
         runningPlugins.ContainsKey(instanceId) || (pooledInstances?.IsRunning(instanceId) ?? false);
 
-    internal Task AbandonedCallsSettled(Guid instanceId) => abandonedCalls.Settled(instanceId);
-
     public IOutputPlugin? GetOutputPlugin(Guid instanceId) =>
         TryGetDispatchable(instanceId, out var plugin, out _) ? PluginCapabilities.Of<IOutputPlugin>(plugin) : RemoteCapability<IOutputPlugin>(instanceId);
 
@@ -884,42 +877,12 @@ public sealed partial class PluginInstanceManager(
     IReadOnlyDictionary<Guid, string> IRunningPluginPools.RunningPools()
     {
         Dictionary<Guid, string> running = [];
-        foreach (var (instanceId, entry) in runningPlugins)
-        {
-            if (entry.Plugin is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPlugin { PoolId: { } poolId })
-            {
-                running[instanceId] = poolId;
-            }
-        }
-
         foreach (var (instanceId, _, poolId) in pooledInstances?.Running() ?? [])
         {
-            running.TryAdd(instanceId, poolId);
+            running[instanceId] = poolId;
         }
 
         return running;
-    }
-
-    IReadOnlyList<MisplacedInstance> IRunningPluginPools.Misplaced()
-    {
-        List<MisplacedInstance> misplaced = [];
-        foreach (var (instanceId, entry) in runningPlugins)
-        {
-            if (entry.Plugin is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPlugin { PoolId: { } poolId } pooled
-                && pooled.AssignedElsewhere() is { } assignedPoolId)
-            {
-                misplaced.Add(new MisplacedInstance(instanceId, entry.PluginTypeId, poolId, assignedPoolId));
-            }
-        }
-
-        return misplaced;
-    }
-
-    bool IRunningPluginPools.TryRequestReloadForPool(Guid instanceId, string assignedPoolId, out Task<LaneAnswer> completion)
-    {
-        var (scheduled, requested) = RequestReloadForPool(instanceId, assignedPoolId);
-        completion = ObserveAnswerAsync(requested);
-        return scheduled;
     }
 
     internal static bool GrantSnapshotMatches(PluginGrantSnapshot held, PluginEffectiveGrant current) =>
@@ -990,7 +953,7 @@ public sealed partial class PluginInstanceManager(
             lock (lane.Gate)
             {
                 if (lane.Pending.Any(op => !op.Superseded
-                    && op.Kind is LaneRequestKind.Start or LaneRequestKind.Restart or LaneRequestKind.Reload or LaneRequestKind.ReloadForGrant or LaneRequestKind.ReloadForPool))
+                    && op.Kind is LaneRequestKind.Start or LaneRequestKind.Restart or LaneRequestKind.Reload or LaneRequestKind.ReloadForGrant))
                     starting.Add(id);
             }
         }
@@ -1225,9 +1188,6 @@ public sealed partial class PluginInstanceManager(
     [LoggerMessage(Level = LogLevel.Debug, Message = "Recovery start for plugin instance {InstanceId} met no pool; the next sweep retries it.")]
     internal static partial void LogRecoveryStartMetNoPool(ILogger logger, Exception exception, Guid instanceId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) started in pool {PoolId}.")]
-    internal static partial void LogPluginInstanceStartedInPool(ILogger logger, Guid instanceId, string pluginTypeId, string poolId);
-
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) started in place.")]
     internal static partial void LogPluginInstanceStartedInPlace(ILogger logger, Guid instanceId, string pluginTypeId);
 
@@ -1239,9 +1199,6 @@ public sealed partial class PluginInstanceManager(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: type '{PluginTypeId}' is registration-only (e.g. a workflow-block or trigger provider) and has no runnable instance; skipping start.")]
     internal static partial void LogSkippedRegistrationOnlyType(ILogger logger, Guid instanceId, string pluginTypeId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId} ({PluginTypeId}) not started: the pool '{PoolId}' is not hosted by this replica.")]
-    internal static partial void LogSkippedNotPoolHost(ILogger logger, Guid instanceId, string pluginTypeId, string poolId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) was not started: its row is {Row}.")]
     internal static partial void LogPluginInstanceNotStartedRow(ILogger logger, Guid instanceId, string pluginTypeId, string row);

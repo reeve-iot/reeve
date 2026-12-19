@@ -11,7 +11,6 @@ using Reeve.Api.Http;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools;
 using Xunit;
 
@@ -26,11 +25,10 @@ public sealed class PluginPoolsControllerTests
     {
         var service = Substitute.For<IPluginPoolService>();
         var since = DateTimeOffset.UnixEpoch;
-        var replica = Guid.NewGuid();
         service.ListAsync(ActorId, Arg.Any<CancellationToken>()).Returns(new[]
         {
-            new PluginPoolView("default", "Default", true, null, null, null, []),
-            new PluginPoolView("garage", "Garage", true, since, replica, "1.2.3", []),
+            new PluginPoolView("default", "Default", true, null, null, []),
+            new PluginPoolView("garage", "Garage", true, since, "1.2.3", []),
         });
 
         var result = await CreateController(service).List(CancellationToken.None);
@@ -38,7 +36,7 @@ public sealed class PluginPoolsControllerTests
         var pools = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
             .Should().BeAssignableTo<IReadOnlyList<PluginPoolResponse>>().Subject;
         pools.Select(p => p.Id).Should().Equal("default", "garage");
-        pools[1].Should().BeEquivalentTo(new PluginPoolResponse("garage", "Garage", true, since, replica, "1.2.3", []));
+        pools[1].Should().BeEquivalentTo(new PluginPoolResponse("garage", "Garage", true, since, "1.2.3", []));
     }
 
     [Fact]
@@ -48,10 +46,10 @@ public sealed class PluginPoolsControllerTests
         var instanceId = Guid.NewGuid();
         service.ListAsync(ActorId, Arg.Any<CancellationToken>()).Returns(new[]
         {
-            new PluginPoolView("default", "Default", true, null, null, null, []),
-            new PluginPoolView("garage", "Garage", true, null, null, null,
+            new PluginPoolView("default", "Default", true, null, null, []),
+            new PluginPoolView("garage", "Garage", true, null, null,
             [
-                new PluginPoolTypeView("acme-pooled", "Acme", [new PluginPoolInstanceView(instanceId, "Hall", true, "default", "refused")]),
+                new PluginPoolTypeView("acme-pooled", "Acme", [new PluginPoolInstanceView(instanceId, "Hall", true, "default")]),
                 new PluginPoolTypeView("acme-gone", null, []),
             ]),
         });
@@ -63,7 +61,7 @@ public sealed class PluginPoolsControllerTests
         pools[0].Types.Should().NotBeNull().And.BeEmpty();
         pools[1].Types.Should().BeEquivalentTo(new[]
         {
-            new PluginPoolTypeResponse("acme-pooled", "Acme", [new PluginPoolInstanceResponse(instanceId, "Hall", true, "default", "refused")]),
+            new PluginPoolTypeResponse("acme-pooled", "Acme", [new PluginPoolInstanceResponse(instanceId, "Hall", true, "default")]),
             new PluginPoolTypeResponse("acme-gone", null, []),
         }, options => options.WithStrictOrdering());
     }
@@ -75,7 +73,7 @@ public sealed class PluginPoolsControllerTests
         var request = new PluginPoolDeployRequest { Id = "garage", Name = "Garage", RequirementsFingerprint = "fingerprint" };
         var service = Substitute.For<IPluginPoolService>();
         service.DeployAsync(ActorId, request, Arg.Any<CancellationToken>())
-            .Returns(new PluginPoolView("garage", "Garage", false, null, null, null, [], ApplicationId: applicationId));
+            .Returns(new PluginPoolView("garage", "Garage", false, null, null, [], ApplicationId: applicationId));
 
         var result = await CreateController(service).Deploy(request, CancellationToken.None);
 
@@ -92,7 +90,7 @@ public sealed class PluginPoolsControllerTests
     {
         var service = Substitute.For<IPluginPoolService>();
         service.DeployAsync(default, null!, default)
-            .ReturnsForAnyArgs(new PluginPoolView("garage", "Garage", false, null, null, null, [], 0));
+            .ReturnsForAnyArgs(new PluginPoolView("garage", "Garage", false, null, null, [], 0));
 
         var result = await CreateController(service)
             .Deploy(new PluginPoolDeployRequest { Id = "garage", Name = "Garage", RequiredProcesses = 0 }, CancellationToken.None);
@@ -118,8 +116,8 @@ public sealed class PluginPoolsControllerTests
         var service = Substitute.For<IPluginPoolService>();
         service.ListAsync(default, default).ReturnsForAnyArgs(new[]
         {
-            new PluginPoolView("default", "Default", true, null, null, null, [], 1),
-            new PluginPoolView("garage", "Garage", true, null, null, null, [], 0),
+            new PluginPoolView("default", "Default", true, null, null, [], 1),
+            new PluginPoolView("garage", "Garage", true, null, null, [], 0),
         });
 
         var result = await CreateController(service).List(CancellationToken.None);
@@ -159,7 +157,6 @@ public sealed class PluginPoolsControllerTests
         { PoolRequestRefusals.PoolExistsCode, 409 },
         { PoolRequestRefusals.PoolHasTypesCode, 409 },
         { PoolRequestRefusals.PoolDefaultChangedCode, 409 },
-        { PoolRequestRefusals.PoolHostsUnreadableCode, 503 },
         { PoolRequestRefusals.PoolNotDeployedCode, 409 },
     };
 
@@ -213,21 +210,12 @@ public sealed class PluginPoolsControllerTests
         { PoolAssignmentRefusals.TypeNotOfferedCode, 409 },
         { PoolAssignmentRefusals.TypeNotPooledCode, 409 },
         { PoolAssignmentRefusals.PoolNotConnectedCode, 409 },
-        { PoolAssignmentRefusals.NotPoolHostCode, 409 },
         { PoolAssignmentRefusals.PoolNotAnsweringCode, 409 },
         { PoolAssignmentRefusals.VerificationRefusedCode, 409 },
         { PoolAssignmentRefusals.AssignmentChangedCode, 409 },
         { PoolAssignmentRefusals.EgressProxyNotConfiguredCode, 409 },
-        { PoolAssignmentRefusals.PoolInGraceCode, 409 },
         { FeatureManagedException.ErrorCode, 409 },
         { CapabilitySwitchedOffException.ErrorCode, 409 },
-        { PoolForwardCodes.NotHost, 503 },
-        { PoolForwardCodes.HostFenced, 503 },
-        { PoolForwardCodes.BuildMismatch, 503 },
-        { PoolForwardCodes.NotTaken, 503 },
-        { PoolForwardCodes.Refused, 503 },
-        { PoolAssignmentRefusals.ForwardRequestTooLargeCode, 503 },
-        { PoolAssignmentRefusals.AssignmentUnconfirmedCode, 504 },
     };
 
     [Theory]

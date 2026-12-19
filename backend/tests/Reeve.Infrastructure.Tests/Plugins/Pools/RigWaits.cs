@@ -4,15 +4,17 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
 internal static class RigWaits
 {
+    public static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
+
     public static async Task WaitForAsync(this ProbeFile probe, string line, string waitedFor, int count = 1)
     {
         try
         {
-            await probe.WaitForLineAsync(line, count).WaitAsync(PooledCluster.Guard);
+            await probe.WaitForLineAsync(line, count).WaitAsync(Guard);
         }
         catch (TimeoutException)
         {
-            throw new TimeoutException($"Waited {PooledCluster.Guard.TotalSeconds:0} s for {waitedFor} (probe line '{line}' x{count}); the probe holds: [{string.Join(", ", probe.Lines())}]");
+            throw new TimeoutException($"Waited {Guard.TotalSeconds:0} s for {waitedFor} (probe line '{line}' x{count}); the probe holds: [{string.Join(", ", probe.Lines())}]");
         }
     }
 
@@ -20,11 +22,11 @@ internal static class RigWaits
     {
         try
         {
-            return await task.WaitAsync(PooledCluster.Guard);
+            return await task.WaitAsync(Guard);
         }
         catch (TimeoutException)
         {
-            throw new TimeoutException($"Waited {PooledCluster.Guard.TotalSeconds:0} s for {waitedFor}.");
+            throw new TimeoutException($"Waited {Guard.TotalSeconds:0} s for {waitedFor}.");
         }
     }
 
@@ -32,11 +34,11 @@ internal static class RigWaits
     {
         try
         {
-            await task.WaitAsync(PooledCluster.Guard);
+            await task.WaitAsync(Guard);
         }
         catch (TimeoutException)
         {
-            throw new TimeoutException($"Waited {PooledCluster.Guard.TotalSeconds:0} s for {waitedFor}.");
+            throw new TimeoutException($"Waited {Guard.TotalSeconds:0} s for {waitedFor}.");
         }
     }
 }

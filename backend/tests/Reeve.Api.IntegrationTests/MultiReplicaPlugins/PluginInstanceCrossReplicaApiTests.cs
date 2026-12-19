@@ -34,7 +34,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private TotpReplicaApiFactory origin = null!;
     private TotpReplicaApiFactory peer = null!;
-    private ConnectedDefaultPool? originPool;
+    private HostedDefaultSilo? originPool;
     private byte[] dllBytes = null!;
 
     public async ValueTask InitializeAsync()
@@ -52,8 +52,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
             $"xreplica-admin-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId, "XReplicaAdmin!123");
         TestAuthHandler.UserId = adminId;
         await origin.SeedDefaultPoolAsync();
-        var defaultPoolToken = await ConnectedDefaultPool.SetTokenAsync(origin);
-        originPool = await ConnectedDefaultPool.StartAsync(origin, defaultPoolToken);
+        originPool = await HostedDefaultSilo.StartAsync(origin, () => Task.CompletedTask);
     }
 
     public async ValueTask DisposeAsync()

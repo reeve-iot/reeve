@@ -14,7 +14,7 @@ using RunningEntry = (Reeve.PluginAbstractions.IReevePlugin Plugin, Infrastructu
 
 public sealed partial class PluginInstanceManager
 {
-    internal enum LaneRequestKind { Start, Restart, Stop, Reload, ReloadForGrant, ReloadForPool, Forget }
+    internal enum LaneRequestKind { Start, Restart, Stop, Reload, ReloadForGrant, Forget }
     internal readonly record struct CallExit(CallResult Result, ExceptionDispatchInfo? Failure, bool Abandoned = false)
     {
         internal static CallExit Abandon() => new(new CallResult.Cancelled(), null, true);
@@ -30,18 +30,16 @@ public sealed partial class PluginInstanceManager
         private int _superseded;
         private bool _completed;
 
-        internal LaneOperation(LaneRequestKind kind, PluginEffectiveGrant? grant = null, string? poolId = null, CancellationToken hostStopping = default)
+        internal LaneOperation(LaneRequestKind kind, PluginEffectiveGrant? grant = null, CancellationToken hostStopping = default)
         {
             Kind = kind;
             Grant = grant;
-            PoolId = poolId;
             _hostStopping = hostStopping;
             _start = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
         }
 
         internal LaneRequestKind Kind { get; }
         internal PluginEffectiveGrant? Grant { get; }
-        internal string? PoolId { get; }
         internal CancellationToken StopToken => _stop.Token;
         internal CancellationToken StartToken => _start.Token;
         internal bool Superseded => Volatile.Read(ref _superseded) != 0;
@@ -110,10 +108,10 @@ public sealed partial class PluginInstanceManager
             return [.. Pending];
         }
         internal bool HasStartReadOlderThan(long passReadSeq, long storedRevision) => Pending.Any(op =>
-            !op.Superseded && (op.Kind is LaneRequestKind.Start or LaneRequestKind.Restart or LaneRequestKind.Reload or LaneRequestKind.ReloadForGrant or LaneRequestKind.ReloadForPool) && op.ReadSeq is { } seq
+            !op.Superseded && (op.Kind is LaneRequestKind.Start or LaneRequestKind.Restart or LaneRequestKind.Reload or LaneRequestKind.ReloadForGrant) && op.ReadSeq is { } seq
             && (op.ReadRevision is { } revision ? revision < storedRevision : seq < passReadSeq));
         internal bool HasStartReadBefore(long passReadSeq) => Pending.Any(op =>
-            !op.Superseded && (op.Kind is LaneRequestKind.Start or LaneRequestKind.Restart or LaneRequestKind.Reload or LaneRequestKind.ReloadForGrant or LaneRequestKind.ReloadForPool) && op.ReadSeq is { } seq && seq < passReadSeq);
+            !op.Superseded && (op.Kind is LaneRequestKind.Start or LaneRequestKind.Restart or LaneRequestKind.Reload or LaneRequestKind.ReloadForGrant) && op.ReadSeq is { } seq && seq < passReadSeq);
     }
 
     private readonly ConcurrentDictionary<Guid, InstanceLane> lanes = new();
@@ -210,24 +208,6 @@ public sealed partial class PluginInstanceManager
             if (lane.Pending.Count == 0 && !runningPlugins.ContainsKey(id))
                 return (false, Task.FromResult(DirectOutcome(LaneRequestKind.ReloadForGrant, new CallResult.NotApplicable())));
             operation = new LaneOperation(LaneRequestKind.ReloadForGrant, current, hostStopping: StoppingToken);
-            completion = Enqueue(id, lane, operation);
-        }
-        return (true, completion);
-    }
-
-    internal (bool Scheduled, Task<LaneOutcome> Completion) RequestReloadForPool(Guid id, string assignedPoolId)
-    {
-        var lane = LaneOf(id);
-        LaneOperation operation;
-        Task<LaneOutcome> completion;
-        lock (lane.Gate)
-        {
-            if (lane.Pending.FirstOrDefault(op => !op.Superseded && op.Kind == LaneRequestKind.ReloadForPool
-                && string.Equals(op.PoolId, assignedPoolId, StringComparison.Ordinal)) is { } pending)
-                return (false, pending.Completion.Task);
-            if (lane.Pending.Count == 0 && !runningPlugins.ContainsKey(id))
-                return (false, Task.FromResult(DirectOutcome(LaneRequestKind.ReloadForPool, new CallResult.NotApplicable())));
-            operation = new LaneOperation(LaneRequestKind.ReloadForPool, poolId: assignedPoolId, hostStopping: StoppingToken);
             completion = Enqueue(id, lane, operation);
         }
         return (true, completion);
@@ -449,7 +429,7 @@ public sealed partial class PluginInstanceManager
             LaneRequestKind.Start => await SupervisedStartAsync(id, operation.StartToken).ConfigureAwait(false),
             LaneRequestKind.Restart or LaneRequestKind.Reload => SupervisedExitOf(id, await OperateSupervisedAsync(id, PoolOperationKind.Reload, operation.StartToken).ConfigureAwait(false), PoolOperationKind.Reload),
             LaneRequestKind.Stop => SupervisedExitOf(id, await OperateSupervisedAsync(id, PoolOperationKind.Stop, operation.StopToken).ConfigureAwait(false), PoolOperationKind.Stop),
-            LaneRequestKind.ReloadForGrant or LaneRequestKind.ReloadForPool => new CallExit(new CallResult.NotApplicable(), null),
+            LaneRequestKind.ReloadForGrant => new CallExit(new CallResult.NotApplicable(), null),
             _ => throw new ArgumentOutOfRangeException(nameof(operation)),
         };
     }
@@ -499,7 +479,6 @@ public sealed partial class PluginInstanceManager
         LaneRequestKind.Stop => StopDetachedAsync(id, operation),
         LaneRequestKind.Reload => ReloadPluginInstanceCoreAsync(id, lane, operation),
         LaneRequestKind.ReloadForGrant => ReloadForGrantBodyAsync(id, lane, operation),
-        LaneRequestKind.ReloadForPool => ReloadForPoolBodyAsync(id, lane, operation),
         LaneRequestKind.Forget => ForgetBodyAsync(id, operation),
         _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
@@ -515,17 +494,6 @@ public sealed partial class PluginInstanceManager
         if (!operation.MayStart)
             return CallExit.Abandon();
         return instanceGrantSnapshots.TryGetValue(id, out var held) && !GrantSnapshotMatches(held, operation.Grant!)
-            ? await ReloadPluginInstanceCoreAsync(id, lane, operation).ConfigureAwait(false)
-            : new CallExit(new CallResult.NotApplicable(), null);
-    }
-
-    private async Task<CallExit> ReloadForPoolBodyAsync(Guid id, InstanceLane lane, LaneOperation operation)
-    {
-        if (!operation.MayStart)
-            return CallExit.Abandon();
-        return runningPlugins.TryGetValue(id, out var running)
-            && running.Plugin is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPlugin pooled
-            && pooled.AssignedElsewhere() is not null
             ? await ReloadPluginInstanceCoreAsync(id, lane, operation).ConfigureAwait(false)
             : new CallExit(new CallResult.NotApplicable(), null);
     }

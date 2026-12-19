@@ -55,7 +55,7 @@ secret providers and GitOps annotations are all off.
 
 Leave the frontend's API base address empty so the single-page application calls the API on its own origin.
 
-The frontend container's nginx proxies `/api/`, `/hubs/` and `/ws/pools/` to `REEVE_BACKEND_UPSTREAM` (`host:port`,
+The frontend container's nginx proxies `/api/` and `/hubs/` to `REEVE_BACKEND_UPSTREAM` (`host:port`,
 `backend:8080` by default) and re-resolves that name every 5 seconds through the nameservers in the
 container's own `/etc/resolv.conf`, so a backend recreated on another address is reached again without
 restarting the frontend. The name is looked up through DNS only, never `/etc/hosts`: a backend known only
@@ -463,7 +463,7 @@ either end.
 | Media plane workload pod | Cluster DNS | UDP and TCP 53 | The media plane application is deployed |
 | Viewers and cameras | Media plane workload pod | 8189, UDP and TCP, from any source | The media plane application is deployed and published |
 | Media plane workload pod | Cameras and STUN servers | Addresses and ports your plugins and the plane's `stunUrls` choose; STUN queries are UDP egress and the answers return on 8189 | The media plane application is deployed |
-| Pool workload pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend that holds the pool's session | A pool is deployed |
+| Pool workload pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend replica that holds the binding | A pool is deployed |
 | Pool workload pods | Cluster DNS | UDP and TCP 53 | A pool is deployed |
 | Pool workload pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | A pool is deployed |
 | Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
@@ -591,8 +591,8 @@ WebSocket session, not a broker topic.
 ### Ingress
 
 The chart renders two Ingress objects, because ingress-nginx reads timeouts per Ingress: one for the
-application and `/api`, one for `/hubs`, `/ws/workloads` and `/ws/pools`, which stay open for hours. A path without a
-`service` sends the backend-owned prefixes (`/api`, `/hubs`, `/ws/workloads`, `/ws/pools`) to the backend and
+application and `/api`, one for `/hubs` and `/ws/workloads`, which stay open for hours. A path without a
+`service` sends the backend-owned prefixes (`/api`, `/hubs`, `/ws/workloads`) to the backend and
 everything else to the frontend. Your `ingress.annotations` win on both.
 
 - **No session affinity is needed, but WebSocket upgrades are.** Clients open the hub WebSocket without a

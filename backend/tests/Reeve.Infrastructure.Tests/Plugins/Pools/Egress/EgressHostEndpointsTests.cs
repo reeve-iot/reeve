@@ -20,6 +20,7 @@ using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Tests;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
 using Xunit;
@@ -425,7 +426,7 @@ public sealed class EgressHostEndpointsTests
     {
         public const string PluginType = "p.type";
 
-        private readonly SessionPair pair = new();
+        private readonly LoopbackPair pair = new();
         private readonly PoolReplicaId replicaId = PoolReplicaId.New();
         private readonly PooledBindings instances = new();
 

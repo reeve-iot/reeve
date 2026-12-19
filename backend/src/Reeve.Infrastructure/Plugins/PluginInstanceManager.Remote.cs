@@ -1,4 +1,4 @@
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 
@@ -6,11 +6,6 @@ namespace Reeve.Infrastructure.Plugins;
 
 public sealed partial class PluginInstanceManager
 {
-    public bool RemoteTableUnknown => !remotePlugins().TableKnown;
-
-    public bool HasRemoteInstanceOf(string pluginTypeId) =>
-        RemoteInstances().Any(remote => string.Equals(remote.PluginTypeId, pluginTypeId, StringComparison.Ordinal));
-
     public bool IsSingleCopy(Guid instanceId) =>
         GetPluginTypeId(instanceId) is { } pluginTypeId && poolHostRule.SingleCopyFor(pluginTypeId);
 
@@ -50,7 +45,6 @@ public sealed partial class PluginInstanceManager
         && remote.Plugin switch
         {
             Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance supervised => supervised.AssignedElsewhere() is null,
-            PooledInstance forwarded => poolHostRule.Holds(remote.PoolId) && forwarded.AssignedElsewhere() is null,
             _ => false,
         };
 }

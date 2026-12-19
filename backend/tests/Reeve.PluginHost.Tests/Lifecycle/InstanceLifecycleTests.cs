@@ -563,7 +563,7 @@ public sealed class InstanceLifecycleTests
 
         public PluginTypeDescriptor? Described { get; set; }
 
-        public Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, CancellationToken cancellationToken)
+        public Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, string? home, CancellationToken cancellationToken)
         {
             lock (gate)
             {

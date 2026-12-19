@@ -28,7 +28,6 @@ public interface IPluginInstanceManager
 
     IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances();
 
-    bool RemoteTableUnknown => false;
 
     string? GetLoadedAssemblyPath(Guid instanceId) => null;
 
@@ -72,8 +71,6 @@ public interface IPluginInstanceManager
     IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) => GetLoadedPlugin(instanceId);
 
     bool IsSupervised(Guid instanceId) => false;
-
-    bool HasRemoteInstanceOf(string pluginTypeId) => false;
 
     bool IsSingleCopy(Guid instanceId) => false;
 

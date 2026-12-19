@@ -49,7 +49,6 @@ public enum NotStartedReason
 {
     RowDisabled,
     RowGone,
-    NotPoolHost,
 }
 
 public abstract record CallResult

@@ -42,29 +42,6 @@ public sealed class PooledCallFailuresTests
     }
 
     [Fact]
-    public void The_health_text_of_a_pool_published_since_the_boot_says_when_its_last_session_ended()
-    {
-        new PoolFailures().PoolNotRunningHealth(Garage, new PoolPresence(null, Ended, true))
-            .Should().Be("The pool 'garage' that runs this plugin is not connected. Its last session ended at 2026-03-01 08:30:15Z.");
-    }
-
-    [Fact]
-    public void The_health_text_of_a_pool_never_published_says_it_has_not_connected_since_the_backend_started()
-    {
-        new PoolFailures().PoolNotRunningHealth(Garage, new PoolPresence(null, Ended, false))
-            .Should().Be("The pool 'garage' that runs this plugin is not connected. It has not connected since the backend started.");
-    }
-
-    [Fact]
-    public void A_start_without_a_pool_that_connects_from_outside_says_not_connected_and_keeps_the_code()
-    {
-        var failure = PooledCallFailures.PoolNotConnectedForStart(TypeId, Garage);
-
-        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
-        failure.Message.Should().Contain("while the pool 'garage' is not connected").And.NotContain("not running ").And.NotContain("within");
-    }
-
-    [Fact]
     public void A_missing_proxy_address_is_a_failed_start_that_is_neither_a_lost_pool_nor_a_verdict()
     {
         var failure = PooledCallFailures.ProxyAddressMissing(TypeId, Garage);
@@ -128,26 +105,6 @@ public sealed class PooledCallFailuresTests
 
         failure.Should().BeOfType<PooledPluginCallException>().Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         failure.Message.Should().Be("The pool 'default' that runs this plugin is not connected.");
-    }
-
-    [Fact]
-    public void The_text_of_an_open_for_the_default_pool_that_connects_says_not_connected()
-    {
-        var failure = new PoolFailures().PoolNotRunningForOpen(PoolIds.Default);
-
-        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
-        failure.Message.Should().Be("The pool 'default' that runs this plugin is not connected.");
-        new PoolFailures().PoolNotRunningText(PoolIds.Default).Should().Be(failure.Message);
-        new PoolFailures().PoolEndedReason(PoolIds.Default).Should().Be("its session ended");
-    }
-
-    [Fact]
-    public void The_health_text_of_the_default_pool_that_connects_says_when_its_last_session_ended_or_that_it_never_connected()
-    {
-        new PoolFailures().PoolNotRunningHealth(PoolIds.Default, new PoolPresence(null, Ended, true))
-            .Should().Be("The pool 'default' that runs this plugin is not connected. Its last session ended at 2026-03-01 08:30:15Z.");
-        new PoolFailures().PoolNotRunningHealth(PoolIds.Default, new PoolPresence(null, Ended, false))
-            .Should().Be("The pool 'default' that runs this plugin is not connected. It has not connected since the backend started.");
     }
 
     [Fact]

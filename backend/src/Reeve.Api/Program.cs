@@ -781,7 +781,6 @@ app.MapHub<WorkflowExecutionHub>(WorkflowExecutionHub.Route, options => options.
 app.MapHub<AdminUpdatesHub>(AdminUpdatesHub.Route, options => options.Transports = HttpTransportType.WebSockets)
     .DisableRateLimiting();
 app.MapWorkloadGateway();
-app.MapPoolGateway();
 app.MapPoolCluster();
 app.MapMatterBridgeMedia();
 app.MapHub<WorkflowDebugHub>(WorkflowDebugHub.Route, options => options.Transports = HttpTransportType.WebSockets)

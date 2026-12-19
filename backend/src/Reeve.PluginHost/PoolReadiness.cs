@@ -3,50 +3,28 @@ namespace Reeve.PluginHost;
 internal sealed class PoolReadiness(PoolReadyMarker? marker)
 {
     private readonly Lock gate = new();
-    private bool sessionUp;
-    private bool siloUp;
     private IDisposable? raised;
 
-    public IDisposable SessionConnected() => Mark(up => sessionUp = up);
-
-    public IDisposable SiloActive() => Mark(up => siloUp = up);
-
-    private Part Mark(Action<bool> set)
+    public IDisposable SiloActive()
     {
         lock (gate)
         {
-            set(true);
-            Reconcile();
+            raised ??= marker?.Raise();
         }
 
-        return new Part(this, set);
+        return new Active(this);
     }
 
-    private void Unmark(Action<bool> set)
+    private void Lower()
     {
         lock (gate)
         {
-            set(false);
-            Reconcile();
+            raised?.Dispose();
+            raised = null;
         }
     }
 
-    private void Reconcile()
-    {
-        var ready = sessionUp && siloUp;
-        switch (ready, raised)
-        {
-            case (true, null):
-                raised = marker?.Raise();
-                break;
-            case (false, not null):
-                raised.Dispose();
-                raised = null;
-                break;
-        }
-    }
-
-    private sealed class Part(PoolReadiness readiness, Action<bool> set) : IDisposable
+    private sealed class Active(PoolReadiness readiness) : IDisposable
     {
         private int disposed;
 
@@ -54,7 +32,7 @@ internal sealed class PoolReadiness(PoolReadyMarker? marker)
         {
             if (Interlocked.Exchange(ref disposed, 1) == 0)
             {
-                readiness.Unmark(set);
+                readiness.Lower();
             }
         }
     }

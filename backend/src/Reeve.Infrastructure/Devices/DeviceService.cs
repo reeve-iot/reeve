@@ -21,7 +21,6 @@ using Reeve.Infrastructure.Cameras.Motion;
 using Npgsql;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginAbstractions;
@@ -42,7 +41,6 @@ public sealed class DeviceService(
     ICameraPtzQuietWindow ptzQuietWindow,
     ILogger<DeviceService> logger,
     SessionLossReader sessionLoss,
-    Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals poolHostRefusals,
     ReeveReadDbContext? readDbContext = null,
     Microsoft.Extensions.Options.IOptions<Reeve.Infrastructure.Configuration.AutomationFreshnessOptions>? freshnessOptions = null) : IDeviceService, Reeve.PluginAbstractions.Devices.IDeviceService, IPrivilegedDeviceCommandDispatcher, ICommandAssignmentPreflight, ISourceTargetedCommandDispatcher
 {
@@ -218,7 +216,7 @@ public sealed class DeviceService(
         var (logEntry, existing) = await ReserveCommandLogAsync(device.Id, userId, commandName, payloadJson, idempotencyKey, now, cancellationToken, targetSource?.Id);
         if (existing is not null)
         {
-            return await ReplayCommandAsync(existing, () => RequireDispatchPluginAsync(ResolveRawSource(device, targetSource), typed: false, deviceId, cancellationToken));
+            return await ReplayCommandAsync(existing, () => Task.FromResult(RequireDispatchPlugin(ResolveRawSource(device, targetSource), typed: false, deviceId)));
         }
 
         await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(
@@ -236,9 +234,9 @@ public sealed class DeviceService(
         {
             var source = ResolveRawSource(device, targetSource);
             pluginTypeId = pluginInstanceManager.GetPluginTypeId(source.PluginInstanceId);
-            var inputPlugin = await RequireDispatchPluginAsync(source, typed: false, deviceId, cancellationToken);
+            var inputPlugin = RequireDispatchPlugin(source, typed: false, deviceId);
 
-            await PoolForwardRefusals.RunAsync(() => inputPlugin.SendDeviceCommandAsync(source.ExternalId, commandName, payloadJson, cancellationToken), RefusedCommand);
+            await inputPlugin.SendDeviceCommandAsync(source.ExternalId, commandName, payloadJson, cancellationToken);
             logEntry.Complete(CommandExecutionStatus.Accepted, systemClock.UtcNow, null);
             await dbContext.SaveChangesAsync(cancellationToken);
             domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "success");
@@ -533,7 +531,7 @@ public sealed class DeviceService(
         var (logEntry, existing) = await ReserveCommandLogAsync(device.Id, userId, commandName, payloadJson, idempotencyKey, now, cancellationToken, targetSource?.Id);
         if (existing is not null)
         {
-            return await ReplayCommandAsync(existing, () => RequireDispatchPluginAsync(source, typed: true, deviceId, cancellationToken));
+            return await ReplayCommandAsync(existing, () => Task.FromResult(RequireDispatchPlugin(source, typed: true, deviceId)));
         }
 
         await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(
@@ -550,14 +548,14 @@ public sealed class DeviceService(
         try
         {
             pluginTypeId = pluginInstanceManager.GetPluginTypeId(source.PluginInstanceId);
-            var inputPlugin = await RequireDispatchPluginAsync(source, typed: true, deviceId, cancellationToken);
+            var inputPlugin = RequireDispatchPlugin(source, typed: true, deviceId);
 
             if (deviceType == Reeve.Contracts.Devices.Canonical.DeviceType.Camera && deviceCommand.Values.Any(v => PtzCommandKeys.Contains(v.Key)))
             {
                 await SignalPtzWindowAsync(device.Id, cancellationToken);
             }
 
-            await PoolForwardRefusals.RunAsync(() => inputPlugin.SendDeviceCommandAsync(source.ExternalId, deviceCommand, cancellationToken), RefusedCommand);
+            await inputPlugin.SendDeviceCommandAsync(source.ExternalId, deviceCommand, cancellationToken);
             logEntry.Complete(CommandExecutionStatus.Accepted, systemClock.UtcNow, null);
             await dbContext.SaveChangesAsync(cancellationToken);
             domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "success");
@@ -1554,15 +1552,10 @@ public sealed class DeviceService(
         return device.Sources.First(s => s.Id == activeSourceId);
     }
 
-    private async Task<IInputPlugin> RequireDispatchPluginAsync(DeviceSource source, bool typed, Guid deviceId, CancellationToken cancellationToken)
+    private IInputPlugin RequireDispatchPlugin(DeviceSource source, bool typed, Guid deviceId)
     {
-        var inputPlugin = pluginInstanceManager.GetInputPlugin(source.PluginInstanceId);
-        if (inputPlugin is null)
-        {
-            throw await poolHostRefusals.ForInstanceAsync(source.PluginInstanceId, null, cancellationToken) is { } refusal
-                ? new InvalidDeviceCommandException(refusal.Message, Reeve.Infrastructure.Plugins.Pools.PoolHostRefusal.Code)
-                : new InvalidDeviceCommandException("The plugin instance for this device is not running.");
-        }
+        var inputPlugin = pluginInstanceManager.GetInputPlugin(source.PluginInstanceId)
+            ?? throw new InvalidDeviceCommandException("The plugin instance for this device is not running.");
 
         return typed && !inputPlugin.SupportsTypedCommands ? throw new TypedCommandsNotSupportedException(deviceId) : inputPlugin;
     }
@@ -1674,12 +1667,8 @@ public sealed class DeviceService(
     private static string ComputeFreshness(DeviceAvailability availability, DateTimeOffset? lastSeenAtUtc, DateTimeOffset now, TimeSpan labelTtl, bool sourceSessionLost)
         => Reeve.Infrastructure.Configuration.DeviceFreshnessLabel.Compute(availability, lastSeenAtUtc, now, labelTtl, sourceSessionLost);
 
-    private static InvalidDeviceCommandException RefusedCommand(PooledPluginCallException exception) =>
-        new(exception.Message, exception.Code);
-
     private static bool IsAdapterTimeout(Exception exception, CancellationToken cancellationToken) =>
         exception is TimeoutException
-        || exception is PooledPluginCallException { Code: PoolForwardCodes.Failed }
         || (exception is TaskCanceledException { InnerException: TimeoutException } && !cancellationToken.IsCancellationRequested);
 
     private void LogCommandFailure(Exception exception, Guid deviceId, string commandName, string? pluginTypeId) =>

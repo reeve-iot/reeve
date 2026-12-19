@@ -64,7 +64,7 @@ public sealed partial class PoolClientView(string poolId, TimeProvider clock, IL
             change();
             var previous = state;
             var next = PoolClientState.Of(rows, link, refusal);
-            since = next.Fault == previous.Fault ? since : clock.GetUtcNow();
+            since = next.GetType() == previous.GetType() ? since : clock.GetUtcNow();
             state = next;
             Report(previous, next);
             (ended, connected) = Track(next is PoolClientState.Connected);

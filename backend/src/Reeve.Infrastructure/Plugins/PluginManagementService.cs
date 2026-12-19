@@ -31,7 +31,6 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Application.Secrets;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -67,7 +66,6 @@ public sealed partial class PluginManagementService(
     Runtime.PluginRuntimeRecords runtimeRecords,
     IDeploymentCapabilities capabilities,
     Reeve.Infrastructure.Plugins.Flows.IPluginFlows flows,
-    Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals poolHostRefusals,
     IPluginInstalledArtifactDeleter? artifactDeleter = null,
     ILogger<PluginManagementService>? logger = null,
     Reeve.Workloads.Abstractions.IWorkloadLifecycleService? workloadLifecycle = null,
@@ -1434,15 +1432,11 @@ public sealed partial class PluginManagementService(
         var inputPlugin = pluginInstanceManager.GetInputPlugin(instanceId);
         if (inputPlugin is null)
         {
-            throw await poolHostRefusals.ForInstanceAsync(instanceId, null, ct) is { } refusal
-                ? new PluginInstanceNotPoolHostException(refusal.Message)
-                : new PluginNotInputException(instanceId);
+            throw new PluginNotInputException(instanceId);
         }
 
         var now = systemClock.UtcNow;
-        await Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardRefusals.RunAsync(
-            () => inputPlugin.TriggerResyncAsync(ct),
-            exception => new PluginInstanceForwardRefusedException(exception.Code, exception.Message));
+        await inputPlugin.TriggerResyncAsync(ct);
 
         return new IntegrationResyncResponse(now, "Accepted");
     }
@@ -1454,37 +1448,7 @@ public sealed partial class PluginManagementService(
         var instance = await RequireManageableInstanceAsync(instanceId, ct);
         RefuseWhileDeleting(instance);
 
-        return pluginInstanceManager.GetPlugin(instanceId) is PooledRemotePlugin remote
-            ? await ReloadAtHostAsync(remote, actorUserId, instanceId, ct)
-            : await ReloadHereAsync(actorUserId, instance, ct);
-    }
-
-    public async Task<PluginReloadResponse> ReloadInstanceHereAsync(Guid actorUserId, Guid instanceId, CancellationToken ct)
-    {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
-
-        var instance = await RequireManageableInstanceAsync(instanceId, ct);
-        RefuseWhileDeleting(instance);
-
         return await ReloadHereAsync(actorUserId, instance, ct);
-    }
-
-    private static async Task<PluginReloadResponse> ReloadAtHostAsync(PooledRemotePlugin remote, Guid actorUserId, Guid instanceId, CancellationToken ct)
-    {
-        try
-        {
-            return await remote.CallAsync(
-                PoolForwardTargets.InstanceReload,
-                new InstanceReloadRequest(actorUserId),
-                PoolForwardJsonContext.Default.InstanceReloadRequest,
-                PoolForwardJsonContext.Default.PluginReloadResponse,
-                PoolForwardBudget.Reload,
-                ct);
-        }
-        catch (PooledPluginCallException exception) when (InstanceReloadCodes.IsRefusal(exception))
-        {
-            throw InstanceReloadCodes.Refusal(exception, instanceId);
-        }
     }
 
     private async Task<PluginReloadResponse> ReloadHereAsync(Guid actorUserId, PluginInstance instance, CancellationToken ct)
@@ -1527,18 +1491,12 @@ public sealed partial class PluginManagementService(
         {
             stopwatch.Stop();
             var supervised = pluginInstanceManager.IsSupervised(instanceId);
-            var refusal = supervised ? null : await poolHostRefusals.ForInstanceAsync(instanceId, pluginTypeId, ct);
             await auditWriter.WriteAsync(new ApplicationAuditEntry(
                 actorUserId,
                 "plugin.reload.failed",
                 PluginInstanceEntityType,
                 instanceId,
-                new { instanceId, reason = refusal?.Message ?? $"Plugin instance '{instanceId}' is not running." }), ct);
-
-            if (refusal is not null)
-            {
-                throw new PluginInstanceNotPoolHostException(refusal.Message);
-            }
+                new { instanceId, reason = $"Plugin instance '{instanceId}' is not running." }), ct);
 
             throw new PluginInstanceNotReloadableException(
                 instance.IsEnabled
@@ -1620,14 +1578,7 @@ public sealed partial class PluginManagementService(
             return (true, supervised.LoadedSha, null);
         }
 
-        if (pluginInstanceManager.GetPlugin(instance.Id) is PooledRemotePlugin remote)
-        {
-            return await ReadBuildAtHostAsync(remote, instance.Id, ct);
-        }
-
-        var hostedElsewhere = !pluginInstanceManager.IsInstanceRunning(instance.Id)
-            && await poolHostRefusals.ForInstanceAsync(instance.Id, instance.PluginTypeId, ct) is not null;
-        return hostedElsewhere ? (false, null, null) : ReadBuildHere(instance.Id);
+        return ReadBuildHere(instance.Id);
     }
 
     private (bool BuildKnown, string? LoadedSha, string? PendingSha) ReadBuildHere(Guid instanceId)
@@ -1636,26 +1587,6 @@ public sealed partial class PluginManagementService(
         return assemblyPath is null
             ? (true, null, null)
             : (true, pluginInstanceManager.GetLoadedAssemblySha(assemblyPath), assemblyChangeStore.GetPendingSha(assemblyPath));
-    }
-
-    private static async Task<(bool BuildKnown, string? LoadedSha, string? PendingSha)> ReadBuildAtHostAsync(
-        PooledRemotePlugin remote, Guid instanceId, CancellationToken ct)
-    {
-        try
-        {
-            var answer = await remote.CallAsync(
-                PoolForwardTargets.ReloadPreviewRead,
-                new Reeve.PluginHost.Protocol.Plugins.InstanceRef(instanceId),
-                Reeve.PluginHost.Protocol.Plugins.PoolPluginJson.Default.InstanceRef,
-                PoolForwardJsonContext.Default.ReloadPreviewBuildAnswer,
-                Reeve.PluginHost.Protocol.PoolDeadlines.Call,
-                ct);
-            return (true, answer.LoadedSha, answer.PendingSha);
-        }
-        catch (Exception exception) when (!(exception is OperationCanceledException && ct.IsCancellationRequested))
-        {
-            return (false, null, null);
-        }
     }
 
     private async Task<PluginInstallation?> FindInstallationAsync(string pluginTypeId, CancellationToken ct)
@@ -1675,7 +1606,6 @@ public sealed partial class PluginManagementService(
         return pluginInstanceManager.GetPlugin(instanceId) switch
         {
             Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance supervised => (supervised.LoadedSha, null),
-            PooledRemotePlugin remote => remote.Build,
             _ => (null, null),
         };
     }

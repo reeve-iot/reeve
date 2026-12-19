@@ -106,8 +106,8 @@ A client posts canonical capability assignments for a logical device. The device
 through the single access evaluator ([authorization](security/authorization.md)) before anything else, then validates
 each assignment against the target's availability descriptor; an absent capability, an out-of-range number or a token
 outside the instance's set is refused server-side. The command goes to the logical device's active source, and the
-plugin encodes it onto the vendor wire. When the owning instance runs in a pool another replica hosts, the command is
-forwarded to the host, and when an adapter's session is on another replica it is a durable row and that replica is
+plugin encodes it onto the vendor wire. When the owning instance runs in a pool, the command is
+a call on the instance in its pool, and when an adapter's session is on another replica it is a durable row and that replica is
 nudged to deliver it ([cluster](cluster.md)). The device's new value arrives separately, over the reading path. The only
 other way to write is the untranslated raw-property escape hatch.
 

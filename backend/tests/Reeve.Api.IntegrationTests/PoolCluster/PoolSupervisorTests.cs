@@ -14,6 +14,7 @@ using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.PoolCluster;
 using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
 namespace Reeve.Api.IntegrationTests.PoolCluster;
@@ -39,6 +40,23 @@ public sealed class PoolSupervisorTests : IClassFixture<PoolClusterHost>
 
     private static DesiredInstances Set(long generation, params Guid[] instances) =>
         new(generation, [.. instances.Select(id => new DesiredInstance(id, Build(generation)))]);
+
+    [Fact]
+    public async Task A_describe_whose_files_are_to_come_from_a_replica_that_is_not_registered_with_the_pool_fails_instead_of_falling_back_to_another_replica()
+    {
+        var pool = await rig.DeployAsync();
+        await using var silo = await StartSiloAsync(pool);
+        var connected = await ConnectedAsync(pool.Id);
+        using var guard = new CancellationTokenSource(HangGuard);
+        await Services.GetRequiredService<PoolObserverRegistrar>().WhenRegisteredAsync(pool.Id, guard.Token);
+        var supervisor = connected.Client.GetGrain<IPoolSupervisorGrain>(pool.Id);
+
+        var answer = await supervisor.Describe(new TypeDescribe("fixture.plugin", "Fixture.dll", new string('a', 64), "replica-that-never-registered")).WaitAsync(HangGuard);
+
+        var fault = answer.Should().BeOfType<CallResult.Failed>().Which.Fault;
+        fault.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        fault.Message.Should().Contain("No backend replica that can take the call is reachable");
+    }
 
     [Fact]
     public async Task An_instance_the_backend_does_not_know_is_refused_by_the_spec_it_pulls_for_good_or_until_the_backend_catches_up_and_the_supervisor_stores_its_set_through_the_backend()
