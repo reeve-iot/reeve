@@ -492,7 +492,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The convergence, per running instance | The assigned pool refuses the build (a verdict) | The instance is kept running in its pool | The cause is named in the instance's log, in the occurrence and in the audit `plugin.load.rejected`. As for any refusal in the pool a type is assigned to, the type's workflow blocks, trigger types and alert subscribers are withdrawn ([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk logs a second one for the instance it left misplaced and repeats until the assigned pool accepts the type or the assignment changes |
 | The convergence, per running instance | The assigned pool is not connected, or its session ends while the judgement is open: the judgement meets no pool | The instance is kept running in its pool: the reload is refused before the old copy stops, with the reason that the pool is not connected (the `pool_not_running` text), or the text of the session that ended during the verification (`session_ended`), and the refusal does not repeat on boot. An operator's own reload of the instance in that stretch is not refused: the old copy stops and the start meets no pool | The reason is the instance's move refusal in the pool list; the refusal is one occurrence for the stretch, which ends when the instance starts again, so a later stretch records its own; no failure is counted and nothing backs off. The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats (15 s, doubling to 5 min) until the pool is published, when the next walk moves the instance without an operator's action |
 | The convergence, per running instance | The assigned pool is running, but the verification could not be made (the describe overran its deadline) | The old copy stops, and the start verifies again with the outcomes of any start: a start that fails counts a failure, backs off and reads `Faulted` with the failure's text, not with the cause `Pool` | The instance starts at the recovery sweep once its back-off is due and the verification succeeds; the failed move logs a Warning that names the instance, the type, both pools and the result |
-| While the type moves | A workflow block is executing in the old pool | The execution fails with the retryable `plugin-pool-lost` | The run reopens the block's scope once per call |
+| While the type moves | A workflow run holds a block scope in the old pool | Nothing is cut: the scope is a scope grain of the old pool and serves the run until the run ends | The next run opens its scope in the assigned pool |
 | While the type moves | An alert is being delivered to a subscriber of the type | The alert is dropped and logged | The subscriber opens a new scope at its next alert |
 | While the type moves | A flow call is in progress | The call answers `Retry` | The next call goes to the assigned pool |
 
@@ -1162,7 +1162,7 @@ close answers. The scope leaves the table when its disposals have ended, but it 
 last call has ended: a call that outlives the wait goes on in a context that stays loaded. Closing a binding that is not
 open answers success, and a second close of a scope that is closing awaits the first.
 
-The backend opens, calls and ends a scope through `IPooledScopes`, a singleton. The backend code that opens a scope is
+The backend opens a scope of a flow or of a workflow run through `ITypeScopes`, which opens a scope grain of the type's pool, and a scope of a trigger or of an alert subscriber through `IPooledScopes`, a singleton over the pool's session. The backend code that opens a scope is
 the flows of a pooled type ([flows of a pooled type](#flows-of-a-pooled-type)) and the run's block facade scope of a
 workflow run (`WorkflowBlockFacadeScope`, one per run scope): the latter opens one scope per plugin type at the first
 execution of a block of that type in the run, with the host services of that type's block facade, and every later
@@ -1197,8 +1197,8 @@ that follows, because a call that ends cancelled or timed out has its request ei
 cancel before any frame the caller sends after it learned the end
 ([a lost session](#a-lost-session-ends-the-process)). The returned `PooledScope` holds the
 binding id, the replica it was opened on, the SHA-256 it sent, and `Ended`, which is cancelled when the scope is
-unbound. The open does not return a scope whose pool is not the pool its type is assigned to at that moment, read again:
-it closes the scope and opens another ([moving a type](#moving-a-type)).
+unbound. `IPooledScopes` does not return a scope whose pool is not the pool its type is assigned to at that moment, read again:
+it closes the scope and opens another ([moving a type](#moving-a-type)). `ITypeScopes` reads the assignment once, when it opens the scope, and does not read it again.
 
 `PooledScope.CallAsync` sends a normal call to the replica the scope was opened on, with the scope's binding in the meta
 and, as its owner, `PoolOwners.Type` of the plugin type. A caller may pass a work (`PoolWork.Blocks` or
@@ -1893,14 +1893,13 @@ generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: safe m
 boot, and a walk repeats (`DeferredWorkRetry`: 15 s, doubling to 5 min) until it is settled or a newer generation
 supersedes it. A walk catches its exceptions and counts itself unsettled. It runs in two halves.
 
-The first half runs under one pass lock. It ends every held scope whose pool is not the pool its type is assigned to
-(`IMisplacedScopes`, implemented by `PooledScopes`): the close is sent, the binding is unbound and `Ended` fires, and
+The first half runs under one pass lock. It ends every held scope of a trigger or an alert subscriber whose pool is not the pool its type is assigned to
+(`IMisplacedScopes`, implemented by `PooledScopes`; a flow's scope and a run's scope are scope grains and are not ended by a move): the close is sent, the binding is unbound and `Ended` fires, and
 then `plugin.type.release` goes to the published replica of each pool it ended scopes in, once per type and pool, after
 every close has finished, so that the release finds no scope left. A release alone stops nothing that runs, which is why
 the scopes end first. Whoever holds a scope already handles an ended scope: a trigger arm becomes lost and the next sync
-arms it again, now in the assigned pool; an alert subscriber opens a new scope at its next alert; a workflow run reopens
-its block scope once per call. What is in flight while its type moves is cut: a block execution fails with the retryable
-`plugin-pool-lost`, an alert in delivery is dropped and logged, and a flow call answers `Retry`. A scope open that read
+arms it again, now in the assigned pool; an alert subscriber opens a new scope at its next alert. What is in flight while its type moves is cut: an alert in delivery is
+dropped and logged. A block execution and a flow call are not cut: their scope stays in the old pool until the run or the flow ends. A scope open that read
 the old assignment and finishes after it changed is not returned: `OpenAsync` compares the pool of the scope it made
 with the assignment, read again, and closes the scope and opens another until the two agree. That re-open sends
 `plugin.type.release` to the pool the closed scope was in, once the scope is closed; a release that fails is logged and
@@ -2690,9 +2689,15 @@ goes through its error policy. The scope is closed with its run, and also when i
 backend replicas from its registry, and a scope whose home is no longer among them is closed in the pool, because what
 opened it died with its replica. A call to a scope that was closed that way answers `NotRunning`.
 
-A block call has no deadline of its own, as a local execute never had. The call and the response travel as one envelope
-message of at most 2 MiB; an input that does not fit fails the node with `plugin-block-input-too-large` and an output
+A block call has no deadline of its own, as a local execute never had, but the grain call has a response timeout of 30 minutes:
+a block that runs longer ends as unconfirmed, and the block may have run. The call and the response travel as one envelope
+message of at most 1 MiB; an input that does not fit fails the node with `plugin-block-input-too-large` and an output
 that does not fit with `block-output-too-large`.
+
+The grain keeps the scope for the whole run: an open scope is never collected for idleness, so a debug run that is paused or
+waits between two blocks of one type finds it open. A scope that is gone anyway, because the pool closed it or restarted,
+answers `NotRunning`. The proxy ends the backend binding, fails the execution with the retryable `plugin-pool-lost`, and the
+next attempt of the node opens a new scope.
 
 A refusal of the type's verification is reached when the scope opens: the pool describes the type with the first scope of
 a build, and the backend judges the description against the declaration it holds ([the withdrawal](#the-pool-verifies-a-type-before-its-first-use)
@@ -2763,8 +2768,11 @@ block queues as before.
 A contract that crosses the process boundary is proven with the real pool process, the real registrar, the real sandbox
 and the workflow engine of the suites under `Automations/`, in `PooledBlockEndToEndTests` (the unit test project, which
 needs no Docker) and `PooledBlockResumeTests` (the integration project, which needs Docker and runs in CI). The tests of
-`PooledBlockEndToEndTests` and `PooledBlockResumeTests` run over the default pool through the gateway, and
-the tests that lose the pool end its session from the test body:
+`PooledBlockEndToEndTests` and `PooledBlockResumeTests` run over the default pool through the gateway, that is over the
+session transport of `PooledScopes`, which a test adapter (`SessionTypeScopes`) puts behind the interface a run uses; they
+prove what the block proxy, the registrar and the pool do with a block, not how the scope is carried. The grain path is proven
+by the rows that name `GrainRunScopeBlockTests`, `ScopeGrainOpeningTests` and `PoolHostBlocksAcrossReplicasTests` below. The
+tests that lose the pool end its session from the test body:
 
 | Contract | Test |
 |---|---|
@@ -2779,7 +2787,9 @@ the tests that lose the pool end its session from the test body:
 | A secret input is revealed in the backend, and only when the block asks (through the real sandbox and pool, without a workflow run) | `A_secret_input_is_revealed_only_when_the_block_asks` |
 | A block of a run on either replica executes in the pool through the scope grain, and a secret input is revealed by the replica that runs the workflow even when another replica is registered | `GrainRunScopeBlockTests` |
 | A workflow run at either replica runs a block of a pooled type and gets a secret input revealed, and a run scope whose home replica stopped is closed and answers `NotRunning` | `PoolHostBlocksAcrossReplicasTests` (the integration project) |
-| A scope whose home leaves the live replicas is closed in the pool | `ScopeGrainOpeningTests` |
+| A scope whose home leaves the live replicas is closed in the pool, an open scope is not collected while idle, and a scope closed while its open runs is closed again when the open completes | `ScopeGrainOpeningTests` |
+| A block call after the pool closed the scope fails as the retryable `plugin-pool-lost` and the next attempt opens a new scope | `GrainRunScopeBlockTests` |
+| A script host call of a block is served by the replica that runs the workflow as the run's owner and execution | `GrainRunScopeBlockTests` |
 | A new run uses the updated assembly while a running execution finishes on the old one | `An_updated_assembly_serves_new_runs_while_a_running_execution_finishes_on_the_old_code` |
 | A run compiled before an update that removes a port still runs, and a run compiled after it does not compile when a node maps the port | `A_run_compiled_before_an_update_that_removes_a_port_still_runs_on_the_code_it_was_compiled_against`, `A_run_started_after_an_update_that_removes_a_port_does_not_compile_when_a_node_maps_it` |
 | A parked run that is due at a process start resumes after the blocks are registered and is not abandoned | `A_parked_run_is_resumed_once_the_blocks_are_registered` |

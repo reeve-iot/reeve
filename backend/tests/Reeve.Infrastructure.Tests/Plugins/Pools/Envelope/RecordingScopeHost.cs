@@ -8,6 +8,7 @@ internal sealed class RecordingScopeHost : IScopeHost
     private readonly Lock gate = new();
     private readonly List<(byte[] Opening, bool Describe)> opened = [];
     private readonly List<Guid> closed = [];
+    private readonly List<string> events = [];
     private PoolCallException? refusal;
     private ReadOnlyMemory<byte> answer;
     private readonly SemaphoreSlim entered = new(0);
@@ -21,6 +22,17 @@ internal sealed class RecordingScopeHost : IScopeHost
             lock (gate)
             {
                 return [.. opened];
+            }
+        }
+    }
+
+    public IReadOnlyList<string> Events
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. events];
             }
         }
     }
@@ -93,6 +105,7 @@ internal sealed class RecordingScopeHost : IScopeHost
 
         lock (gate)
         {
+            events.Add("opened");
             return describe ? answer : ReadOnlyMemory<byte>.Empty;
         }
     }
@@ -102,6 +115,7 @@ internal sealed class RecordingScopeHost : IScopeHost
         lock (gate)
         {
             closed.Add(bindingId);
+            events.Add("closed:" + bindingId.ToString("N"));
         }
 
         leaving.Release();

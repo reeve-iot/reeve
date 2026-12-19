@@ -23,10 +23,21 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
 
         opened = open;
         var result = await runtime.OpenScopeAsync(open.Opening, open.Describe, CancellationToken.None).ConfigureAwait(true);
+        if (!ReferenceEquals(opened, open))
+        {
+            if (result is CallResult.Ok)
+            {
+                await runtime.Scopes.CloseAsync(open.Binding, CancellationToken.None).ConfigureAwait(true);
+            }
+
+            return new CallResult.NotRunning();
+        }
+
         if (result is CallResult.Ok)
         {
             runtime.Homes.Remember(open.Binding, open.HomeReplicaId);
             CloseWhenHomeIsLost(open);
+            DelayDeactivation(TimeSpan.MaxValue);
             return result;
         }
 

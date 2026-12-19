@@ -39,6 +39,7 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
     private readonly List<string> files = [];
     private readonly List<WorkflowBlockFacadeScope> runs = [];
     private readonly RecordingScopeGrains recorded = new();
+    private (Guid UserId, Guid ExecutionId) lastRun;
 
     private EnvelopeCluster cluster = null!;
     private IClusterClient client = null!;
@@ -96,6 +97,20 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_script_host_call_of_a_block_is_served_by_the_replica_that_runs_the_workflow_as_the_runs_owner_and_execution()
+    {
+        var other = await BackendAsync("replica-a");
+        var running = await BackendAsync("replica-b");
+
+        var outputs = await ExecuteAsync(running, plainText: "script");
+
+        outputs["Result"]!.ToString().Should().Be("home");
+        running.Scripts.Created.Should().ContainSingle().Which.Should().Be((lastRun.UserId, lastRun.ExecutionId));
+        await running.Scripts.Host.Received(1).GetHomeInfoAsync(Arg.Any<CancellationToken>());
+        other.Scripts.Created.Should().BeEmpty("the binding of the run scope is homed at the replica that runs the workflow");
+    }
+
+    [Fact]
     public async Task A_run_scope_is_closed_in_the_pool_when_its_workflow_run_ends()
     {
         var backend = await BackendAsync("replica-a");
@@ -108,6 +123,30 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
         scopeHost.Closed.Should().ContainSingle().Which.Should().Be(recorded.Opened.Single().Binding);
     }
 
+    [Fact]
+    public async Task A_block_call_after_the_pool_closed_the_scope_behind_the_backends_back_fails_as_a_lost_pool_and_the_next_attempt_opens_a_new_scope()
+    {
+        var backend = await BackendAsync("replica-a");
+        var facadeScope = NewRun(backend);
+        await ExecuteAsync(backend, plainText: "first", facadeScope);
+        var first = recorded.Opened.Single();
+        await client.GetGrain<ITypeScopeGrain>(ScopeKeys.Of(TypeId, first.Binding)).Close(first.Binding).WaitAsync(Guard);
+
+        var lost = () => ExecuteAsync(backend, plainText: "second", facadeScope);
+        var again = await ExecuteAfterAsync(backend, facadeScope, lost);
+
+        again["Result"]!.ToString().Should().Be("plain:third");
+        recorded.Opened.Should().HaveCount(2);
+        recorded.Opened[1].Binding.Should().NotBe(first.Binding);
+    }
+
+    private async Task<IReadOnlyDictionary<string, object?>> ExecuteAfterAsync(Backend backend, WorkflowBlockFacadeScope facadeScope, Func<Task<IReadOnlyDictionary<string, object?>>> lost)
+    {
+        var failure = await lost.Should().ThrowAsync<PooledBlockPoolLostException>();
+        failure.Which.Should().BeAssignableTo<HttpRequestException>("a lost pool is the retryable failure of a node");
+        return await ExecuteAsync(backend, plainText: "third", facadeScope);
+    }
+
     private static void ReadyScopeHandlers(PoolHandlerRegistry handlers, Func<IPoolCaller> host) =>
         handlers.Handle(
             BlockTargets.Execute,
@@ -117,11 +156,24 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
             {
                 var binding = Guid.ParseExact(context.Meta[PoolRequestMeta.Binding], "N");
                 var subject = Guid.ParseExact(context.Meta[PoolRequestMeta.Subject], "N");
+                var text = request.Inputs["Text"].GetString();
                 var result = request.RevealHandle is { } handle
                     ? await Reveal(host(), binding, subject, handle, cancellationToken)
-                    : "plain:" + request.Inputs["Text"].GetString();
+                    : text == "script" ? await ReadHome(host(), binding, subject, cancellationToken) : "plain:" + text;
                 return new BlockExecuteResponse(new Dictionary<string, JsonElement> { ["Result"] = JsonSerializer.SerializeToElement(result) });
             });
+
+    private static async Task<string> ReadHome(IPoolCaller host, Guid binding, Guid subject, CancellationToken cancellationToken)
+    {
+        await host.CallAsync(
+            ScriptHostTargets.HomeGet,
+            new ScriptSubjectRequest(subject),
+            PoolScriptJson.Default.ScriptSubjectRequest,
+            PoolScriptJson.Default.ScriptValueResponse,
+            new PoolCallOptions(Route: new PoolRoute.Binding(binding)),
+            cancellationToken);
+        return "home";
+    }
 
     private static async Task<string> Reveal(IPoolCaller host, Guid binding, Guid subject, Guid handle, CancellationToken cancellationToken)
     {
@@ -153,12 +205,13 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
         files.Add(path);
         var owner = new PooledPartsOwner(TypeId, path, "1.0.0", PluginManifestPermissions.Empty, PooledPartsRig.NoParts);
         var facade = PoolHostFakes.Create(disposable: true).Host;
-        facade.GrantedPermissions.Returns(["devices.read"]);
+        facade.GrantedPermissions.Returns(["devices.read", PluginPermissions.WorkflowsScriptHost]);
         var plugin = new PooledWorkflowBlockPlugin(owner, BlockTypeId, new HashSet<string>(secret ? [SecretInput] : [], StringComparer.Ordinal));
+        lastRun = (Guid.NewGuid(), Guid.NewGuid());
         var context = new WorkflowBlockContext
         {
-            ExecutionId = Guid.NewGuid(),
-            UserId = Guid.NewGuid(),
+            ExecutionId = lastRun.ExecutionId,
+            UserId = lastRun.UserId,
             NodeId = "n",
             Logger = NullLogger.Instance,
             Services = DenyAllBlockServiceProvider.Instance,
@@ -181,9 +234,11 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
         var handles = new PooledHandles(new FakeTimeProvider(), NullLogger<PooledHandles>.Instance);
         var bindings = new PooledBindings([handles], NullLogger<PooledBindings>.Instance);
         var secrets = new RecordingSecrets(replicaId);
+        var scripts = new RecordingScriptHosts();
+        var hostEndpoints = new HostEndpoints(bindings, NullLogger<HostEndpoints>.Instance);
         var observer = new PoolHostObserver(
             PoolHostObservers.IdOf(replicaId, EnvelopeCluster.PoolId),
-            [new BlockHostEndpoints(new HostEndpoints(bindings, NullLogger<HostEndpoints>.Instance), handles)],
+            [new BlockHostEndpoints(hostEndpoints, handles), new ScriptHostEndpoints(hostEndpoints, scripts, NullLogger<ScriptHostEndpoints>.Instance)],
             TimeProvider.System,
             NullLogger.Instance);
         var reference = client.CreateObjectReference<IPoolHostObserver>(observer);
@@ -202,12 +257,12 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
             new PoolFailures(),
             replicaId,
             NullLogger<GrainTypeScopes>.Instance);
-        var backend = new Backend(scopes, bindings, handles, observer, secrets);
+        var backend = new Backend(scopes, bindings, handles, observer, secrets, scripts);
         backends.Add(backend);
         return backend;
     }
 
-    private sealed record Backend(GrainTypeScopes Scopes, PooledBindings Bindings, PooledHandles Handles, PoolHostObserver Observer, RecordingSecrets Secrets);
+    private sealed record Backend(GrainTypeScopes Scopes, PooledBindings Bindings, PooledHandles Handles, PoolHostObserver Observer, RecordingSecrets Secrets, RecordingScriptHosts Scripts);
 
     private sealed class RecordingSecrets(string replicaId) : IWorkflowBlockSecrets
     {

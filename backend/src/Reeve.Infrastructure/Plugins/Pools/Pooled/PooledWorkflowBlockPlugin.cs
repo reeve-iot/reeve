@@ -65,6 +65,11 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
         }
         catch (Exception exception) when (exception is not (PooledBlockCodedException or PooledBlockException))
         {
+            if (exception is PooledPluginCallException { Code: PluginCallCodes.InstanceUnknown })
+            {
+                await scope.DisposeAsync().ConfigureAwait(false);
+            }
+
             throw Failure(exception, cancellationToken);
         }
         finally

@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orleans;
+using Orleans.Runtime;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -155,6 +156,37 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
         scopeHost.Closed.Should().Equal(lost.BindingId);
         (await afterLoss.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         (await Probe(staying, kept)).Build.Should().StartWith($"{kept.BindingId:N}");
+    }
+
+    [Fact]
+    public async Task A_scope_closed_while_its_open_is_still_running_in_the_pool_is_closed_again_when_the_open_completes_and_the_open_answers_not_running()
+    {
+        var replica = await BackendAsync("replica-a");
+        var binding = replica.Bind(PooledBindingKind.Type, "Fixture.Plugin", Guid.NewGuid());
+        var release = new TaskCompletionSource();
+        scopeHost.HoldOpensUntil(release.Task);
+        var opening = replica.Caller().OpenScopeAsync(binding, Open(binding, "replica-a"), TimeSpan.FromSeconds(60), CancellationToken.None);
+        await scopeHost.OpenedAsync(1).WaitAsync(Guard);
+        await replica.Caller().CloseScopeAsync(binding, TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
+
+        release.SetResult();
+        var open = () => opening.WaitAsync(Guard);
+
+        (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        scopeHost.Events.Should().Equal($"closed:{binding.BindingId:N}", "opened", $"closed:{binding.BindingId:N}");
+    }
+
+    [Fact]
+    public async Task An_open_scope_is_not_collected_while_it_is_idle()
+    {
+        var replica = await BackendAsync("replica-a");
+        var binding = replica.Bind(PooledBindingKind.Type, "Fixture.Plugin", Guid.NewGuid());
+        await replica.Caller().OpenScopeAsync(binding, Open(binding, "replica-a"), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
+
+        await replica.Client.GetGrain<IManagementGrain>(0).ForceActivationCollection(TimeSpan.Zero).WaitAsync(Guard);
+
+        scopeHost.Closed.Should().BeEmpty();
+        (await Probe(replica, binding)).Build.Should().StartWith($"{binding.BindingId:N}");
     }
 
     private static void RegisterScopeTargets(PoolHandlerRegistry handlers) =>

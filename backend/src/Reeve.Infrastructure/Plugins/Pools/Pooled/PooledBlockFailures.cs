@@ -8,7 +8,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal static class PooledBlockCodes
 {
     public const string PoolLost = "plugin-pool-lost";
-    public const string NotPoolHost = "plugin-not-pool-host";
     public const string InputNotCarried = "plugin-block-input-not-carried";
     public const string InputTooLarge = "plugin-block-input-too-large";
     public const string PortNameShared = "plugin-block-port-name-shared";
@@ -61,11 +60,6 @@ internal static class PooledBlockFailures
                 : new PooledBlockException(message);
         }
 
-        if (PooledCallFailures.IsNotPoolHost(exception))
-        {
-            return new PooledBlockCodedException(PooledBlockCodes.NotPoolHost, message);
-        }
-
         if (PooledCallFailures.MetNoPool(exception))
         {
             return new PooledBlockPoolLostException(message);
@@ -82,6 +76,7 @@ internal static class PooledBlockFailures
             PoolCallCodes.ResponseTooLarge => new PooledBlockCodedException(
                 PooledBlockCodes.OutputTooLarge,
                 $"The outputs of the block '{blockTypeId}' do not fit into one pool call of {PoolFrameCodec.MaxFrameBytes} bytes."),
+            PluginCallCodes.InstanceUnknown => PoolLost(blockTypeId),
             BlockFaults.OutputNotCarried => new PooledBlockCodedException(
                 PooledBlockCodes.OutputTypeMismatch,
                 $"The output '{Data(exception, BlockFaults.OutputKey) ?? "?"}' of the block '{blockTypeId}' cannot be carried as JSON: {message}"),
