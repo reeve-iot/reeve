@@ -213,7 +213,7 @@ public abstract class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncL
         tokens.Requests.Should().Equal(new RecordedTokenRequest(RefreshContext.TokenEndpoint, RefreshContext.ClientId));
         (await Awaited(manager.StopInstanceWithResultAsync(_instanceId, CancellationToken.None), "the instance to stop", probe))
             .Should().BeOfType<CallResult.Stopped>();
-        PluginOAuthRefreshContexts.TryGet(_instanceId, out _).Should().BeFalse();
+        (await PooledContextReads.ReadAsync(_instanceId, manager.GetPlugin(_instanceId))).Should().BeNull();
         await SeedDueTokenAsync();
         await runner.RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
         tokens.Requests.Should().HaveCount(1);
@@ -259,7 +259,7 @@ public abstract class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncL
             new SafeModeState(false, null),
             new OAuthReauthAlert(
                 Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(), scopes, NullLogger<OAuthReauthAlert>.Instance),
-            new Reeve.Infrastructure.Tests.Plugins.OAuth.FakeRemoteOAuthContexts(),
+            new RemoteOAuthRefreshContexts(new Lazy<IPluginInstanceManager>(() => manager), NullLogger<RemoteOAuthRefreshContexts>.Instance),
             NullLogger<OAuthClientTokenRefreshRunner>.Instance);
     }
 
@@ -366,7 +366,8 @@ public abstract class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncL
         SetConfig(("probe", probe.Path), ("facade", "cache.set,oauth.register"), ("facade-arg", FacadeArgument(_instanceId)));
         var first = await Awaited(container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the first pool replica to serve", probe);
         await StartInstanceAsync(probe);
-        PluginOAuthRefreshContexts.TryGet(_instanceId, out var registered).Should().BeTrue();
+        var registered = await PooledContextReads.ReadAsync(_instanceId, manager.GetPlugin(_instanceId));
+        registered.Should().NotBeNull();
         registered!.TokenEndpoint.Should().Be(RefreshContext.TokenEndpoint);
         registered.ClientId.Should().Be(RefreshContext.ClientId);
         var observed = new ObservedReplicas(container.PoolDirectory);
@@ -378,7 +379,6 @@ public abstract class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncL
         var second = await Awaited(container.PoolReturnsAsync(), "the returned pool replica to serve", probe);
         await Awaited(container.Logs.WhenLoggedAsync((_, message) => message.StartsWith($"The session of pool {PoolIds.Default} was ", StringComparison.Ordinal)), "the cleanup of the lost session to end its bindings", probe);
 
-        PluginOAuthRefreshContexts.TryGet(_instanceId, out _).Should().BeFalse("the cleanup of the lost session removed the refresh context with the binding");
         await Awaited(InstanceStartsOnTheReturnedPoolAsync(manager, probe, second), "the instance to start in the returned pool", probe);
         second.ProcessId.Should().NotBe(first.ProcessId);
         var lines = probe.Lines();
@@ -390,7 +390,8 @@ public abstract class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncL
         outcomes.Should().HaveCount(4, string.Join(" | ", lines));
         outcomes.Should().OnlyContain(outcome => !outcome.Failed, string.Join(" | ", lines));
         relaunched.Count(line => line.StartsWith("facade-result:", StringComparison.Ordinal)).Should().Be(2, string.Join(" | ", lines));
-        PluginOAuthRefreshContexts.TryGet(_instanceId, out var registeredAgain).Should().BeTrue();
+        var registeredAgain = await PooledContextReads.ReadAsync(_instanceId, manager.GetPlugin(_instanceId));
+        registeredAgain.Should().NotBeNull();
         registeredAgain!.TokenEndpoint.Should().Be(RefreshContext.TokenEndpoint);
         registeredAgain.ClientId.Should().Be(RefreshContext.ClientId);
     }

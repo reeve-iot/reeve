@@ -2181,7 +2181,7 @@ public sealed class PluginPoolServiceTests : IDisposable
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromException<PluginTypeDescriptor>(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly exports no such type.")));
         var real = new PooledTypeVerification(
-            time, new PoolCalls(() => directory), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
+            time, new PoolCalls(() => directory), InertFileLists.Instance, () => TestPluginRuntimeRecords.Create(),
             auditServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
         var pooled = PooledFactories
             .FactoriesOver(directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: real)

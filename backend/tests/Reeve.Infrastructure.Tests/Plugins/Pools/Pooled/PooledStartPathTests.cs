@@ -83,7 +83,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var types = PooledFactories.TypesOver(
             rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments,
-            offers: new PoolFileOffers(lists, NullLogger<PoolFileOffers>.Instance));
+            lists: lists);
         manager = NewManager(pooledTypes: types);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -606,7 +606,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         replicas.TryGetLocal("second").Returns(new PoolReplica("second", PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), lost.Token));
         var audit = new ServiceCollection().AddSingleton(Substitute.For<Reeve.Application.Auditing.IAuditWriter>()).BuildServiceProvider();
         var verification = new PooledTypeVerification(
-            TimeProvider.System, new PoolCalls(() => replicas), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
+            TimeProvider.System, new PoolCalls(() => replicas), InertFileLists.Instance, () => TestPluginRuntimeRecords.Create(),
             audit.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
         var types = PooledFactories.TypesOver(
             replicas, new PoolCalls(() => replicas), rig.Bindings, rig.Time,

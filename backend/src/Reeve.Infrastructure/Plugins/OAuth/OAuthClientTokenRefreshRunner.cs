@@ -324,7 +324,9 @@ public sealed class OAuthClientTokenRefreshRunner(
     }
 
     private async Task<OAuthRefreshContext?> ReadRefreshContextAsync(Guid pluginInstanceId, CancellationToken cancellationToken) =>
-        GetRefreshContext(pluginInstanceId) ?? await remoteContexts.ReadAsync(pluginInstanceId, cancellationToken);
+        remoteContexts.RunsInPool(pluginInstanceId)
+            ? await remoteContexts.ReadAsync(pluginInstanceId, cancellationToken)
+            : GetRefreshContext(pluginInstanceId);
 
     private static OAuthRefreshContext? GetRefreshContext(Guid pluginInstanceId)
     {

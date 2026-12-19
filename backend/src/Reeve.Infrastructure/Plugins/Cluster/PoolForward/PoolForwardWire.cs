@@ -36,15 +36,6 @@ internal sealed record InstanceReloadRequest(Guid ActorUserId);
 
 internal sealed record ReloadPreviewBuildAnswer(string? LoadedSha, string? PendingSha);
 
-internal sealed record OAuthRefreshContextAnswer(OAuthRefreshContext? Context)
-{
-    private bool PrintMembers(StringBuilder builder)
-    {
-        builder.Append("Context = ").Append(Context is null ? "null" : "***");
-        return true;
-    }
-}
-
 [JsonSourceGenerationOptions(
     JsonSerializerDefaults.Web,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -53,7 +44,6 @@ internal sealed record OAuthRefreshContextAnswer(OAuthRefreshContext? Context)
 [JsonSerializable(typeof(PoolForwardRequest))]
 [JsonSerializable(typeof(PoolForwardAnswer))]
 [JsonSerializable(typeof(RemoteWebRtcOpenRequest))]
-[JsonSerializable(typeof(OAuthRefreshContextAnswer))]
 [JsonSerializable(typeof(InstanceReloadRequest))]
 [JsonSerializable(typeof(ReloadPreviewBuildAnswer))]
 [JsonSerializable(typeof(PluginReloadResponse))]

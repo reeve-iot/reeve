@@ -482,7 +482,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The pool the type is assigned to had its session end less than one grace ago ([the grace](#one-session-per-pool-the-slot-and-the-grace)), the stretch in which the gateway answers `pool_already_connected` | `pool_in_grace`, 409; the text names the pool, says its instances are freed one grace (30 seconds with the default heartbeat) after its session ended and tells the operator to try again then | Nothing is written and nothing stops. The old process may still hold the instance until the backend frees it, and a start in the target pool before that would run the instance twice |
 | The request | The host has no egress proxy address (`Plugins:Pools:EgressProxy` is not set), and the type's effective grant holds `http.outbound`: the type's requested permissions limited by the stored grant, resolved without building host services | `egress_proxy_not_configured`, 409; the text names the type and the pool and tells the operator to set the section, restart the backend and try again | Nothing is written and nothing stops; the pool's connection is not looked at |
 | The request | The pool has no published replica | `pool_not_connected`, 409; the text says the pool is "not connected" | Nothing is written and nothing stops |
-| The request | The type's assembly cannot be read on this replica, or its build cannot be listed or offered to a pool | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 409), whose text says what is wrong with the build's files; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
+| The request | The type's assembly cannot be read on this replica, or its build cannot be listed for a pool | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 409), whose text says what is wrong with the build's files; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
 | The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name and with the sentence that says what ends the kept refusal | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the backend's process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the backend's restart; a restart of a pool's process, the default pool's included, clears no refusal |
 | The request | The verification call to the pool failed: the pool was not connected (`pool_not_running`), its session ended (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`, or `plugin_files_unavailable` when it could not fetch or check the build's files) | `pool_not_answering`, 409, with the failure's text | Nothing is written and nothing stops |
 | The request | Another request wrote the type's assignment between this request's read and its save: the same type was assigned for the first time, or the row was moved or removed | `assignment_changed`, 409 | Nothing is changed by this request and it writes no audit entry; no lock is taken and nothing is retried, the operator reads the assignment and tries again |
@@ -808,7 +808,7 @@ declares carries the converter as an attribute (`FlowStepMode`), and each serial
 enums it reaches. A
 number, defined or not, a list of names, another casing or a padded name is a malformed payload, and a test finds every
 string enum a context reaches. A record that holds a secret overrides `PrintMembers` so that the secret is absent from
-its text: the egress settings (the proxy password), the OAuth refresh context and its set request (the client secret),
+its text: the egress settings (the proxy password), the OAuth refresh context and the answer that carries it (the client secret),
 `OAuthClientTokenSet` (the access and the refresh token) and the answer that carries it. The test that checks that no
 record prints its secret also lists the records that carry one without an override of their own (`ScopeGrant`, and
 `CreateInstanceRequest` through its `Grant`, carry the egress settings, `PushDeviceListResponse` the device tokens), and
@@ -1099,8 +1099,7 @@ only:
 - Device state feeds. `Subscribe` of `StateFeed` and of `TypedStateFeed` throws `NotSupportedException` ("A state feed
   belongs to a plugin instance.") without a call, and `Unsubscribe` does nothing. Every other member of
   `IDeviceReadAccess` works as for an instance.
-- The OAuth refresh context. The pool forwards a refresh context only for an instance, and
-  `host.oauth.refresh-context.set` and `.clear` refuse a Type binding `facade_not_granted`.
+- The OAuth refresh context. A type scope holds none: the pool keeps a refresh context for an instance only.
 
 Every other facade the grant names works for a scope as it does for an instance: the backend answers it from the host
 services the scope was bound with, so the grant, the device type scope and the audit hold for the scope's
@@ -1179,9 +1178,9 @@ it opens finds its binding. The grant names the facades the host services hold e
 scope never receives. When the grant cannot be
 built, the egress grant is closed, nothing is bound and nothing is sent.
 
-The scope asks `PoolFileOffers` for the offer of the type's build after the verification and before the egress grant
+The scope asks `IPluginFileLists` for the list of the type's build after the verification and before the egress grant
 and the binding, so a build that cannot be listed opens nothing and the caller gets the `PluginFilesUnreadableException`
-that names the file. The grant carries the offer's assembly path and files digest; the scope's own record of the
+that names the file. The grant carries the list's entry path and digest; the scope's own record of the
 assembly it runs keeps the backend's path.
 
 The open call is a normal call, not an urgent one, with no owner, as an instance's lifecycle calls, and the 30 s
@@ -1500,7 +1499,7 @@ egress](#a-pooled-plugins-http-egress), and the storage targets in [handles and 
 storage](#a-pooled-instances-handles-and-object-storage), and `host.metrics.report` records a pool's
 plugin meters on the replica's mirrors (see the paragraph on plugin metrics above); `host.tls.roots` answers from the
 backend's TLS options to any binding of the calling replica, with no grant, because the roots are public certificates.
-Apart from `host.metrics.report`, `plugin.files.list` and `plugin.files.read`, which belong to the session and carry no
+Apart from `host.metrics.report`, `plugin.files.list` and `plugin.files.read`, which carry no
 binding, a call resolves its binding among the bindings of the replica it arrived from. The backend gives every binding
 a binding id, `plugin.create` carries it for an instance and `plugin.scope.open` for a scope, and the pool sends it as
 the request meta `binding` (the id in `N` format) of every host call. `HostEndpoints.Handle`
@@ -1512,12 +1511,9 @@ subject is not the one the request names is refused `instance_unknown`; the mess
 kind, Instance or Type. An Instance binding belongs to a plugin instance, and its subject is the instance id; a Type
 binding belongs to a type scope, and its subject is the subject id the scope was opened with; a new Instance binding
 replaces the bound one of the same subject, which is ended and cleaned up, while a Type binding never replaces anything
-and is ended when it is unbound or its replica is lost. Every target accepts both kinds except these: `host.oauth.refresh-context.set` and `.clear` and
-`host.camera.signal` accept Instance bindings only, and `host.trigger.fire` and `host.block.secret.reveal` accept Type
+and is ended when it is unbound or its replica is lost. Every target accepts both kinds except these: `host.camera.signal` accepts Instance bindings only, and `host.trigger.fire` and `host.block.secret.reveal` accept Type
 bindings only. A target refuses a binding of the other kind `facade_not_granted`. A copy that outlives its replacement
-therefore reaches none of the new copy's handles or refresh context. The OAuth refresh context
-registered through `host.oauth.refresh-context.set` belongs to the binding that registered it: the clear of another
-binding, or the unbind of a replaced one, leaves it in place. In the pool, the host services of an instance are closed
+therefore reaches none of the new copy's handles. In the pool, the host services of an instance are closed
 once the plugin's dispose has returned or thrown: every host call made through them afterwards throws
 `ObjectDisposedException` without reaching the backend. Abandoning the dispose call closes nothing: a dispose that never
 returns leaves the host services open for as long as the plugin's dispose runs, until it returns or the pool process
@@ -1649,9 +1645,9 @@ the reason of a redescribe result, the message of the health report from a start
 name and error message of a test notification result, and the type, the identifier and the suggested plugin type of a
 discovered candidate and the node id and fabric id of a commission result.
 
-Starting the plugin reads the pool of its type once, waits for the local replica of that pool, asks `PoolFileOffers`
-what the pool is told about the build ([what a pool is told about a
-build](#what-a-pool-is-told-about-a-build-and-the-two-calls-that-serve-it)) after the type's verification, and a build
+Starting the plugin reads the pool of its type once, waits for the local replica of that pool, lists the
+build ([what a spec names about a
+build](#what-a-spec-names-about-a-build-and-the-two-calls-that-serve-it)) after the type's verification, and a build
 that cannot be listed fails the start with the text that names the file, with nothing bound or granted. It then opens
 the instance's egress credentials, binds the instance to the replica before it calls `plugin.create` with the 30 s
 lifecycle budget, so host calls made while the plugin is created are accepted, then calls `plugin.start` with the same
@@ -1705,10 +1701,10 @@ The manifest's `declared` section is a claim about the assembly beside it, and t
 the assembly. `IPooledTypeVerification` checks the claim before the first use of a type on a pool process:
 `PooledPlugin` before `plugin.create` and `PooledScopes` before `plugin.scope.open`, so nothing creates an instance or
 opens a type scope from an assembly that was not described. Both pass the type, its version, the assembly path, the
-SHA-256 of the file and the declaration the backend built the type from. The check asks `PoolFileOffers` what the pool
-is told about the build, after its check of a lost replica and before it creates its budget, so listing a large build
+SHA-256 of the file and the declaration the backend built the type from. The check lists the build
+through `IPluginFileLists`, after its check of a lost replica and before it creates its budget, so listing a large build
 spends none of it, and sends `plugin.describe` on the urgent lane with a budget of 30 s
-(`PooledTypeVerification.DescribeBudget`), naming the assembly as the offer says: the entry within the build and its
+(`PooledTypeVerification.DescribeBudget`), naming the assembly as the list says: the entry within the build and its
 digest. It compares the answer with the declaration through `PluginDeclarations.FirstDifference`, which leaves out the
 schema version at the top and so lets a manifest of a later schema version match.
 
@@ -1775,8 +1771,8 @@ id or the subject id of a scope) and its binding id, and the backend checks both
 call arrived from; it cannot tell which instance or scope in the process made the call. Plugin code can therefore name
 any binding its pool holds on every `host.*` call, because the pool holds the subject ids and the binding ids of all of
 them in one process. Within the grant of the binding it names, that includes reading its tokens and its configuration,
-using its egress grant and, for an instance, setting its OAuth refresh context. The checks the
-pool makes before such a call, such as the refusal to register a refresh context for another instance, protect against
+using its egress grant. The checks the
+pool makes before such a call protect against
 mistakes and are not a boundary.
 
 The pool holds the proxy credentials of each binding in memory, so other plugin code in the same pool can read them.
@@ -3193,8 +3189,7 @@ Every instance holds `workloads.endpoints`; the other facades follow the grant, 
 permission and belongs to an instance only: the grant of a [type
 scope](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance) never names it. The scene service and the
 settings store reach the plugin through the facade's own lambda: the lambda runs in the pool and the service or store it
-receives is a stub whose members are the targets above. The registration of an OAuth refresh context uses
-`host.oauth.refresh-context.set` and `host.oauth.refresh-context.clear`, which no facade gates.
+receives is a stub whose members are the targets above.
 
 The backend answers each target by asking the host services of the binding for the facade and calling it, which for an
 instance is the object `DefaultSubFacadeWiring` built for it, so the grant, the device type scope, the ownership checks
@@ -3212,7 +3207,7 @@ calls back. A call has a deadline of 30 s that covers the time it waits at the g
 has 5 s, and the opening of a read and the commit of an upload of the object storage have 2 minutes. A call that carries
 a timeout of its own, `SendAdapterCommandAndAwaitAsync` and `CatchUpAsync`, has that timeout plus 10 s, so the host's
 answer to the timeout arrives before the deadline does. A call a plugin blocks a thread on is urgent and carries the
-owner and no lane: the data protector, `GetPeers()`, the registration and removal of an OAuth refresh context,
+owner and no lane: the data protector, `GetPeers()`,
 `Limits` of the object storage and the fetch of the operator's trusted CA roots
 (`host.tls.roots`) by `IHostTlsTrust`.
 
@@ -3229,8 +3224,7 @@ ended calls of an action flow; its create, start, stop, dispose and health calls
 toward neither limit. From the pool, an instance is one owner with 16 places: its host service calls, the
 baseline calls, every facade call and the chunk calls of the object storage all carry the instance as owner. Slow
 calls of an instance queue only its own calls, so 16 long calls of any kind never take a place from another instance.
-The calls a plugin blocks a thread on (the data protector, `GetPeers()`, the
-registration and removal of an OAuth refresh context, `Limits` of the object
+The calls a plugin blocks a thread on (the data protector, `GetPeers()`, `Limits` of the object
 storage and the fetch of the trusted CA roots) are urgent and count toward none of the limits; they share the 8 urgent
 places of the pool's direction with every binding of the pool process.
 
@@ -3278,7 +3272,7 @@ A plugin in a pool sees the facades as follows.
 - `SendAdapterCommandAndAwaitAsync` refuses a timeout that is not positive and a timeout longer than `int.MaxValue`
   milliseconds (about 24.8 days). In `CatchUpAsync` a timeout of zero, a negative timeout and `Timeout.InfiniteTimeSpan`
   mean no wait, and a timeout longer than `int.MaxValue` milliseconds, about 24.8 days, is carried as that maximum.
-- `GetPeers()`, the registration and removal of an OAuth refresh context,
+- `GetPeers()`,
   `Limits` of the object storage and the synchronous `Read` of a storage read stream block the calling thread, because
   their members are synchronous, as the data protector does. The blocked `Read` ends at the deadline of the call.
 - A state handler runs under a deadline of 30 s, as described in
@@ -3302,14 +3296,13 @@ fails the call with "The peer handler answered nothing." A handler that throws `
 token is not cancelled fails the call.
 
 A plugin registers its OAuth refresh context with `OAuthRefreshContextRegistry.Register`, from `StartAsync` or from a
-task it started there. In the pool the registration is a blocking call to the backend, which sets the context in the
-registry that the token refresh reads for the instance id, and `Remove` clears it. The backend also clears the context
-when the instance is stopped or disposed, when its start fails and when its pool is lost, through the cleanup that runs
-when an instance is unbound. A registration that arrives after the instance was unbound is cleared at once, so a
-stopped instance leaves no context behind. Registering for another instance is refused in the pool and never reaches the
-backend. The registry lives in the process of the pool's host. The replica that owns the token refresh reads the context
-of an instance whose pool another replica hosts from that host by a forward, and any outcome but an answer that holds a
-context skips the instance for that pass without counting a refresh failure.
+task it started there. In the pool the registration is kept in the instance itself: the pool holds the context its plugin registered, and
+`Remove` clears it. The backend keeps no copy. The context is answered only while the instance runs, so a stopped or
+disposed instance, and a pool that restarted, leave no context behind until the plugin registers it again. Registering
+for another instance is refused in the pool. The replica that owns the token refresh reads the context of a pooled
+instance with `plugin.oauth.refresh-context.read`, a call on the instance's grain (body: the instance; answer: an object
+that holds the refresh context, or none), whichever replica it runs on; any outcome but an answer that holds a context,
+the instance not running included, skips the instance for that pass without counting a refresh failure.
 
 ### A pooled plugin's HTTP egress
 
@@ -3609,7 +3602,7 @@ way out is to stop or restart the old pool.
 
 ### A lost pool session ends its bindings
 
-When the session with the pool process ends, whether it was lost or the replica was abandoned, every call into the replica fails at once, and the replica's `Lost` token is signalled after the grace (30 s with the default heartbeat) of [one session per pool](#one-session-per-pool-the-slot-and-the-grace). `PoolSessionLossCleanup` observes every published pool replica, also one published before it started, and waits for the loss of each; it then removes the bindings of the lost replica. Each binding of either kind is removed once, its `Ended` token is cancelled before its cleanups run, and the cleanups registered for an unbound binding run once for it, outside any lock and in registration order, with a cleanup that throws logged and not stopping the others. The loss of one pool leaves the bindings of another pool alone. The `Lost` callback only schedules the cleanup, because the session host awaits the callbacks before it frees the pool's slot. A scope is not restarted: a Type binding ends with its replica, and the code that opened it opens another when it needs one. The lease and OAuth refresh context cleanups do nothing for a Type binding.
+When the session with the pool process ends, whether it was lost or the replica was abandoned, every call into the replica fails at once, and the replica's `Lost` token is signalled after the grace (30 s with the default heartbeat) of [one session per pool](#one-session-per-pool-the-slot-and-the-grace). `PoolSessionLossCleanup` observes every published pool replica, also one published before it started, and waits for the loss of each; it then removes the bindings of the lost replica. Each binding of either kind is removed once, its `Ended` token is cancelled before its cleanups run, and the cleanups registered for an unbound binding run once for it, outside any lock and in registration order, with a cleanup that throws logged and not stopping the others. The loss of one pool leaves the bindings of another pool alone. The `Lost` callback only schedules the cleanup, because the session host awaits the callbacks before it frees the pool's slot. A scope is not restarted: a Type binding ends with its replica, and the code that opened it opens another when it needs one. The lease cleanup does nothing for a Type binding.
 
 The instances of a pooled type do not depend on this session. They run in the pool's cluster under its supervisor, which any replica reaches ([who drives the supervisor](#who-drives-the-supervisor)), and a lost session restarts none of them. An instance whose pool is not reachable from a replica reads Unknown with "pool unreachable" on that replica and does not count as running there.
 
@@ -4253,7 +4246,7 @@ warning that names its size, is not kept, and the next start has none. A drain c
 
 A release unbinds the binding, disposes the instance's host services and event sink, and retires the workload ingestion of the instance.
 
-The pool reads the files of a build by digest through `plugin.files.list` and `plugin.files.read`, which a host call without a binding may route to any replica. A replica serves a digest it has an offer for, and otherwise the digest of the build it has loaded for that type.
+The pool reads the files of a build by digest through `plugin.files.list` and `plugin.files.read`, host calls without a binding that any replica serves. A replica serves the digest of the build it has loaded for that type, to the pool the type is assigned to.
 
 ### Who drives the supervisor
 
@@ -4521,7 +4514,7 @@ of an action, diagnostics, onboarding, notification sinks and test notifications
 ingest, the WebRTC sessions of a viewer, the peer calls of a plugin (a remote instance whose contracts hold peer calls is
 listed with the local ones, each instance id once), the REST reload of an instance (the host runs it, writes its audit
 entries once and answers with its own replica id), the telemetry, discovery and data frames of an adapter session that
-another backend holds, and the refresh of an OAuth token, which reads the refresh context from the host. A plugin's HTTP endpoint answers 404 at a
+another backend holds, and the refresh of an OAuth token. A plugin's HTTP endpoint answers 404 at a
 backend whose table holds an instance of the type without the `HttpEndpoints` grant, as at the host; a type no entry holds
 is refused with `not_pool_host` while the pool is hosted by another backend. The menu of a remote instance (its views,
 navigation and actions) is fetched by a forward of `plugin.menu` on its first read, which answers empty, and at most once
@@ -4626,7 +4619,7 @@ and its list is that one file. A file's hash is kept per full path while its len
 in this process only; the list and the hash of the entry assembly that keys a type's verification read the same kept
 hash.
 
-The files are enumerated again at every offer, and only their hashes are reused from one offer to the next, so a build
+The files are enumerated again at every listing, and only their hashes are reused from one listing to the next, so a build
 that did not change costs a directory walk. The list is refused with a `PluginFilesUnreadableException` when the
 directory cannot be enumerated, a file cannot be read, the build holds no entry, a path is longer than 512 characters
 (`PluginFilesLimits.MaxPathChars`), or the list serialized as it is sent is larger than 768 KiB
@@ -4636,32 +4629,37 @@ build of several thousand files cannot run in a pool and the text says so. No te
 host, and a text that names a file names it by its path within the build; the full path goes to a Warning log line of
 the backend.
 
-#### What a pool is told about a build and the two calls that serve it
+#### What a spec names about a build and the two calls that serve it
 
-`PoolFileOffers` decides what a pool is told about a build. The request that names a type's assembly (the describe, the
-scope grant, the instance create) takes the assembly from it. The offer is the entry's
-path within the build and the digest of the build's file list; the backend lists the build, keeps the list under the
-replica's id and the digest together with the type id, and logs at Information, once per digest and replica, the pool,
-the type, the number of files, their bytes and the digest. Which pools fetch is decided there and nowhere else. The
-offers are state of this process: they are dropped when the replica's session ends, and a new session of the same
-replica is served nothing until the build is offered to it again.
+`IPluginFileLists` decides what a pool is told about a build. The request that names a type's assembly (the describe,
+the scope grant, the instance create) takes the assembly from the list: the entry's path within the build and the
+digest of the build's file list. The digest in the spec is the whole name of the build; the backend keeps no record of
+what it told a pool. Which pools fetch is decided by the type's assignment and nowhere else.
 
-A pool reads an offered build with two calls, `plugin.files.list` and `plugin.files.read`. Neither carries a binding,
-because a describe runs before any binding exists, and neither goes through the binding check of the other host calls:
-the rule is that the backend named the build to that replica. A request names the type id and the digest, and `read`
-a path in the build and an offset.
+A pool reads a build with two calls, `plugin.files.list` and `plugin.files.read`. Neither carries a binding, because a
+describe runs before any binding exists, and neither goes through the binding check of the other host calls. In a pool
+cluster they are host calls without a binding, so the pool's host caller sends them to the replica whose registration
+with the pool's `IHostRegistryGrain` is newest; any backend replica serves them, and the pool needs no session. While
+no replica has registered, the call fails as `session_ended` ("No backend replica that can take the call is
+reachable"), the fetch fails as `plugin_files_unavailable` with that reason, and the next start of the instance, which
+the supervisor's back-off schedules, fetches again. A request names the type id and the digest, and `read` a path in
+the build and an offset.
 
 | Call | Answer | Bound |
 |---|---|---|
-| `plugin.files.list` | The offered list: path, size and SHA-256 of each file | The type id and digest must match an offer made to this replica, else `plugin_files_not_offered` |
-| `plugin.files.read` | At most 256 KiB at the offset, and whether the file ended there | The same match; the path must be in the offered list (compared ordinally) and the offset between 0 and the listed size, else `plugin_files_not_offered`; a file that is gone or cannot be read is `plugin_files_unreadable` |
+| `plugin.files.list` | The list: path, size and SHA-256 of each file | The asking pool must be the one the type is assigned to, and the digest must be the digest of the build this replica holds of the type, else `plugin_files_not_offered` |
+| `plugin.files.read` | At most 256 KiB at the offset, and whether the file ended there | The same match; the path must be in the list (compared ordinally) and the offset between 0 and the listed size, else `plugin_files_not_offered`; a file that is gone or cannot be read is `plugin_files_unreadable` |
 
 A type id longer than 512 characters, a digest that is not 64 lowercase hexadecimal characters and a path longer than
 512 characters are refused with `plugin_files_not_offered` before any lookup. A path from the pool is looked up in the
-offered list and never joined to a directory, so `..`, an absolute path and the name of a file the host wrote into the
+list and never joined to a directory, so `..`, an absolute path and the name of a file the host wrote into the
 directory are not in it. The two calls answer no directory of the host: every answer is built from a file's path within
 the build, its size and its hash, and a refusal that names a file names it by that path. A refusal is logged at Debug
-only; the backend's log names the full path of a file that cannot be read.
+only; the backend's log names the full path of a file that cannot be read. A served list is logged at Information with
+the type, the number of files, their bytes and the digest. A replica keeps the newest list it computed for each build path a type has now, so
+that the reads of one fetch do not list the build again. A digest is looked up in those lists before the build is listed
+again, and a path the type no longer has is dropped at the next request for the type; a digest that matches no list
+is refused after the type's builds are listed once more.
 
 #### The pool's directory for plugin files and its fetch
 
@@ -4676,12 +4674,15 @@ was fetched, and the process ends with its session, so the files of a version st
 second process started on one directory empties it, and the first then refuses its next load by the check below; one
 pool process uses one directory.
 
-`PoolPluginFiles` fetches a build the backend offered, by the type id and the digest it was told. The first caller
+`PoolPluginFiles` fetches a build by the type id and the digest its spec names. The first caller
 starts the fetch and callers that arrive meanwhile share it; each waits with its own token, so a caller that gives
 up ends only its wait, and the fetch goes on until it ends or the session does. A fetch that failed is forgotten and
 the next caller starts another. The fetch calls `plugin.files.list`, refuses a list that is empty, holds a path twice,
 a negative size or a path that is not relative, `/`-separated, free of an empty, `.` or `..` segment, a backslash and a
-control character, at most 512 characters and inside the directory when resolved, and then reads each file with
+control character, at most 512 characters and inside the directory when resolved. It then computes the digest of the
+listing with `PluginBuildDigest.DigestOf` and refuses a list that is not a build listing or whose digest is not the one
+the spec names, before any file is read: what the pool trusts is the digest in its spec, never what the serving replica
+says. It then reads each file with
 `plugin.files.read` from offset zero, one chunk at a time, into `{guid}.partial`. A chunk that is empty without ending
 the file, more bytes than the listed size, another size at the end or another SHA-256 fails the fetch and removes the
 partial directory; a complete one is renamed to `{guid}`. A directory on disk is named by a fresh GUID and never by a

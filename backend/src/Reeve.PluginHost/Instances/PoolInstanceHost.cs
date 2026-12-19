@@ -171,6 +171,8 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
     internal T ContractOf<T>(Guid instanceId)
         where T : class => Find(instanceId).Contract<T>();
 
+    internal OAuthRefreshContext? RefreshContextOf(Guid instanceId) => Find(instanceId).RefreshContext;
+
     internal bool IsCreating(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) && slot.Presence == PoolInstanceSlot.SlotPresence.Present && slot.TryLive() is null;
 
@@ -384,7 +386,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
             var factory = PoolFactoryScan.Find(assembly, request.Grant.PluginTypeId);
             var (plugin, capabilities) = Create(factory, request, services);
             services.Facades.Attach(plugin);
-            return new PoolInstance(request.InstanceId, request.Grant.PluginTypeId, factory, plugin, context, services, slot, services.RefreshContexts.Forward, capabilities);
+            return new PoolInstance(request.InstanceId, request.Grant.PluginTypeId, factory, plugin, context, services, slot, capabilities);
         }
         catch (PoolCallException exception) when (PoolFactoryScan.LogIfNotLoadable(exception, logger))
         {

@@ -32,7 +32,7 @@ public sealed class SpecVerificationTests
         verification = new PooledTypeVerification(
             TimeProvider.System,
             new PoolCalls(() => Substitute.For<IPoolReplicas>()),
-            Substitute.For<Reeve.Infrastructure.Plugins.Pools.Files.IPoolFileOffers>(),
+            Substitute.For<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists>(),
             () => TestPluginRuntimeRecords.Create(),
             provider.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<PooledTypeVerification>.Instance);

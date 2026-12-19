@@ -1,19 +1,16 @@
-using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
-using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.OAuth;
 
-public sealed class RemoteOAuthRefreshContextsTests : IDisposable
+public sealed class RemoteOAuthRefreshContextsTests
 {
     private const string Secret = "client-secret-that-must-not-be-logged";
 
@@ -21,162 +18,101 @@ public sealed class RemoteOAuthRefreshContextsTests : IDisposable
 
     private static readonly OAuthRefreshContext Context = new("https://provider.example.com/token", "client-1", Secret);
 
-    private readonly RemotePluginRig rig = new();
     private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
-    private readonly OAuthRefreshContextHostTarget hostTarget = new();
+    private readonly ScriptedPooledInstance pooled = new(Guid.NewGuid());
     private readonly List<(LogLevel Level, string Text)> logged = [];
     private readonly RemoteOAuthRefreshContexts contexts;
 
     public RemoteOAuthRefreshContextsTests()
     {
-        rig.Forward.HostTargets.RunAsync(Arg.Any<PoolForwardRequest>(), Arg.Any<CancellationToken>())
-            .Returns(call => hostTarget.RunAsync(call.Arg<PoolForwardRequest>(), call.Arg<CancellationToken>()));
-        manager.GetPlugin(rig.Forward.InstanceId).Returns(rig.Plugin);
+        manager.GetPlugin(pooled.InstanceId).Returns(pooled.Instance);
         contexts = new RemoteOAuthRefreshContexts(new Lazy<IPluginInstanceManager>(manager), new CapturingLogger(logged));
     }
 
-    public void Dispose() => Remove();
-
-    private Guid InstanceId => rig.Forward.InstanceId;
-
-    private void HostHolds()
-    {
-        using (PluginOAuthRefreshContexts.EnterOwnerScope(InstanceId))
-        {
-            OAuthRefreshContextRegistry.Register(InstanceId, Context);
-        }
-    }
-
-    private void Remove()
-    {
-        using (PluginOAuthRefreshContexts.EnterOwnerScope(InstanceId))
-        {
-            OAuthRefreshContextRegistry.Remove(InstanceId);
-        }
-    }
-
-    private void RelayAnswers(Reeve.Application.Abstractions.OwnerAnswer outcome) =>
-        rig.Forward.SenderRouter.AskOwnerAsync(
-                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
-            .Returns(outcome);
-
     [Fact]
-    public async Task The_context_the_host_holds_is_read_through_the_forward()
+    public async Task The_context_the_instance_holds_in_its_pool_is_read_with_one_call_on_the_instance()
     {
-        HostHolds();
+        pooled.Answers(new OAuthRefreshContextAnswer(Context));
 
-        var read = await contexts.ReadAsync(InstanceId, CancellationToken.None).WaitAsync(Guard);
+        var read = await contexts.ReadAsync(pooled.InstanceId, CancellationToken.None).WaitAsync(Guard);
 
         read.Should().Be(Context);
+        pooled.Targets.Should().Equal(OAuthTargets.RefreshContextRead);
         logged.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_host_that_holds_no_context_answers_an_object_without_one_and_nothing_is_read()
+    public async Task An_instance_whose_pool_holds_no_context_answers_none_and_nothing_is_logged()
     {
-        var read = await contexts.ReadAsync(InstanceId, CancellationToken.None).WaitAsync(Guard);
+        pooled.Answers(new OAuthRefreshContextAnswer(null));
+
+        var read = await contexts.ReadAsync(pooled.InstanceId, CancellationToken.None).WaitAsync(Guard);
 
         read.Should().BeNull();
         logged.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task An_instance_that_is_not_a_remote_object_is_not_forwarded()
+    public async Task An_instance_that_is_not_a_pooled_instance_is_not_called()
     {
-        manager.GetPlugin(InstanceId).Returns((IReevePlugin?)null);
+        manager.GetPlugin(pooled.InstanceId).Returns(Substitute.For<IReevePlugin>());
 
-        var read = await contexts.ReadAsync(InstanceId, CancellationToken.None).WaitAsync(Guard);
+        var read = await contexts.ReadAsync(pooled.InstanceId, CancellationToken.None).WaitAsync(Guard);
 
         read.Should().BeNull();
-        rig.Forward.SenderRelay.ReceivedCalls().Should().NotContain(call => call.GetMethodInfo().Name == nameof(IReplicaRequestRelay.SendWithoutRosterAsync));
-    }
-
-    [Theory]
-    [InlineData(PoolForwardCodes.Gone)]
-    [InlineData(PoolForwardCodes.NotHost)]
-    [InlineData(PoolForwardCodes.HostFenced)]
-    [InlineData(PoolForwardCodes.NotAdmitted)]
-    [InlineData(PoolForwardCodes.BuildMismatch)]
-    [InlineData(PoolForwardCodes.TooLarge)]
-    [InlineData(PoolForwardWire.Refused)]
-    [InlineData(PoolForwardWire.Unreadable)]
-    [InlineData(PoolForwardWire.Failed)]
-    [InlineData("an-unknown-status")]
-    public async Task Every_answer_of_the_host_that_carries_no_context_ends_in_a_warning_and_no_context(string status)
-    {
-        HostHolds();
-        RelayAnswers(new Reeve.Application.Abstractions.OwnerAnswer.Ran(PoolForwardWire.Of(status)));
-
-        var read = await contexts.ReadAsync(InstanceId, CancellationToken.None).WaitAsync(Guard);
-
-        read.Should().BeNull();
-        logged.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
-        logged.Single().Text.Should().Contain(InstanceId.ToString()).And.NotContain(Secret);
-    }
-
-    [Theory]
-    [InlineData("NoOwner")]
-    [InlineData("NotTaken")]
-    [InlineData("NoAnswer")]
-    [InlineData("Failed")]
-    public async Task Every_router_outcome_that_is_not_an_answer_ends_in_a_warning_and_no_context(string outcome)
-    {
-        HostHolds();
-        RelayAnswers(outcome switch
-        {
-            "NoOwner" => new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NoOwner),
-            "NotTaken" => new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NotTaken),
-            "NoAnswer" => new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.NoAnswer),
-            _ => new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.Fault),
-        });
-
-        var read = await contexts.ReadAsync(InstanceId, CancellationToken.None).WaitAsync(Guard);
-
-        read.Should().BeNull();
-        logged.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
+        pooled.Targets.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_host_that_does_not_admit_the_instance_ends_in_a_warning_and_no_context()
+    public async Task An_instance_the_manager_does_not_hold_is_not_called()
     {
-        HostHolds();
-        rig.Forward.Plugins.GetPlugin(InstanceId).Returns((IReevePlugin?)null);
+        manager.GetPlugin(pooled.InstanceId).Returns((IReevePlugin?)null);
 
-        var read = await contexts.ReadAsync(InstanceId, CancellationToken.None).WaitAsync(Guard);
+        var read = await contexts.ReadAsync(pooled.InstanceId, CancellationToken.None).WaitAsync(Guard);
 
         read.Should().BeNull();
-        logged.Should().ContainSingle().Which.Text.Should().Contain(PoolForwardCodes.NotAdmitted);
+        pooled.Targets.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("plugin_instance_unknown")]
+    [InlineData("session_ended")]
+    [InlineData("deadline_exceeded")]
+    [InlineData("handler_failed")]
+    public async Task A_call_that_fails_ends_in_a_warning_that_names_the_code_and_no_context(string code)
+    {
+        pooled.Fails(new PooledPluginCallException(code, $"the call failed with the secret {Secret}"));
+
+        var read = await contexts.ReadAsync(pooled.InstanceId, CancellationToken.None).WaitAsync(Guard);
+
+        read.Should().BeNull();
+        var warning = logged.Should().ContainSingle().Subject;
+        warning.Level.Should().Be(LogLevel.Warning);
+        warning.Text.Should().Contain(pooled.InstanceId.ToString()).And.Contain(code).And.NotContain(Secret);
     }
 
     [Fact]
     public async Task The_cancellation_of_the_caller_is_not_a_failed_read()
     {
-        HostHolds();
         using var stop = new CancellationTokenSource();
-        rig.Forward.SenderRouter.AskOwnerAsync(
-                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                stop.Cancel();
-                return Task.FromCanceled<Reeve.Application.Abstractions.OwnerAnswer>(call.ArgAt<CancellationToken>(4));
-            });
+        pooled.Script(async token =>
+        {
+            await stop.CancelAsync();
+            token.ThrowIfCancellationRequested();
+            return new OAuthRefreshContextAnswer(Context);
+        });
 
-        var read = () => contexts.ReadAsync(InstanceId, stop.Token);
+        var read = () => contexts.ReadAsync(pooled.InstanceId, stop.Token);
 
         await read.Should().ThrowAsync<OperationCanceledException>();
         logged.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task The_answer_the_host_writes_does_not_print_the_secret()
+    public void The_answer_does_not_print_the_secret()
     {
-        HostHolds();
-        var request = rig.Forward.Request(PoolForwardTargets.OAuthRefreshContextRead);
+        var printed = new OAuthRefreshContextAnswer(Context).ToString();
 
-        var answer = await hostTarget.RunAsync(request, CancellationToken.None);
-        var printed = answer.Deserialize(PoolForwardJsonContext.Default.OAuthRefreshContextAnswer)!.ToString();
-
-        answer.GetRawText().Should().Contain(Secret);
         printed.Should().NotContain(Secret);
     }
 

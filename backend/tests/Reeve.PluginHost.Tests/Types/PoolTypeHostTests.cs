@@ -306,20 +306,19 @@ public sealed class PoolTypeHostTests
     public async Task An_assembly_that_cannot_be_loaded_is_refused_and_leaves_no_context_behind()
     {
         await using var rig = await PoolRig.StartAsync();
-        rig.Files.Offer("pool-fixture", BuildDigest, (NoAssembly, [1, 2, 3, 4]));
+        var noAssemblyDigest = rig.Files.Offer("pool-fixture", (NoAssembly, [1, 2, 3, 4]));
 
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => OpenBuildAsync(rig, Guid.NewGuid(), "sha-1", assemblyPath: NoAssembly));
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => OpenBuildAsync(rig, Guid.NewGuid(), "sha-1", digest: noAssemblyDigest, assemblyPath: NoAssembly));
 
         failure.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
         rig.Types.ContextCount.Should().Be(0);
         rig.Types.ScopeCount.Should().Be(0);
     }
 
-    private const string BuildDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    private const string OtherDigest = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+    private static string BuildDigest => Files.ScriptedPluginFiles.FixtureDigest;
 
-    private static Task OpenBuildAsync(PoolRig rig, Guid binding, string sha, string typeId = "pool-fixture", string digest = BuildDigest, string assemblyPath = "PluginForPool.dll", CancellationToken cancellationToken = default) =>
-        rig.OpenScopeAsync(binding, sha, typeId, assemblyPath, filesDigest: digest, cancellationToken: cancellationToken);
+    private static Task OpenBuildAsync(PoolRig rig, Guid binding, string sha, string typeId = "pool-fixture", string? digest = null, string assemblyPath = "PluginForPool.dll", CancellationToken cancellationToken = default) =>
+        rig.OpenScopeAsync(binding, sha, typeId, assemblyPath, filesDigest: digest ?? BuildDigest, cancellationToken: cancellationToken);
 
     private static string CopyOf(PoolRig rig) => Directory.EnumerateDirectories(rig.PoolFilesPath).Single();
 
@@ -328,7 +327,7 @@ public sealed class PoolTypeHostTests
     {
         var contexts = new List<PluginLoadContext>();
         await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         var binding = Guid.NewGuid();
 
         await Guarded.For(OpenBuildAsync(rig, binding, "sha-1"), "the open to answer");
@@ -343,7 +342,7 @@ public sealed class PoolTypeHostTests
     public async Task A_second_open_of_the_same_entry_hash_fetches_nothing_and_checks_nothing()
     {
         await using var rig = await PoolRig.StartAsync();
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         var first = Guid.NewGuid();
         await Guarded.For(OpenBuildAsync(rig, first, "sha-1"), "the first open to answer");
         (await Guarded.For(rig.ProbeAsync(first), "the first probe to answer")).Count.Should().Be(1);
@@ -384,13 +383,13 @@ public sealed class PoolTypeHostTests
         await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
         var files = FixtureFiles();
         var changed = WithDependencyChanged(files);
-        rig.Files.Offer("pool-fixture", BuildDigest, files);
-        rig.Files.Offer("pool-fixture", OtherDigest, changed);
+        var firstDigest = rig.Files.Offer("pool-fixture", files);
+        var otherDigest = rig.Files.Offer("pool-fixture", changed);
         var before = Guid.NewGuid();
         var after = Guid.NewGuid();
-        await Guarded.For(OpenBuildAsync(rig, before, "sha-1"), "the open before the update to answer");
+        await Guarded.For(OpenBuildAsync(rig, before, "sha-1", digest: firstDigest), "the open before the update to answer");
 
-        await Guarded.For(OpenBuildAsync(rig, after, "sha-1", digest: OtherDigest), "the open after the update to answer");
+        await Guarded.For(OpenBuildAsync(rig, after, "sha-1", digest: otherDigest), "the open after the update to answer");
 
         Directory.EnumerateDirectories(rig.PoolFilesPath).Should().HaveCount(2, "the pool fetched the updated build beside the first");
         var oldCopy = CopyOfLength(rig, files.Single(file => file.Path == "Geralt.dll").Content.Length);
@@ -413,16 +412,16 @@ public sealed class PoolTypeHostTests
         await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
         var files = FixtureFiles();
         var changed = WithDependencyChanged(files);
-        rig.Files.Offer("pool-fixture", BuildDigest, files);
-        rig.Files.Offer("pool-fixture", OtherDigest, changed);
+        var firstDigest = rig.Files.Offer("pool-fixture", files);
+        var otherDigest = rig.Files.Offer("pool-fixture", changed);
         var before = Guid.NewGuid();
         var after = Guid.NewGuid();
         var again = Guid.NewGuid();
-        await Guarded.For(OpenBuildAsync(rig, before, "sha-1"), "the open before the update to answer");
-        await Guarded.For(OpenBuildAsync(rig, after, "sha-1", digest: OtherDigest), "the open after the update to answer");
+        await Guarded.For(OpenBuildAsync(rig, before, "sha-1", digest: firstDigest), "the open before the update to answer");
+        await Guarded.For(OpenBuildAsync(rig, after, "sha-1", digest: otherDigest), "the open after the update to answer");
         await Guarded.For(rig.CloseScopeAsync(before), "the close of the first scope to answer");
 
-        await Guarded.For(OpenBuildAsync(rig, again, "sha-1"), "the open of the first build again to answer");
+        await Guarded.For(OpenBuildAsync(rig, again, "sha-1", digest: firstDigest), "the open of the first build again to answer");
 
         var oldCopy = CopyOfLength(rig, files.Single(file => file.Path == "Geralt.dll").Content.Length);
         var newCopy = CopyOfLength(rig, changed.Single(file => file.Path == "Geralt.dll").Content.Length);
@@ -460,7 +459,7 @@ public sealed class PoolTypeHostTests
     {
         var contexts = 0;
         await using var rig = await PoolRig.StartAsync(typeContextCreated: _ => Interlocked.Increment(ref contexts));
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         rig.Files.ReadFailure = new PoolCallException("backend_refused", "the backend refused the read");
 
         var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(OpenBuildAsync(rig, Guid.NewGuid(), "sha-1"), "the open to fail"));
@@ -478,8 +477,8 @@ public sealed class PoolTypeHostTests
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var rig = await PoolRig.StartAsync();
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
-        rig.OfferFixtureBuild("pool-fixture-bare", OtherDigest);
+        rig.OfferFixtureBuild("pool-fixture");
+        rig.OfferFixtureBuild("pool-fixture-bare");
         rig.Files.BeforeRead = async (request, cancellationToken) =>
         {
             if (request.PluginTypeId == "pool-fixture")
@@ -493,7 +492,7 @@ public sealed class PoolTypeHostTests
         {
             await Guarded.For(held.Task, "the read of the first type to be held");
 
-            await Guarded.For(OpenBuildAsync(rig, Guid.NewGuid(), "sha-bare", "pool-fixture-bare", OtherDigest), "the open of the other type to answer");
+            await Guarded.For(OpenBuildAsync(rig, Guid.NewGuid(), "sha-bare", "pool-fixture-bare"), "the open of the other type to answer");
 
             holding.IsCompleted.Should().BeFalse();
             rig.Types.ScopeCount.Should().Be(1);
@@ -513,7 +512,7 @@ public sealed class PoolTypeHostTests
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var rig = await PoolRig.StartAsync();
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         rig.Files.BeforeRead = async (_, cancellationToken) =>
         {
             held.TrySetResult();
@@ -545,7 +544,7 @@ public sealed class PoolTypeHostTests
     public async Task An_open_from_a_copy_with_a_changed_file_is_refused()
     {
         await using var rig = await PoolRig.StartAsync();
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         await Guarded.For(OpenBuildAsync(rig, Guid.NewGuid(), "sha-1"), "the first open to answer");
         await File.AppendAllTextAsync(Path.Combine(CopyOf(rig), "Geralt.dll"), "changed");
 

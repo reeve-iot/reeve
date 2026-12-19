@@ -144,7 +144,7 @@ public abstract class PooledWholeSystemRig : IAsyncLifetime
     {
         backend.Container.Handles.Count<object>(held.Binding).Should().Be(2, "the open read and the open upload");
         held.Read.Disposed.Should().BeFalse();
-        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeTrue("the instance registered its refresh context");
+        (await PooledContextReads.ReadAsync(instanceId, held.Plugin)).Should().Be(RefreshContext, "the instance registered its refresh context in its pool");
         Authenticates(held).Should().BeTrue("the running instance's credential is accepted");
         backend.Container.Proxy.OpenConnections.Should().Be(1);
         held.Put.Ended.IsCompleted.Should().BeFalse();
@@ -157,7 +157,7 @@ public abstract class PooledWholeSystemRig : IAsyncLifetime
         backend.Container.Handles.Count<object>(held.Binding).Should().Be(0);
         await held.Read.DisposedSignal.GuardedAsync("the open read to be disposed");
         held.Read.DisposeCalls.Should().Be(1, "the open read was released once");
-        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse("the refresh context was removed with the instance");
+        (await PooledContextReads.ReadAsync(instanceId, held.Plugin)).Should().BeNull("the refresh context went with the instance");
         Authenticates(held).Should().BeFalse("the proxy refuses the old credential");
         held.Put.Token.IsCancellationRequested.Should().BeTrue("the open upload was aborted");
         storage.Peek(UploadKey).Should().BeNull("the aborted upload stored nothing");

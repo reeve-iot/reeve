@@ -267,13 +267,13 @@ public sealed class PoolInstanceHostTests
             null,
             CancellationToken.None);
 
-    private const string BuildDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private static string BuildDigest => Files.ScriptedPluginFiles.FixtureDigest;
 
     [Fact]
     public async Task A_describe_with_a_digest_describes_the_pools_own_copy()
     {
         await using var rig = await PoolRig.StartAsync();
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         using var loaded = PoolRig.RecordLoadedLocations();
         var descriptor = await Guarded.For(rig.DescribeAsync(new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture", BuildDigest)), "the describe to answer");
 
@@ -287,7 +287,7 @@ public sealed class PoolInstanceHostTests
     {
         var contexts = new List<PluginLoadContext>();
         await using var rig = await PoolRig.StartAsync(contextCreated: contexts.Add);
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         var id = Guid.NewGuid();
 
         await Guarded.For(rig.CreateAsync(PoolRig.WithBuild(rig.CreateRequest(id), BuildDigest)), "the create to answer");
@@ -302,7 +302,7 @@ public sealed class PoolInstanceHostTests
     public async Task A_describe_whose_fetch_fails_answers_files_unavailable_and_leaves_no_context()
     {
         await using var rig = await PoolRig.StartAsync();
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         rig.Files.ReadFailure = new PoolCallException("backend_refused", "the backend refused the read");
         using var loaded = PoolRig.RecordLoadedLocations();
 
@@ -318,7 +318,7 @@ public sealed class PoolInstanceHostTests
     {
         var contexts = 0;
         await using var rig = await PoolRig.StartAsync(contextCreated: _ => Interlocked.Increment(ref contexts));
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         await Guarded.For(rig.PluginFiles.EnsureAsync("pool-fixture", BuildDigest, CancellationToken.None).AsTask(), "the build to be fetched");
         var copy = Directory.EnumerateDirectories(rig.PoolFilesPath).Single();
         await File.AppendAllTextAsync(Path.Combine(copy, "Geralt.dll"), "changed");
@@ -336,7 +336,7 @@ public sealed class PoolInstanceHostTests
     public async Task A_second_create_after_a_file_was_written_beside_the_assembly_is_refused_with_the_text_for_it()
     {
         await using var rig = await PoolRig.StartAsync();
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         await Guarded.For(rig.CreateAsync(PoolRig.WithBuild(rig.CreateRequest(Guid.NewGuid()), BuildDigest)), "the first create to answer");
         var copy = Directory.EnumerateDirectories(rig.PoolFilesPath).Single();
         await File.WriteAllTextAsync(Path.Combine(copy, "cache.bin"), "written by the plugin");
@@ -357,7 +357,7 @@ public sealed class PoolInstanceHostTests
     public async Task A_describe_of_a_copy_with_a_changed_file_answers_files_unavailable()
     {
         await using var rig = await PoolRig.StartAsync();
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         await Guarded.For(rig.PluginFiles.EnsureAsync("pool-fixture", BuildDigest, CancellationToken.None).AsTask(), "the build to be fetched");
         var copy = Directory.EnumerateDirectories(rig.PoolFilesPath).Single();
         await File.AppendAllTextAsync(Path.Combine(copy, "Geralt.dll"), "changed");

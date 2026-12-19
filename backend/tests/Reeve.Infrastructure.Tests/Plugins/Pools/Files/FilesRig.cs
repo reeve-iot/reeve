@@ -16,15 +16,14 @@ internal sealed class FilesRig : IAsyncDisposable
     public const string ExtraPool = "extra";
 
     private readonly List<SessionPair> pairs = [];
-    private readonly Dictionary<SessionPair, Task> dropped = [];
 
-    public FilesRig(IPluginFileLists? lists = null, ILogger<PluginFilesHostEndpoints>? endpointLogger = null, Func<IPooledTypePaths>? paths = null)
+    public FilesRig(IPluginFileLists? lists = null, ILogger<PluginFilesHostEndpoints>? endpointLogger = null)
     {
-        Root = System.IO.Directory.CreateTempSubdirectory("pool-file-offers-").FullName;
+        Root = System.IO.Directory.CreateTempSubdirectory("pool-files-").FullName;
         Directory = System.IO.Directory.CreateDirectory(Path.Combine(Root, "build")).FullName;
         Lists = lists ?? new PluginFileLists(NullLogger<PluginFileLists>.Instance, new PluginFileHashCache());
-        Offers = new PoolFileOffers(Lists, NullLogger<PoolFileOffers>.Instance, paths);
-        Endpoints = new PluginFilesHostEndpoints(Offers, endpointLogger ?? NullLogger<PluginFilesHostEndpoints>.Instance);
+        Paths.Add(TypeId, EntryPath);
+        Endpoints = new PluginFilesHostEndpoints(Lists, () => Paths, endpointLogger ?? NullLogger<PluginFilesHostEndpoints>.Instance);
     }
 
     public string Root { get; }
@@ -33,7 +32,7 @@ internal sealed class FilesRig : IAsyncDisposable
 
     public IPluginFileLists Lists { get; }
 
-    public PoolFileOffers Offers { get; }
+    public TypePaths Paths { get; } = new();
 
     public PluginFilesHostEndpoints Endpoints { get; }
 
@@ -54,38 +53,23 @@ internal sealed class FilesRig : IAsyncDisposable
 
     public async Task<SessionPair> ConnectAsync(PoolReplica replica)
     {
-        var (pair, droppedAfterEnd) = await StartSessionAsync(Endpoints, replica);
-        pairs.Add(pair);
-        dropped[pair] = droppedAfterEnd;
-        return pair;
-    }
-
-    public static async Task<(SessionPair Pair, Task DroppedAfterEnd)> StartSessionAsync(
-        PluginFilesHostEndpoints endpoints, PoolReplica replica)
-    {
         var pair = new SessionPair();
         try
         {
-            var droppedAfterEnd = DroppedAfterEnd(pair);
-            endpoints.Register(pair.A, replica.ReplicaId);
+            Endpoints.Register(pair.A, replica.ReplicaId);
             await pair.StartAsync();
-            return (pair, droppedAfterEnd);
         }
         catch
         {
             await pair.DisposeAsync();
             throw;
         }
+
+        pairs.Add(pair);
+        return pair;
     }
 
-    private static Task DroppedAfterEnd(SessionPair pair)
-    {
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        pair.A.Ended.Register(done.SetResult);
-        return done.Task;
-    }
-
-    public Task OffersDroppedAsync(SessionPair pair) => dropped[pair].WaitAsync(Guard);
+    public async Task<string> DigestAsync() => (await Lists.OfAsync(EntryPath, CancellationToken.None)).Digest;
 
     public static Task<PluginFilesListResponse> ListAsync(SessionPair pair, string typeId, string digest) =>
         pair.B.CallAsync(

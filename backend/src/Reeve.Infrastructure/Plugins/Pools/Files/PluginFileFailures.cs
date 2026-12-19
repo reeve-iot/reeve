@@ -10,7 +10,7 @@ internal static class PluginFileFailures
         new("The files of the plugin build cannot be listed. The backend's log names the directory.");
 
     public static PluginFilesUnreadableException BuildRefused(string problem) =>
-        new($"The plugin build cannot be offered to a pool: {problem}");
+        new($"The plugin build cannot be listed for a pool: {problem}");
 
     public static PluginFilesUnreadableException FileCannotBeRead(string pathInBuild) =>
         new($"The file '{pathInBuild}' of the plugin build cannot be read. The backend's log names its location.");
@@ -24,8 +24,8 @@ internal static class PluginFileFailures
     public static PluginFilesUnreadableException ListTooLarge() =>
         new($"The list of the plugin build's files is larger than {PluginFilesLimits.MaxListBytes} bytes. Publish the plugin with fewer or shorter-named files.");
 
-    public static PoolCallException NotOfferedToPool() =>
-        new(PluginFilesCodes.NotOffered, "The plugin build is not offered to this pool.");
+    public static PoolCallException NotServedToPool() =>
+        new(PluginFilesCodes.NotOffered, "The plugin build is not one this replica serves to this pool.");
 
     public static PoolCallException UnreadableForPool(string pathInBuild) =>
         new(PluginFilesCodes.Unreadable, FileCannotBeRead(pathInBuild).Message);

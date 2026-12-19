@@ -34,7 +34,7 @@ internal sealed class PoolForwardRig
             relay.AnswerSize(Arg.Any<string>()).Returns(call => Envelope.SealedAnswerSize(call.ArgAt<string>(0)));
         }
 
-        HostTargets.Targets.Returns([CameraTargets.Open, PoolForwardTargets.OAuthRefreshContextRead, PoolForwardTargets.InstanceReload, PoolForwardTargets.ReloadPreviewRead]);
+        HostTargets.Targets.Returns([CameraTargets.Open, PoolForwardTargets.InstanceReload, PoolForwardTargets.ReloadPreviewRead]);
         Plugin.BoundReplica.Returns(ReplicaId);
         Replicas.Find(ReplicaId).Returns(new PoolReplica(PoolId, ReplicaId, 1, Caller, CancellationToken.None));
         Plugins.GetPluginIncarnation(InstanceId).Returns(new PluginIncarnation(Plugin, Incarnation));

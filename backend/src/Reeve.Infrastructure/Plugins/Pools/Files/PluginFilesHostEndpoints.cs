@@ -1,19 +1,23 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Files;
 
-internal sealed partial class PluginFilesHostEndpoints(PoolFileOffers offers, ILogger<PluginFilesHostEndpoints> logger) : IPoolHostEndpoints
+internal sealed partial class PluginFilesHostEndpoints(IPluginFileLists lists, Func<IPooledTypePaths> paths, ILogger<PluginFilesHostEndpoints> logger) : IPoolHostEndpoints
 {
     private const int MaxTypeIdChars = 512;
     private const int DigestChars = 64;
 
+    [SingleNodeState("The newest list this process computed for each build path a loaded plugin type has now, so that the reads of one fetch do not list the build again; a path the type no longer has is dropped at the next request for the type. A peer replica computes its own, and a restarted process computes again on the next list.")]
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, PluginFileList>> computed = new(StringComparer.OrdinalIgnoreCase);
+
     public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
         var json = PoolPluginJson.Default;
-        var offered = offers.Begin(replicaId);
         session.Handle(
             PluginFilesTargets.List,
             json.PluginFilesListRequest,
@@ -24,12 +28,12 @@ internal sealed partial class PluginFilesHostEndpoints(PoolFileOffers offers, IL
             json.PluginFileReadRequest,
             json.PluginFileChunk,
             (request, _, cancellationToken) => ReadAsync(replicaId, request, cancellationToken));
-        session.Ended.Register(offered.Dispose);
     }
 
     private async Task<PluginFilesListResponse> ListAsync(PoolReplicaId replicaId, PluginFilesListRequest request, CancellationToken cancellationToken)
     {
-        var list = await OfferedAsync(replicaId, request.PluginTypeId, request.Digest, cancellationToken).ConfigureAwait(false);
+        var list = await ServedAsync(replicaId, request.PluginTypeId, request.Digest, cancellationToken).ConfigureAwait(false);
+        LogServed(logger, request.PluginTypeId, list.Files.Count, list.Files.Sum(file => file.Size), list.Digest);
         return new PluginFilesListResponse(list.Files.Select(file => new PluginFileEntry(file.Path, file.Size, file.Sha256)).ToList());
     }
 
@@ -40,7 +44,7 @@ internal sealed partial class PluginFilesHostEndpoints(PoolFileOffers offers, IL
             throw Refused(replicaId);
         }
 
-        var list = await OfferedAsync(replicaId, request.PluginTypeId, request.Digest, cancellationToken).ConfigureAwait(false);
+        var list = await ServedAsync(replicaId, request.PluginTypeId, request.Digest, cancellationToken).ConfigureAwait(false);
         var file = list.Files.FirstOrDefault(listed => string.Equals(listed.Path, request.Path, StringComparison.Ordinal));
         if (file is null || request.Offset < 0 || request.Offset > file.Size)
         {
@@ -74,30 +78,53 @@ internal sealed partial class PluginFilesHostEndpoints(PoolFileOffers offers, IL
         }
     }
 
-    private async Task<PluginFileList> OfferedAsync(PoolReplicaId replicaId, string pluginTypeId, string digest, CancellationToken cancellationToken)
+    private async Task<PluginFileList> ServedAsync(PoolReplicaId replicaId, string pluginTypeId, string digest, CancellationToken cancellationToken)
     {
         if (pluginTypeId.Length is 0 or > MaxTypeIdChars || !IsDigest(digest))
         {
             throw Refused(replicaId);
         }
 
-        return offers.Find(replicaId, pluginTypeId, digest)
-            ?? await offers.FindByDigestAsync(replicaId, pluginTypeId, digest, cancellationToken).ConfigureAwait(false)
-            ?? throw Refused(replicaId);
+        var current = paths().PathsOf(pluginTypeId, replicaId);
+        var held = computed.GetOrAdd(pluginTypeId, _ => new ConcurrentDictionary<string, PluginFileList>(StringComparer.Ordinal));
+        foreach (var stale in held.Keys.Where(path => !current.Contains(path, StringComparer.Ordinal)))
+        {
+            held.TryRemove(stale, out _);
+        }
+
+        if (held.Values.FirstOrDefault(list => list.Digest == digest) is { } cached)
+        {
+            return cached;
+        }
+
+        foreach (var path in current)
+        {
+            var list = await lists.OfAsync(path, cancellationToken).ConfigureAwait(false);
+            held[path] = list;
+            if (list.Digest == digest)
+            {
+                return list;
+            }
+        }
+
+        throw Refused(replicaId);
     }
 
     private PoolCallException Refused(PoolReplicaId replicaId)
     {
         LogRefused(logger, replicaId.Value);
-        return PluginFileFailures.NotOfferedToPool();
+        return PluginFileFailures.NotServedToPool();
     }
 
     private static bool IsDigest(string digest) =>
         digest.Length == DigestChars && digest.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "A pool replica {ReplicaId} asked for a plugin file that is not offered to it.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Served the plugin build of '{PluginTypeId}' to a pool: {Files} files, {Bytes} bytes, digest {Digest}.")]
+    private static partial void LogServed(ILogger logger, string pluginTypeId, int files, long bytes, string digest);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A pool replica {ReplicaId} asked for a plugin file that is not the build this replica holds of its type.")]
     private static partial void LogRefused(ILogger logger, Guid replicaId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The file '{FilePath}' of an offered plugin build cannot be read.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The file '{FilePath}' of a served plugin build cannot be read.")]
     private static partial void LogUnreadable(ILogger logger, string filePath, Exception exception);
 }

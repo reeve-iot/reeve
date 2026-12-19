@@ -86,7 +86,7 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(SettingsValueSaveRequest))]
 [JsonSerializable(typeof(OAuthTokensGetRequest))]
 [JsonSerializable(typeof(OAuthTokensResponse))]
-[JsonSerializable(typeof(OAuthRefreshContextSetRequest))]
+[JsonSerializable(typeof(OAuthRefreshContextAnswer))]
 [JsonSerializable(typeof(CacheGetRequest))]
 [JsonSerializable(typeof(CacheValueResponse))]
 [JsonSerializable(typeof(CacheSetRequest))]

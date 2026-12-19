@@ -22,26 +22,26 @@ public sealed class PooledOAuthRefreshContextTests
     private static readonly OAuthRefreshContext Context = new("https://provider.example/token", "client-id", "client-secret");
 
     [Fact]
-    public async Task A_context_registered_in_start_is_found_by_the_backend_registry()
+    public async Task A_context_registered_in_start_is_read_from_the_pool_and_never_crosses_to_the_backend()
     {
-        await using var rig = await PooledRig.StartAsync(cleanup: new OAuthRefreshContextCleanup());
+        await using var rig = await PooledRig.StartAsync();
         var probe = rig.NewProbe();
         var instanceId = Guid.NewGuid();
         var instance = rig.NewInstance(instanceId, ("probe", probe.Path), ("facade", "oauth.register"), ("facade-arg", Registration(instanceId)));
-
         await instance.Plugin.StartAsync(CancellationToken.None);
 
+        var read = await ReadAsync(instance);
+
         FacadeOutcome.Of(probe).Should().ContainSingle().Which.Failed.Should().BeFalse();
-        PluginOAuthRefreshContexts.TryGet(instanceId, out var found).Should().BeTrue();
-        found.Should().Be(Context);
-        ExpectCrossing(rig, instanceId, sets: 1, clears: 0);
+        read.Should().Be(Context);
+        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse("the backend keeps no copy of the context");
         await instance.Plugin.DisposeAsync();
     }
 
     [Fact]
-    public async Task A_context_registered_after_start_is_found_too()
+    public async Task A_context_registered_after_start_is_read_too()
     {
-        await using var rig = await PooledRig.StartAsync(cleanup: new OAuthRefreshContextCleanup());
+        await using var rig = await PooledRig.StartAsync();
         var probe = rig.NewProbe();
         using var gates = new TemporaryGates();
         var gate = gates.Path("late");
@@ -56,7 +56,7 @@ public sealed class PooledOAuthRefreshContextTests
         try
         {
             await instance.Plugin.StartAsync(CancellationToken.None);
-            PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
+            (await ReadAsync(instance)).Should().BeNull();
             File.WriteAllText(gate, "go");
             await AwaitLineAsync(probe, "late-done");
         }
@@ -66,16 +66,14 @@ public sealed class PooledOAuthRefreshContextTests
         }
 
         probe.Lines().Should().Contain("late-registered").And.NotContain(line => line.StartsWith("late-failed", StringComparison.Ordinal));
-        PluginOAuthRefreshContexts.TryGet(instanceId, out var found).Should().BeTrue();
-        found.Should().Be(Context);
-        ExpectCrossing(rig, instanceId, sets: 1, clears: 0);
+        (await ReadAsync(instance)).Should().Be(Context);
         await instance.Plugin.DisposeAsync();
     }
 
     [Fact]
-    public async Task Registering_for_another_instance_is_refused_in_the_pool_and_never_reaches_the_backend()
+    public async Task Registering_for_another_instance_is_refused_in_the_pool_and_the_pool_holds_nothing()
     {
-        await using var rig = await PooledRig.StartAsync(cleanup: new OAuthRefreshContextCleanup());
+        await using var rig = await PooledRig.StartAsync();
         var probe = rig.NewProbe();
         var instanceId = Guid.NewGuid();
         var other = Guid.NewGuid();
@@ -86,16 +84,14 @@ public sealed class PooledOAuthRefreshContextTests
         var outcome = FacadeOutcome.Of(probe).Should().ContainSingle().Which;
         outcome.Failed.Should().BeTrue();
         outcome.Field("type").Should().Be(nameof(InvalidOperationException));
-        PluginOAuthRefreshContexts.TryGet(other, out _).Should().BeFalse();
-        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
-        ExpectCrossing(rig, instanceId, sets: 0, clears: 0);
+        (await ReadAsync(instance)).Should().BeNull();
         await instance.Plugin.DisposeAsync();
     }
 
     [Fact]
-    public async Task Remove_clears_the_backend_registry()
+    public async Task A_removed_context_is_no_longer_read()
     {
-        await using var rig = await PooledRig.StartAsync(cleanup: new OAuthRefreshContextCleanup());
+        await using var rig = await PooledRig.StartAsync();
         var probe = rig.NewProbe();
         var instanceId = Guid.NewGuid();
         var instance = rig.NewInstance(instanceId, ("probe", probe.Path), ("facade", "oauth.register-and-remove"), ("facade-arg", Registration(instanceId)));
@@ -103,79 +99,38 @@ public sealed class PooledOAuthRefreshContextTests
         await instance.Plugin.StartAsync(CancellationToken.None);
 
         FacadeOutcome.Of(probe).Should().ContainSingle().Which.Failed.Should().BeFalse();
-        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
-        ExpectCrossing(rig, instanceId, sets: 1, clears: 1);
+        (await ReadAsync(instance)).Should().BeNull();
         await instance.Plugin.DisposeAsync();
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_refresh_context_is_removed_when_the_instance_is_disposed_or_its_pool_is_lost(bool poolLost)
+    [Fact]
+    public async Task A_context_is_gone_when_the_instance_is_disposed_and_the_read_is_skipped_with_a_warning_naming_no_secret()
     {
-        var cleanup = new SignallingCleanup(new OAuthRefreshContextCleanup());
-        await using var rig = await PooledRig.StartAsync(cleanup: cleanup);
-        var manager = Substitute.For<IPluginInstanceManager>();
-        manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<CallResult>(new CallResult.Ok("1.0.0")));
-        var observed = new ObservedReplicas(rig.Publications);
-        var recovery = new PoolSessionLossCleanup(observed, rig.Bindings, Substitute.For<IExternalPoolSessions>(), NullLogger<PoolSessionLossCleanup>.Instance);
-        await recovery.StartAsync(CancellationToken.None);
-        await observed.FirstServedAsync(Guard);
-        try
-        {
-            var probe = rig.NewProbe();
-            var instanceId = Guid.NewGuid();
-            var instance = rig.NewInstance(instanceId, ("probe", probe.Path), ("facade", "oauth.register"), ("facade-arg", Registration(instanceId)));
-            await instance.Plugin.StartAsync(CancellationToken.None);
-            PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeTrue();
-            ExpectCrossing(rig, instanceId, sets: 1, clears: 0);
+        await using var rig = await PooledRig.StartAsync();
+        var probe = rig.NewProbe();
+        var instanceId = Guid.NewGuid();
+        var instance = rig.NewInstance(instanceId, ("probe", probe.Path), ("facade", "oauth.register"), ("facade-arg", Registration(instanceId)));
+        await instance.Plugin.StartAsync(CancellationToken.None);
+        (await ReadAsync(instance)).Should().Be(Context);
 
-            if (poolLost)
-            {
-                await rig.LoseReplica();
-                await AwaitAsync(cleanup.Called, "the cleanup of the lost pool's binding");
-                PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
-                await instance.Plugin.DisposeAsync();
-            }
-            else
-            {
-                await instance.Plugin.DisposeAsync();
-            }
+        await instance.Plugin.DisposeAsync();
+        var logged = new List<string>();
+        var read = await ReadAsync(instance, logged);
 
-            PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
-        }
-        finally
-        {
-            await recovery.StopAsync(CancellationToken.None);
-            recovery.Dispose();
-        }
+        read.Should().BeNull();
+        logged.Should().ContainSingle().Which.Should().Contain(instanceId.ToString()).And.NotContain(Context.ClientSecret);
     }
 
-    private static void ExpectCrossing(PooledRig rig, Guid instanceId, int sets, int clears)
+    private static async Task<OAuthRefreshContext?> ReadAsync(PooledRig.RigInstance instance, List<string>? logged = null)
     {
-        rig.PoolCalls.CountOf(OAuthTargets.RefreshContextSet).Should().Be(sets);
-        rig.PoolCalls.CountOf(OAuthTargets.RefreshContextClear).Should().Be(clears);
-        var owner = PoolOwners.Instance(instanceId);
-        rig.PoolCalls.OwnersOf(OAuthTargets.RefreshContextSet).Should().OnlyContain(candidate => candidate == owner);
-        rig.PoolCalls.OwnersOf(OAuthTargets.RefreshContextClear).Should().OnlyContain(candidate => candidate == owner);
-        rig.PoolCalls.UrgencyOf(OAuthTargets.RefreshContextSet).Should().OnlyContain(urgent => urgent);
+        var manager = Substitute.For<IPluginInstanceManager>();
+        manager.GetPlugin(instance.Plugin.InstanceId).Returns(instance.Plugin);
+        var contexts = new RemoteOAuthRefreshContexts(new Lazy<IPluginInstanceManager>(manager), new CapturingLogger(logged ?? []));
+        return await contexts.ReadAsync(instance.Plugin.InstanceId, CancellationToken.None).WaitAsync(Guard);
     }
 
     private static string Registration(Guid instanceId) =>
         JsonSerializer.Serialize(new { instanceId, context = Context }, JsonSerializerOptions.Web);
-
-    private static async Task AwaitAsync(Task task, string what)
-    {
-        try
-        {
-            await task.WaitAsync(Guard);
-        }
-        catch (TimeoutException)
-        {
-            throw new TimeoutException($"Nothing signalled {what} within {Guard.TotalSeconds:0} s.");
-        }
-    }
 
     private static async Task AwaitLineAsync(ProbeFile probe, string line)
     {
@@ -189,17 +144,15 @@ public sealed class PooledOAuthRefreshContextTests
         }
     }
 
-    private sealed class SignallingCleanup(IPooledBindingCleanup inner) : IPooledBindingCleanup
+    private sealed class CapturingLogger(List<string> entries) : Microsoft.Extensions.Logging.ILogger<RemoteOAuthRefreshContexts>
     {
-        private readonly TaskCompletionSource called = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
 
-        public Task Called => called.Task;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
 
-        public void Unbound(PooledBinding binding)
-        {
-            inner.Unbound(binding);
-            called.TrySetResult();
-        }
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            entries.Add(formatter(state, exception) + exception);
     }
 
     private sealed class TemporaryGates : IDisposable

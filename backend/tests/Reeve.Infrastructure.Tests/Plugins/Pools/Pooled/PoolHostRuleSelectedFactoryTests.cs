@@ -98,6 +98,6 @@ public sealed class PoolHostRuleSelectedFactoryTests : PooledManagerTestBase, IA
     private PooledPluginTypes Types(Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess? egress = null) =>
         PooledFactories.TypesOver(
             rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
-            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications, offers: rig.Offers,
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications, lists: rig.Lists,
             egress: egress);
 }

@@ -21,7 +21,7 @@ internal sealed class PooledPluginFactory(
     PluginDeclaration declared,
     IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
-    IPoolFileOffers offers,
+    IPluginFileLists lists,
     IPoolReplicas replicas,
     IPoolAssignments assignments,
     PoolCalls calls,
@@ -75,16 +75,16 @@ internal sealed class PooledPluginFactory(
         new(pluginTypeId, assemblyPath, subjectId, hostServices, declared, version);
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, offers, config, host, replicas, assignments, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
+        new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, lists, config, host, replicas, assignments, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
 
     internal async Task<AssembledSpec> AssembleSpecAsync(
         Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host, PoolReplicaId replicaId, string assemblySha256, CancellationToken cancellationToken)
     {
         var poolId = assignments.PoolOf(pluginTypeId) ?? throw PooledCallFailures.TypeUnplaced(pluginTypeId);
-        var offer = await offers.ForAsync(replicaId, poolId, pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
+        var list = await lists.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, instanceId, replicaId, host);
         var settings = PooledSpecs.Bind(egress, bindings, bound, poolId, static () => { });
-        return new AssembledSpec(bound, PooledSpecs.Request(instanceId, bound, config, pluginTypeId, offer, assemblySha256, host, settings, cacheMaxEntries));
+        return new AssembledSpec(bound, PooledSpecs.Request(instanceId, bound, config, pluginTypeId, list, assemblySha256, host, settings, cacheMaxEntries));
     }
 
     internal async Task<PooledTypeSource> SourceAsync(CancellationToken cancellationToken) =>

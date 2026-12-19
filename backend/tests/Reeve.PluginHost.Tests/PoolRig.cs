@@ -93,7 +93,7 @@ internal sealed class PoolRig : IAsyncDisposable
 
     public static LoadedLocations RecordLoadedLocations() => new();
 
-    public void OfferFixtureBuild(string pluginTypeId, string digest) => Files.OfferFixtureBuild(pluginTypeId, digest);
+    public string OfferFixtureBuild(string pluginTypeId) => Files.OfferFixtureBuild(pluginTypeId);
 
     public static CreateInstanceRequest WithBuild(CreateInstanceRequest request, string digest) =>
         request with { Grant = request.Grant with { AssemblyPath = BuildEntry, FilesDigest = digest } };

@@ -25,7 +25,7 @@ public sealed partial class WireSecretsTests
             Guid.NewGuid(), Guid.NewGuid(),
             new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", [], true, [], 2, [], new PoolEgressSettings("127.0.0.1", 1080, "instance", Secret, 5000, 1048576), 10_000, null)),
         [typeof(OAuthRefreshContext)] = () => new OAuthRefreshContext("https://t.example/token", "client", Secret),
-        [typeof(OAuthRefreshContextSetRequest)] = () => new OAuthRefreshContextSetRequest(Guid.NewGuid(), new OAuthRefreshContext("https://t.example/token", "client", Secret)),
+        [typeof(OAuthRefreshContextAnswer)] = () => new OAuthRefreshContextAnswer(new OAuthRefreshContext("https://t.example/token", "client", Secret)),
         [typeof(OAuthClientTokenSet)] = () => new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read"),
         [typeof(PushDeviceListResponse)] = () => new PushDeviceListResponse([new PushDeviceInfo { Id = Guid.NewGuid(), Platform = "android", Token = Secret }]),
         [typeof(BlockExecuteRequest)] = () => new BlockExecuteRequest(

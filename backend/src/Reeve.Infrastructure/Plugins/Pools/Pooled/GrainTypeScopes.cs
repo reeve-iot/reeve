@@ -20,7 +20,7 @@ internal interface ITypeScopes
 
 internal sealed class GrainTypeScopes(
     PluginAssemblyHashes hashes,
-    IPoolFileOffers offers,
+    IPluginFileLists lists,
     IPoolAssignments assignments,
     Func<GrainPoolCallers> callers,
     PooledBindings bindings,
@@ -53,12 +53,12 @@ internal sealed class GrainTypeScopes(
 
         var replicaId = PoolHostObservers.IdOf(backendReplicaId, poolId);
         var hash = await hashes.OfAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
-        var offer = await offers.ForAsync(replicaId, poolId, request.PluginTypeId, request.AssemblyPath, cancellationToken).ConfigureAwait(false);
+        var list = await lists.OfAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
         var source = new PooledTypeSource(request.PluginTypeId, request.Version, request.AssemblyPath, hash, request.Declared);
-        var judgedKey = $"{poolId}\n{request.PluginTypeId.ToLowerInvariant()}\n{hash}\n{offer.FilesDigest}";
+        var judgedKey = $"{poolId}\n{request.PluginTypeId.ToLowerInvariant()}\n{hash}\n{list.Digest}";
         var describe = !judged.ContainsKey(judgedKey);
         var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replicaId, request.HostServices, request.Run);
-        var opening = Bind(request, bound, poolId, hash, offer);
+        var opening = Bind(request, bound, poolId, hash, list);
         var transport = new GrainScopeTransport(caller, bound);
         ReadOnlyMemory<byte> answer;
         try
@@ -132,20 +132,20 @@ internal sealed class GrainTypeScopes(
         await PooledScope.CloseRemoteAsync(transport, logger, bound.BindingId, pluginTypeId).ConfigureAwait(false);
     }
 
-    private byte[] Bind(PooledScopeRequest request, PooledBinding bound, string poolId, string hash, PoolFileOffer offer)
+    private byte[] Bind(PooledScopeRequest request, PooledBinding bound, string poolId, string hash, PluginFileList list)
     {
         var settings = egress.Open(bound, poolId);
         try
         {
             var grant = ScopeGrants.From(
                 request.PluginTypeId,
-                offer.AssemblyPath,
+                list.EntryPath,
                 hash,
                 request.HostServices,
                 PooledFacades.NamesHeldBy(request.HostServices, PooledBindingKind.Type),
                 settings,
                 pluginsOptions.Value.CacheMaxEntries,
-                offer.FilesDigest);
+                list.Digest);
             bindings.Bind(bound);
             return JsonSerializer.SerializeToUtf8Bytes(new OpenScopeRequest(bound.BindingId, request.SubjectId, grant), PoolPluginJson.Default.OpenScopeRequest);
         }

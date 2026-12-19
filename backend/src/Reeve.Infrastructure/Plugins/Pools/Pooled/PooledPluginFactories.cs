@@ -12,7 +12,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal sealed class PooledPluginFactories(
     IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
-    IPoolFileOffers offers,
+    IPluginFileLists lists,
     IPoolReplicas replicas,
     IPoolAssignments assignments,
     PoolCalls calls,
@@ -36,7 +36,7 @@ internal sealed class PooledPluginFactories(
             declared,
             verification,
             hashes,
-            offers,
+            lists,
             replicas,
             assignments,
             calls,

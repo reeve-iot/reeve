@@ -110,7 +110,7 @@ public sealed class PooledPeerTextTests
                 PooledFactories.MinimalDeclaration,
                 InertTypeVerification.Instance,
                 PooledFactories.Hashes,
-                InertFileOffers.Instance,
+                InertFileLists.Instance,
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,

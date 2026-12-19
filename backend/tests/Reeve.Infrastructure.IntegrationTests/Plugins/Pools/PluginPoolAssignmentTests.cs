@@ -171,7 +171,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
             var factory = new PooledPluginFactories(
                     InertTypeVerification.Instance,
                     new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
-                    InertFileOffers.Instance,
+                    InertFileLists.Instance,
                     owner.directory,
                     new FixedPoolAssignments(),
                     new PoolCalls(() => owner.directory),

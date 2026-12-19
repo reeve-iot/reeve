@@ -65,7 +65,7 @@ public sealed class PooledScopesTests
             foundInOpen = rig.Bindings.Find(request.BindingId, rig.Replica.ReplicaId) is not null;
             try
             {
-                await rig.HostCallAsync(OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(request.SubjectId, new OAuthRefreshContext("https://p.example/token", "c", "s")), PoolPluginJson.Default.OAuthRefreshContextSetRequest, request.BindingId);
+                await rig.HostCallAsync(ScopeRig.InstanceOnlyTarget, new InstanceRef(request.SubjectId), PoolPluginJson.Default.InstanceRef, request.BindingId);
             }
             catch (PoolCallException exception)
             {
@@ -371,7 +371,7 @@ public sealed class PooledScopesTests
 
         var grant = rig.Calls.RequestsTo<OpenScopeRequest>(ScopeTargets.Open).Single().Grant;
         grant.Facades.Should().Equal(HostFacades.DevicesRead);
-        var acquire = () => rig.HostCallAsync(OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(request.SubjectId, new OAuthRefreshContext("https://p.example/token", "c", "s")), PoolPluginJson.Default.OAuthRefreshContextSetRequest, scope.BindingId);
+        var acquire = () => rig.HostCallAsync(ScopeRig.InstanceOnlyTarget, new InstanceRef(request.SubjectId), PoolPluginJson.Default.InstanceRef, scope.BindingId);
         var refused = await acquire.Should().ThrowAsync<PoolCallException>();
         refused.Which.Code.Should().Be(HostFaultCodes.FacadeNotGranted);
     }

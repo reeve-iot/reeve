@@ -115,7 +115,8 @@ public sealed class FacadeWireTests
         Add("refreshable", new OAuthTokensResponse(new OAuthClientTokenSet("a", "r", At, "read write")), json.OAuthTokensResponse);
         Add("not-refreshable", new OAuthTokensResponse(new OAuthClientTokenSet("a", null, At, "read write")), json.OAuthTokensResponse);
         Add("none", new OAuthTokensResponse(null), json.OAuthTokensResponse);
-        Add("populated", new OAuthRefreshContextSetRequest(InstanceId, new OAuthRefreshContext("https://t.example/token", "id", "secret")), json.OAuthRefreshContextSetRequest);
+        Add("populated", new OAuthRefreshContextAnswer(new OAuthRefreshContext("https://t.example/token", "id", "secret")), json.OAuthRefreshContextAnswer);
+        Add("none", new OAuthRefreshContextAnswer(null), json.OAuthRefreshContextAnswer);
         Add("populated", new CacheGetRequest(InstanceId, "k"), json.CacheGetRequest);
         Add("hit", new CacheValueResponse("v"), json.CacheValueResponse);
         Add("miss", new CacheValueResponse(null), json.CacheValueResponse);

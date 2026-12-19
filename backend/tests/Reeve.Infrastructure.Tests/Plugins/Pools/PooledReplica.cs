@@ -71,7 +71,7 @@ internal sealed class PooledReplica : IAsyncDisposable
     {
         var path = PoolFixtureAssemblies.PathOf(assemblyName);
         var descriptor = new PluginTypeDescriber().Describe(path, pluginTypeId);
-        return PooledFactories.Of(descriptor, path, Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Container.Handles, 10_000, offers: Container.Services.GetRequiredService<IPoolFileOffers>());
+        return PooledFactories.Of(descriptor, path, Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Container.Handles, 10_000, lists: Container.Services.GetRequiredService<IPluginFileLists>());
     }
 
     public async Task EndPluginAsync(Guid instanceId, PooledPlugin plugin)

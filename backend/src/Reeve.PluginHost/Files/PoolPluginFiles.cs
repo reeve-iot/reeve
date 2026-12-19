@@ -4,6 +4,7 @@ using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging;
 
 namespace Reeve.PluginHost.Files;
 
@@ -109,6 +110,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory directory, IPoolCaller c
         var token = sessionEnd.Token;
         var list = await CallAsync(pluginTypeId, PluginFilesTargets.List, new PluginFilesListRequest(pluginTypeId, digest), PoolPluginJson.Default.PluginFilesListRequest, PoolPluginJson.Default.PluginFilesListResponse, token).ConfigureAwait(false);
         var files = ValidList(pluginTypeId, directory.Path, list.Files);
+        RequireDigest(pluginTypeId, digest, files);
         var name = Guid.NewGuid().ToString("N");
         var partial = Path.Combine(directory.Path, name + ".partial");
         try
@@ -215,6 +217,24 @@ internal sealed class PoolPluginFiles(PoolFileDirectory directory, IPoolCaller c
         }
 
         return files;
+    }
+
+    private static void RequireDigest(string pluginTypeId, string digest, IReadOnlyList<PluginFileEntry> files)
+    {
+        string listed;
+        try
+        {
+            listed = PluginBuildDigest.DigestOf(files.Select(file => (file.Sha256, file.Path)));
+        }
+        catch (ArgumentException)
+        {
+            throw PoolFileFailures.ListNotABuild(pluginTypeId);
+        }
+
+        if (!string.Equals(listed, digest, StringComparison.Ordinal))
+        {
+            throw PoolFileFailures.ListNotTheNamedBuild(pluginTypeId);
+        }
     }
 
     private static bool IsAcceptedPath(string path, string root) =>
