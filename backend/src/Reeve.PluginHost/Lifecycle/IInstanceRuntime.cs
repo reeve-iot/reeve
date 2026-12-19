@@ -20,6 +20,8 @@ internal interface IInstanceRuntime
     Task DisposeAsync(Guid instanceId, CancellationToken cancellationToken);
 
     Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken);
+
+    void Feed(Guid instanceId, FeedDelivery delivery);
 }
 
 internal abstract record TypeDescription

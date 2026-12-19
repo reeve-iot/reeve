@@ -12,7 +12,6 @@ using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.PluginAbstractions;
@@ -47,8 +46,6 @@ public sealed class HostEndpointsBindingTests
         LeaseTargets.HolderResync,
         OAuthTargets.RefreshContextSet,
         OAuthTargets.RefreshContextClear,
-        FeedTargets.Subscribe,
-        FeedTargets.Unsubscribe,
     ];
 
     [Fact]
@@ -79,7 +76,7 @@ public sealed class HostEndpointsBindingTests
 
     [Theory]
     [MemberData(nameof(InstanceOnlyTargets))]
-    public async Task A_type_binding_is_refused_by_the_lease_holder_refresh_context_and_feed_targets(string target)
+    public async Task A_type_binding_is_refused_by_the_lease_holder_and_refresh_context_targets(string target)
     {
         await using var rig = await Rig.StartAsync();
         var subject = Guid.NewGuid();
@@ -89,7 +86,6 @@ public sealed class HostEndpointsBindingTests
 
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.FacadeNotGranted);
         rig.Leases.HeldBy(type.Binding).Should().Be(0);
-        rig.Handles.Count<PooledFeedSubscription>(type.Binding).Should().Be(0);
         PluginOAuthRefreshContexts.TryGet(subject, out _).Should().BeFalse();
     }
 
@@ -148,8 +144,6 @@ public sealed class HostEndpointsBindingTests
         LeaseTargets.HolderResync => JsonSerializer.SerializeToElement(new HolderResyncRequest(subject, "bridge-1"), PoolLeaseJson.Default.HolderResyncRequest),
         OAuthTargets.RefreshContextSet => JsonSerializer.SerializeToElement(new OAuthRefreshContextSetRequest(subject, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest),
         OAuthTargets.RefreshContextClear => JsonSerializer.SerializeToElement(new InstanceRef(subject), PoolPluginJson.Default.InstanceRef),
-        FeedTargets.Subscribe => JsonSerializer.SerializeToElement(new FeedSubscribeRequest(subject, Guid.NewGuid(), FeedKind.State), PoolFeedJson.Default.FeedSubscribeRequest),
-        FeedTargets.Unsubscribe => JsonSerializer.SerializeToElement(new FeedUnsubscribeRequest(subject, Guid.NewGuid()), PoolFeedJson.Default.FeedUnsubscribeRequest),
         _ => throw new ArgumentOutOfRangeException(nameof(target), target, null),
     };
 
@@ -166,7 +160,6 @@ public sealed class HostEndpointsBindingTests
         {
             () => rig.CallAsync(first, LeaseTargets.Acquire, new LeaseAcquireRequest(instanceId, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest, PoolLeaseJson.Default.LeaseAcquireResponse),
             () => rig.CallAsync(first, StorageTargets.WriteOpen, new StorageWriteOpenRequest(instanceId, "key", null, false), PoolStorageJson.Default.StorageWriteOpenRequest, PoolStorageJson.Default.StorageWriteOpenResponse),
-            () => rig.CallAsync(first, FeedTargets.Subscribe, new FeedSubscribeRequest(instanceId, Guid.NewGuid(), FeedKind.State), PoolFeedJson.Default.FeedSubscribeRequest),
             () => rig.CallAsync(first, OAuthTargets.RefreshContextClear, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef),
             () => rig.CallAsync(first, CacheTargets.Get, new CacheGetRequest(instanceId, "key"), PoolPluginJson.Default.CacheGetRequest, PoolPluginJson.Default.CacheValueResponse),
         };
@@ -179,7 +172,6 @@ public sealed class HostEndpointsBindingTests
         rig.Leases.HeldBy(second.Binding).Should().Be(0);
         rig.Leases.HeldBy(first.Binding).Should().Be(0);
         rig.Handles.Count<object>(second.Binding).Should().Be(0);
-        rig.Handles.Count<PooledFeedSubscription>(second.Binding).Should().Be(0);
         second.Cache.ReceivedCalls().Should().BeEmpty();
         first.Cache.ReceivedCalls().Should().BeEmpty();
         PluginOAuthRefreshContexts.TryGet(instanceId, out var kept).Should().BeTrue();
@@ -357,7 +349,6 @@ public sealed class HostEndpointsBindingTests
             var endpoints = new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance);
             new LeaseHostEndpoints(endpoints, Leases).Register(pair.A, replicaId);
             new StorageHostEndpoints(endpoints, Handles).Register(pair.A, replicaId);
-            new FeedHostEndpoints(endpoints, Handles, calls, clock, NullLogger<FeedHostEndpoints>.Instance).Register(pair.A, replicaId);
             new DataHostEndpoints(endpoints, Bindings).Register(pair.A, replicaId);
             new HolderHostEndpoints(endpoints).Register(pair.A, replicaId);
             new BaselineHostEndpoints(endpoints).Register(pair.A, replicaId);

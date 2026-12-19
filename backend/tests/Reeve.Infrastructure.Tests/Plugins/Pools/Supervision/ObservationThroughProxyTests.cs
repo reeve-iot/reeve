@@ -44,7 +44,7 @@ public sealed class ObservationThroughProxyTests
         clients.For(Pool).Returns(new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
         var callers = new GrainPoolCallers(clients, bindings, TimeProvider.System, _ => grains);
         var proxies = new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, Incarnation, Running(), [])], ObservationStamps.Fixed));
+        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, Incarnation, Running())], ObservationStamps.Fixed));
         manager = SupervisionManagers.Build(TestPluginRuntimeRecords.Create(), remote: proxies);
         router = new PluginDataFrameRouter(manager, () => Substitute.For<IPoolHostRefusals>());
     }
@@ -80,6 +80,8 @@ public sealed class ObservationThroughProxyTests
 
     private sealed class Recording : IPoolGrains
     {
+        public Task FeedAsync(Guid instanceId, FeedDelivery delivery) => Task.CompletedTask;
+
         public List<(PoolCallRoute Route, PoolCall Call)> Calls { get; } = [];
 
         public Task<CallResult> CallAsync(PoolCallRoute route, PoolCall call, CancellationToken cancellationToken)

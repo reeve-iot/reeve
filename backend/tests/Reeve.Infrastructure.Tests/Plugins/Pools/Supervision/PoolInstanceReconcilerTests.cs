@@ -87,7 +87,7 @@ public sealed class PoolInstanceReconcilerTests
         await reconciler.PassAsync(CancellationToken.None);
         await reconciler.WhenReloadedAsync();
         await operations.Received(1).OperateAsync(instance, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
-        proxies.Apply(PoolId, new PoolObserved(41, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.Fixed));
+        proxies.Apply(PoolId, new PoolObserved(41, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.Fixed));
         await reconciler.SettleAsync(CancellationToken.None);
         await reconciler.WhenReloadedAsync();
 
@@ -123,9 +123,9 @@ public sealed class PoolInstanceReconcilerTests
     public async Task A_settle_read_observes_only_the_pools_that_list_an_instance_starting_or_stopping_and_sends_no_desired_set()
     {
         roster.Add("pool-b");
-        proxies.Apply(PoolId, new PoolObserved(41, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.Fixed));
-        proxies.Apply("pool-b", new PoolObserved(41, "build", [new ObservedInstance(Guid.NewGuid(), 0, new InstanceState.Stopped(), [])], ObservationStamps.Fixed));
-        supervisors.Observed = new PoolObserved(41, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(new Fault("instance_start_failed", "The start failed.", new Dictionary<string, string>())), [])], ObservationStamps.Fixed);
+        proxies.Apply(PoolId, new PoolObserved(41, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.Fixed));
+        proxies.Apply("pool-b", new PoolObserved(41, "build", [new ObservedInstance(Guid.NewGuid(), 0, new InstanceState.Stopped())], ObservationStamps.Fixed));
+        supervisors.Observed = new PoolObserved(41, "build", [new ObservedInstance(instance, 0, new InstanceState.Failed(new Fault("instance_start_failed", "The start failed.", new Dictionary<string, string>())))], ObservationStamps.Fixed);
         var reconciler = Reconciler();
 
         await reconciler.SettleAsync(CancellationToken.None);
@@ -238,7 +238,7 @@ public sealed class PoolInstanceReconcilerTests
     [Fact]
     public async Task An_instance_that_runs_in_another_incarnation_than_at_the_reap_is_not_reloaded_and_not_put_back()
     {
-        supervisors.Observed = new PoolObserved(41, "build", [new ObservedInstance(instance, 9, RunningState(9), [])], ObservationStamps.Fixed);
+        supervisors.Observed = new PoolObserved(41, "build", [new ObservedInstance(instance, 9, RunningState(9))], ObservationStamps.Fixed);
         Reaped(Reap(incarnation: 4));
         var reconciler = Reconciler();
 
@@ -365,7 +365,7 @@ public sealed class PoolInstanceReconcilerTests
     public async Task A_pool_the_replica_stays_silent_for_is_still_observed_so_that_proxies_and_health_stay_current()
     {
         Generation(42, installed: "2.0.0");
-        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])], ObservationStamps.Fixed);
+        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.Fixed);
 
         await Reconciler().PassAsync(CancellationToken.None);
 
@@ -483,8 +483,8 @@ public sealed class PoolInstanceReconcilerTests
     {
         var failed = Guid.NewGuid();
         supervisors.Observed = new PoolObserved(41, "b", [
-            new ObservedInstance(instance, 0, new InstanceState.Stopped(), []),
-            new ObservedInstance(failed, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())), [])], ObservationStamps.Fixed);
+            new ObservedInstance(instance, 0, new InstanceState.Stopped()),
+            new ObservedInstance(failed, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())))], ObservationStamps.Fixed);
         resets.Request();
 
         await Reconciler().PassAsync(CancellationToken.None);
@@ -496,7 +496,7 @@ public sealed class PoolInstanceReconcilerTests
     public async Task A_stale_answer_to_the_restart_is_retried_once_with_the_head_this_replica_reads_now_and_never_the_held_generation()
     {
         var failed = Guid.NewGuid();
-        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(failed, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())), [])], ObservationStamps.Fixed);
+        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(failed, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())))], ObservationStamps.Fixed);
         supervisors.StaleAt = 50;
         supervisors.WhenStale = () => Generation(55, installed: "1.0.0");
         resets.Request();
@@ -510,7 +510,7 @@ public sealed class PoolInstanceReconcilerTests
     public async Task A_reset_that_met_a_failed_ensure_stays_requested_until_a_pass_settles_it_and_is_then_spent()
     {
         var failed = Guid.NewGuid();
-        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(failed, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())), [])], ObservationStamps.Fixed);
+        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(failed, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())))], ObservationStamps.Fixed);
         supervisors.FailEnsure = true;
         resets.Request();
         var reconciler = Reconciler();
@@ -524,7 +524,7 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     private static ObservedInstance FailedInstance(Guid id) =>
-        new(id, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())), []);
+        new(id, 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())));
 
     [Fact]
     public async Task A_pool_whose_ensure_keeps_failing_does_not_make_the_healthy_pools_start_their_failed_instances_on_every_pass()
@@ -595,7 +595,7 @@ public sealed class PoolInstanceReconcilerTests
     [Fact]
     public async Task Without_a_reset_no_instance_is_started_by_the_operator_path()
     {
-        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(Guid.NewGuid(), 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())), [])], ObservationStamps.Fixed);
+        supervisors.Observed = new PoolObserved(41, "b", [new ObservedInstance(Guid.NewGuid(), 0, new InstanceState.Failed(new Fault("x", "broke", new Dictionary<string, string>())))], ObservationStamps.Fixed);
 
         await Reconciler().PassAsync(CancellationToken.None);
 

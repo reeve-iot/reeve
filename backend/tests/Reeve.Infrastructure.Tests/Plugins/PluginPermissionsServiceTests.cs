@@ -330,6 +330,20 @@ public sealed class PluginPermissionsServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Get_a_stored_device_type_list_that_names_no_known_type_of_an_all_types_plugin_is_deny_all_not_all_types()
+    {
+        await SeedInstanceAndReleaseAsync(requested: new[] { PluginPermissions.DevicesRead });
+        db.PluginGrants.Add(new PluginGrant(repoId, TypeId,
+            new[] { PluginPermissions.DevicesRead }, new[] { "not-a-device-type" }, Array.Empty<string>(), DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync();
+
+        var resp = await Sut().GetPermissionsAsync(actor, TypeId);
+
+        resp.AllDeviceTypesGranted.Should().BeFalse();
+        resp.DeviceTypesGranted.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Get_all_types_plugin_narrowed_to_a_subset_is_not_all_types()
     {
         await SeedInstanceAndReleaseAsync(requested: new[] { PluginPermissions.DevicesRead });

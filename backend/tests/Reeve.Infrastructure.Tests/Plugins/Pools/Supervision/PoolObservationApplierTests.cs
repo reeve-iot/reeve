@@ -74,8 +74,8 @@ public sealed class PoolObservationApplierTests
     {
         applier.Apply(Pool, Observed(Running(1)));
 
-        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])));
-        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])));
+        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped())));
+        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped())));
 
         records.Get(instance)!.Status.Should().Be(InstanceStatus.Stopped);
         stopCompleted.Should().Equal(instance);
@@ -140,7 +140,7 @@ public sealed class PoolObservationApplierTests
     [Fact]
     public void A_type_refused_here_while_the_pool_lists_the_instance_starting_causes_no_fault()
     {
-        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting(), [])));
+        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting())));
 
         applier.Refuse(Pool, [new RefusedInstance(instance, Type, "The manifest is missing.")]);
 
@@ -192,7 +192,7 @@ public sealed class PoolObservationApplierTests
 
         applier.Apply(Pool, Observed(Running(1)));
         applier.Lose(Lost(Pool));
-        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting(), [])));
+        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting())));
 
         records.Get(instance)!.Status.Should().Be(InstanceStatus.Faulted);
         manager.FaultedPlugins.Should().ContainKey(instance);
@@ -280,13 +280,13 @@ public sealed class PoolObservationApplierTests
     [Fact]
     public void The_supervisor_state_follows_the_observation_and_goes_with_the_instance()
     {
-        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting(), [])));
+        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Starting())));
         manager.SupervisorStates[instance].Should().Be(SupervisorState.Starting);
 
         applier.Apply(Pool, Observed(Running(1)));
         manager.SupervisorStates[instance].Should().Be(SupervisorState.Running);
 
-        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped(), [])));
+        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped())));
         manager.SupervisorStates.Should().NotContainKey(instance);
 
         applier.Refuse(Pool, [new RefusedInstance(instance, Type, "The manifest is missing.")]);
@@ -328,7 +328,7 @@ public sealed class PoolObservationApplierTests
         await resyncs.NextAsync();
         var started = manager.GetHealthSnapshot(instance).RestartCount;
 
-        applier.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting(), [])], ObservationStamps.At(4)));
+        applier.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.At(4)));
         applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.At(6)));
 
         records.Get(instance)!.Status.Should().Be(InstanceStatus.Running);
@@ -406,7 +406,7 @@ public sealed class PoolObservationApplierTests
     private static IReadOnlySet<string> Lost(params string[] pools) => new HashSet<string>(pools);
 
     private ObservedInstance Failed(string message) =>
-        new(instance, 0, new InstanceState.Failed(new Fault("x", message, new Dictionary<string, string>())), []);
+        new(instance, 0, new InstanceState.Failed(new Fault("x", message, new Dictionary<string, string>())));
 
     private ObservedInstance Running(long incarnation) =>
         new(instance, incarnation, new InstanceState.Running(
@@ -414,7 +414,7 @@ public sealed class PoolObservationApplierTests
             new InstanceBuild(Type, "sha", "digest", 1),
             JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
             new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
-            incarnation), []);
+            incarnation));
 
     private static PoolObserved Observed(params ObservedInstance[] instances) => new(1, "build", instances, ObservationStamps.Fixed);
 }

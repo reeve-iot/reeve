@@ -43,7 +43,6 @@ public abstract class PooledWholeSystemRig : IAsyncLifetime
 
     private protected readonly LeaseCluster cluster = new();
     private readonly InMemoryObjectStorage storage = new();
-    private readonly DeviceFeeds feeds = new(Guid.NewGuid(), PluginDeviceTypeScope.AllTypes);
     private readonly RecordingBlockedEgress blocked = new();
     private readonly List<string> gates = [];
     private readonly TaskCompletionSource releaseTarget = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -92,7 +91,6 @@ public abstract class PooledWholeSystemRig : IAsyncLifetime
         }
         finally
         {
-            feeds.Dispose();
             await target.DisposeAsync();
             connections.Dispose();
         }
@@ -119,11 +117,6 @@ public abstract class PooledWholeSystemRig : IAsyncLifetime
         access.Storage.Returns(storage);
         fakes.Host.Has<IObjectStorageAccess>().Returns(true);
         fakes.Host.TryGet<IObjectStorageAccess>().Returns(access);
-        var read = Substitute.For<IDeviceReadAccess>();
-        read.StateFeed.Returns(feeds.ScopedState);
-        read.TypedStateFeed.Returns(feeds.ScopedTyped);
-        fakes.Host.Has<IDeviceReadAccess>().Returns(true);
-        fakes.Host.TryGet<IDeviceReadAccess>().Returns(read);
         var egressGate = new PluginEgressGate(
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens([GrantedHost])), LanOnlyThroughOwnerAddresses: false),
             FixtureTypeId, instanceId, instanceId, backend.Logs.CreateLogger("gate"), new OpenEgressAlerts(), blocked, 1024 * 1024);
@@ -138,7 +131,6 @@ public abstract class PooledWholeSystemRig : IAsyncLifetime
             ["storage"] = ReadKey,
             ["upload-key"] = UploadKey,
             ["upload-gate"] = gate,
-            ["feed"] = "state",
             ["http"] = $"http://{GrantedHost}:{target.Port}/",
         };
         var puts = storage.Puts.Count;
@@ -149,8 +141,6 @@ public abstract class PooledWholeSystemRig : IAsyncLifetime
         await probe.WaitForAsync("lease-held", "the plugin to hold its connection lease");
         await probe.WaitForAsync("upload-held", "the plugin to hold an open upload");
         await connections.WaitAsync().GuardedAsync("the pinned connection to reach its target");
-        await feeds.PublishStateAsync("fixture-1", "{\"on\":true}");
-        await probe.WaitForAsync("feed:fixture-1:{\"on\":true}", "the plugin to receive the state it subscribed to");
         var binding = backend.Bindings.FindInstance(instanceId, replica.ReplicaId)
             ?? throw new InvalidOperationException("The started instance is not bound to the pool replica.");
         var settings = backend.Container.Creates.Created.Last(request => request.InstanceId == instanceId).Grant.Egress
@@ -162,9 +152,8 @@ public abstract class PooledWholeSystemRig : IAsyncLifetime
     private protected async Task AssertHeldAsync(HeldInstance held)
     {
         backend.PooledLeases.HeldBy(held.Binding).Should().Be(1);
-        backend.Container.Handles.Count<object>(held.Binding).Should().Be(3, "the open read, the open upload and the feed subscription");
+        backend.Container.Handles.Count<object>(held.Binding).Should().Be(2, "the open read and the open upload");
         held.Read.Disposed.Should().BeFalse();
-        feeds.State.Held.Should().Be(1);
         PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeTrue("the instance registered its refresh context");
         Authenticates(held).Should().BeTrue("the running instance's credential is accepted");
         backend.Container.Proxy.OpenConnections.Should().Be(1);
@@ -185,8 +174,6 @@ public abstract class PooledWholeSystemRig : IAsyncLifetime
             backend.Container.Handles.Count<object>(held.Binding).Should().Be(0);
             await held.Read.DisposedSignal.GuardedAsync("the open read to be disposed");
             held.Read.DisposeCalls.Should().Be(1, "the open read was released once");
-            feeds.State.Held.Should().Be(0);
-            feeds.State.Unsubscriptions.Should().Be(1, "the feed subscription was released once");
             PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse("the refresh context was removed with the instance");
             Authenticates(held).Should().BeFalse("the proxy refuses the old credential");
             held.Put.Token.IsCancellationRequested.Should().BeTrue("the open upload was aborted");
@@ -254,7 +241,7 @@ public sealed class PooledWholeSystemEndToEndTests : PooledWholeSystemRig
         cluster.Observed.Events.Single(slot => slot.Kind == "release" && slot.Key == held.LeaseKey).ExitedProcessIds
             .Should().Contain(held.Replica.ProcessId, "the pool process had exited when the slot was released");
         restarted.IsCompleted.Should().BeFalse("the bindings stay until the grace has passed");
-        backend.Container.Handles.Count<object>(held.Binding).Should().Be(3, "the handles are released with the replica, at the end of the grace");
+        backend.Container.Handles.Count<object>(held.Binding).Should().Be(2, "the handles are released with the replica, at the end of the grace");
 
         var next = await backend.Container.PoolReturnsAsync(async () =>
         {
@@ -285,7 +272,7 @@ public sealed class PooledWholeSystemEndToEndTests : PooledWholeSystemRig
         await cluster.PassAsync(TimeSpan.FromMilliseconds(1));
         await cluster.Observed.WhenReleasedAsync(held.LeaseKey).GuardedAsync("the lease slot to be released at the time to live");
         held.Replica.Lost.IsCancellationRequested.Should().BeFalse("the time to live is shorter than the grace");
-        backend.Container.Handles.Count<object>(held.Binding).Should().Be(3, "the handles are released with the replica, at the end of the grace");
+        backend.Container.Handles.Count<object>(held.Binding).Should().Be(2, "the handles are released with the replica, at the end of the grace");
         held.Put.Ended.IsCompleted.Should().BeFalse("the open upload ends with the replica, at the end of the grace");
 
         await cluster.PassAsync(backend.Container.ExternalSessions.Grace - LeaseCluster.TimeToLive - TimeSpan.FromMilliseconds(2));

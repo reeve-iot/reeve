@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 
 namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
-internal sealed record RemoteRefresh(IReadOnlySet<Guid> RunningProcesses, IReadOnlyDictionary<string, Guid> PoolHostProcesses, bool FeedSubscribed = false)
+internal sealed record RemoteRefresh(IReadOnlySet<Guid> RunningProcesses, IReadOnlyDictionary<string, Guid> PoolHostProcesses)
 {
     public IReadOnlySet<Guid> Started { get; init; } = FrozenSet<Guid>.Empty;
 }

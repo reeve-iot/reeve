@@ -158,7 +158,7 @@ public sealed class PoolBindingReaperTests
     }
 
     private static PoolObserved Observed(params (Guid Instance, InstanceState State)[] instances) =>
-        new(1, "build", [.. instances.Select(instance => new ObservedInstance(instance.Instance, 1, instance.State, []))], new ObservationStamp(Guid.Empty, 1, 1));
+        new(1, "build", [.. instances.Select(instance => new ObservedInstance(instance.Instance, 1, instance.State))], new ObservationStamp(Guid.Empty, 1, 1));
 
     private static InstanceState.Running Running(long incarnation, string? home) =>
         new([], new InstanceBuild("type", "sha", "digest", 1), Array.Empty<byte>(), new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), incarnation, home);

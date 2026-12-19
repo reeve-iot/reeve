@@ -59,9 +59,7 @@ public sealed class PluginEgressWiringTests
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             Reeve.Infrastructure.Workloads.Gateway.Observation.NoWorkloadObservationViews.Instance,
             new OpenEgressAlerts(),
-            Options.Create(new PluginEgressOptions { LanOnlyThroughOwnerAddresses = lanOnlyThroughOwnerAddresses }),
-            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Receiver(),
-            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Rule());
+            Options.Create(new PluginEgressOptions { LanOnlyThroughOwnerAddresses = lanOnlyThroughOwnerAddresses }));
         var bag = wiring.Wire(
             [PluginPermissions.HttpOutbound], PluginDeviceTypeScope.AllTypes,
             PluginEgressScope.FromGrant(PluginHostScope.FromTokens([LanTarget])),
@@ -118,9 +116,7 @@ public sealed class PluginEgressWiringTests
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             Reeve.Infrastructure.Workloads.Gateway.Observation.NoWorkloadObservationViews.Instance,
             new OpenEgressAlerts(),
-            Options.Create(new PluginEgressOptions()),
-            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Receiver(),
-            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Rule());
+            Options.Create(new PluginEgressOptions()));
         var subjectId = Guid.NewGuid();
         var bag = wiring.Wire(
             [PluginPermissions.HttpOutbound], PluginDeviceTypeScope.AllTypes,

@@ -162,7 +162,7 @@ public sealed class PluginPermissionsService(
             .ToList();
 
         var requestedTypes = PluginDeviceTypeScope.FromNames(requested.DeviceTypeNames).ToNames();
-        var effectiveScope = PluginDeviceTypeScope.Clamp(grant?.GrantedDeviceTypes(), requested.DeviceTypeNames);
+        var effectiveScope = PluginEffectiveGrant.Clamped(grant?.GrantedDeviceTypes(), requested.DeviceTypeNames);
         var grantedTypes = effectiveScope.ToNames();
         var allTypes = effectiveScope.IsAllTypes;
 

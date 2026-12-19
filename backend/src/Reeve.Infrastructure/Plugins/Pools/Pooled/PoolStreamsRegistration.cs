@@ -4,7 +4,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
-using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -22,13 +21,6 @@ internal static class PoolStreamsRegistration
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<ScriptHostEndpoints>());
         services.AddSingleton<StorageHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<StorageHostEndpoints>());
-        services.AddSingleton(sp => new FeedHostEndpoints(
-            sp.GetRequiredService<HostEndpoints>(),
-            sp.GetRequiredService<PooledHandles>(),
-            sp.GetRequiredService<PoolCalls>(),
-            sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILogger<FeedHostEndpoints>>()));
-        services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<FeedHostEndpoints>());
         services.AddSingleton<IPoolTypeReleases>(sp => new PoolTypeReleases(
             sp.GetRequiredService<Func<IPoolClientRoster>>(),
             sp.GetRequiredService<IPoolAssignments>(),

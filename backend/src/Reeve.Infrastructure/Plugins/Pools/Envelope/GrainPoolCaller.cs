@@ -40,6 +40,8 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
         }
     }
 
+    public Task FeedAsync(Guid instanceId, FeedDelivery delivery) => grainsOf(ConnectedOf(clients.For(poolId)).Client).FeedAsync(instanceId, delivery);
+
     public bool IsConnected => clients.For(poolId) is PoolClientResult.Connected { Lost.IsCancellationRequested: false };
 
     public async Task<ReadOnlyMemory<byte>> OpenScopeAsync(PooledBinding binding, ScopeOpen open, TimeSpan deadline, CancellationToken cancellationToken)

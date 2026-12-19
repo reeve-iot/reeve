@@ -48,7 +48,7 @@ internal sealed partial class PoolFacades
         Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(identity.SubjectId, calls, timeProvider)));
         if (identity.ForInstance)
         {
-            Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(identity.SubjectId, calls, pluginLogger ?? logger));
+            Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(identity.SubjectId, timeProvider, pluginLogger ?? logger));
             CameraSessions = new PoolCameraSessions(identity.SubjectId, calls, pluginLogger ?? logger);
         }
     }

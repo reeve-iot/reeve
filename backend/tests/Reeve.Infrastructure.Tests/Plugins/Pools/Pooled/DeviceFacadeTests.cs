@@ -275,24 +275,6 @@ public sealed class DeviceFacadeTests
         Outcomes(probe).Should().ContainSingle().Which.Json.Should().Be(accepted ? "true" : "false");
     }
 
-    [Theory]
-    [InlineData("devices.feed", FeedKind.State)]
-    [InlineData("devices.feed-typed", FeedKind.Typed)]
-    public async Task Subscribing_to_a_state_feed_registers_a_subscription_of_that_kind_with_the_backend(string action, FeedKind kind)
-    {
-        await using var rig = await PooledRig.StartAsync();
-        var probe = rig.NewProbe();
-        var instance = rig.NewInstance(("probe", probe.Path), ("facade", action));
-        Grant<IDeviceReadAccess>(instance);
-
-        await instance.Plugin.StartAsync(CancellationToken.None);
-
-        Outcomes(probe).Should().ContainSingle().Which.Failed.Should().BeFalse();
-        var request = rig.FeedSubscribes.Should().ContainSingle().Which;
-        request.InstanceId.Should().Be(instance.InstanceId);
-        request.Kind.Should().Be(kind);
-    }
-
     [Fact]
     public async Task A_device_list_larger_than_a_frame_fails_with_a_message_that_names_the_limit()
     {

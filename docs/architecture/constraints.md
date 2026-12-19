@@ -378,7 +378,7 @@ again. Neither side keeps a pool process alive to wait for the other.
 ### The backend never blocks on a pool call
 
 Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
-waits for a free place at the gate: lifecycle, dispose, driver, notification, peer and state feed delivery calls, the
+waits for a free place at the gate: lifecycle, dispose, driver, notification and peer calls, the
 open of a scope, the start and ended calls of a flow, the menu read, a discovery scan and an HTTP endpoint request carry
 30 s. The camera media origin and plane ingest reads carry 10 s, which the token of their caller still precedes. The
 open and the sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. An adapter telemetry or
@@ -403,7 +403,7 @@ A pooled arm is bounded there by the lane's 5 s start
 bound and a stop and a close by its 30 s lifecycle budget, and an arm never waits for a pool: with no replica published
 it fails at once, and a waiter asks for a sync when one is published. No host call a trigger scope can make takes that
 lock, since a fire only enqueues. The pool blocks in eight places, the data protector, `IPeerPluginInvoke.GetPeers()`,
-`OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two device state feeds, `Limits` of the object
+`OAuthRefreshContextRegistry.Register` and `Remove`, `Limits` of the object
 storage, the synchronous `Read` of a storage read stream, which waits for the next chunk under the deadline of a call
 and fails with `IOException`, and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin
 contract is synchronous there.
@@ -428,8 +428,8 @@ type scope, and carries the id of its binding in the request meta (`binding`, a 
 `HostEndpoints.Handle` resolves that binding only among the bindings of the replica the call arrived from, checks that
 the subject the request names is the binding's subject, and checks that the binding's kind (Instance or Type) is one the
 target accepts; the first two failures are refused `instance_unknown` and the third `facade_not_granted`, each before
-any handler runs. The lease, holder, OAuth refresh context and feed targets accept Instance bindings only, because a
-type scope holds no connection ownership, refresh context or state feed, and a new target that serves something only an
+any handler runs. The lease, holder and OAuth refresh context targets accept Instance bindings only, because a
+type scope holds no connection ownership or refresh context, and a new target that serves something only an
 instance owns says so with `BindingKinds.Instance`. A subject's bindings on one backend are in its type's assigned pool,
 and during a move also in the pool it left until the convergence ends them; any other process that holds a binding of
 the same subject is the pool process of another backend replica. Within one pool the backend cannot tell which binding's
@@ -922,7 +922,7 @@ The cluster library stops every unit kind at fence step 0, and every held mutex 
 
 A new periodic job is a unit kind (`AddReeveJob`). A new per-key exclusion is a held mutex. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
 
-A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, a pool callback answers `fenced` and the host ends the session, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays and the `pooled_feed_states` relay on the cluster bus have no fenced path. A pool forward travels by the pool's host key instead: a fenced replica serves no key, so the library does not deliver them to it, a request it was running when the fence came is cancelled and ends unconfirmed at the sender, and the forward's own `host_fenced` check answers only a request delivered in the moment before the fence stopped the key.
+A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, a pool callback answers `fenced` and the host ends the session, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays on the cluster bus have no fenced path. A pool forward travels by the pool's host key instead: a fenced replica serves no key, so the library does not deliver them to it, a request it was running when the fence came is cancelled and ends unconfirmed at the sender, and the forward's own `host_fenced` check answers only a request delivered in the moment before the fence stopped the key.
 
 ### A request that stays open ends when the host stops
 

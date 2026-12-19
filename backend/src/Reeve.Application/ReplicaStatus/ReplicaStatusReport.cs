@@ -44,7 +44,7 @@ public sealed record HostedInstanceStatus(
     string? PendingSha = null);
 
 public sealed record HostedPoolStatus(
-    string PoolId, Guid PoolReplicaId, DateTimeOffset SinceUtc, string Build, IReadOnlyList<HostedInstanceStatus> Instances, bool? FeedSubscribed = null);
+    string PoolId, Guid PoolReplicaId, DateTimeOffset SinceUtc, string Build, IReadOnlyList<HostedInstanceStatus> Instances);
 
 public sealed record SecretWaitStatus(Guid InstanceId, string Reason);
 

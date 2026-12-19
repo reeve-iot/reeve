@@ -15,6 +15,7 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
     private readonly Lock gate = new();
     public const string PoolUnreachable = "pool unreachable";
 
+    private IReadOnlyList<PooledFeedTarget> feedTargets = [];
     private readonly Dictionary<Guid, Held> held = [];
     private readonly Dictionary<Guid, (string PoolId, InstanceState State)> states = [];
     private readonly List<(Guid InstanceId, long Floor, TaskCompletionSource<PooledStart> Signal)> waiting = [];
@@ -23,6 +24,8 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
     private readonly List<(string PoolId, long Generation, TaskCompletionSource Signal)> generationWaiting = [];
 
     public bool TableKnown => true;
+
+    public IReadOnlyList<PooledFeedTarget> FeedTargets => Volatile.Read(ref feedTargets);
 
     public void Apply(string poolId, PoolObserved observed)
     {
@@ -57,6 +60,7 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
                 Keep(poolId, instanceId, state);
             }
 
+            RefreshFeedTargets();
             observedAt[poolId] = Math.Max(observedAt.GetValueOrDefault(poolId), observed.Generation);
             foreach (var waiter in waiting.ToList())
             {
@@ -95,6 +99,7 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
             }
 
             order.Retain(known);
+            RefreshFeedTargets();
         }
     }
 
@@ -277,6 +282,20 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         {
             Drop(instanceId);
         }
+    }
+
+    private void RefreshFeedTargets()
+    {
+        List<PooledFeedTarget> targets = [];
+        foreach (var (instanceId, (poolId, state)) in states)
+        {
+            if (state is InstanceState.Running running)
+            {
+                targets.Add(new PooledFeedTarget(instanceId, poolId, running.LoadedBuild.PluginTypeId));
+            }
+        }
+
+        Volatile.Write(ref feedTargets, targets);
     }
 
     private void Drop(Guid instanceId)

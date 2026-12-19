@@ -42,7 +42,7 @@ public sealed partial class ReplicaPoolHostTable(
 
         foreach (var pool in local.Current())
         {
-            hosts[pool.PoolId] = new PoolHost(pool.PoolId, read.Self, process.Local.ProcessId, pool.PoolReplicaId, pool.SinceUtc, pool.Build, pool.Instances, pool.FeedSubscribed ?? false);
+            hosts[pool.PoolId] = new PoolHost(pool.PoolId, read.Self, process.Local.ProcessId, pool.PoolReplicaId, pool.SinceUtc, pool.Build, pool.Instances);
         }
 
         return PoolHosts.Of(hosts.Values);

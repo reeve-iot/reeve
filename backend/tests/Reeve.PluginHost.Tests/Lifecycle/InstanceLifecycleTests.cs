@@ -505,6 +505,10 @@ public sealed class InstanceLifecycleTests
 
         public byte[]? Captured { get; set; }
 
+        public void Feed(Guid instanceId, FeedDelivery delivery)
+        {
+        }
+
         public List<byte> Restored { get; } = [];
 
         public IReadOnlyList<string> Log
