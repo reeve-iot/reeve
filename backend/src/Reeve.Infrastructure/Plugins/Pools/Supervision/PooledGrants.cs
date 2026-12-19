@@ -11,21 +11,14 @@ internal static class PooledGrants
         EffectiveOf(generation, factory, pluginTypeId)?.Codes.Contains(code) ?? false;
 
     internal static PluginEffectiveGrant? EffectiveOf(IGeneration? generation, IPluginFactory? factory, string pluginTypeId) =>
-        Lookup(generation, factory, pluginTypeId)?.Grant;
+        Lookup(generation, factory, pluginTypeId);
 
     internal static PluginDeviceTypeScope? DeviceReadScopeOf(IGeneration? generation, IPluginFactory? factory, string pluginTypeId)
     {
-        if (Lookup(generation, factory, pluginTypeId) is not { } found || !found.Grant.Codes.Contains(PluginPermissions.DevicesRead))
-        {
-            return null;
-        }
-
-        return found.Grant.DeviceTypes.IsAllTypes && found.StoredDeviceTypes.Count > 0 ? PluginDeviceTypeScope.NoTypes : found.Grant.DeviceTypes;
+        return Lookup(generation, factory, pluginTypeId) is { } grant && grant.Codes.Contains(PluginPermissions.DevicesRead) ? grant.DeviceTypes : null;
     }
 
-    private sealed record Found(PluginEffectiveGrant Grant, IReadOnlyCollection<string> StoredDeviceTypes);
-
-    private static Found? Lookup(IGeneration? generation, IPluginFactory? factory, string pluginTypeId)
+    private static PluginEffectiveGrant? Lookup(IGeneration? generation, IPluginFactory? factory, string pluginTypeId)
     {
         if (generation is null || factory is null)
         {
@@ -40,6 +33,6 @@ internal static class PooledGrants
 
         var repositoryId = entry?.RepositoryId ?? PluginGrant.BundledRepositoryId;
         var stored = generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Lookup(repositoryId, pluginTypeId);
-        return new Found(PluginEffectiveGrant.Resolve(repositoryId, PluginRequestedPermissionsResolver.FromFactory(factory), stored), stored?.DeviceTypes ?? []);
+        return PluginEffectiveGrant.Resolve(repositoryId, PluginRequestedPermissionsResolver.FromFactory(factory), stored);
     }
 }

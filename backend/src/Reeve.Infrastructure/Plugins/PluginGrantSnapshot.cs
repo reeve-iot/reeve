@@ -9,8 +9,20 @@ internal sealed record PluginEffectiveGrant(IReadOnlyCollection<string> Codes, P
 {
     public static PluginEffectiveGrant AtRequested(PluginManifestPermissions requested) => new(
         requested.Codes.Distinct(StringComparer.Ordinal).ToArray(),
-        PluginDeviceTypeScope.FromNames(requested.DeviceTypeNames),
+        ScopeOfNames(requested.DeviceTypeNames),
         PluginHostScope.FromTokens(requested.Hosts));
+
+    public static PluginDeviceTypeScope ScopeOfNames(IReadOnlyCollection<string> names)
+    {
+        var scope = PluginDeviceTypeScope.FromNames(names);
+        return scope.IsAllTypes && names.Count > 0 ? PluginDeviceTypeScope.NoTypes : scope;
+    }
+
+    public static PluginDeviceTypeScope Clamped(IReadOnlyCollection<string>? stored, IReadOnlyCollection<string> requested)
+    {
+        var scope = PluginDeviceTypeScope.Clamp(stored, requested);
+        return scope.IsAllTypes && ((stored?.Count ?? 0) > 0 || requested.Count > 0) ? PluginDeviceTypeScope.NoTypes : scope;
+    }
 
     public static PluginEffectiveGrant Resolve(Guid repositoryId, PluginManifestPermissions requested, StoredGrant? stored)
     {
@@ -19,7 +31,7 @@ internal sealed record PluginEffectiveGrant(IReadOnlyCollection<string> Codes, P
         var requestedCodes = new HashSet<string>(requested.Codes, StringComparer.Ordinal);
         return new(
             (stored?.Codes ?? Array.Empty<string>()).Where(requestedCodes.Contains).Distinct(StringComparer.Ordinal).ToArray(),
-            PluginDeviceTypeScope.Clamp(stored?.DeviceTypes ?? Array.Empty<string>(), requested.DeviceTypeNames),
+            Clamped(stored?.DeviceTypes ?? Array.Empty<string>(), requested.DeviceTypeNames),
             PluginHostScope.Clamp(stored?.Hosts ?? Array.Empty<string>(), requested.Hosts));
     }
 
