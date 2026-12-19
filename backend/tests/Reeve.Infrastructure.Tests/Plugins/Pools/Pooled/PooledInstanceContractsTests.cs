@@ -6,7 +6,7 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.PluginAbstractions.Diagnostics;

@@ -95,9 +95,9 @@ internal static class PluginWireSamples
         Add("populated", new OpenScopeRequest(InstanceId, Guid.NewGuid(), new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null)), json.OpenScopeRequest);
         Add("populated", new ScopeRef(InstanceId), json.ScopeRef);
         Add("populated", new TypeReleaseRequest("reeve.demo"), json.TypeReleaseRequest);
-        Add("populated", new ResyncRequest(InstanceId, true), json.ResyncRequest);
-        Add("populated", new RawCommandRequest(InstanceId, "src", "toggle", "{}", true), json.RawCommandRequest);
-        Add("populated", new TypedCommandRequest(InstanceId, "src", command, true), json.TypedCommandRequest);
+        Add("populated", new ResyncRequest(InstanceId), json.ResyncRequest);
+        Add("populated", new RawCommandRequest(InstanceId, "src", "toggle", "{}"), json.RawCommandRequest);
+        Add("populated", new TypedCommandRequest(InstanceId, "src", command), json.TypedCommandRequest);
         Add("populated", new RedescribeRequest(InstanceId, "src", new RedescribeOptions(true, false)), json.RedescribeRequest);
         Add("described", new RedescribeAnswer(RedescribeAnswer.Described, [], [], [], null), json.RedescribeAnswer);
         Add("refused", new RedescribeAnswer(RedescribeAnswer.Unreachable, null, null, null, "offline"), json.RedescribeAnswer);

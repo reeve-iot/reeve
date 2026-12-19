@@ -10,7 +10,6 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.Cameras;
 using Reeve.PluginAbstractions;

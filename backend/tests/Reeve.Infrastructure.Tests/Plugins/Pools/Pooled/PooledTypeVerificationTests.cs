@@ -14,7 +14,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging.Declarations;

@@ -358,17 +358,17 @@ internal sealed partial class PoolInstance(
         }
     }
 
-    public Task ResyncAsync(bool forwarded, CancellationToken cancellationToken)
+    public Task ResyncAsync(CancellationToken cancellationToken)
     {
         var input = Input(InstanceContracts.Input);
-        return PluginCalls.RunAsync(token => Marked(forwarded, () => input.TriggerResyncAsync(token)), cancellationToken);
+        return PluginCalls.RunAsync(token => input.TriggerResyncAsync(token), cancellationToken);
     }
 
     public Task CommandAsync(RawCommandRequest request, CancellationToken cancellationToken)
     {
         var input = Input(InstanceContracts.Input);
         return PluginCalls.RunCommandAsync(
-            token => Marked(request.Forwarded, () => input.SendDeviceCommandAsync(request.DeviceSourceId, request.CommandName, request.PayloadJson, token)),
+            token => input.SendDeviceCommandAsync(request.DeviceSourceId, request.CommandName, request.PayloadJson, token),
             cancellationToken);
     }
 
@@ -376,7 +376,7 @@ internal sealed partial class PoolInstance(
     {
         var input = Input(InstanceContracts.InputTypedCommands);
         return PluginCalls.RunCommandAsync(
-            token => Marked(request.Forwarded, () => input.SendDeviceCommandAsync(request.DeviceSourceId, request.Command, token)),
+            token => input.SendDeviceCommandAsync(request.DeviceSourceId, request.Command, token),
             cancellationToken);
     }
 
@@ -403,9 +403,6 @@ internal sealed partial class PoolInstance(
         var results = await PluginCalls.RunAsync(token => sink.TestNotificationAsync(request.Title, request.Message, request.Level, request.UserId, token), cancellationToken).ConfigureAwait(false);
         return new TestNotifyResponse(results.ToList());
     }
-
-    private static Task Marked(bool forwarded, Func<Task> call) =>
-        forwarded ? PoolForwardedCall.RunAsync(call) : call();
 
     private Task InOwnerScope(Func<CancellationToken, Task> call, CancellationToken cancellationToken)
     {

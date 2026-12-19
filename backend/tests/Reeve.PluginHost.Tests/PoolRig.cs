@@ -166,12 +166,18 @@ internal sealed class PoolRig : IAsyncDisposable
         CallEmptyAsync(LifecycleTargets.Dispose, instanceId, cancellationToken);
 
     public Task<PoolEmpty> ResyncAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
-        ResyncForwardedAsync(instanceId, false, cancellationToken);
+        CallAsync(
+            InputTargets.Resync,
+            new ResyncRequest(instanceId),
+            PoolPluginJson.Default.ResyncRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            null,
+            cancellationToken);
 
     public Task<PoolEmpty> CommandAsync(Guid instanceId, string source, string name, string payloadJson, CancellationToken cancellationToken = default) =>
         CallAsync(
             InputTargets.Command,
-            new RawCommandRequest(instanceId, source, name, payloadJson, false),
+            new RawCommandRequest(instanceId, source, name, payloadJson),
             PoolPluginJson.Default.RawCommandRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
@@ -180,34 +186,7 @@ internal sealed class PoolRig : IAsyncDisposable
     public Task<PoolEmpty> TypedCommandAsync(Guid instanceId, string source, DeviceCommand command, CancellationToken cancellationToken = default) =>
         CallAsync(
             InputTargets.TypedCommand,
-            new TypedCommandRequest(instanceId, source, command, false),
-            PoolPluginJson.Default.TypedCommandRequest,
-            PoolProtocolJson.Default.PoolEmpty,
-            null,
-            cancellationToken);
-
-    public Task<PoolEmpty> ResyncForwardedAsync(Guid instanceId, bool forwarded, CancellationToken cancellationToken = default) =>
-        CallAsync(
-            InputTargets.Resync,
-            new ResyncRequest(instanceId, forwarded),
-            PoolPluginJson.Default.ResyncRequest,
-            PoolProtocolJson.Default.PoolEmpty,
-            null,
-            cancellationToken);
-
-    public Task<PoolEmpty> CommandForwardedAsync(Guid instanceId, string source, string name, string payloadJson, bool forwarded, CancellationToken cancellationToken = default) =>
-        CallAsync(
-            InputTargets.Command,
-            new RawCommandRequest(instanceId, source, name, payloadJson, forwarded),
-            PoolPluginJson.Default.RawCommandRequest,
-            PoolProtocolJson.Default.PoolEmpty,
-            null,
-            cancellationToken);
-
-    public Task<PoolEmpty> TypedCommandForwardedAsync(Guid instanceId, string source, DeviceCommand command, bool forwarded, CancellationToken cancellationToken = default) =>
-        CallAsync(
-            InputTargets.TypedCommand,
-            new TypedCommandRequest(instanceId, source, command, forwarded),
+            new TypedCommandRequest(instanceId, source, command),
             PoolPluginJson.Default.TypedCommandRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
@@ -465,9 +444,6 @@ internal sealed class PoolRig : IAsyncDisposable
         RegisterRecording(BaselineTargets.Audit, PoolPluginJson.Default.AuditRequest);
         RegisterRecording(BaselineTargets.RaiseIssue, PoolPluginJson.Default.RaiseIssueRequest);
         RegisterRecording(BaselineTargets.ClearIssue, PoolPluginJson.Default.ClearIssueRequest);
-        RegisterRecording(LeaseTargets.HolderTypedCommand, PoolLeaseJson.Default.HolderTypedCommandRequest);
-        RegisterRecording(LeaseTargets.HolderCommand, PoolLeaseJson.Default.HolderRawCommandRequest);
-        RegisterRecording(LeaseTargets.HolderResync, PoolLeaseJson.Default.HolderResyncRequest);
         Pair.A.Handle(BaselineTargets.Protect, PoolPluginJson.Default.ProtectRequest, PoolPluginJson.Default.ProtectResponse, (request, _, _) =>
         {
             Record(request);

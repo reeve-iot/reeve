@@ -1,6 +1,6 @@
-namespace Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-internal static class LeaseCleanup
+internal static class RigCleanup
 {
     public static async ValueTask RunAllAsync(params Func<ValueTask>[] steps)
     {

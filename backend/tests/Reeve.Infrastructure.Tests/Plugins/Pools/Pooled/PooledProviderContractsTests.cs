@@ -17,7 +17,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Onboarding;

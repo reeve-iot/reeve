@@ -64,6 +64,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
             }
             else
             {
+                draft.AddMissing(desired, now);
                 draft.Sweep(now);
             }
 
@@ -343,6 +344,14 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
             foreach (var instanceId in Entries.Keys.Where(known => !listed.ContainsKey(known)).ToList())
             {
                 Apply(instanceId, new InstanceEvent.Dismiss(), now);
+            }
+        }
+
+        public void AddMissing(DesiredInstances desired, DateTimeOffset now)
+        {
+            foreach (var instance in desired.Instances.Where(instance => !Entries.ContainsKey(instance.InstanceId)))
+            {
+                Apply(instance.InstanceId, new InstanceEvent.Desire(instance.Build, desired.Generation), now);
             }
         }
 

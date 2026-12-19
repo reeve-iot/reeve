@@ -880,7 +880,6 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>));
         services.AddSingleton(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolCalls>().Failures);
         services.AddPooledInstances();
-        Reeve.Infrastructure.Plugins.Pools.Leases.PoolLeaseRegistration.AddPoolLeases(services);
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginTypes(
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue>(),

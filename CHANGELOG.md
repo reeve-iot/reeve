@@ -45,6 +45,16 @@ Upgrading:
   handler wants, so a handler subscribed at any time gets the next state. An instance holds as many handlers as it
   subscribes (the limit of 8 is gone), and `Subscribe` makes no call and cannot time out
   ([the state feed of a pooled plugin](docs/operations/running-multiple-replicas.md#the-state-feed-of-a-pooled-plugin)).
+- **A pooled plugin's connection lease is granted by the pool.** `TryAcquireAsync` of a pooled instance makes no call: it
+  grants the lease while the instance runs and answers `null` only for a resource the instance already holds, and a
+  holder member runs the plugin's own method when the instance holds the resource and throws
+  `PluginHolderUnavailableException` (`NoHolder`) otherwise. The backend holds no `plugin-conn` mutex for a pooled
+  instance, the lease check, the loss notice and the 256-lease limit are gone, and the host no longer refuses to start
+  when `ClusterMutex:TimeToLive` is too long for the pool's grace or leaves under 12 s of validity
+  ([a pooled plugin's connection
+  lease](docs/architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)).
+  A type that moves to another pool starts its instances there only after the pool it left reports them stopped, or is
+  lost everywhere ([the move of a type](docs/architecture/plugins.md#a-type-moved-to-another-pool-waits-for-the-copy-it-left)).
 - **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
   replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). The
   request of `plugin.pool-type-forward` changed: a forwarded block execution carries the run's owner, its execution and
@@ -1017,7 +1027,7 @@ Upgrading from 1.2.0:
     holder from the pool with a 45 s deadline. `TryAcquireAsync` throws until the instance has been created, and an
     instance holds at most 256 leases. A pool that does not acknowledge a lost lease within 2 s is killed and
     restarted, and the instances of a lost pool restart once its process has exited or after 5 s. See
-    [a pooled plugin's connection lease](docs/architecture/plugins.md#a-pooled-plugin-holds-its-connection-lease-through-the-backend).
+    [a pooled plugin's connection lease](docs/architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool).
   - Configuration, options, repair and action flows, the menu (views and navigation entries), diagnostics and
     diagnostics view, source removal, discovery, onboarding and the HTTP endpoint are carried too. The answers of a flow
     step reach the plugin as text, a step id over 2048 characters is refused, and a submit whose pool ends answers "The

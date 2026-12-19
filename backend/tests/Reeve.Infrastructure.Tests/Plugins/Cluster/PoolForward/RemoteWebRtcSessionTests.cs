@@ -5,7 +5,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.Cameras;
 using Reeve.PluginAbstractions.Cameras;
 using Reeve.PluginHost.Protocol;

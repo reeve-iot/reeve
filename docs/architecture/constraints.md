@@ -184,10 +184,13 @@ host abandons the call and faults the instance.
 ### Plugins hold no device state and lease before connecting
 
 A plugin's code runs in one pool, at the pool's host. A pool process is
-replaced or moved, and its old process can outlive the grace of its session, so a plugin keeps no device state in
-memory. It takes the connection-ownership lease before opening a long-lived connection, polls it, and self-fences when
-it is lost. A probe failure counts as lease loss. A pooled plugin gets the same lease through the backend, with the
-differences listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader
+replaced or moved, and a frozen or cut-off process can outlive its replacement until it learns that its silo was declared
+dead, so a plugin keeps no device state in memory. It takes the connection-ownership lease before opening a long-lived
+connection, polls it, and self-fences when it is lost. A probe failure counts as lease loss. A pooled plugin gets the
+same lease from its pool, which grants it for the run of the instance, with no cluster mutex behind it. Only two things
+bound an overlap of two copies of a pooled instance: the backend does not start an instance in a pool while the pool it
+left may hold a copy ([the move of a type](plugins.md#a-type-moved-to-another-pool-waits-for-the-copy-it-left)), and a
+pool process that was declared dead ends itself. The differences are listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader
 election on the broker or the distributed cache.
 
 ### Plugin-derived state keeps the plugin id, never the plugin
@@ -394,7 +397,7 @@ commission timeouts). The arm of a workflow trigger and `host.trigger.fire` carr
 lifecycle budget of 30 s plus 10 s. The activation and the delivery of an alert to a pooled subscriber carry 30 s each,
 and a publish never waits for them: it queues the alert, and the pump behind it waits at most 30 s per alert for a
 replica to be published. The description of a source removal carries its 2 s bound plus 10 s and at least 30 s, its
-delivery 30 s plus 10 s, and a health refresh and the loss notice of a connection lease 2 s. The one call without a
+delivery 30 s plus 10 s, and a health refresh 2 s. The one call without a
 deadline of its own is the execution of a workflow block, which the node's timeout cancels, and the end of a workflow
 run starts the close of its pool scopes without waiting for them. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()`
 in the backend waits for one, and no lock is held across a pool call. The one serialized pass a pool call runs in is the
@@ -428,8 +431,8 @@ type scope, and carries the id of its binding in the request meta (`binding`, a 
 `HostEndpoints.Handle` resolves that binding only among the bindings of the replica the call arrived from, checks that
 the subject the request names is the binding's subject, and checks that the binding's kind (Instance or Type) is one the
 target accepts; the first two failures are refused `instance_unknown` and the third `facade_not_granted`, each before
-any handler runs. The lease, holder and OAuth refresh context targets accept Instance bindings only, because a
-type scope holds no connection ownership or refresh context, and a new target that serves something only an
+any handler runs. The OAuth refresh context targets accept Instance bindings only, because a
+type scope holds no refresh context, and a new target that serves something only an
 instance owns says so with `BindingKinds.Instance`. A subject's bindings on one backend are in its type's assigned pool,
 and during a move also in the pool it left until the convergence ends them; any other process that holds a binding of
 the same subject is the pool process of another backend replica. Within one pool the backend cannot tell which binding's
@@ -492,18 +495,16 @@ side; an error about a value names its type or its key, never the value.
 A call from a pool that a plugin awaits and that can run long, such as a peer call, an awaited workload command or a
 catch-up, carries the owner and no lane, so it neither waits behind the binding's device events nor
 holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
-timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except the lease check with
-5 s, the holder calls with 45 s, and `host.script.workflows.trigger`, which has no deadline because it waits for the
+timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except `host.script.workflows.trigger`, which has no deadline because it waits for the
 workflow a script starts to end. That call runs under its own owner, the type's owner with the work `script-triggers`,
 so a waiting trigger never holds a place of the type's other host calls. Waiting triggers still hold places of the
 pool's 48 outbound calls, at most 32 of them, which leaves the other owners of that pool 16. Each owner, an instance or the code of one
-plugin type (`PoolOwners`), has at most 16 outstanding calls in each direction, lease and holder calls included, so a
+plugin type (`PoolOwners`), has at most 16 outstanding calls in each direction, so a
 long call cannot take the places of other owners. A block of a run that a script started is refused with
 `plugin-block-nested-places-taken` when every one of the 16 block places of its type, or of the 32 block places all types
 share, on the replica that runs the workflow is taken, instead
 of queueing behind the blocks that wait for it. A call has one of three classes: ordinary, urgent (8 places) or reserved (4 places), and only
-`plugin.lease.lost`, `pool.shutdown` and `host.lease.check` are reserved, so the lease check and the loss notice never
-wait behind other traffic.
+`pool.shutdown` is reserved, so the shutdown never waits behind other traffic.
 
 ### The pool never resolves a name it sends to the proxy
 
@@ -884,37 +885,8 @@ How each kind of holder learns of the loss:
 - Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.
 - The OIDC refresh lease is held for one provider call, at most `IdpTimeout` (10 s).
 - Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
-- A pooled plugin's connection learns of the loss from the backend, which sends the notice at once with a 2 s deadline
-  and abandons a pool that does not acknowledge it, so the pool's copy of the lease is told, or its session is ended,
-  within 2 s of the backend's mutex being lost. When the backend cannot tell it, the copy ends at its own deadline, at
-  most the remaining validity of the mutex counted from the moment the pool asked, and at once when the session ends.
-  The pool never outlasts the backend's mutex, and `IsStillOwnedAsync` in a pool is a local clock check.
+- A pooled plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
 - Plugin flows are not a tenure. Every step write and end is conditioned on the recorded owner and refused with `FLOW_OWNER_BUSY` otherwise.
-
-### A pooled lease is released only when its pool cannot act on it
-
-Code that releases a connection lease held for a pooled instance does so only on one of these facts: the pool released
-it, the pool acknowledged that it is lost, no check from the pool listed it for `ClusterMutex:TimeToLive` (the pool's
-own deadline has passed), or the pool cannot act on it any more. The backend cannot see the pool's process: the lease is
-released once no check from the pool has listed it for `ClusterMutex:TimeToLive`, which is at or
-before the end of the grace because the pool's last check is not later than the end of its session, and at the latest
-when the grace ends and signals the replica's `Lost` token.
-[The grace](plugins.md#one-session-per-pool-the-slot-and-the-grace) must be longer than the validity `ClusterMutex`
-gives a holder, `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin`, and the host refuses to start otherwise: a pool
-treats a lease as valid for at most that long after the check that listed it, and its last check is not later than the
-end of its session, so at the end of the grace the pool's own deadline has passed even when the process stalled and did
-not exit. The refusal holds for every host. Never release on the
-replica being unpublished alone. While the host is stopping, `Lost` is signalled before the process is gone, so leave
-the lease to lapse at its time to live, and never abandon a pool over a loss notice it did not acknowledge: its
-instances are being stopped together and the notice can expire in their queue. Count a pool-side deadline from the
-moment the question was sent, never from the answer. Keep the mutex timing at 12 s of validity or more after a renewal
-interval, because a pool checks every 5 s, a check can wait its whole 5 s deadline, and 2 s are margin, and keep
-`ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` below the grace, which with the default heartbeat and safety
-margin means a time to live under 33 s; the host refuses to start otherwise.
-
-### The forwarded mark travels in the request
-
-A wire call that carries a plugin input call into a pool carries the forwarded flag (`Forwarded` on resync, raw command and typed command). The pool marks the plugin's async flow for the length of the call and refuses a holder member called inside it without a host call. Never rely on the backend's ambient state across the session.
 
 ### Exclusive work stops while the replica is fenced
 

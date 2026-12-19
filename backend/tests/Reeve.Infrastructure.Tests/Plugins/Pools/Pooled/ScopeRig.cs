@@ -14,11 +14,9 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Files;
-using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost;
 using Reeve.PluginHost.Protocol;
@@ -68,13 +66,12 @@ internal sealed class ScopeRig : IAsyncDisposable
         replicas = new ObservedReplicas(() => poolSource!.Directory, target => CallFault?.Invoke(target));
         ScopeWaits = new CountingReplicas(replicas);
         var calls = new PoolCalls(() => replicas);
-        var leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, Lifetime);
         var hostEndpoints = new HostEndpoints(Bindings, loggers.CreateLogger<HostEndpoints>());
         ReplicaWaits = new CountingReplicas(replicas);
         Arms = new PooledTriggerArms();
         endpoints =
         [
-            new LeaseHostEndpoints(hostEndpoints, leases),
+            new BaselineHostEndpoints(hostEndpoints),
             new DataHostEndpoints(hostEndpoints, Bindings),
             new DeviceHostEndpoints(hostEndpoints),
             new StorageHostEndpoints(hostEndpoints, Handles),

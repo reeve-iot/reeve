@@ -221,6 +221,14 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         }
     }
 
+    public (string PoolId, InstanceState State)? ObservedIn(Guid instanceId)
+    {
+        lock (gate)
+        {
+            return states.TryGetValue(instanceId, out var found) ? found : null;
+        }
+    }
+
     public PluginHealthReport? HealthOf(Guid instanceId)
     {
         lock (gate)

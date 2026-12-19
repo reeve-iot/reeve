@@ -3,11 +3,9 @@ using NSubstitute;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
-using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
@@ -64,8 +62,6 @@ public abstract class PooledBindingEndToEndTests : PooledManagerTestBase, IAsync
     [Fact]
     public async Task A_copy_that_outlives_its_restart_cannot_use_the_new_copys_state()
     {
-        var ownership = ScriptedOwnership.Generating(resource => new FakeTimedLease(resource, TimeSpan.FromSeconds(27)));
-        host.Host.TryGet<IPluginConnectionOwnership>().Returns(ownership);
         host.Host.Has<IPluginConnectionOwnership>().Returns(true);
         host.Host.TryGet<IDeviceReadAccess>().Returns(Substitute.For<IDeviceReadAccess>());
         host.Host.Has<IDeviceReadAccess>().Returns(true);
@@ -94,8 +90,6 @@ public abstract class PooledBindingEndToEndTests : PooledManagerTestBase, IAsync
 
             var lines = probe.Lines();
             lines.Should().Contain(["leak:acquire:ObjectDisposedException", "leak:subscribe:ObjectDisposedException", "leak:cache:ObjectDisposedException"], string.Join(" | ", lines));
-            ownership.Calls.Should().Be(1);
-            container.Leases.HeldBy(newer).Should().Be(1);
             container.Handles.Count<object>(newer).Should().Be(0);
             cache.ReceivedCalls().Should().BeEmpty();
         }

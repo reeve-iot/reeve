@@ -103,7 +103,7 @@ public sealed class PluginWireTests
             DeviceCommandValue.TokenSet("areas", ["kitchen", "hall"]),
             DeviceCommandValue.Color("color", new ColorValue(10, 20, 30)),
         ]);
-        var request = new TypedCommandRequest(InstanceId, "src", command, false);
+        var request = new TypedCommandRequest(InstanceId, "src", command);
 
         var read = RoundTrip(request);
 
@@ -224,39 +224,6 @@ public sealed class PluginWireTests
         readUnread.Menu.Views.Should().BeNull();
         readUnread.Menu.Actions.Should().BeEmpty();
         readUnread.Menu.Failures.Should().Equal(unread.Menu.Failures);
-    }
-
-    [Fact]
-    public void A_payload_without_a_member_that_has_a_value_in_code_is_refused()
-    {
-        var id = Guid.Parse("0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68");
-        var command = new DeviceCommand(DeviceType.Light, [DeviceCommandValue.Toggle("isOn", true)]);
-
-        RefusedWithout("forwarded", new ResyncRequest(id, false), PoolPluginJson.Default.ResyncRequest);
-        RefusedWithout("forwarded", new RawCommandRequest(id, "s", "c", "{}", false), PoolPluginJson.Default.RawCommandRequest);
-        RefusedWithout("forwarded", new TypedCommandRequest(id, "s", command, false), PoolPluginJson.Default.TypedCommandRequest);
-    }
-
-    private static void RefusedWithout<T>(string member, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info)
-    {
-        var node = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(value, info))!.AsObject();
-        node.Remove(member).Should().BeTrue();
-
-        var act = () => JsonSerializer.Deserialize(node.ToJsonString(), info);
-
-        act.Should().Throw<JsonException>($"{typeof(T).Name} without {member} is malformed");
-    }
-
-    [Fact]
-    public void A_forwarded_flag_survives_the_round_trip_on_the_three_input_calls()
-    {
-        var id = Guid.Parse("0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68");
-        var command = new DeviceCommand(DeviceType.Light, [DeviceCommandValue.Toggle("isOn", true)]);
-
-        RoundTrip(new ResyncRequest(id, true)).Forwarded.Should().BeTrue();
-        RoundTrip(new RawCommandRequest(id, "s", "c", "{}", true)).Forwarded.Should().BeTrue();
-        RoundTrip(new TypedCommandRequest(id, "s", command, true)).Forwarded.Should().BeTrue();
-        RoundTrip(new ResyncRequest(id, false)).Forwarded.Should().BeFalse();
     }
 
     [Fact]

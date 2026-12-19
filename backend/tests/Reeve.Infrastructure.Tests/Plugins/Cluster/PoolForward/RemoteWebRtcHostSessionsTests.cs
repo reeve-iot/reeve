@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Tests.Plugins.Pools;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -9,7 +10,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.Cameras;
@@ -380,12 +380,12 @@ public sealed class RemoteWebRtcHostSessionsTests
 
     private static async Task UntilUnknownAsync(HostRig rig, Guid sessionId)
     {
-        using var guard = new CancellationTokenSource(LeaseCluster.Guard);
+        using var guard = new CancellationTokenSource(PooledCluster.Guard);
         while (await rig.SendAsync(sessionId, Candidate("late")).Succeeded())
         {
             if (guard.IsCancellationRequested)
             {
-                throw new TimeoutException($"Waited {LeaseCluster.Guard.TotalSeconds:0} s for the host to drop the session after the answer to its end.");
+                throw new TimeoutException($"Waited {PooledCluster.Guard.TotalSeconds:0} s for the host to drop the session after the answer to its end.");
             }
 
             await Task.Yield();

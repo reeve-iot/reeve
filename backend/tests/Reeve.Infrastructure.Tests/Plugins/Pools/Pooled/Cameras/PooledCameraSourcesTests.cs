@@ -1,6 +1,6 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.PluginAbstractions.Cameras;
 using Reeve.PluginHost.Protocol.Plugins;

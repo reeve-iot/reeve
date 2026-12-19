@@ -15,7 +15,7 @@ These mistakes compile and fail silently or break the protocol.
 | Deriving the sensitive-field set from the static schema | A config-flow plugin's static schema is typically empty, so every secret is written to the settings store in plaintext. | Union the sensitive set from the per-step field declarations. |
 | Keeping device state in plugin memory | The cache goes stale and the plugin acts on wrong data. | Read through the host and hold nothing. |
 | Causing an effect from an observation observer | Where observation replication is on and a copy runs beside the owner's, the observer runs on every replica but the owner, so a device event or reply it emits happens once per replica, on top of the owner's. A native plugin has one copy on a cluster and is never observed there. | Apply state only and leave effects to the ingestor. See [adapter frames and observation](#adapter-frames-and-observation). |
-| Opening a long-lived connection without a lease | A native plugin has one copy, but while a pool is replaced or a type moves to another pool, the instance can run in two processes for up to the grace of the session, and a frozen pool for a moment after it; each opens its own socket to the same device. | Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. |
+| Opening a long-lived connection without a lease | A native plugin has one copy, but an instance of a plugin that also runs outside a pool has a copy on every replica, and a pooled copy can overlap a zombie one (a frozen or partitioned pool process that was replaced) until that process notices it was declared dead; each opens its own socket to the same device. | Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. |
 | Reading a `null` lease as final | The replica is not serving yet or is fenced, or a peer owns the resource. The connection never opens, or opens only at the next discovery scan. | Retry the acquire on a bounded interval and after `Lost` or an eviction. See [connection ownership](#connection-ownership). |
 | Timestamping a broadcast reading with the process's clock | Where more than one process hears one message (an unshared subscription reaches every process that holds it), each passes a different time, so each stores its own telemetry row and a DeltaUsage meter bills it once per process. | Pass the device's clock, or the receipt time only where one process hears each message. Otherwise leave it null. |
 | Returning the `Faulted` health status | Faulted is host-set and means "threw during start". Returning it destroys the only signal that separates a crash from "not started yet". | Return degraded or unhealthy with a message. |
@@ -345,10 +345,8 @@ Take a lease from `IPluginConnectionOwnership` before you open a long-lived conn
 
 A `null` lease means "not now", never "never": a peer owns the resource, or this replica is not serving (starting, fenced or draining). An exception from `TryAcquireAsync` is transient as well, because the mutex lets a database error propagate. A plugin retries on a bounded interval, and again after `Lost` fires or its connection is evicted. The host starts your instance only after the replica first serves, but a fence or a drain later on refuses leases again, and `Lost` fires then. Close the connection first, dispose the lease, and go back to acquiring. The connection and the retry loop belong to the plugin, and the host does not call you when a lease becomes free.
 
-A native plugin has one copy, so a command or resync normally reaches the instance that holds the lease: a request that
-lands on another replica is forwarded to the host of the pool. It can reach an instance that does not hold the lease
-while two processes run the plugin at once, as when a pool is replaced or moved. Pass it to the holder instead of
-opening a second connection:
+A command or resync normally reaches the instance that holds the lease. Where a plugin runs in every backend replica,
+it can reach a replica that does not hold the lease. Pass it to the holder instead of opening a second connection:
 
 ```csharp
 public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken ct) =>
@@ -370,27 +368,23 @@ public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command,
 
 **One hop per async flow.** While the holder runs a forwarded call, any holder member called on the same async flow throws `PluginHolderUnavailableException` with `AlreadyForwarded`. The mark flows with the async context, so work your plugin starts during a forwarded call (a `Task.Run`, a timer, a cancellation callback) inherits it. Start such work from your own loops, not from inside the command. Work handed to a loop that was already running does not carry the mark, so a connection worker that forwards a queued command again sends a second hop. Forward only from the method the host called. When your own method calls a holder member after it already acted, an `AlreadyForwarded` refusal does not mean nothing ran.
 
-A pooled plugin, which is every native plugin, takes the same lease and gets the same behaviour: `TryAcquireAsync`,
-`Lost` and `DisposeAsync` work as above, and the holder members run your own method on the replica that holds the lease.
-The differences are these:
+A pooled plugin, which is every native plugin, takes its lease from its pool and gets the same API: `TryAcquireAsync`,
+`Lost` and `DisposeAsync` work as above. A pooled instance is one instance in one pool process, and the backend starts
+it in another pool only after the pool it left has stopped it, so no peer holds its resource. The differences are these:
 
-- A holder call that another replica's pool ran fails with a reason code: your exception does not cross, only its code
-  (`not-supported`, `invalid-argument`, `timeout`, `forwarded-again`, `error`) in `PluginHolderCallFailedException`. A
-  holder call that waits longer than 45 s in your own pool is a `PluginHolderCallUnconfirmedException`.
+- The lease is granted while your instance runs. `TryAcquireAsync` answers `null` only for a resource your own instance
+  already holds, it makes no call, and it throws no exception from the database. Write the retry loop of the
+  paragraphs above once and keep it, so the plugin stays correct where it is not pooled.
+- A holder member for a resource your instance holds runs your own method, and your exception comes back unchanged. For
+  any other resource it throws `PluginHolderUnavailableException` with `NoHolder`: a pooled resource has no holder but
+  your instance. The other exceptions of the table above do not occur.
 - A holder member called inside a call that was forwarded to you throws `PluginHolderUnavailableException` with
-  `AlreadyForwarded`, and your pool refuses it without a call.
-- `TryAcquireAsync` throws `InvalidOperationException` until the instance has been created, so a factory or constructor cannot take a lease; take it from `StartAsync` on, or from a feed handler, which runs only once the instance is live. A lease taken before the instance is published could not be told that it is lost. Subscribing to a state feed in the constructor is allowed.
-- One instance holds at most 256 leases. The acquire after that throws `InvalidOperationException`, as every reached per-instance limit does (see [limits](#limits-of-a-pooled-instance)). Dispose a lease you no longer need.
-- `IsStillOwnedAsync` is a check against a deadline your pool keeps, never a call. It answers false as soon as the loss
-  is known and when the deadline has passed, which is at most the mutex's remaining validity after the last time the
-  backend confirmed the lease. The pool learns of a renewal at its next check, up to 5 s later, and counts its deadline
-  from the moment it asked, so a lease tolerates few missed renewals. With the default mutex timing
-  (`ClusterMutex:TimeToLive` 30 s, `RenewInterval` 10 s, `Cluster:SafetyMargin` 3 s as the Helm chart sets it) the mutex
-  is still valid 17 s after a renewal interval, and the host refuses to start when that validity is
-  under 12 s.
-- Close the connection when `Lost` fires. The pool runtime acknowledges the loss notice by itself, whatever your plugin
-  does with `Lost`. A pool that is stuck or paused and cannot acknowledge it within 2 s is abandoned: the backend ends
-  its session, and every instance in it restarts when the pool connects again.
+  `AlreadyForwarded`.
+- A lease ends when you dispose it, and all of your leases end when your instance stops, reloads or moves to another pool:
+  `Lost` fires and `IsStillOwnedAsync` answers false. A process that is frozen or cut off from its pool cannot learn it,
+  so a zombie copy keeps its connection until the process notices that its silo was declared dead and exits. `IsStillOwnedAsync` is a local check, never a call. The
+  next run of the instance takes its leases from `StartAsync` again.
+- There is no limit on the number of leases an instance holds.
 
 A change of `Views`, `NavigationEntries` or `InstanceActionFlows` shows one page load late: the backend
 answers the last list it read and refreshes it in the background. A getter among them that throws leaves its list out
@@ -548,7 +542,7 @@ What a plugin notices in a pool:
   starts is not exported.
 - **Isolation.** The pool process is the unit of isolation, not the instance. The backend authenticates the pool, so any
   instance in it can name any other instance of the same pool on a `host.*` call, which includes reading its tokens and
-  configuration, using its egress grant, taking its leases and setting its OAuth refresh context, within that instance's
+  configuration, using its egress grant and setting its OAuth refresh context, within that instance's
   grant. Do not rely on another type in the pool being unable to reach your instance: the native types assigned to one
   pool share it, and no configuration separates two pooled types of one pool from each other.
 - The client `IHttpEgress.CreateHttpClient` vends in the pool process reaches the network through the backend's SOCKS5
@@ -586,9 +580,9 @@ What a plugin notices in a pool:
 ### Limits of a pooled instance
 
 A pooled instance holds at most 64 handles in all (streams, listings and WebRTC sessions), 4
-uploads, 48 WebRTC sessions and 256 connection leases. The call that would exceed one of them is
+uploads and 48 WebRTC sessions. The call that would exceed one of them is
 refused with one failure whatever the resource: an `InvalidOperationException` whose message names the resource
-(`handles`, `uploads` or `leases`) and the limit. The session you are asked to open beyond the 48, or
+(`handles` or `uploads`) and the limit. The session you are asked to open beyond the 48, or
 beyond the 64 handles, is not a failure of yours: the viewer is told your camera is out of resources, and
 `OpenWebRtcSessionAsync` is not called. The sessions the media plane holds for a host-negotiated camera count among the
 48. An object storage operation reports a reached limit as `IOException` with the `InvalidOperationException` as the

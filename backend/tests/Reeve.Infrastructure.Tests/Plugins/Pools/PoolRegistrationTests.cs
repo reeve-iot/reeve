@@ -17,7 +17,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Files;
-using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -37,27 +36,6 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 public sealed class PoolRegistrationTests
 {
     private const string WiredTypeId = "wired-type";
-
-    [Fact]
-    public void A_heartbeat_whose_grace_does_not_outlast_the_mutex_validity_stops_the_host_and_names_the_three_keys()
-    {
-        using var provider = BuildLeaseProvider(settings: new Dictionary<string, string?> { ["Plugins:Pools:HeartbeatSeconds"] = "4" });
-
-        var read = () => provider.GetRequiredService<IOptions<ClusterMutexOptions>>().Value;
-
-        read.Should().Throw<OptionsValidationException>().Which.Message.Should()
-            .Contain("Plugins:Pools:HeartbeatSeconds").And.Contain("ClusterMutex:TimeToLive").And.Contain("Cluster:SafetyMargin");
-    }
-
-    [Fact]
-    public void The_lease_endpoints_and_the_lease_cleanup_are_built_from_the_real_registration()
-    {
-        using var provider = BuildLeaseProvider();
-
-        provider.GetServices<IPoolHostEndpoints>().Should().ContainSingle(endpoints => endpoints is LeaseHostEndpoints);
-        provider.GetServices<IPooledBindingCleanup>().Should().ContainSingle(cleanup => cleanup is PooledLeases);
-        provider.GetRequiredService<PooledBindings>().Should().NotBeNull();
-    }
 
     [Fact]
     public async Task The_file_offers_the_file_lists_and_the_assembly_hashes_are_built_from_the_real_registration_and_share_one_hash_cache()

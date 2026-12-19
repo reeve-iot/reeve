@@ -8,7 +8,6 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Tests.Plugins.Pools;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginAbstractions;
@@ -623,7 +622,7 @@ public sealed class WorkloadObservationCatchUpTests
         {
             while (!catchUp.IsCompleted)
             {
-                await Spin.UntilAsync(() => catchUp.IsCompleted || DispatchHasCaughtUp(), LeaseCluster.Guard,
+                await Spin.UntilAsync(() => catchUp.IsCompleted || DispatchHasCaughtUp(), PooledCluster.Guard,
                     "the dispatch to apply every frame the reader read, or the catch-up to answer");
                 await StepAsync(catchUp, 1);
             }

@@ -379,8 +379,6 @@ public sealed class HostCallsTests
             [HostFaultData.MatchCount] = "2",
             [HostFaultData.Resource] = HostLimitResources.Handles,
             [HostFaultData.Limit] = "4",
-            [LeaseFaultData.Reason] = Enum.GetNames<PluginHolderUnavailableReason>()[0],
-            [LeaseFaultData.ReasonCode] = "reason",
         };
         var undecided = new List<string>();
         var codes = FaultCodes().ToList();
@@ -390,7 +388,6 @@ public sealed class HostCallsTests
         {
             var mapped = HostCalls.ToPluginException(new PoolCallException(code, "failed", data), Target);
             mapped = PoolStorageFaults.ToPluginException(mapped);
-            mapped = PoolHolderFaults.ToPluginException(mapped, "resource");
             var deliberate = HostCalls.InternalFailureCodes.Contains(code);
             if (mapped is HostCallFailedException != deliberate)
             {
@@ -413,7 +410,6 @@ public sealed class HostCallsTests
 
     [Theory]
     [InlineData(HostLimitResources.Handles, 64)]
-    [InlineData(HostLimitResources.Leases, 256)]
     public async Task A_reached_limit_is_an_invalid_operation_naming_the_resource(string resource, int limit)
     {
         var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), new ScriptedCaller(HostLimitRefusal.Reached(resource, limit)));

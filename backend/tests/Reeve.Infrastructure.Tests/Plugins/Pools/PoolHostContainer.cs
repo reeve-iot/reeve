@@ -17,7 +17,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.External;
-using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Security;
@@ -88,8 +87,6 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     public PooledBindings Bindings => provider.GetRequiredService<PooledBindings>();
 
     public PooledHandles Handles => provider.GetRequiredService<PooledHandles>();
-
-    public PooledLeases Leases => provider.GetRequiredService<PooledLeases>();
 
     public PoolEgressGrants Grants => provider.GetRequiredService<PoolEgressGrants>();
 

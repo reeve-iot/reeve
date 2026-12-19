@@ -210,20 +210,6 @@ public sealed class NativePluginBootTests : IDisposable
     }
 
     [Fact]
-    public async Task A_cluster_mutex_with_too_little_validity_fails_the_start_with_no_type_configured()
-    {
-        await using var provider = Provider(configure: services => services.Configure<ClusterMutexOptions>(options =>
-        {
-            options.TimeToLive = TimeSpan.FromSeconds(15);
-            options.RenewInterval = TimeSpan.FromSeconds(4);
-        }));
-
-        var read = () => provider.GetRequiredService<IOptions<ClusterMutexOptions>>().Value;
-
-        read.Should().Throw<OptionsValidationException>().Which.Message.Should().Contain("pooled plugins check their connection leases");
-    }
-
-    [Fact]
     public async Task Boot_refuses_a_reserved_plugin_type_id_and_still_boots_the_others()
     {
         Install("PluginForPool", "instances", describedAs: PoolType);

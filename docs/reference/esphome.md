@@ -29,10 +29,9 @@ The plugin pings each node and drops a connection that has been silent for 60 se
 exponential backoff from one second to a 60-second cap.
 
 The plugin has one copy, in its pool at the pool's host, and the process that holds a node's connection-ownership lease
-is the one that connects. A command that reaches another replica is forwarded to the host of the pool, and one that
-reaches a process that does not hold the lease, while a replaced or moved pool runs two, is forwarded to the lease
-holder. If no process holds the node, the command fails and can safely be sent again. If the holder does not confirm in
-time, the command is recorded as timed out and may have run, and the plugin never retries it by itself.
+is the one that connects. A command that reaches another replica goes to the instance in the pool. The pool grants the
+lease itself, so a command for a node the instance does not hold fails as having no holder and can safely be sent again.
+The plugin never retries a command by itself.
 
 ## API encryption
 
