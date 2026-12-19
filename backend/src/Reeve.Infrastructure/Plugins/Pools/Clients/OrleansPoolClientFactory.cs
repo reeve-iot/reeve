@@ -49,6 +49,7 @@ public sealed class OrleansPoolClientFactory(
             client.Configure<ClientMessagingOptions>(options =>
             {
                 options.WaitForCancellationAcknowledgement = true;
+                options.ResponseTimeout = settings.ResponseTimeout;
                 options.MaxMessageBodySize = PoolPayloadLimits.MaxEnvelopeMessageBytes;
             });
             client.Configure<GatewayOptions>(options => options.GatewayListRefreshPeriod = settings.GatewayRefresh);

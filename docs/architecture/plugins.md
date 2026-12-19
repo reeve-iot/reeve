@@ -4045,7 +4045,11 @@ up on a pool. An Orleans client opens a gateway connection only to send a messag
 pool that does not read as connected, so the client also asks a gateway for the cluster's grain manifest every 10
 seconds (`TypeManagementOptions.TypeMapRefreshInterval`, a minute in Orleans' default). That request dials again once
 the connection is lost: a silo that replaces the pool's only silo, on the same address and ports as well, is connected
-within about 10 seconds of becoming active. The client's gateways carry no silo generation, so the new silo is the same
+within about 10 seconds of becoming active. An Orleans client does not fail a request that is in flight to a gateway
+whose connection ends; it waits for the response timeout, and that request is the only one that dials again. The client
+therefore sets the response timeout to `PoolClientSettings.ResponseTimeout`, 10 seconds, so a manifest request lost
+with the silo delays the reconnection by at most that, not by Orleans' default of 30 seconds. The calls that need longer
+carry their own `[ResponseTimeout]`. The client's gateways carry no silo generation, so the new silo is the same
 gateway to it; the reconnection is what tells the backend. It makes the reconciler send the desired set at once, and
 the supervisor grain, activated on the new silo by that call, resumes from its stored state with the next epoch and
 starts its instances again. The Orleans categories of the client host log at Error; Reeve's own `PoolClientView` writes
@@ -4153,8 +4157,8 @@ connection, and `Unconfirmed` for a timeout and for any other failure after the 
 
 **Message size.** The silo and the pool clients limit an Orleans message body to `PoolPayloadLimits.MaxEnvelopeMessageBytes`, 2 MiB: one payload of at most 1 MiB and room for the rest of the message. The membership and grain-storage calls go over HTTP and are not Orleans messages.
 
-**Deadlines.** The envelope methods `Call` and `HostCall` carry `[ResponseTimeout("00:30:00")]`; every other call keeps
-Orleans' default timeout of 30 seconds, so a dead peer is noticed at the default everywhere else. `EnvelopeSend` enforces
+**Deadlines.** The envelope methods `Call` and `HostCall`, and the scope methods `Open` (it fetches the build and describes the type) and `Close` (it waits for the scope's teardown, up to 25 seconds), carry `[ResponseTimeout("00:30:00")]`; every other call keeps
+the default timeout, 10 seconds on a backend's pool client (`PoolClientSettings.ResponseTimeout`) and Orleans' 30 seconds on a silo, so a dead peer is noticed at the default everywhere else. `EnvelopeSend` enforces
 the call's own deadline on the `TimeProvider`: it cancels the grain call and answers `Unconfirmed` when the deadline
 passes. A call without a deadline waits for the 30 minutes, and on the backend it is also ended when its pool's client leaves
 `Connected` (`IPoolClient.Lost`), answered `session_ended` as the session answered a call it lost. The pool has no such signal for a host call without a
