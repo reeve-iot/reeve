@@ -106,7 +106,7 @@ and each reloads its own instances of that type whose facade holds a grant that 
 row. The comparison (resolve the row again, compare with what the facade holds) is the whole mechanism and is
 the same on the writer and on a peer, so a no-op change reloads nothing. A plugin
 alert subscriber carries the grant its facade was built from and is compared the same way: the subscriber is rebuilt by the pass itself, and a rebuilt
-slot of a pooled type gets a new pooled subscriber on the new facade, whose scope opens at its next alert. The
+slot of a pooled type gets a new pooled subscriber on the new facade, whose scope opens at its first ensure. The
 convergence passes again at doubling intervals until one finds every facade, trigger and subscriber agreeing,
 so a refused or failed reload is issued again; while the grant row cannot be read, no pass reloads anything.
 
@@ -493,8 +493,8 @@ reports per running instance. The third block lists what is cut while a type mov
 | The convergence, per running instance | The assigned pool is not connected, or its session ends while the judgement is open: the judgement meets no pool | The instance is kept running in its pool: the reload is refused before the old copy stops, with the reason that the pool is not connected (the `pool_not_running` text), or the text of the session that ended during the verification (`session_ended`), and the refusal does not repeat on boot. An operator's own reload of the instance in that stretch is not refused: the old copy stops and the start meets no pool | The reason is the instance's move refusal in the pool list; the refusal is one occurrence for the stretch, which ends when the instance starts again, so a later stretch records its own; no failure is counted and nothing backs off. The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats (15 s, doubling to 5 min) until the pool is published, when the next walk moves the instance without an operator's action |
 | The convergence, per running instance | The assigned pool is running, but the verification could not be made (the describe overran its deadline) | The old copy stops, and the start verifies again with the outcomes of any start: a start that fails counts a failure, backs off and reads `Faulted` with the failure's text, not with the cause `Pool` | The instance starts at the recovery sweep once its back-off is due and the verification succeeds; the failed move logs a Warning that names the instance, the type, both pools and the result |
 | While the type moves | A workflow run holds a block scope in the old pool | Nothing is cut: the scope is a scope grain of the old pool and serves the run until the run ends | The next run opens its scope in the assigned pool |
-| While the type moves | An alert is being delivered to a subscriber of the type | The alert is dropped and logged | The subscriber opens a new scope at its next alert |
-| While the type moves | A flow call is in progress | The call answers `Retry` | The next call goes to the assigned pool |
+| While the type moves | An alert is being delivered to a subscriber of the type | The alert is delivered in the old pool, which still serves its scope | The subscriber closes that scope and opens a new one in the assigned pool at its next ensure or alert |
+| While the type moves | A flow call is in progress | Nothing is cut: the call finishes in the old pool, as the scope is a scope grain of it | The next call opens its scope in the assigned pool |
 
 The assignment answers `pool_unknown` as 404 and `type_not_offered`, `type_not_pooled`, `egress_proxy_not_configured`,
 `pool_not_connected`, `not_pool_host`, `pool_in_grace`, `pool_not_answering`, `verification_refused`,
@@ -1162,7 +1162,7 @@ close answers. The scope leaves the table when its disposals have ended, but it 
 last call has ended: a call that outlives the wait goes on in a context that stays loaded. Closing a binding that is not
 open answers success, and a second close of a scope that is closing awaits the first.
 
-The backend opens a scope of a flow or of a workflow run through `ITypeScopes`, which opens a scope grain of the type's pool, and a scope of a trigger or of an alert subscriber through `IPooledScopes`, a singleton over the pool's session. The backend code that opens a scope is
+The backend opens a scope of a flow or of a workflow run through `ITypeScopes`, which opens a scope grain of the type's pool, and a scope of a trigger or of an alert subscriber the same way (`ScopeKind.Trigger` and `ScopeKind.AlertSubscriber`). `IPooledScopes`, the singleton over the pool's session, opens no scope in production and is left for the release of an uninstalled type's context. The backend code that opens a scope is
 the flows of a pooled type ([flows of a pooled type](#flows-of-a-pooled-type)) and the run's block facade scope of a
 workflow run (`WorkflowBlockFacadeScope`, one per run scope): the latter opens one scope per plugin type at the first
 execution of a block of that type in the run, with the host services of that type's block facade, and every later
@@ -1213,7 +1213,7 @@ one.
 
 `DisposeAsync` runs once. It sends `plugin.scope.close` while the replica is published, and waits up to
 `PoolDeadlines.Call` for the answer, which contains the pool's 25 s teardown clock; it then unbinds whatever the close
-answered. Any failure of the close is logged at Warning and never thrown. `ReleaseTypeAsync` sends `plugin.type.release`
+answered. Any failure of the close is logged at Warning and never thrown. `IPooledScopes.ReleaseTypeAsync`, which no production code calls, sends `plugin.type.release`
 to the replica of every published pool and does nothing for a pool without one, because a pool that is not running holds
 no context, and a pool answers the release of a type it does not hold with success; a failed release is logged and not
 thrown. The pool takes the contexts of the type out of its table, so that the next open of the type loads its assembly
@@ -1893,18 +1893,13 @@ generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: safe m
 boot, and a walk repeats (`DeferredWorkRetry`: 15 s, doubling to 5 min) until it is settled or a newer generation
 supersedes it. A walk catches its exceptions and counts itself unsettled. It runs in two halves.
 
-The first half runs under one pass lock. It ends every held scope of a trigger or an alert subscriber whose pool is not the pool its type is assigned to
-(`IMisplacedScopes`, implemented by `PooledScopes`; a flow's scope and a run's scope are scope grains and are not ended by a move): the close is sent, the binding is unbound and `Ended` fires, and
-then `plugin.type.release` goes to the published replica of each pool it ended scopes in, once per type and pool, after
-every close has finished, so that the release finds no scope left. A release alone stops nothing that runs, which is why
-the scopes end first. Whoever holds a scope already handles an ended scope: a trigger arm becomes lost and the next sync
-arms it again, now in the assigned pool; an alert subscriber opens a new scope at its next alert. What is in flight while its type moves is cut: an alert in delivery is
-dropped and logged. A block execution and a flow call are not cut: their scope stays in the old pool until the run or the flow ends. A scope open that read
-the old assignment and finishes after it changed is not returned: `OpenAsync` compares the pool of the scope it made
-with the assignment, read again, and closes the scope and opens another until the two agree. That re-open sends
-`plugin.type.release` to the pool the closed scope was in, once the scope is closed; a release that fails is logged and
-does not fail the open.
-The walk then requests a reload of every running instance whose plugin runs in another pool than its type's
+The first half runs under one pass lock. It asks the trigger host to sync, which stops every pooled trigger whose scope is in
+another pool than its type's and arms it again in the assigned pool in the same pass (a trigger reports itself lost
+when its type moved), and the walk then requests a reload of the instances. It ends no scope itself: a scope of a flow,
+of a run, of a trigger or of an alert subscriber is a scope grain, and a move leaves the grain in the old pool until
+whoever holds the scope closes it. A trigger's old scope is closed by the stop the sync makes; an alert subscriber
+retires the scope of the old pool at its next ensure or alert, and opens a new one in the assigned pool. A block execution
+and a flow call are not cut: their scope stays in the old pool until the run or the flow ends. The walk then requests a reload of every running instance whose plugin runs in another pool than its type's
 (`IRunningPluginPools`).
 
 The second half runs outside the lock and waits for the reloads the first half requested, bounded by the supersession of
@@ -2509,8 +2504,8 @@ scope](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance). An unin
 retirement of native blocks ([an uninstall retires a native plugin's
 blocks](#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)), which starts only for a type with
 registered blocks, and releases the type's context in the pool for every pooled type, whether or not it has blocks:
-`IPooledTypeRelease` forgets the type's owner, starts `plugin.type.release` and does not wait for it, and a release that
-fails is logged as a warning naming the type, so the context then stays loaded until the pool's session ends. The pool
+`IPooledTypeRelease` forgets the type's owner, starts the release in every connected pool (`IPoolSupervisorGrain.ReleaseType`, which runs the pool's `plugin.type.release`) and does not wait for it, and a release that
+fails is logged as a warning naming the type, so the context then stays loaded until the pool restarts. The pool
 retires a released context when its last scope closes, so an execution still running ends on it.
 
 A run that is still going when its plugin is uninstalled keeps the scope it already holds for the type: its blocks of
@@ -2688,6 +2683,15 @@ or was closed answers every call with `NotRunning`, which the proxy raises as th
 goes through its error policy. The scope is closed with its run, and also when its home leaves: the pool reads the live
 backend replicas from its registry, and a scope whose home is no longer among them is closed in the pool, because what
 opened it died with its replica. A call to a scope that was closed that way answers `NotRunning`.
+A scope is also closed when its home registers again under the same replica id as another process: the registration
+carries the process's incarnation (the id of the backend process), the scope's open names the incarnation of the
+replica that opened it, and a home whose registered incarnation is another one is lost at once, although its replica id
+is still registered. The home stays keyed by replica id for routing. A scope is closed the same way when its home answers a host call of the binding with `instance_unknown` or as not
+running: the home no longer holds the binding, so nothing that the scope does can reach its owner, and the pool closes
+the scope instead of letting a trigger keep firing into it. A replica that keeps a scope for long, as a trigger or an
+alert subscriber does, asks the grain whether it holds the binding (`ITypeScopeGrain.IsOpen`, a typed call and not an
+envelope call) and counts a grain that does not hold it, or does not answer, as a scope that is not running; the asking
+activates an empty grain, which the pool collects when it is idle.
 
 A block call has no deadline of its own, as a local execute never had, but the grain call has a response timeout of 30 minutes:
 a block that runs longer ends as unconfirmed, and the block may have run. The call and the response travel as one envelope
@@ -2822,8 +2826,11 @@ The contracts of the triggers and alert subscribers of a pooled type that cross 
 real pool process, the real registrar, the real trigger registry, a trigger sync runner built over them and the real
 alert bus, in `PooledTriggerEndToEndTests` and `PooledAlertSubscriberEndToEndTests` (the unit test project, which needs
 no Docker). The runner starts a run through the dispatcher's own path, and the workflow engine it calls is a recording
-stand-in. These tests run over the default pool through the gateway, and the tests that lose the pool end
-its session from the test body:
+stand-in. These tests reach the pool process over its session through the test adapter `SessionTypeScopes`, not over a
+scope grain, so the rows below prove what the backend and the plugin do on their two sides of the scope; what a scope
+grain adds (that it is open, that a silo that lost it answers not open, that a trigger or a subscriber is ensured again)
+is proven by the rows of the next table that name an Orleans silo. The tests that lose the pool end its session from the
+test body:
 
 | Contract | Test |
 |---|---|
@@ -2852,12 +2859,23 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | The pool activates a subscriber and delivers to it | `AlertTypeEndpointsTests` |
 | The pool's locator returns the running output instances of the caller's own type, as the plugin objects, to an instance and to a type scope without a grant | `PoolOutputPluginLocatorTests` |
 | The backend's pooled trigger arms, stops, is lost and disposes, and a fire reaches the lane's context | `PooledTriggerPluginTests`, `TriggerHostEndpointsTests` |
-| A trigger type of a pool is armed at the pool's host without the trigger-host kind, its lane survives a withdrawal of the type and a move of the pool, and its failures raise the pooled alert | `TriggerLanesTests`, `TriggerHostLaneTests`, `TriggerHostLaneAlertTests`, `PoolHostTriggerLaneTests` |
 | The registrar registers, replaces, withdraws and refuses the subscribers of a pooled owner inside the commit of the swap | `PooledPartsSubscriberTests` |
 | The bus queues an alert per pooled subscriber, keeps its order, drops on a full queue and retires a slot's scope before its facade | `PooledAlertSubscriberTests`, `SystemAlertBusPooledSlotTests` |
 | A publish under a parked pooled delivery reaches the other slots at once, and no text of an alert is logged | `SystemAlertBusPooledSlotTests`, `PooledAlertSubscriberTests` |
 | A registration of a pooled owner at boot asks for a trigger sync at once | `PooledPartsRegistrarTests` |
-| A lost arm is stopped, disposed and started again in one pass | `TriggerLostArmTests` |
+| A lost arm is stopped, disposed and started again in one pass | `TriggerLostArmTests`, `TriggerLoopTests` |
+| A pooled trigger is lost when its scope does not answer that it is open, when the answer cannot be had, and when its type moved to another pool, and is never lost once retired | `PooledTriggerEnsureTests` |
+| A subscriber's ensure opens and activates its scope before any alert, leaves an open scope alone, activates again after a lost activation, skips a type that is placed nowhere, and an alert that meets a gone scope is delivered on a fresh one | `PooledAlertEnsureTests` |
+| A scope grain answers open for its binding only while it holds it, an empty activation answers not open, a pool that cannot be asked is not open, and a scope whose home refused its binding is closed by its grain | `GrainTypeScopesTests` (the grain half: a refused binding closes its scope and later probes answer not held), `ObserverHostCallerTests` (the marking half: only an `instance_unknown` answer of the home marks the binding). No test drives the two together through a real home |
+| A pooled type's trigger lies in the leader lane and is armed by the leader loop only | `TriggerLanesTests`, `TriggerLoopTests` |
+| The probes of a pass run together and are bound, a probe that gives no answer restarts nothing, and a trigger whose grain answered that it does not hold the arm is restarted in the same pass | `TriggerLoopTests` |
+| A home that registers again under the same replica id with another incarnation is lost at once, and a binding that was refused by its home or forgotten leaves no state | `HomeLossWatchTests`, `GrainTypeScopesTests`, `ObserverHostCallerTests` |
+| A registration round that succeeded asks the trigger host for a sync, and one that failed does not | `PoolObserverRegistrarTests` |
+| A type is released through the cluster in every connected pool when it is uninstalled and in the pools it left when it moved | `PoolTypeReleasesTests` |
+| A slot starts ensuring only once its replacement is committed | `SystemAlertBusPooledSlotTests` |
+| An alert raised while the silo is away is delivered after the pool connects again | `PoolHostAlertsAcrossReplicasTests`, `PooledAlertEnsureTests` |
+| A pooled trigger is armed by the trigger host in a scope grain, fires, and is armed again by the next ensure after its silo was lost | `PoolHostTriggerLaneTests` (a real silo, two backend replicas and PostgreSQL) |
+| An alert raised at either replica reaches the pooled subscriber of the type, and the subscriber is activated again after its silo was lost | `PoolHostAlertsAcrossReplicasTests` (a real silo, two backend replicas and PostgreSQL) |
 
 ### The workflow trigger types of a pooled type are registered from the manifest
 
@@ -3012,95 +3030,90 @@ shape leaves them registered. A name that is missing, longer than `PoolCallLimit
 twice refuses that subscriber alone, logged at Error with the name cut. The grant of the slot names the class by the
 last segment of its full name.
 
-A slot of a pooled type holds a `PooledAlertSubscriber` built on the slot's facade. Building it calls no pool.
-`OnAlertRaisedAsync` puts the alert into the subscriber's queue and returns, so a publish never waits for a pool and
-the other slots are reached at once. An alert of a pooled subscriber is lost when the queue holds 64 alerts (the new one
-is dropped
-and a Warning names the owner, the class and the issue code, never the message), when no replica is published within
-30 s of the pump taking it, or when the slot is replaced or withdrawn while alerts wait. A delivery that was in flight
-when the pool died, one that fails and one that times out are not retried: an alert reaches the class at most once.
-Alerts of one slot are delivered in the order they were published.
+A slot of a pooled type holds a `PooledAlertSubscriber` built on the slot's facade. Building it calls no pool and
+starts the slot's ensure loop. `OnAlertRaisedAsync` puts the alert into the subscriber's queue and returns, so a publish
+never waits for a pool and the other slots are reached at once. An alert of a pooled subscriber is lost when the queue
+holds 64 alerts (the new one is dropped and a Warning names the owner, the class and the issue code, never the message),
+when its type is not assigned to a pool, when its pool does not connect within 30 s of the pump taking it, or when the slot is replaced
+or withdrawn while alerts wait. A delivery that was in flight when the pool died, one that fails and one that times out
+are not retried, except as the next paragraph says: an alert reaches the class at most once. Alerts of one slot are
+delivered in the order they were published.
 
-The first alert starts the slot's pump, which takes one alert at a time. With no scope, or with one that is no longer
-running, it opens a type scope for the owner with the slot's facade and activates the class (`plugin.alert.activate`),
-once for the scope, and then delivers (`plugin.alert.deliver`); each of the three calls is bound by 30 s and the pump's
-calls share one token. When no replica of the type's pool is published, for example between a pool's loss and its
-return, the pump waits for one for at most `PooledAlertSubscriber.DeliveryBound` (30 s, measured with the
-subscriber's `TimeProvider`) for that alert, while the alerts behind it stay queued; the bound covers the wait until a
-replica is published, and the wait ends when the subscriber is retired. When the bound passes with no replica the alert
-is dropped with a Warning. A failed open, activation or delivery drops that alert and logs a Warning with the owner, the
-class, the issue code, the failure's code and the exception's type, never the pool's message, which is the subscriber's
-exception text and can quote the alert; the next alert tries again, with a new scope when the activation failed or the
-pool was lost. An ended scope is closed in the background.
+Every replica holds its own slots and delivers the alerts its own bus publishes, each into its own scope grain of the
+type's pool. A plugin author sees that: with more than one backend replica each replica activates its own copy of a
+subscriber and delivers only the alerts that replica raised, so a subscriber that keeps state sees a share of the alerts
+of the installation, not all of them. A replica forwards nothing to another, so an alert reaches the subscriber of the replica that raised it
+whichever replica holds the trigger host, and an alert that more than one replica publishes is delivered once for each
+publishing replica.
 
-A backend that does not host the pool keeps its slots too. When the pump takes an alert while this backend holds no
-session of the pool and `IPoolHostRule` holds, the alert is forwarded to the owner of the pool's host key as
-`alert.deliver` of the kind `plugin.pool-type-forward` with the class name and the
-alert, bounded by `PooledAlertSubscriber.DeliveryBound`, and the host's alert bus puts it into the queue of its slot of the
-same plugin type and class name and answers once it is queued: `queued`, `full` when that queue holds 64 alerts, or `no-slot` when the host
-has no slot of the name or no current subscriber in it. Anything but `queued`, and every failure of the forward, is dropped
-with a Warning that names the class and the issue code and the outcome, never the message, and nothing is sent again.
-Where no replica owns the key, the forward ends `not_pool_host` and the alert is dropped with that Warning. An alert that was forwarded here is never
-forwarded again: when this backend does not host the pool by the time the pump takes it (it may be restarting), it is dropped with one
-Warning that names the pool. A forward in flight holds the queue of
-its subscriber behind it for at most the bound, and nothing else limits it. The order of alerts is not kept across
-backends, and an alert that more than one backend publishes is delivered once for each publishing backend.
+The slot keeps its scope alive by one idempotent ensure, which runs when the slot is built and every 30 s
+(`PooledAlertSubscriber.EnsureInterval`, measured with the subscriber's `TimeProvider`). The ensure holds the slot's scope
+gate and does what the delivery does before it sends: with a scope that is running, in the pool the type is assigned to
+and, for the ensure only, answers open when its grain is asked (`ITypeScopeGrain.IsOpen`), it does nothing. With no scope,
+or with one that is not running, that sits in another pool than the type's or that the grain no longer holds because its
+activation was lost, it closes the old scope in the background, opens a type scope of the owner with the slot's facade
+and activates the class (`plugin.alert.activate`). A type that is not assigned to a pool is skipped. A failed ensure logs a
+Warning with the owner, the class, the failure's code and the exception's type, once for each change of the code, and the
+next ensure tries again.
+
+The first alert starts the slot's pump, which takes one alert at a time and holds the same gate. It gets the slot's scope
+as the ensure does, without asking the grain, and delivers (`plugin.alert.deliver`); each of the three calls is bound by
+30 s and the pump's calls share one token. A delivery that the pool answers `instance_unknown` because the grain lost
+its activation since the last ensure closes that scope and opens, activates and delivers once more on a new one. A delivery that meets a pool that is not
+connected waits once for the pool to connect, at most `PooledAlertSubscriber.DeliveryBound` (30 s, measured with the
+subscriber's `TimeProvider`), and then tries again; when the pool does not connect within the bound the alert is dropped
+with a Warning. These two are the only deliveries that are repeated. A failed open, activation or delivery otherwise drops that alert and logs a
+Warning with the owner, the class, the issue code, the failure's code and the exception's type, never the pool's message,
+which is the subscriber's exception text and can quote the alert; the next alert tries again, with a new scope when the
+activation failed or the pool was lost. An ended scope is closed in the background.
 
 When the slot's built subscriber is retired, by a replace, a permission rebuild, a withdrawal or the bus's disposal, the
-bus waits for the deliveries in progress on the slot, which for a pooled slot are the enqueues, then awaits the
-subscriber's dispose for at most 30 s, and only then disposes the facade, which the pool may still deliver to or close
-on. The dispose cancels the call in flight, so the alert already taken from the queue does not reach the class after the
-swap, drops what is queued (one Information line with the count) and closes the scope, in which the pool disposes the
-subscriber.
+bus waits for the deliveries in progress on the slot, then awaits the subscriber's dispose for at most 30 s, and only
+then disposes the facade, which the pool may still deliver to or close on. The dispose stops the ensure loop, cancels the
+call in flight, so the alert already taken from the queue does not reach the class after the swap, drops what is queued
+(one Information line with the count) and closes the scope, in which the pool disposes the subscriber.
 
 ### The backend arms a pooled trigger in a type scope
 
 The factory of a pooled trigger type creates a `PooledTriggerPlugin` for each arm the trigger sync lane builds. `Create`
-opens nothing; `StartAsync` is the arm. A trigger type of a pool is in the host lane: the replica that holds the pool's
-session arms it, whichever replica holds the `trigger-host` kind, and the type's other replicas arm nothing ([the
-lanes](automation.md#triggers-lie-in-three-lanes-feed-host-and-leader)). The lane's 5 s start bound, the abandon of a
-late start, the grant checks and the arm alert (`automation.trigger_unarmed` for a leader-lane type,
-`automation.pooled_trigger_unarmed` for a host-lane type, after 30 s and two passes) apply to it as to any trigger. The
-5 s bound covers more than the plugin's `StartAsync`: `StartAsync` of the backend's trigger first opens the scope, which
-hashes the assembly in the backend and, for the first arm on a new pool process, verifies the type there ([the pool
-verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)) and loads the assembly in the
-fresh process. That first arm can therefore outlast the bound, once for each new pool process; the lane cancels it,
-closes its scope and arms the trigger again at the next pass. When the trigger type's pool has no published replica here
-and the replica is not refused as the wrong one, `StartAsync` fails at once with `session_ended` and the text "The pool
-'{id}' that runs this plugin is not connected." and never waits for one; a start that fails because the pool ended while
-it ran fails the same way. The failure carries the pool, and the lane logs the first such failure of a trigger's stretch
-as one Information line, "Trigger {TriggerId} ({TriggerTypeId}) waits for the pool {PoolId}, which is not connected. It
-is armed when the pool is back.", and the repeats as Debug, with no Error and no exception object; its set of waiting
-triggers is cleared where the trigger arms, where its start fails for another reason and where its start exceeds the
-start bound. The arm failure and the alert `automation.trigger_unarmed` keep their 30 s and two-pass bound. One waiter
-per pool asks the lane for a sync when a replica of that pool is published, so the failed starts of one pool share its
-waiter and a start for another pool has its own; it outlives the arm that started it and ends when the host stops, so a
-pool that is back re-arms the triggers without an alert. A start that is refused as not the pool's host, because
-its replica holds no session of a pool that another replica hosts, starts no waiter: a refusal reaches the host lane
-only in a race, the lane logs it at Information with the refusal's text, and the replica that hosts the pool arms the
-trigger. The every-replica service also observes the pool publications for the lifetime of its loop, so a host-lane
-trigger arms when its pool's session is admitted without waiting for the next pass.
+opens nothing; `StartAsync` is the arm. A trigger type of a pool is in the leader lane: the trigger host arms it, whichever
+replica holds a session of the pool, and every other replica arms nothing ([the
+lanes](automation.md#triggers-lie-in-two-lanes-feed-and-leader)). The lane's 5 s start bound, the abandon of a late
+start, the grant checks and the arm alert (`automation.trigger_unarmed`, after 30 s and two passes) apply to it as to any
+trigger. The 5 s bound covers more than the plugin's `StartAsync`: `StartAsync` of the backend's trigger first opens the
+scope grain, which hashes the assembly in the backend and, for the first arm on a new pool process, verifies the type
+there ([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)) and loads the
+assembly in the fresh process. That first arm can therefore outlast the bound, once for each new pool process; the lane
+cancels it, closes its scope and arms the trigger again at the next pass. When the trigger type's pool is not connected
+to this replica, `StartAsync` fails at once with `pool_not_running` and the text "The pool '{id}' that runs this plugin is
+not connected." and never waits for it. The failure carries the pool, and the lane logs the first such failure of a
+trigger's stretch as one Information line, "Trigger {TriggerId} ({TriggerTypeId}) waits for the pool {PoolId}, which is
+not connected. It is armed when the pool is back.", and the repeats as Debug, with no Error and no exception object; its
+set of waiting triggers is cleared where the trigger arms, where its start fails for another reason and where its start
+exceeds the start bound. The arm failure and the alert `automation.trigger_unarmed` keep their 30 s and two-pass bound.
+The every-replica service wakes the lane's sync when a pool connects to this replica, so a pool that is back arms its
+triggers without waiting for the next pass and without an alert.
 
 A pooled trigger whose `StartAsync` never returns does not stay unarmed. At the lane's 5 s
 bound the backend's arm call is cancelled, the plugin is disposed and the next pass arms the trigger again, so the
 trigger is retried at every pass and each try leaves its hung start in the pool until the pool restarts. The arm alert
 names it after 30 s and two passes.
 
-An armed trigger holds one type scope of its plugin type, opened with the owner's assembly path and the trigger's id as
-the scope's subject (the `__triggerId` of the configuration the lane passes). The scope's host services hold a logger
-only, writing to the pool's log with the category `Plugin.<plugin type id>.<trigger id>`: no facade and no egress gate, and every other member answers
-with a message that names a workflow trigger. A client the trigger builds
-itself reaches the network from the pool process, with its pool's network (the network its operator gives it). The
-plugin records the arm (the binding and the lane's `TriggerContext`) before it sends anything, because a trigger may
-fire before its arm call returns, and then sends `plugin.trigger.arm` with the decrypted configuration, the owner's user
-id, the owner `PoolOwners.Type` and a deadline of 30 s. A failed or cancelled arm call removes the record and starts the
-close of the scope, which stops and disposes whatever the pool kept, also an arm the pool answered after the lane gave
+An armed trigger holds one scope grain of its plugin type, opened with the owner's assembly path and the trigger's id as
+the scope's subject (the `__triggerId` of the configuration the lane passes), as the scope kind `Trigger`. The scope's
+host services hold a logger only, writing to the pool's log with the category `Plugin.<plugin type id>.<trigger id>`: no
+facade and no egress gate, and every other member answers with a message that names a workflow trigger. A client the
+trigger builds itself reaches the network from the pool process, with its pool's network (the network its operator gives
+it). The plugin records the arm (the binding and the lane's `TriggerContext`) before it sends anything, because a trigger
+may fire before its arm call returns, and then sends `plugin.trigger.arm` with the decrypted configuration, the owner's
+user id, the owner `PoolOwners.Type` and a deadline of 30 s. A failed or cancelled arm call removes the record and starts
+the close of the scope, which stops and disposes whatever the pool kept, also an arm the pool answered after the lane gave
 up ([a workflow trigger runs in a type scope][trigger-scope]); the plugin keeps that one close, and its dispose awaits
 it, because the lane awaits an old arm's dispose before it starts the successor.
 
-`StopAsync` marks the arm stopped first and then sends `plugin.trigger.stop` with the same owner and a deadline of the
+`StopAsync` marks the arm stopped first and then, unless the trigger is known lost, sends `plugin.trigger.stop` with the same owner and a deadline of the
 lane's 30 s lifecycle budget plus 10 s. `DisposeAsync` removes the record and awaits the close of the scope. On a scope
-that is not running (it ended, or its replica is no longer published), both do their local part, send nothing and log
+that is not running (it ended, or its pool is not connected), both do their local part, send nothing and log
 nothing. The lane runs the arm, the stop and the close under its pass lock, as it does for every trigger; [the backend
 never blocks on a pool call](constraints.md#the-backend-never-blocks-on-a-pool-call) names it as the one serialized
 pass a pool call runs in.
@@ -3116,15 +3129,27 @@ nothing and writes no log line: a fire made while the arm is stopping is dropped
 the lane built, which applies the lane's checks (abandon, eligibility, the owner's view, deduplication and the run gate)
 and the payload bounds. The handler takes no lock of the lane.
 
-A lost or replaced pool replica ends the scope: loss recovery unbinds the bindings of the replica and cancels the
-scope's `Ended` token. The callback marks the arm lost (`ILosableTrigger.IsLost`), asks the waiter above to wait for a
-replica and returns at once. A trigger also reports itself lost while its scope no longer runs (its replica is not
-published, or its `Ended` token is cancelled) and it was not retired by a failed start or a dispose, so an arm whose
-binding the recovery missed is still restarted. At its next pass the lane treats an active arm that reports itself lost
-as an arm whose identity changed: it stops it (locally), disposes it and starts it again in the same pass. A restart
-that fails because the pool is not back yet is recorded as any failed start, is tried again at the next pass and raises
-its alert only after the existing bound; each such pass logs the failed start at Error until the waiter's sync finds the
-pool published.
+The lane keeps an armed pooled trigger by one idempotent ensure, its pass. At each pass the lane asks every armed trigger
+that reports itself losable (`ILosableTrigger.IsLostAsync`) whether it is lost, and treats a lost trigger as an arm whose
+identity changed: it stops it (locally), disposes it and starts it again in the same pass. A pooled trigger is lost when
+its binding ended (the scope's `Ended` token was cancelled, which the trigger's own dispose does and a lost pool client does not)
+and it was not retired by a failed start or a dispose; when the type's assignment names another pool than the one the
+scope was opened in, which leaves the old scope to be closed by the stop; and when its scope grain answers that
+it does not hold the binding (`PooledScope.ProbeAsync`, bound by 5 s). A grain that was deactivated empty by a lost silo
+or a pool restart answers that it does not hold it. A pool that is not connected, or does not answer within the bound,
+leaves the state of the scope unknown: the trigger is kept, and the first answer after the pool is back decides. The
+backend keeps no copy of the pool's state, and asks the grain whenever it needs it. The lane asks every armed pooled
+trigger at the start of the pass, all together and each bound by 5 s, so a pool that does not answer delays a pass by
+that bound once, whatever number of triggers it holds, and restarts only the triggers whose grain answered that it does
+not hold the arm.
+A restart that fails because the pool is not back yet is recorded as any failed start, is tried again at the next pass
+and raises its alert only after the existing bound.
+
+A trigger host that moves to another replica leaves the old replica's scopes open until that replica stops them: a
+graceful loss of the kind stops its armed triggers, closing their scopes, and a replica that is gone has its bindings'
+home lost, which the pool reads in its registry and answers by closing every scope the replica homed. The new trigger host
+opens scopes of its own. A fire made in the pool by a scope whose home no longer holds its binding is answered
+`instance_unknown` and ends the scope in the pool.
 
 ### A pooled plugin's host services
 
@@ -4086,7 +4111,7 @@ pool, `PluginInstanceGrain` and `TypeScopeGrain` (both `[Reentrant]`) dispatch i
 grain serves the instance targets (input, sink, health, menu and the endpoint sets of an instance) and the scope grain the
 type targets (blocks, flows, triggers, alert subscribers). The lifecycle targets (`plugin.describe`, `plugin.create`,
 `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.drain.capture`, `plugin.drain.restore`) and the scope-management targets (`plugin.scope.open`, `plugin.scope.close`,
-`plugin.type.release`) are registered in a third registry that no `Call` reaches; it is reserved for the grains' lifecycle methods. A target of the other kind, or a lifecycle target, answers `target_unknown`. Each grain kind answers `busy` beyond the session's inbound limit. The instance grain
+`plugin.type.release`) are registered in a third registry that no `Call` reaches; it is reserved for the grains' lifecycle methods (the release is `IPoolSupervisorGrain.ReleaseType`). A target of the other kind, or a lifecycle target, answers `target_unknown`. Each grain kind answers `busy` beyond the session's inbound limit. The instance grain
 rewrites the request before the handler runs: a request that names another `instanceId` than the grain's key, in any
 spelling of the property name, or is not a JSON object, is refused as `malformed_request`, and the grain's own id is
 written into the request, so the handler never sees another one. The scope grain hands its subject and type to the

@@ -11,6 +11,7 @@ using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging.Declarations;
@@ -152,9 +153,12 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         var raised = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => open.WaitAsync(Guard));
         await scopeHost.ClosedAsync().WaitAsync(Guard);
         release.SetResult();
+        await scopeHost.ClosedAsync().WaitAsync(Guard);
 
+        var binding = JsonSerializer.Deserialize(scopeHost.Opened.Single().Opening, PoolPluginJson.Default.OpenScopeRequest)!.BindingId;
         raised.Should().NotBeNull();
-        scopeHost.Closed.Should().ContainSingle();
+        scopeHost.Closed.Should().OnlyContain(closed => closed == binding).And.HaveCount(2, "the close that met the open in flight, and the close of the guard when the open finished");
+        scopeHost.Events.Should().Equal("closed:" + binding.ToString("N"), "opened", "closed:" + binding.ToString("N"));
         scopes.OpenAssemblyPaths().Should().BeEmpty();
     }
 
@@ -194,6 +198,72 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         second.IsRunning.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task A_scope_answers_open_while_its_grain_holds_it_and_not_open_once_the_pool_dropped_it()
+    {
+        var scopes = Scopes();
+        judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns((PooledTypeRefusal?)null);
+        await using var scope = await scopes.OpenAsync(Request(), CancellationToken.None).WaitAsync(Guard);
+
+        var whileHeld = await scope.ProbeAsync(CancellationToken.None).WaitAsync(Guard);
+        await client.GetGrain<ITypeScopeGrain>(ScopeKeys.Of(TypeId, scope.BindingId)).Close(scope.BindingId).WaitAsync(Guard);
+        var afterDropped = await scope.ProbeAsync(CancellationToken.None).WaitAsync(Guard);
+
+        whileHeld.Should().Be(ScopeState.Open);
+        afterDropped.Should().Be(ScopeState.Gone, "the grain no longer holds the binding, as after a lost activation");
+    }
+
+    [Fact]
+    public async Task An_activation_that_was_never_opened_answers_not_open_for_any_binding()
+    {
+        var grain = client.GetGrain<ITypeScopeGrain>(ScopeKeys.Of(TypeId, Guid.NewGuid()));
+
+        (await grain.IsOpen(Guid.NewGuid()).WaitAsync(Guard)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_scope_whose_pool_client_is_not_connected_is_unreachable_and_not_gone()
+    {
+        var real = EnvelopeCluster.ClientsOf(client);
+        var connected = true;
+        var clients = Substitute.For<IPoolClients>();
+        clients.For(Arg.Any<string>()).Returns(_ => connected ? real.For(EnvelopeCluster.PoolId) : new PoolClientResult.NotConnected("gone"));
+        var scopes = Scopes(clients);
+        judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns((PooledTypeRefusal?)null);
+        await using var scope = await scopes.OpenAsync(Request(), CancellationToken.None).WaitAsync(Guard);
+        connected = false;
+
+        (await scope.ProbeAsync(CancellationToken.None).WaitAsync(Guard)).Should().Be(ScopeState.Unreachable);
+    }
+
+    [Fact]
+    public async Task A_scope_whose_backend_process_was_replaced_under_the_same_replica_id_is_closed_without_waiting_for_the_registration_to_expire()
+    {
+        var scopes = Scopes();
+        judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns((PooledTypeRefusal?)null);
+        await using var scope = await scopes.OpenAsync(Request(), CancellationToken.None).WaitAsync(Guard);
+        cluster.Runtime.Homes.Settle(new Dictionary<string, string> { ["replica-a"] = "incarnation-a" });
+
+        cluster.Runtime.Homes.Settle(new Dictionary<string, string> { ["replica-a"] = "incarnation-b" });
+        await scopeHost.ClosedAsync().WaitAsync(Guard);
+
+        scopeHost.Closed.Should().Contain(scope.BindingId);
+    }
+
+    [Fact]
+    public async Task A_scope_whose_home_answered_that_it_does_not_know_the_binding_is_closed_by_its_grain()
+    {
+        var scopes = Scopes();
+        judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns((PooledTypeRefusal?)null);
+        await using var scope = await scopes.OpenAsync(Request(), CancellationToken.None).WaitAsync(Guard);
+
+        cluster.Runtime.Homes.Refused(scope.BindingId);
+        await scopeHost.ClosedAsync().WaitAsync(Guard);
+
+        scopeHost.Closed.Should().Contain(scope.BindingId);
+        (await scope.ProbeAsync(CancellationToken.None).WaitAsync(Guard)).Should().Be(ScopeState.Gone);
+    }
+
     private GrainTypeScopes Scopes(IPoolClients? clients = null)
     {
         var assignments = new FixedPoolAssignments();
@@ -209,6 +279,7 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
             judge,
             new PoolFailures(),
             "replica-a",
+            "incarnation-a",
             NullLogger<GrainTypeScopes>.Instance);
     }
 

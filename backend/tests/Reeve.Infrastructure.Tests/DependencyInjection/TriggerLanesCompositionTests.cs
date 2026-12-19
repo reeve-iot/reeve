@@ -52,17 +52,16 @@ public sealed class TriggerLanesCompositionTests
         services.RemoveAll<ObservationRedisConnection>();
         services.AddSingleton(new ObservationRedisConnection(Substitute.For<IConnectionMultiplexer>()));
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        services.AddSingleton(Substitute.For<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>());
         await using var provider = services.BuildServiceProvider();
 
-        var lanes = provider.GetRequiredService<TriggerLanes>();
         provider.GetRequiredService<TriggerSyncRunner>().Should().NotBeNull();
         provider.GetRequiredService<TriggerHostOwnedUnit>().Should().NotBeNull();
         services.Should().ContainSingle(descriptor =>
             descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType == typeof(FeedDrivenTriggerHostedService));
         ActivatorUtilities.CreateInstance<FeedDrivenTriggerHostedService>(provider).Should().NotBeNull();
-        lanes.IsClustered.Should().Be(clustered);
-        lanes.LaneOf("Cron").Should().Be(TriggerLane.Leader);
-        lanes.LaneOf("StateChange").Should().Be(TriggerLane.Feed);
+        TriggerLanes.LaneOf("Cron").Should().Be(TriggerLane.Leader);
+        TriggerLanes.LaneOf("StateChange").Should().Be(TriggerLane.Feed);
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

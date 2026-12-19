@@ -460,7 +460,7 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         var second = await BackendAsync("replica-a");
         var observers = new RegistryHostObservers(second.Client, EnvelopeCluster.PoolId);
 
-        (await observers.LiveAsync(CancellationToken.None).WaitAsync(Guard)).Should().BeNull();
+        (await observers.IncarnationsAsync(CancellationToken.None).WaitAsync(Guard)).Should().BeNull();
         (await observers.FindAsync("replica-b", CancellationToken.None).WaitAsync(Guard)).Should().NotBeNull();
         await second.Client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId).Unregister("replica-b").WaitAsync(Guard);
 

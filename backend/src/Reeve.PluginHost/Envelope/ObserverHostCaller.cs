@@ -28,7 +28,7 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
             return Read(new CallResult.Unreachable(), responseInfo);
         }
 
-        var lost = home is null ? CancellationToken.None : homes.LostOf(home);
+        var lost = options.Binding is { } owned ? homes.LostOfBinding(owned) : home is null ? CancellationToken.None : homes.LostOf(home);
 
         var result = await lanes.RunAsync(
             options.Lane,
@@ -40,8 +40,19 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
                 var call = EnvelopeSend.Start(token => SendAsync(new HostCall(options.Binding, target, payload, remaining, home), home, token), remaining, clock, cancellationToken, lost);
                 return (call.Result, call.Settled);
             }).ConfigureAwait(false);
+        if (options.Binding is { } binding && HomeDoesNotKnow(result))
+        {
+            homes.Refused(binding);
+        }
+
         return Read(result, responseInfo);
     }
+
+    private static bool HomeDoesNotKnow(CallResult result) => result switch
+    {
+        CallResult.Failed failed => failed.Fault.Code == PluginCallCodes.InstanceUnknown,
+        _ => false,
+    };
 
     private string? HomeOf(PoolCallOptions options) => options.Route switch
     {

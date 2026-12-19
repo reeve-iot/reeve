@@ -156,7 +156,7 @@ internal sealed class PooledPartsRig : IDisposable
             new SafeModeState(safeMode, safeMode ? "test" : null), InertTriggerServices.Create(), Assignments, AlertSubscribers, Gate, Log, bootOwners ?? []);
 
     public PooledTypeRelease Release(IPooledScopes scopes, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
-        new(scopes, InertTypeVerification.Instance, registrar, TriggerTypes, Reloader, log);
+        new(new SessionPoolTypeReleases(scopes), InertTypeVerification.Instance, registrar, TriggerTypes, Reloader, log);
 
     public NativeRegistrar NativeRegistrar(PooledPartsRegistrar parts, IPooledTypeVerification? verification = null) =>
         new(

@@ -23,6 +23,8 @@ internal interface IPoolScopeGrains
     Task<CallResult> OpenAsync(string key, ScopeOpen open);
 
     Task CloseAsync(string key, Guid binding);
+
+    Task<bool> IsOpenAsync(string key, Guid binding);
 }
 
 internal sealed class ClusterClientScopeGrains(IGrainFactory grains) : IPoolScopeGrains
@@ -30,4 +32,6 @@ internal sealed class ClusterClientScopeGrains(IGrainFactory grains) : IPoolScop
     public Task<CallResult> OpenAsync(string key, ScopeOpen open) => grains.GetGrain<ITypeScopeGrain>(key).Open(open);
 
     public Task CloseAsync(string key, Guid binding) => grains.GetGrain<ITypeScopeGrain>(key).Close(binding);
+
+    public Task<bool> IsOpenAsync(string key, Guid binding) => grains.GetGrain<ITypeScopeGrain>(key).IsOpen(binding);
 }

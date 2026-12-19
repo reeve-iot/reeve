@@ -256,6 +256,7 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
             judge,
             new PoolFailures(),
             replicaId,
+            "incarnation-a",
             NullLogger<GrainTypeScopes>.Instance);
         var backend = new Backend(scopes, bindings, handles, observer, secrets, scripts);
         backends.Add(backend);
@@ -306,6 +307,8 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
             }
 
             public Task CloseAsync(string key, Guid binding) => inner.CloseAsync(key, binding);
+
+            public Task<bool> IsOpenAsync(string key, Guid binding) => inner.IsOpenAsync(key, binding);
         }
     }
 }

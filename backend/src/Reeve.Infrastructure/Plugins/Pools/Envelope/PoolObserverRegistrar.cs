@@ -3,6 +3,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Orleans;
 using Reeve.Application.Bootstrap;
+using Reeve.Infrastructure.Automations;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Cluster;
@@ -23,6 +24,8 @@ internal sealed partial class PoolObserverRegistrar(
     IPoolClientRemovals removals,
     PoolHostObservers observers,
     IReplicaIdentity replica,
+    ReplicaProcessIdentity process,
+    AutomationTriggerReloader triggerReloader,
     Func<(string Host, int Port)?> egressEndpoint,
     IReplicaPhase phase,
     ISafeModeState safeMode,
@@ -130,9 +133,10 @@ internal sealed partial class PoolObserverRegistrar(
             using var limit = new CancellationTokenSource(HostRegistryTimings.RegisterInterval, clock);
             using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
             var reference = ReferenceFor(pool, observers.For(pool.PoolId));
-            var registration = new BackendRegistration(replica.ReplicaId, AddressOf(egressEndpoint()), reference);
+            var registration = new BackendRegistration(replica.ReplicaId, AddressOf(egressEndpoint()), reference, process.Local.ProcessId.ToString("N"));
             await pool.Client.GetGrain<IHostRegistryGrain>(pool.PoolId).Register(registration).WaitAsync(bound.Token).ConfigureAwait(false);
             registered.GetOrAdd(pool.PoolId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+            triggerReloader.RequestSyncHere();
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {

@@ -55,6 +55,43 @@ public sealed class HomeLossWatchTests
     }
 
     [Fact]
+    public async Task A_home_that_registers_again_under_the_same_id_with_another_incarnation_is_lost_at_once_and_the_new_incarnation_is_not()
+    {
+        var old = Guid.NewGuid();
+        homes.Remember(old, "replica-a", "incarnation-1");
+        observers.Live = ["replica-a"];
+        observers.Incarnations = new Dictionary<string, string> { ["replica-a"] = "incarnation-1" };
+        await watch.SettleAsync(CancellationToken.None);
+        var oldLoss = homes.LostOf("replica-a", "incarnation-1");
+        oldLoss.IsCancellationRequested.Should().BeFalse();
+
+        observers.Incarnations = new Dictionary<string, string> { ["replica-a"] = "incarnation-2" };
+        await watch.SettleAsync(CancellationToken.None);
+        var restarted = Guid.NewGuid();
+        homes.Remember(restarted, "replica-a", "incarnation-2");
+        await watch.SettleAsync(CancellationToken.None);
+
+        oldLoss.IsCancellationRequested.Should().BeTrue("the process that opened the scope is gone although its replica id is registered");
+        homes.LostOfBinding(restarted).IsCancellationRequested.Should().BeFalse();
+        homes.HomeOf(old).Should().Be("replica-a", "routing keeps the replica id");
+    }
+
+    [Fact]
+    public async Task A_refusal_of_a_binding_that_was_never_remembered_or_was_forgotten_leaves_nothing_behind()
+    {
+        var never = Guid.NewGuid();
+        var forgotten = Guid.NewGuid();
+        homes.Remember(forgotten, "replica-a");
+        homes.Forget(forgotten);
+
+        homes.Refused(never);
+        homes.Refused(forgotten);
+
+        homes.RefusedOf(never).IsCancellationRequested.Should().BeFalse();
+        homes.RefusedOf(forgotten).IsCancellationRequested.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_call_with_a_deadline_is_left_to_its_deadline_when_its_home_leaves()
     {
         var binding = Guid.NewGuid();

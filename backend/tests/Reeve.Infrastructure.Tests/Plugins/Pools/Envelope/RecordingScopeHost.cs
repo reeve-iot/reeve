@@ -9,6 +9,7 @@ internal sealed class RecordingScopeHost : IScopeHost
     private readonly List<(byte[] Opening, bool Describe)> opened = [];
     private readonly List<Guid> closed = [];
     private readonly List<string> events = [];
+    private readonly List<string> released = [];
     private PoolCallException? refusal;
     private ReadOnlyMemory<byte> answer;
     private readonly SemaphoreSlim entered = new(0);
@@ -108,6 +109,27 @@ internal sealed class RecordingScopeHost : IScopeHost
             events.Add("opened");
             return describe ? answer : ReadOnlyMemory<byte>.Empty;
         }
+    }
+
+    public IReadOnlyList<string> Released
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. released];
+            }
+        }
+    }
+
+    public Task ReleaseAsync(string pluginTypeId, CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            released.Add(pluginTypeId);
+        }
+
+        return Task.CompletedTask;
     }
 
     public Task CloseAsync(Guid bindingId, CancellationToken cancellationToken)

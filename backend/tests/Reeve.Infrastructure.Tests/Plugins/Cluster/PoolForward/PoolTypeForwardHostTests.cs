@@ -17,7 +17,7 @@ public sealed class PoolTypeForwardHostTests
 
     private static PoolTypeForwardRig RigWith(out FakePoolTypeOperation operation, string answer = "{\"done\":true}")
     {
-        operation = FakePoolTypeOperation.Answering(PoolTypeForwardOperations.AlertDeliver, answer);
+        operation = FakePoolTypeOperation.Answering(PoolTypeForwardOperations.PoolAssign, answer);
         return new PoolTypeForwardRig(operations: operation);
     }
 
@@ -101,7 +101,7 @@ public sealed class PoolTypeForwardHostTests
     public async Task A_failure_of_the_operation_is_answered_with_its_code_message_and_data()
     {
         var operation = FakePoolTypeOperation.Failing(
-            PoolTypeForwardOperations.AlertDeliver,
+            PoolTypeForwardOperations.PoolAssign,
             new PooledPluginCallException("plugin_failed", "it threw", new Dictionary<string, string> { ["k"] = "v" }));
         var rig = new PoolTypeForwardRig(operations: operation);
 
@@ -116,7 +116,7 @@ public sealed class PoolTypeForwardHostTests
     [Fact]
     public async Task An_unexpected_failure_is_answered_forward_failed_without_its_text()
     {
-        var operation = FakePoolTypeOperation.Failing(PoolTypeForwardOperations.AlertDeliver, new InvalidCastException("secret detail"));
+        var operation = FakePoolTypeOperation.Failing(PoolTypeForwardOperations.PoolAssign, new InvalidCastException("secret detail"));
         var rig = new PoolTypeForwardRig(operations: operation);
 
         var reply = PoolForwardRig.Answer(await rig.HandleAsync(rig.Request()));
@@ -130,7 +130,7 @@ public sealed class PoolTypeForwardHostTests
     public async Task An_operation_that_outlasts_the_deadline_the_caller_carried_is_answered_deadline_exceeded()
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var operation = new FakePoolTypeOperation(PoolTypeForwardOperations.AlertDeliver, async (_, token) =>
+        var operation = new FakePoolTypeOperation(PoolTypeForwardOperations.PoolAssign, async (_, token) =>
         {
             started.SetResult();
             await Task.Delay(Timeout.Infinite, token);
@@ -152,7 +152,7 @@ public sealed class PoolTypeForwardHostTests
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken seen = default;
-        var operation = new FakePoolTypeOperation(PoolTypeForwardOperations.AlertDeliver, async (_, token) =>
+        var operation = new FakePoolTypeOperation(PoolTypeForwardOperations.PoolAssign, async (_, token) =>
         {
             seen = token;
             started.SetResult();
@@ -197,7 +197,7 @@ public sealed class PoolTypeForwardHostTests
     [Fact]
     public async Task An_answer_that_does_not_fit_the_relay_is_answered_forward_too_large()
     {
-        var operation = FakePoolTypeOperation.Answering(PoolTypeForwardOperations.AlertDeliver, "\"" + new string('z', 2000) + "\"");
+        var operation = FakePoolTypeOperation.Answering(PoolTypeForwardOperations.PoolAssign, "\"" + new string('z', 2000) + "\"");
         var rig = new PoolTypeForwardRig(maxPayloadBytes: 700, operation);
 
         var reply = await rig.HandleAsync(rig.Request());

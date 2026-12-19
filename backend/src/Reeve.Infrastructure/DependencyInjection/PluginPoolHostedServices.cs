@@ -14,7 +14,6 @@ internal static class PluginPoolHostedServices
         services.AddSingleton<HostEndpoints>();
         services.AddSingleton<PooledScopes>();
         services.AddSingleton<IPooledScopes>(sp => sp.GetRequiredService<PooledScopes>());
-        services.AddSingleton<IMisplacedScopes>(sp => sp.GetRequiredService<PooledScopes>());
         services.AddSingleton<IOpenScopePaths>(sp => sp.GetRequiredService<PooledScopes>());
         services.AddSingleton<IOpenScopePaths>(sp => sp.GetRequiredService<GrainTypeScopes>());
         services.AddSingleton<ITypeScopes>(sp => sp.GetRequiredService<GrainTypeScopes>());
@@ -29,6 +28,7 @@ internal static class PluginPoolHostedServices
             sp.GetRequiredService<IPooledTypeJudge>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolCalls>().Failures,
             sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>().ReplicaId,
+            sp.GetRequiredService<Reeve.Infrastructure.Cluster.ReplicaProcessIdentity>().Local.ProcessId.ToString("N"),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GrainTypeScopes>>()));
         return services;
     }

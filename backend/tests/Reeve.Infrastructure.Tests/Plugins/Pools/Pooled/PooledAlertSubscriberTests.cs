@@ -88,23 +88,6 @@ public sealed class PooledAlertSubscriberTests
     }
 
     [Fact]
-    public async Task An_alert_on_a_replica_that_does_not_host_the_pool_is_answered_with_the_refusal_without_the_wait_for_a_replica()
-    {
-        await using var rig = await PooledAlertRig.StartAsync();
-        await rig.Scopes.LosePoolAsync();
-        rig.Scopes.Refusals.RefusingPool(PoolIds.Default, "The plugin type 'scope.fixture' runs in the pool 'default', hosted by replica 'reeve-1'. This replica cannot reach it (not_pool_host).");
-        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
-        var subscriber = rig.NewSubscriber();
-
-        await PublishAsync(subscriber, "front-door");
-        await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(TimeSpan.FromSeconds(60));
-
-        rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound).Should().Be(armed, "the subscriber did not wait for a replica");
-        rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which.Should().Contain("front-door").And.Contain("hosted by replica 'reeve-1'");
-        rig.Activated.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task A_hung_delivery_ends_at_its_bound_and_the_next_alert_is_delivered()
     {
         await using var rig = await PooledAlertRig.StartAsync();
@@ -169,123 +152,6 @@ public sealed class PooledAlertSubscriberTests
         rig.Scopes.Opened.Should().HaveCount(2);
         rig.Scopes.Closed.Single().BindingId.Should().Be(rig.Scopes.Opened.First().BindingId, "a failed activation closes its scope");
         rig.Delivered.Single().BindingId.Should().Be(rig.Scopes.Opened.Last().BindingId);
-    }
-
-    [Fact]
-    public async Task An_alert_raised_while_no_replica_is_published_is_delivered_when_one_is_published()
-    {
-        await using var rig = await PooledAlertRig.StartAsync();
-        var subscriber = rig.NewSubscriber();
-        await rig.Scopes.LosePoolAsync();
-        await rig.Scopes.PassGraceAsync();
-        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
-
-        await PublishAsync(subscriber, "waiting");
-        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
-        rig.Scopes.Opened.Should().BeEmpty();
-        await rig.Scopes.ConnectNewPoolAsync(2);
-        await rig.WaitForDeliveriesAsync(1);
-
-        CodesOf(rig).Should().Equal("waiting");
-        rig.Log.At(LogLevel.Warning).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Alerts_raised_while_no_replica_is_published_are_delivered_in_order()
-    {
-        await using var rig = await PooledAlertRig.StartAsync();
-        var subscriber = rig.NewSubscriber();
-        await rig.Scopes.LosePoolAsync();
-        await rig.Scopes.PassGraceAsync();
-        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
-        var codes = Enumerable.Range(0, 5).Select(index => $"code-{index}").ToArray();
-
-        foreach (var code in codes)
-        {
-            await PublishAsync(subscriber, code);
-        }
-
-        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
-        await rig.Scopes.ConnectNewPoolAsync(2);
-        await rig.WaitForDeliveriesAsync(codes.Length);
-
-        CodesOf(rig).Should().Equal(codes);
-        rig.Scopes.Opened.Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task An_alert_is_dropped_when_no_replica_is_published_within_the_delivery_bound()
-    {
-        await using var rig = await PooledAlertRig.StartAsync();
-        var subscriber = rig.NewSubscriber();
-        await rig.Scopes.LosePoolAsync();
-        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
-
-        await PublishAsync(subscriber, "lost");
-        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
-        rig.Scopes.Time.Advance(PooledAlertSubscriber.DeliveryBound);
-        await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(Guard);
-
-        rig.Scopes.Opened.Should().BeEmpty();
-        rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which
-            .Should().Contain("lost").And.Contain(ScopeRig.TypeId).And.Contain(PooledAlertRig.SubscriberName);
-        await rig.Scopes.PassGraceAsync();
-        await rig.Scopes.ConnectNewPoolAsync(2);
-        await PublishAsync(subscriber, "later");
-        await rig.WaitForDeliveriesAsync(1);
-        CodesOf(rig).Should().Equal("later");
-    }
-
-    [Fact]
-    public async Task An_open_after_the_check_fails_at_once_when_the_pool_that_connects_from_outside_is_lost_in_between()
-    {
-        await using var rig = await PooledAlertRig.StartAsync();
-        var second = rig.Scopes.AddPool("second");
-        await second.PublishAsync();
-        rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
-        var seen = rig.Scopes.Replicas.TryGetLocal("second")!;
-        await second.LoseAsync();
-        var subscriber = rig.NewSubscriber(replicas: new StaleReplicas(rig.Scopes.Replicas, "second", seen));
-
-        await PublishAsync(subscriber, "between");
-        await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(Guard);
-
-        rig.Scopes.Opened.Should().BeEmpty();
-        rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which
-            .Should().Contain("between").And.Contain("open").And.Contain(PluginCallCodes.PoolNotRunning);
-        CodesOf(rig).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_retired_subscriber_stops_waiting_for_a_replica()
-    {
-        await using var rig = await PooledAlertRig.StartAsync();
-        var subscriber = rig.NewSubscriber();
-        await rig.Scopes.LosePoolAsync();
-        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
-        await PublishAsync(subscriber, "waiting");
-        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
-
-        await subscriber.DisposeAsync().AsTask().WaitAsync(Guard);
-
-        rig.Scopes.Opened.Should().BeEmpty();
-        rig.Log.At(LogLevel.Warning).Should().BeEmpty("a retired subscriber does not report a drop");
-        CodesOf(rig).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task OnAlertRaisedAsync_returns_while_the_pump_waits_for_a_replica()
-    {
-        await using var rig = await PooledAlertRig.StartAsync();
-        var subscriber = rig.NewSubscriber();
-        await rig.Scopes.LosePoolAsync();
-        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
-
-        var published = PublishAsync(subscriber, "waiting");
-        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
-
-        published.IsCompletedSuccessfully.Should().BeTrue();
-        CodesOf(rig).Should().BeEmpty();
     }
 
     [Fact]
@@ -403,24 +269,6 @@ public sealed class PooledAlertSubscriberTests
     }
 
     [Fact]
-    public async Task An_alert_for_a_type_in_the_second_pool_is_dropped_after_the_delivery_bound_while_only_default_is_published()
-    {
-        await using var rig = await PooledAlertRig.StartAsync();
-        rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
-        var subscriber = rig.NewSubscriber();
-        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
-
-        await PublishAsync(subscriber, "elsewhere");
-        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
-        rig.Scopes.Time.Advance(PooledAlertSubscriber.DeliveryBound);
-        await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(Guard);
-
-        rig.Scopes.Opened.Should().BeEmpty();
-        rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which
-            .Should().Contain("elsewhere").And.Contain(ScopeRig.TypeId).And.Contain(PooledAlertRig.SubscriberName);
-    }
-
-    [Fact]
     public async Task The_next_alert_after_the_type_moved_is_delivered_in_the_second_pool_through_a_new_scope()
     {
         await using var rig = await PooledAlertRig.StartAsync();
@@ -431,11 +279,9 @@ public sealed class PooledAlertSubscriberTests
         await rig.WaitForDeliveriesAsync(1);
         rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
 
-        var ended = await rig.Scopes.Scopes.EndMisplacedAsync(CancellationToken.None).WaitAsync(Guard);
         await PublishAsync(subscriber, "after");
         await rig.WaitForDeliveriesAsync(2);
 
-        ended.Should().Be(1);
         CodesOf(rig).Should().Equal("before", "after");
         rig.Scopes.OpenedIn.Select(entry => entry.PoolId).Should().Equal(PoolIds.Default, "second");
         rig.Activated.Should().HaveCount(2);

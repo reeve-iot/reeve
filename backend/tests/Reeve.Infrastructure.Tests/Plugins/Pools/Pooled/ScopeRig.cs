@@ -71,7 +71,7 @@ internal sealed class ScopeRig : IAsyncDisposable
         var leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, Lifetime);
         var hostEndpoints = new HostEndpoints(Bindings, loggers.CreateLogger<HostEndpoints>());
         ReplicaWaits = new CountingReplicas(replicas);
-        Arms = new PooledTriggerArms(() => ReplicaWaits, Reloader, Lifetime, NullLogger<PooledTriggerArms>.Instance);
+        Arms = new PooledTriggerArms();
         endpoints =
         [
             new LeaseHostEndpoints(hostEndpoints, leases),

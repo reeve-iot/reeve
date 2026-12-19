@@ -10,4 +10,6 @@ internal sealed class InertScopeHost : IScopeHost
         Task.FromResult(ReadOnlyMemory<byte>.Empty);
 
     public Task CloseAsync(Guid bindingId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task ReleaseAsync(string pluginTypeId, CancellationToken cancellationToken) => Task.CompletedTask;
 }

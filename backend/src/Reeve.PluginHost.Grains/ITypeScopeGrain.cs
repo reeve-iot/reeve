@@ -9,6 +9,9 @@ public interface ITypeScopeGrain : IGrainWithStringKey
     [Alias("Open")]
     Task<CallResult> Open(ScopeOpen open);
 
+    [Alias("IsOpen")]
+    Task<bool> IsOpen(Guid binding);
+
     [AlwaysInterleave, Alias("Close")]
     Task Close(Guid binding);
 

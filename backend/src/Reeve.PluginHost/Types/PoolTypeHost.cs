@@ -210,6 +210,12 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
         }
     }
 
+    Task Envelope.IScopeHost.ReleaseAsync(string pluginTypeId, CancellationToken cancellationToken)
+    {
+        Release(pluginTypeId);
+        return Task.CompletedTask;
+    }
+
     Task Envelope.IScopeHost.CloseAsync(Guid bindingId, CancellationToken cancellationToken) =>
         CloseAsync(bindingId, new TeardownClock(PoolDeadlines.Teardown, timeProvider), cancellationToken);
 

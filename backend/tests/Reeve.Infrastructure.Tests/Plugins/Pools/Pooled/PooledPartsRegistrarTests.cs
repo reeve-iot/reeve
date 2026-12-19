@@ -408,39 +408,6 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         rig.AlertSubscribers.Replacements.Last().Types.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_withdrawn_type_keeps_its_declared_trigger_owner_and_so_its_host_lane_while_the_registry_loses_it()
-    {
-        var owner = rig.Owner(parts: TriggerParts(Trigger("pool-fixture.one")));
-        rig.Assignments.Assign(PooledPartsRig.FixtureTypeId, "assigned");
-        var registrar = rig.Registrar([owner]);
-        await registrar.RegisterBootAsync(CancellationToken.None);
-        var lanes = TestTriggerSync.Lanes(
-            FixedPoolHostRule.Never().SingleCopyHeldHere("assigned"), rig.Assignments, registrar.DeclaredTriggerOwnerOf, clustered: true);
-        lanes.LaneOf("pool-fixture.one").Should().Be(TriggerLane.Host);
-
-        registrar.Withdraw(Refusal(owner, "assigned"));
-        await registrar.Withdrawn(PooledPartsRig.FixtureTypeId).GuardedAsync("the withdrawal");
-
-        rig.TriggerTypes.Find("pool-fixture.one").Should().BeNull();
-        registrar.DeclaredTriggerOwnerOf("pool-fixture.one").Should().Be(PooledPartsRig.FixtureTypeId);
-        lanes.LaneOf("pool-fixture.one").Should().Be(TriggerLane.Host);
-    }
-
-    [Fact]
-    public async Task An_uninstalled_type_has_no_declared_trigger_owner_and_its_trigger_types_lie_in_the_leader_lane()
-    {
-        var owner = rig.Owner(parts: TriggerParts(Trigger("pool-fixture.one")));
-        rig.Assignments.Assign(PooledPartsRig.FixtureTypeId, "assigned");
-        var registrar = rig.Registrar([owner]);
-        await registrar.RegisterBootAsync(CancellationToken.None);
-
-        Uninstall(registrar);
-
-        registrar.DeclaredTriggerOwnerOf("pool-fixture.one").Should().BeNull();
-        registrar.DeclaredTriggerOwnerOf("pool-fixture.other").Should().BeNull();
-    }
-
     private static PooledTypeRefusal Refusal(PooledPartsOwner owner, string poolId) =>
         new(poolId, owner.PluginTypeId, owner.Version, owner.AssemblyPath, PluginCallCodes.DeclarationMismatch, "The plugin does not match its manifest at factory.displayName.");
 

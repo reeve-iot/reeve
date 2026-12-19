@@ -57,6 +57,37 @@ public sealed class ObserverHostCallerTests
         }
     }
 
+    public static TheoryData<CallResult, bool> BindingAnswers => new()
+    {
+        { new CallResult.NotRunning(), false },
+        { new CallResult.Failed(new Fault(PluginCallCodes.InstanceUnknown, "The binding is not bound here.", new Dictionary<string, string>())), true },
+        { new CallResult.Failed(new Fault("host_failed", "the host said no", new Dictionary<string, string>())), false },
+        { new CallResult.Unreachable(), false },
+        { new CallResult.Unconfirmed(), false },
+        { new CallResult.Ok(EmptyAnswer), false },
+    };
+
+    [Theory]
+    [MemberData(nameof(BindingAnswers))]
+    public async Task A_binding_is_refused_by_its_home_only_when_the_home_answers_that_it_does_not_know_it(CallResult result, bool refused)
+    {
+        var homes = new BindingHomes();
+        var bound = Guid.NewGuid();
+        homes.Remember(bound, "replica-b");
+        var observer = new ScriptedObserver((_, _) => Task.FromResult(result));
+        var caller = new ObserverHostCaller(new FixedObservers(observer), homes, TimeProvider.System);
+
+        try
+        {
+            await Ping(caller, new PoolCallOptions(Route: new PoolRoute.Binding(bound)));
+        }
+        catch (PoolCallException)
+        {
+        }
+
+        homes.RefusedOf(bound).IsCancellationRequested.Should().Be(refused);
+    }
+
     [Fact]
     public async Task A_cluster_without_a_registered_observer_is_unreachable()
     {

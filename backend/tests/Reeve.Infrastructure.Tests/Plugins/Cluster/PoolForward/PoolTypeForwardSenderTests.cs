@@ -15,12 +15,12 @@ public sealed class PoolTypeForwardSenderTests
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(10);
 
-    private readonly PoolTypeForwardRig rig = new(operations: FakePoolTypeOperation.Answering(PoolTypeForwardOperations.AlertDeliver, "{\"n\":42}"));
+    private readonly PoolTypeForwardRig rig = new(operations: FakePoolTypeOperation.Answering(PoolTypeForwardOperations.PoolAssign, "{\"n\":42}"));
 
     private Task<JsonElement> Forward(
         TimeSpan? deadline = null, JsonElement? body = null, CancellationToken cancellationToken = default) =>
         rig.Sender.ForwardAsync(
-            rig.Destination, PoolTypeForwardOperations.AlertDeliver, body ?? PoolForwardRig.Json("{}"), deadline ?? TimeSpan.FromSeconds(30), cancellationToken);
+            rig.Destination, PoolTypeForwardOperations.PoolAssign, body ?? PoolForwardRig.Json("{}"), deadline ?? TimeSpan.FromSeconds(30), cancellationToken);
 
     private void RouterAnswers(OwnerAnswer answer) => rig.RouterAnswers(answer);
 
@@ -46,7 +46,7 @@ public sealed class PoolTypeForwardSenderTests
         var request = PoolTypeForwardWire.ReadRequest(payload);
         (request.Build, request.PoolId, request.PluginTypeId, request.Operation, request.DeadlineMilliseconds).Should().Be((
             Reeve.PluginHost.Protocol.PoolBuild.Current, PoolTypeForwardRig.PoolId, PoolTypeForwardRig.PluginTypeId,
-            PoolTypeForwardOperations.AlertDeliver, 9000L));
+            PoolTypeForwardOperations.PoolAssign, 9000L));
         request.Body.GetRawText().Should().Be("{\"q\":1}");
     }
 

@@ -11,8 +11,12 @@ internal sealed class FixedObservers(IPoolHostObserver? observer) : IHostObserve
 
     public bool Unreadable { get; set; }
 
-    public Task<IReadOnlyList<string>?> LiveAsync(CancellationToken cancellationToken) =>
-        Unreadable ? throw new InvalidOperationException("The registry cannot be read.") : Task.FromResult(Live);
+    public IReadOnlyDictionary<string, string> Incarnations { get; set; } = new Dictionary<string, string>();
+
+    public Task<IReadOnlyDictionary<string, string>?> IncarnationsAsync(CancellationToken cancellationToken) =>
+        Unreadable
+            ? throw new InvalidOperationException("The registry cannot be read.")
+            : Task.FromResult<IReadOnlyDictionary<string, string>?>(Live?.ToDictionary(id => id, id => Incarnations.GetValueOrDefault(id, ""), StringComparer.Ordinal));
 
     public IReadOnlyList<string?> Homes
     {

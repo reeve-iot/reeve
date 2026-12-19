@@ -192,6 +192,8 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             services.AddSingleton(hostTable);
         }
 
+        services.RemoveAll<Reeve.Infrastructure.Plugins.Pools.Pooled.ITypeScopes>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.ITypeScopes>(sp => new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.SessionTypeScopes(sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledScopes>()));
         options.Replace?.Invoke(services);
         return new PoolHostContainer(services.BuildServiceProvider(), logs, options, creates, graceClock, sessionEnds, heartbeat);
     }

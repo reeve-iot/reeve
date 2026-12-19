@@ -9,7 +9,7 @@ public interface IPooledTypeRelease
 }
 
 internal sealed class PooledTypeRelease(
-    IPooledScopes scopes,
+    IPoolTypeReleases releases,
     IPooledTypeVerification verification,
     PooledPartsRegistrar parts,
     TriggerPluginRegistry triggerTypes,
@@ -29,13 +29,13 @@ internal sealed class PooledTypeRelease(
     {
         try
         {
-            await scopes.ReleaseTypeAsync(pluginTypeId, CancellationToken.None).ConfigureAwait(false);
+            await releases.ReleaseEverywhereAsync(pluginTypeId, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             logger.LogWarning(
                 exception,
-                "Releasing the pool's code of the uninstalled plugin type '{PluginTypeId}' failed; it stays loaded until the pool's session ends.",
+                "Releasing the pool's code of the uninstalled plugin type '{PluginTypeId}' failed; it stays loaded until the pool restarts.",
                 pluginTypeId);
         }
     }

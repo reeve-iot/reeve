@@ -9,6 +9,9 @@ public interface IPoolSupervisorGrain : IGrainWithStringKey
     [Alias("Ensure")]
     Task<PoolObserved> Ensure(DesiredInstances desired);
 
+    [Alias("ReleaseType")]
+    Task ReleaseType(string pluginTypeId);
+
     [ReadOnly]
     [Alias("Observe")]
     Task<PoolObserved> Observe();
