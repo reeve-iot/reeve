@@ -40,9 +40,10 @@ Upgrading:
 - **A pooled plugin's device state feeds are served by the pool.** The queue and the handler of a feed subscription run
   in the pool, and every backend replica sends the states it ingests straight to the instance's grain, so the cluster-bus
   channel `pooled_feed_states` and the `feedSubscribed` member of the status section's hosted pools are gone, and a
-  slow handler no longer holds a place of the instance's calls from the backend. An instance holds as many handlers as it
-  subscribes (the limit of 8 is gone), `Subscribe` makes no call and cannot time out, and a handler subscribed after the
-  instance started is known to the backends within 30 s
+  slow handler no longer holds a place of the instance's calls from the backend. Each backend sends every state it
+  ingests to each running pooled instance whose type its own grant lets read that device, and the pool drops what no
+  handler wants, so a handler subscribed at any time gets the next state. An instance holds as many handlers as it
+  subscribes (the limit of 8 is gone), and `Subscribe` makes no call and cannot time out
   ([the state feed of a pooled plugin](docs/operations/running-multiple-replicas.md#the-state-feed-of-a-pooled-plugin)).
 - **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
   replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). The

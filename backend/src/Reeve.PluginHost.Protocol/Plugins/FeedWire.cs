@@ -16,4 +16,6 @@ public sealed record TypedSnapshotWire(
     string DeviceType,
     bool Online,
     IReadOnlyDictionary<string, JsonElement> Properties,
-    DateTimeOffset CapturedAtUtc);
+    DateTimeOffset CapturedAtUtc,
+    Guid StampSourceId,
+    long Version);

@@ -495,9 +495,9 @@ The framework stamps every write with its own clock, so you do not have to order
   handler. The states one backend sends for a device source reach your handler in the order it sent them, and one that
   another state overtook on the way is dropped. The states two backends send for one device have no order between them,
   and the last value your handler got can be older than the stored one: read the current state through
-  `IDeviceReadAccess` when order matters. A state sent while your instance is not running, or before it subscribed, is
-  dropped and the next one arrives. A handler you subscribe after your instance started becomes known to the backends
-  within 30 s, and the states ingested before that are not sent to it. See [the state feed of a pooled plugin](../operations/running-multiple-replicas.md#the-state-feed-of-a-pooled-plugin).
+  `IDeviceReadAccess` when order matters. A typed state carries the version of its source, and one that is not newer than
+  one your handler has seen for that source is dropped, from whichever backend it comes. A state sent while your instance
+  is not running, or before it subscribed, is dropped and the next one arrives, whenever you subscribe. See [the state feed of a pooled plugin](../operations/running-multiple-replicas.md#the-state-feed-of-a-pooled-plugin).
 - The typed snapshot pushed to consumers of the state feed is a flat camelCase property map whose key names are a frozen contract: `state` for gang index 0 and `state_l{index+1}` beyond it, following the Zigbee2MQTT convention. Nothing type-checks them, so a rename breaks every consumer silently. Unmapped properties fill the gaps, re-typed to their declared JSON value kind and never overwriting a key a typed arm already set.
 
 ### Reporting camera motion

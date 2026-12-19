@@ -40,23 +40,6 @@ public sealed class InstanceLifecycleTests
     }
 
     [Fact]
-    public async Task A_running_instance_carries_the_feeds_it_subscribed_to_and_a_confirming_start_reports_one_it_made_later()
-    {
-        var lifecycle = Lifecycle();
-        runtime.Feeds = new DeviceFeeds(true, false, false, ["Lock"]);
-
-        var started = await lifecycle.StartAsync(V1, 1);
-        runtime.Feeds = new DeviceFeeds(true, true, false, ["Lock"]);
-        var confirmed = await lifecycle.StartAsync(V1, 1);
-        runtime.Feeds = null;
-        var dropped = await lifecycle.StartAsync(V1, 1);
-
-        started.Should().BeOfType<InstanceState.Running>().Which.Feeds.Should().BeEquivalentTo(new DeviceFeeds(true, false, false, ["Lock"]));
-        confirmed.Should().BeOfType<InstanceState.Running>().Which.Feeds.Should().BeEquivalentTo(new DeviceFeeds(true, true, false, ["Lock"]));
-        dropped.Should().BeOfType<InstanceState.Running>().Which.Feeds.Should().BeNull();
-    }
-
-    [Fact]
     public async Task A_running_instance_names_the_backend_replica_that_issued_its_current_binding_as_its_home()
     {
         var lifecycle = Lifecycle();
@@ -521,10 +504,6 @@ public sealed class InstanceLifecycleTests
         private readonly Dictionary<string, Exception> failures = [];
 
         public byte[]? Captured { get; set; }
-
-        public DeviceFeeds? Feeds { get; set; }
-
-        public DeviceFeeds? FeedsOf(Guid instanceId) => Feeds;
 
         public void Feed(Guid instanceId, FeedDelivery delivery)
         {

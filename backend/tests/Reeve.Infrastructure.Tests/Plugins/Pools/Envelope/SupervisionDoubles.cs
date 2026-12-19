@@ -93,8 +93,6 @@ internal sealed class ScriptedInstanceRuntime : IInstanceRuntime
     public Task<InstanceCapabilities> CreateAsync(CreateInstanceRequest spec, CancellationToken cancellationToken) =>
         StepAsync("create", spec.InstanceId, () => new InstanceCapabilities(["input", "drain"], new InstanceFacts(null, null, null, null, null, "1.0.0")));
 
-    public DeviceFeeds? FeedsOf(Guid instanceId) => null;
-
     public void Feed(Guid instanceId, FeedDelivery delivery)
     {
     }

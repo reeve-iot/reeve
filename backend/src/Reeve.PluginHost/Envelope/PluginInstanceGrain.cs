@@ -35,7 +35,11 @@ internal sealed class PluginInstanceGrain(
 
     public Task Feed(FeedDelivery delivery)
     {
-        runtime.Lifecycle.Instances.Feed(this.GetPrimaryKey(), delivery);
+        if (lifecycle.IsRunning)
+        {
+            runtime.Lifecycle.Instances.Feed(this.GetPrimaryKey(), delivery);
+        }
+
         return Task.CompletedTask;
     }
 

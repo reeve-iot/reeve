@@ -21,8 +21,6 @@ internal interface IInstanceRuntime
 
     Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken);
 
-    DeviceFeeds? FeedsOf(Guid instanceId);
-
     void Feed(Guid instanceId, FeedDelivery delivery);
 }
 

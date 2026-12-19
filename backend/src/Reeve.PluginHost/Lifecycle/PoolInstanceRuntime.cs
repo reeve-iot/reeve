@@ -44,11 +44,6 @@ internal sealed class PoolInstanceRuntime(PoolInstanceHost instances) : IInstanc
     public Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken) =>
         instances.HealthOfAsync(instanceId, cancellationToken);
 
-    public DeviceFeeds? FeedsOf(Guid instanceId) =>
-        instances.HostServicesOf(instanceId) is { } services && services.Facades.TryGetCreated<PoolStateFeeds>() is { } feeds
-            ? feeds.Observe(services.GrantedDeviceTypes)
-            : null;
-
     public void Feed(Guid instanceId, FeedDelivery delivery) =>
         instances.HostServicesOf(instanceId)?.Facades.TryGetCreated<PoolStateFeeds>()?.Deliver(delivery);
 }

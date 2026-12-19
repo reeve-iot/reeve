@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public abstract class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLifetime
+public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string ObjectKey = "streams/object.bin";

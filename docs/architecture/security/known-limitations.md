@@ -537,7 +537,7 @@ These are not security boundaries, but an operator reading the figures they affe
   in a pool and its token is cancelled when it passes, after which that update is dropped. A handler that ignores its
   token leaves one invocation running in the pool process for each update that passes its deadline. A handler that does
   not return holds nothing of the backend's: the handler and its queue run in the pool, a delivery is a one-way call
-  that returns when the pool has queued it, and the next update of that subscription is delivered when the deadline has
+  that returns once the client has sent it, and the next update of that subscription is delivered when the deadline has
   passed.
 - **A refusal kept for a pool outlives that pool's restart.** A native type that the pool
   refused at its first use stays refused after the pool's process restarts, though the operator may have repaired the

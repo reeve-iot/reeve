@@ -39,6 +39,7 @@ public sealed class PoolStateFeedsTests
         public ValueTask DisposeAsync() => Feeds.DisposeAsync();
     }
 
+    private static readonly Guid StampSource = Guid.Parse("00000000-0000-0000-0000-0000000000c5");
     private static readonly Guid Sender = Guid.Parse("00000000-0000-0000-0000-00000000005e");
 
     private static FeedDelivery StateDelivery(Guid device, int sequence, Guid? sender = null, long? order = null) =>
@@ -164,7 +165,7 @@ public sealed class PoolStateFeedsTests
         };
 
         fixture.Feeds.Deliver(new FeedDelivery(FeedChannel.Typed, JsonSerializer.SerializeToUtf8Bytes(
-            new TypedSnapshotWire(DeviceB, "source-2", "light", true, properties, DateTimeOffset.UnixEpoch.AddHours(3)), PoolFeedJson.Default.TypedSnapshotWire), Sender, 1));
+            new TypedSnapshotWire(DeviceB, "source-2", "light", true, properties, DateTimeOffset.UnixEpoch.AddHours(3), StampSource, 1), PoolFeedJson.Default.TypedSnapshotWire), Sender, 1));
 
         var snapshot = await received.Task.WaitAsync(Guard);
         snapshot.LogicalDeviceId.Should().Be(DeviceB);
@@ -337,7 +338,7 @@ public sealed class PoolStateFeedsTests
 
         fixture.DeliverFrom(Sender, 50, DeviceA, 1);
         fixture.Feeds.Deliver(new FeedDelivery(FeedChannel.Typed, JsonSerializer.SerializeToUtf8Bytes(
-            new TypedSnapshotWire(DeviceA, "source-" + DeviceA.ToString("N")[^2..], "light", true, new Dictionary<string, JsonElement>(), DateTimeOffset.UnixEpoch), PoolFeedJson.Default.TypedSnapshotWire), Sender, 1));
+            new TypedSnapshotWire(DeviceA, "source-" + DeviceA.ToString("N")[^2..], "light", true, new Dictionary<string, JsonElement>(), DateTimeOffset.UnixEpoch, StampSource, 1), PoolFeedJson.Default.TypedSnapshotWire), Sender, 1));
 
         await typed.Task.WaitAsync(Guard);
     }
@@ -460,7 +461,6 @@ public sealed class PoolStateFeedsTests
         fixture.Deliver(DeviceA, 3);
 
         await cancelled.Task.WaitAsync(Guard);
-        fixture.Feeds.Observe(PluginDeviceTypeScope.AllTypes).Should().BeNull();
         Volatile.Read(ref calls).Should().Be(1);
     }
 
@@ -487,7 +487,6 @@ public sealed class PoolStateFeedsTests
         var deliver = () => fixture.Deliver(DeviceA, 1);
 
         deliver.Should().NotThrow();
-        fixture.Feeds.Observe(PluginDeviceTypeScope.AllTypes).Should().BeNull();
     }
 
     [Fact]
@@ -519,23 +518,66 @@ public sealed class PoolStateFeedsTests
         recorder.Labels.Should().BeEmpty();
     }
 
+    private static FeedDelivery TypedDelivery(Guid sender, long order, Guid stampSource, long version, string deviceType) =>
+        new(FeedChannel.Typed, JsonSerializer.SerializeToUtf8Bytes(
+            new TypedSnapshotWire(DeviceA, "source-a", deviceType, true, new Dictionary<string, JsonElement>(), DateTimeOffset.UnixEpoch, stampSource, version), PoolFeedJson.Default.TypedSnapshotWire), sender, order);
+
+    private static async Task<List<string>> TypedSeenAsync(Fixture fixture, params FeedDelivery[] deliveries)
+    {
+        var seen = new List<string>();
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Feeds.Typed.Subscribe((snapshot, _) =>
+        {
+            lock (seen)
+            {
+                seen.Add(snapshot.DeviceType);
+                if (snapshot.DeviceType == "last")
+                {
+                    done.TrySetResult();
+                }
+            }
+
+            return Task.CompletedTask;
+        });
+        foreach (var delivery in deliveries)
+        {
+            fixture.Feeds.Deliver(delivery);
+        }
+
+        fixture.Feeds.Deliver(TypedDelivery(Guid.NewGuid(), 1, Guid.NewGuid(), 1, "last"));
+        await done.Task.WaitAsync(Guard);
+        lock (seen)
+        {
+            return [.. seen];
+        }
+    }
+
     [Fact]
-    public async Task The_observed_feeds_name_what_is_subscribed_and_the_granted_device_types()
+    public async Task A_typed_snapshot_whose_version_is_not_newer_than_one_already_accepted_is_dropped_whichever_replica_sent_it()
     {
         await using var fixture = new Fixture();
-        fixture.Feeds.Observe(PluginDeviceTypeScope.AllTypes).Should().BeNull();
+        var other = Guid.Parse("00000000-0000-0000-0000-0000000000f1");
 
-        fixture.Feeds.State.Subscribe((_, _) => Task.CompletedTask);
-        var stateOnly = fixture.Feeds.Observe(PluginDeviceTypeScope.AllTypes);
-        fixture.Feeds.Typed.Subscribe((_, _) => Task.CompletedTask);
-        var both = fixture.Feeds.Observe(PluginDeviceTypeScope.FromNames(["Lock", "Climate"]));
-        var none = fixture.Feeds.Observe(PluginDeviceTypeScope.NoTypes);
+        var seen = await TypedSeenAsync(
+            fixture,
+            TypedDelivery(Sender, 1, StampSource, 5, "v5"),
+            TypedDelivery(other, 1, StampSource, 3, "v3"),
+            TypedDelivery(other, 2, StampSource, 5, "v5-again"),
+            TypedDelivery(other, 3, StampSource, 6, "v6"));
 
-        stateOnly.Should().BeEquivalentTo(new DeviceFeeds(true, false, true, []));
-        both!.State.Should().BeTrue();
-        both.Typed.Should().BeTrue();
-        both.AllTypes.Should().BeFalse();
-        both.Types.Should().BeEquivalentTo(["Lock", "Climate"]);
-        none.Should().BeEquivalentTo(new DeviceFeeds(true, true, false, []));
+        seen.Should().Equal("v5", "v6", "last");
+    }
+
+    [Fact]
+    public async Task The_version_order_of_one_source_does_not_hold_back_another_source()
+    {
+        await using var fixture = new Fixture();
+
+        var seen = await TypedSeenAsync(
+            fixture,
+            TypedDelivery(Sender, 1, StampSource, 9, "first-source"),
+            TypedDelivery(Sender, 2, Guid.Parse("00000000-0000-0000-0000-0000000000c6"), 1, "second-source"));
+
+        seen.Should().Equal("first-source", "second-source", "last");
     }
 }

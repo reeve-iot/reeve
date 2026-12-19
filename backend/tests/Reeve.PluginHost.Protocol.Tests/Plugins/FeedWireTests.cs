@@ -31,7 +31,7 @@ public sealed class FeedWireTests
     {
         using var document = JsonDocument.Parse("""{"on":true,"level":42.5,"label":"kitchen","nested":{"a":[1,2,3]},"nothing":null}""");
         var properties = document.RootElement.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone());
-        var snapshot = new TypedSnapshotWire(DeviceId, "0xabc", "lock", true, properties, At);
+        var snapshot = new TypedSnapshotWire(DeviceId, "0xabc", "lock", true, properties, At, DeviceId, 4);
 
         var json = JsonSerializer.Serialize(snapshot, PoolFeedJson.Default.TypedSnapshotWire);
         var read = JsonSerializer.Deserialize(json, PoolFeedJson.Default.TypedSnapshotWire)!;
@@ -62,8 +62,8 @@ public sealed class FeedWireTests
 
         var state = new StateSnapshotWire(DeviceId, "0xabc", """{"on":true}""", At, At.AddSeconds(-2), new Dictionary<string, string?> { ["on"] = "true", ["level"] = null });
         var bare = new StateSnapshotWire(DeviceId, "0xabc", null, At, null, null);
-        var typed = new TypedSnapshotWire(DeviceId, "0xabc", "lock", true, new Dictionary<string, JsonElement> { ["locked"] = JsonSerializer.SerializeToElement(true) }, At);
-        var empty = new TypedSnapshotWire(DeviceId, "0xabc", "sensor", false, new Dictionary<string, JsonElement>(), At);
+        var typed = new TypedSnapshotWire(DeviceId, "0xabc", "lock", true, new Dictionary<string, JsonElement> { ["locked"] = JsonSerializer.SerializeToElement(true) }, At, DeviceId, 4);
+        var empty = new TypedSnapshotWire(DeviceId, "0xabc", "sensor", false, new Dictionary<string, JsonElement>(), At, DeviceId, 0);
 
         Add("state", state, json.StateSnapshotWire);
         Add("bare", bare, json.StateSnapshotWire);

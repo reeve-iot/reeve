@@ -23,12 +23,15 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
 
     private static readonly Guid Device = Guid.Parse("00000000-0000-0000-0000-0000000000d1");
 
+    private const string Type = "fixture.plugin";
+
     private readonly Guid instance = Guid.NewGuid();
     private readonly PluginDeviceOwnershipIndex ownership = new();
     private readonly InfrastructureDeviceStateFeed stateFeed = new(NullLogger<InfrastructureDeviceStateFeed>.Instance);
     private readonly InfrastructureTypedDeviceStateFeed typedFeed = new(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
     private readonly Dictionary<string, (Orleans.IClusterClient Client, RecordingFeedGrains Grains)> entries = [];
     private readonly PooledProxies proxies;
+    private readonly PooledFeedScopes scopes;
     private readonly PooledFeedForwarder forwarder;
 
     public PooledFeedForwarderTests()
@@ -43,7 +46,8 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase));
         proxies = new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
-        forwarder = new PooledFeedForwarder(stateFeed, typedFeed, proxies, ownership, callers, NullLogger<PooledFeedForwarder>.Instance);
+        scopes = new ScriptedScopes();
+        forwarder = new PooledFeedForwarder(stateFeed, typedFeed, proxies, scopes, ownership, callers, NullLogger<PooledFeedForwarder>.Instance);
     }
 
     public async ValueTask InitializeAsync() => await forwarder.StartAsync(CancellationToken.None);
@@ -67,25 +71,33 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
         }
     }
 
-    private void Observe(string pool, params (Guid Instance, DeviceFeeds? Feeds)[] subscribed)
+    private void Observe(string pool, params Guid[] running) => ObserveTyped(pool, Type, running);
+
+    private void ObserveTyped(string pool, string pluginTypeId, params Guid[] running)
     {
         PoolOf(pool);
         proxies.Apply(pool, new PoolObserved(
             1, "build",
-            [.. subscribed.Select(entry => new ObservedInstance(entry.Instance, 1, new InstanceState.Running([], new InstanceBuild("fixture.plugin", "sha", "digest", 1), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1, null, entry.Feeds)))],
+            [.. running.Select(id => new ObservedInstance(id, 1, new InstanceState.Running([], new InstanceBuild(pluginTypeId, "sha", "digest", 1), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1)))],
             new ObservationStamp(Guid.Empty, 1, entries.Count)));
     }
 
     private static DeviceStateSnapshot State(string json = """{"on":true}""") => new(Device, Source, json, DateTimeOffset.UnixEpoch, null);
 
-    private static TypedDeviceSnapshot Typed(string deviceType = "Lock") =>
-        new(Device, Source, deviceType, true, new Dictionary<string, JsonElement> { ["level"] = JsonElement.Parse("3") }, DateTimeOffset.UnixEpoch);
+    private static readonly Guid StampSource = Guid.Parse("00000000-0000-0000-0000-0000000000c5");
+
+    private Task PublishTypedAsync(string deviceType = "Lock", long version = 1) =>
+        typedFeed.PublishAsync(
+            new TypedDeviceSnapshot(Device, Source, deviceType, true, new Dictionary<string, JsonElement> { ["level"] = JsonElement.Parse("3") }, DateTimeOffset.UnixEpoch),
+            new Dictionary<string, Reeve.Contracts.Devices.Canonical.CanonicalCapabilityStateValue?>(),
+            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(StampSource, version),
+            CancellationToken.None);
 
     [Fact]
-    public async Task A_state_the_replica_ingests_reaches_the_grain_of_a_subscribed_instance_as_one_state_delivery_with_its_members()
+    public async Task A_state_the_replica_ingests_reaches_the_grain_of_a_running_instance_as_one_state_delivery_with_its_members()
     {
         Foreign();
-        Observe(Pool, (instance, new DeviceFeeds(true, false, true, [])));
+        Observe(Pool, instance);
 
         await stateFeed.PublishAsync(State(), CancellationToken.None);
 
@@ -99,49 +111,63 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_typed_state_reaches_the_grain_as_a_typed_delivery_with_its_properties()
+    public async Task A_typed_state_reaches_the_grain_as_a_typed_delivery_with_its_properties_and_its_version()
     {
         Foreign();
-        Observe(Pool, (instance, new DeviceFeeds(false, true, true, [])));
+        Observe(Pool, instance);
 
-        await typedFeed.PublishAsync(Typed(), CancellationToken.None);
+        await PublishTypedAsync(version: 7);
 
         var (_, delivery) = pools[Pool].Fed.Should().ContainSingle().Which;
         delivery.Channel.Should().Be(FeedChannel.Typed);
         var wire = JsonSerializer.Deserialize(delivery.Payload.Span, PoolFeedJson.Default.TypedSnapshotWire)!;
         wire.DeviceType.Should().Be("Lock");
         wire.Properties["level"].GetInt32().Should().Be(3);
+        wire.StampSourceId.Should().Be(StampSource);
+        wire.Version.Should().Be(7);
     }
 
     [Fact]
-    public async Task An_instance_gets_the_channels_it_subscribed_to_and_no_other()
+    public async Task Both_channels_go_to_every_running_instance_whether_or_not_it_subscribed()
     {
         Foreign();
-        var stateOnly = Guid.NewGuid();
-        var typedOnly = Guid.NewGuid();
-        var both = Guid.NewGuid();
-        Observe(Pool, (stateOnly, new DeviceFeeds(true, false, true, [])), (typedOnly, new DeviceFeeds(false, true, true, [])), (both, new DeviceFeeds(true, true, true, [])));
+        var second = Guid.NewGuid();
+        Observe(Pool, instance, second);
 
         await stateFeed.PublishAsync(State(), CancellationToken.None);
-        await typedFeed.PublishAsync(Typed(), CancellationToken.None);
+        await PublishTypedAsync();
 
         pools[Pool].Fed.Select(fed => (fed.Instance, fed.Delivery.Channel)).Should().BeEquivalentTo(
         [
-            (stateOnly, FeedChannel.State),
-            (both, FeedChannel.State),
-            (typedOnly, FeedChannel.Typed),
-            (both, FeedChannel.Typed),
+            (instance, FeedChannel.State),
+            (second, FeedChannel.State),
+            (instance, FeedChannel.Typed),
+            (second, FeedChannel.Typed),
         ]);
     }
 
     [Fact]
-    public async Task An_instance_that_subscribed_to_nothing_and_one_that_is_not_running_get_nothing()
+    public async Task An_instance_that_is_not_running_gets_nothing()
     {
         Foreign();
-        Observe(Pool, (instance, null));
+        PoolOf(Pool);
+        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], new ObservationStamp(Guid.Empty, 1, 1)));
 
         await stateFeed.PublishAsync(State(), CancellationToken.None);
-        await typedFeed.PublishAsync(Typed(), CancellationToken.None);
+        await PublishTypedAsync();
+
+        pools[Pool].Fed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_instance_of_a_type_the_backend_grants_no_devices_read_gets_nothing()
+    {
+        Foreign();
+        ((ScriptedScopes)scopes).Grant(Type, null);
+        Observe(Pool, instance);
+
+        await stateFeed.PublishAsync(State(), CancellationToken.None);
+        await PublishTypedAsync();
 
         pools[Pool].Fed.Should().BeEmpty();
     }
@@ -150,10 +176,11 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     public async Task A_device_of_the_instance_itself_is_delivered_whatever_the_granted_device_types()
     {
         ownership.Upsert(Source, new OwnedDevice(instance, Device, "Lock"));
-        Observe(Pool, (instance, new DeviceFeeds(true, true, false, [])));
+        ((ScriptedScopes)scopes).Grant(Type, PluginDeviceTypeScope.NoTypes);
+        Observe(Pool, instance);
 
         await stateFeed.PublishAsync(State(), CancellationToken.None);
-        await typedFeed.PublishAsync(Typed("Climate"), CancellationToken.None);
+        await PublishTypedAsync("Climate");
 
         pools[Pool].Fed.Select(fed => fed.Delivery.Channel).Should().BeEquivalentTo([FeedChannel.State, FeedChannel.Typed]);
     }
@@ -164,10 +191,11 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     public async Task A_device_of_another_instance_is_delivered_when_its_type_is_among_the_granted_types(string deviceType, bool delivered)
     {
         Foreign(deviceType);
-        Observe(Pool, (instance, new DeviceFeeds(true, true, false, ["Lock"])));
+        ((ScriptedScopes)scopes).Grant(Type, PluginDeviceTypeScope.FromNames(["Lock"]));
+        Observe(Pool, instance);
 
         await stateFeed.PublishAsync(State(), CancellationToken.None);
-        await typedFeed.PublishAsync(Typed(deviceType), CancellationToken.None);
+        await PublishTypedAsync(deviceType);
 
         pools[Pool].Fed.Count.Should().Be(delivered ? 2 : 0);
     }
@@ -176,7 +204,8 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     public async Task An_instance_granted_no_device_type_gets_only_its_own_devices()
     {
         Foreign();
-        Observe(Pool, (instance, new DeviceFeeds(true, false, false, [])));
+        ((ScriptedScopes)scopes).Grant(Type, PluginDeviceTypeScope.NoTypes);
+        Observe(Pool, instance);
 
         await stateFeed.PublishAsync(State(), CancellationToken.None);
 
@@ -184,9 +213,28 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Two_types_of_one_pool_are_admitted_by_their_own_scopes()
+    {
+        Foreign("Climate");
+        var other = Guid.NewGuid();
+        ((ScriptedScopes)scopes).Grant("other.plugin", PluginDeviceTypeScope.FromNames(["Climate"]));
+        ((ScriptedScopes)scopes).Grant(Type, PluginDeviceTypeScope.FromNames(["Lock"]));
+        PoolOf(Pool);
+        proxies.Apply(Pool, new PoolObserved(1, "build",
+            [
+                new ObservedInstance(instance, 1, Running(Type)),
+                new ObservedInstance(other, 1, Running("other.plugin")),
+            ], new ObservationStamp(Guid.Empty, 1, 1)));
+
+        await stateFeed.PublishAsync(State(), CancellationToken.None);
+
+        pools[Pool].Fed.Select(fed => fed.Instance).Should().Equal(other);
+    }
+
+    [Fact]
     public async Task A_device_the_replica_does_not_know_is_delivered_to_nobody()
     {
-        Observe(Pool, (instance, new DeviceFeeds(true, true, true, [])));
+        Observe(Pool, instance);
 
         await stateFeed.PublishAsync(new DeviceStateSnapshot(Guid.NewGuid(), "0xunknown", "{}", DateTimeOffset.UnixEpoch, null), CancellationToken.None);
 
@@ -194,12 +242,12 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task One_state_reaches_the_subscribed_instances_of_every_pool_the_replica_observes()
+    public async Task One_state_reaches_the_running_instances_of_every_pool_the_replica_observes()
     {
         Foreign();
         var other = Guid.NewGuid();
-        Observe(Pool, (instance, new DeviceFeeds(true, false, true, [])));
-        Observe("pool-b", (other, new DeviceFeeds(true, false, true, [])));
+        Observe(Pool, instance);
+        Observe("pool-b", other);
 
         await stateFeed.PublishAsync(State(), CancellationToken.None);
 
@@ -207,45 +255,61 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_pool_that_cannot_be_reached_drops_the_state_without_failing_the_ingest_or_the_other_instances()
+    public async Task A_pool_that_is_not_connected_drops_the_state_without_a_call_and_the_other_instances_still_get_it()
     {
         Foreign();
         var reachable = Guid.NewGuid();
-        Observe(DownPool, (Guid.NewGuid(), new DeviceFeeds(true, false, true, [])));
-        Observe(Pool, (reachable, new DeviceFeeds(true, false, true, [])));
+        Observe(DownPool, Guid.NewGuid());
+        Observe(Pool, reachable);
 
         var publish = () => stateFeed.PublishAsync(State(), CancellationToken.None);
 
         await publish.Should().NotThrowAsync();
         pools[Pool].Fed.Select(fed => fed.Instance).Should().Equal(reachable);
+        pools[DownPool].Fed.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_state_sent_in_order_reaches_the_grain_in_the_order_it_was_ingested()
+    public async Task A_state_sent_in_order_reaches_the_grain_in_the_order_it_was_ingested_with_rising_sequence_numbers()
     {
         Foreign();
-        Observe(Pool, (instance, new DeviceFeeds(true, false, true, [])));
+        Observe(Pool, instance);
 
         for (var sequence = 0; sequence < 50; sequence++)
         {
             await stateFeed.PublishAsync(State($$"""{"n":{{sequence}}}"""), CancellationToken.None);
         }
 
-        pools[Pool].Fed.Select(fed => JsonSerializer.Deserialize(fed.Delivery.Payload.Span, PoolFeedJson.Default.StateSnapshotWire)!.StateJson)
+        var fed = pools[Pool].Fed;
+        fed.Select(entry => JsonSerializer.Deserialize(entry.Delivery.Payload.Span, PoolFeedJson.Default.StateSnapshotWire)!.StateJson)
             .Should().Equal(Enumerable.Range(0, 50).Select(sequence => $$"""{"n":{{sequence}}}"""));
+        fed.Select(entry => entry.Delivery.Sequence).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
+        fed.Select(entry => entry.Delivery.Sender).Distinct().Should().ContainSingle().Which.Should().NotBe(Guid.Empty);
     }
 
     [Fact]
     public async Task A_stopped_forwarder_sends_nothing()
     {
         Foreign();
-        Observe(Pool, (instance, new DeviceFeeds(true, true, true, [])));
+        Observe(Pool, instance);
         await forwarder.StopAsync(CancellationToken.None);
 
         await stateFeed.PublishAsync(State(), CancellationToken.None);
-        await typedFeed.PublishAsync(Typed(), CancellationToken.None);
+        await PublishTypedAsync();
 
         pools[Pool].Fed.Should().BeEmpty();
+    }
+
+    private static InstanceState.Running Running(string pluginTypeId) =>
+        new([], new InstanceBuild(pluginTypeId, "sha", "digest", 1), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1);
+
+    private sealed class ScriptedScopes() : PooledFeedScopes(Substitute.For<Reeve.Cluster.IClusterGenerations>(), null!)
+    {
+        private readonly Dictionary<string, PluginDeviceTypeScope?> granted = new(StringComparer.Ordinal);
+
+        public void Grant(string pluginTypeId, PluginDeviceTypeScope? scope) => granted[pluginTypeId] = scope;
+
+        public override PluginDeviceTypeScope? Of(string pluginTypeId) => granted.TryGetValue(pluginTypeId, out var scope) ? scope : PluginDeviceTypeScope.AllTypes;
     }
 
     private sealed class RecordingFeedGrains : IPoolGrains

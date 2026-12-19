@@ -660,21 +660,23 @@ A pooled plugin runs in its pool, on any machine, while devices report to every 
 feeds of `IDeviceReadAccess` of a pooled instance therefore carry the states every backend ingests. The feed of an
 in-process plugin and of an installation of one backend carries what that backend ingests.
 
-- **Sending.** The instance publishes in its observed state which feeds it subscribed to and the device types of its
-  grant. Each backend reads that from the observation of the pool it already applies, and sends every plain and typed
-  state it ingests to the grain of each instance that subscribed to that feed and may see the device. The call is one-way:
-  a backend does not wait for the pool, and a state it cannot send is dropped. Nothing goes over the cluster bus, no
-  backend sends another's states, and a backend that ingests nothing sends nothing.
-- **Cost.** One call per ingested state change and subscribed instance, to the pool's gateway, which the backend already
+- **Sending.** Each backend reads the pools' observations it already applies for the instances that run, and sends every
+  plain and typed state it ingests to the grain of each running pooled instance whose type the backend's own grant lets
+  read the device: `devices.read` with a device type scope that admits it, or the instance's own device. The pool drops
+  what no handler of the instance wants, so the instance publishes nothing and a handler subscribed at any time gets the
+  next state. The call is one-way: a backend does not wait for the pool, and a state it cannot send is dropped. Nothing
+  goes over the cluster bus, no backend sends another's states, and a backend that ingests nothing sends nothing.
+- **Cost.** One call per ingested state change and running pooled instance whose grant admits the device, subscribed or
+  not, to the pool's gateway, which the backend already
   reaches for every other call. A snapshot is at most 1 MiB of JSON; a larger one is not sent, with a Warning at most once a
   minute. The backend holds nothing for a slow pool: the queue of each handler, at most 256 snapshots and then the newest
   of each source, is in the pool.
-- **Order and duplicates.** A pool delivers the states one backend sends for a device in the order that backend sent them,
-  and drops one that was overtaken. The states two backends send for one device have no order between them. A state is
-  delivered once per sending.
+- **Order and duplicates.** A pool delivers the plain states one backend sends for a device in the order that backend sent
+  them, and drops one that was overtaken. The plain states two backends send for one device have no order between them.
+  A typed state carries the version of its source, and the pool drops one that is not newer than the newest it took for
+  that source, whichever backend sent it. A state is delivered once per sending.
 - **Gaps.** A state sent while the instance is not running, or before it subscribed, is dropped, and so is one sent while
-  the pool is not reachable; the source's next change corrects it. A handler subscribed after the instance started is
-  known to the backends within one ensure interval, 30 s. The first states of a device that is new to the fleet reach a
+  the pool is not reachable; the source's next change corrects it. The first states of a device that is new to the fleet reach a
   handler only once the backend has applied the device.
 
 ## Read replicas

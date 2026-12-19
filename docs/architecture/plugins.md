@@ -814,7 +814,7 @@ record prints its secret also lists the records that carry one without an overri
 `CreateInstanceRequest` through its `Grant`, carry the egress settings, `PushDeviceListResponse` the device tokens), and
 fails for a wire record with a member whose name says secret, password, token or credential that is not on its list.
 
-The target names are constants of the protocol library, in 37 static classes named `*Targets`, which hold 88 `host.*`
+The target names are constants of the protocol library, in 38 static classes named `*Targets`, which hold 90 `host.*`
 targets the backend answers. A class holds the targets of one feature, and a feature has one class or two. A feature
 whose targets all run one way has one class (`LifecycleTargets`, `InputTargets`, `SinkTargets`, `BaselineTargets`,
 `DeviceTargets`, `SceneTargets`, `SettingsTargets`, `OAuthTargets`, `CacheTargets`, `PushTargets`, `WorkloadTargets`,
@@ -1498,7 +1498,7 @@ the last seconds are lost, and a pool that restarts starts its counters from zer
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
-The backend answers the 88 `host.*` targets: the six baseline targets by calling the binding's own host services:
+The backend answers the 90 `host.*` targets: the six baseline targets by calling the binding's own host services:
 `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its
 kind names, `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect`
 call the binding's data protector. The gated targets are listed in [a pooled plugin's host
@@ -3468,39 +3468,47 @@ a type scope, build no `PoolStateFeeds`: `Subscribe` of either feed throws `NotS
 belongs to a plugin instance.") without a call, `Unsubscribe` does nothing, and every other member of
 `IDeviceReadAccess` works as for an instance.
 
-**Which states reach an instance.** The instance publishes what it subscribed to in its observed state:
-`InstanceState.Running.Feeds`, a `DeviceFeeds` that says whether the state feed and whether the typed feed holds a
-handler, and the device types of the instance's grant (all of them, or the listed names; a grant of no type lists none).
-The pool builds it when the instance starts and at each confirmation of the supervisor, which is each ensure of the
-backend, every 30 s, so a handler subscribed after the start is known to the backend within one ensure interval. An
-instance that subscribed to nothing has no `Feeds`. Every serving backend replica already applies the supervisor's
-observation of each pool (`PooledProxies`), and derives from it the list of the instances to send to, which is no copy of
-its own: it is rebuilt with each observation and is empty for a pool the replica does not know.
-`PooledFeedForwarder` subscribes on each backend replica to the replica's own plain and typed feeds. For each state
-the replica ingests, it sends the state to every instance that subscribed to that feed and may see the device, by the
-rule the feed of an in-process plugin has (the device is the instance's own, or it is a device the replica knows whose
-type is among the instance's device types), with `IPluginInstanceGrain.Feed`. So the replica that ingests a state sends
-it, straight to the grain of each instance, wherever that instance runs, and no replica relays the states of another.
-Nothing is sent to an instance for a state the replica did not ingest.
+**Which states reach an instance.** Every serving backend replica already applies the supervisor's observation of each
+pool (`PooledProxies`), and derives from it the list of the instances that run, a list rebuilt with each observation, not
+a copy of the pool's state. `PooledFeedForwarder` subscribes on each backend replica to the replica's own plain and typed
+feeds (the typed feed through its canonical subscription, which carries the version of the source's state). For each
+state the replica ingests, it sends the state to every running pooled instance whose type the backend's own grant gives
+`devices.read` and a device type scope that admits the device, or whose own device it is, by the rule the feed of an
+in-process plugin has, with `IPluginInstanceGrain.Feed`. The scope is read from the grant the backend holds
+(`PooledFeedScopes`, resolved once per cluster generation, so a revoked grant ends the sending with the next generation
+and no new observation); a type with no grant row, no `devices.read` or no installation gets nothing, and a stored
+device type list that names no known type admits nothing. The instance publishes nothing about what it subscribed to,
+and the pool drops a state that no subscription of the instance wants, so a handler subscribed at any time, in the
+constructor or long after the start, receives the next state ingested after it subscribed, and nothing gives it a state
+ingested before. The replica that ingests a state sends it, straight to the grain of each instance, wherever that
+instance runs, and no replica relays the states of another.
 
-**Delivery.** `Feed` is a one-way grain call: it carries the channel, the snapshot as JSON, the sending replica's
-id of its process and a sequence number, and the replica does not wait for the pool, so a handler that falls behind never makes a
-replica wait. A state that cannot be sent (the pool is not connected, the call is refused) is dropped with a debug log
-and the instance gets the next state. A state the pool cannot take is dropped the same way: for an instance that is not
-live in the pool, still being created (a handler subscribed in the constructor misses the states published until the
-instance is live) or stopped, for an instance that subscribed to nothing, or one whose snapshot cannot be read. A state
-sent between the restart of an instance and the backend's next observation of it is dropped or delivered according to
-whether the new run has subscribed yet; the instance gets the next state in either case, because it subscribes again
-at its start. A snapshot whose JSON is over 1 MiB, one call, is not sent, and the replica logs a warning at most once a
-minute.
+**Delivery.** `Feed` is a one-way grain call: it carries the channel, the snapshot as JSON, the id of the sending
+replica's process and a sequence number, and the replica does not wait for the pool's reply, so a handler that falls
+behind never makes a replica wait. The call returns once the client has sent it, which is not a promise that the pool
+took it. A replica sends nothing to a pool it has no connected client for, and a state that cannot be sent (the call is
+refused) is dropped with a debug log; the instance gets the next state. The pool drops a state when the instance is not
+live there (the grain answers nothing for an instance that is stopped or being created, so a handler subscribed in the
+constructor misses the states published until the instance is live), when nothing subscribed to the channel, or when the
+snapshot cannot be read. A call that reaches the grain of a stopped instance activates the grain and loads its stored
+drain state before the grain drops the delivery; that cannot be avoided without moving the drain state out of the
+grain's activation, so the replica sends only to instances the last observation lists as running, and an activation
+that holds nothing is collected as an idle grain. A state sent between the restart of an instance and the backend's next
+observation of it is dropped or delivered according to whether the new run has subscribed yet. A snapshot whose JSON is
+over 1 MiB, one call, is not sent, and the replica logs a warning at most once a minute. The cost is one call per
+ingested state change and running pooled instance whose grant admits the device, whether or not the instance
+subscribed; the JSON is written once per state.
 
-**Order.** Orleans does not order one-way calls, so the pool does: it holds, for each channel and each device source,
-the sender and the sequence of the newest snapshot it accepted, and drops a snapshot of the same sender whose sequence is
-not higher. The snapshots of a device that one replica sends therefore reach a handler in the order the replica sent them,
-and one that was overtaken is dropped, as a state a newer one replaced. The sequence counts per replica process, and a
-new process is a new sender, so a restarted replica is never dropped for a number below its predecessor's. Two replicas
-that both ingest the states of one device have no order between them: their snapshots are delivered in the order they
-arrive. The pool holds one entry per channel and device source, and no more.
+**Order.** Orleans does not order one-way calls, so the pool does, per channel. For the plain feed it holds, for each
+device source, the sender and the sequence of the newest snapshot it accepted, and drops a snapshot of the same sender
+whose sequence is not higher: the snapshots of a device that one replica sends reach a handler in the order the replica
+sent them, and one that was overtaken is dropped, as a state a newer one replaced. The sequence counts per replica
+process, and a new process is a new sender, so a restarted replica is never dropped for a number below its
+predecessor's. Two replicas that both ingest the plain states of one device have no order between them: their snapshots
+are delivered in the order they arrive. The typed feed carries the version of the source's state, which the database
+assigns, and the pool drops a typed snapshot whose version is not higher than the newest it accepted for that source,
+whichever replica sent it, so two writes that land on two replicas leave the newer last. The pool holds one entry per
+device source and channel, and no more.
 
 **The queue.** Each handler has a queue of its own in front of it, a bounded queue with its own consumer, the one an
 in-process plugin's handler has. Its consumer delivers one snapshot at a time and waits for the plugin's handler to
@@ -3537,17 +3545,17 @@ delivery is proven in the first and how a delivery gets to the pool in the secon
 | A handler that outlasts 30 s on the clock has its token cancelled and the next snapshot is delivered; one that ignores its token does not hold it back | `PoolStateFeedsTests` |
 | A snapshot a sender's newer one overtook is dropped, another device and another sender are not held back | `PoolStateFeedsTests` |
 | Unsubscribing cancels the running handler, a disposed instance takes no subscription, and a delivery nobody subscribed to or that cannot be read is dropped | `PoolStateFeedsTests` |
-| A plugin that subscribes in its factory is reported with its feeds and its granted device types, a delivery reaches its handler in the real pool, and an instance started again subscribes again | `PoolFeedIntakeTests` |
-| The running state carries the feeds, and a confirming start refreshes them | `InstanceLifecycleTests` |
-| The supervisor's observation, read through a real silo, carries the feeds of a started instance | `PooledFeedClusterTests` |
+| A delivery reaches the handler of a plugin the real pool host loaded, an instance started again subscribes again, and a delivery for an unknown, silent or disposed instance is dropped | `PoolFeedIntakeTests` |
+| A typed snapshot whose version is not newer than the newest accepted for its source is dropped whichever sender sent it, and one source does not hold back another | `PoolStateFeedsTests` |
 | States from two backend replicas reach one handler one at a time, coalesced per device and in order, while the handler is held, and the replicas do not wait for it | `PooledFeedClusterTests` |
-| Two replicas that send a device's states in turn are delivered in that order, and a state ingested on one replica is delivered once | `PooledFeedClusterTests` |
+| Two replicas that send a device's states in turn, each send awaited to arrive before the next, are delivered in that order, which proves the pool does not reorder, not that Orleans keeps the order of calls in flight; a state ingested on one replica is delivered once | `PooledFeedClusterTests` |
+| A subscription made after the start receives the next state with no new observation | `PooledFeedClusterTests` |
 | A restarted instance subscribes again and gets the next state, and a state sent while it is stopped is dropped | `PooledFeedClusterTests` |
-| A replica sends a state to the instances that subscribed to its channel and may see the device, never to the others, and drops a state for a pool it cannot reach without failing the ingest | `PooledFeedForwarderTests` |
-| The instances to send to follow the latest observation of each pool and go with a pool the replica no longer knows | `PooledProxiesTests` |
+| A replica sends a state to the running instances whose type the backend's grant admits for the device, never to the others, sends nothing to a pool that is not connected, and numbers what it sends | `PooledFeedForwarderTests` |
+| The scope comes from the backend's grant: devices read with a type list, with none, with a list that names no type, revoked with the next generation, and no grant | `PooledFeedScopesTests` |
+| The running instances to send to follow the latest observation of each pool and go with a pool the replica no longer knows | `PooledProxiesTests` |
+| The replica's real composition registers the forwarder as a hosted service, and a state published on its real device state feed reaches the grain of a running pooled instance | `PooledFeedForwarderCompositionTests` |
 | A feed reaches the grain of its instance and is refused as an ended session when the pool is not connected | `GrainPoolCallerTests` |
-
-No test builds the replica's host and checks that `PooledFeedForwarder` is among its hosted services.
 
 ### A pooled plugin holds its connection lease through the backend
 

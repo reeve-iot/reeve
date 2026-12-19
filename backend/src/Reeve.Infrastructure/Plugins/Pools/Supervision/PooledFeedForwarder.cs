@@ -3,6 +3,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.PluginAbstractions;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -13,6 +14,7 @@ internal sealed partial class PooledFeedForwarder(
     InfrastructureDeviceStateFeed stateFeed,
     InfrastructureTypedDeviceStateFeed typedFeed,
     PooledProxies proxies,
+    PooledFeedScopes scopes,
     IPluginDeviceOwnershipIndex ownership,
     GrainPoolCallers callers,
     ILogger<PooledFeedForwarder> logger,
@@ -23,7 +25,7 @@ internal sealed partial class PooledFeedForwarder(
     private readonly TimeProvider time = clock ?? TimeProvider.System;
     private readonly Lock warningGate = new();
     private Func<DeviceStateSnapshot, CancellationToken, Task>? stateHandler;
-    private Func<TypedDeviceSnapshot, CancellationToken, Task>? typedHandler;
+    private InfrastructureTypedDeviceStateFeed.CanonicalStateHandler? typedHandler;
     private readonly Guid sender = Guid.NewGuid();
     private long sequence;
     private long? lastWarning;
@@ -33,7 +35,7 @@ internal sealed partial class PooledFeedForwarder(
         stateHandler = ForwardStateAsync;
         typedHandler = ForwardTypedAsync;
         stateFeed.Subscribe(stateHandler);
-        typedFeed.Subscribe(typedHandler);
+        typedFeed.SubscribeCanonical(typedHandler);
         return Task.CompletedTask;
     }
 
@@ -46,7 +48,7 @@ internal sealed partial class PooledFeedForwarder(
 
         if (typedHandler is not null)
         {
-            typedFeed.Unsubscribe(typedHandler);
+            typedFeed.UnsubscribeCanonical(typedHandler);
         }
 
         return Task.CompletedTask;
@@ -55,27 +57,37 @@ internal sealed partial class PooledFeedForwarder(
     private Task ForwardStateAsync(DeviceStateSnapshot snapshot, CancellationToken cancellationToken) =>
         ForwardAsync(
             FeedChannel.State,
-            target => PluginFeedAdmission.Admits(ownership, target.InstanceId, target.Scope, snapshot.LogicalDeviceId, snapshot.SourceId),
+            (target, scope) => PluginFeedAdmission.Admits(ownership, target.InstanceId, scope, snapshot.LogicalDeviceId, snapshot.SourceId),
             () => JsonSerializer.SerializeToUtf8Bytes(
                 new StateSnapshotWire(snapshot.LogicalDeviceId, snapshot.SourceId, snapshot.StateJson, snapshot.CapturedAtUtc, snapshot.SourceTimestampUtc, snapshot.CanonicalState),
                 PoolFeedJson.Default.StateSnapshotWire),
             snapshot.LogicalDeviceId);
 
-    private Task ForwardTypedAsync(TypedDeviceSnapshot snapshot, CancellationToken cancellationToken) =>
+    private Task ForwardTypedAsync(
+        TypedDeviceSnapshot snapshot,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> canonicalState,
+        InfrastructureTypedDeviceStateFeed.CanonicalStateStamp stamp,
+        CancellationToken cancellationToken) =>
         ForwardAsync(
             FeedChannel.Typed,
-            target => PluginFeedAdmission.AdmitsTyped(ownership, target.InstanceId, target.Scope, snapshot.LogicalDeviceId, snapshot.SourceId, snapshot.DeviceType),
+            (target, scope) => PluginFeedAdmission.AdmitsTyped(ownership, target.InstanceId, scope, snapshot.LogicalDeviceId, snapshot.SourceId, snapshot.DeviceType),
             () => JsonSerializer.SerializeToUtf8Bytes(
-                new TypedSnapshotWire(snapshot.LogicalDeviceId, snapshot.SourceId, snapshot.DeviceType, snapshot.Online, snapshot.Properties, snapshot.CapturedAtUtc),
+                new TypedSnapshotWire(snapshot.LogicalDeviceId, snapshot.SourceId, snapshot.DeviceType, snapshot.Online, snapshot.Properties, snapshot.CapturedAtUtc, stamp.SourceId, stamp.Version),
                 PoolFeedJson.Default.TypedSnapshotWire),
             snapshot.LogicalDeviceId);
 
-    private async Task ForwardAsync(FeedChannel channel, Func<PooledFeedTarget, bool> admits, Func<byte[]> write, Guid logicalDeviceId)
+    private async Task ForwardAsync(FeedChannel channel, Func<PooledFeedTarget, PluginDeviceTypeScope, bool> admits, Func<byte[]> write, Guid logicalDeviceId)
     {
         FeedDelivery? delivery = null;
         foreach (var target in proxies.FeedTargets)
         {
-            if (!Subscribed(target.Feeds, channel) || !admits(target))
+            if (scopes.Of(target.PluginTypeId) is not { } scope || !admits(target, scope))
+            {
+                continue;
+            }
+
+            var caller = callers.For(target.PoolId);
+            if (!caller.IsConnected)
             {
                 continue;
             }
@@ -92,22 +104,15 @@ internal sealed partial class PooledFeedForwarder(
                 delivery = new FeedDelivery(channel, payload, sender, Interlocked.Increment(ref sequence));
             }
 
-            await SendAsync(target, delivery).ConfigureAwait(false);
+            await SendAsync(caller, target, delivery).ConfigureAwait(false);
         }
     }
 
-    private static bool Subscribed(DeviceFeeds feeds, FeedChannel channel) => channel switch
-    {
-        FeedChannel.State => feeds.State,
-        FeedChannel.Typed => feeds.Typed,
-        _ => throw new InvalidOperationException($"The feed channel {channel} is not a known case."),
-    };
-
-    private async Task SendAsync(PooledFeedTarget target, FeedDelivery delivery)
+    private async Task SendAsync(GrainPoolCaller caller, PooledFeedTarget target, FeedDelivery delivery)
     {
         try
         {
-            await callers.For(target.PoolId).FeedAsync(target.InstanceId, delivery).ConfigureAwait(false);
+            await caller.FeedAsync(target.InstanceId, delivery).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException and not OutOfMemoryException)
         {

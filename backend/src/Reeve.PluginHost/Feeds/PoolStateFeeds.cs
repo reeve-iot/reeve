@@ -14,7 +14,8 @@ internal sealed class PoolStateFeeds : IAsyncDisposable
     private readonly PoolFeedSubscriptions<DeviceStateSnapshot> state;
     private readonly PoolFeedSubscriptions<TypedDeviceSnapshot> typed;
     private readonly Lock orderGate = new();
-    private readonly Dictionary<(FeedChannel Channel, PluginFeedItemKey Key), (Guid Sender, long Sequence)> latest = [];
+    private readonly Dictionary<PluginFeedItemKey, (Guid Sender, long Sequence)> latestState = [];
+    private readonly Dictionary<Guid, long> latestVersion = [];
 
     public PoolStateFeeds(Guid instanceId, TimeProvider clock, ILogger logger)
     {
@@ -30,32 +31,30 @@ internal sealed class PoolStateFeeds : IAsyncDisposable
 
     public ITypedDeviceStateFeed Typed { get; }
 
-    public DeviceFeeds? Observe(PluginDeviceTypeScope granted) =>
-        state.Any || typed.Any
-            ? new DeviceFeeds(state.Any, typed.Any, granted.IsAllTypes, granted.IsAllTypes ? [] : [.. granted.ToNames()])
-            : null;
-
     public void Deliver(FeedDelivery delivery)
     {
         try
         {
             switch (delivery.Channel)
             {
-                case FeedChannel.State:
+                case FeedChannel.State when state.Any:
                     var stateWire = JsonSerializer.Deserialize(delivery.Payload.Span, PoolFeedJson.Default.StateSnapshotWire) ?? throw new JsonException("The state snapshot is empty.");
-                    if (Newest(delivery, new PluginFeedItemKey(stateWire.LogicalDeviceId, stateWire.SourceId)))
+                    if (NewestState(delivery, new PluginFeedItemKey(stateWire.LogicalDeviceId, stateWire.SourceId)))
                     {
                         state.Enqueue(StateOf(stateWire));
                     }
 
                     break;
-                case FeedChannel.Typed:
+                case FeedChannel.Typed when typed.Any:
                     var typedWire = JsonSerializer.Deserialize(delivery.Payload.Span, PoolFeedJson.Default.TypedSnapshotWire) ?? throw new JsonException("The typed snapshot is empty.");
-                    if (Newest(delivery, new PluginFeedItemKey(typedWire.LogicalDeviceId, typedWire.SourceId)))
+                    if (NewestVersion(typedWire))
                     {
                         typed.Enqueue(TypedOf(typedWire));
                     }
 
+                    break;
+                case FeedChannel.State:
+                case FeedChannel.Typed:
                     break;
                 default:
                     throw new InvalidOperationException($"The feed channel {delivery.Channel} is not a known case.");
@@ -67,16 +66,30 @@ internal sealed class PoolStateFeeds : IAsyncDisposable
         }
     }
 
-    private bool Newest(FeedDelivery delivery, PluginFeedItemKey key)
+    private bool NewestState(FeedDelivery delivery, PluginFeedItemKey key)
     {
         lock (orderGate)
         {
-            if (latest.TryGetValue((delivery.Channel, key), out var held) && held.Sender == delivery.Sender && held.Sequence >= delivery.Sequence)
+            if (latestState.TryGetValue(key, out var held) && held.Sender == delivery.Sender && held.Sequence >= delivery.Sequence)
             {
                 return false;
             }
 
-            latest[(delivery.Channel, key)] = (delivery.Sender, delivery.Sequence);
+            latestState[key] = (delivery.Sender, delivery.Sequence);
+            return true;
+        }
+    }
+
+    private bool NewestVersion(TypedSnapshotWire wire)
+    {
+        lock (orderGate)
+        {
+            if (latestVersion.TryGetValue(wire.StampSourceId, out var held) && held >= wire.Version)
+            {
+                return false;
+            }
+
+            latestVersion[wire.StampSourceId] = wire.Version;
             return true;
         }
     }

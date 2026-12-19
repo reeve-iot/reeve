@@ -25,50 +25,6 @@ public sealed class PoolFeedIntakeTests
             new StateSnapshotWire(Guid.NewGuid(), source, json, DateTimeOffset.UnixEpoch, null, null), PoolFeedJson.Default.StateSnapshotWire), Sender, Interlocked.Increment(ref sequence));
 
     [Fact]
-    public async Task An_instance_that_subscribes_in_its_factory_reports_its_feeds_and_its_granted_device_types()
-    {
-        await using var rig = await PoolRig.StartAsync();
-        var runtime = new PoolInstanceRuntime(rig.Host);
-        var probe = rig.NewProbe();
-        var instanceId = Guid.NewGuid();
-
-        await runtime.CreateAsync(Subscribing(rig, instanceId, probe, "typed", allTypes: false, "Lock", "Climate"), CancellationToken.None).WaitAsync(HangGuard);
-        await runtime.StartAsync(instanceId, CancellationToken.None).WaitAsync(HangGuard);
-
-        var feeds = runtime.FeedsOf(instanceId);
-        feeds.Should().NotBeNull();
-        feeds!.State.Should().BeFalse();
-        feeds.Typed.Should().BeTrue();
-        feeds.AllTypes.Should().BeFalse();
-        feeds.Types.Should().BeEquivalentTo(["Lock", "Climate"]);
-    }
-
-    [Fact]
-    public async Task An_instance_granted_every_device_type_reports_them_as_all()
-    {
-        await using var rig = await PoolRig.StartAsync();
-        var runtime = new PoolInstanceRuntime(rig.Host);
-        var instanceId = Guid.NewGuid();
-
-        await runtime.CreateAsync(Subscribing(rig, instanceId, rig.NewProbe(), "state", allTypes: true), CancellationToken.None).WaitAsync(HangGuard);
-        await runtime.StartAsync(instanceId, CancellationToken.None).WaitAsync(HangGuard);
-
-        runtime.FeedsOf(instanceId).Should().BeEquivalentTo(new DeviceFeeds(true, false, true, []));
-    }
-
-    [Fact]
-    public async Task An_instance_that_never_subscribed_and_an_unknown_instance_report_no_feeds()
-    {
-        await using var rig = await PoolRig.StartAsync();
-        var runtime = new PoolInstanceRuntime(rig.Host);
-        var instanceId = Guid.NewGuid();
-        await runtime.CreateAsync(Prepared(rig, rig.CreateRequest(instanceId)), CancellationToken.None).WaitAsync(HangGuard);
-
-        runtime.FeedsOf(instanceId).Should().BeNull();
-        runtime.FeedsOf(Guid.NewGuid()).Should().BeNull();
-    }
-
-    [Fact]
     public async Task A_delivery_reaches_the_plugins_handler_in_the_pool()
     {
         await using var rig = await PoolRig.StartAsync();
@@ -103,7 +59,6 @@ public sealed class PoolFeedIntakeTests
         };
 
         feed.Should().NotThrow();
-        runtime.FeedsOf(disposed).Should().BeNull();
     }
 
     [Fact]

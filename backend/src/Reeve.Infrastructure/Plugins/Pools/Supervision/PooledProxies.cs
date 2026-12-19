@@ -289,21 +289,14 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         List<PooledFeedTarget> targets = [];
         foreach (var (instanceId, (poolId, state)) in states)
         {
-            if (state is InstanceState.Running { Feeds: { } feeds })
+            if (state is InstanceState.Running running)
             {
-                targets.Add(new PooledFeedTarget(instanceId, poolId, feeds, ScopeOf(feeds)));
+                targets.Add(new PooledFeedTarget(instanceId, poolId, running.LoadedBuild.PluginTypeId));
             }
         }
 
         Volatile.Write(ref feedTargets, targets);
     }
-
-    private static PluginDeviceTypeScope ScopeOf(DeviceFeeds feeds) => feeds switch
-    {
-        { AllTypes: true } => PluginDeviceTypeScope.AllTypes,
-        { Types.Count: 0 } => PluginDeviceTypeScope.NoTypes,
-        _ => PluginDeviceTypeScope.FromNames(feeds.Types),
-    };
 
     private void Drop(Guid instanceId)
     {

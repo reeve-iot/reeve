@@ -26,6 +26,7 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
     private readonly FeedHandler handler = new();
     private readonly Guid instance = Guid.NewGuid();
 
+    private FeedingInstanceRuntime runtime = null!;
     private EnvelopeCluster cluster = null!;
     private IPoolSupervisorGrain supervisor = null!;
     private FeedReplica first = null!;
@@ -33,7 +34,7 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        var runtime = new FeedingInstanceRuntime(handler, PluginDeviceTypeScope.AllTypes);
+        runtime = new FeedingInstanceRuntime(handler, clock);
         cluster = await EnvelopeCluster.StartAsync(_ => { }, _ => { }, lifecycle: new PoolLifecycle(runtime, new ScriptedInstanceSpecs(), "build-1"), runtimeClock: clock);
         first = new FeedReplica(await cluster.ClientAsync(), instance);
         second = new FeedReplica(await cluster.ClientAsync(), instance);
@@ -67,18 +68,6 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
 
     private async Task<OperatorAnswer> OperateAsync(InstanceOperation operation) =>
         await supervisor.Operate(instance, operation, 1).WaitAsync(Guard);
-
-    [Fact]
-    public async Task The_supervisors_observation_carries_the_feeds_a_started_instance_subscribed_to()
-    {
-        await supervisor.Ensure(Set(1, instance)).WaitAsync(Guard);
-        await supervisor.Operate(instance, new InstanceOperation.Start(), 1).WaitAsync(Guard);
-
-        var observed = await supervisor.Observe().WaitAsync(Guard);
-
-        var running = observed.Instances.Single().State.Should().BeOfType<InstanceState.Running>().Subject;
-        running.Feeds.Should().BeEquivalentTo(new DeviceFeeds(true, false, true, []));
-    }
 
     [Fact]
     public async Task States_from_two_backend_replicas_reach_one_handler_one_at_a_time_coalesced_per_device_and_in_order()
@@ -146,6 +135,21 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_subscription_made_after_the_start_receives_the_next_state_without_any_new_observation()
+    {
+        runtime.SubscribesAtStart = false;
+        await StartedAndObservedAsync();
+        await first.PublishAsync(DeviceA, 1);
+        await handler.WhenArrived(1);
+
+        runtime.SubscribeLate(instance);
+        await second.PublishAsync(DeviceA, 2);
+
+        await handler.WhenSeen(DeviceA, 2);
+        handler.Seen.Should().Equal([(DeviceA, 2)]);
+    }
+
+    [Fact]
     public async Task A_restarted_instance_subscribes_again_and_gets_the_next_state()
     {
         await StartedAndObservedAsync();
@@ -168,7 +172,7 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
 
         var publish = () => first.PublishAsync(DeviceA, 1);
         await publish.Should().NotThrowAsync();
-        await handler.WhenArrived(1);
+        await first.Client.GetGrain<IPluginInstanceGrain>(instance).Health().WaitAsync(Guard);
         (await OperateAsync(new InstanceOperation.Start())).Should().BeOfType<OperatorAnswer.Accepted>();
         await ObserveAsync();
         await second.PublishAsync(DeviceA, 2);
@@ -198,7 +202,7 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
         public Task StartAsync()
         {
             var callers = new GrainPoolCallers(EnvelopeCluster.ClientsOf(Client), new PooledBindings(), TimeProvider.System);
-            forwarder = new PooledFeedForwarder(state, typed, Proxies, ownership, callers, NullLogger<PooledFeedForwarder>.Instance);
+            forwarder = new PooledFeedForwarder(state, typed, Proxies, new AllTypesFeedScopes(), ownership, callers, NullLogger<PooledFeedForwarder>.Instance);
             return forwarder.StartAsync(CancellationToken.None);
         }
 

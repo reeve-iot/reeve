@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Feeds;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Lifecycle;
 using Reeve.PluginPackaging.Declarations;
@@ -136,10 +137,17 @@ internal sealed class FeedHandler
     }
 }
 
-internal sealed class FeedingInstanceRuntime(FeedHandler handler, PluginDeviceTypeScope granted, bool subscribes = true) : IInstanceRuntime
+internal sealed class AllTypesFeedScopes() : PooledFeedScopes(NSubstitute.Substitute.For<Reeve.Cluster.IClusterGenerations>(), null!)
+{
+    public override PluginDeviceTypeScope? Of(string pluginTypeId) => PluginDeviceTypeScope.AllTypes;
+}
+
+internal sealed class FeedingInstanceRuntime(FeedHandler handler, TimeProvider clock) : IInstanceRuntime
 {
     private readonly Lock gate = new();
     private readonly Dictionary<Guid, PoolStateFeeds> feeds = [];
+
+    public bool SubscribesAtStart { get; set; } = true;
 
     public int Created
     {
@@ -162,7 +170,7 @@ internal sealed class FeedingInstanceRuntime(FeedHandler handler, PluginDeviceTy
         lock (gate)
         {
             creations++;
-            feeds[spec.InstanceId] = new PoolStateFeeds(spec.InstanceId, TimeProvider.System, NullLogger.Instance);
+            feeds[spec.InstanceId] = new PoolStateFeeds(spec.InstanceId, clock, NullLogger.Instance);
         }
 
         return Task.FromResult(new InstanceCapabilities(["input"], new InstanceFacts(null, null, null, null, null, "1.0.0")));
@@ -170,7 +178,7 @@ internal sealed class FeedingInstanceRuntime(FeedHandler handler, PluginDeviceTy
 
     public Task<PluginHealthReport> StartAsync(Guid instanceId, CancellationToken cancellationToken)
     {
-        if (subscribes)
+        if (SubscribesAtStart)
         {
             PoolStateFeeds started;
             lock (gate)
@@ -205,12 +213,15 @@ internal sealed class FeedingInstanceRuntime(FeedHandler handler, PluginDeviceTy
     public Task<PluginHealthReport> HealthAsync(Guid instanceId, CancellationToken cancellationToken) =>
         Task.FromResult(new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch));
 
-    public DeviceFeeds? FeedsOf(Guid instanceId)
+    public void SubscribeLate(Guid instanceId)
     {
+        PoolStateFeeds late;
         lock (gate)
         {
-            return feeds.TryGetValue(instanceId, out var held) ? held.Observe(granted) : null;
+            late = feeds[instanceId];
         }
+
+        late.State.Subscribe(handler.Handle);
     }
 
     public void Feed(Guid instanceId, FeedDelivery delivery)
