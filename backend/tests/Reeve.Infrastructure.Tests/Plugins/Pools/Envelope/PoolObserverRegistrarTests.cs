@@ -20,7 +20,7 @@ public sealed class PoolObserverRegistrarTests
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
 
-    private readonly FakeTimeProvider clock = new();
+    private readonly CountingClock clock = new();
     private readonly Reeve.Infrastructure.Automations.AutomationTriggerReloader reloader = new();
     private readonly List<ConnectedPool> connected = [];
     private readonly EndedCapture capture = new();
@@ -263,6 +263,83 @@ public sealed class PoolObserverRegistrarTests
         await registrar.RoundAsync(CancellationToken.None);
 
         await waiting.WaitAsync(Guard);
+    }
+
+    [Fact]
+    public async Task Registering_now_returns_only_once_the_pool_has_the_registration_even_when_its_registry_is_not_yet_known_to_the_client()
+    {
+        var pool = Pool("garage");
+        var registry = RegistryOf(pool.Client, "garage");
+        var attempts = 0;
+        var timersAtAttempt = 0;
+        registry.Register(Arg.Any<BackendRegistration>()).Returns(_ =>
+        {
+            timersAtAttempt = clock.TimersCreated;
+            return Interlocked.Increment(ref attempts) < 3
+                ? Task.FromException(new InvalidOperationException("Could not find an implementation for interface"))
+                : Task.CompletedTask;
+        });
+        var registrar = Registrar(() => null);
+
+        var registering = registrar.RegisterNowAsync(CancellationToken.None);
+        await Until(() => clock.TimersCreated > timersAtAttempt);
+        registering.IsCompleted.Should().BeFalse("the first attempt failed, so this replica is not registered");
+        clock.Advance(PoolObserverRegistrar.RetryAfterFailure);
+        await Until(() => attempts == 2 && clock.TimersCreated > timersAtAttempt);
+        registering.IsCompleted.Should().BeFalse();
+        clock.Advance(PoolObserverRegistrar.RetryAfterFailure);
+
+        await registering.WaitAsync(Guard);
+        registrar.IsRegistered("garage").Should().BeTrue();
+        attempts.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task The_background_service_tries_again_soon_after_a_failed_registration_instead_of_waiting_for_the_interval()
+    {
+        var pool = Pool("garage");
+        var registry = RegistryOf(pool.Client, "garage");
+        var attempts = 0;
+        var timersAtAttempt = 0;
+        registry.Register(Arg.Any<BackendRegistration>()).Returns(_ =>
+        {
+            timersAtAttempt = clock.TimersCreated;
+            return Interlocked.Increment(ref attempts) == 1
+                ? Task.FromException(new InvalidOperationException("Could not find an implementation for interface"))
+                : Task.CompletedTask;
+        });
+        var registrar = Registrar(() => null);
+
+        await registrar.StartAsync(CancellationToken.None);
+        await Until(() => attempts == 1 && clock.TimersCreated > timersAtAttempt);
+        clock.Advance(PoolObserverRegistrar.RetryAfterFailure);
+        await Until(() => registrar.IsRegistered("garage"));
+
+        attempts.Should().Be(2);
+        await registrar.StopAsync(CancellationToken.None);
+    }
+
+    private static async Task Until(Func<bool> condition)
+    {
+        using var guard = new CancellationTokenSource(Guard);
+        while (!condition())
+        {
+            await Task.Yield();
+            guard.Token.ThrowIfCancellationRequested();
+        }
+    }
+
+    private sealed class CountingClock : FakeTimeProvider
+    {
+        private int timers;
+
+        public int TimersCreated => Volatile.Read(ref timers);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Interlocked.Increment(ref timers);
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
     }
 
     [Fact]

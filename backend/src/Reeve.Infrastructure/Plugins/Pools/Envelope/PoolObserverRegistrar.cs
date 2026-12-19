@@ -36,6 +36,8 @@ internal sealed partial class PoolObserverRegistrar(
 {
     public static readonly TimeSpan UnregisterDeadline = TimeSpan.FromSeconds(5);
 
+    public static readonly TimeSpan RetryAfterFailure = TimeSpan.FromSeconds(1);
+
     private readonly SemaphoreSlim round = new(1, 1);
 
     [SingleNodeState("The observer reference this process published to each pool client. A peer replica publishes its own, and a restarted process publishes again in its first round.")]
@@ -47,19 +49,26 @@ internal sealed partial class PoolObserverRegistrar(
     public Task WhenRegisteredAsync(string poolId, CancellationToken cancellationToken) =>
         registered.GetOrAdd(poolId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task.WaitAsync(cancellationToken);
 
-    public Task RegisterNowAsync(CancellationToken cancellationToken) => RoundAsync(cancellationToken);
+    public async Task RegisterNowAsync(CancellationToken cancellationToken)
+    {
+        while (!await RoundAsync(cancellationToken).ConfigureAwait(false))
+        {
+            await Task.Delay(RetryAfterFailure, clock, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     public bool IsRegistered(string poolId) => registered.TryGetValue(poolId, out var signal) && signal.Task.IsCompletedSuccessfully;
 
-    public async Task RoundAsync(CancellationToken cancellationToken)
+    public async Task<bool> RoundAsync(CancellationToken cancellationToken)
     {
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var serving = PoolClientDemand.Serves(phase.Current, safeMode.IsActive);
             var connected = serving ? roster.Connected() : [];
-            await Task.WhenAll(connected.Select(pool => RegisterAsync(pool, cancellationToken))).ConfigureAwait(false);
+            var results = await Task.WhenAll(connected.Select(pool => RegisterAsync(pool, cancellationToken))).ConfigureAwait(false);
             Retire(serving ? roster.Known() : new HashSet<string>());
+            return results.All(registered => registered);
         }
         finally
         {
@@ -76,23 +85,29 @@ internal sealed partial class PoolObserverRegistrar(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(HostRegistryTimings.RegisterInterval, clock);
-        Task<bool>? tick = null;
+        var tick = timer.WaitForNextTickAsync(stoppingToken).AsTask();
+        var connection = roster.NextConnectionAsync(stoppingToken);
         try
         {
             while (true)
             {
-                var connection = roster.NextConnectionAsync(stoppingToken);
-                await RoundAsync(stoppingToken).ConfigureAwait(false);
-                tick ??= timer.WaitForNextTickAsync(stoppingToken).AsTask();
-                var first = await Task.WhenAny(tick, connection).ConfigureAwait(false);
+                var complete = await RoundAsync(stoppingToken).ConfigureAwait(false);
+                var waits = new List<Task> { tick, connection };
+                if (!complete)
+                {
+                    waits.Add(Task.Delay(RetryAfterFailure, clock, stoppingToken));
+                }
+
+                var first = await Task.WhenAny(waits).ConfigureAwait(false);
                 if (first == tick)
                 {
-                    tick = null;
-                    await first.ConfigureAwait(false);
+                    await tick.ConfigureAwait(false);
+                    tick = timer.WaitForNextTickAsync(stoppingToken).AsTask();
                 }
-                else
+                else if (first == connection)
                 {
                     await connection.ConfigureAwait(false);
+                    connection = roster.NextConnectionAsync(stoppingToken);
                 }
             }
         }
@@ -130,7 +145,7 @@ internal sealed partial class PoolObserverRegistrar(
         }
     }
 
-    private async Task RegisterAsync(ConnectedPool pool, CancellationToken cancellationToken)
+    private async Task<bool> RegisterAsync(ConnectedPool pool, CancellationToken cancellationToken)
     {
         try
         {
@@ -141,10 +156,12 @@ internal sealed partial class PoolObserverRegistrar(
             await pool.Client.GetGrain<IHostRegistryGrain>(pool.PoolId).Register(registration).WaitAsync(bound.Token).ConfigureAwait(false);
             registered.GetOrAdd(pool.PoolId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
             triggerReloader.RequestSyncHere();
+            return true;
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             LogNotRegistered(logger, pool.PoolId, exception.Message);
+            return false;
         }
     }
 
