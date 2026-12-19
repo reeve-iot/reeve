@@ -189,6 +189,36 @@ public sealed class PoolRegistrationTests
         return services.BuildServiceProvider();
     }
 
+    [Fact]
+    public async Task Every_host_target_the_pool_facade_can_send_has_a_handler_in_the_real_registration()
+    {
+        await using var provider = BuildLeaseProvider();
+        var recorder = new RecordingHandlers();
+
+        foreach (var endpoints in provider.GetServices<IPoolHostEndpoints>())
+        {
+            endpoints.Register(recorder, PoolReplicaId.New());
+        }
+
+        var sent = typeof(WorkloadTargets).Assembly.GetExportedTypes()
+            .Where(type => type is { IsAbstract: true, IsSealed: true })
+            .SelectMany(type => type.GetFields())
+            .Where(field => field is { IsLiteral: true } && field.FieldType == typeof(string))
+            .Select(field => (string)field.GetRawConstantValue()!)
+            .Where(target => target.StartsWith("host.", StringComparison.Ordinal));
+
+        sent.Should().OnlyContain(target => recorder.Targets.Contains(target));
+    }
+
+    private sealed class RecordingHandlers : IPoolHandlers
+    {
+        public HashSet<string> Targets { get; } = [];
+
+        public CancellationToken Ended => CancellationToken.None;
+
+        public void Handle(string target, PoolRequestHandler handler) => Targets.Add(target);
+    }
+
     private static ServiceProvider BuildLeaseProvider(Action<IServiceCollection>? configure = null, string? hostPath = null, IReadOnlyDictionary<string, string?>? settings = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
