@@ -232,7 +232,7 @@ internal sealed class FeedingInstanceRuntime(FeedHandler handler, TimeProvider c
             feeds.TryGetValue(instanceId, out target);
         }
 
-        handler.Arrive();
         target?.Deliver(delivery);
+        handler.Arrive();
     }
 }

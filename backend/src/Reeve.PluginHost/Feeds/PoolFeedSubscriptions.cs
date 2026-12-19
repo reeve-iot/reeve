@@ -92,7 +92,7 @@ internal sealed class PoolFeedSubscriptions<TSnapshot>(
         {
             await running.WaitAsync(linked.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (budget.IsCancellationRequested && !stop.IsCancellationRequested)
+        catch (OperationCanceledException) when (DeadlinePassed(budget, stop))
         {
             _ = running.ContinueWith(
                 (finished, state) => PoolFeedLog.FailedAfterDeadline(logger, finished.Exception!.GetBaseException(), feed, instanceId),
@@ -100,7 +100,13 @@ internal sealed class PoolFeedSubscriptions<TSnapshot>(
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
+        }
+
+        if (DeadlinePassed(budget, stop))
+        {
             PoolFeedLog.DeadlineExceeded(logger, feed, instanceId, PoolFeedLimits.DeliveryDeadline, keyOf(snapshot).LogicalDeviceId);
         }
     }
+
+    private static bool DeadlinePassed(CancellationTokenSource budget, CancellationToken stop) => budget.IsCancellationRequested && !stop.IsCancellationRequested;
 }

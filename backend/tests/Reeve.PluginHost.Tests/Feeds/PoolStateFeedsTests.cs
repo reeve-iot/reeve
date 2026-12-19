@@ -398,6 +398,26 @@ public sealed class PoolStateFeedsTests
     }
 
     [Fact]
+    public async Task A_handler_that_returns_the_moment_its_token_is_cancelled_still_has_the_missed_deadline_logged()
+    {
+        await using var fixture = new Fixture();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Feeds.State.Subscribe((_, token) =>
+        {
+            var finished = new TaskCompletionSource();
+            token.Register(() => finished.TrySetResult());
+            entered.TrySetResult();
+            return finished.Task;
+        });
+        fixture.Deliver(DeviceA, 1);
+        await entered.Task.WaitAsync(Guard);
+
+        fixture.Clock.Advance(TimeSpan.FromSeconds(30));
+
+        await fixture.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("did not finish", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_handler_that_ignores_its_token_does_not_hold_the_next_snapshot_past_the_deadline()
     {
         await using var fixture = new Fixture();

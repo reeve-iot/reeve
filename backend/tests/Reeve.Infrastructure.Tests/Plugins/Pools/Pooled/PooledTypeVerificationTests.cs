@@ -101,6 +101,23 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
+    public async Task A_replica_is_verifying_a_type_exactly_while_its_describe_is_open()
+    {
+        var replica = pool.Publish();
+        var answer = new TaskCompletionSource<PluginTypeDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pool.AnswerWhen(answer.Task);
+        verification.IsVerifying(replica.ReplicaId, TypeId).Should().BeFalse();
+
+        var use = verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
+
+        verification.IsVerifying(replica.ReplicaId, TypeId.ToUpperInvariant()).Should().BeTrue();
+        verification.IsVerifying(pool.Publish().ReplicaId, TypeId).Should().BeFalse("another replica's describe is not this one's");
+        answer.SetResult(Described(PooledFactories.MinimalDeclaration));
+        await use.GuardedAsync("the verification");
+        verification.IsVerifying(replica.ReplicaId, TypeId).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_describe_for_a_pool_that_connects_from_outside_carries_the_digest_and_the_entry_within_the_build()
     {
         await verification.EnsureAsync(pool.Publish(poolId: OtherPool), Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification");

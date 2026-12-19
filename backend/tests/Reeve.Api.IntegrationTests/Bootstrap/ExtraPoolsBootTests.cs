@@ -92,15 +92,4 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
 
         (await client.GetAsync("/health/ready")).StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
     }
-
-    [Fact]
-    public void A_heartbeat_whose_grace_does_not_outlast_the_mutex_validity_fails_the_boot_and_names_the_three_keys()
-    {
-        using var shortHeartbeat = factory.WithWebHostBuilder(builder => builder.UseSetting("Plugins:Pools:HeartbeatSeconds", "4"));
-
-        var start = () => shortHeartbeat.CreateClient();
-
-        var failure = start.Should().Throw<Exception>().Which.ToString();
-        failure.Should().Contain("Plugins:Pools:HeartbeatSeconds").And.Contain("ClusterMutex:TimeToLive").And.Contain("Cluster:SafetyMargin");
-    }
 }

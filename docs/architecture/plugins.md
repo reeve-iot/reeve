@@ -4246,7 +4246,7 @@ warning that names its size, is not kept, and the next start has none. A drain c
 
 A release unbinds the binding, disposes the instance's host services and event sink, and retires the workload ingestion of the instance.
 
-The pool reads the files of a build by digest through `plugin.files.list` and `plugin.files.read`, host calls without a binding that any replica serves. A replica serves the digest of the build it has loaded for that type, to the pool the type is assigned to.
+The pool reads the files of a build by digest through `plugin.files.list` and `plugin.files.read`, host calls without a binding that any replica serves. A replica serves the digest of the build it has loaded for that type, to the pool the type is assigned to and to a pool in which it is verifying the type for an assignment, because the pool reads the build during that verification, before the assignment is written.
 
 ### Who drives the supervisor
 

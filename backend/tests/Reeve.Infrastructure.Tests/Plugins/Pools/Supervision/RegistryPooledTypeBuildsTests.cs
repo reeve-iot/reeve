@@ -23,6 +23,7 @@ public sealed class RegistryPooledTypeBuildsTests
     private readonly FixedPoolAssignments assignments = new();
     private readonly PoolHostObservers observers = new(() => [], "replica-a", TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
     private readonly IPoolReplicas replicas = Substitute.For<IPoolReplicas>();
+    private readonly IPooledTypeVerification verification = Substitute.For<IPooledTypeVerification>();
     private string? partsPath;
 
     public RegistryPooledTypeBuildsTests()
@@ -35,6 +36,7 @@ public sealed class RegistryPooledTypeBuildsTests
             assignments,
             () => observers,
             () => replicas,
+            () => verification,
             _ => partsPath);
     }
 
@@ -54,6 +56,18 @@ public sealed class RegistryPooledTypeBuildsTests
         partsPath = "/plugins/fixture.plugin.dll";
 
         builds.PathsOf(Type, observers.For("attic").ReplicaId).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_pool_it_is_not_assigned_to_reads_a_type_while_the_backend_verifies_the_type_in_that_pool()
+    {
+        assignments.Assign(Type, "garage");
+        partsPath = "/plugins/fixture.plugin.dll";
+        var attic = observers.For("attic").ReplicaId;
+        verification.IsVerifying(attic, Type).Returns(true);
+
+        builds.PathsOf(Type, attic).Should().Equal(partsPath);
+        builds.PathsOf(Type, observers.For("cellar").ReplicaId).Should().BeEmpty();
     }
 
     [Fact]

@@ -23,6 +23,8 @@ internal interface IPooledTypeVerification
 
     void Forget(string pluginTypeId);
 
+    bool IsVerifying(PoolReplicaId replicaId, string pluginTypeId) => false;
+
     event Action<PooledTypeRefusal>? Refused;
 }
 
@@ -72,6 +74,8 @@ internal sealed class PooledTypeVerification(
     private readonly Dictionary<PoolReplicaId, Dictionary<string, Task>> verdicts = [];
     [SingleNodeState("The refusals this process raised for the declarations it verified, keyed by type, pool, file and declaration. A refusal is kept on this replica only: a peer replica refuses from its own verification, and the refusal ends when the type is registered again, released, a later verification of the same file and declaration passes in the same pool, or the process restarts.")]
     private readonly Dictionary<string, PooledTypeRefusal> refusals = new(StringComparer.Ordinal);
+    [SingleNodeState("The describe calls this process has open to its own pool replicas, so that the pool may read the files of the type it is verifying before the type is assigned to it. A peer replica serves its own pools, and a restarted process has none open.")]
+    private readonly Dictionary<(PoolReplicaId Replica, string TypeKey), int> describing = [];
     private readonly ConditionalWeakTable<PluginDeclaration, string> canonicalForms = new();
 
     public event Action<PooledTypeRefusal>? Refused;
@@ -160,6 +164,14 @@ internal sealed class PooledTypeVerification(
         return refusal;
     }
 
+    public bool IsVerifying(PoolReplicaId replicaId, string pluginTypeId)
+    {
+        lock (sync)
+        {
+            return describing.ContainsKey((replicaId, pluginTypeId.ToLowerInvariant()));
+        }
+    }
+
     public void Forget(string pluginTypeId)
     {
         var prefix = KeyPrefix(pluginTypeId);
@@ -238,6 +250,34 @@ internal sealed class PooledTypeVerification(
     }
 
     private async Task<PluginTypeDescriptor> DescribeAsync(PoolReplica replica, PooledTypeSource source)
+    {
+        var open = (replica.ReplicaId, source.PluginTypeId.ToLowerInvariant());
+        lock (sync)
+        {
+            describing[open] = describing.GetValueOrDefault(open) + 1;
+        }
+
+        try
+        {
+            return await DescribeOpenAsync(replica, source).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (sync)
+            {
+                if (describing[open] == 1)
+                {
+                    describing.Remove(open);
+                }
+                else
+                {
+                    describing[open]--;
+                }
+            }
+        }
+    }
+
+    private async Task<PluginTypeDescriptor> DescribeOpenAsync(PoolReplica replica, PooledTypeSource source)
     {
         if (replica.Lost.IsCancellationRequested)
         {

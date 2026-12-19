@@ -32,6 +32,7 @@ internal static class PoolSupervisionRegistration
             sp.GetRequiredService<IPoolAssignments>(),
             () => sp.GetRequiredService<PoolHostObservers>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(),
+            () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(),
             pluginTypeId => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>().CurrentOf(pluginTypeId)?.AssemblyPath));
         services.AddSingleton<IPooledTypeBuilds>(sp => sp.GetRequiredService<RegistryPooledTypeBuilds>());
         services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.Files.IPooledTypePaths>>(sp => () => sp.GetRequiredService<RegistryPooledTypeBuilds>());
