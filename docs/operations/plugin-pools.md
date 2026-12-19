@@ -337,7 +337,7 @@ backend has applied them. When that wait runs out the answer is `202 write_uncon
 that was not confirmed behaves is described in [how configuration reaches every
 replica](running-multiple-replicas.md#how-configuration-reaches-every-replica).
 
-The backend frees the pool's leases and bindings, and restarts its instances, one grace after the session ends (30
+The backend frees the pool's bindings, and restarts its instances, one grace after the session ends (30
 seconds with the default heartbeat, see
 [the grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace)), because it cannot kill a pool and
 has to wait until the pool's copies are gone. The heartbeat is `Plugins:Pools:HeartbeatSeconds` of the backend, [one setting for every
@@ -363,7 +363,7 @@ that tops out at 30 seconds.
 
 - **Heartbeat and grace.** Both sides send a heartbeat every `Plugins:Pools:HeartbeatSeconds`
   (5 seconds by default) and end the session when no whole frame arrives for three intervals. When a
-  session ends the pool is not connected at once, and the backend frees its leases and bindings, and restarts its
+  session ends the pool is not connected at once, and the backend frees its bindings, and restarts its
   instances, one grace later (30 seconds with the default heartbeat), because it cannot kill the pool.
 - **The handshake limit.** The pool gateway counts the attempts of each source address in a window of its own, with
   the two settings the workload gateway uses (`Workloads:Gateway:HandshakeRateLimitPermits`, 20, and

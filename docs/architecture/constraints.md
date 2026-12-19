@@ -184,10 +184,13 @@ host abandons the call and faults the instance.
 ### Plugins hold no device state and lease before connecting
 
 A plugin's code runs in one pool, at the pool's host. A pool process is
-replaced or moved, and its old process can outlive the grace of its session, so a plugin keeps no device state in
-memory. It takes the connection-ownership lease before opening a long-lived connection, polls it, and self-fences when
-it is lost. A probe failure counts as lease loss. A pooled plugin gets the same lease from its pool, with the
-differences listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader
+replaced or moved, and a frozen or cut-off process can outlive its replacement until it learns that its silo was declared
+dead, so a plugin keeps no device state in memory. It takes the connection-ownership lease before opening a long-lived
+connection, polls it, and self-fences when it is lost. A probe failure counts as lease loss. A pooled plugin gets the
+same lease from its pool, which grants it for the run of the instance, with no cluster mutex behind it. Only two things
+bound an overlap of two copies of a pooled instance: the backend does not start an instance in a pool while the pool it
+left may hold a copy ([the move of a type](plugins.md#a-type-moved-to-another-pool-waits-for-the-copy-it-left)), and a
+pool process that was declared dead ends itself. The differences are listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader
 election on the broker or the distributed cache.
 
 ### Plugin-derived state keeps the plugin id, never the plugin

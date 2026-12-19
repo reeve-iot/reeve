@@ -272,12 +272,103 @@ public sealed class PoolInstanceReconcilerTests
         new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
         incarnation);
 
-    private void Generation(long head, string? installed, bool assigned = true)
+    private static InstanceState Running() => new InstanceState.Running(
+        [], new InstanceBuild(Type, "sha", "digest", 1), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1);
+
+    private static InstanceState Failed(string code) => new InstanceState.Failed(new Fault(code, "failed", new Dictionary<string, string>()));
+
+    private PoolObserved OldPoolShows(InstanceState? state, long sequence)
+    {
+        var observed = new PoolObserved(41, "build", state is null ? [] : [new ObservedInstance(instance, 0, state)], ObservationStamps.At(sequence));
+        supervisors.ObservedBy[PoolId] = observed;
+        proxies.Apply(PoolId, observed);
+        return observed;
+    }
+
+    private IEnumerable<Guid> StartedInTheNewPool() => supervisors.Ensured.SelectMany(set => set.Instances).Select(started => started.InstanceId);
+
+    public static TheoryData<string> CopiesThatMayStillLive => new("starting", "running", "stopping", InstanceFaults.StopFailed, InstanceFaults.LifecycleTimeout, InstanceFaults.LifecycleUnconfirmed);
+
+    public static TheoryData<string> CopiesThatAreGone => new("stopped", "gone", "start-failed");
+
+    private static InstanceState? StateNamed(string name) => name switch
+    {
+        "starting" => new InstanceState.Starting(),
+        "running" => Running(),
+        "stopping" => new InstanceState.Stopping(),
+        "stopped" => new InstanceState.Stopped(),
+        "gone" => null,
+        _ => Failed(name == "start-failed" ? InstanceFaults.NotStartable : name),
+    };
+
+    [Theory]
+    [MemberData(nameof(CopiesThatMayStillLive))]
+    public async Task A_type_moved_to_another_pool_starts_nothing_there_while_the_pool_it_left_may_still_hold_a_copy(string copy)
+    {
+        roster.Add("pool-b");
+        Generation(41, installed: "1.0.0", pool: "pool-b");
+        OldPoolShows(StateNamed(copy), 1);
+
+        await Reconciler().PassAsync(CancellationToken.None);
+
+        StartedInTheNewPool().Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(CopiesThatAreGone))]
+    public async Task A_type_moved_to_another_pool_starts_there_once_the_pool_it_left_reports_the_copy_gone(string copy)
+    {
+        roster.Add("pool-b");
+        Generation(41, installed: "1.0.0", pool: "pool-b");
+        OldPoolShows(StateNamed("running"), 1);
+        var reconciler = Reconciler();
+        await reconciler.PassAsync(CancellationToken.None);
+        StartedInTheNewPool().Should().BeEmpty();
+
+        OldPoolShows(StateNamed(copy), 2);
+        await reconciler.PassAsync(CancellationToken.None);
+
+        StartedInTheNewPool().Should().Equal(instance);
+    }
+
+    [Fact]
+    public async Task A_type_moved_out_of_a_pool_that_is_lost_everywhere_starts_in_the_new_pool_at_once()
+    {
+        roster.Add("pool-b");
+        Generation(41, installed: "1.0.0", pool: "pool-b");
+        OldPoolShows(StateNamed("running"), 1);
+        lossAlerts.Open = new HashSet<string> { PoolId };
+
+        await Reconciler().PassAsync(CancellationToken.None);
+
+        StartedInTheNewPool().Should().Equal(instance);
+    }
+
+    [Fact]
+    public async Task A_settle_read_that_shows_the_old_pool_free_of_the_copy_asks_for_a_pass_so_that_the_new_pool_starts_it()
+    {
+        roster.Add("pool-b");
+        Generation(41, installed: "1.0.0", pool: "pool-b");
+        OldPoolShows(StateNamed("stopping"), 1);
+        var reconciler = Reconciler();
+        await reconciler.PassAsync(CancellationToken.None);
+        using var waiting = new CancellationTokenSource(Guard);
+        var asked = signal.WaitAsync(waiting.Token);
+        await reconciler.SettleAsync(CancellationToken.None);
+        asked.IsCompleted.Should().BeFalse("the old pool still reports the copy stopping");
+
+        OldPoolShows(StateNamed("stopped"), 2);
+        await reconciler.SettleAsync(CancellationToken.None);
+
+        await asked;
+    }
+
+    private void Generation(long head, string? installed, bool assigned = true, string? pool = null)
     {
         var generation = Substitute.For<IGeneration>();
         generation.Head.Returns(head);
         generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 2) }.ToFrozenDictionary()));
-        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).Returns(new PluginPoolAssignmentState((assigned ? new Dictionary<string, string> { [Type] = PoolId } : []).ToFrozenDictionary()));
+        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).Returns(new PluginPoolAssignmentState((assigned ? new Dictionary<string, string> { [Type] = pool ?? PoolId } : []).ToFrozenDictionary()));
         generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(
             (installed is null ? [] : new Dictionary<string, PluginTypeEntry> { [Type] = new(Type, null, installed, null, null) }).ToFrozenDictionary()));
         generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
@@ -613,6 +704,8 @@ public sealed class PoolInstanceReconcilerTests
 
         public PoolObserved Observed { get; set; } = new(41, "build", [], ObservationStamps.Fixed);
 
+        public Dictionary<string, PoolObserved> ObservedBy { get; } = [];
+
         public long? StaleAt { get; set; }
 
         public Action? WhenStale { get; set; }
@@ -684,7 +777,7 @@ public sealed class PoolInstanceReconcilerTests
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             }
 
-            return Observed;
+            return ObservedBy.GetValueOrDefault(pool.PoolId) ?? Observed;
         }
 
         public List<string> Observed_ { get; } = [];
@@ -696,7 +789,7 @@ public sealed class PoolInstanceReconcilerTests
                 Observed_.Add(pool.PoolId);
             }
 
-            return Task.FromResult(Observed);
+            return Task.FromResult(ObservedBy.GetValueOrDefault(pool.PoolId) ?? Observed);
         }
 
         public async Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, long generation, CancellationToken cancellationToken)

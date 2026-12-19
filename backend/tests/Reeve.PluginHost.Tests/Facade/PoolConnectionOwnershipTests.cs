@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Facade;
@@ -92,21 +93,33 @@ public sealed class PoolConnectionOwnershipTests
     }
 
     [Fact]
-    public async Task A_callback_on_the_loss_that_blocks_or_throws_holds_nothing_back()
+    public async Task A_callback_on_the_loss_that_throws_is_logged_and_does_not_stop_the_other_leases_from_ending()
     {
         var logs = new RecordingLoggerFactory();
         var ownership = new PoolConnectionOwnership(logs.CreateLogger("ownership"));
         var lease = (await ownership.TryAcquireAsync("resource-1"))!;
-        var release = new ManualResetEventSlim();
-        await using var blocking = lease.Lost.Register(() => release.Wait(Guard));
+        await using var throwing = lease.Lost.Register(() => throw new InvalidOperationException("the callback failed"));
         var other = (await ownership.TryAcquireAsync("resource-2"))!;
-        await using var throwing = other.Lost.Register(() => throw new InvalidOperationException("the callback failed"));
 
-        await ownership.DisposeAsync().AsTask().WaitAsync(Guard, TestContext.Current.CancellationToken);
+        await ownership.DisposeAsync();
 
         (await lease.IsStillOwnedAsync()).Should().BeFalse();
         (await other.IsStillOwnedAsync()).Should().BeFalse();
-        release.Set();
+        other.Lost.IsCancellationRequested.Should().BeTrue();
+        logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("resource-1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_loss_of_a_lease_is_signalled_before_its_disposal_returns()
+    {
+        await using var ownership = new PoolConnectionOwnership(new RecordingLoggerFactory().CreateLogger("ownership"));
+        var lease = (await ownership.TryAcquireAsync("resource-1"))!;
+        var signalled = false;
+        await using var registration = lease.Lost.Register(() => signalled = true);
+
+        await lease.DisposeAsync();
+
+        signalled.Should().BeTrue();
     }
 
     [Fact]

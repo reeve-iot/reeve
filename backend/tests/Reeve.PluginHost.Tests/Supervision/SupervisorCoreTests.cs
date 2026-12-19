@@ -186,6 +186,25 @@ public sealed class SupervisorCoreTests
     }
 
     [Fact]
+    public async Task A_set_of_the_held_generation_that_lists_an_instance_the_supervisor_does_not_know_starts_it_and_one_that_omits_an_instance_stops_nothing()
+    {
+        var first = Guid.NewGuid();
+        var later = Guid.NewGuid();
+        var core = Core();
+        control.Answer(first, () => Running(1));
+        control.Answer(later, () => Running(1));
+        await core.EnsureAsync(Set(2, (first, 1)));
+        await control.Calls(1);
+
+        await core.EnsureAsync(Set(2, (first, 1), (later, 1)));
+        await control.Calls(2);
+        var answer = await core.EnsureAsync(Set(2, (later, 1)));
+
+        control.Log.Should().Contain([$"start:{first}", $"start:{later}"]).And.NotContain(entry => entry.StartsWith("stop:", StringComparison.Ordinal));
+        answer.Instances.Select(instance => instance.InstanceId).Should().BeEquivalentTo([first, later]);
+    }
+
+    [Fact]
     public async Task A_back_off_waits_for_its_interval_on_the_clock()
     {
         var id = Guid.NewGuid();

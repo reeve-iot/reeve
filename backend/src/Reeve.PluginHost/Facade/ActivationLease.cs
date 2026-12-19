@@ -23,20 +23,16 @@ internal sealed partial class ActivationLease(PoolConnectionOwnership owner, str
         }
 
         owner.Forget(this);
-        _ = Task.Run(CancelLostAsync);
-        return ValueTask.CompletedTask;
-    }
-
-    private async Task CancelLostAsync()
-    {
         try
         {
-            await lost.CancelAsync().ConfigureAwait(false);
+            lost.Cancel();
         }
         catch (Exception exception)
         {
             LogLostCallbackFailed(logger, exception, ResourceId);
         }
+
+        return ValueTask.CompletedTask;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A callback registered on the loss of the connection lease for {ResourceId} threw.")]

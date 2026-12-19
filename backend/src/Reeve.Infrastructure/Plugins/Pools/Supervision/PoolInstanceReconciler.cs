@@ -40,6 +40,8 @@ internal sealed partial class PoolInstanceReconciler(
     private readonly SemaphoreSlim round = new(1, 1);
     private readonly Lock reloadGate = new();
     private Task reloads = Task.CompletedTask;
+    private IReadOnlySet<string> lostPools = new HashSet<string>();
+    private readonly ConcurrentDictionary<Guid, string> held = new();
 
     [SingleNodeState("What this process last said about each pool it stayed silent for or could not reach, so that a repeated reason is logged once. A peer replica keeps its own, and a restarted process logs again.")]
     private readonly ConcurrentDictionary<string, string> reported = new(StringComparer.Ordinal);
@@ -55,7 +57,7 @@ internal sealed partial class PoolInstanceReconciler(
                 return;
             }
 
-            await RecordLossesAsync(cancellationToken).ConfigureAwait(false);
+            lostPools = await RecordLossesAsync(cancellationToken).ConfigureAwait(false);
             var inputs = DesiredInputs.Of(generation);
             var requested = resets.Requested;
             var connected = roster.Connected();
@@ -85,6 +87,10 @@ internal sealed partial class PoolInstanceReconciler(
             }
 
             await Task.WhenAll(proxies.Settling(roster.Connected()).Select(pool => ObserveAsync(pool, cancellationToken))).ConfigureAwait(false);
+            if (held.Any(entry => PoolMoveGate.VerdictOf(entry.Value, proxies.ObservedIn(entry.Key), lostPools) == MoveVerdict.Open))
+            {
+                signal.Notify();
+            }
         }
         finally
         {
@@ -177,15 +183,18 @@ internal sealed partial class PoolInstanceReconciler(
             && string.Equals(inputs.Assignments.TryPoolOf(row.PluginTypeId), reaped.PoolId, StringComparison.Ordinal);
     }
 
-    private async Task RecordLossesAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlySet<string>> RecordLossesAsync(CancellationToken cancellationToken)
     {
         try
         {
-            applier.Lose(await lossAlerts.OpenAsync(cancellationToken).ConfigureAwait(false));
+            var lost = await lossAlerts.OpenAsync(cancellationToken).ConfigureAwait(false);
+            applier.Lose(lost);
+            return lost;
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
         {
             LogLossesUnread(logger, exception);
+            return lostPools;
         }
     }
 
@@ -257,7 +266,7 @@ internal sealed partial class PoolInstanceReconciler(
                     reported.TryRemove(pool.PoolId, out _);
                     try
                     {
-                        return await EnsureAsync(pool, ready.Set, resetting, bound.Token, cancellationToken).ConfigureAwait(false);
+                        return await EnsureAsync(pool, Gated(pool.PoolId, ready.Set), resetting, bound.Token, cancellationToken).ConfigureAwait(false);
                     }
                     finally
                     {
@@ -272,6 +281,22 @@ internal sealed partial class PoolInstanceReconciler(
             Report(pool.PoolId, $"failed: {exception.GetType().Name}: {exception.Message}", () => LogNotEnsured(logger, exception, pool.PoolId));
             return false;
         }
+    }
+
+    private DesiredInstances Gated(string poolId, DesiredInstances set)
+    {
+        var holding = PoolMoveGate.Held(poolId, set.Instances.Select(instance => instance.InstanceId), proxies.ObservedIn, lostPools);
+        foreach (var entry in held.Where(entry => entry.Value == poolId && !holding.Contains(entry.Key)).ToList())
+        {
+            held.TryRemove(entry);
+        }
+
+        foreach (var instanceId in holding)
+        {
+            held[instanceId] = poolId;
+        }
+
+        return holding.Count == 0 ? set : set with { Instances = [.. set.Instances.Where(instance => !holding.Contains(instance.InstanceId))] };
     }
 
     private async Task<bool> EnsureAsync(ConnectedPool pool, DesiredInstances desired, bool resetting, CancellationToken bound, CancellationToken cancellationToken)

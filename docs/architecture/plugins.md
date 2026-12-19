@@ -751,7 +751,7 @@ after it, also when that step throws and also when a step right after the publis
 publication nor the end of a session: `ExternalPoolSessions` logs those from what it receives. `PoolMetrics` is one
 singleton that counts the sessions that ended without the backend's request (`reeve_pool_restarts_total`).
 
-Every deadline, timer and lease validity the backend keeps for a pool uses only monotonic time from the `TimeProvider`
+Every deadline and timer the backend keeps for a pool uses only monotonic time from the `TimeProvider`
 of the backend's dependency-injection container, and the pool process uses the system's monotonic time, so moving the
 application clock moves neither.
 
@@ -1845,8 +1845,8 @@ forwards the request to the host of the pool (`pool.assign` of the type forward,
 checks that follow, the verification and the write under the acting user and never forwards again, because the
 verification needs the pool's own session. `not_pool_host` is what the request answers only when no host is known or the
 host lost the pool's session meanwhile. The host reads the grace of the type's current pool from its own
-sessions; a move made while another backend holds that grace can run the instance in two processes for at most one
-grace, which the grace ends. The assignment carries no
+sessions; a move does not run the instance in two pools: the new pool is sent the instance only after the old pool stops it or is
+lost ([a type moved to another pool waits for the copy it left](#a-type-moved-to-another-pool-waits-for-the-copy-it-left)). The assignment carries no
 version check and no window check: the change-log type is additive. No pool is created or assigned on a cluster until
 every replica runs the build that admits pools ([a clustered host and its pools](#a-clustered-host-and-its-pools)).
 
@@ -3548,9 +3548,11 @@ delivery is proven in the first and how a delivery gets to the pool in the secon
 
 A pooled instance gets `IPluginConnectionOwnership` without a permission. A type scope gets none: its grant does not
 name the facade, and `TryGet<IPluginConnectionOwnership>()` answers `null`. The pool answers the facade itself, with no
-host call and no state on the backend: a pooled instance is one grain with one activation, so no other process of the
-installation can hold a connection of that instance, and the lease is granted for as long as the activation lives.
-`IsMultiReplica` stays `true`, so a plugin takes its lease the way it does when it runs in the backend.
+host call and no state on the backend: a pooled instance is one grain with one activation in one pool, and the lease is
+granted for as long as that activation lives. Each pool is a cluster of its own, so the lease table cannot tell two
+pools apart; what keeps a second copy of an instance away from the device is that the backend does not start the
+instance in a pool while the pool it left may still hold a copy ([a type moved to another pool waits for the copy it
+left](#a-type-moved-to-another-pool-waits-for-the-copy-it-left)). `IsMultiReplica` stays `true`, so a plugin takes its lease the way it does when it runs in the backend.
 
 `TryAcquireAsync` grants a lease for a resource the instance does not hold and answers `null` for one it already holds,
 as the mutex of an in-process plugin does for a second acquirer. The lease belongs to the instance, whatever a
@@ -3581,6 +3583,29 @@ holder](cluster.md#plugin-calls-go-to-the-connection-lease-holder)) serves plugi
 | A lease is granted, refused while held, and ended by its disposal and by the disposal of the ownership; no host call is made | `PoolConnectionOwnershipTests` |
 | A holder call runs on the instance that holds the resource, carries the mark, has no holder for any other resource and keeps the plugin's exception | `PoolHolderCallTests`, `PoolInstanceHostTests` |
 | A real pool takes the lease with no cluster mutex, a holder call sent from either replica runs on the instance, and the lease ends with the run | `PooledLeasesAcrossReplicasTests` |
+
+### A type moved to another pool waits for the copy it left
+
+When a type is assigned to another pool, the pool it left stops the instance (its desired set no longer lists it) and
+the new pool is sent a set that lists it. The reconciler holds an instance out of the set it sends the new pool while
+this replica's last observation of any other pool shows the instance's copy as starting, running or stopping, or as
+failed with `instance_stop_failed` or an unknown outcome (`instance_lifecycle_timeout`, `instance_lifecycle_unconfirmed`).
+It reads the observation itself and does not rely on the answer of a stop, which counts `instance_stop_failed` as stopped:
+a copy whose dispose overran keeps the gate closed until its pool reports it gone. An instance that stopped, failed to
+start, or is no longer listed by the old pool opens the gate. A pool that is lost everywhere, which its open
+`plugin.pool_not_connected` alert says once no silo of it is alive, opens it as well, because no process of it is left to
+hold a lease. A settle read that shows the old pool free of the copy asks for a pass at once, and the held instance is
+listed at the generation the new pool already holds: a set of the held generation starts an instance the supervisor does
+not know and stops nothing. A replica that restarts in the middle of a move and has not yet observed the old pool does not
+know the copy exists; the old pool's first observation closes the gate for the sets that follow, and the operator stops the
+instance in the new pool if it started too early. An instance whose old copy never stops stays out of the new pool; the
+way out is to stop or restart the old pool.
+
+| Proof | Test |
+|---|---|
+| The gate holds for each state of the old copy that may still live, opens for the others and for a pool lost everywhere, and asks for a pass | `PoolInstanceReconcilerTests` |
+| A set of the held generation starts an unknown instance and stops nothing | `SupervisorCoreTests` |
+| A real second pool starts the instance only after the first pool ended its lease, with the lease taken once before and once after | `PooledInstanceMoveAcrossPoolsTests` |
 
 ### A lost pool session ends its bindings
 
@@ -4158,7 +4183,7 @@ The ceilings lie above it, and `Operate` above two budgets, because an operator'
 `InstanceBuild` (type id, assembly digest, files digest, configuration version), stamped with the configuration generation
 it was read from. The supervisor holds one generation. A set with a lower generation is ignored in full: nothing it lists is
 started and nothing it omits is stopped, and the answer is the supervisor's own `PoolObserved`. A set with the held
-generation applies nothing new and is the 30-second sweep: it retries what is due and asks the grain of every running instance for an idempotent `Start`, so an activation that was lost is made again. A set with a higher generation replaces the
+generation is the 30-second sweep: it starts a listed instance the supervisor does not know yet (a replica that held an instance back sends it later at the same generation, [see the move of a type](#a-type-moved-to-another-pool-waits-for-the-copy-it-left)) and stops nothing it omits, retries what is due and asks the grain of every running instance for an idempotent `Start`, so an activation that was lost is made again. A set with a higher generation replaces the
 held one: each listed instance is desired with its build and each known instance that is not listed is dismissed. A set that is ignored is logged at Warning with both generations, once for each pair of them ([after a restore](../operations/plugin-pools.md#after-a-restore-of-the-application-database)).
 
 **One transition function.** `InstanceMachine.Transition(entry, event, now)` is a pure function from an instance's state and

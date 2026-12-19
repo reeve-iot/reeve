@@ -53,6 +53,8 @@ Upgrading:
   when `ClusterMutex:TimeToLive` is too long for the pool's grace or leaves under 12 s of validity
   ([a pooled plugin's connection
   lease](docs/architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)).
+  A type that moves to another pool starts its instances there only after the pool it left reports them stopped, or is
+  lost everywhere ([the move of a type](docs/architecture/plugins.md#a-type-moved-to-another-pool-waits-for-the-copy-it-left)).
 - **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
   replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). The
   request of `plugin.pool-type-forward` changed: a forwarded block execution carries the run's owner, its execution and
