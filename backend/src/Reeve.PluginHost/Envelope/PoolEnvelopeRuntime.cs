@@ -21,9 +21,9 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
     private readonly EnvelopeDispatcher scopeDispatcher;
     private readonly IReadOnlyList<object> owned;
 
-    public PoolEnvelopeRuntime(PoolHandlerRegistry instanceHandlers, PoolHandlerRegistry scopeHandlers, PoolHandlerRegistry lifecycleHandlers, BindingHomes homes, TimeProvider clock, ILogger logger, PoolLifecycle lifecycle, IReadOnlyList<object>? owned = null, IScopeHost? scopes = null)
+    public PoolEnvelopeRuntime(PoolHandlerRegistry instanceHandlers, PoolHandlerRegistry scopeHandlers, PoolHandlerRegistry lifecycleHandlers, BindingHomes homes, TimeProvider clock, ILogger logger, PoolLifecycle lifecycle, IScopeHost scopes, IReadOnlyList<object>? owned = null)
     {
-        Scopes = scopes ?? NoScopeHost.Instance;
+        Scopes = scopes;
         Homes = homes;
         Clock = clock;
         Lifecycle = lifecycle;
@@ -69,7 +69,7 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         instanceHandlers.Seal();
         scopeHandlers.Seal();
         lifecycleHandlers.Seal();
-        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(new PoolInstanceRuntime(instances), new HostInstanceSpecs(caller, homes), PoolBuild.Current), [watch, types, instances, files, caller], types);
+        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(new PoolInstanceRuntime(instances), new HostInstanceSpecs(caller, homes), PoolBuild.Current), types, [watch, types, instances, files, caller]);
     }
 
     public async Task<CallResult> CallInstanceAsync(Guid instanceId, PoolCall call, CancellationToken cancellationToken) =>
@@ -80,12 +80,11 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
     public async Task<CallResult> CallScopeAsync(string pluginTypeId, Guid subjectId, PoolCall call, CancellationToken cancellationToken) =>
         Answer(await scopeDispatcher.RunAsync(ContextOf(call, subjectId, pluginTypeId), call.Payload, call.Deadline, cancellationToken).ConfigureAwait(false));
 
-    public async Task<CallResult> OpenScopeAsync(ReadOnlyMemory<byte> opening, CancellationToken cancellationToken)
+    public async Task<CallResult> OpenScopeAsync(ReadOnlyMemory<byte> opening, bool describe, CancellationToken cancellationToken)
     {
         try
         {
-            await Scopes.OpenAsync(opening, cancellationToken).ConfigureAwait(false);
-            return new CallResult.Ok(ReadOnlyMemory<byte>.Empty);
+            return new CallResult.Ok(await Scopes.OpenAsync(opening, describe, cancellationToken).ConfigureAwait(false));
         }
         catch (PoolCallException exception)
         {

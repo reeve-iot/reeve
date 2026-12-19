@@ -90,7 +90,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
                 {
                     var homes = new BindingHomes();
                     host = new ObserverHostCaller(new RegistryHostObservers(services.GetRequiredService<IGrainFactory>(), PoolId), homes, hostClock ?? TimeProvider.System);
-                    runtime = new PoolEnvelopeRuntime(handlers, scopeHandlers, lifecycleHandlers, homes, withClock ?? TimeProvider.System, NullLogger.Instance, withLifecycle ?? ScriptedLifecycle.Idle(), scopes: scopes);
+                    runtime = new PoolEnvelopeRuntime(handlers, scopeHandlers, lifecycleHandlers, homes, withClock ?? TimeProvider.System, NullLogger.Instance, withLifecycle ?? ScriptedLifecycle.Idle(), scopes ?? InertScopeHost.Instance);
                     return runtime;
                 });
             });

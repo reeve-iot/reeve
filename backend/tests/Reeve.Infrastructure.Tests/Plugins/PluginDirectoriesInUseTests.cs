@@ -34,7 +34,7 @@ public sealed class PluginDirectoriesInUseTests : IDisposable
     private static string DllIn(string directory) => Path.Combine(directory, "Plugin.dll");
 
     private PluginDirectoriesInUse Over(PooledPartsRegistrar parts, PooledScopes scopes, PluginRegistry? registry = null) =>
-        new(instances, registry ?? PooledFactories.EmptyRegistry(TimeProvider.System), parts, scopes);
+        new(instances, registry ?? PooledFactories.EmptyRegistry(TimeProvider.System), parts, [scopes]);
 
     private PluginDirectoriesInUse Over(PooledPartsRegistrar parts, PluginRegistry? registry = null) =>
         Over(parts, UnusedScopes(), registry);

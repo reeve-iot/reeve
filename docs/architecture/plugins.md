@@ -4510,7 +4510,7 @@ and a pool that moves has no owner for 2 to 4 s. A tenure that starts after the 
 that died waits for the next backend that publishes the pool, which takes it over by creating the key. Until then a
 request for the key ends after the router's owner wait of 2 s as `not_pool_host`. The key does not decide admission:
 [the host slot](#one-session-per-pool-the-slot-and-the-grace) does, and the key follows the admitted session. The
-instance forward, the type forward (blocks, alerts, assignments) and the flow starts of a pooled type reach the host by
+instance forward and the type forward (blocks, alerts, assignments) reach the host by
 this key. `IPoolHostTable` and the status reports serve the pool list, the start rule, the texts of a refusal and the
 table of remote instances.
 
@@ -4587,8 +4587,7 @@ clustered host runs its pools with Kubernetes or the Manual provider.
   and `not_pool_host` is what a backend answers that has no host, no readable table or no entry for it, what a forward
   ends with when no replica owns the pool's host key, and what the type-level calls that are not forwarded
   (verification) answer. The assignment of a type is forwarded to the host ([moving a type](#moving-a-type)). A block and an alert of a pooled type are forwarded to
-  the host ([blocks](#a-block-of-a-type-whose-pool-another-backend-hosts)) and end as `not_pool_host` only where no replica owns the pool's host key. The starts of the configuration, options, repair and action flows
-  are relayed to the host of the pool and answer `not_pool_host`, 503, only where no replica owns the pool's host key.
+  the host ([blocks](#a-block-of-a-type-whose-pool-another-backend-hosts)) and end as `not_pool_host` only where no replica owns the pool's host key. The configuration, options, repair and action flows of a pooled type are not relayed to the host: [any replica runs them](#flows).
 - **A forwarded call that ends without a result.** `gone`, `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`,
   `forward_not_taken`, `forward_too_large` and `not_pool_host` mean nothing ran, and each entry point answers them as it answers
   `not_pool_host`: 400 with the code for a device command, a resync and a test notification, 503 for a plugin's HTTP
@@ -4871,12 +4870,19 @@ that receives a start or a submit runs it, whichever replica started the flow
 ([the relay](cluster.md#flows-of-a-pooled-type-run-on-any-replica)). A start is never relayed. A submit that arrives at a
 replica other than the flow's recorded owner takes the flow over by the check-and-set that adopts a flow whose owner is
 gone, then runs. The replica opens the scope of the call through `ITypeScopeGrain`, whose key is the type id and the
-flow's subject (the pending instance of a configuration or options flow, the instance of an action or repair flow): its
-`Open` carries the binding, the restricted host services' grant and the replica's id, so the pool's host calls of the step
-return to the replica that issued it. The call goes to the grain by the binding, and a scope that was never opened, or that
-came back empty after its silo restarted, answers `NotRunning`. Opening a scope for a key that holds another binding
-closes the held one, so two flows of one instance that run a step in the same instant end the earlier one's call with an
-instance-unknown answer, which the flow reads as a lost session.
+binding's id, so no two calls share a scope. `Open` carries the binding, the subject (the pending instance of a
+configuration or options flow, the instance of an action or repair flow), the grant of the restricted host services and the
+replica's id, so the pool's host calls of the step return to the replica that issued it. `Close` names the binding and
+ignores another one, and the grain deactivates after it. The call goes to the grain by the binding, and a scope that was
+never opened, or that came back empty after its silo restarted, answers `NotRunning`. An open the backend could not
+confirm (a deadline, a lost connection, a caller that gave up) is closed in the pool by its binding. The assembly of an
+open flow scope counts as in use, so the pruner keeps its directory.
+
+The first scope this replica opens for a build in a pool asks the pool to describe the type, and the backend judges the
+description against the manifest's declaration as it judges the description an instance start carries
+([type verification](#a-pooled-type-starts-through-the-pool)). A refusal, or a pool that cannot load the type for a reason that
+judges the build, closes the scope and fails the call as a verification failure, and the refusal is kept as for an instance.
+A build that passed is not described again for the scopes after it on that replica.
 
 A plugin call is one scope: the backend opens it with the plugin type id, the installed assembly, a subject id and the
 host services of the call, makes the call and closes the scope, whatever the call did. After an answer the close is

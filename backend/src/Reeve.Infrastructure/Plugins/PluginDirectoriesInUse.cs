@@ -6,7 +6,7 @@ internal sealed class PluginDirectoriesInUse(
     IPluginInstanceManager instances,
     PluginRegistry registry,
     PooledPartsRegistrar parts,
-    PooledScopes scopes)
+    IEnumerable<IOpenScopePaths> scopes)
 {
     public IReadOnlySet<string> Snapshot()
     {
@@ -31,5 +31,5 @@ internal sealed class PluginDirectoriesInUse(
         instances.GetLoadedAssemblyPaths()
             .Concat(registry.GetAll().OfType<PooledPluginFactory>().Select(factory => factory.AssemblyPath))
             .Concat(parts.CurrentAssemblyPaths())
-            .Concat(scopes.OpenAssemblyPaths());
+            .Concat(scopes.SelectMany(source => source.OpenAssemblyPaths()));
 }

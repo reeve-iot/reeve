@@ -2,6 +2,8 @@ using Orleans;
 using Orleans.Concurrency;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Envelope;
 
@@ -12,18 +14,33 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
 
     public async Task<CallResult> Open(ScopeOpen open)
     {
-        await ForgetAsync().ConfigureAwait(true);
-        var result = await runtime.OpenScopeAsync(open.Opening, CancellationToken.None).ConfigureAwait(true);
-        if (result is CallResult.Ok)
+        if (opened is not null)
         {
-            opened = open;
-            runtime.Homes.Remember(open.Binding, open.HomeReplicaId);
+            return new CallResult.Failed(new Fault(PluginCallCodes.InstanceExists, "This scope is already open.", new Dictionary<string, string>()));
         }
 
+        opened = open;
+        var result = await runtime.OpenScopeAsync(open.Opening, open.Describe, CancellationToken.None).ConfigureAwait(true);
+        if (result is CallResult.Ok)
+        {
+            runtime.Homes.Remember(open.Binding, open.HomeReplicaId);
+            return result;
+        }
+
+        opened = null;
         return result;
     }
 
-    public async Task Close() => await ForgetAsync().ConfigureAwait(true);
+    public async Task Close(Guid binding)
+    {
+        if (opened?.Binding != binding)
+        {
+            return;
+        }
+
+        await ForgetAsync().ConfigureAwait(true);
+        DeactivateOnIdle();
+    }
 
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken) =>
         await ForgetAsync().ConfigureAwait(true);
@@ -35,8 +52,8 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
             return Task.FromResult<CallResult>(new CallResult.NotRunning());
         }
 
-        var (pluginTypeId, subjectId) = ScopeKeys.Parse(this.GetPrimaryKeyString());
-        return runtime.CallScopeAsync(pluginTypeId, subjectId, call, cancellationToken);
+        var (pluginTypeId, _) = ScopeKeys.Parse(this.GetPrimaryKeyString());
+        return runtime.CallScopeAsync(pluginTypeId, scope.Subject, call, cancellationToken);
     }
 
     private async Task ForgetAsync()

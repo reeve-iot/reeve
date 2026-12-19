@@ -187,11 +187,27 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
         (!context.Meta.TryGetValue(PoolRequestMeta.Subject, out var subject) || subject == scope.SubjectId.ToString("N"))
         && (!context.Meta.TryGetValue(PoolRequestMeta.Type, out var type) || string.Equals(type, scope.Type.PluginTypeId, StringComparison.OrdinalIgnoreCase));
 
-    async Task Envelope.IScopeHost.OpenAsync(ReadOnlyMemory<byte> opening, CancellationToken cancellationToken)
+    async Task<ReadOnlyMemory<byte>> Envelope.IScopeHost.OpenAsync(ReadOnlyMemory<byte> opening, bool describe, CancellationToken cancellationToken)
     {
         var request = System.Text.Json.JsonSerializer.Deserialize(opening.Span, PoolPluginJson.Default.OpenScopeRequest)
             ?? throw new PoolCallException(PluginCallCodes.PluginArgumentInvalid, "The scope open request is empty.");
         await OpenAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!describe)
+        {
+            return ReadOnlyMemory<byte>.Empty;
+        }
+
+        try
+        {
+            var described = await instances.DescribeAsync(
+                new DescribeTypeRequest(request.Grant.AssemblyPath, request.Grant.PluginTypeId, request.Grant.FilesDigest), cancellationToken).ConfigureAwait(false);
+            return System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(described, PoolPluginJson.Default.PluginTypeDescriptor);
+        }
+        catch
+        {
+            await CloseAsync(request.BindingId, new TeardownClock(PoolDeadlines.Teardown, timeProvider), CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
     }
 
     Task Envelope.IScopeHost.CloseAsync(Guid bindingId, CancellationToken cancellationToken) =>

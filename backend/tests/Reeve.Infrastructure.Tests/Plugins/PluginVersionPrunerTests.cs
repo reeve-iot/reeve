@@ -53,7 +53,7 @@ public sealed class PluginVersionPrunerTests : IDisposable
     {
         var replicas = Substitute.For<IPoolReplicas>();
         var scopes = ScopeRig.IdleScopes(replicas);
-        var inUse = new PluginDirectoriesInUse(_instances, PooledFactories.EmptyRegistry(TimeProvider.System), _parts.Registrar(), scopes);
+        var inUse = new PluginDirectoriesInUse(_instances, PooledFactories.EmptyRegistry(TimeProvider.System), _parts.Registrar(), [scopes]);
         var services = new ServiceCollection().AddScoped(_ => _updates).BuildServiceProvider();
         return new PluginVersionPruner(
             services.GetRequiredService<IServiceScopeFactory>(), _records,

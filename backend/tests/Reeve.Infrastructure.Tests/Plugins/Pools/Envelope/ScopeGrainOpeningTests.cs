@@ -51,7 +51,7 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
         await replica.Caller().CloseScopeAsync(binding, TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
         var afterClose = () => Probe(replica, binding);
 
-        scopeHost.Opened.Should().ContainSingle().Which.Should().Equal(Opening);
+        scopeHost.Opened.Should().ContainSingle().Which.Opening.Should().Equal(Opening);
         served.Build.Should().Be($"{binding.BindingId:N}|{subject:N}|fixture.plugin");
         scopeHost.Closed.Should().Equal(binding.BindingId);
         (await afterClose.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
@@ -72,7 +72,7 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_scope_that_is_opened_again_closes_the_scope_of_the_binding_it_held()
+    public async Task Two_scopes_of_one_subject_are_independent_and_closing_one_leaves_the_other_serving()
     {
         var replica = await BackendAsync("replica-a");
         var subject = Guid.NewGuid();
@@ -81,18 +81,67 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
 
         await replica.Caller().OpenScopeAsync(first, Open(first, "replica-a"), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
         await replica.Caller().OpenScopeAsync(second, Open(second, "replica-a"), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
-        var stale = () => Probe(replica, first);
+        await replica.Caller().CloseScopeAsync(first, TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
+        var closedOne = () => Probe(replica, first);
 
         scopeHost.Closed.Should().Equal(first.BindingId);
-        (await stale.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
-        (await Probe(replica, second)).Build.Should().StartWith($"{second.BindingId:N}");
+        (await closedOne.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        (await Probe(replica, second)).Build.Should().Be($"{second.BindingId:N}|{subject:N}|fixture.plugin");
+    }
+
+    [Fact]
+    public async Task Scopes_of_one_subject_that_open_at_the_same_time_are_all_opened_and_each_is_closed_by_its_own_binding()
+    {
+        var replica = await BackendAsync("replica-a");
+        var subject = Guid.NewGuid();
+        var bindings = Enumerable.Range(0, 4).Select(_ => replica.Bind(PooledBindingKind.Type, "Fixture.Plugin", subject)).ToArray();
+        var release = new TaskCompletionSource();
+        scopeHost.HoldOpensUntil(release.Task);
+
+        var opening = bindings.Select(binding => replica.Caller().OpenScopeAsync(binding, Open(binding, "replica-a"), TimeSpan.FromSeconds(60), CancellationToken.None)).ToArray();
+        await scopeHost.OpenedAsync(bindings.Length).WaitAsync(Guard);
+        release.SetResult();
+        await Task.WhenAll(opening).WaitAsync(Guard);
+        foreach (var binding in bindings)
+        {
+            await replica.Caller().CloseScopeAsync(binding, TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
+        }
+
+        scopeHost.Opened.Should().HaveCount(bindings.Length);
+        scopeHost.Closed.Should().BeEquivalentTo(bindings.Select(binding => binding.BindingId));
+    }
+
+    [Fact]
+    public async Task A_scope_opened_twice_for_one_binding_refuses_the_second_open()
+    {
+        var replica = await BackendAsync("replica-a");
+        var binding = replica.Bind(PooledBindingKind.Type, "Fixture.Plugin", Guid.NewGuid());
+        await replica.Caller().OpenScopeAsync(binding, Open(binding, "replica-a"), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
+
+        var again = () => replica.Caller().OpenScopeAsync(binding, Open(binding, "replica-a"), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
+
+        (await again.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceExists);
+        (await Probe(replica, binding)).Build.Should().StartWith($"{binding.BindingId:N}");
+    }
+
+    [Fact]
+    public async Task A_scope_opened_to_describe_hands_the_pools_description_back()
+    {
+        var replica = await BackendAsync("replica-a");
+        var binding = replica.Bind(PooledBindingKind.Type, "Fixture.Plugin", Guid.NewGuid());
+        scopeHost.AnswerDescribeWith(new byte[] { 4, 5 });
+
+        var answer = await replica.Caller().OpenScopeAsync(binding, Open(binding, "replica-a") with { Describe = true }, TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
+
+        answer.ToArray().Should().Equal(4, 5);
+        scopeHost.Opened.Should().ContainSingle().Which.Describe.Should().BeTrue();
     }
 
     private static void RegisterScopeTargets(PoolHandlerRegistry handlers) =>
         handlers.Handle("test.scope.probe", PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, (_, context, _) =>
             Task.FromResult(new PoolPingResponse(1, $"{context.Meta[PoolRequestMeta.Binding]}|{context.Meta[PoolRequestMeta.Subject]}|{context.Meta[PoolRequestMeta.Type]}")));
 
-    private static ScopeOpen Open(PooledBinding binding, string home) => new(binding.BindingId, ScopeKind.Flow, home, Opening);
+    private static ScopeOpen Open(PooledBinding binding, string home) => new(binding.BindingId, ScopeKind.Flow, home, Opening, binding.SubjectId, false);
 
     private Task<PoolPingResponse> Probe(BackendReplica replica, PooledBinding binding) =>
         replica.Caller().CallAsync("test.scope.probe", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(Guard);
@@ -107,68 +156,5 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
         var reference = client.CreateObjectReference<IPoolHostObserver>(observer);
         await client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId).Register(new BackendRegistration(replicaId, null, reference)).WaitAsync(Guard);
         return replica;
-    }
-
-    private sealed class RecordingScopeHost : IScopeHost
-    {
-        private readonly Lock gate = new();
-        private readonly List<byte[]> opened = [];
-        private readonly List<Guid> closed = [];
-        private PoolCallException? refusal;
-
-        public IReadOnlyList<byte[]> Opened
-        {
-            get
-            {
-                lock (gate)
-                {
-                    return [.. opened];
-                }
-            }
-        }
-
-        public IReadOnlyList<Guid> Closed
-        {
-            get
-            {
-                lock (gate)
-                {
-                    return [.. closed];
-                }
-            }
-        }
-
-        public void RefuseWith(PoolCallException exception)
-        {
-            lock (gate)
-            {
-                refusal = exception;
-            }
-        }
-
-        public Task OpenAsync(ReadOnlyMemory<byte> opening, CancellationToken cancellationToken)
-        {
-            lock (gate)
-            {
-                if (refusal is { } refused)
-                {
-                    throw refused;
-                }
-
-                opened.Add(opening.ToArray());
-            }
-
-            return Task.CompletedTask;
-        }
-
-        public Task CloseAsync(Guid bindingId, CancellationToken cancellationToken)
-        {
-            lock (gate)
-            {
-                closed.Add(bindingId);
-            }
-
-            return Task.CompletedTask;
-        }
     }
 }

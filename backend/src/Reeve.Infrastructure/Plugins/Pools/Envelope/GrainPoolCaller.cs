@@ -42,24 +42,24 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
 
     public bool IsConnected => clients.For(poolId) is PoolClientResult.Connected { Lost.IsCancellationRequested: false };
 
-    public async Task OpenScopeAsync(PooledBinding binding, ScopeOpen open, TimeSpan deadline, CancellationToken cancellationToken)
+    public async Task<ReadOnlyMemory<byte>> OpenScopeAsync(PooledBinding binding, ScopeOpen open, TimeSpan deadline, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var connected = ConnectedOf(clients.For(poolId));
-        var key = ScopeKeys.Of(binding.PluginTypeId, binding.SubjectId);
+        var key = ScopeKeys.Of(binding.PluginTypeId, binding.BindingId);
         var result = await EnvelopeSend.RunAsync(_ => scopesOf(connected.Client).OpenAsync(key, open), deadline, clock, cancellationToken, connected.Lost).ConfigureAwait(false);
-        _ = Settle(result, connected.Lost.IsCancellationRequested);
+        return Settle(result, connected.Lost.IsCancellationRequested);
     }
 
     public async Task CloseScopeAsync(PooledBinding binding, TimeSpan deadline, CancellationToken cancellationToken)
     {
         var connected = ConnectedOf(clients.For(poolId));
-        var key = ScopeKeys.Of(binding.PluginTypeId, binding.SubjectId);
+        var key = ScopeKeys.Of(binding.PluginTypeId, binding.BindingId);
         using var expiry = new CancellationTokenSource(deadline, clock);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
         try
         {
-            await scopesOf(connected.Client).CloseAsync(key).WaitAsync(bound.Token).ConfigureAwait(false);
+            await scopesOf(connected.Client).CloseAsync(key, binding.BindingId).WaitAsync(bound.Token).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

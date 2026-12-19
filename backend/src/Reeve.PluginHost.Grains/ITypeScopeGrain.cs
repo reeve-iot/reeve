@@ -10,7 +10,7 @@ public interface ITypeScopeGrain : IGrainWithStringKey
     Task<CallResult> Open(ScopeOpen open);
 
     [AlwaysInterleave, Alias("Close")]
-    Task Close();
+    Task Close(Guid binding);
 
     [ResponseTimeout(Envelope.EnvelopeTimeouts.ResponseCeiling)]
     [Alias("Call")]

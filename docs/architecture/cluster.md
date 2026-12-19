@@ -343,8 +343,7 @@ ask ([constraint](constraints.md#a-request-to-another-replica-goes-through-the-r
 A request for a unit kind's holder (the Matter link's verbs and its holder question) goes over the library's keyed ask to
 the `matter-bridge-link` unit instead.
 
-A request for whoever owns a keyed resource's key goes through `IOwnerRouter` and not the relay. The pool forwards and
-the flow starts of a pooled type use it, keyed by [the pool's host key](plugins.md#which-replica-hosts-a-pool)
+A request for whoever owns a keyed resource's key goes through `IOwnerRouter` and not the relay. The pool forwards use it, keyed by [the pool's host key](plugins.md#which-replica-hosts-a-pool)
 (`plugin-pool-host`, the pool id). The router seals the request as the relay does, with no process, refuses one that
 does not fit before it sends it, and asks the library's keyed ask with three bounds: the answer budget plus its 2 s
 ask share, a take bound and an owner wait. The owner's member dispatcher answers it: the dispatcher is registered as the
@@ -634,7 +633,7 @@ resumed after a restart and a sub-workflow (which runs in its parent's process) 
   as on one replica by `AdmissionOrderWaitSeconds` ([the order](automation.md#a-fire-queues-its-run-and-never-runs-it-on-the-thread-that-fired)).
   The host takes the start only onto a free worker, so it starts as soon after the sender's match check as a local start
   does. A debug start re-reads
-  the caller as a forwarded flow start does, checks the automations permission and the session's owner at the host, and
+  the caller as a forwarded flow submit does, checks the automations permission and the session's owner at the host, and
   answers with the response the host gave: status, body, content type and `Retry-After` are relayed unchanged.
 - A start the host declined or did not take (no owner within 2 s, not taken, too large) starts here. A start the host
   took and did not answer is not started here, because it may have run at the host: a fire is logged at warning and a
