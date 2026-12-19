@@ -363,11 +363,11 @@ public sealed class PoolInstanceReconcilerTests
         await asked;
     }
 
-    private void Generation(long head, string? installed, bool assigned = true, string? pool = null)
+    private void Generation(long head, string? installed, bool assigned = true, string? pool = null, long configurationVersion = 2)
     {
         var generation = Substitute.For<IGeneration>();
         generation.Head.Returns(head);
-        generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 2) }.ToFrozenDictionary()));
+        generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, configurationVersion) }.ToFrozenDictionary()));
         generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).Returns(new PluginPoolAssignmentState((assigned ? new Dictionary<string, string> { [Type] = pool ?? PoolId } : []).ToFrozenDictionary()));
         generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(
             (installed is null ? [] : new Dictionary<string, PluginTypeEntry> { [Type] = new(Type, null, installed, null, null) }).ToFrozenDictionary()));
@@ -438,6 +438,45 @@ public sealed class PoolInstanceReconcilerTests
 
         supervisors.Ensured.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task A_desired_set_the_replica_sends_again_unchanged_is_logged_once_and_a_changed_set_is_logged_again()
+    {
+        var reconciler = Reconciler();
+
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.PassAsync(CancellationToken.None);
+        SendsLogged().Should().Be(1);
+
+        Generation(42, installed: "1.0.0");
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.PassAsync(CancellationToken.None);
+        SendsLogged().Should().Be(2);
+
+        Generation(42, installed: "1.0.0", configurationVersion: 3);
+        await reconciler.PassAsync(CancellationToken.None);
+        await reconciler.PassAsync(CancellationToken.None);
+        SendsLogged().Should().Be(3);
+        supervisors.Ensured.Should().HaveCount(7);
+    }
+
+    [Fact]
+    public async Task A_set_sent_again_after_the_replica_stayed_silent_for_the_pool_is_logged_again()
+    {
+        var reconciler = Reconciler();
+        await reconciler.PassAsync(CancellationToken.None);
+        Generation(42, installed: "2.0.0");
+        await reconciler.PassAsync(CancellationToken.None);
+        Generation(41, installed: "1.0.0");
+
+        await reconciler.PassAsync(CancellationToken.None);
+
+        SendsLogged().Should().Be(2);
+    }
+
+    private int SendsLogged() =>
+        log.Entries.Count(entry => entry.Level == LogLevel.Information && entry.Message.StartsWith("This replica sends the pool", StringComparison.Ordinal) && entry.Message.Contains("desired set of generation", StringComparison.Ordinal));
 
     [Fact]
     public async Task A_replica_whose_loaded_build_is_not_the_one_the_log_names_stays_silent_and_says_so_once()
