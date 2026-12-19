@@ -455,8 +455,7 @@ gateway of the replica's own build. It is not connected before the client's firs
 and from the moment the client loses it.
 
 - **Health.** An instance of a type assigned to the pool reads `Faulted` with the cause `Pool` and "The pool '<id>'
-  that runs this plugin is not connected.", followed by the time the connection ended or "It has not connected
-  since the backend started." The system status lists it with a link to the Pools tab.
+  that runs this plugin is not connected." The system status lists it with a link to the Pools tab.
 - **The alert.** `plugin.pool_not_connected` is raised for every pool whose [required process
   count](#a-pools-required-process-count) is 1 while a replica's client of the pool has been faulted for two minutes
   (a build mismatch, a refused certificate, a gateway that does not answer). It needs no waiting instance. It names the

@@ -343,7 +343,7 @@ public sealed class PluginHealthViewTests
         var health = await ReadLiveAsync(own, "Whatever the plugin says.");
 
         health.Should().Be(new ComposedPluginHealth(
-            PluginHealthStatus.Faulted, "The pool 'default' that runs this plugin is not connected. Its last session ended at 2026-11-05 21:28:00Z.", null, PluginHealthCause.Pool));
+            PluginHealthStatus.Faulted, "The pool 'default' that runs this plugin is not connected.", null, PluginHealthCause.Pool));
     }
 
     [Fact]
@@ -356,7 +356,7 @@ public sealed class PluginHealthViewTests
 
         health.Status.Should().Be(PluginHealthStatus.Faulted);
         health.Cause.Should().Be(PluginHealthCause.Pool);
-        health.Message.Should().Be("The pool 'default' that runs this plugin is not connected. Its last session ended at 2026-11-05 21:28:00Z.");
+        health.Message.Should().Be("The pool 'default' that runs this plugin is not connected.");
         health.ReplicaId.Should().BeNull();
     }
 
@@ -407,7 +407,7 @@ public sealed class PluginHealthViewTests
         var health = await ReadLiveAsync(PluginHealthStatus.Faulted, "not connected (pool_not_running)");
 
         health.Cause.Should().Be(PluginHealthCause.Pool);
-        health.Message.Should().Be("The pool 'garage' that runs this plugin is not connected. Its last session ended at 2026-11-05 21:28:00Z.");
+        health.Message.Should().Be("The pool 'garage' that runs this plugin is not connected.");
     }
 
     [Fact]
@@ -432,7 +432,7 @@ public sealed class PluginHealthViewTests
         var health = await ReadLiveAsync(PluginHealthStatus.Faulted, "not running (pool_not_running)");
 
         health.Should().Be(new ComposedPluginHealth(
-            PluginHealthStatus.Faulted, "The pool 'default' that runs this plugin is not connected. Its last session ended at 2026-11-05 21:28:00Z.", null, PluginHealthCause.Pool));
+            PluginHealthStatus.Faulted, "The pool 'default' that runs this plugin is not connected.", null, PluginHealthCause.Pool));
     }
 
     [Fact]

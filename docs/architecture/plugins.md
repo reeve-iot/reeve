@@ -3519,8 +3519,7 @@ The instances of a pooled type do not depend on this session. They run in the po
 While no client of a replica holds a connection to the pool a pooled instance is assigned to, the health this replica composes for the
 instance is `Faulted` with the cause `Pool` and the text "The pool '{id}' that runs this plugin is not connected.",
 whatever the plugin's own report or a failed workload says, unless the instance has a standing fault that does not carry
-that pool ([a pool that is not connected](#a-pool-that-is-not-connected-raises-one-alert)). The text is followed by "
-Its connection ended at {time}." or "It has not connected since the backend started." when the replica knows the time. A fault the
+that pool ([a pool that is not connected](#a-pool-that-is-not-connected-raises-one-alert)). A fault the
 replica reports for the instance is listed in the system status's plugins box as an unhealthy instance with that cause,
 not as a fault. The cause is composed only from the live report of the replica that answers: the report a replica
 publishes to its peers carries a status and a text and no cause, so on a clustered host a peer composes the instance

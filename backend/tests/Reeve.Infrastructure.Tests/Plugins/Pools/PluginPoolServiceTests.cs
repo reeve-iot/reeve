@@ -264,17 +264,6 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_pool_that_only_its_silo_serves_takes_the_assignment_here_without_a_session_and_without_verification()
-    {
-        clientRoster.Connect("edge");
-
-        await AssignAsync("edge");
-
-        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
-        (await db.PluginPoolAssignments.SingleAsync(assignment => assignment.PluginTypeId == TypeId)).PoolId.Should().Be("edge");
-    }
-
-    [Fact]
     public async Task A_pool_named_default_that_is_not_connected_is_refused_as_not_connected()
     {
         await AddDefaultRowAsync();

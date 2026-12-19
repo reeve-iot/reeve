@@ -232,25 +232,19 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
     }
 
     [Fact]
-    public async Task A_type_whose_build_the_pool_refuses_is_assigned_to_a_pool_with_only_a_silo_and_its_instance_reads_refused_with_the_verification_text()
+    public async Task A_type_whose_build_the_pool_refuses_is_not_assigned_and_the_answer_carries_the_verification_text()
     {
         const string impostorTypeId = "pool-fixture-impostor";
         await RunRigAsync("pooled-refused-build", async rig =>
         {
             var pool = await rig.CreatePoolAsync();
             await rig.InstallAsync(impostorTypeId);
-            await rig.AssignAsync(rig.B, pool, impostorTypeId);
-            await rig.WaitAssignedEverywhereAsync(pool, impostorTypeId);
-            var instanceId = await rig.CreateInstanceAsync(enabled: true, impostorTypeId);
 
-            foreach (var replica in new[] { rig.B, rig.C })
-            {
-                await Waits.UntilAsync(
-                    async () => await HealthAsync(replica.Services, instanceId) is { SupervisorState: "Refused" } health
-                        && health.Message?.Contains(impostorTypeId, StringComparison.Ordinal) == true,
-                    $"replica {replica.ReplicaId} reads the instance of the refused build as Refused with the verification text",
-                    PoolHostBounds.Settled);
-            }
+            using var response = await rig.TryAssignAsync(rig.B, pool, impostorTypeId);
+
+            response.StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+            var body = await response.Content.ReadAsStringAsync();
+            body.Should().Contain("verification_refused").And.Contain(impostorTypeId);
         });
     }
 
