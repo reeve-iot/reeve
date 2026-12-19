@@ -142,11 +142,9 @@ function poolFixture(id: string, isDefault: boolean): PluginPoolResponse {
     name: `${id} pool`,
     connected: true,
     since: '2026-05-20T10:00:00Z',
-    replicaId: null,
     build: '1.0.0',
     types: [],
     requiredProcesses: 1,
-    hostReplicaId: null,
     isDefault,
   }
 }

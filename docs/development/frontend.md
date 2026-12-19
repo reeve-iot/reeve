@@ -471,9 +471,7 @@ Backup codes exist in plaintext only in the response that mints them.
 - A plugin pool's token is never shown: Reeve generates it and hands it to the pool's workload, so no answer of the
   pool API carries one and the Pools tab has no token field. New token on a pool's card asks for confirmation and
   answers no body.
-- A plugin pool's card on a clustered backend says "Hosted by replica X" when the list names a host (`hostReplicaId`)
-  and says nothing about a host when the field is absent or null. The list's `requiredProcesses` has no control on the
-  card.
+- The list's `requiredProcesses` has no control on a plugin pool's card.
 - The low-codes interstitial offers "Later".
 - Setting a first password drops every session including the current one, and unlinking an identity revokes the target's sessions. The UI says so first.
 

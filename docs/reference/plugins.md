@@ -417,13 +417,8 @@ where they are not (the list ends with it):
    cause `Pool` and no replica id, followed by " Its last session ended at <time>." or " It has not connected since the
    backend started." It replaces the verdict of the first three inputs for those reports: the workload reasons and the
    plugin's own text are left out of the message. The session-lost fact still passes through. A Healthy, Degraded or
-   NotConfigured report keeps the verdict of the first three inputs. A pool that has not connected since the backend
-   started counts as absent only after the first-dial window after the backend's start ([what "not connected"
-   means](../operations/plugin-pools.md#what-not-connected-means)); a pool that was published and lost counts as absent
-   at once. A clustered host whose roster is read reads the pool of an instance from the reports of the roster instead:
-   the pool is absent when no replica hosts it and the first-dial window has passed, counted from the later of the
-   reading process's start and the creation of the pool's row, and the text after "is not connected." is " No replica
-   hosts it now."
+   NotConfigured report keeps the verdict of the first three inputs. A pool counts as absent while no client of this replica is connected to it ([what "not connected"
+   means](../operations/plugin-pools.md#what-not-connected-means)).
 
 Without the fourth input the status is the worst of the three, and the message puts the host's reasons before the
 plugin's own text (`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every

@@ -121,20 +121,18 @@ Further consequences an operator should know:
 
 See [egress of a pooled plugin](network-egress.md#egress-of-a-pooled-plugin).
 
-### A pool frozen for longer than the grace runs old copies
+### A frozen pool runs old copies
 
-The backend cannot kill a pool. When its session ends, the backend unpublishes the replica at
-once and releases its instances and bindings only after a grace, the pool's liveness timeout plus the
-bound on its exit (30 s with the default heartbeat), counting on the pool to have exited by then
-([the grace](../plugins.md#one-session-per-pool-the-slot-and-the-grace)). A pool that is frozen for longer than the
-grace, such as a paused container, can run its old copies of the instances for a moment after the backend released them
-and started them again. Their calls to the backend fail, because their session is gone, and their connection leases are not lost either: a pooled lease is
+The backend cannot kill a pool. When the pool's silo is lost, the backend's clients stop reaching it and the pool's
+instances are started again elsewhere only after the cluster has declared the silo dead, counting on the pool to have
+exited by then. A pool that is frozen for longer than that, such as a paused container, can run its old copies of the instances for a moment after the backend released them
+and started them again. Their calls to the backend fail, because their silo is gone, and their connection leases are not lost either: a pooled lease is
 kept by the pool process itself, so a frozen copy still holds the leases it granted itself and the backend cannot take them. What they do on their own,
 over a device connection of the plugin's own, the backend does not see. It is accepted because a process in another
-container cannot be ended from the backend, and a frozen process that thaws finds its session ended and exits within its
+container cannot be ended from the backend, and a frozen process that thaws finds its silo declared dead and exits within its
 bound. Mitigation: do not pause a pool container, and give it a restart policy.
 
-### The mirrored meters of a pool grow until its session ends
+### The mirrored meters of a pool grow until its replica leaves the registry
 
 The backend mirrors the meters a pool declares and caps them at 256 meters and 1024 instruments, counting an instrument
 that the pool completed as gone. A completed instrument keeps its .NET instrument in a meter that holds another one, so

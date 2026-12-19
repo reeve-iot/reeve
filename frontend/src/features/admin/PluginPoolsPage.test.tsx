@@ -15,11 +15,9 @@ const defaultPool: PluginPoolResponse = {
   name: 'Default pool',
   connected: true,
   since: '2026-05-20T10:00:00Z',
-  replicaId: null,
   build: '1.0.0',
   types: [],
   requiredProcesses: 1,
-  hostReplicaId: null,
   applicationId: 'aaaaaaaa-0000-4000-8000-00000000000d',
 }
 
@@ -29,11 +27,9 @@ const connectedPool: PluginPoolResponse = {
   name: 'Garage pool',
   connected: true,
   since: '2026-05-21T08:00:00Z',
-  replicaId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   build: '1.0.0',
   types: [],
   requiredProcesses: 1,
-  hostReplicaId: null,
   applicationId: 'aaaaaaaa-0000-4000-8000-00000000000a',
 }
 
@@ -43,11 +39,9 @@ const awayPool: PluginPoolResponse = {
   name: 'Attic pool',
   connected: false,
   since: '2026-05-19T08:00:00Z',
-  replicaId: null,
   build: null,
   types: [],
   requiredProcesses: 1,
-  hostReplicaId: null,
   applicationId: 'aaaaaaaa-0000-4000-8000-00000000000b',
 }
 
@@ -57,11 +51,9 @@ const neverPool: PluginPoolResponse = {
   name: 'Cellar pool',
   connected: false,
   since: null,
-  replicaId: null,
   build: null,
   types: [],
   requiredProcesses: 1,
-  hostReplicaId: null,
   applicationId: 'aaaaaaaa-0000-4000-8000-00000000000c',
 }
 
@@ -69,9 +61,6 @@ const bridgeInstanceId = '11111111-1111-4111-8111-111111111111'
 const lampInstanceId = '22222222-2222-4222-8222-222222222222'
 const idleInstanceId = '33333333-3333-4333-8333-333333333333'
 
-const egressRefusal =
-  "The plugin type 'zigbee2mqtt' uses network egress and runs in the pool 'garage', but no egress proxy address is configured (Plugins:Pools:EgressProxy)."
-const defaultMoveRefusal = 'the move failed'
 
 const poolWithTypes: PluginPoolResponse = {
   ...connectedPool,
@@ -80,9 +69,9 @@ const poolWithTypes: PluginPoolResponse = {
       pluginTypeId: 'zigbee2mqtt',
       displayName: 'Zigbee2MQTT',
       instances: [
-        { instanceId: bridgeInstanceId, name: 'Zigbee bridge', enabled: true, runningPoolId: 'garage', moveRefusal: null },
-        { instanceId: lampInstanceId, name: 'Lamp bridge', enabled: true, runningPoolId: 'attic', moveRefusal: egressRefusal },
-        { instanceId: idleInstanceId, name: 'Idle bridge', enabled: false, runningPoolId: null, moveRefusal: null },
+        { instanceId: bridgeInstanceId, name: 'Zigbee bridge', enabled: true, runningPoolId: 'garage'},
+        { instanceId: lampInstanceId, name: 'Lamp bridge', enabled: true, runningPoolId: 'attic'},
+        { instanceId: idleInstanceId, name: 'Idle bridge', enabled: false, runningPoolId: null},
       ],
     },
   ],
@@ -95,7 +84,7 @@ const defaultWithRefusal: PluginPoolResponse = {
       pluginTypeId: 'matter',
       displayName: 'Matter',
       instances: [
-        { instanceId: bridgeInstanceId, name: 'Matter hub', enabled: true, runningPoolId: 'garage', moveRefusal: defaultMoveRefusal },
+        { instanceId: bridgeInstanceId, name: 'Matter hub', enabled: true, runningPoolId: 'garage'},
       ],
     },
   ],
@@ -164,17 +153,6 @@ describe('PluginPoolsPage', () => {
 
     expect(await screen.findByText(/plugin pool management is restricted/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /deploy pool/i })).not.toBeInTheDocument()
-  })
-
-  it('names the replica that hosts a pool and says nothing of a host when none is named', async () => {
-    listPools([defaultPool, { ...connectedPool, hostReplicaId: 'reeve-1' }, awayPool])
-
-    await renderApp({ path: PATH })
-
-    await screen.findByTestId('pool-garage')
-    expect(within(screen.getByTestId('pool-garage')).getByText(/hosted by replica reeve-1/i)).toBeInTheDocument()
-    expect(within(screen.getByTestId('pool-attic')).queryByText(/hosted by replica/i)).not.toBeInTheDocument()
-    expect(within(screen.getByTestId('pool-default')).queryByText(/hosted by replica/i)).not.toBeInTheDocument()
   })
 
   it('lists the default pool first and words each state', async () => {
@@ -353,12 +331,10 @@ describe('PluginPoolsPage', () => {
     expect(within(bridge).queryByText(/runs in/i)).not.toBeInTheDocument()
     const lamp = within(garage).getByTestId(`instance-${lampInstanceId}`)
     expect(within(lamp).getByText('Runs in attic')).toBeInTheDocument()
-    expect(within(lamp).getByText(egressRefusal)).toBeInTheDocument()
     expect(within(garage).getByTestId(`instance-${idleInstanceId}`)).toHaveTextContent(/not running/i)
 
     const hub = within(screen.getByTestId('pool-default')).getByTestId(`instance-${bridgeInstanceId}`)
     expect(within(hub).getByText('Runs in garage')).toBeInTheDocument()
-    expect(within(hub).getByText(defaultMoveRefusal)).toBeInTheDocument()
   })
 
   it('moves a type to the chosen pool and marks the list stale', async () => {
@@ -456,7 +432,7 @@ describe('PluginPoolsPage default pool', () => {
     pluginTypeId: 'matter',
     displayName: 'Matter',
     instances: [
-      { instanceId: bridgeInstanceId, name: 'Matter hub', enabled: true, runningPoolId: null, moveRefusal: null },
+      { instanceId: bridgeInstanceId, name: 'Matter hub', enabled: true, runningPoolId: null},
     ],
   }
 

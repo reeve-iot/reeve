@@ -25,6 +25,15 @@ Upgrading:
   revealed artifact, and the other replicas of a pool and the backend have to reach the two ports. A pool that runs
   outside the backend's network sets `REEVE_POOL_ADVERTISED_ADDRESS`
   ([the pool's silo and its ports](docs/operations/plugin-pools.md#the-pools-silo-and-its-ports)).
+- **A pool no longer holds a WebSocket session with a backend replica.** `/ws/pools/{pool id}`, its handshake, heartbeat and
+  grace are gone, and so are `Plugins:Pools:HeartbeatSeconds`, the pool host slot and key, the forwards between replicas
+  (`plugin.pool-forward`, `plugin.pool-type-forward`, `plugin.pool-callback`), the `reeve_pool_restarts_total` metric and the
+  `PluginPoolRestarting` alert. Every replica is a client of every pool's Orleans cluster, so no replica hosts a pool, and
+  a pool is authenticated by its token at `/api/pool-cluster/` and by the certificate issued for it. Remove `/ws/pools`
+  from an Ingress of your own and `Plugins:Pools:HeartbeatSeconds` from your settings, and drop a dashboard or rule that
+  reads `reeve_pool_restarts_total`. The pool list no longer names a replica or a host, and an instance no longer carries a
+  move refusal ([plugin pools](docs/operations/plugin-pools.md)). A pool of the previous build is refused by the clients as a
+  build mismatch until its workload runs the new image.
 - **Remove `Managed:WorkloadOrchestrator:AllowUnpinnedImages`.** The setting no longer exists. A declaration that
   still names it is refused with "AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the key", and the
   version already applied keeps serving until the key is deleted. The selection endpoint ignores an

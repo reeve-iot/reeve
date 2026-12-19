@@ -53,9 +53,6 @@ function sortedPools(pools: PluginPoolResponse[]): PluginPoolResponse[] {
 function PoolState({ pool }: { pool: PluginPoolResponse }) {
   return (
     <>
-      {pool.hostReplicaId && (
-        <Typography variant="body2" color="textSecondary">Hosted by replica {pool.hostReplicaId}</Typography>
-      )}
       {pool.connected ? (
         <Typography variant="body2" color="textSecondary">
           Connected since <Timestamp value={pool.since} />
@@ -187,9 +184,6 @@ function PoolTypes({
                     <Typography variant="body2" color="warningText" component="span">
                       {' '}Runs in {instance.runningPoolId}
                     </Typography>
-                  ) : null}
-                  {instance.moveRefusal ? (
-                    <Typography variant="body2" color="textSecondary">{instance.moveRefusal}</Typography>
                   ) : null}
                 </li>
               ))}

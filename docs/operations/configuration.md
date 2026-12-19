@@ -220,10 +220,9 @@ administrator password for presence only. No example values ship, so choose all 
 
 **Open requests spend the shutdown budget first.** The budget starts at the stop, and Kestrel waits for
 every open request before any hosted service stops. The unbounded endpoints (the workload gateway
-`/ws/workloads`, the pool gateway `/ws/pools`, the camera sockets, the progressive camera stream and the Matter
+`/ws/workloads`, the camera sockets, the progressive camera stream and the Matter
 bridge's media stream) therefore end the moment the host begins stopping: a WebSocket gets a going-away close (1001)
-and the adapter or viewer reconnects to a peer, and a pool is asked to shut down, ends with
-exit code 0 and starts again with its container. A bounded download (a snapshot, an event clip) runs to its own
+and the adapter or viewer reconnects to a peer. A bounded download (a snapshot, an event clip) runs to its own
 deadline; an event clip's is 60 s, so a slow clip in flight can spend the whole budget before a service stops. Kestrel
 then cuts it, and the connection is aborted rather than closed as complete. Any endpoint that holds a
 request open until its client leaves has to end on the stop too, or every rollout spends the whole budget on
@@ -693,11 +692,10 @@ One setting holds for every pool.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Plugins:Pools:HeartbeatSeconds` | `5` | The heartbeat interval of every pool session: both sides send a heartbeat this often, and the session ends when no whole frame arrives for three intervals. The backend gives the value to the pool in the handshake. A value outside 1 to 30 stops the backend at start with a message that names the key. A pool that has lost its session stays in its grace, 30 s with the default heartbeat; see [one session per pool, the slot and the grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace). |
 
 ### The pool processes
 
-Every pool is a Reeve application that the workload provider runs and that dials the backend with the token Reeve
+Every pool is a Reeve application that the workload provider runs and that authenticates to the backend with the token Reeve
 generated for it ([where Reeve runs a pool](plugin-pools.md#where-reeve-runs-a-pool)). Its image is the product image
 `plugin-pool` (`Workloads:ProductImages:Components:plugin-pool`, [workloads
 configuration](workloads-configuration.md)), and of the settings below only `Plugins:Pools:EgressProxy` concerns where
@@ -1490,7 +1488,7 @@ own, the backend pods need egress to its port; see [Network policy](deployment.m
 | `ingress.className` | `"nginx"` | Ingress class. |
 | `ingress.annotations` | `{}` | Annotations on both Ingress objects; a key set here wins. A `proxy-read-timeout` below `cluster.proxyReadTimeoutSeconds` fails the render, and so does a rewrite or redirect annotation (it breaks `/api/*` and makes `/.well-known/assetlinks.json` answer as SPA HTML). No session-affinity annotation is needed: every client opens its hub socket without negotiating, so any pod can answer any request. |
 | `ingress.hosts[].host` | `reeve.local` | Public host name. Also the default WebAuthn relying-party id when it is a public domain. |
-| `ingress.hosts[].paths[].path` | `/`, `/api`, `/hubs`, `/ws/workloads`, `/ws/pools` | Paths starting with `/api`, `/hubs` (SignalR hubs), `/ws/workloads` (the raw-WebSocket workload gateway, `wss://<host>/ws/workloads/<instanceId>`) or `/ws/pools` (the gateway of the extra plugin pools) go to the backend Service; everything else goes to the frontend. Without `/hubs`, the hubs go through the frontend and lose the one-hour timeouts of the second Ingress. Without `/ws/pools`, which an install with its own paths adds itself, a pool's connection reaches the backend through the frontend's nginx, one hop more. |
+| `ingress.hosts[].paths[].path` | `/`, `/api`, `/hubs`, `/ws/workloads` | Paths starting with `/api`, `/hubs` (SignalR hubs), `/ws/workloads` (the raw-WebSocket workload gateway, `wss://<host>/ws/workloads/<instanceId>`) go to the backend Service; everything else goes to the frontend. Without `/hubs`, the hubs go through the frontend and lose the one-hour timeouts of the second Ingress. |
 | `ingress.hosts[].paths[].pathType` | `Prefix` | Path type of each path. |
 | `ingress.tls` | `[]` | TLS blocks (`secretName`, `hosts`). Android passkeys need a publicly trusted certificate here. |
 | `forwardedHeaders.enabled` | `true` | `ForwardedHeaders__Enabled`. Behind the ingress every request's peer is the ingress controller; unless its `X-Forwarded-For` is trusted, rate limits and the failed-login lock count every client as that one address, and one attacker's wrong passwords block sign-in for everyone. |
@@ -1507,7 +1505,7 @@ own, the backend pods need egress to its port; see [Network policy](deployment.m
 The first Ingress carries `/` and `/api` with `proxy-next-upstream: error http_503`,
 `proxy-next-upstream-tries: "3"` and `proxy-read-timeout` from `cluster.proxyReadTimeoutSeconds` (the controller
 default would also retry on a timeout, which the cluster library forbids; ingress-nginx never retries `POST` or
-`PATCH`). The second, `<fullname>-long`, carries `/hubs`, `/ws/workloads` and `/ws/pools` with the same retry settings
+`PATCH`). The second, `<fullname>-long`, carries `/hubs` and `/ws/workloads` with the same retry settings
 and a 3600 s read and send timeout; the workload gateway pings about every 25 s.
 
 To check which client address is counted, read the blocked address in the `auth.login.blocked` audit entry or
@@ -1775,7 +1773,7 @@ helm template reeve deploy/helm/reeve \
 
 - `deploy/helm/reeve/values.example.yaml` is a three-replica example: the default CloudNativePG cluster
   `reeve-db`, the built-in Redis with a 2 GiB volume and a 1 GiB observation-replication Redis budget, an ingress
-  for `reeve.example.com` with `/`, `/api`, `/hubs`, `/ws/workloads` and `/ws/pools` and no `rewrite-target` annotation,
+  for `reeve.example.com` with `/`, `/api`, `/hubs` and `/ws/workloads` and no `rewrite-target` annotation,
   `callbackBaseUrl: "https://reeve.example.com"`, and the JWT key, the bootstrap password and the OIDC state signing
   key taken from the `reeve-secrets` Secret. It sets no image tags.
 - `Chart.yaml`'s `appVersion` equals the host version in `backend/Directory.Build.props`.

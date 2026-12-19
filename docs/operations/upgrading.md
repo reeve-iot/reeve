@@ -138,14 +138,6 @@ accepts and what it stores:
 
 ### The ingress sends the pool gateway to the backend
 
-The chart's Ingress sends `/ws/pools`, the gateway a [plugin pool](plugin-pools.md) connects to, to the backend
-with the one-hour timeouts of `/hubs` and `/ws/workloads`, and its default paths and `values.example.yaml` list it. An
-install whose values carry their own `ingress.hosts[].paths` has a copy of the old list, which does not: add `/ws/pools`
-with the path type `Prefix` beside `/ws/workloads`. Without it the path goes to the frontend Service, so a pool's
-connection still reaches the backend through the frontend's nginx, which proxies `/ws/pools/` with the long timeouts,
-but one hop further and under the ordinary timeouts of the first Ingress object in front of the frontend. An install
-that runs no pool needs nothing.
-
 ### Plugin pools are Reeve applications
 
 A pool is an [application](plugin-pools.md) of the type `plugin-pool` that Reeve deploys through its workload provider,

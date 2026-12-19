@@ -159,21 +159,16 @@ ingress:
           pathType: Prefix
         - path: /ws/workloads
           pathType: Prefix
-        - path: /ws/pools
-          pathType: Prefix
   tls:
     - secretName: reeve-tls
       hosts:
         - reeve.example.com
 ```
 
-`/hubs` carries the real-time connections, `/ws/workloads` the plugin workloads' gateway and `/ws/pools` the gateway of
-the plugin pools. The chart sends all three to the backend through a second Ingress with one-hour timeouts.
+`/hubs` carries the real-time connections and `/ws/workloads` the plugin workloads' gateway. The chart sends both to the backend through a second Ingress with one-hour timeouts.
 Without `/hubs`, the real-time connections go through the frontend and are cut at the ordinary 120-second Ingress
-timeout. Without `/ws/pools`, a pool's connection reaches the backend through the frontend's nginx, which proxies it
-with the long timeouts, one hop more. The frontend does not proxy `/ws/workloads`, so without that path workloads
-cannot connect. If your values keep their own `hosts[].paths`, add `/ws/pools` yourself so that the Ingress sends it
-straight to the backend.
+timeout. The frontend does not proxy `/ws/workloads`, so without that path workloads
+cannot connect.
 `values.example.yaml` next to the chart is a larger starting point.
 
 The values file sets no image tags. The chart runs the images of its own `appVersion`, so installing a newer chart

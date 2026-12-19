@@ -461,17 +461,13 @@ need egress to the broker's port.
 The chart renders two Ingress objects. The first carries `/` and `/api` with `proxy-next-upstream: error http_503`,
 `proxy-next-upstream-tries: "3"` and a `proxy-read-timeout` of `cluster.proxyReadTimeoutSeconds`. The controller's
 default also retries on a timeout, which breaks the cluster library's rule, and ingress-nginx never retries a `POST`
-or `PATCH`. The second object, `<fullname>-long`, carries `/hubs`, `/ws/workloads` and `/ws/pools` with the same retry
+or `PATCH`. The second object, `<fullname>-long`, carries `/hubs` and `/ws/workloads` with the same retry
 settings and a 3600 s read and send timeout. A key set in `ingress.annotations` wins on both objects.
 
-Paths whose prefix is `/api`, `/hubs`, `/ws/workloads` or `/ws/pools` go to the backend Service, and every other path
+Paths whose prefix is `/api`, `/hubs` or `/ws/workloads` go to the backend Service, and every other path
 goes to the frontend. `/ws/workloads/{instanceId}` is the raw-WebSocket workload gateway: sidecars connect to
 `wss://<host>/ws/workloads/{instanceId}` on the same origin as the API. nginx-ingress performs the WebSocket upgrade
 without extra configuration, and the gateway pings every 25 s or so, far inside the 3600 s read timeout.
-`/ws/pools` is the gateway of the plugin pools Reeve deploys, and the chart's default
-paths list it. An install with its own `hosts[].paths` adds it itself so that the Ingress sends the path straight to
-the backend. Without it the pool's connection reaches the backend through the frontend's nginx (`location /ws/pools/`,
-with the same one-hour timeouts as `/hubs/`), one hop more.
 
 A request that reaches the frontend Service directly is proxied by the frontend's nginx to the backend Service by its
 fully qualified name, `<fullname>-backend.<namespace>.svc.<clusterDomain>`, re-resolved every 5 seconds. Set

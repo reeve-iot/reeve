@@ -214,8 +214,6 @@ These unit kinds are registered on every replica and placed by the cluster libra
 | Storage | `object-storage-migration` |
 | Configuration (leader jobs) | `applied-snapshots`, `applied-snapshot-retention` |
 
-One keyed resource is not placed: `plugin-pool-host`, a key per pool, created by the backend that hosts the pool and ended when its session ends ([the pool's host key](../architecture/plugins.md#which-replica-hosts-a-pool)). It is not listed among the held kinds. Every call another replica sends to a pool's host (a device command, an alert, an assignment) finds the host by this key in PostgreSQL, so while PostgreSQL cannot be read such a call ends without running. A call for a pool whose host died ends without running: `forward_not_taken` while the dead replica's lease still holds, then `not_pool_host` until a replica admits the pool's session again.
-
 The library also places three convergent units of its own: `reeve.once-sweeper`, `reeve.command-sweep` and `reeve.primitive-retention` (which deletes slot rows 24 h after they end).
 
 The placer assigns a kind to one serving replica, moves it when that replica drains, and starts it again elsewhere within the library's failover bound after a crash. A unit whose feature is off is still placed and does nothing. A start that throws is logged and retried with a growing backoff (1 s up to 30 s) until the replica loses the kind. The kinds a replica holds are in its `reeve` status section (`HeldUnitKinds`), refreshed every 3 s, and the Cluster tab lists them under each replica ("Runs ..."). The list is advisory: during a hand-over a kind can appear on two replicas for a moment. A replica in safe mode is offered none of the kinds that need a plugin or skip in safe mode (see [a replica in safe mode](#a-replica-in-safe-mode)).
@@ -367,7 +365,7 @@ With a PostgreSQL standby, the library waits for synchronous replication before 
 | Area | Behaviour |
 |---|---|
 | Plugins | Every replica reads every plugin's manifest. A plugin has one copy, which runs in its pool at the pool's host. A plugin holding a long-lived connection must take a connection-ownership lease before connecting and self-fence when it loses it, because a plugin that also runs in the backend has a copy on every replica, and a frozen pool process that was replaced can still run a copy. A follower is healthy with a follower annotation, not degraded. |
-| Device commands | The command goes to the plugin instance that runs on the replica that received it, or, for an instance in a pool another replica hosts, to the host of that pool by a forward ([plugins](../architecture/plugins.md#the-instances-of-a-pool-another-backend-hosts)). A workload's commands to a non-owning replica are written as durable rows and the owner delivers them on its own socket: reliable, with real latency. A plugin that runs in the backend and whose connection lives on another replica passes the command to its connection-lease holder over the member ask, and the call fails fast when there is no holder; a pooled plugin's holder is its own instance ([plugins](../reference/plugins.md)). |
+| Device commands | The command goes to the plugin instance that runs on the replica that received it, or, for a pooled instance, to its grain in the pool ([plugins](../architecture/plugins.md#every-replica-runs-the-instances-of-a-pool)). A workload's commands to a non-owning replica are written as durable rows and the owner delivers them on its own socket: reliable, with real latency. A plugin that runs in the backend and whose connection lives on another replica passes the command to its connection-lease holder over the member ask, and the call fails fast when there is no holder; a pooled plugin's holder is its own instance ([plugins](../reference/plugins.md)). |
 | Plugin updates | An update's plugin roll reloads one replica at a time and waits for `Workloads:PluginRoll:FleetSize` live replicas before each turn ([below](#a-plugin-update-reloads-one-replica-at-a-time)). |
 | Plugin code | Reload, hot-registration and the three install markers (*Requires restart*, *Rejected*, *Backend too old*) are per replica; the reload of an instance in a pool another replica hosts runs at the host of the pool, and its response names that replica. The replica that served the install writes *Requires restart* and *Rejected*; *Backend too old* can be written by any replica's start or reload ([the outcome table](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)). Install and uninstall reach every replica through the `plugin_type` generation, in effect on a serving replica when the write is acknowledged, or within `Plugins:TypeCatchUpTimeout` of it for an artifact still being pulled. A failed or cut-off apply is retried at doubling intervals until it succeeds. Instance create, delete, enable, disable and edit reach every replica through the `plugin_instance` generation. A replica asked for an installed type it has not loaded yet loads it on the spot and answers once it has. One that cannot within `Plugins:TypeCatchUpTimeout` answers 503 with `Retry-After`. A replica that could not hot-register says so, and rolling the deployment converges plugin code. Each replica's convergence stops instances whose row is disabled or gone and restarts a copy whose row an operator's edit has moved on, and until it has, it does not dispatch to the stale copy. An edit that reaches a replica during its own plugin-roll turn is refused there and leaves that replica's copy stopped. The next generation or the recovery sweep (`Plugins:InstanceSweepInterval`) starts it again. A plugin's own writes to its settings row advance no revision and restart nothing. |
 | Plugin workflow blocks per replica | Each replica swaps or retires a native plugin's blocks itself. The plugin's admin page lists every counted replica with the block outcome of its last update (*Swapped live*, *Not swapped*, and *After restart*, which only a replica of the previous release reports) and of the uninstall (*Waiting for live runs*, *Blocks removed*, *Kept until restart*, with the count of runs still going). These come from the serving replica's records and the peers' last state reports. *No report* means the peer recorded nothing for the plugin, or runs an older build. When the members cannot be read, only the serving replica is shown. *Runs that use this plugin* opens the executions list filtered to the plugin's live runs, where each can be cancelled. Once none is left, a replica that kept the blocks still needs its restart to drop them. |
@@ -506,7 +504,6 @@ A pooled plugin on a cluster runs on the host of its pool only. An adapter sessi
 - A frame forwarded from another replica is written at the host under the host's own handling and not under the sending replica's configuration pin. A replica that is fenced closes its adapter sessions as before.
 - A frame that cannot be forwarded is dropped, the sink logs one error per plugin instance every 10 minutes, and the session stays open. A frame for an instance whose pool has no host the replica knows is dropped with a warning that says the pool has no host.
 - A frame for an instance that is reloading or restarting at the host ends `gone` and is dropped. The replica that holds the session asks it to reconnect when its host table first shows the new incarnation, so the snapshot follows a start by one or two status intervals.
-- A frame the sender and the host cannot fit in the relay's 1 MiB ends `forward_too_large`: a frame that arrives at another replica carries less than one that arrives at the host. See [the size of a forwarded call](../architecture/cluster.md#a-call-for-a-pooled-instance-goes-to-the-host-of-its-pool).
 - When a pooled instance is deleted, a replica that neither served the delete nor runs a copy keeps its cached owner for the workload until it restarts. No frames arrive for it, because the workloads are torn down before the row is deleted.
 
 ### Plugin reloads and replicated sessions
@@ -781,34 +778,25 @@ Reeve ships no broker, and scaling the backend scales none. Every replica's MQTT
 
 ## Plugin pools
 
-A [plugin pool](plugin-pools.md) keeps one session with one backend, and on a clustered host the replica that
-admits the session hosts the pool. The pool dials the workload provider's gateway URL, so the load balancer chooses the
-replica and a
-second dial of the pool is refused with `pool_hosted_elsewhere` while the first host holds the pool's host slot. A
-clustered host accepts every part of a pool's life:
+A [plugin pool](plugin-pools.md) is a cluster of its own, and every backend replica is a client of it, so no replica hosts
+a pool and the load balancer's choice of replica does not matter to it. A clustered host accepts every part of a pool's
+life:
 
 - A pool can be deployed and assigned a type. The Docker workload provider serves one backend only, so a clustered
   host deploys its pools with Kubernetes or the Manual provider ([where Reeve runs a
   pool](plugin-pools.md#where-reeve-runs-a-pool)).
-- The plugin instances of a pool's types start on the pool's host only. A replica that is not the host forwards a call
-  for one of them, such as a device command, a plugin's HTTP endpoint or a view, to the host, and refuses with
-  `not_pool_host` and the host's name what is not about a running instance (the assignment of a type); the Pools tab shows the host. The replicas learn the host and its instances from each other's status
-  reports, so one is available one or two status intervals after a pool connected
-  ([a pool on a clustered backend](plugin-pools.md#a-pool-on-a-clustered-backend)).
-- No pool is deployed or assigned on a cluster until every replica runs this build: an older replica refuses the dial of a
-  pool and does not boot with a pool row in the database.
-- Every backend takes `Plugins:Pools:EgressProxy` and advertises its own address: a binding's credentials live in the
-  memory of the replica that hosts the pool, so a pool is told the address of its host's listener and no other. A type
-  whose effective grant includes `http.outbound` runs in a pool on a clustered host.
+- The plugin instances of a pool's types run in the pool, and every replica reaches them directly
+  ([a pool on a clustered backend](plugin-pools.md#a-pool-on-a-clustered-backend)). Each replica must reach the gateway
+  port of the pool.
+- Every backend takes `Plugins:Pools:EgressProxy` and advertises its own address. A type whose effective grant includes
+  `http.outbound` runs in a pool on a clustered host.
 
 The Compose files run no pool and give `backend`, `backend2` and `backend3` an egress proxy section of their own,
-advertised as the service's own name. A pool of the multi-replica stack, deployed with the Manual provider, dials the
+advertised as the service's own name. A pool of the multi-replica stack, deployed with the Manual provider, calls the
 balancer: set the provider's external gateway URL to `http://balancer:8080` for a pool on the stack's network. The
-balancer needs no setting for it: it passes
-`Authorization` and the upgrade, and a refusal such as `pool_hosted_elsewhere` or `build_mismatch` is answered inside
-the accepted WebSocket session, so the pool redials and the balancer picks the next replica. The handshake limit counts
-each pool under its own address behind this balancer ([plugin pools](plugin-pools.md#the-session-and-the-gateways-limits)).
-On the chart the Kubernetes provider deploys the pools, which dial the backend Service with any number of backend
+balancer needs no setting for it. The attempt limit of the pool cluster endpoints counts
+each pool under its own address behind this balancer ([plugin pools](plugin-pools.md#the-cluster-stores-limits)).
+On the chart the Kubernetes provider deploys the pools, which call the backend Service with any number of backend
 replicas, and the chart sets the egress proxy section, advertised as the pod's own address, on every backend pod ([the
 chart's plugin pools](helm-values.md#plugin-pools)).
 
