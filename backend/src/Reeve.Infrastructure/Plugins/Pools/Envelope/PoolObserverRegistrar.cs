@@ -17,6 +17,8 @@ namespace Reeve.Infrastructure.Plugins.Pools.Envelope;
 internal interface IPoolObserverRegistrations
 {
     Task WhenRegisteredAsync(string poolId, CancellationToken cancellationToken);
+
+    Task RegisterNowAsync(CancellationToken cancellationToken);
 }
 
 internal sealed partial class PoolObserverRegistrar(
@@ -44,6 +46,8 @@ internal sealed partial class PoolObserverRegistrar(
 
     public Task WhenRegisteredAsync(string poolId, CancellationToken cancellationToken) =>
         registered.GetOrAdd(poolId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task.WaitAsync(cancellationToken);
+
+    public Task RegisterNowAsync(CancellationToken cancellationToken) => RoundAsync(cancellationToken);
 
     public bool IsRegistered(string poolId) => registered.TryGetValue(poolId, out var signal) && signal.Task.IsCompletedSuccessfully;
 

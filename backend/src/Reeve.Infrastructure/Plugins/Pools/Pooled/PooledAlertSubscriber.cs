@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginHost.Grains;
@@ -25,6 +26,7 @@ internal sealed partial class PooledAlertSubscriber(
     ITypeScopes scopes,
     IPoolAssignments assignments,
     Func<IPoolClientRoster> roster,
+    Func<IPoolObserverRegistrations> registrations,
     TimeProvider time,
     ILogger logger) : ISystemAlertSubscriber, IAsyncDisposable
 {
@@ -320,12 +322,12 @@ internal sealed partial class PooledAlertSubscriber(
         try
         {
             var connection = roster().NextConnectionAsync(linked.Token);
-            if (assignments.PoolOf(owner.PluginTypeId) is { } poolId && roster().Connected()?.Any(connected => connected.PoolId == poolId) == true)
+            if (assignments.PoolOf(owner.PluginTypeId) is not { } poolId || roster().Connected()?.Any(connected => connected.PoolId == poolId) != true)
             {
-                return true;
+                await connection.ConfigureAwait(false);
             }
 
-            await connection.ConfigureAwait(false);
+            await registrations().RegisterNowAsync(linked.Token).ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (bound.IsCancellationRequested && !token.IsCancellationRequested)

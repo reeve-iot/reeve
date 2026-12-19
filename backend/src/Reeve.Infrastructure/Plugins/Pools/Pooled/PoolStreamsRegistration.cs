@@ -38,6 +38,7 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<ITypeScopes>(),
             sp.GetRequiredService<IPoolAssignments>(),
             sp.GetRequiredService<Func<IPoolClientRoster>>(),
+            () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.IPoolObserverRegistrations>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton<IPooledAlertSubscribers>(sp => sp.GetRequiredService<PooledAlertSubscribers>());

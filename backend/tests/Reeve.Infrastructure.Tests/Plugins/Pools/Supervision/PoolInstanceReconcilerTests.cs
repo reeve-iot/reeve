@@ -777,6 +777,8 @@ public sealed class PoolInstanceReconcilerTests
             Waited.Add(poolId);
             return Task.CompletedTask;
         }
+
+        public Task RegisterNowAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class FakeRoster(params string[] poolIds) : IPoolClientRoster

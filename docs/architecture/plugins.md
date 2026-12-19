@@ -3060,8 +3060,8 @@ The first alert starts the slot's pump, which takes one alert at a time and hold
 as the ensure does, without asking the grain, and delivers (`plugin.alert.deliver`); each of the three calls is bound by
 30 s and the pump's calls share one token. A delivery that the pool answers `instance_unknown` because the grain lost
 its activation since the last ensure closes that scope and opens, activates and delivers once more on a new one. A delivery that meets a pool that is not
-connected waits once for the pool to connect, at most `PooledAlertSubscriber.DeliveryBound` (30 s, measured with the
-subscriber's `TimeProvider`), and then tries again; when the pool does not connect within the bound the alert is dropped
+connected waits once for the pool to connect and for this replica to register its host observer with the pool again, at most
+`PooledAlertSubscriber.DeliveryBound` (30 s, measured with the subscriber's `TimeProvider`), and then tries again; when the pool does not connect within the bound the alert is dropped
 with a Warning. These two are the only deliveries that are repeated. A failed open, activation or delivery otherwise drops that alert and logs a
 Warning with the owner, the class, the issue code, the failure's code and the exception's type, never the pool's message,
 which is the subscriber's exception text and can quote the alert; the next alert tries again, with a new scope when the

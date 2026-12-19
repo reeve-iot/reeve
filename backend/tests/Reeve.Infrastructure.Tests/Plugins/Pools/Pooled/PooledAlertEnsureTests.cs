@@ -21,6 +21,7 @@ public sealed class PooledAlertEnsureTests : IAsyncLifetime
     private readonly FixedPoolAssignments assignments = new();
     private readonly FakeTimeProvider time = new();
     private readonly Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster roster = NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>();
+    private readonly Reeve.Infrastructure.Plugins.Pools.Envelope.IPoolObserverRegistrations registrations = NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Envelope.IPoolObserverRegistrations>();
     private readonly ProbedScopes scopes;
     private readonly PooledAlertSubscriber subscriber;
 
@@ -29,7 +30,7 @@ public sealed class PooledAlertEnsureTests : IAsyncLifetime
         scopes = new ProbedScopes(bindings);
         assignments.Assign(TypeId, ProbedScopes.DefaultPoolId);
         var owner = new PooledPartsOwner(TypeId, "fixture.dll", "1.0.0", PluginManifestPermissions.Empty, PooledPartsRig.NoParts);
-        subscriber = new PooledAlertSubscriber(owner, Subscriber, PoolHostFakes.Create().Host, scopes, assignments, () => roster, time, NullLogger.Instance);
+        subscriber = new PooledAlertSubscriber(owner, Subscriber, PoolHostFakes.Create().Host, scopes, assignments, () => roster, () => registrations, time, NullLogger.Instance);
     }
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
@@ -139,6 +140,32 @@ public sealed class PooledAlertEnsureTests : IAsyncLifetime
 
         await scopes.WhenOpenedAsync(1);
         await scopes.Latest.WhenAsync(transport => transport.CountOf(AlertTargets.Deliver) == 1);
+    }
+
+    [Fact]
+    public async Task An_alert_raised_while_the_pool_is_away_waits_for_this_replica_to_register_with_the_pool_that_connected_again()
+    {
+        var connection = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        roster.NextConnectionAsync(Arg.Any<CancellationToken>()).Returns(call => connection.Task.WaitAsync(call.Arg<CancellationToken>()));
+        roster.Connected().Returns([]);
+        var registering = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        registrations.RegisterNowAsync(Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            registering.TrySetResult();
+            return registered.Task.WaitAsync(call.Arg<CancellationToken>());
+        });
+        scopes.FailOpens = 1;
+
+        await subscriber.OnAlertRaisedAsync(PooledAlertRig.Alert("front-door"), CancellationToken.None);
+        connection.SetResult();
+        await registering.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        scopes.Requests.Should().ContainSingle();
+        registered.SetResult();
+        await scopes.WhenOpenedAsync(1);
+        await scopes.Latest.WhenAsync(transport => transport.CountOf(AlertTargets.Deliver) == 1);
+        scopes.Requests.Should().HaveCount(2);
     }
 
     [Fact]
