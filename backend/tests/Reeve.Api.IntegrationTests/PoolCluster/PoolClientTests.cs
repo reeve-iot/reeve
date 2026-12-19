@@ -22,10 +22,15 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
 
     private static readonly TimeSpan RedialGuard = TimeSpan.FromSeconds(20);
 
+    private const int Losses = 4;
+
+    private readonly ReeveApiFactory factory;
+
     private readonly PoolClusterRig rig;
 
     public PoolClientTests(ReeveApiFactory factory, PoolClusterHost host)
     {
+        this.factory = factory;
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
         rig = new PoolClusterRig(factory, host);
         rig.Host.Services.WaitUntilServingAsync().GetAwaiter().GetResult();
@@ -126,6 +131,39 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
         await EventuallyAsync(() => Clients.For(pool.Id) is PoolClientResult.Connected, RedialGuard);
         var connected = (PoolClientResult.Connected)Clients.For(pool.Id);
         (await connected.Client.GetGrain<IPoolSiloProbeGrain>("probe").Answer("replaced").WaitAsync(HangGuard)).Should().Be("answered replaced");
+    }
+
+    [Fact]
+    public async Task A_client_polling_the_gateway_without_pause_connects_again_after_every_loss_of_its_silo_within_the_redial_guard()
+    {
+        await using var host = PoolClusterRig.WithPermits(factory, PoolClusterRig.RoomyPermits, services => services.AddSingleton(PoolClientSettings.Default with
+        {
+            RetryDelay = TimeSpan.FromMilliseconds(250),
+            MaxRetryDelay = TimeSpan.FromMilliseconds(250),
+            GatewayRefresh = TimeSpan.FromMilliseconds(1),
+            ResponseTimeout = TimeSpan.FromSeconds(2),
+        }));
+        await host.Services.WaitUntilServingAsync();
+        var polling = new PoolClusterRig(factory, () => host);
+        var clients = host.Services.GetRequiredService<IPoolClients>();
+        var pool = await polling.DeployAsync();
+        var silo = await StartSiloAsync(pool, PoolBuild.Current);
+        try
+        {
+            await EventuallyAsync(() => clients.For(pool.Id) is PoolClientResult.Connected);
+            for (var loss = 0; loss < Losses; loss++)
+            {
+                await silo.DisposeAsync();
+                await EventuallyAsync(() => clients.For(pool.Id) is not PoolClientResult.Connected);
+                silo = await StartSiloAsync(pool, PoolBuild.Current);
+
+                await EventuallyAsync(() => clients.For(pool.Id) is PoolClientResult.Connected, RedialGuard);
+            }
+        }
+        finally
+        {
+            await silo.DisposeAsync();
+        }
     }
 
     [Fact]
