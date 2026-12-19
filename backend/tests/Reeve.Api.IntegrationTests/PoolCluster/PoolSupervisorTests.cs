@@ -14,6 +14,7 @@ using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.PoolCluster;
 using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
 namespace Reeve.Api.IntegrationTests.PoolCluster;
@@ -52,7 +53,9 @@ public sealed class PoolSupervisorTests : IClassFixture<PoolClusterHost>
 
         var answer = await supervisor.Describe(new TypeDescribe("fixture.plugin", "Fixture.dll", new string('a', 64), "replica-that-never-registered")).WaitAsync(HangGuard);
 
-        answer.Should().BeOfType<CallResult.Failed>();
+        var fault = answer.Should().BeOfType<CallResult.Failed>().Which.Fault;
+        fault.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        fault.Message.Should().Contain("No backend replica that can take the call is reachable");
     }
 
     [Fact]
