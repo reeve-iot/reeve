@@ -2009,55 +2009,9 @@ The backend lists a pooled type, and answers its configuration schema and discov
 verifies the assembly, so a type whose assembly does not match its section is listed until something uses it. The flows
 of the type and every instance capability above run in the pool.
 
-Each contract that crosses the process boundary is proved by a test that runs the fixture plugin in a real pool process
-(`PooledInstanceContractsEndToEndTests` for the instance contracts, `PooledFlowsEndToEndTests` for the flows,
-`PooledCameraEndToEndTests` for the camera contracts, `PooledAdapterEndToEndTests` for adapter frames, observation and
-drain, `PooledSinkAndPeerEndToEndTests` for the notification sink and peer calls). These tests run over a default pool
-that connects through the gateway, and the tests that lose the pool end its session from the test body:
-
-| Contract | Target | Test |
-| --- | --- | --- |
-| Menu (views, navigation, actions) | `plugin.menu` | `The_menu_lists_views_navigation_and_actions_and_a_read_returns_the_copy_before_the_refresh` |
-| Menu of a restarted instance | `plugin.start` | `The_menu_of_a_restarted_instance_is_the_new_copy_s` |
-| Notification sink send and test | `plugin.sink.notify`, `plugin.sink.test` | `A_notification_reaches_the_plugin_in_the_pool_process` |
-| Notification that fails in the plugin | `plugin.sink.notify` | `A_notification_that_fails_in_the_plugin_throws` |
-| Peer call between two instances of a type, answered from the pool process | `host.peers.invoke`, `plugin.peer.call` | `A_pooled_plugin_calls_a_pooled_peer_of_its_type_and_the_peer_answers_from_the_pool_process` |
-| View build | `plugin.view.build` | `A_view_is_built_in_the_pool_and_may_opt_out_and_a_plugin_failure_surfaces_as_the_plugin_s` |
-| Diagnostics | `plugin.diagnostics.collect` | `Diagnostics_are_collected_in_the_pool_and_a_nested_secret_is_redacted_as_in_process` and `A_diagnostics_answer_over_the_frame_is_refused_and_a_value_json_cannot_write_names_its_key` |
-| Diagnostics view | `plugin.diagnostics.view` | `The_diagnostics_view_is_built_in_the_pool_and_may_opt_out` |
-| Source removal | `plugin.source.describe-removal`, `plugin.source.removed` | `A_source_removal_is_described_and_delivered_in_the_pool` |
-| Discovery | `plugin.discovery.discover` | `A_discovery_returns_candidates_with_plain_metadata_and_the_provider_type_comes_from_the_facts` |
-| Onboarding | `plugin.onboarding.context`, `plugin.onboarding.complete` | `An_onboarding_reads_its_context_and_commissions_with_the_result_and_the_context_that_went_out` and `A_commission_that_fails_in_the_plugin_throws_a_failure_without_the_passcode` |
-| HTTP endpoint | `plugin.http.handle` | `An_http_request_goes_through_the_pool_and_its_answer_comes_back_whole_and_an_oversized_body_is_answered_413` |
-| Camera media origin | `plugin.camera.media-origin` | `The_origin_and_the_plane_ingest_of_the_fixture_reach_their_resolvers` |
-| Camera plane ingest | `plugin.camera.plane-ingest` | `The_origin_and_the_plane_ingest_of_the_fixture_reach_their_resolvers` |
-| WebRTC open, send and close | `plugin.camera.webrtc.open`, `plugin.camera.webrtc.send`, `plugin.camera.webrtc.close` | `A_session_opened_through_the_opener_relays_signals_both_ways_in_order` and `Stopping_and_disposing_the_instance_disposes_its_sessions_in_the_pool_and_then_ends_them_for_the_viewer` |
-| WebRTC can-negotiate | `plugin.camera.webrtc.can-negotiate` | `The_ingest_negotiator_gets_its_answer_from_a_pooled_plugin` |
-| WebRTC signal | `host.camera.signal` | `A_signal_the_plugin_raises_inside_its_open_reaches_the_caller_s_sink` and `A_parked_viewer_sink_does_not_delay_a_device_event_of_the_instance` |
-| Open sessions after a pool loss | none: the backend ends the sessions on the unbind | `Losing_the_pool_ends_every_open_session_with_an_end_signal_and_a_new_session_opens_after_the_pool_connects_again` |
-| Adapter discovered frame | `plugin.adapter.discovered` | `A_snapshot_of_two_hundred_devices_reaches_the_plugin_in_order` |
-| Adapter state frame | `plugin.adapter.state` | `A_snapshot_of_two_hundred_devices_reaches_the_plugin_in_order` |
-| Adapter observation | `plugin.adapter.observe` | `A_data_frame_an_observation_and_a_gap_notice_reach_the_plugin` |
-| Adapter observation gap | `plugin.adapter.gap` | `A_data_frame_an_observation_and_a_gap_notice_reach_the_plugin` |
-| Observation checkpoint | `plugin.adapter.checkpoint.create`, `plugin.adapter.checkpoint.restore` | `A_checkpoint_made_by_one_copy_is_restored_into_the_next` |
-| Drain state | `plugin.drain.capture`, `plugin.drain.restore` | `A_reload_carries_drain_state_across_the_real_process` |
-| Adapter data frame | `plugin.adapter.data-frame` | `A_data_frame_an_observation_and_a_gap_notice_reach_the_plugin` |
-| Adapter frames after a pool loss | `plugin.adapter.data-frame` | `After_the_pool_is_lost_frames_are_dropped_through_the_sink_s_log_and_flow_again_after_the_pool_connects_again` |
-| The proxies of the view, diagnostics, source removal, discovery, onboarding, HTTP endpoint, camera, adapter and drain contracts after a pool loss (the callers' own handling is proved by the proxy tests) | `plugin.view.build`, `plugin.diagnostics.collect`, `plugin.diagnostics.view`, `plugin.source.describe-removal`, `plugin.source.removed`, `plugin.discovery.discover`, `plugin.onboarding.context`, `plugin.onboarding.complete`, `plugin.http.handle`, `plugin.camera.media-origin`, `plugin.camera.plane-ingest`, `plugin.camera.webrtc.can-negotiate`, `plugin.camera.webrtc.open`, `plugin.adapter.discovered`, `plugin.adapter.data-frame`, `plugin.adapter.observe`, `plugin.adapter.gap`, `plugin.adapter.checkpoint.create`, `plugin.adapter.checkpoint.restore`, `plugin.drain.capture`, `plugin.drain.restore` | `After_the_pool_is_lost_every_proxy_fails_session_ended_without_waiting_and_works_again_after_the_pool_connects_again` |
-| Configuration start | `plugin.config.start` | `A_config_flow_runs_from_start_to_finish_in_the_pool` |
-| Configuration submit | `plugin.config.submit` | `A_config_flow_runs_from_start_to_finish_in_the_pool` and `A_flow_continues_after_the_pool_is_lost_between_two_steps` |
-| Configuration ended | `plugin.config.ended` | `An_end_hook_reaches_the_type_s_factory` |
-| Repair start | `plugin.repair.start` | `A_repair_flow_runs_for_an_instance_that_is_not_running` |
-| Repair submit | `plugin.repair.submit` | `A_repair_flow_runs_for_an_instance_that_is_not_running` |
-| Action start | `plugin.action.start` | `An_action_flow_starts_through_the_instance_and_an_unknown_action_is_the_seam_s_answer` |
-| Action submit | `plugin.action.submit` | `An_action_flow_writes_an_audit_entry_attributed_to_its_instance` |
-| Action ended | `plugin.action.ended` | `A_repair_flow_of_a_running_instance_runs_on_the_factory_that_created_it_and_shares_no_memory_with_the_type_s` |
-
-That test fails each of those calls with `session_ended` while the pool is down, and after the pool connects again calls
-only the view build, the diagnostics collection and view, the description of a source removal, the discovery scan, the
-onboarding context and commission and the HTTP request again, to see them answer. It does not call
-`plugin.adapter.state`, the WebRTC send and close, `plugin.menu`, or the input, output, sink, peer and action targets,
-and it calls the camera, adapter and drain targets only while the pool is down.
+The contracts that cross the process boundary are proved against a real Orleans silo of the pool and a real client: the
+instance contracts in `PooledInstancesAcrossReplicasTests`, the flows in `PoolHostFlowsAcrossReplicasTests`, the camera
+contracts in `PooledCameraAcrossReplicasTests` and the adapter frames in `PooledInstanceFramesAcrossReplicasTests`.
 
 ### A pooled instance's views, diagnostics and source removal
 
@@ -2691,23 +2645,11 @@ path is proven by the rows that name `GrainRunScopeBlockTests`, `ScopeGrainOpeni
 
 | Contract | Test |
 |---|---|
-| The registrar registers the blocks from the manifest's declaration, a run executes them in the pool, inputs are converted by their port types and outputs pass the engine's own gate | `A_workflow_run_executes_the_fixture_block_in_the_pool` |
-| A plugin without a plugin factory is described and its blocks run | `A_block_only_type_runs_its_block` |
-| A block gets the run's granted facades and null for an ungranted one | `A_block_calls_a_granted_facade_and_gets_null_for_an_ungranted_one` |
-| A facade a block kept after its run ended is refused and a later run's scope is untouched | `A_facade_a_block_kept_after_its_run_fails_without_touching_a_later_run_s_scope` |
-| Blocks of two runs share the statics of one type context, and an instance of the assembly does not | `Blocks_of_two_runs_share_a_static_and_an_instance_of_the_same_assembly_does_not` |
-| A pool lost mid-execution fails the node at once and a retrying node runs again in a fresh scope after the pool connects again | `A_retrying_node_whose_pool_is_lost_fails_without_waiting_for_a_pool_to_connect` |
-| A node without retry goes through its error policy with the code `plugin-pool-lost` | `Losing_the_pool_mid_execution_sends_a_node_without_retry_through_its_error_policy` |
-| An output over one call fails the node with `block-output-too-large`, the pool serves on and no log line holds the value | `A_block_that_returns_five_megabytes_fails_the_node_and_leaves_the_pool_serving` |
-| A secret input is revealed in the backend, and only when the block asks (through the real sandbox and pool, without a workflow run) | `A_secret_input_is_revealed_only_when_the_block_asks` |
 | A block of a run on either replica executes in the pool through the scope grain, and a secret input is revealed by the replica that runs the workflow even when another replica is registered | `GrainRunScopeBlockTests` |
 | A workflow run at either replica runs a block of a pooled type and gets a secret input revealed, and a run scope whose home replica stopped is closed and answers `NotRunning` | `PoolHostBlocksAcrossReplicasTests` (the integration project) |
 | A scope whose home leaves the live replicas is closed in the pool, an open scope is not collected while idle, and a scope closed while its open runs is closed again when the open completes | `ScopeGrainOpeningTests` |
 | A block call after the pool closed the scope fails as the retryable `plugin-pool-lost` and the next attempt opens a new scope | `GrainRunScopeBlockTests` |
 | A script host call of a block is served by the replica that runs the workflow as the run's owner and execution | `GrainRunScopeBlockTests` |
-| A new run uses the updated assembly while a running execution finishes on the old one | `An_updated_assembly_serves_new_runs_while_a_running_execution_finishes_on_the_old_code` |
-| A run compiled before an update that removes a port still runs, and a run compiled after it does not compile when a node maps the port | `A_run_compiled_before_an_update_that_removes_a_port_still_runs_on_the_code_it_was_compiled_against`, `A_run_started_after_an_update_that_removes_a_port_does_not_compile_when_a_node_maps_it` |
-| A parked run that is due at a process start resumes after the blocks are registered and is not abandoned | `A_parked_run_is_resumed_once_the_blocks_are_registered` |
 
 The remaining contracts are proven on one side of the boundary, with the other side stood in for:
 
@@ -2718,7 +2660,7 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | The trigger registry's owner rules | `TriggerPluginRegistryTests` |
 | A pooled factory answers every trigger member from its description | `PooledTriggerFactoryTests` |
 | The pool converts inputs by their port types and writes outputs as JSON | `PoolBlockValuesTests` |
-| The failure kinds, the secret reveal and the block's context are the ones in this section | `BlockTypeEndpointsTests`, `BlockHostEndpointsTests` |
+| The failure kinds, the secret reveal and the block's context are the ones in this section | `BlockTypeEndpointsTests` |
 | The pool offers the script host only with the permission, keeps the backend's clock, and throws the same exceptions for each trigger answer | `PoolScriptHostServicesTests` |
 | Only a privileged block of `csharp-script`, with scripting on, may register `CSharpScript` | `WorkflowBlockRegistryTests` |
 | A trigger arms, fires and stops in a type scope as [a workflow trigger runs in a type scope][trigger-scope] describes | `TriggerTypeEndpointsTests`, `TriggerWireTests` |
@@ -2726,32 +2668,9 @@ The remaining contracts are proven on one side of the boundary, with the other s
 
 ### What proves the triggers and alert subscribers of a pooled type
 
-The contracts of the triggers and alert subscribers of a pooled type that cross the process boundary are proven with the
-real pool process, the real registrar, the real trigger registry, a trigger sync runner built over them and the real
-alert bus, in `PooledTriggerEndToEndTests` and `PooledAlertSubscriberEndToEndTests` (the unit test project, which needs
-no Docker). The runner starts a run through the dispatcher's own path, and the workflow engine it calls is a recording
-stand-in. These tests do not reach a scope grain, so the rows below prove what the backend and the plugin do on their two sides of the scope; what a scope
-grain adds (that it is open, that a silo that lost it answers not open, that a trigger or a subscriber is ensured again)
-is proven by the rows of the next table that name an Orleans silo. The tests that lose the pool end its session from the
-test body:
-
-| Contract | Test |
-|---|---|
-| The registrar registers the trigger type from the manifest's declaration, the runner arms it, and a fire starts a run with the payload the plugin sent | `An_armed_fixture_trigger_fires_a_run` |
-| The fires of one arm start their runs in the order the plugin made them | `Twenty_fires_start_runs_in_their_order` |
-| A lost pool connects again and the trigger is armed again by the next sync, without an unarmed alert | `Losing_the_pool_re_arms_the_trigger_after_the_pool_connects_again_without_an_unarmed_alert` |
-| After a loss the runs that start are the one for the fire the lost process made before it died and the one for the fire of the process that connects next | `A_kill_leaves_one_run_for_the_fire_of_each_process` |
-| A fire the plugin makes while the backend stops its arm starts no run | `A_fire_made_while_the_arm_is_stopping_starts_no_run` |
-| A start that outlasts the runner's bound times out there, the pool stops and disposes the trigger when the start returns, and a fire the trigger makes right after its start returned starts no run | `A_trigger_whose_start_hangs_times_out_in_the_runner_and_is_stopped_in_the_pool_when_it_returns` |
-| An update re-arms the trigger on the new assembly in a new context, the old arms are stopped and disposed, and the old context is retired | `An_updated_assembly_s_trigger_is_re_armed_on_the_new_code_and_the_old_context_is_retired` |
-| An uninstall stops the arms, and the released type loads again with fresh statics | `An_uninstall_stops_the_arms_and_releases_the_type` |
-| An alert raised on the bus reaches the subscriber with every member, and the work it does after it returned reaches its granted facade | `A_raised_issue_reaches_the_fixture_subscriber_and_its_later_work_reaches_a_granted_facade` |
-| An issue raised by a pooled instance is answered while a subscriber delivery is parked | `An_issue_raised_by_a_pooled_instance_answers_while_a_subscriber_delivery_is_parked` |
-| After the pool was lost the next alert is delivered on the returned pool | `After_the_pool_is_lost_the_next_alert_is_delivered_on_the_returned_pool` |
-| An alert raised while the pool is down waits for the pool to connect again and is delivered once, in order | `An_alert_raised_between_the_loss_and_the_return_is_delivered_after_the_pool_connects_again` |
-| A pooled subscriber finds the running instance of its own type through `IOutputPluginLocator` and delivers through its `INotificationSink` | `A_pooled_subscriber_delivers_an_alert_through_the_located_instance_of_its_own_type` |
-| A subscriber and a trigger of one assembly share one context and its statics | `A_static_a_subscriber_and_a_trigger_of_one_assembly_share_is_one_object` |
-| An alert still queued for a subscriber when the update replaces its slot reaches no class after the swap | `An_alert_queued_for_a_subscriber_the_update_replaces_reaches_no_class_after_the_swap` |
+The contracts of the triggers and alert subscribers of a pooled type that cross the process boundary are proven with a
+real Orleans silo of the pool and two backend replicas, in `PoolHostTriggerLaneTests` and
+`PoolHostAlertsAcrossReplicasTests` (the integration project).
 
 The remaining contracts are proven on one side of the boundary, with the other side stood in for:
 
@@ -2768,7 +2687,7 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | A home that registers again under the same replica id with another incarnation is lost at once, and a binding that was refused by its home or forgotten leaves no state | `HomeLossWatchTests`, `GrainTypeScopesTests`, `ObserverHostCallerTests` |
 | A registration round that succeeded asks the trigger host for a sync, and one that failed does not | `PoolObserverRegistrarTests` |
 | A type is released through the cluster in every connected pool when it is uninstalled and in the pools it left when it moved | `PoolTypeReleasesTests` |
-| An alert raised while the silo is away is delivered after the pool connects again | `PoolHostAlertsAcrossReplicasTests`, `PooledAlertEnsureTests` |
+| An alert raised while the silo is away is delivered after the pool connects again | `PoolHostAlertsAcrossReplicasTests` |
 | A pooled trigger is armed by the trigger host in a scope grain, fires, and is armed again by the next ensure after its silo was lost | `PoolHostTriggerLaneTests` (a real silo, two backend replicas and PostgreSQL) |
 | An alert raised at either replica reaches the pooled subscriber of the type, and the subscriber is activated again after its silo was lost | `PoolHostAlertsAcrossReplicasTests` (a real silo, two backend replicas and PostgreSQL) |
 
