@@ -210,17 +210,15 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
     {
         public async Task<JsonElement> WaitPausedAsync()
         {
-            JsonElement[] snapshots = [];
             await Waits.UntilAsync(
                 async () =>
                 {
-                    snapshots = (await at.Client.GetFromJsonAsync<JsonElement[]>($"/api/workflows/debug-sessions/{sessionId}/snapshots"))!;
-                    if (snapshots.Length > 0)
+                    var state = (await at.Client.GetFromJsonAsync<WorkflowDebugSessionResponse>($"/api/workflows/debug-sessions/{sessionId}"))!;
+                    if (state.Status == "Paused")
                     {
                         return true;
                     }
 
-                    var state = (await at.Client.GetFromJsonAsync<WorkflowDebugSessionResponse>($"/api/workflows/debug-sessions/{sessionId}"))!;
                     if (state.Status is "Completed" or "Failed" or "Cancelled")
                     {
                         throw new InvalidOperationException(
@@ -229,8 +227,9 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
 
                     return false;
                 },
-                "the run reaches the breakpoint after the block",
+                "the run pauses at the breakpoint after the block",
                 PoolHostBounds.PoolStart);
+            var snapshots = (await at.Client.GetFromJsonAsync<JsonElement[]>($"/api/workflows/debug-sessions/{sessionId}/snapshots"))!;
             return snapshots[0];
         }
 
