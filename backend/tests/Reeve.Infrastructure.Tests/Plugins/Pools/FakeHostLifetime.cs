@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Hosting;
 
-namespace Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
 internal sealed class FakeHostLifetime : IHostApplicationLifetime, IDisposable
 {

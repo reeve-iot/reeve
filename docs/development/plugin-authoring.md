@@ -370,27 +370,22 @@ public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command,
 
 **One hop per async flow.** While the holder runs a forwarded call, any holder member called on the same async flow throws `PluginHolderUnavailableException` with `AlreadyForwarded`. The mark flows with the async context, so work your plugin starts during a forwarded call (a `Task.Run`, a timer, a cancellation callback) inherits it. Start such work from your own loops, not from inside the command. Work handed to a loop that was already running does not carry the mark, so a connection worker that forwards a queued command again sends a second hop. Forward only from the method the host called. When your own method calls a holder member after it already acted, an `AlreadyForwarded` refusal does not mean nothing ran.
 
-A pooled plugin, which is every native plugin, takes the same lease and gets the same behaviour: `TryAcquireAsync`,
-`Lost` and `DisposeAsync` work as above, and the holder members run your own method on the replica that holds the lease.
-The differences are these:
+A pooled plugin, which is every native plugin, takes its lease from its pool and gets the same API: `TryAcquireAsync`,
+`Lost` and `DisposeAsync` work as above. A pooled instance is one instance in one pool process, so no peer can hold its
+resource, and the differences are these:
 
-- A holder call that another replica's pool ran fails with a reason code: your exception does not cross, only its code
-  (`not-supported`, `invalid-argument`, `timeout`, `forwarded-again`, `error`) in `PluginHolderCallFailedException`. A
-  holder call that waits longer than 45 s in your own pool is a `PluginHolderCallUnconfirmedException`.
+- The lease is granted while your instance runs. `TryAcquireAsync` answers `null` only for a resource your own instance
+  already holds, it makes no call, and it throws no exception from the database. The retry loop above is still the
+  right shape, because the same plugin runs outside a pool too.
+- A holder member for a resource your instance holds runs your own method, and your exception comes back unchanged. For
+  any other resource it throws `PluginHolderUnavailableException` with `NoHolder`: a pooled resource has no holder but
+  your instance. The other exceptions of the table above do not occur.
 - A holder member called inside a call that was forwarded to you throws `PluginHolderUnavailableException` with
-  `AlreadyForwarded`, and your pool refuses it without a call.
-- `TryAcquireAsync` throws `InvalidOperationException` until the instance has been created, so a factory or constructor cannot take a lease; take it from `StartAsync` on, or from a feed handler, which runs only once the instance is live. A lease taken before the instance is published could not be told that it is lost. Subscribing to a state feed in the constructor is allowed.
-- One instance holds at most 256 leases. The acquire after that throws `InvalidOperationException`, as every reached per-instance limit does (see [limits](#limits-of-a-pooled-instance)). Dispose a lease you no longer need.
-- `IsStillOwnedAsync` is a check against a deadline your pool keeps, never a call. It answers false as soon as the loss
-  is known and when the deadline has passed, which is at most the mutex's remaining validity after the last time the
-  backend confirmed the lease. The pool learns of a renewal at its next check, up to 5 s later, and counts its deadline
-  from the moment it asked, so a lease tolerates few missed renewals. With the default mutex timing
-  (`ClusterMutex:TimeToLive` 30 s, `RenewInterval` 10 s, `Cluster:SafetyMargin` 3 s as the Helm chart sets it) the mutex
-  is still valid 17 s after a renewal interval, and the host refuses to start when that validity is
-  under 12 s.
-- Close the connection when `Lost` fires. The pool runtime acknowledges the loss notice by itself, whatever your plugin
-  does with `Lost`. A pool that is stuck or paused and cannot acknowledge it within 2 s is abandoned: the backend ends
-  its session, and every instance in it restarts when the pool connects again.
+  `AlreadyForwarded`.
+- A lease ends when you dispose it, and all of your leases end when your instance stops, reloads or moves to another pool
+  replica: `Lost` fires and `IsStillOwnedAsync` answers false. `IsStillOwnedAsync` is a local check, never a call. The
+  next run of the instance takes its leases from `StartAsync` again.
+- There is no limit on the number of leases an instance holds.
 
 A change of `Views`, `NavigationEntries` or `InstanceActionFlows` shows one page load late: the backend
 answers the last list it read and refreshes it in the background. A getter among them that throws leaves its list out
@@ -548,7 +543,7 @@ What a plugin notices in a pool:
   starts is not exported.
 - **Isolation.** The pool process is the unit of isolation, not the instance. The backend authenticates the pool, so any
   instance in it can name any other instance of the same pool on a `host.*` call, which includes reading its tokens and
-  configuration, using its egress grant, taking its leases and setting its OAuth refresh context, within that instance's
+  configuration, using its egress grant and setting its OAuth refresh context, within that instance's
   grant. Do not rely on another type in the pool being unable to reach your instance: the native types assigned to one
   pool share it, and no configuration separates two pooled types of one pool from each other.
 - The client `IHttpEgress.CreateHttpClient` vends in the pool process reaches the network through the backend's SOCKS5
@@ -586,9 +581,9 @@ What a plugin notices in a pool:
 ### Limits of a pooled instance
 
 A pooled instance holds at most 64 handles in all (streams, listings and WebRTC sessions), 4
-uploads, 48 WebRTC sessions and 256 connection leases. The call that would exceed one of them is
+uploads and 48 WebRTC sessions. The call that would exceed one of them is
 refused with one failure whatever the resource: an `InvalidOperationException` whose message names the resource
-(`handles`, `uploads` or `leases`) and the limit. The session you are asked to open beyond the 48, or
+(`handles` or `uploads`) and the limit. The session you are asked to open beyond the 48, or
 beyond the 64 handles, is not a failure of yours: the viewer is told your camera is out of resources, and
 `OpenWebRtcSessionAsync` is not called. The sessions the media plane holds for a host-negotiated camera count among the
 48. An object storage operation reports a reached limit as `IOException` with the `InvalidOperationException` as the

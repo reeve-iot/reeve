@@ -316,8 +316,8 @@ because a host started with another content root has no `appsettings.json`.
 | `Cluster:LeaseTtl`, `SafetyMargin`, `StopBudget`, `RenewTimeout`, `RenewInterval` | the library's | Leave at the library's defaults. The termination grace period and `Hosting:ShutdownTimeoutSeconds` must cover `StopBudget` + `ProxyReadTimeout` + 2 x `RenewTimeout` plus the member-request drain, 5/16 of `Hosting:ShutdownTimeoutSeconds` |
 | `Cluster:StatusReportInterval` | `RenewInterval` | How often a replica writes its status sections. 3 s to 22.5 s, or the host refuses to start: the replica roster and the plugin roll census count a `reeve` section only while it is at most 45 s old, and the section reads the plugins' health for up to 2 s |
 | `Cluster:CheckSynchronousReplication` | `true` | When the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`, every replica warns in its log and its `replication` status section that an acknowledged write may be lost on a failover. Readiness is never affected; `false` silences the warning |
-| `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken. `TimeToLive` minus the cluster `SafetyMargin` must also be below [the pool grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace), or the host refuses to start: with the default heartbeat and safety margin a time to live of 33 s or more is refused ([why](#plugin-pools)) |
-| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, and `TimeToLive` minus `SafetyMargin` minus `RenewInterval` must be at least 12 s, or the host refuses to start ([why](#plugin-pools)) |
+| `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken. |
+| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, or the host refuses to start |
 
 ### Coordination and replica identity
 
@@ -708,7 +708,7 @@ with the backend is in
 The pool process runs in a container of its own, so its memory is bounded by that container, and a pooled plugin that
 leaks memory ends the pool and not the replica ([sizing](requirements.md#sizing)). Every native plugin type placed in a
 pool shares its process, and the process is the unit of isolation: the backend authenticates the pool, not the instance
-or the scope, so one pooled plugin can reach another's tokens, configuration, egress grant and leases, and set its OAuth
+or the scope, so one pooled plugin can reach another's tokens, configuration, egress grant and handles, and set its OAuth
 refresh context ([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
 
 No health check reads the pool process: a replica whose pool is not connected stays ready
@@ -750,30 +750,16 @@ services and the gated facades its grant holds, including object storage, the de
 whatever the grant and, when the grant holds `http.outbound`, the vended HTTP client, whose requests go through the
 backend's proxy ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)). It
 also has `IOutputPluginLocator`, which the pool answers from its own instances, and `IPluginConnectionOwnership`, which
-needs no grant and whose lease the backend holds. The driver, output, notification, peer call, view, navigation,
+needs no grant and which the pool answers itself. The driver, output, notification, peer call, view, navigation,
 diagnostics, source removal, discovery, onboarding, HTTP endpoint, camera media origin, camera plane ingest, WebRTC
 source, adapter telemetry ingest, adapter data frame ingest, adapter observation, observation checkpoint and drain
 capabilities, its flows, and the workflow blocks, workflow triggers and alert subscribers of its manifest are carried. A
 native plugin needs a `reeve-plugin.json` with a `declared` section; the backend registers the type, its blocks, trigger
 types and alert subscribers from that section when it starts, whether or not the pool process is up.
 
-**Connection leases of pooled plugins.** A pooled plugin's connection lease is held by the backend and checked by the
-pool every 5 s and a check can wait its whole 5 s deadline, so the mutex must still be valid for at least 12 s after a
-renewal interval (the check interval, the check deadline and 2 s of margin). The host refuses to start, when
-`ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus `ClusterMutex:RenewInterval` is below that, whether or
-not a plugin is installed, with `ClusterMutex leaves {seconds} s of validity after a renewal interval; pooled plugins
-check their connection leases every 5 s and need at least 12 s.` The defaults leave 17 s. The host also refuses to
-start, with every pool configuration, when `ClusterMutex:TimeToLive`
-minus `SafetyMargin` is not below [the pool grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace): the backend frees the
-leases of a pool at the end of that grace without knowing whether its process has exited, and a pool
-treats a lease as valid for at most that validity. The refusal says `A pool's grace is {seconds} s (3 × Plugins:Pools:HeartbeatSeconds + 15 s)
-and ClusterMutex gives a holder {seconds} s (ClusterMutex:TimeToLive minus Cluster:SafetyMargin); the grace must be the
-longer one. Raise Plugins:Pools:HeartbeatSeconds or lower ClusterMutex:TimeToLive.` With the defaults the grace is 30 s
-and the validity 27 s. A pool that does not
-acknowledge a lost lease within 2 s is abandoned: its session ends and every instance in it restarts. The backend logs
-at Warning `The pool did not acknowledge that a connection lease of the plugin instance <id> is lost; its replica is
-abandoned.` and at Error `Pool <id> replica <id> is abandoned: it did not acknowledge a lost connection lease`. The
-pool's leases are released when no check from the pool has listed them for `ClusterMutex:TimeToLive`.
+**Connection leases of pooled plugins.** A pooled plugin's connection lease is granted by the pool for as long as the
+instance's run lasts and takes no cluster mutex, so no setting governs it ([a pooled plugin's connection
+lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)).
 
 ### Plugin configuration flows
 

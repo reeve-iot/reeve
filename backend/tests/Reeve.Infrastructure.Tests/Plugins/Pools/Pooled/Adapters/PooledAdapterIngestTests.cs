@@ -2,7 +2,7 @@ using AwesomeAssertions;
 using Reeve.Adapters.Protocol;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Adapters;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Frames;

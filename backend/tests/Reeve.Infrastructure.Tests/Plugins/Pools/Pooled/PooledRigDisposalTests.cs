@@ -1,6 +1,6 @@
 using AwesomeAssertions;
 using NSubstitute;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.PluginHost.Instances;
 using Reeve.Tests.Shared;
 using Xunit;

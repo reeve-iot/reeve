@@ -42,11 +42,11 @@ public sealed record StartInstanceResponse(PluginHealthReport Health, InstanceMe
 
 public sealed record InstanceRef(Guid InstanceId);
 
-public sealed record ResyncRequest(Guid InstanceId, bool Forwarded);
+public sealed record ResyncRequest(Guid InstanceId);
 
-public sealed record RawCommandRequest(Guid InstanceId, string DeviceSourceId, string CommandName, string PayloadJson, bool Forwarded);
+public sealed record RawCommandRequest(Guid InstanceId, string DeviceSourceId, string CommandName, string PayloadJson);
 
-public sealed record TypedCommandRequest(Guid InstanceId, string DeviceSourceId, DeviceCommand Command, bool Forwarded);
+public sealed record TypedCommandRequest(Guid InstanceId, string DeviceSourceId, DeviceCommand Command);
 
 public sealed record RedescribeRequest(Guid InstanceId, string SourceId, RedescribeOptions Options);
 

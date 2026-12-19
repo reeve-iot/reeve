@@ -7,7 +7,7 @@ using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;

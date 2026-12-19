@@ -16,6 +16,7 @@ public sealed partial class PoolFixturePlugin
 
         _heldLease = await _host.TryGet<IPluginConnectionOwnership>()!.TryAcquireAsync(resource, CancellationToken.None);
         Probe(_heldLease is null ? "lease-refused" : "lease-held");
+        _heldLease?.Lost.Register(() => Probe("lease-lost"));
     }
 
     private async Task ReleaseOwnedAsync()

@@ -176,11 +176,7 @@ Every keyed fire pays a claim, and every Parallel or Queued run a slot. The work
 
 A plugin connection lease is refused whenever the replica is not serving. Plugin instances start only after the replica first serves, but a fence or a drain later refuses leases again, and a database error reaches the plugin as an exception from the acquire. A plugin must retry the acquire on a bounded interval, because one that reads `null` as final never opens its connection. A lease whose holder crashed is free after at most 30 s, the mutex's time to live.
 
-A plugin that runs in a pool takes the same lease, held by the backend replica that runs the pool. The backend releases it only when the pool cannot be acting on it: the pool released it, acknowledged its loss, has not listed it in a check for `ClusterMutex:TimeToLive` (30 s by default), or the grace of the pool's session has ended ([constraint](../architecture/constraints.md#a-pooled-lease-is-released-only-when-its-pool-cannot-act-on-it)). A pool that does not acknowledge a lost lease within 2 s is abandoned, and a peer can take the resource after the release that follows. While the host is stopping, a pooled lease is left to lapse at its time to live, as after a crash, and a loss notice the pool does not acknowledge then does not abandon the pool.
-
-The backend refuses to start when the mutex timing leaves under 12 s of validity after a renewal interval, or when
-`ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` is not below the pool grace, whether or not a plugin is
-installed ([configuration](configuration.md#the-pool-processes)).
+A plugin that runs in a pool takes its lease from the pool, for as long as its instance runs there. The backend holds no mutex for it, so it needs no retry on a fence or a drain of a backend replica, and a plugin that reads `null` is told that its own instance already holds the resource ([a pooled plugin's connection lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)).
 
 The mutex is per broker and topic. Two instances on different brokers that share a topic name each have a leader. Reeve's Home Assistant discovery plugin uses `homeassistant/status`, a topic Reeve stands in for. A real Home Assistant on the same broker writes its own `offline` Will there with the same payload, so the leader answers it with `online` and every device that listens to the topic republishes its discovery each time. Do not share that topic between Reeve and a real Home Assistant.
 

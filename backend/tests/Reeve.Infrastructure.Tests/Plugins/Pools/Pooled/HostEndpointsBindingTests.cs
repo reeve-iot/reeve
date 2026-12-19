@@ -10,10 +10,8 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Pools;
-using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginHost.Protocol.Messages;
@@ -38,12 +36,6 @@ public sealed class HostEndpointsBindingTests
 
     public static TheoryData<string> InstanceOnlyTargets =>
     [
-        LeaseTargets.Acquire,
-        LeaseTargets.Check,
-        LeaseTargets.Release,
-        LeaseTargets.HolderCommand,
-        LeaseTargets.HolderTypedCommand,
-        LeaseTargets.HolderResync,
         OAuthTargets.RefreshContextSet,
         OAuthTargets.RefreshContextClear,
     ];
@@ -76,7 +68,7 @@ public sealed class HostEndpointsBindingTests
 
     [Theory]
     [MemberData(nameof(InstanceOnlyTargets))]
-    public async Task A_type_binding_is_refused_by_the_lease_holder_and_refresh_context_targets(string target)
+    public async Task A_type_binding_is_refused_by_the_refresh_context_targets(string target)
     {
         await using var rig = await Rig.StartAsync();
         var subject = Guid.NewGuid();
@@ -85,7 +77,6 @@ public sealed class HostEndpointsBindingTests
         var call = () => rig.CallJsonAsync(type.Binding, target, PayloadFor(target, subject));
 
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.FacadeNotGranted);
-        rig.Leases.HeldBy(type.Binding).Should().Be(0);
         PluginOAuthRefreshContexts.TryGet(subject, out _).Should().BeFalse();
     }
 
@@ -134,14 +125,6 @@ public sealed class HostEndpointsBindingTests
 
     private static JsonElement PayloadFor(string target, Guid subject) => target switch
     {
-        LeaseTargets.Acquire => JsonSerializer.SerializeToElement(new LeaseAcquireRequest(subject, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest),
-        LeaseTargets.Check => JsonSerializer.SerializeToElement(new LeaseCheckRequest(subject, ["lease-1"]), PoolLeaseJson.Default.LeaseCheckRequest),
-        LeaseTargets.Release => JsonSerializer.SerializeToElement(new LeaseReleaseRequest(subject, "lease-1"), PoolLeaseJson.Default.LeaseReleaseRequest),
-        LeaseTargets.HolderCommand => JsonSerializer.SerializeToElement(new HolderRawCommandRequest(subject, "bridge-1", "0xabc", "toggle", "{}"), PoolLeaseJson.Default.HolderRawCommandRequest),
-        LeaseTargets.HolderTypedCommand => JsonSerializer.SerializeToElement(
-            new HolderTypedCommandRequest(subject, "bridge-1", "0xabc", DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle("light.on", true))),
-            PoolLeaseJson.Default.HolderTypedCommandRequest),
-        LeaseTargets.HolderResync => JsonSerializer.SerializeToElement(new HolderResyncRequest(subject, "bridge-1"), PoolLeaseJson.Default.HolderResyncRequest),
         OAuthTargets.RefreshContextSet => JsonSerializer.SerializeToElement(new OAuthRefreshContextSetRequest(subject, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest),
         OAuthTargets.RefreshContextClear => JsonSerializer.SerializeToElement(new InstanceRef(subject), PoolPluginJson.Default.InstanceRef),
         _ => throw new ArgumentOutOfRangeException(nameof(target), target, null),
@@ -158,7 +141,7 @@ public sealed class HostEndpointsBindingTests
 
         var refusals = new List<Func<Task>>
         {
-            () => rig.CallAsync(first, LeaseTargets.Acquire, new LeaseAcquireRequest(instanceId, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest, PoolLeaseJson.Default.LeaseAcquireResponse),
+            () => rig.CallAsync(first, OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest),
             () => rig.CallAsync(first, StorageTargets.WriteOpen, new StorageWriteOpenRequest(instanceId, "key", null, false), PoolStorageJson.Default.StorageWriteOpenRequest, PoolStorageJson.Default.StorageWriteOpenResponse),
             () => rig.CallAsync(first, OAuthTargets.RefreshContextClear, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef),
             () => rig.CallAsync(first, CacheTargets.Get, new CacheGetRequest(instanceId, "key"), PoolPluginJson.Default.CacheGetRequest, PoolPluginJson.Default.CacheValueResponse),
@@ -169,8 +152,6 @@ public sealed class HostEndpointsBindingTests
             (await refusal.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         }
 
-        rig.Leases.HeldBy(second.Binding).Should().Be(0);
-        rig.Leases.HeldBy(first.Binding).Should().Be(0);
         rig.Handles.Count<object>(second.Binding).Should().Be(0);
         second.Cache.ReceivedCalls().Should().BeEmpty();
         first.Cache.ReceivedCalls().Should().BeEmpty();
@@ -185,10 +166,10 @@ public sealed class HostEndpointsBindingTests
         var instanceId = Guid.NewGuid();
         var copy = rig.Bind(instanceId);
 
-        var acquired = await rig.CallAsync(copy, LeaseTargets.Acquire, new LeaseAcquireRequest(instanceId, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest, PoolLeaseJson.Default.LeaseAcquireResponse);
+        await rig.CallAsync(copy, OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
 
-        acquired.LeaseId.Should().NotBeNull();
-        rig.Leases.HeldBy(copy.Binding).Should().Be(1);
+        PluginOAuthRefreshContexts.TryGet(instanceId, out var kept).Should().BeTrue();
+        kept.Should().Be(FirstContext);
     }
 
     [Fact]
@@ -198,10 +179,11 @@ public sealed class HostEndpointsBindingTests
         var instanceId = Guid.NewGuid();
         var copy = rig.Bind(instanceId);
 
-        var call = () => rig.CallWithMetaAsync(null, LeaseTargets.Acquire, new LeaseAcquireRequest(instanceId, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest, PoolLeaseJson.Default.LeaseAcquireResponse);
+        var call = () => rig.CallWithMetaAsync(null, OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest, PoolProtocolJson.Default.PoolEmpty);
 
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
-        rig.Leases.HeldBy(copy.Binding).Should().Be(0);
+        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
+        copy.Binding.Should().NotBeNull();
     }
 
     [Theory]
@@ -215,10 +197,11 @@ public sealed class HostEndpointsBindingTests
         var copy = rig.Bind(instanceId);
         var meta = new Dictionary<string, string> { [PoolRequestMeta.Binding] = text };
 
-        var call = () => rig.CallWithMetaAsync(meta, LeaseTargets.Acquire, new LeaseAcquireRequest(instanceId, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest, PoolLeaseJson.Default.LeaseAcquireResponse);
+        var call = () => rig.CallWithMetaAsync(meta, OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest, PoolProtocolJson.Default.PoolEmpty);
 
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
-        rig.Leases.HeldBy(copy.Binding).Should().Be(0);
+        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
+        copy.Binding.Should().NotBeNull();
     }
 
     [Fact]
@@ -333,7 +316,6 @@ public sealed class HostEndpointsBindingTests
         private readonly SessionPair pair = new();
         private readonly FakeTimeProvider clock = new();
         private readonly PoolReplicaId replicaId = PoolReplicaId.New();
-        private readonly FakeHostLifetime lifetime = new();
         private readonly List<PooledBinding> bound = [];
         private readonly List<PooledBinding> probed = [];
 
@@ -344,13 +326,9 @@ public sealed class HostEndpointsBindingTests
             replicas.Find(replicaId).Returns(replica);
             Handles = new PooledHandles(clock, NullLogger<PooledHandles>.Instance);
             Bindings = new PooledBindings(extraCleanup is null ? [Handles, new OAuthRefreshContextCleanup()] : [extraCleanup, Handles, new OAuthRefreshContextCleanup()], NullLogger<PooledBindings>.Instance);
-            var calls = new PoolCalls(() => replicas);
-            Leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), clock, NullLogger<PooledLeases>.Instance, lifetime);
             var endpoints = new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance);
-            new LeaseHostEndpoints(endpoints, Leases).Register(pair.A, replicaId);
             new StorageHostEndpoints(endpoints, Handles).Register(pair.A, replicaId);
             new DataHostEndpoints(endpoints, Bindings).Register(pair.A, replicaId);
-            new HolderHostEndpoints(endpoints).Register(pair.A, replicaId);
             new BaselineHostEndpoints(endpoints).Register(pair.A, replicaId);
             endpoints.Handle(pair.A, replicaId, Probe, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, RecordProbe);
             endpoints.Handle(pair.A, replicaId, ProbeInstancesOnly, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, RecordProbe, BindingKinds.Instance);
@@ -370,8 +348,6 @@ public sealed class HostEndpointsBindingTests
         }
 
         public PooledBindings Bindings { get; }
-
-        public PooledLeases Leases { get; }
 
         public PoolReplicaId ReplicaId => replicaId;
 
@@ -403,7 +379,6 @@ public sealed class HostEndpointsBindingTests
             storageAccess.Storage.Returns(storage);
             var cache = Substitute.For<Reeve.PluginAbstractions.IPluginDistributedCache>();
             var host = Substitute.For<IPluginHostServices>();
-            host.TryGet<Reeve.PluginAbstractions.Cluster.IPluginConnectionOwnership>().Returns(ScriptedOwnership.Generating(resource => new FakeTimedLease(resource, TimeSpan.FromSeconds(27))));
             host.TryGet<IObjectStorageAccess>().Returns(storageAccess);
             host.TryGet<IDeviceReadAccess>().Returns(Substitute.For<IDeviceReadAccess>());
             host.TryGet<Reeve.PluginAbstractions.IPluginDistributedCache>().Returns(cache);
@@ -444,7 +419,6 @@ public sealed class HostEndpointsBindingTests
             }
 
             await Handles.DisposeAsync();
-            lifetime.Dispose();
         }
     }
 }

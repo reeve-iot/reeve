@@ -1126,39 +1126,35 @@ public sealed class PoolInstanceHostTests
 
     [Theory]
     [MemberData(nameof(InputCalls))]
-    public async Task A_forwarded_call_runs_the_plugin_under_the_mark(InputCall call)
+    public async Task A_holder_call_for_a_resource_the_instance_holds_runs_the_plugin_under_the_mark_and_asks_nobody(InputCall call)
     {
         await using var rig = await PoolRig.StartAsync();
         var id = Guid.NewGuid();
         var probe = rig.NewProbe();
-        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record"), ("hold-lease", "peer-resource")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
+        await rig.StartInstanceAsync(id).WaitAsync(HangGuard);
 
-        await SendAsync(rig, id, call, forwarded: true);
+        await SendAsync(rig, id, call);
 
-        probe.Lines().Should().Contain("holder:PluginHolderUnavailableException:AlreadyForwarded");
-        rig.Recorded<HolderResyncRequest>().Should().BeEmpty();
-        rig.Recorded<HolderRawCommandRequest>().Should().BeEmpty();
-        rig.Recorded<HolderTypedCommandRequest>().Should().BeEmpty();
+        probe.Lines().Should().Contain("lease-held");
+        probe.Lines().Where(line => line.StartsWith("holder:", StringComparison.Ordinal)).Should().Equal(
+            "holder:PluginHolderUnavailableException:AlreadyForwarded",
+            "holder:ok");
     }
 
     [Theory]
     [MemberData(nameof(InputCalls))]
-    public async Task A_call_that_is_not_forwarded_runs_without_the_mark(InputCall call)
+    public async Task A_holder_call_for_a_resource_the_instance_does_not_hold_has_no_holder(InputCall call)
     {
         await using var rig = await PoolRig.StartAsync();
         var id = Guid.NewGuid();
         var probe = rig.NewProbe();
         await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
+        await rig.StartInstanceAsync(id).WaitAsync(HangGuard);
 
-        await SendAsync(rig, id, call, forwarded: false);
-        await SendAsync(rig, id, call, forwarded: true);
-        await SendAsync(rig, id, call, forwarded: false);
+        await SendAsync(rig, id, call);
 
-        probe.Lines().Where(line => line.StartsWith("holder:", StringComparison.Ordinal)).Should().Equal(
-            "holder:ok",
-            "holder:PluginHolderUnavailableException:AlreadyForwarded",
-            "holder:ok");
-        (rig.Recorded<HolderResyncRequest>().Count + rig.Recorded<HolderRawCommandRequest>().Count + rig.Recorded<HolderTypedCommandRequest>().Count).Should().Be(2);
+        probe.Lines().Where(line => line.StartsWith("holder:", StringComparison.Ordinal)).Should().Equal("holder:PluginHolderUnavailableException:NoHolder");
     }
 
     [Fact]
@@ -1168,21 +1164,22 @@ public sealed class PoolInstanceHostTests
         var invalid = Guid.NewGuid();
         var again = Guid.NewGuid();
         await rig.CreateAsync(rig.CreateRequest(invalid, null, ("holder", "rethrow"), ("holder-resource", "")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
-        await rig.CreateAsync(rig.CreateRequest(again, null, ("holder", "rethrow")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
+        await rig.CreateAsync(rig.CreateRequest(again, null, ("holder", "rethrow"), ("hold-lease", "peer-resource")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
+        await rig.StartInstanceAsync(again).WaitAsync(HangGuard);
 
         var argument = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncAsync(invalid).WaitAsync(HangGuard));
-        var secondHop = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncForwardedAsync(again, true).WaitAsync(HangGuard));
+        var secondHop = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncAsync(again).WaitAsync(HangGuard));
 
         argument.Code.Should().Be(PluginCallCodes.PluginArgumentInvalid);
         secondHop.Code.Should().Be(PluginCallCodes.PluginForwardedAgain);
     }
 
-    private static Task SendAsync(PoolRig rig, Guid id, InputCall call, bool forwarded) =>
+    private static Task SendAsync(PoolRig rig, Guid id, InputCall call) =>
         (call switch
         {
-            InputCall.Resync => rig.ResyncForwardedAsync(id, forwarded),
-            InputCall.Raw => rig.CommandForwardedAsync(id, "dev-1", "echo", "{}", forwarded),
-            _ => rig.TypedCommandForwardedAsync(id, "dev-1", DeviceCommand.Single(DeviceType.Switch, DeviceCommandValue.Toggle("power", true)), forwarded),
+            InputCall.Resync => rig.ResyncAsync(id),
+            InputCall.Raw => rig.CommandAsync(id, "dev-1", "echo", "{}"),
+            _ => rig.TypedCommandAsync(id, "dev-1", DeviceCommand.Single(DeviceType.Switch, DeviceCommandValue.Toggle("power", true))),
         }).WaitAsync(HangGuard);
 
     [MethodImpl(MethodImplOptions.NoInlining)]

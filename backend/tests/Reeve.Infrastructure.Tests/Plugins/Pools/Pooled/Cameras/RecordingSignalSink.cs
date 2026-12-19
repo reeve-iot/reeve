@@ -1,4 +1,4 @@
-using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.PluginAbstractions.Cameras;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.Cameras;

@@ -72,7 +72,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
         session.Handle(LifecycleTargets.Health, instance, health, (request, _, token) => HealthOfAsync(request.InstanceId, token));
         session.Handle(InputTargets.Resync, PoolPluginJson.Default.ResyncRequest, empty, async (request, _, token) =>
         {
-            await Find(request.InstanceId).ResyncAsync(request.Forwarded, token).ConfigureAwait(false);
+            await Find(request.InstanceId).ResyncAsync(token).ConfigureAwait(false);
             return new PoolEmpty();
         });
         session.Handle(InputTargets.Command, PoolPluginJson.Default.RawCommandRequest, empty, async (request, _, token) =>
