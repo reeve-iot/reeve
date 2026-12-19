@@ -23,22 +23,13 @@ internal sealed class TriggerLaneRig
 {
     public const string PooledTypeId = "acme.pooled-trigger";
     public const string UnregisteredPooledTypeId = "acme.withdrawn-trigger";
-    public const string PooledOwnerId = "acme.pooled";
     public const string LeaderTypeId = "Pulse";
     public const string FeedTypeId = "StateChange";
-    public const string PoolId = "side";
 
     private readonly FixedSource source = new();
-    private readonly string poolId;
 
-    public TriggerLaneRig(
-        bool clustered = true,
-        ILogger<TriggerSyncRunner>? runnerLog = null,
-        InMemoryAlertStore? alerts = null,
-        string poolId = PoolId)
+    public TriggerLaneRig(ILogger<TriggerSyncRunner>? runnerLog = null, InMemoryAlertStore? alerts = null)
     {
-        this.poolId = poolId;
-        Assignments.Assign(PooledOwnerId, poolId);
         Factories = new Dictionary<string, CountingTriggerFactory>(StringComparer.OrdinalIgnoreCase)
         {
             [PooledTypeId] = new(PooledTypeId),
@@ -53,13 +44,8 @@ internal sealed class TriggerLaneRig
             TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), Time, new ReplicaEligibility(),
-            source, TestTriggerSync.Serving(),
-            TestTriggerSync.Lanes(Rule, Assignments, DeclaredOwnerOf, clustered));
+            source, TestTriggerSync.Serving());
     }
-
-    public FixedPoolHostRule Rule { get; } = FixedPoolHostRule.Never();
-
-    public FixedPoolAssignments Assignments { get; } = new();
 
     public AutomationTriggerReloader Reloader { get; } = TestTriggerSync.Reloader();
 
@@ -90,18 +76,6 @@ internal sealed class TriggerLaneRig
 
     public void Remove(TriggerSyncRow row) => source.Rows.Remove(row);
 
-    public void PoolBecomesSingleCopyHostedHere()
-    {
-        Rule.SingleCopyHeldHere(poolId);
-        Rule.HostedHere(poolId);
-    }
-
-    public void PoolBecomesSingleCopyHostedElsewhere()
-    {
-        Rule.SingleCopyHeldHere(poolId);
-        Rule.HostedElsewhere(poolId);
-    }
-
     public Task PassAsync(TriggerLoop loop) => Runner.RunCycleAsync(CancellationToken.None, loop).WaitAsync(TimeSpan.FromSeconds(10));
 
     public async Task PassesAsync(int count, params TriggerLoop[] order)
@@ -120,9 +94,6 @@ internal sealed class TriggerLaneRig
     public Task ReconcileLeaderAlertsAsync() =>
         Runner.ReconcileArmAlertsAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
 
-    public Task ReconcileHostAlertsAsync() =>
-        Runner.ReconcileHostArmAlertsAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
-
     private IServiceScopeFactory ScopesOver(InMemoryAlertStore alerts)
     {
         var facts = Substitute.For<ITriggerArmAlertFacts>();
@@ -139,12 +110,6 @@ internal sealed class TriggerLaneRig
         scopeFactory.CreateScope().Returns(scope);
         return scopeFactory;
     }
-
-    private static string? DeclaredOwnerOf(string triggerTypeId) =>
-        string.Equals(triggerTypeId, PooledTypeId, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(triggerTypeId, UnregisteredPooledTypeId, StringComparison.OrdinalIgnoreCase)
-            ? PooledOwnerId
-            : null;
 
     private sealed class FixedSource : ITriggerSyncSource
     {
@@ -171,6 +136,8 @@ internal sealed class CountingTriggerFactory(string triggerTypeId) : ITriggerPlu
 
     public Exception? FailStartWith { get; set; }
 
+    public bool Lost { get; set; }
+
     public int Created => Volatile.Read(ref created);
 
     public int Started => Volatile.Read(ref started);
@@ -193,8 +160,10 @@ internal sealed class CountingTriggerFactory(string triggerTypeId) : ITriggerPlu
         return new Plugin(this);
     }
 
-    private sealed class Plugin(CountingTriggerFactory owner) : ITriggerPlugin
+    private sealed class Plugin(CountingTriggerFactory owner) : ITriggerPlugin, Reeve.Infrastructure.Automations.ILosableTrigger
     {
+        public Task<bool> IsLostAsync(CancellationToken cancellationToken) => Task.FromResult(owner.Lost);
+
         public Task StartAsync(TriggerContext context, CancellationToken cancellationToken)
         {
             if (owner.FailStartWith is { } failure)

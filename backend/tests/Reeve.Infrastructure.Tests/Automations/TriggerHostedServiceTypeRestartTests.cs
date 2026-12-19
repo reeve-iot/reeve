@@ -69,7 +69,7 @@ public sealed class TriggerHostedServiceTypeRestartTests
             new SafeModeState(false, null), NullLogger<TriggerSyncRunner>.Instance,
             TestTriggerRunDispatcher.Unstarted(), TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), TestTriggerSync.FixedSource(), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), TestTriggerSync.FixedSource(), TestTriggerSync.Serving());
 
         await runner.RunCycleAsync(CancellationToken.None);
 

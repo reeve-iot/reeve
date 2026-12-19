@@ -26,12 +26,6 @@ internal sealed record PoolTypeForwardRequest(
     }
 }
 
-internal sealed record PoolTypeAlertRequest(
-    [property: JsonRequired] string SubscriberName,
-    [property: JsonRequired] JsonElement Delivery);
-
-internal sealed record PoolTypeAlertAnswer([property: JsonRequired] string Outcome);
-
 internal sealed record PoolTypeAssignRequest(
     [property: JsonRequired] Guid ActorUserId,
     [property: JsonRequired, JsonConverter(typeof(CallerNameConverter))] CapabilityCaller Caller);
@@ -46,8 +40,6 @@ internal sealed record PoolTypeAssignAnswer;
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     GenerationMode = JsonSourceGenerationMode.Metadata)]
 [JsonSerializable(typeof(PoolTypeForwardRequest))]
-[JsonSerializable(typeof(PoolTypeAlertRequest))]
-[JsonSerializable(typeof(PoolTypeAlertAnswer))]
 [JsonSerializable(typeof(PoolTypeAssignRequest))]
 [JsonSerializable(typeof(PoolTypeAssignAnswer))]
 [JsonSerializable(typeof(JsonElement))]
@@ -55,8 +47,6 @@ internal sealed partial class PoolTypeForwardJsonContext : JsonSerializerContext
 
 internal static class PoolTypeForwardOperations
 {
-    public const string AlertDeliver = "alert.deliver";
-
     public const string PoolAssign = "pool.assign";
 }
 
@@ -65,15 +55,6 @@ internal static class PoolTypeForwardCodes
     public const string RequestTooLarge = "forward_request_too_large";
 
     public const string ResponseTooLarge = "forward_response_too_large";
-}
-
-internal static class PoolTypeAlertOutcomes
-{
-    public const string Queued = "queued";
-
-    public const string Full = "full";
-
-    public const string NoSlot = "no-slot";
 }
 
 internal static class PoolTypeForwardWire
@@ -92,20 +73,6 @@ internal static class PoolTypeForwardWire
             ? throw new JsonException("A pool type forward does not name its pool, plugin type, operation and deadline.")
             : request;
     }
-
-    public static JsonElement WriteAlertRequest(PoolTypeAlertRequest request) =>
-        JsonSerializer.SerializeToElement(request, PoolTypeForwardJsonContext.Default.PoolTypeAlertRequest);
-
-    public static PoolTypeAlertRequest ReadAlertRequest(JsonElement body) =>
-        body.Deserialize(PoolTypeForwardJsonContext.Default.PoolTypeAlertRequest)
-            ?? throw new JsonException("A forwarded alert delivery carried no request.");
-
-    public static JsonElement WriteAlertAnswer(PoolTypeAlertAnswer answer) =>
-        JsonSerializer.SerializeToElement(answer, PoolTypeForwardJsonContext.Default.PoolTypeAlertAnswer);
-
-    public static PoolTypeAlertAnswer ReadAlertAnswer(JsonElement body) =>
-        body.Deserialize(PoolTypeForwardJsonContext.Default.PoolTypeAlertAnswer)
-            ?? throw new JsonException("A forwarded alert delivery was answered with an empty answer.");
 
     public static JsonElement WriteAssignRequest(PoolTypeAssignRequest request) =>
         JsonSerializer.SerializeToElement(request, PoolTypeForwardJsonContext.Default.PoolTypeAssignRequest);

@@ -11,6 +11,7 @@ using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging.Declarations;
@@ -192,6 +193,58 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
 
         scopeHost.Closed.Should().ContainSingle().Which.Should().Be(first.BindingId);
         second.IsRunning.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_scope_answers_open_while_its_grain_holds_it_and_not_open_once_the_pool_dropped_it()
+    {
+        var scopes = Scopes();
+        judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns((PooledTypeRefusal?)null);
+        await using var scope = await scopes.OpenAsync(Request(), CancellationToken.None).WaitAsync(Guard);
+
+        var whileHeld = await scope.IsOpenAsync(CancellationToken.None).WaitAsync(Guard);
+        await client.GetGrain<ITypeScopeGrain>(ScopeKeys.Of(TypeId, scope.BindingId)).Close(scope.BindingId).WaitAsync(Guard);
+        var afterDropped = await scope.IsOpenAsync(CancellationToken.None).WaitAsync(Guard);
+
+        whileHeld.Should().BeTrue();
+        afterDropped.Should().BeFalse("the grain no longer holds the binding, as after a lost activation");
+    }
+
+    [Fact]
+    public async Task An_activation_that_was_never_opened_answers_not_open_for_any_binding()
+    {
+        var grain = client.GetGrain<ITypeScopeGrain>(ScopeKeys.Of(TypeId, Guid.NewGuid()));
+
+        (await grain.IsOpen(Guid.NewGuid()).WaitAsync(Guard)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_scope_whose_pool_client_is_not_connected_is_not_open()
+    {
+        var real = EnvelopeCluster.ClientsOf(client);
+        var connected = true;
+        var clients = Substitute.For<IPoolClients>();
+        clients.For(Arg.Any<string>()).Returns(_ => connected ? real.For(EnvelopeCluster.PoolId) : new PoolClientResult.NotConnected("gone"));
+        var scopes = Scopes(clients);
+        judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns((PooledTypeRefusal?)null);
+        await using var scope = await scopes.OpenAsync(Request(), CancellationToken.None).WaitAsync(Guard);
+        connected = false;
+
+        (await scope.IsOpenAsync(CancellationToken.None).WaitAsync(Guard)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_scope_whose_home_answered_that_it_does_not_know_the_binding_is_closed_by_its_grain()
+    {
+        var scopes = Scopes();
+        judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns((PooledTypeRefusal?)null);
+        await using var scope = await scopes.OpenAsync(Request(), CancellationToken.None).WaitAsync(Guard);
+
+        cluster.Runtime.Homes.Refused(scope.BindingId);
+        await scopeHost.ClosedAsync().WaitAsync(Guard);
+
+        scopeHost.Closed.Should().Contain(scope.BindingId);
+        (await scope.IsOpenAsync(CancellationToken.None).WaitAsync(Guard)).Should().BeFalse();
     }
 
     private GrainTypeScopes Scopes(IPoolClients? clients = null)

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.Plugins;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 
@@ -18,7 +19,7 @@ public interface IPluginPoolAssignmentConvergence
 }
 
 internal sealed partial class PluginPoolAssignmentConvergence(
-    IMisplacedScopes scopes,
+    AutomationTriggerReloader triggerReloader,
     IRunningPluginPools instances,
     PluginRuntimeRecords runtimeRecords,
     ISafeModeState safeMode,
@@ -95,7 +96,7 @@ internal sealed partial class PluginPoolAssignmentConvergence(
         await passLock.WaitAsync(interrupted).ConfigureAwait(false);
         try
         {
-            await scopes.EndMisplacedAsync(interrupted).ConfigureAwait(false);
+            triggerReloader.RequestSyncHere();
             List<(MisplacedInstance, Task<PluginInstanceManager.LaneAnswer>)> requested = [];
             foreach (var instance in instances.Misplaced())
             {

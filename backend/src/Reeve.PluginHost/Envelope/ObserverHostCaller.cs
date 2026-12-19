@@ -40,8 +40,20 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
                 var call = EnvelopeSend.Start(token => SendAsync(new HostCall(options.Binding, target, payload, remaining, home), home, token), remaining, clock, cancellationToken, lost);
                 return (call.Result, call.Settled);
             }).ConfigureAwait(false);
+        if (options.Binding is { } binding && HomeDoesNotKnow(result))
+        {
+            homes.Refused(binding);
+        }
+
         return Read(result, responseInfo);
     }
+
+    private static bool HomeDoesNotKnow(CallResult result) => result switch
+    {
+        CallResult.NotRunning => true,
+        CallResult.Failed failed => failed.Fault.Code == PluginCallCodes.InstanceUnknown,
+        _ => false,
+    };
 
     private string? HomeOf(PoolCallOptions options) => options.Route switch
     {

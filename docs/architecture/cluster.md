@@ -578,7 +578,7 @@ forward that comes back, with the statuses `ok`, `failed`, `refused`, `not-host`
 `build_mismatch`; `refused` for an operation outside its table; `not-host` when it does not publish a live session of
 that pool (the pool replica field is written empty and not read);
 `host_fenced`; then it runs the operation and answers `ok` with the body, or `failed` with the code, message and data of
-the failure. The operations are `alert.deliver` and `pool.assign`. The body of `pool.assign` is the acting user's id
+the failure. The one operation is `pool.assign`. Its body is the acting user's id
 and the caller (`Actor` or `System`) and its answer is an empty object; the host runs the assignment of the type to its
 pool under that user, within 90 s, and never forwards it again. The host stops an operation at the deadline the forward carried and answers `deadline_exceeded` when it
 does. A `failed` answer is turned back into the failure the pool call would have been, at the sender, by the rules of a local

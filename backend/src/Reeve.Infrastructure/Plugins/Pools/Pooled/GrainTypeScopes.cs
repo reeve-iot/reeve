@@ -63,7 +63,7 @@ internal sealed class GrainTypeScopes(
         try
         {
             answer = await caller.OpenScopeAsync(
-                bound, new ScopeOpen(bound.BindingId, request.Run is null ? ScopeKind.Flow : ScopeKind.Run, backendReplicaId, opening, request.SubjectId, describe), PoolDeadlines.Call, cancellationToken).ConfigureAwait(false);
+                bound, new ScopeOpen(bound.BindingId, request.Run is null ? request.Kind : ScopeKind.Run, backendReplicaId, opening, request.SubjectId, describe), PoolDeadlines.Call, cancellationToken).ConfigureAwait(false);
         }
         catch (PoolCallException exception) when (describe && PooledTypeVerification.RefusesTheBuild(exception.Code))
         {

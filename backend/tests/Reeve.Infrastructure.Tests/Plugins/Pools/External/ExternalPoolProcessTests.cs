@@ -285,7 +285,6 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         container.Bindings.InstancesBoundTo(external.ReplicaId).Should().Equal(_instanceId);
         container.Bindings.InstancesBoundTo(defaultReplica.ReplicaId).Should().BeEmpty();
         scopeInDefault.ReplicaId.Should().Be(defaultReplica.ReplicaId);
-        scopeInDefault.Ended.IsCancellationRequested.Should().BeTrue();
         scopeInExternal.ReplicaId.Should().Be(external.ReplicaId);
         scopeInExternal.Ended.IsCancellationRequested.Should().BeFalse();
 
@@ -297,7 +296,6 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         PoolOfRunning().Should().Be(PoolIds.Default);
         container.Bindings.InstancesBoundTo(defaultReplica.ReplicaId).Should().Equal(_instanceId);
         container.Bindings.InstancesBoundTo(external.ReplicaId).Should().BeEmpty();
-        scopeInExternal.Ended.IsCancellationRequested.Should().BeTrue();
         scopeBack.ReplicaId.Should().Be(defaultReplica.ReplicaId);
         manager.GetHealth(_instanceId).Status.Should().Be(PluginHealthStatus.Healthy);
     }
@@ -456,7 +454,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     {
         _records.MarkBootFinished();
         return new(
-            container.Services.GetRequiredService<IMisplacedScopes>(), manager, _records, new SafeModeState(false, null),
+            container.Services.GetRequiredService<Reeve.Infrastructure.Automations.AutomationTriggerReloader>(), manager, _records, new SafeModeState(false, null),
             Options.Create(new PluginsOptions()), convergenceTime, NullLogger<PluginPoolAssignmentConvergence>.Instance, _lifetime);
     }
 

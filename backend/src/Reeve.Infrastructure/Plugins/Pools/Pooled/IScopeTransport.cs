@@ -21,6 +21,8 @@ internal interface IScopeTransport
         PoolCallOptions options,
         CancellationToken cancellationToken);
 
+    Task<bool> IsOpenAsync(CancellationToken cancellationToken);
+
     Task CloseAsync();
 }
 
@@ -36,6 +38,8 @@ internal sealed class SessionScopeTransport(PoolCalls calls, PoolReplicaId repli
         PoolCallOptions options,
         CancellationToken cancellationToken) =>
         calls.CallAsync(replicaId, target, request, requestInfo, responseInfo, options, cancellationToken);
+
+    public Task<bool> IsOpenAsync(CancellationToken cancellationToken) => Task.FromResult(IsRunning);
 
     public Task CloseAsync() =>
         calls.CallAsync(
@@ -60,6 +64,8 @@ internal sealed class GrainScopeTransport(GrainPoolCaller caller, PooledBinding 
         PoolCallOptions options,
         CancellationToken cancellationToken) =>
         caller.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
+
+    public Task<bool> IsOpenAsync(CancellationToken cancellationToken) => caller.ScopeIsOpenAsync(binding, PooledScope.ProbeBound, cancellationToken);
 
     public Task CloseAsync() => caller.CloseScopeAsync(binding, PoolDeadlines.Call, CancellationToken.None);
 }

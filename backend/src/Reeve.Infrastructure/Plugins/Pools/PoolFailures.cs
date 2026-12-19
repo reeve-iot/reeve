@@ -31,7 +31,7 @@ public sealed class PoolFailures
         poolId is null ? PooledCallFailures.TypeUnplacedText(pluginTypeId) : PoolNotRunningText(poolId);
 
     public PooledPluginCallException PoolNotRunningForOpen(string poolId) =>
-        new(PluginCallCodes.PoolNotRunning, PoolNotRunningText(poolId));
+        new(PluginCallCodes.PoolNotRunning, PoolNotRunningText(poolId)) { UnsettledPoolId = poolId, Absence = Absent(poolId) };
 
     public PooledPluginCallException PoolNotRunningForVerification(string pluginTypeId, string poolId, string reason) =>
         PooledPluginCallException.OfVerification(

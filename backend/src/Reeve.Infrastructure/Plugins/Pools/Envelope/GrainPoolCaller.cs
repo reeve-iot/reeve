@@ -67,6 +67,15 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
         }
     }
 
+    public async Task<bool> ScopeIsOpenAsync(PooledBinding binding, TimeSpan deadline, CancellationToken cancellationToken)
+    {
+        var connected = ConnectedOf(clients.For(poolId));
+        var key = ScopeKeys.Of(binding.PluginTypeId, binding.BindingId);
+        using var expiry = new CancellationTokenSource(deadline, clock);
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token, connected.Lost);
+        return await scopesOf(connected.Client).IsOpenAsync(key, binding.BindingId).WaitAsync(bound.Token).ConfigureAwait(false);
+    }
+
     private static PoolCallException BindingEnded(PooledBinding binding) =>
         new(PoolCallCodes.SessionEnded, $"The binding {binding.BindingId:N} has ended.");
 

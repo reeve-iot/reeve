@@ -306,6 +306,8 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
             }
 
             public Task CloseAsync(string key, Guid binding) => inner.CloseAsync(key, binding);
+
+            public Task<bool> IsOpenAsync(string key, Guid binding) => inner.IsOpenAsync(key, binding);
         }
     }
 }

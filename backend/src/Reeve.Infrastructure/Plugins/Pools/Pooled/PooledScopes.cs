@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -18,6 +19,8 @@ internal sealed record PooledScopeRequest(
     PluginDeclaration Declared, string? Version)
 {
     public PooledRunContext? Run { get; init; }
+
+    public ScopeKind Kind { get; init; } = ScopeKind.Flow;
 }
 
 internal interface IPooledScopes
@@ -39,7 +42,7 @@ internal sealed partial class PooledScopes(
     PoolEgressAccess egress,
     IOptions<PluginsOptions> pluginsOptions,
     IPoolHostRefusals refusals,
-    ILogger<PooledScopes> logger) : IPooledScopes, IMisplacedScopes, IOpenScopePaths
+    ILogger<PooledScopes> logger) : IPooledScopes, IOpenScopePaths
 {
     [SingleNodeState("The scopes this process holds open in the pool replicas it opened them on, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its pools ended with it.")]
     private readonly ConcurrentDictionary<Guid, (PooledBinding Binding, string AssemblyPath)> held = new();
@@ -65,28 +68,6 @@ internal sealed partial class PooledScopes(
             await scope.DisposeAsync().ConfigureAwait(false);
             await ReleaseInPoolAsync(scope.PoolId, request.PluginTypeId, cancellationToken).ConfigureAwait(false);
         }
-    }
-
-    public async Task<int> EndMisplacedAsync(CancellationToken cancellationToken)
-    {
-        var misplaced = live.Values.Where(IsMisplaced).ToArray();
-        if (misplaced.Length == 0)
-        {
-            return 0;
-        }
-
-        await Task.WhenAll(misplaced.Select(scope => EndAsync(scope, cancellationToken))).ConfigureAwait(false);
-        await Task.WhenAll(misplaced
-            .Select(scope => (scope.PluginTypeId, scope.PoolId))
-            .Distinct()
-            .Select(entry => ReleaseInPoolAsync(entry.PoolId, entry.PluginTypeId, cancellationToken))).ConfigureAwait(false);
-        return misplaced.Length;
-    }
-
-    private static async Task EndAsync(PooledScope scope, CancellationToken cancellationToken)
-    {
-        await scope.DisposeAsync().ConfigureAwait(false);
-        await scope.Closed.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private bool IsMisplaced(PooledScope scope) =>

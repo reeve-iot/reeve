@@ -14,7 +14,6 @@ internal static class PluginPoolHostedServices
         services.AddSingleton<HostEndpoints>();
         services.AddSingleton<PooledScopes>();
         services.AddSingleton<IPooledScopes>(sp => sp.GetRequiredService<PooledScopes>());
-        services.AddSingleton<IMisplacedScopes>(sp => sp.GetRequiredService<PooledScopes>());
         services.AddSingleton<IOpenScopePaths>(sp => sp.GetRequiredService<PooledScopes>());
         services.AddSingleton<IOpenScopePaths>(sp => sp.GetRequiredService<GrainTypeScopes>());
         services.AddSingleton<ITypeScopes>(sp => sp.GetRequiredService<GrainTypeScopes>());

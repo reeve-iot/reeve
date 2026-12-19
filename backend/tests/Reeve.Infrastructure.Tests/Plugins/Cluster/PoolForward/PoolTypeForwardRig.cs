@@ -70,7 +70,7 @@ internal sealed class PoolTypeForwardRig
     public PoolTypeForwardDestination Destination { get; }
 
     public PoolTypeForwardRequest Request(
-        string operation = PoolTypeForwardOperations.AlertDeliver, string? build = null, JsonElement? body = null, long deadlineMilliseconds = 30_000) =>
+        string operation = PoolTypeForwardOperations.PoolAssign, string? build = null, JsonElement? body = null, long deadlineMilliseconds = 30_000) =>
         new(build ?? Reeve.PluginHost.Protocol.PoolBuild.Current, PoolId, ReplicaId.Value, PluginTypeId, operation, body ?? PoolForwardRig.Json("{\"x\":1}"), deadlineMilliseconds);
 
     public Task<string> HandleAsync(PoolTypeForwardRequest request, CancellationToken cancellationToken = default) =>

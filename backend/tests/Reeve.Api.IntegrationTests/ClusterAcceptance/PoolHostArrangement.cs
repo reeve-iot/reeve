@@ -43,7 +43,7 @@ internal sealed class PoolHostArrangement
     private readonly ClusterAcceptanceFactory factory;
     private readonly ProbeFile probe = new();
     private readonly List<ConnectedPoolProcess> processes = [];
-    private readonly List<IAsyncDisposable> silos = [];
+    private readonly Dictionary<string, IAsyncDisposable> silos = [];
     private readonly List<Guid> instances = [];
     private readonly List<string> pools = [];
     private readonly HashSet<FencedReplica> stopped = [];
@@ -203,12 +203,30 @@ internal sealed class PoolHostArrangement
         db.PluginPools.Add(pool);
         await db.SaveChangesAsync();
         var hosted = new HostedPool(poolId, token);
-        silos.Add(await StartSiloAsync(hosted));
+        silos[poolId] = await StartSiloAsync(hosted);
         await Task.WhenAll(new[] { B, C }.Select(replica => Waits.UntilAsync(
             () => replica.Services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().Any(connected => connected.PoolId == poolId),
             $"replica {replica.ReplicaId} connects its client to the silo of {poolId}",
             PoolHostBounds.Admission)));
         return hosted;
+    }
+
+    public async Task LoseSiloAsync(HostedPool pool)
+    {
+        await silos[pool.Id].DisposeAsync();
+        silos[pool.Id] = await StartSiloAsync(pool);
+    }
+
+    public async Task WaitConnectedEverywhereAsync(HostedPool pool)
+    {
+        await Task.WhenAll(new[] { B.Services, C.Services }.Select(host => Waits.UntilAsync(
+            () => host.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().Any(connected => connected.PoolId == pool.Id),
+            "a replica connects its client to the silo of the pool",
+            PoolHostBounds.Admission)));
+        foreach (var host in new[] { B.Services, C.Services })
+        {
+            await host.GetRequiredService<PoolObserverRegistrar>().RoundAsync(CancellationToken.None);
+        }
     }
 
     private async Task<IAsyncDisposable> StartSiloAsync(HostedPool pool)
@@ -610,7 +628,7 @@ internal sealed class PoolHostArrangement
             await AttemptAsync(failures, async () => await process.DisposeAsync());
         }
 
-        foreach (var silo in silos)
+        foreach (var silo in silos.Values)
         {
             await AttemptAsync(failures, async () => await silo.DisposeAsync());
         }

@@ -4,6 +4,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
@@ -19,33 +20,41 @@ public sealed class PoolHostTriggerLaneTests(ClusterAcceptanceFactory factory) :
     public void Dispose() => AcceptanceIdentity.Set(defaultUserId);
 
     [Fact]
-    public async Task A_pooled_trigger_fires_at_the_pool_host_that_does_not_hold_the_trigger_host_and_fires_from_the_new_host_after_the_pool_moves()
+    public async Task A_pooled_trigger_is_armed_by_the_trigger_host_and_armed_again_by_the_next_ensure_after_its_silo_was_lost()
     {
-        await RunAsync("pool-host-trigger", async rig =>
+        await RunAsync("pool-trigger-ensure", async rig =>
         {
             var holder = await UnitKinds.WaitForHolderAsync(factory.Hosts, TriggerHostOwnedUnit.Key);
             holder.Should().NotBeSameAs(rig.B.Services, "replica B was built without the trigger-host kind");
             var pool = await rig.CreatePoolAsync();
-            var first = rig.StartProcess(rig.BridgeB, pool);
-            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, first, pool, PoolHostBounds.Admission));
+            await rig.InstallAsync();
             await rig.AssignAsync(rig.B, pool);
             await rig.WaitAssignedEverywhereAsync(pool);
+            await rig.WaitConnectedEverywhereAsync(pool);
+            var ensure = holder.GetRequiredService<AutomationTriggerReloader>();
 
             var workflowId = await CreateFiringAutomationAsync(rig);
 
             await Waits.UntilAsync(
-                async () => await SucceededRunsAsync(rig, workflowId) >= 1,
-                "the trigger armed at the pool host fires and its run completes",
+                async () =>
+                {
+                    ensure.RequestSyncHere();
+                    return await SucceededRunsAsync(rig, workflowId) >= 1;
+                },
+                "the trigger the trigger host armed in the pool fires and its run completes",
                 PoolHostBounds.PoolStart);
 
-            var runsBeforeMove = await SucceededRunsAsync(rig, workflowId);
-            await first.DisposeAsync();
-            var second = rig.StartProcess(rig.BridgeC, pool);
-            await rig.WaitAdmittedAsync(rig.C, second, pool, PoolHostBounds.AdmissionAfterLoss(rig.C.Services));
+            var runsBeforeLoss = await SucceededRunsAsync(rig, workflowId);
+            await rig.LoseSiloAsync(pool);
+            await rig.WaitConnectedEverywhereAsync(pool);
 
             await Waits.UntilAsync(
-                async () => await SucceededRunsAsync(rig, workflowId) > runsBeforeMove,
-                "the trigger armed from the new pool host fires and its run completes",
+                async () =>
+                {
+                    ensure.RequestSyncHere();
+                    return await SucceededRunsAsync(rig, workflowId) > runsBeforeLoss;
+                },
+                "the next ensure arms the trigger again in the new silo and it fires",
                 PoolHostBounds.PoolStart);
         });
     }

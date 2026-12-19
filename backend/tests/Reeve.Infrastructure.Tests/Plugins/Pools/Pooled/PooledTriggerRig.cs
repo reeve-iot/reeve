@@ -19,13 +19,7 @@ internal static class InertTriggerServices
 {
     public static PooledTriggerServices Create()
     {
-        var replicas = Substitute.For<IPoolReplicas>();
-        var arms = new PooledTriggerArms(
-            () => replicas,
-            new AutomationTriggerReloader(),
-            new FakeHostLifetime(),
-            NullLogger<PooledTriggerArms>.Instance);
-        return new PooledTriggerServices(Substitute.For<IPooledScopes>(), new PooledBindings(), replicas, new FixedPoolAssignments(), arms, NullLoggerFactory.Instance, new PoolFailures(), FixedPoolHostRefusals.Never());
+        return new PooledTriggerServices(Substitute.For<ITypeScopes>(), new PooledBindings(), new FixedPoolAssignments(), new PooledTriggerArms(), NullLoggerFactory.Instance, new PoolFailures());
     }
 }
 
@@ -57,7 +51,7 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
 
     public Func<string?, IReadOnlyDictionary<string, object?>?, CancellationToken, Task>? OnFire { get; set; }
 
-    public PooledTriggerServices Services => new(Scopes.Scopes, Scopes.Bindings, Scopes.Replicas, Scopes.Assignments, Scopes.Arms, Scopes.Loggers, Scopes.Failures, Scopes.Refusals);
+    public PooledTriggerServices Services => new(new SessionTypeScopes(Scopes.Scopes), Scopes.Bindings, Scopes.Assignments, Scopes.Arms, Scopes.Loggers, Scopes.Failures);
 
     public PooledPartsOwner Owner { get; private set; } = null!;
 
@@ -80,11 +74,11 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
         return rig;
     }
 
-    public PooledTriggerFactory Factory(string? pluginTypeId = null, IPoolReplicas? replicas = null) =>
+    public PooledTriggerFactory Factory(string? pluginTypeId = null) =>
         new(
             pluginTypeId is null ? Owner : Owner with { PluginTypeId = pluginTypeId },
             PooledTriggerFactoryTests.Descriptor(TriggerTypeId),
-            replicas is null ? Services : Services with { Replicas = replicas });
+            Services);
 
     public static Dictionary<string, string> Config(Guid triggerId) => new()
     {
@@ -93,7 +87,7 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
         ["Token"] = "decrypted-token",
     };
 
-    public ITriggerPlugin NewPluginOver(Guid triggerId, IPooledScopes scopes)
+    public ITriggerPlugin NewPluginOver(Guid triggerId, ITypeScopes scopes)
     {
         var plugin = new PooledTriggerFactory(Owner, PooledTriggerFactoryTests.Descriptor(TriggerTypeId), Services with { Scopes = scopes }).Create(Config(triggerId));
         lock (gate)
@@ -104,9 +98,9 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
         return plugin;
     }
 
-    public ITriggerPlugin NewPlugin(Guid triggerId, string? pluginTypeId = null, IPoolReplicas? replicas = null)
+    public ITriggerPlugin NewPlugin(Guid triggerId, string? pluginTypeId = null)
     {
-        var plugin = Factory(pluginTypeId, replicas).Create(Config(triggerId));
+        var plugin = Factory(pluginTypeId).Create(Config(triggerId));
         lock (gate)
         {
             plugins.Add(plugin);

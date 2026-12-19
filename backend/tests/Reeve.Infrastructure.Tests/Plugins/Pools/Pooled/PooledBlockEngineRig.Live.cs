@@ -77,7 +77,9 @@ internal sealed partial class PooledBlockEngineRig
     public async Task<PoolReplica> LoseAndAwaitReturnAsync()
     {
         await Container.LosePoolAsync();
-        return await Container.PoolReturnsAsync();
+        var returned = await Container.PoolReturnsAsync();
+        Live?.Reloader.RequestSyncHere();
+        return returned;
     }
 
     private sealed class ObservedReleases(IPooledScopes inner) : IPooledScopes

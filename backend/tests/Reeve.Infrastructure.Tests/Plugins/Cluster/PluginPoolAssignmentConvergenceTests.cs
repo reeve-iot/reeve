@@ -8,6 +8,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -29,7 +30,8 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
 
     private readonly FakeRunningPools _running = new();
-    private readonly FakeMisplacedScopes _scopes = new();
+    private readonly AutomationTriggerReloader _reloader = new();
+    private readonly AutomationTriggerReloader.TriggerSyncRequests _syncs;
     private readonly TimerLog _time = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly RecordingLog<PluginPoolAssignmentConvergence> _log = new();
@@ -40,17 +42,21 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
     public PluginPoolAssignmentConvergenceTests()
     {
         _records = Records();
-        _running.Order = _scopes.Order;
+        _syncs = _reloader.SubscribeSyncRequests();
     }
 
-    public void Dispose() => _stopping.Dispose();
+    public void Dispose()
+    {
+        _syncs.Dispose();
+        _stopping.Dispose();
+    }
 
     private PluginPoolAssignmentConvergence Convergence(bool safeMode = false)
     {
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginPoolAssignmentConvergence(
-            _scopes, _running, _records, new SafeModeState(safeMode, safeMode ? "test" : null), Options.Create(new PluginsOptions()), _time,
+            _reloader, _running, _records, new SafeModeState(safeMode, safeMode ? "test" : null), Options.Create(new PluginsOptions()), _time,
             _log, lifetime);
     }
 
@@ -76,7 +82,7 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
 
         await Convergence(safeMode: true).RunAsync(CancellationToken.None).WaitAsync(Bound);
 
-        _scopes.Walks.Should().Be(0);
+        _syncs.TryTake().Should().BeFalse();
         _running.Requests.Should().BeEmpty();
     }
 
@@ -87,16 +93,16 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
 
         var run = Convergence().RunAsync(CancellationToken.None);
         run.IsCompleted.Should().BeFalse();
-        _scopes.Walks.Should().Be(0);
+        _syncs.TryTake().Should().BeFalse();
         _records.MarkBootFinished();
         await run.WaitAsync(Bound);
 
-        _scopes.Walks.Should().Be(1);
+        _syncs.TryTake().Should().BeTrue();
         _running.Requests.Should().HaveCount(1);
     }
 
     [Fact]
-    public async Task A_walk_ends_the_misplaced_scopes_before_it_requests_any_reload_and_a_walk_that_moves_every_instance_is_settled_at_once()
+    public async Task A_walk_asks_the_trigger_host_to_sync_and_a_walk_that_moves_every_instance_is_settled_at_once()
     {
         _records.MarkBootFinished();
         var first = Guid.NewGuid();
@@ -105,7 +111,7 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
 
         await Convergence().RunAsync(CancellationToken.None).WaitAsync(Bound);
 
-        _running.Order.Should().Equal("scopes", "reload", "reload");
+        _syncs.TryTake().Should().BeTrue("the triggers of a moved type are armed again by the next sync");
         _running.Requests.Select(request => request.InstanceId).Should().BeEquivalentTo([first, second]);
         _running.Requests.Should().OnlyContain(request => request.AssignedPoolId == "second");
         _log.At(LogLevel.Information).Should().HaveCount(2).And.OnlyContain(line =>
@@ -178,25 +184,6 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
         _running.Requests.Should().HaveCount(1);
         _log.At(LogLevel.Warning).Should().BeEmpty();
         _log.At(LogLevel.Information).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_walk_whose_scope_ending_throws_is_unsettled_and_tried_again()
-    {
-        _records.MarkBootFinished();
-        _scopes.ThrowOnce = true;
-        _running.Misplaced.Add(Misplaced(Guid.NewGuid()));
-
-        var run = Convergence().RunAsync(CancellationToken.None);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-
-        run.IsCompleted.Should().BeFalse();
-        _running.Requests.Should().BeEmpty("the walk stopped before it requested anything");
-        _log.At(LogLevel.Warning).Should().ContainSingle();
-        _time.Advance(RetryDelay);
-        await run.WaitAsync(Bound);
-
-        _running.Requests.Should().HaveCount(1);
     }
 
     [Fact]
@@ -408,32 +395,8 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
     private static PluginInstanceManager.LaneAnswer Answer(CallResult result) =>
         new(result, PluginInstanceManager.AnswerThrow.None, null);
 
-    private sealed class FakeMisplacedScopes : IMisplacedScopes
-    {
-        public List<string> Order { get; } = [];
-
-        public int Walks { get; private set; }
-
-        public bool ThrowOnce { get; set; }
-
-        public Task<int> EndMisplacedAsync(CancellationToken cancellationToken)
-        {
-            Walks++;
-            Order.Add("scopes");
-            if (ThrowOnce)
-            {
-                ThrowOnce = false;
-                throw new InvalidOperationException("the scopes cannot be ended");
-            }
-
-            return Task.FromResult(0);
-        }
-    }
-
     private sealed class FakeRunningPools : IRunningPluginPools
     {
-        public List<string> Order { get; set; } = [];
-
         public List<MisplacedInstance> Misplaced { get; } = [];
 
         public List<MisplacedInstance> Requests { get; } = [];
@@ -454,7 +417,6 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
         {
             var instance = Misplaced.Single(each => each.InstanceId == instanceId);
             Requests.Add(instance);
-            Order.Add("reload");
             if (Held.TryGetValue(instanceId, out var held))
             {
                 completion = held.Task;

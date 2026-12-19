@@ -20,19 +20,6 @@ internal static class TestTriggerSync
 {
     public static AutomationTriggerReloader Reloader() => new();
 
-    public static TriggerLanes Lanes(
-        IPoolHostRule? rule = null,
-        IPoolAssignments? assignments = null,
-        Func<string, string?>? declaredTriggerOwnerOf = null,
-        bool clustered = false) =>
-        new(new FixedCoordination(clustered), rule ?? FixedPoolHostRule.Never(), assignments ?? new FixedPoolAssignments(),
-            declaredTriggerOwnerOf ?? (_ => null));
-
-    private sealed class FixedCoordination(bool clustered) : IOwnershipCoordinationMode
-    {
-        public bool IsClustered { get; } = clustered;
-    }
-
     public static AutomationTriggerMatchGate Gate(IServiceScopeFactory scopeFactory, IWorkflowOwnerDeviceView? ownerDeviceView = null) =>
         new(scopeFactory, new TriggerStateConditionRegistry([]), NoRemovedDevices, ownerDeviceView ?? EveryDeviceVisible,
             NullLogger<AutomationTriggerMatchGate>.Instance);

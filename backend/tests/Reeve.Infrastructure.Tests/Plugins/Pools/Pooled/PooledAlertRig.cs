@@ -42,10 +42,7 @@ internal sealed class PooledAlertRig : IAsyncDisposable
 
     public Func<AlertDeliveryRequest, Guid, CancellationToken, Task>? OnDeliver { get; set; }
 
-    public PooledAlertSubscribers Factory => new(Scopes.Scopes, () => Scopes.Replicas, Scopes.Assignments, Scopes.Refusals, NeverForwarding(), Scopes.Time, Scopes.Loggers);
-
-    public static PooledAlertForwarding NeverForwarding() =>
-        new(new FixedHeldPool(null), () => new RecordingPoolTypeForward());
+    public PooledAlertSubscribers Factory => new(new SessionTypeScopes(Scopes.Scopes), Scopes.Assignments, Scopes.Time, Scopes.Loggers);
 
     public static async Task<PooledAlertRig> StartAsync()
     {
@@ -68,10 +65,10 @@ internal sealed class PooledAlertRig : IAsyncDisposable
     public PluginAlertSubscriberType Entry(string name = SubscriberName, PooledPartsOwner? owner = null) =>
         new(typeof(PooledAlertSubscriber), ScopeRig.TypeId, PluginManifestPermissions.Empty) { Name = name, Pooled = owner ?? Owner };
 
-    public PooledAlertSubscriber NewSubscriber(IPluginHostServices? host = null, string name = SubscriberName, ILogger<PooledAlertSubscriber>? log = null, IPoolReplicas? replicas = null, PooledAlertForwarding? forwarding = null)
+    public PooledAlertSubscriber NewSubscriber(IPluginHostServices? host = null, string name = SubscriberName, ILogger<PooledAlertSubscriber>? log = null)
     {
         var subscriber = new PooledAlertSubscriber(
-            Owner, name, host ?? PoolHostFakes.Create().Host, Scopes.Scopes, () => replicas ?? Scopes.Replicas, Scopes.Assignments, Scopes.Refusals, forwarding ?? NeverForwarding(), Scopes.Time, log ?? Log);
+            Owner, name, host ?? PoolHostFakes.Create().Host, new SessionTypeScopes(Scopes.Scopes), Scopes.Assignments, Scopes.Time, log ?? Log);
         lock (gate)
         {
             subscribers.Add(subscriber);

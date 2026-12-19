@@ -13,6 +13,7 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
 {
     private ScopeOpen? opened;
     private CancellationTokenRegistration homeLoss;
+    private CancellationTokenSource? homeEnd;
 
     public async Task<CallResult> Open(ScopeOpen open)
     {
@@ -59,6 +60,8 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken) =>
         await ForgetAsync().ConfigureAwait(true);
 
+    public Task<bool> IsOpen(Guid binding) => Task.FromResult(opened?.Binding == binding);
+
     public Task<CallResult> Call(PoolCall call, CancellationToken cancellationToken = default)
     {
         if (opened is not { } scope || call.Binding != scope.Binding)
@@ -73,7 +76,8 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
     private void CloseWhenHomeIsLost(ScopeOpen open)
     {
         var self = GrainFactory.GetGrain<ITypeScopeGrain>(this.GetPrimaryKeyString());
-        homeLoss = runtime.Homes.LostOf(open.HomeReplicaId).UnsafeRegister(_ => _ = CloseLostAsync(self, open.Binding), null);
+        homeEnd = CancellationTokenSource.CreateLinkedTokenSource(runtime.Homes.LostOf(open.HomeReplicaId), runtime.Homes.RefusedOf(open.Binding));
+        homeLoss = homeEnd.Token.UnsafeRegister(_ => _ = CloseLostAsync(self, open.Binding), null);
     }
 
     private async Task CloseLostAsync(ITypeScopeGrain self, Guid binding)
@@ -97,6 +101,8 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
 
         opened = null;
         homeLoss.Dispose();
+        homeEnd?.Dispose();
+        homeEnd = null;
         runtime.Homes.Forget(previous.Binding);
         await runtime.Scopes.CloseAsync(previous.Binding, CancellationToken.None).ConfigureAwait(true);
     }

@@ -36,7 +36,7 @@ public sealed class TriggerSyncServingTests
             TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(),
-            _source, TestTriggerSync.Serving(), TestTriggerSync.Lanes());
+            _source, TestTriggerSync.Serving());
     }
 
     [Fact]

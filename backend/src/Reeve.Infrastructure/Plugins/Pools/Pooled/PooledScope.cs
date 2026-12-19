@@ -9,6 +9,8 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed partial class PooledScope : IAsyncDisposable
 {
+    internal static readonly TimeSpan ProbeBound = TimeSpan.FromSeconds(5);
+
     private readonly PooledBinding binding;
     private readonly IScopeTransport transport;
     private readonly PoolFailures failures;
@@ -45,6 +47,23 @@ internal sealed partial class PooledScope : IAsyncDisposable
     internal Task Closed => closed.Task;
 
     public bool IsRunning => !Ended.IsCancellationRequested && transport.IsRunning;
+
+    public async Task<bool> IsOpenAsync(CancellationToken cancellationToken)
+    {
+        if (!IsRunning)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await transport.IsOpenAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
 
     public async Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
