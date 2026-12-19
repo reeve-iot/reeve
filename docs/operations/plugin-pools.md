@@ -634,8 +634,7 @@ session ended may be admitted by another replica, which then is the host.
   /api/plugins/pools/{id}/types/{pluginTypeId}`, forwarded to the host with the same 90 seconds), or the person sees the
   proxy's 504 while the host finishes. A proxy's 504 on the assignment carries no `errorCode` and the host may still
   write the assignment: read the pool list before you try again. The confirmation can take up to one status interval
-  after the reload ends. The refresh of an OAuth token, which a replica other than the host's performs for the instance,
-  reads the client's refresh context from the host. Each snapshot or stream request at another replica holds one of the
+  after the reload ends. Each snapshot or stream request at another replica holds one of the
   host's 64 request slots for as long as the plugin takes to answer, up to 10 s, and each signal of a live viewer holds
   one of the viewer replica's. Still refused with `not_pool_host`, and a text that names the host replica, "which no
   replica hosts now" or "whose host is not known now", is what needs the pool's own session or the type rather than the

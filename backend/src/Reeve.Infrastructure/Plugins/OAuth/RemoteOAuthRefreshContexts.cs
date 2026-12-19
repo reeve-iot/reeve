@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
@@ -12,18 +11,18 @@ internal sealed partial class RemoteOAuthRefreshContexts(Lazy<IPluginInstanceMan
 {
     public async Task<OAuthRefreshContext?> ReadAsync(Guid pluginInstanceId, CancellationToken cancellationToken)
     {
-        if (plugins.Value.GetPlugin(pluginInstanceId) is not PooledRemotePlugin remote)
+        if (plugins.Value.GetPlugin(pluginInstanceId) is not IPooledInstance pooled)
         {
             return null;
         }
 
         try
         {
-            var answer = await remote.CallAsync(
-                PoolForwardTargets.OAuthRefreshContextRead,
+            var answer = await pooled.CallAsync(
+                OAuthTargets.RefreshContextRead,
                 new InstanceRef(pluginInstanceId),
                 PoolPluginJson.Default.InstanceRef,
-                PoolForwardJsonContext.Default.OAuthRefreshContextAnswer,
+                PoolPluginJson.Default.OAuthRefreshContextAnswer,
                 PoolDeadlines.Call,
                 cancellationToken).ConfigureAwait(false);
             return answer.Context;
@@ -35,6 +34,6 @@ internal sealed partial class RemoteOAuthRefreshContexts(Lazy<IPluginInstanceMan
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The OAuth refresh context of plugin instance {InstanceId} could not be read from the replica that hosts its pool ({Outcome}). The refresh is skipped.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The OAuth refresh context of plugin instance {InstanceId} could not be read from its pool ({Outcome}). The refresh is skipped.")]
     private static partial void LogReadFailed(ILogger logger, Guid instanceId, string outcome);
 }

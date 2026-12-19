@@ -189,13 +189,12 @@ immediately before each refresh request. From the send on, the request, the read
 token run to the end even if the stop begins meanwhile, because the identity provider consumes the old refresh token at the
 send. A pause longer than the member lease between the check and the send can still send one stale request.
 
-The client secret an instance's plugin set lives in the process of the pool's host. When another backend hosts the pool, the
-unit's owner reads the refresh context from the host by a [forward](#requests-between-replicas) of the host-side target
-`plugin.oauth.refresh-context.read` before the `EnsureOwner()` check, with the call deadline (`PoolDeadlines.Call`), and
-continues as it does for a context it holds. Anything but an answer that carries a context ends that pass for that instance
-with the warning "No OAuth refresh context known", never in a refresh failure, so the count that flags an instance for
-re-authorisation does not move: the host is away or not known, the forward was not delivered, it ended unconfirmed, or the
-host holds no context.
+The client secret an instance's plugin set lives in the instance, in its pool. For a pooled instance the unit's owner reads
+the refresh context with `plugin.oauth.refresh-context.read`, a call on the instance's grain, before the `EnsureOwner()`
+check, with the call deadline (`PoolDeadlines.Call`), and continues as it does for a context it holds. Anything but an
+answer that carries a context ends that pass for that instance with the warning "No OAuth refresh context known", never in
+a refresh failure, so the count that flags an instance for re-authorisation does not move: the instance is not running,
+the pool is not reachable, the call ended unconfirmed, or the instance holds no context.
 
 ## The hint bus
 
@@ -369,8 +368,8 @@ releases the tenures and lets the requests it took finish ([shutdown order](#sta
 
 **Sealed.** Every request and answer is a format byte followed by JSON sealed with ASP.NET Data Protection (purpose
 `Reeve.ReplicaRequestRelay`, one sub-purpose per direction) on the key ring the replicas share. The library keeps both
-directions in Redis in plain text, and a flow submit carries raw form answers and the user id; an OAuth refresh-context read
-carries the instance's client secret in the answer. A handler's exception and a
+directions in Redis in plain text, and a flow submit carries raw form answers and the user id; a pooled OAuth refresh-context read
+carries the instance's client secret in the answer, but it travels as a call on the pool's grain and not through this relay. A handler's exception and a
 request that does not open answer `failed` with no text, logged on the serving replica. A replica whose key ring differs
 from its peers' can neither serve their requests nor read their answers.
 
@@ -487,11 +486,10 @@ session that terminates at another backend. Lifecycle calls, health, observation
 and neither is anything at type level, which has [its own forward](#a-call-for-a-type-of-a-pool-another-backend-hosts). The host replays the call through the pool
 session with the caller's own deadline, and a cancelled ask cancels the pool call. The open, the send and the close of a
 camera's WebRTC session are the exception: the host runs them itself, as it runs them for its own viewers, and the
-signals the plugin raises come back as [callbacks](#a-webrtc-session-for-a-viewer-at-another-backend). Two more targets are
-run by the host itself and are not pool calls: `plugin.oauth.refresh-context.read` (the body names the instance; the answer
-is an object that holds the refresh context or none) and `plugin.instance.reload` (the body names the actor; the host runs
+signals the plugin raises come back as [callbacks](#a-webrtc-session-for-a-viewer-at-another-backend). Two targets are
+run by the host itself and are not pool calls: `plugin.instance.reload` (the body names the actor; the host runs
 the service's reload of that instance here only, under that user, and answers its response with the host's replica id).
-A third, `plugin.instance.reload-preview.read` (the body names the instance; the answer carries the loaded and the pending
+A second, `plugin.instance.reload-preview.read` (the body names the instance; the answer carries the loaded and the pending
 build the host holds for it), only reads at the host and serves the preview of a reload. A replica that cannot get an
 answer shows the two builds as unknown. Each registers as its own set of host-side targets, a target name two sets answer
 stops the backend at startup, and the host asks a host-side target to stop at the deadline the sender carried and answers
@@ -530,8 +528,7 @@ calls, redescribes, recovery restarts and replica logs sent to that host end as 
 holds one for as long as the host takes to reload the instance. The sender waits `PoolForwardBudget.Reload`, 90 s, for the
 answer and then ends in "forward unconfirmed"; the host finishes the reload anyway and the instance's state shows the result.
 The 90 s is a waiting bound and not a sum of stages, because the wait in the instance's queue and the evacuation of
-sessions are not bounded on the host either. The targets the host runs itself (the WebRTC session, the reload, the OAuth
-read and the reload preview) are not pool calls; the OAuth read and the preview carry the call deadline of 30 s. The wait
+sessions are not bounded on the host either. The targets the host runs itself (the WebRTC session, the reload and the reload preview) are not pool calls; the preview carries the call deadline of 30 s. The wait
 is below the 120 s read timeout of the proxies the product ships; a proxy of the operator's own has to allow at least 100 s
 on the reload route and on the assignment route (`PUT /api/plugins/pools/{id}/types/{pluginTypeId}`, whose forward waits
 `PoolForwardBudget.Assign`, 90 s, and ends in `assignment_unconfirmed`), or the person sees the proxy's 504 while the host

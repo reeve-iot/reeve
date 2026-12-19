@@ -505,17 +505,17 @@ public sealed class ConnectedPoolHostTests
     [Fact]
     public async Task No_log_line_of_a_fetched_build_and_of_a_failed_fetch_holds_the_token()
     {
-        const string Digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        var digest = Files.ScriptedPluginFiles.FixtureDigest;
         await using var rig = await Rig.StartAsync();
         var backend = new ScriptedPluginFiles();
-        backend.OfferFixtureBuild("pool-fixture", Digest);
-        backend.OfferFixtureBuild("pool-fixture-bare", Digest);
+        backend.OfferFixtureBuild("pool-fixture");
+        backend.OfferFixtureBuild("pool-fixture-bare");
         rig.Start();
         var accepted = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => null);
         await using var host = rig.StartServerSession(accepted.Stream, backend.Register);
-        var fetched = await host.Session.CallAsync(LifecycleTargets.Describe, new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture", Digest), PoolPluginJson.Default.DescribeTypeRequest, PoolPluginJson.Default.PluginTypeDescriptor).WaitAsync(HangGuard);
+        var fetched = await host.Session.CallAsync(LifecycleTargets.Describe, new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture", digest), PoolPluginJson.Default.DescribeTypeRequest, PoolPluginJson.Default.PluginTypeDescriptor).WaitAsync(HangGuard);
         backend.ReadFailure = new PoolCallException("backend_refused", "the backend refused the read");
-        var refused = await Assert.ThrowsAsync<PoolCallException>(() => host.Session.CallAsync(LifecycleTargets.Describe, new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture-bare", Digest), PoolPluginJson.Default.DescribeTypeRequest, PoolPluginJson.Default.PluginTypeDescriptor).WaitAsync(HangGuard));
+        var refused = await Assert.ThrowsAsync<PoolCallException>(() => host.Session.CallAsync(LifecycleTargets.Describe, new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture-bare", digest), PoolPluginJson.Default.DescribeTypeRequest, PoolPluginJson.Default.PluginTypeDescriptor).WaitAsync(HangGuard));
         await host.EndAsync();
         await rig.Run!.WaitAsync(HangGuard);
 

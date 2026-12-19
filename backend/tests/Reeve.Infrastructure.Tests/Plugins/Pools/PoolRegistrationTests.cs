@@ -38,7 +38,7 @@ public sealed class PoolRegistrationTests
     private const string WiredTypeId = "wired-type";
 
     [Fact]
-    public async Task The_file_offers_the_file_lists_and_the_assembly_hashes_are_built_from_the_real_registration_and_share_one_hash_cache()
+    public async Task The_file_lists_the_file_endpoints_and_the_assembly_hashes_are_built_from_the_real_registration_and_share_one_hash_cache()
     {
         var directory = Directory.CreateTempSubdirectory("pool-registration-files-").FullName;
         try
@@ -48,7 +48,6 @@ public sealed class PoolRegistrationTests
             File.WriteAllText(entry, "first");
             var written = File.GetLastWriteTimeUtc(entry);
 
-            provider.GetRequiredService<IPoolFileOffers>().Should().BeSameAs(provider.GetRequiredService<PoolFileOffers>());
             provider.GetServices<IPoolHostEndpoints>().Should().ContainSingle(endpoints => endpoints is PluginFilesHostEndpoints);
             var hashed = await provider.GetRequiredService<PluginAssemblyHashes>().OfAsync(entry, CancellationToken.None);
             File.WriteAllText(entry, "other");

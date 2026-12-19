@@ -13,8 +13,6 @@ namespace Reeve.PluginHost.Tests.Files;
 public sealed class PoolPluginFilesTests
 {
     private const string TypeId = "pool-fixture";
-    private const string Digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    private const string UpdatedDigest = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     public static TheoryData<string> RefusedPaths => new()
@@ -38,10 +36,10 @@ public sealed class PoolPluginFilesTests
         await using var fixture = await Fixture.StartAsync();
         var big = RandomNumberGenerator.GetBytes((PluginFilesLimits.ChunkBytes * 2) + 17);
         var small = RandomNumberGenerator.GetBytes(40);
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", big), ("lib/dep.dll", small), ("empty.bin", []));
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", big), ("lib/dep.dll", small), ("empty.bin", []));
 
-        var first = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
-        var second = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var first = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var second = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
         first.Check();
 
         second.Should().BeSameAs(first);
@@ -61,11 +59,11 @@ public sealed class PoolPluginFilesTests
         var oldEntry = RandomNumberGenerator.GetBytes(100);
         var newEntry = RandomNumberGenerator.GetBytes(120);
         var dependency = RandomNumberGenerator.GetBytes(40);
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", oldEntry), ("lib/dep.dll", dependency));
-        fixture.Rig.Files.Offer(TypeId, UpdatedDigest, ("plugin.dll", newEntry), ("lib/dep.dll", dependency));
-        var first = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", oldEntry), ("lib/dep.dll", dependency));
+        var updatedDigest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", newEntry), ("lib/dep.dll", dependency));
+        var first = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
 
-        var second = await fixture.Files.EnsureAsync(TypeId, UpdatedDigest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var second = await fixture.Files.EnsureAsync(TypeId, updatedDigest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
 
         second.Should().NotBeSameAs(first);
         fixture.Rig.Files.ListCalls.Should().Be(2);
@@ -75,14 +73,14 @@ public sealed class PoolPluginFilesTests
         second.Check();
         (await File.ReadAllBytesAsync(first.PathOf("plugin.dll"))).Should().Equal(oldEntry);
         (await File.ReadAllBytesAsync(second.PathOf("plugin.dll"))).Should().Equal(newEntry);
-        (await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard)).Should().BeSameAs(first);
+        (await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard)).Should().BeSameAs(first);
     }
 
     [Fact]
     public async Task Sixteen_concurrent_first_uses_fetch_once()
     {
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
         var allCalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Rig.Files.BeforeRead = async (_, cancellationToken) =>
         {
@@ -95,7 +93,7 @@ public sealed class PoolPluginFilesTests
             .Select(_ => Task.Run(async () =>
             {
                 await start.Task;
-                var pending = fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None);
+                var pending = fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None);
                 pending.IsCompleted.Should().BeFalse("the shared fetch is still blocked");
                 if (Interlocked.Increment(ref entered) == 16)
                 {
@@ -120,11 +118,11 @@ public sealed class PoolPluginFilesTests
         var probe = new CallerProbe();
         await using var fixture = await Fixture.StartAsync(caller => new WrappedCaller(caller, probe));
         var content = RandomNumberGenerator.GetBytes(100);
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", content));
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", content));
         var cause = new InvalidOperationException("the write failed");
         probe.Failure = cause;
 
-        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
 
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         failure.InnerException.Should().BeSameAs(cause);
@@ -132,7 +130,7 @@ public sealed class PoolPluginFilesTests
         Directory.EnumerateFileSystemEntries(fixture.Directory.Path).Should().BeEmpty();
         probe.Failure = null;
 
-        var build = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var build = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
 
         (await File.ReadAllBytesAsync(build.PathOf("plugin.dll"))).Should().Equal(content);
         await fixture.Files.DisposeAsync().AsTask().WaitAsync(HangGuard);
@@ -143,10 +141,10 @@ public sealed class PoolPluginFilesTests
     {
         var probe = new CallerProbe();
         await using var fixture = await Fixture.StartAsync(caller => new WrappedCaller(caller, probe));
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
         probe.Marker.Value = "first caller";
 
-        await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
 
         probe.Seen.Should().NotBeEmpty().And.OnlyContain(value => value == null);
     }
@@ -156,7 +154,7 @@ public sealed class PoolPluginFilesTests
     {
         await using var fixture = await Fixture.StartAsync();
         var content = RandomNumberGenerator.GetBytes(100);
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", content));
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", content));
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Rig.Files.BeforeRead = async (_, cancellationToken) =>
@@ -165,13 +163,13 @@ public sealed class PoolPluginFilesTests
             await release.Task.WaitAsync(cancellationToken);
         };
         using var giveUp = new CancellationTokenSource();
-        var first = fixture.Files.EnsureAsync(TypeId, Digest, giveUp.Token).AsTask();
+        var first = fixture.Files.EnsureAsync(TypeId, digest, giveUp.Token).AsTask();
         await entered.Task.WaitAsync(HangGuard);
 
         await giveUp.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first).WaitAsync(HangGuard);
         release.SetResult();
-        var second = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var second = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
 
         fixture.Rig.Files.ListCalls.Should().Be(1);
         (await File.ReadAllBytesAsync(second.PathOf("plugin.dll"))).Should().Equal(content);
@@ -182,17 +180,17 @@ public sealed class PoolPluginFilesTests
     {
         await using var fixture = await Fixture.StartAsync();
         var content = RandomNumberGenerator.GetBytes(100);
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", content), ("lib/dep.dll", content));
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", content), ("lib/dep.dll", content));
         fixture.Rig.Files.ReadFailure = new PoolCallException(PluginFilesCodes.Unreadable, "The file 'lib/dep.dll' of the plugin build cannot be read.");
 
-        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
 
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         failure.Message.Should().Contain(PluginFilesCodes.Unreadable).And.Contain("lib/dep.dll");
         Directory.EnumerateFileSystemEntries(fixture.Directory.Path).Should().BeEmpty();
         fixture.Rig.Files.ReadFailure = null;
 
-        var build = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var build = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
 
         fixture.Rig.Files.ListCalls.Should().Be(2);
         (await File.ReadAllBytesAsync(build.PathOf("lib/dep.dll"))).Should().Equal(content);
@@ -203,9 +201,9 @@ public sealed class PoolPluginFilesTests
     {
         await using var fixture = await Fixture.StartAsync();
         var content = RandomNumberGenerator.GetBytes(100);
-        fixture.Rig.Files.Offer(TypeId, Digest, ("lib", content), ("lib/dep.dll", content));
+        var digest = fixture.Rig.Files.Offer(TypeId, ("lib", content), ("lib/dep.dll", content));
 
-        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
 
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         failure.Message.Should().Contain("REEVE_POOL_FILES_DIR").And.Contain("free space").And.Contain("A restart of the pool empties");
@@ -222,9 +220,9 @@ public sealed class PoolPluginFilesTests
         await using var fixture = await Fixture.StartAsync();
         var listed = RandomNumberGenerator.GetBytes(100);
         var served = RandomNumberGenerator.GetBytes(100);
-        fixture.Rig.Files.Offer(TypeId, Digest, [ScriptedPluginFiles.EntryOf("plugin.dll", listed)], ("plugin.dll", served));
+        var digest = fixture.Rig.Files.Offer(TypeId, [ScriptedPluginFiles.EntryOf("plugin.dll", listed)], ("plugin.dll", served));
 
-        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
 
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         failure.Message.Should().Contain("plugin.dll");
@@ -232,13 +230,44 @@ public sealed class PoolPluginFilesTests
     }
 
     [Fact]
+    public async Task A_list_that_is_not_the_build_the_spec_names_is_refused_before_any_file_is_read()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var named = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
+        var served = fixture.Rig.Files.Offer("served", ("plugin.dll", RandomNumberGenerator.GetBytes(100)), ("lib/dep.dll", RandomNumberGenerator.GetBytes(30)));
+        fixture.Rig.Files.ServeInstead(TypeId, named, "served", served);
+
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, named, CancellationToken.None));
+
+        failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        failure.Message.Should().Contain($"'{TypeId}'").And.Contain("do not make the digest");
+        fixture.Rig.Files.ReadCalls.Should().Be(0);
+        Directory.EnumerateFileSystemEntries(fixture.Directory.Path).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_list_that_is_not_in_the_order_of_a_build_listing_is_refused()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var first = ScriptedPluginFiles.EntryOf("a.dll", [1]);
+        var second = ScriptedPluginFiles.EntryOf("b.dll", [2]);
+        var digest = fixture.Rig.Files.Offer(TypeId, [second, first], ("a.dll", [1]), ("b.dll", [2]));
+
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
+
+        failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        failure.Message.Should().Contain("not the listing of a build");
+        fixture.Rig.Files.ReadCalls.Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_file_longer_than_its_listed_size_fails_the_fetch()
     {
         await using var fixture = await Fixture.StartAsync();
         var served = RandomNumberGenerator.GetBytes(100);
-        fixture.Rig.Files.Offer(TypeId, Digest, [new PluginFileEntry("plugin.dll", 40, ScriptedPluginFiles.EntryOf("plugin.dll", served).Sha256)], ("plugin.dll", served));
+        var digest = fixture.Rig.Files.Offer(TypeId, [new PluginFileEntry("plugin.dll", 40, ScriptedPluginFiles.EntryOf("plugin.dll", served).Sha256)], ("plugin.dll", served));
 
-        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
 
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         failure.Message.Should().Contain("plugin.dll");
@@ -250,9 +279,9 @@ public sealed class PoolPluginFilesTests
     {
         await using var fixture = await Fixture.StartAsync();
         var served = RandomNumberGenerator.GetBytes(40);
-        fixture.Rig.Files.Offer(TypeId, Digest, [new PluginFileEntry("plugin.dll", 100, ScriptedPluginFiles.EntryOf("plugin.dll", served).Sha256)], ("plugin.dll", served));
+        var digest = fixture.Rig.Files.Offer(TypeId, [new PluginFileEntry("plugin.dll", 100, ScriptedPluginFiles.EntryOf("plugin.dll", served).Sha256)], ("plugin.dll", served));
 
-        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
 
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         failure.Message.Should().Contain("plugin.dll");
@@ -263,10 +292,10 @@ public sealed class PoolPluginFilesTests
     {
         await using var fixture = await Fixture.StartAsync();
         var content = RandomNumberGenerator.GetBytes(100);
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", content));
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", content));
         fixture.Rig.Files.ReadOverride = _ => new PluginFileChunk([], false);
 
-        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
 
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         fixture.Rig.Files.ReadCalls.Should().Be(1);
@@ -278,9 +307,9 @@ public sealed class PoolPluginFilesTests
     {
         await using var fixture = await Fixture.StartAsync();
         var content = RandomNumberGenerator.GetBytes(10);
-        fixture.Rig.Files.Offer(TypeId, Digest, [ScriptedPluginFiles.EntryOf(path, content)], (path, content));
+        var digest = fixture.Rig.Files.Offer(TypeId, [ScriptedPluginFiles.EntryOf(path, content)], (path, content));
 
-        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
 
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         if (path.Length > 0)
@@ -298,9 +327,9 @@ public sealed class PoolPluginFilesTests
     {
         await using var fixture = await Fixture.StartAsync();
         var content = RandomNumberGenerator.GetBytes(10);
-        fixture.Rig.Files.Offer(TypeId, Digest, [ScriptedPluginFiles.EntryOf("a.dll", content), ScriptedPluginFiles.EntryOf("a.dll", content)], ("a.dll", content));
+        var digest = fixture.Rig.Files.Offer(TypeId, [ScriptedPluginFiles.EntryOf("a.dll", content), ScriptedPluginFiles.EntryOf("a.dll", content)], ("a.dll", content));
 
-        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
 
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         failure.Message.Should().Contain("a.dll");
@@ -311,9 +340,9 @@ public sealed class PoolPluginFilesTests
     public async Task An_empty_list_is_refused()
     {
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, Array.Empty<PluginFileEntry>());
+        var digest = fixture.Rig.Files.Offer(TypeId, Array.Empty<PluginFileEntry>());
 
-        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
 
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         Directory.EnumerateFileSystemEntries(fixture.Directory.Path).Should().BeEmpty();
@@ -323,9 +352,9 @@ public sealed class PoolPluginFilesTests
     public async Task A_negative_size_is_refused()
     {
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, [new PluginFileEntry("a.dll", -1, new string('0', 64))], ("a.dll", []));
+        var digest = fixture.Rig.Files.Offer(TypeId, [new PluginFileEntry("a.dll", -1, new string('0', 64))], ("a.dll", []));
 
-        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
 
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         fixture.Rig.Files.ReadCalls.Should().Be(0);
@@ -335,7 +364,7 @@ public sealed class PoolPluginFilesTests
     public async Task The_session_s_end_ends_the_fetch_and_every_waiting_caller_fails()
     {
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Rig.Files.BeforeRead = async (_, cancellationToken) =>
         {
@@ -343,7 +372,7 @@ public sealed class PoolPluginFilesTests
             await Task.Delay(Timeout.Infinite, cancellationToken);
         };
         var callers = Enumerable.Range(0, 3)
-            .Select(_ => FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None)))
+            .Select(_ => FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None)))
             .ToList();
         await entered.Task.WaitAsync(HangGuard);
 
@@ -358,7 +387,7 @@ public sealed class PoolPluginFilesTests
     public async Task Disposing_the_files_ends_a_fetch_that_waits_for_a_read_and_its_callers_fail()
     {
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Rig.Files.BeforeRead = async (_, _) =>
@@ -366,7 +395,7 @@ public sealed class PoolPluginFilesTests
             entered.TrySetResult();
             await release.Task;
         };
-        var caller = FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        var caller = FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
         await entered.Task.WaitAsync(HangGuard);
 
         await fixture.Files.DisposeAsync().AsTask().WaitAsync(HangGuard);
@@ -380,8 +409,8 @@ public sealed class PoolPluginFilesTests
     public async Task A_changed_file_fails_the_check_and_the_text_names_the_file_and_the_restart()
     {
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)), ("lib/dep.dll", RandomNumberGenerator.GetBytes(30)));
-        var build = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)), ("lib/dep.dll", RandomNumberGenerator.GetBytes(30)));
+        var build = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
         await File.WriteAllBytesAsync(build.PathOf("lib/dep.dll"), RandomNumberGenerator.GetBytes(30));
 
         var failure = Record.Exception(build.Check);
@@ -395,8 +424,8 @@ public sealed class PoolPluginFilesTests
     public async Task A_missing_file_fails_the_check()
     {
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
-        var build = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
+        var build = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
         File.Delete(build.PathOf("plugin.dll"));
 
         var failure = Record.Exception(build.Check);
@@ -408,8 +437,8 @@ public sealed class PoolPluginFilesTests
     public async Task A_file_of_another_size_fails_the_check()
     {
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
-        var build = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
+        var build = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
         await File.AppendAllTextAsync(build.PathOf("plugin.dll"), "more");
 
         var failure = Record.Exception(build.Check);
@@ -421,8 +450,8 @@ public sealed class PoolPluginFilesTests
     public async Task A_file_added_to_the_directory_fails_the_check()
     {
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)), ("lib/dep.dll", RandomNumberGenerator.GetBytes(30)));
-        var build = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)), ("lib/dep.dll", RandomNumberGenerator.GetBytes(30)));
+        var build = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
         var directory = Path.GetDirectoryName(build.PathOf("plugin.dll"))!;
         await File.WriteAllTextAsync(Path.Combine(directory, "lib", ".added.dll"), "added");
 
@@ -443,8 +472,8 @@ public sealed class PoolPluginFilesTests
         Assert.SkipUnless(OperatingSystem.IsLinux(), "an unreadable directory is made with POSIX modes");
         Assert.SkipWhen(Environment.IsPrivilegedProcess, "a privileged process reads any directory");
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
-        var build = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
+        var build = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
         var hidden = Path.Combine(Path.GetDirectoryName(build.PathOf("plugin.dll"))!, "hidden");
         Directory.CreateDirectory(hidden);
         File.SetUnixFileMode(hidden, UnixFileMode.None);
@@ -468,8 +497,8 @@ public sealed class PoolPluginFilesTests
     public async Task A_path_that_is_not_listed_is_refused_by_the_build()
     {
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
-        var build = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
+        var build = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
 
         var failure = Record.Exception(() => build.PathOf("../plugin.dll"));
 
@@ -481,10 +510,10 @@ public sealed class PoolPluginFilesTests
     public async Task A_fetched_build_is_logged_once_at_information_with_its_type_files_bytes_and_the_name_of_its_directory()
     {
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)), ("lib/dep.dll", RandomNumberGenerator.GetBytes(30)));
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)), ("lib/dep.dll", RandomNumberGenerator.GetBytes(30)));
 
-        await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
-        await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
 
         var line = fixture.Lines().Should().ContainSingle().Subject;
         line.Level.Should().Be(LogLevel.Information);
@@ -497,11 +526,11 @@ public sealed class PoolPluginFilesTests
     public async Task A_failed_fetch_and_a_failed_check_are_logged_at_warning_and_no_line_names_a_directory_of_either_side()
     {
         await using var fixture = await Fixture.StartAsync();
-        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
+        var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
         fixture.Rig.Files.ListFailure = new PoolCallException(PluginFilesCodes.NotOffered, "The plugin build is not offered to this pool.");
-        await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+        await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
         fixture.Rig.Files.ListFailure = null;
-        var build = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var build = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
         await File.WriteAllTextAsync(build.PathOf("plugin.dll"), "changed");
         Record.Exception(build.Check).Should().BeOfType<PoolCallException>();
 

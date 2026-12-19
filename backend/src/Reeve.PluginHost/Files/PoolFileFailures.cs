@@ -22,6 +22,12 @@ internal static class PoolFileFailures
     public static PoolCallException ListRefused(string pluginTypeId, string problem) =>
         Unavailable($"The file list of the plugin '{pluginTypeId}' is refused: {problem}");
 
+    public static PoolCallException ListNotABuild(string pluginTypeId) =>
+        ListRefused(pluginTypeId, "it is not the listing of a build: a hash or a path is malformed, or the entries are not in the order of the paths' UTF-8 bytes.");
+
+    public static PoolCallException ListNotTheNamedBuild(string pluginTypeId) =>
+        ListRefused(pluginTypeId, "the files it lists do not make the digest the backend named for this build.");
+
     public static PoolCallException PathNotAccepted(string pluginTypeId, int entryNumber) =>
         ListRefused(pluginTypeId, $"entry {entryNumber} names a path this pool does not accept.");
 

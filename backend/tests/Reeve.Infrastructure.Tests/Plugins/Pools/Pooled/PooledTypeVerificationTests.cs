@@ -45,13 +45,13 @@ public sealed class PooledTypeVerificationTests
     }
 
     private PooledTypeVerification BuildVerification(TimeProvider clock) =>
-        BuildVerification(clock, new PoolFileOffers(lists, NullLogger<PoolFileOffers>.Instance));
+        BuildVerification(clock, lists);
 
-    private PooledTypeVerification BuildVerification(TimeProvider clock, IPoolFileOffers offers)
+    private PooledTypeVerification BuildVerification(TimeProvider clock, IPluginFileLists fileLists)
     {
         var provider = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
         var built = new PooledTypeVerification(
-            clock, new PoolCalls(() => pool.Replicas), offers, () => records, provider.GetRequiredService<IServiceScopeFactory>(), log);
+            clock, new PoolCalls(() => pool.Replicas), fileLists, () => records, provider.GetRequiredService<IServiceScopeFactory>(), log);
         built.Refused += raised.Add;
         return built;
     }
@@ -677,7 +677,7 @@ public sealed class PooledTypeVerificationTests
         failing.WriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("the store is down")));
         var provider = new ServiceCollection().AddSingleton(failing).BuildServiceProvider();
         var auditing = new PooledTypeVerification(
-            TimeProvider.System, new PoolCalls(() => pool.Replicas), InertFileOffers.Instance, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
+            TimeProvider.System, new PoolCalls(() => pool.Replicas), InertFileLists.Instance, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
         pool.Answer(Described(WithBlock(Block() with { DisplayName = "Changed" })));
 
         await Assert.ThrowsAsync<PooledPluginCallException>(() => auditing.EnsureAsync(pool.Publish(), Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the refusal");
@@ -916,7 +916,7 @@ public sealed class PooledTypeVerificationTests
         recording.WriteAsync(Arg.Do<AuditEntry>(written.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         var provider = new ServiceCollection().AddSingleton(recording).BuildServiceProvider();
         var naming = new PooledTypeVerification(
-            TimeProvider.System, new PoolCalls(() => pool.Replicas), InertFileOffers.Instance, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
+            TimeProvider.System, new PoolCalls(() => pool.Replicas), InertFileLists.Instance, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
         var refusals = new List<PooledTypeRefusal>();
         naming.Refused += refusals.Add;
         pool.Answer(Described(Changed));

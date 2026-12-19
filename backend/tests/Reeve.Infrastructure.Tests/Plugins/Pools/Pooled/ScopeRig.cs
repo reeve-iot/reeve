@@ -72,16 +72,17 @@ internal sealed class ScopeRig : IAsyncDisposable
         endpoints =
         [
             new BaselineHostEndpoints(hostEndpoints),
-            new DataHostEndpoints(hostEndpoints, Bindings),
+            new DataHostEndpoints(hostEndpoints),
             new DeviceHostEndpoints(hostEndpoints),
             new StorageHostEndpoints(hostEndpoints, Handles),
             new BlockHostEndpoints(hostEndpoints, Handles),
             new ScriptHostEndpoints(hostEndpoints, ScriptHosts, NullLogger<ScriptHostEndpoints>.Instance),
             new TriggerHostEndpoints(hostEndpoints, Arms),
+            new InstanceOnlyProbeEndpoints(hostEndpoints),
         ];
         source = poolSource = new ConnectingScopePool(endpoints, Lifetime);
         Failures = calls.Failures;
-        Scopes = new PooledScopes(Verification, PooledFactories.Hashes, new PoolFileOffers(FileLists, NullLogger<PoolFileOffers>.Instance), ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), Refusals, loggers.CreateLogger<PooledScopes>());
+        Scopes = new PooledScopes(Verification, PooledFactories.Hashes, FileLists, ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), Refusals, loggers.CreateLogger<PooledScopes>());
     }
 
     public FixedPoolHostRefusals Refusals { get; } = FixedPoolHostRefusals.Never();
@@ -168,7 +169,7 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public static PooledScopes IdleScopes(IPoolReplicas replicas) =>
         new(
-            InertTypeVerification.Instance, PooledFactories.Hashes, InertFileOffers.Instance, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System), new FixedPoolAssignments(), new PoolCalls(() => replicas), new PooledBindings(),
+            InertTypeVerification.Instance, PooledFactories.Hashes, InertFileLists.Instance, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System), new FixedPoolAssignments(), new PoolCalls(() => replicas), new PooledBindings(),
             PooledEgressParts.WithoutGates, Options.Create(new PluginsOptions()), FixedPoolHostRefusals.Never(), NullLogger<PooledScopes>.Instance);
 
     public ExtraPool AddPool(string poolId)
@@ -222,6 +223,8 @@ internal sealed class ScopeRig : IAsyncDisposable
     }
 
     public static Task CloseAsync(PooledScope scope) => scope.DisposeAsync().AsTask().WaitAsync(HangGuard);
+
+    public const string InstanceOnlyTarget = "test.scope.instance-only";
 
     public Task<JsonElement> HostCallAsync<TRequest>(string target, TRequest request, JsonTypeInfo<TRequest> info, Guid bindingId) =>
         Pool.CallHostAsync(target, JsonSerializer.SerializeToElement(request, info), BindingMeta.Of(bindingId)).WaitAsync(HangGuard);

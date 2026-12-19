@@ -270,7 +270,7 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         assignments.Assign(TypeId, EnvelopeCluster.PoolId);
         return new(
             PooledFactories.Hashes,
-            InertFileOffers.Instance,
+            InertFileLists.Instance,
             assignments,
             () => new GrainPoolCallers(clients ?? EnvelopeCluster.ClientsOf(client), bindings, TimeProvider.System),
             bindings,

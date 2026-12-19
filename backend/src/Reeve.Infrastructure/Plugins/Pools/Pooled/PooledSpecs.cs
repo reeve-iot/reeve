@@ -37,7 +37,7 @@ internal static class PooledSpecs
         PooledBinding bound,
         IReadOnlyDictionary<string, string> config,
         string pluginTypeId,
-        PoolFileOffer offer,
+        PluginFileList list,
         string assemblySha256,
         IPluginHostServices host,
         PoolEgressSettings? settings,
@@ -46,5 +46,5 @@ internal static class PooledSpecs
             instanceId,
             bound.BindingId,
             config,
-            ScopeGrants.From(pluginTypeId, offer.AssemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings, cacheMaxEntries, offer.FilesDigest));
+            ScopeGrants.From(pluginTypeId, list.EntryPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings, cacheMaxEntries, list.Digest));
 }

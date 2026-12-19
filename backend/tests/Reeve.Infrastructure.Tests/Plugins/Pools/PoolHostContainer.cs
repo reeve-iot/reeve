@@ -146,6 +146,18 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         services.AddSingleton(options.Lifetime);
         services.RemoveAll<IClusterSlots>();
         services.AddSingleton(options.Slots ?? new FakeSlots(clock ?? TimeProvider.System));
+        services.RemoveAll<Func<Reeve.Infrastructure.Plugins.Pools.Files.IPooledTypePaths>>();
+        services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.Files.IPooledTypePaths>>(sp => () => Reeve.Infrastructure.Tests.Plugins.Pools.Files.TypePaths.For(sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings>()));
+        var realTypes = services.Last(descriptor => descriptor.ServiceType == typeof(Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes));
+        services.Remove(realTypes);
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(sp => new Reeve.Infrastructure.Tests.Plugins.Pools.Files.RecordingPooledTypes(
+            (Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes)realTypes.ImplementationFactory!(sp),
+            Reeve.Infrastructure.Tests.Plugins.Pools.Files.TypePaths.For(sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings>())));
+        var realLists = services.Last(descriptor => descriptor.ServiceType == typeof(Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists));
+        services.Remove(realLists);
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists>(sp => new Reeve.Infrastructure.Tests.Plugins.Pools.Files.RecordingFileLists(
+            (Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists)(realLists.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, realLists.ImplementationType!)),
+            Reeve.Infrastructure.Tests.Plugins.Pools.Files.TypePaths.For(sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings>())));
         var sessionEnds = new SessionEnds();
         services.AddSingleton<IPoolHostEndpoints>(sessionEnds);
         if (clock is not null)

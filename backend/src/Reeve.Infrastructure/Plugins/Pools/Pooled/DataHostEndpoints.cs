@@ -8,7 +8,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class DataHostEndpoints(HostEndpoints endpoints, PooledBindings bindings) : IPoolHostEndpoints
+internal sealed class DataHostEndpoints(HostEndpoints endpoints) : IPoolHostEndpoints
 {
     public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
@@ -23,8 +23,6 @@ internal sealed class DataHostEndpoints(HostEndpoints endpoints, PooledBindings 
         endpoints.Handle(session, replicaId, SettingsTargets.ValueGet, json.SettingsValueGetRequest, json.SettingsValueResponse, request => request.InstanceId, ValueGetAsync);
         endpoints.Handle(session, replicaId, SettingsTargets.ValueSave, json.SettingsValueSaveRequest, empty, request => request.InstanceId, ValueSaveAsync);
         endpoints.Handle(session, replicaId, OAuthTargets.TokensGet, json.OAuthTokensGetRequest, json.OAuthTokensResponse, request => request.InstanceId, TokensGetAsync);
-        endpoints.Handle(session, replicaId, OAuthTargets.RefreshContextSet, json.OAuthRefreshContextSetRequest, empty, request => request.InstanceId, RefreshContextSetAsync, BindingKinds.Instance);
-        endpoints.Handle(session, replicaId, OAuthTargets.RefreshContextClear, json.InstanceRef, empty, request => request.InstanceId, RefreshContextClearAsync, BindingKinds.Instance);
         endpoints.Handle(session, replicaId, CacheTargets.Get, json.CacheGetRequest, json.CacheValueResponse, request => request.InstanceId, CacheGetAsync);
         endpoints.Handle(session, replicaId, CacheTargets.GetDelete, json.CacheGetRequest, json.CacheValueResponse, request => request.InstanceId, CacheGetDeleteAsync);
         endpoints.Handle(session, replicaId, CacheTargets.Set, json.CacheSetRequest, empty, request => request.InstanceId, CacheSetAsync);
@@ -98,18 +96,6 @@ internal sealed class DataHostEndpoints(HostEndpoints endpoints, PooledBindings 
     {
         var tokens = await HostEndpoints.Facade<IOAuthClientTokenAccess>(binding).GetAsync(request.PluginInstanceId, cancellationToken).ConfigureAwait(false);
         return new OAuthTokensResponse(tokens);
-    }
-
-    private Task<PoolEmpty> RefreshContextSetAsync(PooledBinding binding, OAuthRefreshContextSetRequest request, CancellationToken cancellationToken)
-    {
-        PooledOAuthRefreshContexts.Set(bindings, binding, request.Context);
-        return Task.FromResult(new PoolEmpty());
-    }
-
-    private static Task<PoolEmpty> RefreshContextClearAsync(PooledBinding binding, InstanceRef request, CancellationToken cancellationToken)
-    {
-        PooledOAuthRefreshContexts.Clear(binding);
-        return Task.FromResult(new PoolEmpty());
     }
 
     private static async Task<CacheValueResponse> CacheGetAsync(PooledBinding binding, CacheGetRequest request, CancellationToken cancellationToken)

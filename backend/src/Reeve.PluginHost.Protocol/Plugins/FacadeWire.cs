@@ -78,11 +78,11 @@ public sealed record OAuthTokensResponse(OAuthClientTokenSet? Tokens)
     }
 }
 
-public sealed record OAuthRefreshContextSetRequest(Guid InstanceId, OAuthRefreshContext Context)
+public sealed record OAuthRefreshContextAnswer(OAuthRefreshContext? Context)
 {
     private bool PrintMembers(StringBuilder builder)
     {
-        builder.Append("InstanceId = ").Append(InstanceId).Append(", Context = ***");
+        builder.Append("Context = ").Append(Context is null ? "null" : "***");
         return true;
     }
 }

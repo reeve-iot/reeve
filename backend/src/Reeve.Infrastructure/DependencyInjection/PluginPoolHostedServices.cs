@@ -19,7 +19,7 @@ internal static class PluginPoolHostedServices
         services.AddSingleton<ITypeScopes>(sp => sp.GetRequiredService<GrainTypeScopes>());
         services.AddSingleton(sp => new GrainTypeScopes(
             sp.GetRequiredService<PluginAssemblyHashes>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.IPoolFileOffers>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.GrainPoolCallers>(),
             sp.GetRequiredService<PooledBindings>(),

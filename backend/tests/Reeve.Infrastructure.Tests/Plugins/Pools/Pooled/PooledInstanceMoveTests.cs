@@ -150,8 +150,6 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         newDigest.Should().NotBeNullOrEmpty().And.NotBe(oldDigest);
         second.Calls.RequestsTo<DescribeTypeRequest>(LifecycleTargets.Describe).Select(request => request.FilesDigest)
             .Should().Contain(newDigest).And.Contain(oldDigest);
-        rig.Offers.Find(second.ReplicaId, FixtureTypeId, oldDigest!).Should().NotBeNull("the old build is still served");
-        rig.Offers.Find(second.ReplicaId, FixtureTypeId, newDigest!).Should().NotBeNull();
         Directory.EnumerateFiles(second.FilesRoot, "PluginForPool.dll", SearchOption.AllDirectories).Should().HaveCount(2, "the pool holds both builds");
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
         PoolOfRunning().Should().Be(SecondPool);
@@ -685,12 +683,12 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     private PooledPluginTypes Types(IPooledTypeVerification? verification = null, PoolEgressAccess? egress = null) =>
         PooledFactories.TypesOver(
             rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
-            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification ?? rig.Verifications, offers: rig.Offers,
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification ?? rig.Verifications, lists: rig.Lists,
             egress: egress);
 
     private PooledTypeVerification RealVerification() =>
         new(
-            TimeProvider.System, new PoolCalls(() => rig.Replicas), rig.Offers, () => _records,
+            TimeProvider.System, new PoolCalls(() => rig.Replicas), rig.Lists, () => _records,
             new ServiceCollection().AddSingleton(_audit).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), verificationLog);
 
     private PluginPoolAssignmentConvergence Convergence()

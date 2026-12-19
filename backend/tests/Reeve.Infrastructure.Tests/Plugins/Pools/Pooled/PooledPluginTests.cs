@@ -167,7 +167,7 @@ public sealed class PooledPluginTests
     private static PooledTypeVerification RealVerification(PooledRig rig)
     {
         var provider = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
-        return new PooledTypeVerification(TimeProvider.System, new PoolCalls(() => rig.Replicas), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(), provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+        return new PooledTypeVerification(TimeProvider.System, new PoolCalls(() => rig.Replicas), InertFileLists.Instance, () => TestPluginRuntimeRecords.Create(), provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
     }
 
     [Fact]
@@ -469,7 +469,7 @@ public sealed class PooledPluginTests
     {
         await using var rig = await PooledRig.StartAsync();
         var instance = rig.NewInstance();
-        var request = new CreateInstanceRequest(instance.InstanceId, Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant(PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", rig.ReplicaId.Value.ToString("D"), [], true, [], 0, [], null, 10_000, InertFileOffers.Unprepared));
+        var request = new CreateInstanceRequest(instance.InstanceId, Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant(PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", rig.ReplicaId.Value.ToString("D"), [], true, [], 0, [], null, 10_000, InertFileLists.Unprepared));
         await rig.Calls.CallAsync(
             LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest,
             PoolPluginJson.Default.CreateInstanceResponse, new PoolCallOptions(), CancellationToken.None);

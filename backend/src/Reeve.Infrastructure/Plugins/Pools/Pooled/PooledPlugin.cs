@@ -32,7 +32,7 @@ internal class PooledPlugin : PooledInstance
     private readonly PluginDeclaration declared;
     private readonly IPooledTypeVerification verification;
     private readonly PluginAssemblyHashes hashes;
-    private readonly IPoolFileOffers offers;
+    private readonly IPluginFileLists lists;
     private readonly IReadOnlyDictionary<string, string> config;
     private readonly IPluginHostServices host;
     private readonly IPoolReplicas replicas;
@@ -55,7 +55,7 @@ internal class PooledPlugin : PooledInstance
         PluginDeclaration declared,
         IPooledTypeVerification verification,
         PluginAssemblyHashes hashes,
-        IPoolFileOffers offers,
+        IPluginFileLists lists,
         IReadOnlyDictionary<string, string> config,
         IPluginHostServices host,
         IPoolReplicas replicas,
@@ -77,7 +77,7 @@ internal class PooledPlugin : PooledInstance
         this.declared = declared;
         this.verification = verification;
         this.hashes = hashes;
-        this.offers = offers;
+        this.lists = lists;
         this.config = config;
         this.host = host;
         this.replicas = replicas;
@@ -103,7 +103,7 @@ internal class PooledPlugin : PooledInstance
     {
         var (running, assemblySha256) = await VerifyTypeAsync(
             replicas, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
-        var offer = await offers.ForAsync(running, pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
+        var list = await lists.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
         poolId = running.PoolId;
         var replicaId = running.ReplicaId;
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
@@ -118,7 +118,7 @@ internal class PooledPlugin : PooledInstance
             var created = await InvokeAsync(
                 replicaId,
                 LifecycleTargets.Create,
-                CreateRequest(bound, settings, assemblySha256, offer),
+                CreateRequest(bound, settings, assemblySha256, list),
                 PoolPluginJson.Default.CreateInstanceRequest,
                 PoolPluginJson.Default.CreateInstanceResponse,
                 PluginLifecycleCall.Budget,
@@ -317,8 +317,8 @@ internal class PooledPlugin : PooledInstance
             new PoolCallOptions(PoolDeadlines.Health, Class: PoolCallClass.Urgent),
             CancellationToken.None).ConfigureAwait(false);
 
-    private CreateInstanceRequest CreateRequest(PooledBinding bound, PoolEgressSettings? settings, string assemblySha256, PoolFileOffer offer) =>
-        PooledSpecs.Request(InstanceId, bound, config, pluginTypeId, offer, assemblySha256, host, settings, cacheMaxEntries);
+    private CreateInstanceRequest CreateRequest(PooledBinding bound, PoolEgressSettings? settings, string assemblySha256, PluginFileList list) =>
+        PooledSpecs.Request(InstanceId, bound, config, pluginTypeId, list, assemblySha256, host, settings, cacheMaxEntries);
 
     private static HashSet<string> ContractsOf(InstanceCapabilities capabilities)
     {

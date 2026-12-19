@@ -36,7 +36,7 @@ internal interface IPooledTypeJudge
 internal sealed class PooledTypeVerification(
     TimeProvider timeProvider,
     PoolCalls calls,
-    IPoolFileOffers offers,
+    IPluginFileLists lists,
     Func<PluginRuntimeRecords> records,
     IServiceScopeFactory scopeFactory,
     ILogger<PooledTypeVerification> logger) : IPooledTypeVerification, IPooledTypeJudge
@@ -244,10 +244,10 @@ internal sealed class PooledTypeVerification(
             throw calls.Failures.PoolNotRunningForVerification(source.PluginTypeId, replica.PoolId, calls.Failures.PoolEndedReason(replica.PoolId));
         }
 
-        PoolFileOffer offer;
+        PluginFileList list;
         try
         {
-            offer = await offers.ForAsync(replica, source.PluginTypeId, source.AssemblyPath, replica.Lost).ConfigureAwait(false);
+            list = await lists.OfAsync(source.AssemblyPath, replica.Lost).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (replica.Lost.IsCancellationRequested)
         {
@@ -261,7 +261,7 @@ internal sealed class PooledTypeVerification(
             return await calls.CallAsync(
                 replica.ReplicaId,
                 LifecycleTargets.Describe,
-                new DescribeTypeRequest(offer.AssemblyPath, source.PluginTypeId, offer.FilesDigest),
+                new DescribeTypeRequest(list.EntryPath, source.PluginTypeId, list.Digest),
                 PoolPluginJson.Default.DescribeTypeRequest,
                 PoolPluginJson.Default.PluginTypeDescriptor,
                 new PoolCallOptions(DescribeBudget, Class: PoolCallClass.Urgent),

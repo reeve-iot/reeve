@@ -16,12 +16,12 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.OAuth;
 
-public sealed class OAuthRefreshContextForwarderTests
+public sealed class PoolInstanceRefreshContextTests
 {
     private static readonly OAuthRefreshContext Context = new("https://provider.example/token", "client-id", "client-secret");
 
     [Fact]
-    public void A_scope_without_a_forwarder_writes_the_registry_as_before()
+    public void A_scope_with_the_backend_registry_writes_it_as_before()
     {
         var instanceId = Guid.NewGuid();
 
@@ -41,46 +41,58 @@ public sealed class OAuthRefreshContextForwarderTests
     }
 
     [Fact]
-    public async Task A_scope_with_a_forwarder_forwards_and_writes_nothing_locally()
+    public async Task A_pool_instance_holds_the_context_its_plugin_registers_while_it_runs_and_writes_nothing_to_the_backend_registry()
     {
         var plugin = new RegisteringPlugin(Guid.NewGuid());
-        var forwarded = new List<OAuthRefreshContext?>();
+        var (instance, slot) = Create(plugin);
 
-        await RunAsync(plugin, context =>
-        {
-            lock (forwarded)
-            {
-                forwarded.Add(context);
-            }
-        });
+        await instance.StartAsync(TimeProvider.System, CancellationToken.None);
+        var running = instance.RefreshContext;
+        await instance.StopAsync(CancellationToken.None);
+        var stopped = instance.RefreshContext;
+        await instance.DisposeAsync(slot.ContinueDispose(), new TeardownClock(PoolDeadlines.Teardown, TimeProvider.System), NullLogger.Instance, CancellationToken.None);
 
         plugin.RegisterFailure.Should().BeNull();
-        forwarded.Should().Equal(Context, null, null);
+        running.Should().Be(Context);
+        stopped.Should().BeNull();
         plugin.WrittenLocallyAfterRegister.Should().BeFalse();
         PluginOAuthRefreshContexts.TryGet(plugin.InstanceId, out _).Should().BeFalse();
     }
 
     [Fact]
-    public async Task A_forwarder_that_throws_fails_register_and_not_remove()
+    public async Task A_context_the_plugin_removed_is_no_longer_held()
     {
-        var plugin = new RegisteringPlugin(Guid.NewGuid());
+        var plugin = new RegisteringPlugin(Guid.NewGuid()) { RemovesAtStart = true };
+        var (instance, slot) = Create(plugin);
 
-        await RunAsync(plugin, _ => throw new InvalidOperationException("forwarder refused"));
+        await instance.StartAsync(TimeProvider.System, CancellationToken.None);
 
-        plugin.RegisterFailure.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be("forwarder refused");
-        plugin.RemovesReturned.Should().Be(2);
-        PluginOAuthRefreshContexts.TryGet(plugin.InstanceId, out _).Should().BeFalse();
+        instance.RefreshContext.Should().BeNull();
+        await instance.StopAsync(CancellationToken.None);
+        await instance.DisposeAsync(slot.ContinueDispose(), new TeardownClock(PoolDeadlines.Teardown, TimeProvider.System), NullLogger.Instance, CancellationToken.None);
     }
 
-    private static async Task RunAsync(RegisteringPlugin plugin, Action<OAuthRefreshContext?> forward)
+    [Fact]
+    public async Task A_context_registered_for_another_instance_is_refused_and_nothing_is_held()
+    {
+        var plugin = new RegisteringPlugin(Guid.NewGuid()) { RegistersFor = Guid.NewGuid() };
+        var (instance, slot) = Create(plugin);
+
+        await instance.StartAsync(TimeProvider.System, CancellationToken.None);
+
+        plugin.RegisterFailure.Should().BeOfType<InvalidOperationException>();
+        instance.RefreshContext.Should().BeNull();
+        await instance.StopAsync(CancellationToken.None);
+        await instance.DisposeAsync(slot.ContinueDispose(), new TeardownClock(PoolDeadlines.Teardown, TimeProvider.System), NullLogger.Instance, CancellationToken.None);
+    }
+
+    private static (PoolInstance Instance, PoolInstanceSlot Slot) Create(RegisteringPlugin plugin)
     {
         var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-oauth-scope-test");
         var slot = new PoolInstanceSlot(plugin.InstanceId, _ => { });
-        var instance = new PoolInstance(plugin.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(plugin.InstanceId), slot, forward, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(plugin.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(plugin.InstanceId), slot, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
         slot.Publish(instance);
-        await instance.StartAsync(TimeProvider.System, CancellationToken.None);
-        await instance.StopAsync(CancellationToken.None);
-        await instance.DisposeAsync(slot.ContinueDispose(), new TeardownClock(PoolDeadlines.Teardown, TimeProvider.System), NullLogger.Instance, CancellationToken.None);
+        return (instance, slot);
     }
 
     private sealed class StubFactory : IPluginFactory
@@ -105,22 +117,26 @@ public sealed class OAuthRefreshContextForwarderTests
 
     private sealed class RegisteringPlugin(Guid instanceId) : IReevePlugin
     {
-        private int removesReturned;
-
         public Guid InstanceId { get; } = instanceId;
 
         public Exception? RegisterFailure { get; private set; }
 
-        public bool WrittenLocallyAfterRegister { get; private set; }
+        public bool RemovesAtStart { get; init; }
 
-        public int RemovesReturned => Volatile.Read(ref removesReturned);
+        public Guid? RegistersFor { get; init; }
+
+        public bool WrittenLocallyAfterRegister { get; private set; }
 
         public Task StartAsync(CancellationToken cancellationToken)
         {
             try
             {
-                OAuthRefreshContextRegistry.Register(InstanceId, Context);
+                OAuthRefreshContextRegistry.Register(RegistersFor ?? InstanceId, Context);
                 WrittenLocallyAfterRegister = PluginOAuthRefreshContexts.TryGet(InstanceId, out _);
+                if (RemovesAtStart)
+                {
+                    OAuthRefreshContextRegistry.Remove(InstanceId);
+                }
             }
             catch (Exception exception)
             {
@@ -147,7 +163,6 @@ public sealed class OAuthRefreshContextForwarderTests
         private void Remove()
         {
             OAuthRefreshContextRegistry.Remove(InstanceId);
-            Interlocked.Increment(ref removesReturned);
         }
     }
 }
