@@ -822,7 +822,7 @@ public sealed class PooledPluginFlowsTests
             instances.GetLoadedOrRemotePlugin(plugin.InstanceId).Returns(plugin);
         }
 
-        return new GuardedFlows(new PooledPluginFlows(Substitute.For<IFlowScopes>(), instances, PooledFactories.EmptyRegistry(TimeProvider.System), TimeProvider.System, NullLogger<PooledPluginFlows>.Instance));
+        return new GuardedFlows(new PooledPluginFlows(Substitute.For<ITypeScopes>(), instances, PooledFactories.EmptyRegistry(TimeProvider.System), TimeProvider.System, NullLogger<PooledPluginFlows>.Instance));
     }
 
     private sealed class GuardedFlows(PooledPluginFlows inner)
@@ -913,7 +913,7 @@ public sealed class PooledPluginFlowsTests
             Type = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), scope.Time, assignments: scope.Assignments)
                 .Create(TypeId, "1.0.0", Path, PooledFactories.MinimalDeclaration);
             Registry.Register(Type, "1.0.0");
-            Pooled = new PooledPluginFlows(scope.Scopes, Instances, Registry, scope.Time, NullLogger<PooledPluginFlows>.Instance);
+            Pooled = new PooledPluginFlows(new SessionTypeScopes(scope.Scopes), Instances, Registry, scope.Time, NullLogger<PooledPluginFlows>.Instance);
         }
 
         public ScopeRig Scope { get; }

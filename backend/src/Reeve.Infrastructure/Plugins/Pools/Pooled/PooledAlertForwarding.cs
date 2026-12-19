@@ -17,7 +17,7 @@ internal sealed class PooledAlertForwarding(IPoolHostRule rule, Func<IPoolTypeFo
             subscriberName,
             JsonSerializer.SerializeToElement(new AlertDeliveryRequest(alert), PoolPluginJson.Default.AlertDeliveryRequest)));
         var answer = await forward().ForwardAsync(
-            destination, PoolTypeForwardOperations.AlertDeliver, body, PooledAlertSubscriber.DeliveryBound, callId: null, run: null, cancellationToken).ConfigureAwait(false);
+            destination, PoolTypeForwardOperations.AlertDeliver, body, PooledAlertSubscriber.DeliveryBound, cancellationToken).ConfigureAwait(false);
         return PoolTypeForwardWire.ReadAlertAnswer(answer).Outcome;
     }
 }

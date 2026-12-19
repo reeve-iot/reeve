@@ -29,7 +29,7 @@ internal sealed class PooledBlockRig : IAsyncDisposable
     private readonly List<IPluginHostServices> facades = [];
     private int hostBuilds;
 
-    private PooledBlockRig(ScopeRig scopes, PooledBlockForwarding? forwarding = null)
+    private PooledBlockRig(ScopeRig scopes)
     {
         Scopes = scopes;
         Owner = new PooledPartsOwner(ScopeRig.TypeId, scopes.NewAssembly([1, 2, 3]), "1.0.0", PluginManifestPermissions.Empty, PooledPartsRig.NoParts);
@@ -55,7 +55,7 @@ internal sealed class PooledBlockRig : IAsyncDisposable
         services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options));
         services.AddSingleton(hostFactory);
         services.AddSingleton(systemUsers);
-        services.AddSingleton(new PooledBlockRuntime(scopes.Scopes, scopes.Bindings, scopes.Handles, forwarding ?? BlockForwardingDoubles.Never(), Clock));
+        services.AddSingleton(new PooledBlockRuntime(new SessionTypeScopes(scopes.Scopes), scopes.Bindings, scopes.Handles, Clock));
         services.AddSingleton<ReeveWorkflowBlockSandbox>();
         services.AddWorkflowBlockFacadeScope();
         provider = services.BuildServiceProvider();
@@ -84,8 +84,8 @@ internal sealed class PooledBlockRig : IAsyncDisposable
         }
     }
 
-    public static async Task<PooledBlockRig> StartAsync(PooledBlockForwarding? forwarding = null) =>
-        new(await ScopeRig.StartAsync(), forwarding);
+    public static async Task<PooledBlockRig> StartAsync() =>
+        new(await ScopeRig.StartAsync());
 
     public IServiceScopeFactory ScopeFactory => provider.GetRequiredService<IServiceScopeFactory>();
 

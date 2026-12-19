@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Concurrency;
 using Reeve.PluginHost.Grains;
@@ -11,6 +12,7 @@ namespace Reeve.PluginHost.Envelope;
 internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, ITypeScopeGrain
 {
     private ScopeOpen? opened;
+    private CancellationTokenRegistration homeLoss;
 
     public async Task<CallResult> Open(ScopeOpen open)
     {
@@ -21,9 +23,21 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
 
         opened = open;
         var result = await runtime.OpenScopeAsync(open.Opening, open.Describe, CancellationToken.None).ConfigureAwait(true);
+        if (!ReferenceEquals(opened, open))
+        {
+            if (result is CallResult.Ok)
+            {
+                await runtime.Scopes.CloseAsync(open.Binding, CancellationToken.None).ConfigureAwait(true);
+            }
+
+            return new CallResult.NotRunning();
+        }
+
         if (result is CallResult.Ok)
         {
             runtime.Homes.Remember(open.Binding, open.HomeReplicaId);
+            CloseWhenHomeIsLost(open);
+            DelayDeactivation(TimeSpan.MaxValue);
             return result;
         }
 
@@ -56,6 +70,24 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
         return runtime.CallScopeAsync(pluginTypeId, scope.Subject, call, cancellationToken);
     }
 
+    private void CloseWhenHomeIsLost(ScopeOpen open)
+    {
+        var self = GrainFactory.GetGrain<ITypeScopeGrain>(this.GetPrimaryKeyString());
+        homeLoss = runtime.Homes.LostOf(open.HomeReplicaId).UnsafeRegister(_ => _ = CloseLostAsync(self, open.Binding), null);
+    }
+
+    private async Task CloseLostAsync(ITypeScopeGrain self, Guid binding)
+    {
+        try
+        {
+            await self.Close(binding).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            runtime.Logger.LogWarning("A scope whose home was lost could not be closed: {ExceptionType}.", exception.GetType().Name);
+        }
+    }
+
     private async Task ForgetAsync()
     {
         if (opened is not { } previous)
@@ -64,6 +96,7 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
         }
 
         opened = null;
+        homeLoss.Dispose();
         runtime.Homes.Forget(previous.Binding);
         await runtime.Scopes.CloseAsync(previous.Binding, CancellationToken.None).ConfigureAwait(true);
     }

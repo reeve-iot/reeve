@@ -637,20 +637,16 @@ session ended may be admitted by another replica, which then is the host.
   host's 64 request slots for as long as the plugin takes to answer, up to 10 s, and each signal of a live viewer holds
   one of the viewer replica's. Still refused with `not_pool_host`, and a text that names the host replica, "which no
   replica hosts now" or "whose host is not known now", is what needs the pool's own session or the type rather than the
-  instance: triggers. The assignment of a type, a workflow block of the type and an alert for its subscribers are sent
+  instance: triggers. The assignment of a type and an alert for its subscribers are sent
   to the host for you, and end the same way only where no host is known. Send the others to the host, or send the
   request again: another replica of the load balancer may be the host. A start that joins a start still pending on a
   replica that skips it is answered "not started" and waits for the next recovery sweep, at most 60 seconds. A plugin
   An in-process plugin starts on every replica.
-- **A block or an alert of a pool another replica hosts.** A workflow block of a type whose pool another replica hosts
-  runs in the pool at the host, for a workflow that any replica runs. The run waits for it for at most five minutes
-  and then fails the node with `plugin-block-forward-timeout`: the block may have run. A block that was refused before it
-  ran fails with a code that says so (`plugin-block-forward-not-taken`, `-not-host`, `-host-fenced`, `-build-mismatch`),
-  and the node's own retry applies. The block's inputs and outputs have to fit the cluster relay's 1 MiB (an input of
-  512 KiB of ASCII fits; one of 1 MiB does not, and fails with `plugin-block-input-too-large`). It holds one of the
-  host's 64 request slots while it runs, and the secret inputs of the block are revealed by the replica that runs the
-  workflow, within 20 seconds for each reveal: a reveal that is not answered fails the reveal that asked and every later
-  reveal of that run of the block with `plugin-block-reveal-unavailable`. An alert for a subscriber of such a type is
+- **A block of a pool, and an alert of a pool another replica hosts.** A workflow block of a pooled type runs in the pool
+  for a workflow that any replica runs: the run opens a scope in the pool from the replica it runs on and calls it there,
+  and its secret inputs are revealed by that replica. A replica that stops while its run is going closes the run's scope
+  in the pool, which the pool notices when the replica has left the live replicas, at most a few minutes later. An alert
+  for a subscriber of such a type is
   delivered to the subscriber at the host and is dropped with a warning when the host is not known, its queue of 64 is
   full or the delivery fails; it is not repeated. Alerts are not kept in order across replicas, and an alert that more
   than one replica publishes reaches the subscriber once for each of them. A slow delivery to the host holds the other

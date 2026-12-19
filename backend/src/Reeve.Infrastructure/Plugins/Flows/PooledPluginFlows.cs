@@ -14,7 +14,7 @@ using Reeve.PluginHost.Protocol.Session;
 namespace Reeve.Infrastructure.Plugins.Flows;
 
 internal sealed partial class PooledPluginFlows(
-    IFlowScopes scopes,
+    ITypeScopes scopes,
     IPluginInstanceManager instances,
     PluginRegistry registry,
     TimeProvider timeProvider,

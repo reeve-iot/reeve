@@ -17,17 +17,7 @@ internal static class PoolStreamsRegistration
     {
         services.AddSingleton(sp => new PooledHandles(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<PooledHandles>>()));
         services.AddSingleton<IPooledBindingCleanup>(sp => sp.GetRequiredService<PooledHandles>());
-        services.AddSingleton(sp => new PooledBlockForwarding(
-            sp.GetRequiredService<IPoolHostRule>(),
-            sp.GetRequiredService<IPoolTypeForward>,
-            sp.GetRequiredService<PoolCallbackSessions>));
         services.AddSingleton<PooledBlockRuntime>();
-        services.AddSingleton<IPoolTypeOperation>(sp => new ForwardedBlockExecution(
-            sp.GetRequiredService<IServiceScopeFactory>(),
-            pluginTypeId => sp.GetRequiredService<PooledPartsRegistrar>().CurrentOf(pluginTypeId),
-            sp.GetRequiredService<IReplicaRequestRelay>(),
-            sp.GetRequiredService<ILoggerFactory>(),
-            sp.GetRequiredService<IKnownSecretRegistry>()));
         services.AddSingleton<BlockHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<BlockHostEndpoints>());
         services.AddSingleton<ScriptHostEndpoints>();

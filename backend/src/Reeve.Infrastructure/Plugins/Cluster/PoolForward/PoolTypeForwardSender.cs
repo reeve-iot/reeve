@@ -6,15 +6,13 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
-internal sealed class PoolTypeForwardSender(IOwnerRouter router, IReplicaRequestRelay relay, PoolCalls calls) : IPoolTypeForward
+internal sealed class PoolTypeForwardSender(IOwnerRouter router, PoolCalls calls) : IPoolTypeForward
 {
     public async Task<JsonElement> ForwardAsync(
         PoolTypeForwardDestination destination,
         string operation,
         JsonElement body,
         TimeSpan deadline,
-        Guid? callId,
-        PoolTypeForwardRun? run,
         CancellationToken cancellationToken)
     {
         if (deadline <= TimeSpan.Zero)
@@ -22,7 +20,7 @@ internal sealed class PoolTypeForwardSender(IOwnerRouter router, IReplicaRequest
 
         var payload = PoolTypeForwardWire.WriteRequest(new PoolTypeForwardRequest(
             PoolBuild.Current, destination.PoolId, Guid.Empty, destination.PluginTypeId, operation, body,
-            PoolForwardBudget.Carried(deadline), callId is null ? null : relay.Local, callId ?? Guid.Empty, run));
+            PoolForwardBudget.Carried(deadline)));
         var outcome = await router.AskOwnerAsync(
             PoolHostKey.Of(destination.PoolId),
             PoolTypeForwardWire.Kind,

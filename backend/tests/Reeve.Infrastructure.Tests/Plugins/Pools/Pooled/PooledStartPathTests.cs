@@ -1039,7 +1039,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         }
 
         var hostFactory = new HostFactory();
-        var scopes = Substitute.For<IFlowScopes>();
+        var scopes = Substitute.For<ITypeScopes>();
         manager = NewManager(registryFactory: hostFactory, pooledTypes: new ScriptedPooledTypes((_, _) => throw new InvalidOperationException("a host factory asks no pool type")), registryTypeId: FixtureTypeId);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);

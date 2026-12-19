@@ -739,10 +739,9 @@ which plugins share a pool:
   `WorkflowVersionRefusedException` and `WorkflowParkedException` as a host-started run, and refuses a cycle and a chain
   deeper than ten. A block of your type in the started workflow fails with `plugin-block-nested-places-taken` when all
   16 places of your type or all 32 block places the types share are taken.
-- An execution forwarded from another backend to the backend that hosts your pool is served there as the same owner, in
-  the same execution and on the same trigger chain, and a workflow it triggers runs on that backend. The forward's
-  budget of five minutes bounds such an execution, the workflows it triggers included: at its end the scope ends, the
-  triggered run is cancelled and the node fails with `plugin-block-forward-timeout`.
+- The binding of a run's scope is homed at the replica that runs the workflow, so a script host call is served there as the
+  same owner, in the same execution and on the same trigger chain, and a workflow it triggers runs on that replica. If that
+  replica stops, the pool closes the scope and the triggered run ends with it.
 
 ### Triggers of a pooled type
 

@@ -1827,20 +1827,6 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
             triggerTypeId => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>()
                 .DeclaredTriggerOwnerOf(triggerTypeId)));
-        services.AddSingleton<Reeve.Infrastructure.Automations.Placement.IWorkflowRunPlacement>(sp =>
-            new Reeve.Infrastructure.Automations.Placement.WorkflowRunPlacementService(
-                sp.GetRequiredService<IServiceScopeFactory>(),
-                sp.GetRequiredService<Reeve.Infrastructure.Cluster.IOwnershipCoordinationMode>(),
-                blockTypeId => sp.GetRequiredService<WorkflowBlockRegistry>().OwnerOf(blockTypeId),
-                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>(),
-                poolId => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolCalls>().PublishesPool(poolId)));
-        services.AddSingleton<Reeve.Infrastructure.Automations.Placement.FireStartForwarding>();
-        services.AddSingleton(sp => new Reeve.Infrastructure.Automations.Placement.ForwardedFireStartHost(
-            sp.GetRequiredService<Reeve.Infrastructure.Cluster.ReplicaEligibility>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Automations.Placement.IWorkflowRunPlacement>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Automations.TriggerSyncRunner>(),
-            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Automations.Placement.ForwardedFireStartHost>>()));
-        services.AddHostedService<Reeve.Infrastructure.Automations.Placement.ForwardedFireStartRelayHandler>();
         services.AddSingleton<Reeve.Infrastructure.Automations.TriggerSyncRunner>();
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.TriggerHostOwnedUnit>(
             Reeve.Infrastructure.Cluster.OwnedUnits.TriggerHostOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);

@@ -54,7 +54,7 @@ internal sealed class TriggerLaneRig
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), Time, new ReplicaEligibility(),
             source, TestTriggerSync.Serving(),
-            TestTriggerSync.Lanes(Rule, Assignments, DeclaredOwnerOf, clustered), TestTriggerSync.HereStarts());
+            TestTriggerSync.Lanes(Rule, Assignments, DeclaredOwnerOf, clustered));
     }
 
     public FixedPoolHostRule Rule { get; } = FixedPoolHostRule.Never();

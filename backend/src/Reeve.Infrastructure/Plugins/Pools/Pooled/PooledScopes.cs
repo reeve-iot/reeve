@@ -39,7 +39,7 @@ internal sealed partial class PooledScopes(
     PoolEgressAccess egress,
     IOptions<PluginsOptions> pluginsOptions,
     IPoolHostRefusals refusals,
-    ILogger<PooledScopes> logger) : IPooledScopes, IMisplacedScopes, IFlowScopes, IOpenScopePaths
+    ILogger<PooledScopes> logger) : IPooledScopes, IMisplacedScopes, IOpenScopePaths
 {
     [SingleNodeState("The scopes this process holds open in the pool replicas it opened them on, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its pools ended with it.")]
     private readonly ConcurrentDictionary<Guid, (PooledBinding Binding, string AssemblyPath)> held = new();

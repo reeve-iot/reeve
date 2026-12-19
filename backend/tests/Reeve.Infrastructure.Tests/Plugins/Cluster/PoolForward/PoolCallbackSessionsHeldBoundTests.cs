@@ -54,37 +54,7 @@ public sealed class PoolCallbackSessionsHeldBoundTests
             PoolCallbackWire.WriteRequest(new PoolCallbackRequest(PoolBuild.Current, process, sessionId, sequence, PoolForwardRig.Json("{}"))), CancellationToken.None));
 
     [Fact]
-    public async Task A_session_held_with_a_longer_bound_takes_a_delivery_that_a_viewer_session_would_end_late()
-    {
-        var receiver = new SlowReceiver();
-        var viewerBound = PoolCallbackBudget.DeliveryBound(SendOverhead);
-        sessions.Hold(sessionId, Guid.NewGuid(), "garage", receiver, PoolCallbackBudget.RevealCallbackBudget);
-
-        var pending = HandleAsync();
-        await receiver.Entered.WaitAsync(Guard);
-        time.Advance(viewerBound + TimeSpan.FromSeconds(1));
-        pending.IsCompleted.Should().BeFalse();
-        receiver.Gate.SetResult();
-
-        (await pending.WaitAsync(Guard)).Status.Should().Be(PoolCallbackStatus.Ok);
-    }
-
-    [Fact]
-    public async Task A_session_held_with_a_bound_ends_late_when_its_own_bound_is_spent()
-    {
-        var receiver = new SlowReceiver();
-        sessions.Hold(sessionId, Guid.NewGuid(), "garage", receiver, PoolCallbackBudget.RevealCallbackBudget);
-
-        var pending = HandleAsync();
-        await receiver.Entered.WaitAsync(Guard);
-        time.Advance(PoolCallbackBudget.RevealCallbackBudget);
-
-        (await pending.WaitAsync(Guard)).Status.Should().Be(PoolCallbackStatus.Late);
-        (await HandleAsync(2)).Status.Should().Be(PoolCallbackStatus.UnknownSession);
-    }
-
-    [Fact]
-    public async Task A_session_held_without_a_bound_keeps_the_bound_of_a_viewer_session()
+    public async Task A_held_session_ends_late_when_the_delivery_bound_of_a_callback_is_spent()
     {
         var receiver = new SlowReceiver();
         sessions.Hold(sessionId, Guid.NewGuid(), "garage", receiver);
@@ -94,16 +64,5 @@ public sealed class PoolCallbackSessionsHeldBoundTests
         time.Advance(PoolCallbackBudget.DeliveryBound(SendOverhead));
 
         (await pending.WaitAsync(Guard)).Status.Should().Be(PoolCallbackStatus.Late);
-    }
-
-    [Fact]
-    public void An_answer_fits_while_the_relay_can_carry_it_and_not_when_it_cannot()
-    {
-        relay.AnswerSize(Arg.Any<string>()).Returns(call => call.ArgAt<string>(0).Length);
-
-        sessions.AnswerFits("short").Should().BeTrue();
-
-        relay.MaxPayloadBytes.Returns(20);
-        sessions.AnswerFits("short").Should().BeFalse();
     }
 }
