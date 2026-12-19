@@ -68,7 +68,7 @@ public sealed class PoolFilesAndOAuthAcrossReplicasTests(ClusterAcceptanceFactor
     }
 
     [Fact]
-    public async Task The_oauth_refresh_of_a_pooled_instance_reads_its_context_from_the_pool_at_either_replica_and_finds_none_once_the_instance_stopped()
+    public async Task The_oauth_refresh_of_a_pooled_instance_reads_its_context_from_the_pool_at_either_replica_and_has_no_pooled_instance_to_read_once_it_stopped()
     {
         var rig = await PoolHostArrangement.StartAsync(factory, "pool-oauth-read");
         Exception? failure = null;
@@ -98,7 +98,7 @@ public sealed class PoolFilesAndOAuthAcrossReplicasTests(ClusterAcceptanceFactor
             disabled.StatusCode.Should().Be(HttpStatusCode.OK, await disabled.Content.ReadAsStringAsync());
             await Waits.UntilAsync(
                 async () => await rig.C.Services.GetRequiredService<IRemoteOAuthRefreshContexts>().ReadAsync(instanceId, CancellationToken.None) is null,
-                "the other replica finds no refresh context once the instance stopped",
+                "the other replica holds no pooled instance to read once the instance stopped",
                 PoolHostBounds.Registered);
 
             atB.Should().Be(Context);

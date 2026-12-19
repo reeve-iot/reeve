@@ -400,7 +400,7 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
     public async Task A_context_only_the_host_of_the_pool_holds_is_read_from_it_and_used_for_the_refresh()
     {
         var instanceId = await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4), localContext: false);
-        var remote = new FakeRemoteOAuthContexts { Answer = new OAuthRefreshContext("https://host.example.com/token", "remote-client", "remote-secret") };
+        var remote = new FakeRemoteOAuthContexts { Pooled = true, Answer = new OAuthRefreshContext("https://host.example.com/token", "remote-client", "remote-secret") };
         var sent = new List<(Uri? Uri, string Form)>();
         tokenHttpHandler.ResponseFactory = request =>
         {
@@ -415,6 +415,40 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
         request.Form.Should().Contain("client_id=remote-client").And.Contain("client_secret=remote-secret");
         dataProtector.Unprotect((await GetTokenRecordAsync(instanceId))!.AccessTokenEncrypted).Should().Be("fresh-from-remote");
         remote.Reads.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_pooled_instance_reads_only_its_pool_though_this_process_holds_an_older_context_of_the_in_process_run()
+    {
+        await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4));
+        var remote = new FakeRemoteOAuthContexts { Pooled = true, Answer = new OAuthRefreshContext("https://host.example.com/token", "pooled-client", "pooled-secret") };
+        var sent = new List<string>();
+        tokenHttpHandler.ResponseFactory = request =>
+        {
+            sent.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            return Ok("fresh-from-pool");
+        };
+
+        await CreateFreshRunner(remoteContexts: remote).RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
+
+        sent.Should().ContainSingle().Which.Should().Contain("client_secret=pooled-secret").And.NotContain(TestClientSecret);
+    }
+
+    [Fact]
+    public async Task A_pooled_instance_whose_pool_holds_no_context_is_skipped_though_this_process_holds_one()
+    {
+        await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4));
+        var remote = new FakeRemoteOAuthContexts { Pooled = true };
+        var requests = 0;
+        tokenHttpHandler.ResponseFactory = _ =>
+        {
+            requests++;
+            return Ok("never");
+        };
+
+        await CreateFreshRunner(remoteContexts: remote).RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
+
+        requests.Should().Be(0);
     }
 
     [Fact]

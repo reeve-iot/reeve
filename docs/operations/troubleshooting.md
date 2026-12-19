@@ -442,9 +442,9 @@ again.
 | "The file list of the plugin '…' is refused: …" | The pool refused the list (empty, a repeated or unsafe path) | Update the plugin; report it to its publisher |
 | "The entry assembly of the plugin '…' is not among the files fetched for it." | The list does not hold the entry | Reinstall the plugin |
 
-The backend's own refusals to offer a build are the texts of the request that moved the type or the start that needed
+The backend's own refusals to list a build are the texts of the request that moved the type or the start that needed
 it: "The files of the plugin build cannot be listed. The backend's log names the directory.", "The plugin build cannot
-be offered to a pool: …", "The file '…' of the plugin build cannot be read. The backend's log names its location.", "The
+be listed for a pool: …", "The file '…' of the plugin build cannot be read. The backend's log names its location.", "The
 build holds a file whose path is longer than 512 characters: '…'. Shorten the path and publish the plugin again.", "The
 entry assembly '…' is not among the files of the plugin build." and "The list of the plugin build's files is larger than
 786432 bytes. Publish the plugin with fewer or shorter-named files." They fail the request with

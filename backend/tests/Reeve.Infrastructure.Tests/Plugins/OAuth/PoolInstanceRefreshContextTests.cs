@@ -60,6 +60,24 @@ public sealed class PoolInstanceRefreshContextTests
     }
 
     [Fact]
+    public async Task A_context_the_plugin_kept_is_not_answered_before_the_instance_runs_nor_once_its_stop_began()
+    {
+        var plugin = new RegisteringPlugin(Guid.NewGuid()) { KeepsOnStop = true };
+        var (instance, slot) = Create(plugin);
+        var before = instance.RefreshContext;
+
+        await instance.StartAsync(TimeProvider.System, CancellationToken.None);
+        var running = instance.RefreshContext;
+        await instance.StopAsync(CancellationToken.None);
+        var stopped = instance.RefreshContext;
+        await instance.DisposeAsync(slot.ContinueDispose(), new TeardownClock(PoolDeadlines.Teardown, TimeProvider.System), NullLogger.Instance, CancellationToken.None);
+
+        before.Should().BeNull();
+        running.Should().Be(Context);
+        stopped.Should().BeNull("the plugin still holds the context it did not remove, and the pool answers none for an instance that is stopping");
+    }
+
+    [Fact]
     public async Task A_context_the_plugin_removed_is_no_longer_held()
     {
         var plugin = new RegisteringPlugin(Guid.NewGuid()) { RemovesAtStart = true };
@@ -123,6 +141,8 @@ public sealed class PoolInstanceRefreshContextTests
 
         public bool RemovesAtStart { get; init; }
 
+        public bool KeepsOnStop { get; init; }
+
         public Guid? RegistersFor { get; init; }
 
         public bool WrittenLocallyAfterRegister { get; private set; }
@@ -148,7 +168,11 @@ public sealed class PoolInstanceRefreshContextTests
 
         public Task StopAsync(CancellationToken cancellationToken)
         {
-            Remove();
+            if (!KeepsOnStop)
+            {
+                Remove();
+            }
+
             return Task.CompletedTask;
         }
 

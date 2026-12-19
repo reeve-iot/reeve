@@ -9,6 +9,10 @@ internal sealed class FakeRemoteOAuthContexts : IRemoteOAuthRefreshContexts
 
     public OAuthRefreshContext? Answer { get; set; }
 
+    public bool Pooled { get; set; }
+
+    public bool RunsInPool(Guid pluginInstanceId) => Pooled;
+
     public int Reads => Volatile.Read(ref reads);
 
     public Task<OAuthRefreshContext?> ReadAsync(Guid pluginInstanceId, CancellationToken cancellationToken)

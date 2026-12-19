@@ -527,7 +527,7 @@ public sealed class PoolPluginFilesTests
     {
         await using var fixture = await Fixture.StartAsync();
         var digest = fixture.Rig.Files.Offer(TypeId, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
-        fixture.Rig.Files.ListFailure = new PoolCallException(PluginFilesCodes.NotOffered, "The plugin build is not offered to this pool.");
+        fixture.Rig.Files.ListFailure = new PoolCallException(PluginFilesCodes.NotOffered, "The plugin build is not one this replica serves to this pool.");
         await FailureOf(() => fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None));
         fixture.Rig.Files.ListFailure = null;
         var build = await fixture.Files.EnsureAsync(TypeId, digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);

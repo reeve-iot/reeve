@@ -118,6 +118,46 @@ public sealed class PluginFilesHostEndpointsTests
     }
 
     [Fact]
+    public async Task The_digest_of_the_second_build_a_type_has_is_served_from_the_lists_kept_and_the_reads_list_nothing_again()
+    {
+        var counting = new CountingLists(new PluginFileLists(Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginFileLists>.Instance, new PluginFileHashCache()));
+        await using var rig = new FilesRig(lists: counting);
+        rig.Write(Entry, "entry");
+        var secondEntry = Path.Combine(rig.Root, "second", Entry);
+        Directory.CreateDirectory(Path.GetDirectoryName(secondEntry)!);
+        File.WriteAllText(secondEntry, "second entry");
+        rig.Paths.Add(FilesRig.TypeId, secondEntry);
+        var second = (await counting.OfAsync(secondEntry, CancellationToken.None)).Digest;
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+        await FilesRig.ListAsync(pair, FilesRig.TypeId, second);
+        var listed = counting.Calls;
+
+        await FilesRig.ReadAsync(pair, FilesRig.TypeId, second, Entry, 0);
+        await FilesRig.ReadAsync(pair, FilesRig.TypeId, second, Entry, 0);
+
+        counting.Calls.Should().Be(listed);
+    }
+
+    [Fact]
+    public async Task A_build_the_type_no_longer_has_is_not_served_though_its_list_was_kept()
+    {
+        await using var rig = new FilesRig();
+        rig.Write(Entry, "entry");
+        var digest = await rig.DigestAsync();
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+        (await FilesRig.ListAsync(pair, FilesRig.TypeId, digest)).Files.Should().ContainSingle();
+        var other = Path.Combine(rig.Root, "other", Entry);
+        Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+        File.WriteAllText(other, "other entry");
+        rig.Paths.Of[FilesRig.TypeId].Clear();
+        rig.Paths.Add(FilesRig.TypeId, other);
+
+        var list = () => FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
+
+        (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered);
+    }
+
+    [Fact]
     public async Task A_served_list_is_logged_once_at_information_with_the_type_the_files_and_the_digest()
     {
         var logger = new RecordingLogger();
@@ -258,6 +298,19 @@ public sealed class PluginFilesHostEndpointsTests
             var read = () => FilesRig.ReadAsync(pair, typeId, asked, Entry, 0);
             (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered, $"{typeId.Length}/{asked}");
             (await RefusalOf(read)).Code.Should().Be(PluginFilesCodes.NotOffered, $"{typeId.Length}/{asked}");
+        }
+    }
+
+    private sealed class CountingLists(IPluginFileLists inner) : IPluginFileLists
+    {
+        private int calls;
+
+        public int Calls => Volatile.Read(ref calls);
+
+        public ValueTask<PluginFileList> OfAsync(string assemblyPath, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref calls);
+            return inner.OfAsync(assemblyPath, cancellationToken);
         }
     }
 

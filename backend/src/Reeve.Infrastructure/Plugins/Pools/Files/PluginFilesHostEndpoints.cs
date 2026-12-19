@@ -12,8 +12,8 @@ internal sealed partial class PluginFilesHostEndpoints(IPluginFileLists lists, F
     private const int MaxTypeIdChars = 512;
     private const int DigestChars = 64;
 
-    [SingleNodeState("The newest list this process computed for each build path of a loaded plugin type, so that the reads of one fetch do not list the build again. A peer replica computes its own, and a restarted process computes again on the next list.")]
-    private readonly ConcurrentDictionary<string, PluginFileList> computed = new(StringComparer.Ordinal);
+    [SingleNodeState("The newest list this process computed for each build path a loaded plugin type has now, so that the reads of one fetch do not list the build again; a path the type no longer has is dropped at the next request for the type. A peer replica computes its own, and a restarted process computes again on the next list.")]
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, PluginFileList>> computed = new(StringComparer.OrdinalIgnoreCase);
 
     public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {
@@ -85,15 +85,22 @@ internal sealed partial class PluginFilesHostEndpoints(IPluginFileLists lists, F
             throw Refused(replicaId);
         }
 
-        foreach (var path in paths().PathsOf(pluginTypeId, replicaId))
+        var current = paths().PathsOf(pluginTypeId, replicaId);
+        var held = computed.GetOrAdd(pluginTypeId, _ => new ConcurrentDictionary<string, PluginFileList>(StringComparer.Ordinal));
+        foreach (var stale in held.Keys.Where(path => !current.Contains(path, StringComparer.Ordinal)))
         {
-            if (computed.TryGetValue(path, out var held) && held.Digest == digest)
-            {
-                return held;
-            }
+            held.TryRemove(stale, out _);
+        }
 
+        if (held.Values.FirstOrDefault(list => list.Digest == digest) is { } cached)
+        {
+            return cached;
+        }
+
+        foreach (var path in current)
+        {
             var list = await lists.OfAsync(path, cancellationToken).ConfigureAwait(false);
-            computed[path] = list;
+            held[path] = list;
             if (list.Digest == digest)
             {
                 return list;
@@ -106,7 +113,7 @@ internal sealed partial class PluginFilesHostEndpoints(IPluginFileLists lists, F
     private PoolCallException Refused(PoolReplicaId replicaId)
     {
         LogRefused(logger, replicaId.Value);
-        return PluginFileFailures.NotOfferedToPool();
+        return PluginFileFailures.NotServedToPool();
     }
 
     private static bool IsDigest(string digest) =>
@@ -118,6 +125,6 @@ internal sealed partial class PluginFilesHostEndpoints(IPluginFileLists lists, F
     [LoggerMessage(Level = LogLevel.Debug, Message = "A pool replica {ReplicaId} asked for a plugin file that is not the build this replica holds of its type.")]
     private static partial void LogRefused(ILogger logger, Guid replicaId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The file '{FilePath}' of an offered plugin build cannot be read.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The file '{FilePath}' of a served plugin build cannot be read.")]
     private static partial void LogUnreadable(ILogger logger, string filePath, Exception exception);
 }
