@@ -4157,7 +4157,7 @@ connection, and `Unconfirmed` for a timeout and for any other failure after the 
 
 **Message size.** The silo and the pool clients limit an Orleans message body to `PoolPayloadLimits.MaxEnvelopeMessageBytes`, 2 MiB: one payload of at most 1 MiB and room for the rest of the message. The membership and grain-storage calls go over HTTP and are not Orleans messages.
 
-**Deadlines.** The envelope methods `Call` and `HostCall` carry `[ResponseTimeout("00:30:00")]`; every other call keeps
+**Deadlines.** The envelope methods `Call` and `HostCall`, and the scope methods `Open` (it fetches the build and describes the type) and `Close` (it waits for the scope's teardown, up to 25 seconds), carry `[ResponseTimeout("00:30:00")]`; every other call keeps
 the default timeout, 10 seconds on a backend's pool client (`PoolClientSettings.ResponseTimeout`) and Orleans' 30 seconds on a silo, so a dead peer is noticed at the default everywhere else. `EnvelopeSend` enforces
 the call's own deadline on the `TimeProvider`: it cancels the grain call and answers `Unconfirmed` when the deadline
 passes. A call without a deadline waits for the 30 minutes, and on the backend it is also ended when its pool's client leaves
