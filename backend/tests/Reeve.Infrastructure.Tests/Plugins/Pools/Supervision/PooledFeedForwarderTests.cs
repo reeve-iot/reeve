@@ -314,6 +314,8 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
 
     private sealed class RecordingFeedGrains : IPoolGrains
     {
+        public Task<CallResult> DescribeAsync(string poolId, TypeDescribe request) => Task.FromResult<CallResult>(new CallResult.NotRunning());
+
         private readonly List<(Guid Instance, FeedDelivery Delivery)> fed = [];
 
         public IReadOnlyList<(Guid Instance, FeedDelivery Delivery)> Fed

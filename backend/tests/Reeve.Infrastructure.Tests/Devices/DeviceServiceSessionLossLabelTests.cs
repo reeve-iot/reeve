@@ -88,8 +88,7 @@ public sealed class DeviceServiceSessionLossLabelTests : IDisposable
             accessContexts: TestAccessContexts.Create(db, new MemoryCache(new MemoryCacheOptions()), authorization, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: NullLogger<DeviceService>.Instance,
-            sessionLoss: new SessionLossReader(presence, NullLogger<SessionLossReader>.Instance),
-            poolHostRefusals: FixedPoolHostRefusals.Never());
+            sessionLoss: new SessionLossReader(presence, NullLogger<SessionLossReader>.Instance));
     }
 
     private async Task SeedViewerAsync()

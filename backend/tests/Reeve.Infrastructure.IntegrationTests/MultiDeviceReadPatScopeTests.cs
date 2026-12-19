@@ -224,8 +224,7 @@ public sealed class MultiDeviceReadPatScopeTests
             currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(dbContext, cache, authz, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(),
-            poolHostRefusals: FixedPoolHostRefusals.Never());
+            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
 
         return (service, accessor, user, inScope, outOfScope);
     }

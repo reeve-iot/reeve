@@ -21,8 +21,6 @@ internal static class PooledFactories
     public static PooledPluginFactory Of(
         PluginTypeDescriptor descriptor,
         string assemblyPath,
-        IPoolReplicas replicas,
-        PoolCalls calls,
         PooledBindings bindings,
         TimeProvider timeProvider,
         PoolEgressAccess egress,
@@ -45,9 +43,8 @@ internal static class PooledFactories
             verification ?? InertTypeVerification.Instance,
             Hashes,
             lists ?? InertFileLists.Instance,
-            replicas,
             assignments ?? FixedPoolAssignments.Placing(descriptor.PluginTypeId),
-            calls,
+            new PoolFailures(),
             bindings,
             timeProvider,
             egress,
@@ -60,16 +57,15 @@ internal static class PooledFactories
     }
 
     public static PooledPluginFactories FactoriesOver(
-        IPoolReplicas replicas, PoolCalls calls, PooledBindings bindings, TimeProvider timeProvider, PluginsOptions? options = null,
+        PooledBindings bindings, TimeProvider timeProvider, PluginsOptions? options = null,
         IPoolAssignments? assignments = null, IPooledTypeVerification? verification = null, IPluginFileLists? lists = null,
         PoolEgressAccess? egress = null) =>
         new(
             verification ?? InertTypeVerification.Instance,
             Hashes,
             lists ?? InertFileLists.Instance,
-            replicas,
             assignments ?? FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds),
-            calls,
+            new PoolFailures(),
             bindings,
             timeProvider,
             egress ?? PooledEgressParts.WithoutGates,
@@ -80,8 +76,6 @@ internal static class PooledFactories
             new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
 
     public static PooledPluginTypes TypesOver(
-        IPoolReplicas replicas,
-        PoolCalls calls,
         PooledBindings bindings,
         TimeProvider timeProvider,
         PluginRegistry? registry = null,
@@ -94,7 +88,7 @@ internal static class PooledFactories
         new(
             registry ?? EmptyRegistry(timeProvider),
             NativeCatalogues.Over(options ?? new PluginsOptions(), installRecords ?? Reeve.Infrastructure.Tests.Plugins.EmptyInstallRecords.Scopes()),
-            FactoriesOver(replicas, calls, bindings, timeProvider, options, assignments, verification, lists, egress));
+            FactoriesOver(bindings, timeProvider, options, assignments, verification, lists, egress));
 
     public static PluginDeclaration MinimalDeclaration { get; } = new(
         PluginDeclarationSchema.Current,

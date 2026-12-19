@@ -341,7 +341,7 @@ public sealed class TriggerTypeEndpointsTests
             rig.Pair.TimeB.Advance(CloseDeadline);
             await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(closing, "the close handler to answer its deadline"));
 
-            for (var call = 0; call < new PoolSessionOptions().MaxConcurrentInbound; call++)
+            for (var call = 0; call < PoolCallLimits.MaxConcurrentInbound; call++)
             {
                 parks.Add(rig.ParkAsync(other));
             }

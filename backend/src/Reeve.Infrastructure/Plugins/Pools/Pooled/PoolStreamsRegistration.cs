@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
@@ -33,7 +32,7 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<IPoolAssignments>(),
             sp.GetRequiredService<PooledTriggerArms>(),
             sp.GetRequiredService<ILoggerFactory>(),
-            sp.GetRequiredService<PoolCalls>().Failures));
+            sp.GetRequiredService<PoolFailures>()));
         services.AddSingleton(sp => new PooledAlertSubscribers(
             sp.GetRequiredService<ITypeScopes>(),
             sp.GetRequiredService<IPoolAssignments>(),
@@ -42,7 +41,6 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton<IPooledAlertSubscribers>(sp => sp.GetRequiredService<PooledAlertSubscribers>());
-        services.AddSingleton<IPoolTypeOperation>(sp => new ForwardedPoolAssignment(sp.GetRequiredService<IServiceScopeFactory>()));
         services.AddSingleton<TriggerHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<TriggerHostEndpoints>());
         services.AddSingleton(sp => new CameraHostEndpoints(

@@ -22,11 +22,9 @@ public sealed class PooledTypeMoveVerificationAcrossReplicasTests(ClusterAccepta
         {
             var from = await rig.CreatePoolAsync();
             var to = await rig.CreatePoolAsync();
-            var process = rig.StartProcess(rig.BridgeB, to);
             await rig.InstallAsync();
             await rig.AssignAsync(rig.B, from);
             await rig.WaitAssignedEverywhereAsync(from);
-            await rig.WaitAdmittedAsync(rig.B, process, to, PoolHostBounds.Admission);
             var instanceId = await rig.CreateInstanceAsync(enabled: true);
             await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
             using var guard = new CancellationTokenSource(PoolHostBounds.Settled);

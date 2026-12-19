@@ -10,16 +10,13 @@ public interface IReplicaRosterReader
 
 public sealed record ReplicaMember(string ReplicaId, string Version, DateTimeOffset? SeenAtUtc);
 
-public sealed record CountedHost(string ReplicaId, ReplicaStatusReport Report, IReadOnlyList<HostedPoolStatus> Pools);
-
 public sealed class ReplicaRoster
 {
     private ReplicaRoster(string self, bool clustered, IReadOnlyList<ReplicaBootStateRow> bootRows,
         IReadOnlyList<ReplicaMember> members, IReadOnlyDictionary<string, ReplicaStatusReport> reports,
-        DateTimeOffset now, TimeSpan window, IReadOnlySet<string>? leaseLive, IReadOnlySet<string>? agreeing, IReadOnlySet<string>? hostCounted)
+        DateTimeOffset now, TimeSpan window, IReadOnlySet<string>? leaseLive, IReadOnlySet<string>? agreeing)
     {
         Self = self;
-        HostCounted = hostCounted ?? new HashSet<string>(StringComparer.Ordinal);
         LeaseLive = leaseLive ?? new HashSet<string>(StringComparer.Ordinal);
         Clustered = clustered;
         BootRows = bootRows;
@@ -56,8 +53,6 @@ public sealed class ReplicaRoster
 
     public IReadOnlySet<string> LeaseLive { get; }
 
-    public IReadOnlySet<string> HostCounted { get; }
-
     public IReadOnlySet<string> Expected { get; }
 
     public IReadOnlyCollection<string> Candidates { get; }
@@ -65,17 +60,6 @@ public sealed class ReplicaRoster
     public IReadOnlyDictionary<string, ReplicaStatusReport> Reports { get; }
 
     public IReadOnlyDictionary<string, ReplicaRefusal> Refusals { get; }
-
-    public IEnumerable<CountedHost> CountedHosts()
-    {
-        foreach (var replicaId in HostCounted.Where(id => !string.Equals(id, Self, StringComparison.Ordinal)))
-        {
-            if (Reports.GetValueOrDefault(replicaId) is { HostedPools: { } hosted } report)
-            {
-                yield return new CountedHost(replicaId, report, hosted);
-            }
-        }
-    }
 
     public ReplicaRefusal? RefusalOf(string replicaId) => Refusals.GetValueOrDefault(replicaId);
 
@@ -103,14 +87,13 @@ public sealed class ReplicaRoster
     public static ReplicaRoster Compose(string self, bool clustered, IReadOnlyList<ReplicaBootStateRow> bootRows,
         IReadOnlyList<ReplicaMember> members, IReadOnlyDictionary<string, ReplicaStatusReport> reports,
         DateTimeOffset now, TimeSpan window, IReadOnlySet<string>? leaseLive = null,
-        IReadOnlySet<string>? agreeing = null, IReadOnlySet<string>? hostCounted = null)
+        IReadOnlySet<string>? agreeing = null)
     {
         if (clustered)
-            return new ReplicaRoster(self, true, bootRows, members, reports, now, window, leaseLive, agreeing, hostCounted);
+            return new ReplicaRoster(self, true, bootRows, members, reports, now, window, leaseLive, agreeing);
 
         return new ReplicaRoster(self, false, bootRows.Where(row => string.Equals(row.ReplicaId, self, StringComparison.Ordinal)).ToArray(),
             members.Where(member => string.Equals(member.ReplicaId, self, StringComparison.Ordinal)).ToArray(), reports, now, window,
-            leaseLive?.Where(id => string.Equals(id, self, StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal), null,
-            hostCounted?.Where(id => string.Equals(id, self, StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal));
+            leaseLive?.Where(id => string.Equals(id, self, StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal), null);
     }
 }

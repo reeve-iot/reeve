@@ -5,7 +5,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Metrics;
-using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -879,7 +878,7 @@ public sealed class PluginMeterForwarderTests
     public async Task A_flush_larger_than_one_report_is_split_and_every_report_fits_a_frame()
     {
         const int Sets = 2000;
-        var pair = new SessionPair();
+        var pair = new LoopbackPair();
         try
         {
             var received = new List<MetricsReport>();

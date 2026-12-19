@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
@@ -177,10 +176,6 @@ internal sealed partial class PooledPluginFlows(
         catch (PooledPluginCallException exception) when (LookupOf(exception, instanceKeyed: true) is { } lookup)
         {
             return FlowAnswer<ConfigFlowStep>.Missing(lookup);
-        }
-        catch (PooledPluginCallException exception) when (PoolForwardCodes.RanNothing(exception.Code))
-        {
-            throw new PluginInstanceForwardRefusedException(exception.Code, exception.Message);
         }
     }
 

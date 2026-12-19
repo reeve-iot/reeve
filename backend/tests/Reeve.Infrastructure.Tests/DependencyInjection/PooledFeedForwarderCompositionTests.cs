@@ -62,6 +62,8 @@ public sealed class PooledFeedForwarderCompositionTests
 
     private sealed class FeedGrains : IPoolGrains
     {
+        public Task<CallResult> DescribeAsync(string poolId, TypeDescribe request) => Task.FromResult<CallResult>(new CallResult.NotRunning());
+
         private readonly List<Guid> fed = [];
 
         public IReadOnlyList<Guid> Fed

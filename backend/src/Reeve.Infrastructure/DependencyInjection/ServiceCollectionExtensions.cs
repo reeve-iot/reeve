@@ -183,14 +183,8 @@ public static class ServiceCollectionExtensions
         services.AddReeveJob<Reeve.Infrastructure.Cluster.ClusterWorkloadAlertJob>(Reeve.Infrastructure.Cluster.ClusterWorkloadAlertJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPluginInstanceNames, Reeve.Infrastructure.Plugins.EfPluginInstanceNames>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.IReplicaRosterReader, Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaRosterReader>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.LocalHostedPools>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPoolAlertFacts>(sp => new Reeve.Infrastructure.Plugins.Pools.PoolAlertFactsReader(
-            sp.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>,
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.LocalHostedPools>,
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.HostStartMoment>()));
-        services.AddSingleton<Reeve.Application.ReplicaStatus.IPoolHostTable, Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaPoolHostTable>();
+            sp.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()));
         services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaLivenessStamper>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaBootStatePruner>();
         services.TryAddSingleton<HeldUnitKinds>();
@@ -725,42 +719,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCalls>(
             sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
         services.AddHostedService<Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCallRelayHandler>();
-        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteWebRtcHostSessions>(
-            sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IForwardHostTargets>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteWebRtcHostSessions>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IForwardHostTargets>(sp =>
-            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.ReloadPreviewHostTarget>(
-                sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IForwardHostTargets>(sp =>
-            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.InstanceReloadHostTarget>(
-                sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteWebRtcHostSessions>());
-        services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteWebRtcHostSessions>());
-        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardHost>(
-            sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
-        services.AddHostedService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardRelayHandler>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolForward, Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardSender>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardHost>();
-        services.AddHostedService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardRelayHandler>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolTypeForward, Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardSender>();
-        services.AddSingleton<Func<IEnumerable<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>>>(sp =>
-            () => sp.GetServices<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePoolInstances>();
-        services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePoolInstances>());
-        services.AddSingleton(sp =>
-            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePlugins>(
-                sp, (Func<PluginRegistry>)(() => sp.GetRequiredService<PluginRegistry>())));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>(sp =>
-            new Reeve.Infrastructure.Plugins.Pools.Supervision.CompositeRemotePlugins(
-                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePlugins>(),
-                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Supervision.PooledProxies>()));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Supervision.IRemotePlugins>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Supervision.PooledProxies>());
         Reeve.Infrastructure.Plugins.Pools.Supervision.PoolSupervisionRegistration.AddPoolSupervision(services);
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolCallbackSessions>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolCallbackSessions>());
-        services.AddHostedService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolCallbackRelayHandler>();
         services.AddSingleton<ISubFacadeWiring, DefaultSubFacadeWiring>();
         services.AddSingleton<IPluginGrantStore, EfPluginGrantStore>();
         services.AddSingleton<IPluginSystemUserResolver, SystemAdminUserResolver>();
@@ -835,49 +795,14 @@ public static class ServiceCollectionExtensions
             .Bind(configuration.GetSection(Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions.SectionName))
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>, Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptionsValidator>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule, Reeve.Infrastructure.Plugins.Pools.PoolHostRule>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>(sp => new Reeve.Infrastructure.Plugins.Pools.PoolHostRefusals(
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>(),
-            sp.GetRequiredService<Reeve.Application.ReplicaStatus.IPoolHostTable>,
-            sp.GetRequiredService<Reeve.Cluster.IClusterGenerations>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Cluster.ReplicaProcessIdentity>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments, Reeve.Infrastructure.Plugins.Pools.PoolAssignments>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolPublications>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.HostStartMoment>();
-        services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.HostStartMoment>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.PoolAbsenceRule>();
-        services.AddSingleton(_ => new Reeve.Infrastructure.Plugins.Pools.PoolMetrics());
-        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.PoolSessionHost(
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>(),
-            sp.GetServices<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(),
-            sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILoggerFactory>()));
-        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.External.PoolHostSlots(
-            new Lazy<Reeve.Cluster.IClusterSlots>(() => sp.GetRequiredService<Reeve.Cluster.IClusterSlots>()),
-            sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>>(),
-            sp.GetRequiredService<IOptions<Reeve.Infrastructure.Cluster.Mutex.ClusterMutexOptions>>(),
-            sp.GetRequiredService<IOptions<Reeve.Cluster.ClusterOptions>>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
-            sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.External.PoolHostSlots>>()));
-        services.AddClusterKeyedResource<Reeve.Infrastructure.Plugins.Pools.External.PoolHostUnit>(
-            Reeve.Infrastructure.Plugins.Pools.External.PoolHostUnit.Kind,
-            options =>
-            {
-                options.Policy = Reeve.Cluster.AdoptionPolicy.None;
-                options.Eligibility = Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere;
-            });
-        services.AddClusterAskHandler<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>(
-            Reeve.Infrastructure.Plugins.Pools.External.PoolHostUnit.Kind);
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.ExternalPoolSessions>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.IExternalPoolSessions>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.External.ExternalPoolSessions>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.PoolHandshakeRateLimiter>();
-        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.PoolCalls(
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>));
-        services.AddSingleton(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolCalls>().Failures);
+        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.PoolAbsenceRule(
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
+            () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>()));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.PoolTokenRateLimiter>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolFailures>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPooledCopyRule, Reeve.Infrastructure.Plugins.Pools.PooledCopyRule>();
         services.AddPooledInstances();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginTypes(
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>(),
@@ -888,9 +813,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.DeviceHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.DataHostEndpoints>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.WorkloadHostEndpoints(
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.HostEndpoints>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.PeerHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.Metrics.PooledPluginMeters>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Files.PluginFilesHostEndpoints>();
@@ -907,8 +829,6 @@ public static class ServiceCollectionExtensions
         Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressRegistration.AddPoolEgress(services);
         Reeve.Infrastructure.Plugins.Pools.Pooled.PoolStreamsRegistration.AddPoolStreams(services);
         services.AddPluginPoolHostedServices();
-        services.AddHostedService(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Pools.External.PoolHostKeys>(
-            sp, new Lazy<Reeve.Cluster.IKeyedResources>(() => sp.GetRequiredService<Reeve.Cluster.IKeyedResources>()), sp.GetRequiredService<TimeProvider>()));
         services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstanceOutageDrain>(
@@ -1389,9 +1309,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollCensus>(sp =>
             ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollCensus>(sp, TimeProvider.System));
         services.AddScoped<Reeve.Application.Workloads.IWorkloadSessionResyncRequester, Reeve.Infrastructure.Workloads.Gateway.WorkloadSessionResyncRequester>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>(sp =>
-            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteStartResync>(
-                sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
 
         services.AddScoped<Reeve.Application.Workloads.IWorkloadSelfConfigService, Reeve.Infrastructure.Workloads.WorkloadSelfConfigService>();
 
@@ -2058,17 +1975,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<PluginMarketplaceService>();
         services.AddScoped<Reeve.Application.Plugins.IPluginPermissionsService, Reeve.Infrastructure.Plugins.PluginPermissionsService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolPlacements, Reeve.Infrastructure.Plugins.Pools.PoolPlacements>();
-        services.AddSingleton<Func<Reeve.Application.ReplicaStatus.IPoolHostTable>>(
-            sp => sp.GetRequiredService<Reeve.Application.ReplicaStatus.IPoolHostTable>);
-        services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>);
-        services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>);
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolAssignmentForward>(sp => new Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolAssignmentForward(
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolTypeForward>));
-        services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.IPoolAssignmentForward>>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignmentForward>);
+        services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.Supervision.IRemotePlugins>>(
+            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Supervision.IRemotePlugins>);
         services.AddScoped<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>();
         services.AddScoped<Reeve.Application.Plugins.IPluginPoolService>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>());
         services.AddReeveJob<PluginRepositorySyncJob>(PluginRepositorySyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
@@ -2536,10 +2444,13 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists, Reeve.Infrastructure.Plugins.Pools.Files.PluginFileLists>();
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification(
             sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolCalls>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolFailures>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
             sp.GetRequiredService<IServiceScopeFactory>(),
+            () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.GrainPoolCallers>(),
+            () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.IPoolObserverRegistrations>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>().ReplicaId,
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification>>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeJudge>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification>());

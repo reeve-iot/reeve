@@ -1,5 +1,9 @@
 using System.Net;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Pools.External;
+using Reeve.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,10 +28,13 @@ internal sealed class HostedDefaultSilo : IAsyncDisposable
         this.filesRoot = filesRoot;
     }
 
-    public static async Task<HostedDefaultSilo> StartAsync(ReeveApiFactory factory, WebApplicationFactory<Program> backend)
+    public static Task<HostedDefaultSilo> StartAsync(ReeveApiFactory factory, WebApplicationFactory<Program> backend) =>
+        StartAsync(backend, () => factory.AwaitAppliedAsync(backend.Services));
+
+    public static async Task<HostedDefaultSilo> StartAsync(WebApplicationFactory<Program> backend, Func<Task> awaitApplied)
     {
-        var token = await ConnectedDefaultPool.SetTokenAsync(backend);
-        await factory.AwaitAppliedAsync(backend.Services);
+        var token = await SetTokenAsync(backend);
+        await awaitApplied();
         var http = backend.CreateClient();
         var backendClient = new PoolBackendClient(http, http.BaseAddress!, token.Raw, _ => { });
         var identity = await PoolCertificateFetch.FetchAsync(backendClient, CancellationToken.None).WaitAsync(Admission);
@@ -50,6 +57,17 @@ internal sealed class HostedDefaultSilo : IAsyncDisposable
             await started.DisposeAsync();
             throw;
         }
+    }
+
+    public static async Task<GeneratedPoolToken> SetTokenAsync(WebApplicationFactory<Program> backend)
+    {
+        var token = PoolTokens.Generate();
+        using var scope = backend.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var row = await db.PluginPools.SingleAsync(pool => pool.Id == PoolSeeding.DefaultPoolId);
+        row.ReplaceTokenHash(token.Hash);
+        await db.SaveChangesAsync();
+        return token;
     }
 
     public async ValueTask DisposeAsync()

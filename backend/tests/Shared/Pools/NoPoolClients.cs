@@ -4,6 +4,8 @@ namespace Reeve.Tests.Shared;
 
 internal sealed class NoPoolClients : IPoolClientRoster
 {
+    public DateTimeOffset? SinceOf(string poolId) => null;
+
     public static readonly NoPoolClients Instance = new();
 
     public IReadOnlyList<ConnectedPool> Connected() => [];

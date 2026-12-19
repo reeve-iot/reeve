@@ -18,7 +18,7 @@ public sealed class PoolInstanceBlockingTests
     [Fact]
     public async Task A_command_that_blocks_before_its_first_await_is_abandoned_at_cancellation()
     {
-        await using var rig = await PoolRig.StartAsync(sessionOptions: new PoolSessionOptions { MaxConcurrentInbound = 1 });
+        await using var rig = await PoolRig.StartAsync(maxInbound: 1);
         var probe = rig.NewProbe();
         var id = await CreatedAndStartedAsync(rig, probe);
         var release = ReleaseFileOf(probe);
@@ -87,7 +87,7 @@ public sealed class PoolInstanceBlockingTests
     [Fact]
     public async Task A_create_whose_factory_blocks_answers_its_cancellation_and_frees_the_slot()
     {
-        await using var rig = await PoolRig.StartAsync(sessionOptions: new PoolSessionOptions { MaxConcurrentInbound = 1 });
+        await using var rig = await PoolRig.StartAsync(maxInbound: 1);
         var probe = rig.NewProbe();
         var release = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-create");
         var bystander = Guid.NewGuid();
@@ -112,7 +112,7 @@ public sealed class PoolInstanceBlockingTests
     [Fact]
     public async Task A_create_whose_capability_getter_blocks_answers_its_cancellation()
     {
-        await using var rig = await PoolRig.StartAsync(sessionOptions: new PoolSessionOptions { MaxConcurrentInbound = 1 });
+        await using var rig = await PoolRig.StartAsync(maxInbound: 1);
         var probe = rig.NewProbe();
         var release = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-capability");
         var bystander = Guid.NewGuid();
@@ -196,7 +196,7 @@ public sealed class PoolInstanceBlockingTests
         TaskScheduler.UnobservedTaskException += Collect;
         try
         {
-            await using var rig = await PoolRig.StartAsync(sessionOptions: new PoolSessionOptions { MaxConcurrentInbound = 1 });
+            await using var rig = await PoolRig.StartAsync(maxInbound: 1);
             var probe = rig.NewProbe();
             var id = Guid.NewGuid();
             var bystander = Guid.NewGuid();

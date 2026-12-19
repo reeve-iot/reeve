@@ -229,15 +229,15 @@ public sealed partial class PluginPoolsController(
 
     private static PluginPoolResponse ToResponse(PluginPoolView view) =>
         new(
-            view.Id, view.Name, view.Connected, view.Since, view.ReplicaId, view.Build,
+            view.Id, view.Name, view.Connected, view.Since, view.Build,
             [.. view.Types.Select(ToResponse)],
-            view.RequiredProcesses, view.HostReplicaId, view.IsDefault, view.ApplicationId);
+            view.RequiredProcesses, view.IsDefault, view.ApplicationId);
 
     private static PluginPoolTypeResponse ToResponse(PluginPoolTypeView type) =>
         new(
             type.PluginTypeId, type.DisplayName,
             [.. type.Instances.Select(instance => new PluginPoolInstanceResponse(
-                instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId, instance.MoveRefusal))]);
+                instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId))]);
 
     private ObjectResult Refused(PluginPoolRefusedException exception)
     {
@@ -248,7 +248,6 @@ public sealed partial class PluginPoolsController(
                 or PoolRequestRefusals.RequiredProcessesInvalidCode => StatusCodes.Status400BadRequest,
             PoolRequestRefusals.PoolExistsCode or PoolRequestRefusals.PoolHasTypesCode
                 or PoolRequestRefusals.PoolDefaultChangedCode or PoolRequestRefusals.PoolNotDeployedCode => StatusCodes.Status409Conflict,
-            PoolRequestRefusals.PoolHostsUnreadableCode => StatusCodes.Status503ServiceUnavailable,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));
@@ -260,13 +259,11 @@ public sealed partial class PluginPoolsController(
         {
             PoolAssignmentRefusals.PoolUnknownCode => StatusCodes.Status404NotFound,
             PoolAssignmentRefusals.TypeNotOfferedCode or PoolAssignmentRefusals.TypeNotPooledCode
-                or PoolAssignmentRefusals.PoolNotConnectedCode or PoolAssignmentRefusals.NotPoolHostCode
+                or PoolAssignmentRefusals.PoolNotConnectedCode
                 or PoolAssignmentRefusals.PoolNotAnsweringCode or PoolAssignmentRefusals.VerificationRefusedCode
-                or PoolAssignmentRefusals.AssignmentChangedCode or PoolAssignmentRefusals.PoolInGraceCode
+                or PoolAssignmentRefusals.AssignmentChangedCode
                 or PoolAssignmentRefusals.EgressProxyNotConfiguredCode or FeatureManagedException.ErrorCode
                 or CapabilitySwitchedOffException.ErrorCode => StatusCodes.Status409Conflict,
-            PoolAssignmentRefusals.AssignmentUnconfirmedCode => StatusCodes.Status504GatewayTimeout,
-            _ when PoolAssignmentRefusals.IsForwardRefusal(exception.Code) => StatusCodes.Status503ServiceUnavailable,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));

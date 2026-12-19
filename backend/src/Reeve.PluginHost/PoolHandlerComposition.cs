@@ -6,17 +6,6 @@ namespace Reeve.PluginHost;
 
 internal static class PoolHandlerComposition
 {
-    public static void Register(
-        IPoolHandlers handlers,
-        PoolInstanceHost instances,
-        PoolTypeHost types,
-        IReadOnlyList<IPoolInstanceEndpoints> endpointSets,
-        IReadOnlyList<IPoolTypeEndpoints> typeEndpointSets)
-    {
-        RegisterInstanceSide(handlers, instances, endpointSets);
-        RegisterTypeSide(handlers, instances, types, typeEndpointSets);
-    }
-
     public static void RegisterInstanceSide(IPoolHandlers handlers, PoolInstanceHost instances, IReadOnlyList<IPoolInstanceEndpoints> endpointSets)
     {
         instances.Register(handlers);

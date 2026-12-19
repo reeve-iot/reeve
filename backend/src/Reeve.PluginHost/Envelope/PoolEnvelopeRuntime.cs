@@ -1,10 +1,13 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Lifecycle;
+using Reeve.PluginHost.Metrics;
 using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Types;
 
@@ -14,7 +17,7 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
 {
     private const string BusyText = "This pool replica is handling too many calls.";
 
-    private static readonly int Inbound = new PoolSessionOptions().MaxConcurrentInbound;
+    private static readonly int Inbound = PoolCallLimits.MaxConcurrentInbound;
 
     private readonly ILogger logger;
     private readonly EnvelopeDispatcher instanceDispatcher;
@@ -61,6 +64,8 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         var files = new PoolPluginFiles(filesDirectory, caller, clock, loggerFactory.CreateLogger<PoolPluginFiles>());
         var instances = new PoolInstanceHost(caller, files, clock, loggerFactory);
         var types = new PoolTypeHost(caller, files, instances, clock, loggerFactory);
+        var meters = new PluginMeterForwarder(caller, clock, loggerFactory.CreateLogger<PluginMeterForwarder>());
+        meters.Start();
         var instanceHandlers = new PoolHandlerRegistry();
         var scopeHandlers = new PoolHandlerRegistry();
         var lifecycleHandlers = new PoolHandlerRegistry();
@@ -69,7 +74,7 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         instanceHandlers.Seal();
         scopeHandlers.Seal();
         lifecycleHandlers.Seal();
-        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(new PoolInstanceRuntime(instances), new HostInstanceSpecs(caller, homes), PoolBuild.Current), types, [watch, types, instances, files, caller]);
+        return new PoolEnvelopeRuntime(instanceHandlers, scopeHandlers, lifecycleHandlers, homes, clock, loggerFactory.CreateLogger<PoolEnvelopeRuntime>(), new PoolLifecycle(new PoolInstanceRuntime(instances), new HostInstanceSpecs(caller, homes), PoolBuild.Current), types, [meters, watch, types, instances, files, caller]);
     }
 
     public async Task<CallResult> CallInstanceAsync(Guid instanceId, PoolCall call, CancellationToken cancellationToken) =>
@@ -79,6 +84,25 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
 
     public async Task<CallResult> CallScopeAsync(string pluginTypeId, Guid subjectId, PoolCall call, CancellationToken cancellationToken) =>
         Answer(await scopeDispatcher.RunAsync(ContextOf(call, subjectId, pluginTypeId), call.Payload, call.Deadline, cancellationToken).ConfigureAwait(false));
+
+    public async Task<CallResult> DescribeTypeAsync(TypeDescribe request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var build = new InstanceBuild(request.PluginTypeId, string.Empty, request.FilesDigest, 0, request.EntryPath);
+            var described = await Lifecycle.Instances.DescribeAsync(build, request.HomeReplicaId, cancellationToken).ConfigureAwait(false);
+            return new CallResult.Ok(JsonSerializer.SerializeToUtf8Bytes(described, PoolPluginJson.Default.PluginTypeDescriptor));
+        }
+        catch (PoolCallException exception)
+        {
+            return new CallResult.Failed(new Fault(exception.Code, exception.Message, exception.Data));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException and not OutOfMemoryException)
+        {
+            logger.LogWarning("A plugin type could not be described: {ExceptionType}.", exception.GetType().Name);
+            return new CallResult.Failed(new Fault(PoolCallCodes.HandlerFailed, "The plugin type could not be described.", new Dictionary<string, string>()));
+        }
+    }
 
     public async Task<CallResult> OpenScopeAsync(ReadOnlyMemory<byte> opening, bool describe, CancellationToken cancellationToken)
     {

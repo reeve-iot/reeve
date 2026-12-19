@@ -13,14 +13,12 @@ internal static class InertPooledFactories
 {
     public static PooledPluginFactories Create()
     {
-        var replicas = Substitute.For<IPoolReplicas>();
         return new PooledPluginFactories(
             InertTypeVerification.Instance,
             new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
             InertFileLists.Instance,
-            replicas,
             new FixedPoolAssignments(),
-            new PoolCalls(() => replicas),
+            new Reeve.Infrastructure.Plugins.Pools.PoolFailures(),
             new PooledBindings(),
             TimeProvider.System,
             null!,

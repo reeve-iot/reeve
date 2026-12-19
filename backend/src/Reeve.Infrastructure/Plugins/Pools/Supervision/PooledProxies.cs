@@ -1,5 +1,4 @@
 using Reeve.Cluster;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -22,8 +21,6 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
     private readonly Dictionary<string, long> observedAt = new(StringComparer.Ordinal);
     private readonly PoolObservationOrder order = new();
     private readonly List<(string PoolId, long Generation, TaskCompletionSource Signal)> generationWaiting = [];
-
-    public bool TableKnown => true;
 
     public IReadOnlyList<PooledFeedTarget> FeedTargets => Volatile.Read(ref feedTargets);
 
@@ -322,18 +319,4 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
         && PooledGrants.Allows(generations.Current, registry.FindRegistered(instance.PluginTypeId)?.Factory, instance.PluginTypeId, PluginPermissions.HttpEndpoints);
 
     private sealed record Held(string PoolId, GrainPooledInstance Instance);
-}
-
-internal sealed class CompositeRemotePlugins(IRemotePlugins forwarded, IRemotePlugins supervised) : IRemotePlugins
-{
-    public bool TableKnown => forwarded.TableKnown;
-
-    public RemotePlugin? Find(Guid instanceId) => supervised.Find(instanceId) ?? forwarded.Find(instanceId);
-
-    public IReadOnlyList<RemotePlugin> All()
-    {
-        var own = supervised.All();
-        var seen = own.Select(remote => remote.InstanceId).ToHashSet();
-        return [.. own, .. forwarded.All().Where(remote => !seen.Contains(remote.InstanceId))];
-    }
 }

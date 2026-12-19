@@ -13,7 +13,6 @@ public static class PoolRequestRefusals
     public const string PoolNotDeployedCode = "pool_not_deployed";
     public const string PoolUnknownCode = "pool_unknown";
     public const string PoolHasTypesCode = "pool_has_types";
-    public const string PoolHostsUnreadableCode = "pool_hosts_unreadable";
     public const string PoolDefaultChangedCode = "pool_default_changed";
 
     public const int NameMaxLength = 100;
@@ -43,9 +42,6 @@ public static class PoolRequestRefusals
 
     public static PluginPoolRefusedException PoolDefaultChanged() =>
         new(PoolDefaultChangedCode, "Another change of the default pool committed first. Reload the pools and try again.");
-
-    public static PluginPoolRefusedException PoolHostsUnreadable() =>
-        new(PoolHostsUnreadableCode, "The replicas that host the plugin pools cannot be read now, so this replica cannot say which pools are connected. Try again in a moment.");
 
     public static PluginPoolRefusedException PoolHasTypes(string poolId, IReadOnlyList<string> sortedTypeIds) =>
         new(PoolHasTypesCode, $"The pool '{poolId}' still holds the installed plugin types {NamedTypes(sortedTypeIds)}. Move them to another pool in Settings > Plugins > Pools, or uninstall them, before deleting it.");

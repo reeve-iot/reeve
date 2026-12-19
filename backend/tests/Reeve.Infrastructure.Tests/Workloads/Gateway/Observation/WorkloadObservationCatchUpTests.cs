@@ -622,7 +622,7 @@ public sealed class WorkloadObservationCatchUpTests
         {
             while (!catchUp.IsCompleted)
             {
-                await Spin.UntilAsync(() => catchUp.IsCompleted || DispatchHasCaughtUp(), PooledCluster.Guard,
+                await Spin.UntilAsync(() => catchUp.IsCompleted || DispatchHasCaughtUp(), RigWaits.Guard,
                     "the dispatch to apply every frame the reader read, or the catch-up to answer");
                 await StepAsync(catchUp, 1);
             }

@@ -51,7 +51,11 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
                 await RaiseFixtureAsync(sink, new CameraSignal(CameraSignalKind.Candidate, Candidate: "thrown-candidate"), "raise-throw");
                 throw new InvalidOperationException("webrtc refused after raise");
             case "gated":
-                cancellationToken.WaitHandle.WaitOne();
+                while (!cancellationToken.IsCancellationRequested)
+                {
+                    Thread.Sleep(5);
+                }
+
                 Probe("webrtc-saw-cancel");
                 WaitForFile(_config[CameraGateKey]);
                 break;

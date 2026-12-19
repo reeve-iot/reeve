@@ -72,23 +72,6 @@ public sealed class PoolRegistrationTests
     }
 
     [Fact]
-    public async Task The_type_forward_host_the_sender_and_the_relay_handler_are_built_from_the_real_registration()
-    {
-        await using var provider = BuildClusterProvider();
-
-        provider.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardHost>().Should().NotBeNull();
-        provider.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolTypeForward>()
-            .Should().BeOfType<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardSender>();
-        ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardRelayHandler>(provider).Should().NotBeNull();
-        provider.GetServices<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolTypeOperation>().Select(operation => operation.Name)
-            .Should().Contain(Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardOperations.PoolAssign)
-            .And.Contain(Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardOperations.PoolAssign);
-        provider.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>().Should().BeSameAs(provider.GetRequiredService<SystemAlertBus>());
-        provider.GetRequiredService<IPooledAlertSubscribers>().Should().BeOfType<PooledAlertSubscribers>();
-        provider.GetRequiredService<PooledBlockRuntime>().Scopes.Should().BeOfType<GrainTypeScopes>();
-    }
-
-    [Fact]
     public async Task The_workflow_block_facade_scope_is_built_from_the_real_registration_with_the_pool_runtime()
     {
         await using var provider = BuildLeaseProvider();
@@ -155,12 +138,10 @@ public sealed class PoolRegistrationTests
         var owner = new PooledPartsOwner(WiredTypeId, wiredAssemblyPath, "1.0.0", PluginManifestPermissions.Empty, declared);
         registrar.CommitMakingCurrent(owner, RegistryCommits.Immediate)(() => { });
         directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(wiredAssemblyPath))!));
-        var describing = new DescribingPool(new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts));
+        var described = new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts);
         var source = new PooledTypeSource(WiredTypeId, "1.0.0", wiredAssemblyPath, "a1b2c3", declared);
-        var replica = describing.Publish();
-        using var publication = provider.GetRequiredService<PoolReplicaDirectory>().Publish(replica, _ => { }, CancellationToken.None);
-        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, source, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(60));
-        refused.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
+        var refusal = provider.GetRequiredService<IPooledTypeJudge>().Judge(PoolIds.Default, source, described);
+        refusal!.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
         await registrar.Withdrawn(WiredTypeId).WaitAsync(TimeSpan.FromSeconds(60));
 
         var outcome = records.Read(WiredTypeId).Blocks!;
@@ -181,20 +162,6 @@ public sealed class PoolRegistrationTests
         public string AssemblyPath { get; }
 
         public void Dispose() => directory.Delete(recursive: true);
-    }
-
-    private sealed class DescribingPool(PluginTypeDescriptor answer) : IPoolCaller
-    {
-        public PoolReplica Publish() => new(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, this, CancellationToken.None);
-
-        public Task<TResponse> CallAsync<TRequest, TResponse>(
-            string target,
-            TRequest request,
-            JsonTypeInfo<TRequest> requestInfo,
-            JsonTypeInfo<TResponse> responseInfo,
-            PoolCallOptions options,
-            CancellationToken cancellationToken) =>
-            Task.FromResult((TResponse)(object)answer);
     }
 
     private static ServiceProvider BuildClusterProvider()

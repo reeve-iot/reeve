@@ -81,7 +81,7 @@ internal sealed class PoolClusterRig(ReeveApiFactory factory, Func<WebApplicatio
 
     public async Task<Pool> DeployAsync()
     {
-        var poolId = PoolDial.NewPoolId();
+        var poolId = $"pool-{Guid.NewGuid():N}"[..20];
         using var scope = Host.Services.CreateScope();
         var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var (row, token) = DeployedPoolRows.New(scope.ServiceProvider, poolId, poolId);

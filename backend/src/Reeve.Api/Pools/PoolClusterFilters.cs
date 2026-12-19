@@ -19,7 +19,7 @@ internal sealed class PoolClusterAuthentication : IEndpointFilter
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var http = context.HttpContext;
-        var limiter = http.RequestServices.GetRequiredService<PoolHandshakeRateLimiter>();
+        var limiter = http.RequestServices.GetRequiredService<PoolTokenRateLimiter>();
         var source = http.Connection.RemoteIpAddress?.ToString();
         if (await limiter.AcquireAsync(source, http.RequestAborted).ConfigureAwait(false) != HandshakeVerdict.Admitted)
         {

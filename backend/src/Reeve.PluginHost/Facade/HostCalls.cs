@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json.Serialization.Metadata;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
-using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -134,7 +133,7 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
             HostFaultCodes.CryptographyFailed => new System.Security.Cryptography.CryptographicException(exception.Message),
             HostFaultCodes.LimitReached => new HostLimitReachedException(exception.Message),
             PoolCallCodes.DeadlineExceeded => new TimeoutException(exception.Message),
-            PoolCallCodes.RequestTooLarge => new ArgumentException($"The value passed to {target} does not fit into one call of {PoolFrameCodec.MaxFrameBytes} bytes."),
+            PoolCallCodes.RequestTooLarge => new ArgumentException($"The value passed to {target} does not fit into one call of {PoolPayloadLimits.MaxEnvelopeBytes} bytes."),
             _ => new HostCallFailedException(target, exception.Code, exception.Message, data),
         };
     }

@@ -3,8 +3,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Auditing;
 using Reeve.Infrastructure.Plugins.Catalogue;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging.Declarations;
@@ -19,7 +21,7 @@ internal sealed record PooledTypeRefusal(string PoolId, string PluginTypeId, str
 
 internal interface IPooledTypeVerification
 {
-    Task EnsureAsync(PoolReplica replica, PooledTypeSource source, CancellationToken cancellationToken);
+    Task EnsureAsync(string poolId, PooledTypeSource source, CancellationToken cancellationToken);
 
     void Forget(string pluginTypeId);
 
@@ -37,13 +39,18 @@ internal interface IPooledTypeJudge
 
 internal sealed class PooledTypeVerification(
     TimeProvider timeProvider,
-    PoolCalls calls,
+    PoolFailures failures,
     IPluginFileLists lists,
     Func<PluginRuntimeRecords> records,
     IServiceScopeFactory scopeFactory,
+    Func<GrainPoolCallers> callers,
+    Func<IPoolObserverRegistrations> registrations,
+    string backendReplicaId,
     ILogger<PooledTypeVerification> logger) : IPooledTypeVerification, IPooledTypeJudge
 {
     public static readonly TimeSpan DescribeBudget = TimeSpan.FromSeconds(30);
+
+    public static readonly TimeSpan RegistrationWait = TimeSpan.FromSeconds(10);
 
     private static readonly HashSet<string> JudgingCodes =
     [
@@ -70,23 +77,23 @@ internal sealed class PooledTypeVerification(
     }
 
     private readonly Lock sync = new();
-    [SingleNodeState("The verification verdicts this process holds for the types of its own pool replicas, keyed by replica and declaration. A peer replica verifies against its own pools, and a restarted process starts with none and verifies each type again when it next uses it.")]
-    private readonly Dictionary<PoolReplicaId, Dictionary<string, Task>> verdicts = [];
+    [SingleNodeState("The verification verdicts this process holds for the types of the pools it verified against, keyed by pool and declaration. A peer replica verifies for itself, and a restarted process starts with none and verifies each type again when it next uses it.")]
+    private readonly Dictionary<string, Dictionary<string, Task>> verdicts = [];
     [SingleNodeState("The refusals this process raised for the declarations it verified, keyed by type, pool, file and declaration. A refusal is kept on this replica only: a peer replica refuses from its own verification, and the refusal ends when the type is registered again, released, a later verification of the same file and declaration passes in the same pool, or the process restarts.")]
     private readonly Dictionary<string, PooledTypeRefusal> refusals = new(StringComparer.Ordinal);
-    [SingleNodeState("The describe calls this process has open to its own pool replicas, so that the pool may read the files of the type it is verifying before the type is assigned to it. A peer replica serves its own pools, and a restarted process has none open.")]
+    [SingleNodeState("The describe calls this process has open to the pools, so that a pool may read the files of the type it is verifying from this replica before the type is assigned to it. A peer replica serves its own describes, and a restarted process has none open.")]
     private readonly Dictionary<(PoolReplicaId Replica, string TypeKey), int> describing = [];
     private readonly ConditionalWeakTable<PluginDeclaration, string> canonicalForms = new();
 
     public event Action<PooledTypeRefusal>? Refused;
 
-    public Task EnsureAsync(PoolReplica replica, PooledTypeSource source, CancellationToken cancellationToken)
+    public Task EnsureAsync(string poolId, PooledTypeSource source, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(replica);
+        ArgumentException.ThrowIfNullOrEmpty(poolId);
         ArgumentNullException.ThrowIfNull(source);
         Task shared;
         TaskCompletionSource? mine = null;
-        var key = KeyOf(source, replica);
+        var key = KeyOf(source, poolId);
         lock (sync)
         {
             if (refusals.TryGetValue(key, out var kept))
@@ -94,7 +101,7 @@ internal sealed class PooledTypeVerification(
                 return Task.FromException(Failure(kept, kept: true));
             }
 
-            var ofReplica = VerdictsOf(replica);
+            var ofReplica = VerdictsOf(poolId);
             if (!ofReplica.TryGetValue(key, out shared!))
             {
                 mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -104,7 +111,7 @@ internal sealed class PooledTypeVerification(
 
         if (mine is not null)
         {
-            _ = VerifyAsync(replica, source, key, mine);
+            _ = VerifyAsync(poolId, source, key, mine);
         }
 
         return shared.WaitAsync(cancellationToken);
@@ -182,40 +189,40 @@ internal sealed class PooledTypeVerification(
                 refusals.Remove(key);
             }
 
-            foreach (var ofReplica in verdicts.Values)
+            foreach (var ofPool in verdicts.Values)
             {
-                foreach (var key in ofReplica.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+                foreach (var key in ofPool.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToList())
                 {
-                    ofReplica.Remove(key);
+                    ofPool.Remove(key);
                 }
             }
         }
     }
 
-    private async Task VerifyAsync(PoolReplica replica, PooledTypeSource source, string key, TaskCompletionSource verdict)
+    private async Task VerifyAsync(string poolId, PooledTypeSource source, string key, TaskCompletionSource verdict)
     {
         PooledTypeRefusal? refusal = null;
         Exception? transient = null;
         try
         {
-            var answer = await DescribeAsync(replica, source).ConfigureAwait(false);
+            var answer = await DescribeAsync(poolId, source).ConfigureAwait(false);
             if (PluginDeclarations.FirstDifference(source.Declared, PluginDeclarations.Of(answer)) is { } difference)
             {
                 refusal = new PooledTypeRefusal(
-                    replica.PoolId,
+                    poolId,
                     source.PluginTypeId,
                     source.Version,
                     source.AssemblyPath,
                     PluginCallCodes.DeclarationMismatch,
                     PooledCallFailures.RefusedInPool(
-                        NativePluginRefusals.DeclarationMismatchProblem(source.PluginTypeId, source.Version, difference), replica.PoolId));
+                        NativePluginRefusals.DeclarationMismatchProblem(source.PluginTypeId, source.Version, difference), poolId));
             }
         }
         catch (PooledPluginCallException exception) when (JudgingCodes.Contains(exception.Code))
         {
             refusal = new PooledTypeRefusal(
-                replica.PoolId, source.PluginTypeId, source.Version, source.AssemblyPath, exception.Code,
-                PooledCallFailures.RefusedInPool(PoolCallLimits.CutMessage(exception.Message), replica.PoolId));
+                poolId, source.PluginTypeId, source.Version, source.AssemblyPath, exception.Code,
+                PooledCallFailures.RefusedInPool(PoolCallLimits.CutMessage(exception.Message), poolId));
         }
         catch (Exception exception)
         {
@@ -226,7 +233,7 @@ internal sealed class PooledTypeVerification(
         {
             lock (sync)
             {
-                _ = Drop(replica, key, verdict.Task);
+                _ = Drop(poolId, key, verdict.Task);
             }
 
             verdict.SetException(transient);
@@ -240,7 +247,7 @@ internal sealed class PooledTypeVerification(
             return;
         }
 
-        var outcome = Refuse(replica, key, verdict.Task, refusal);
+        var outcome = Refuse(poolId, key, verdict.Task, refusal);
         if (outcome == RefusalOutcome.Raised)
         {
             Report(refusal);
@@ -249,9 +256,9 @@ internal sealed class PooledTypeVerification(
         verdict.SetException(Failure(refusal, outcome != RefusalOutcome.NotKept));
     }
 
-    private async Task<PluginTypeDescriptor> DescribeAsync(PoolReplica replica, PooledTypeSource source)
+    private async Task<PluginTypeDescriptor> DescribeAsync(string poolId, PooledTypeSource source)
     {
-        var open = (replica.ReplicaId, source.PluginTypeId.ToLowerInvariant());
+        var open = (PoolHostObservers.IdOf(backendReplicaId, poolId), source.PluginTypeId.ToLowerInvariant());
         lock (sync)
         {
             describing[open] = describing.GetValueOrDefault(open) + 1;
@@ -259,7 +266,7 @@ internal sealed class PooledTypeVerification(
 
         try
         {
-            return await DescribeOpenAsync(replica, source).ConfigureAwait(false);
+            return await DescribeOpenAsync(poolId, source).ConfigureAwait(false);
         }
         finally
         {
@@ -277,61 +284,59 @@ internal sealed class PooledTypeVerification(
         }
     }
 
-    private async Task<PluginTypeDescriptor> DescribeOpenAsync(PoolReplica replica, PooledTypeSource source)
+    private async Task<PluginTypeDescriptor> DescribeOpenAsync(string poolId, PooledTypeSource source)
     {
-        if (replica.Lost.IsCancellationRequested)
+        var caller = callers().For(poolId);
+        if (!caller.IsConnected)
         {
-            throw calls.Failures.PoolNotRunningForVerification(source.PluginTypeId, replica.PoolId, calls.Failures.PoolEndedReason(replica.PoolId));
-        }
-
-        PluginFileList list;
-        try
-        {
-            list = await lists.OfAsync(source.AssemblyPath, replica.Lost).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (replica.Lost.IsCancellationRequested)
-        {
-            throw calls.Failures.PoolEndedDuringVerification(source.PluginTypeId, replica.PoolId);
+            throw failures.PoolNotRunningForVerification(source.PluginTypeId, poolId, "its client is not connected");
         }
 
         using var budget = new CancellationTokenSource(DescribeBudget, timeProvider);
-        using var bound = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, replica.Lost);
         try
         {
-            return await calls.CallAsync(
-                replica.ReplicaId,
-                LifecycleTargets.Describe,
-                new DescribeTypeRequest(list.EntryPath, source.PluginTypeId, list.Digest),
-                PoolPluginJson.Default.DescribeTypeRequest,
-                PoolPluginJson.Default.PluginTypeDescriptor,
-                new PoolCallOptions(DescribeBudget, Class: PoolCallClass.Urgent),
-                bound.Token).ConfigureAwait(false);
+            await AwaitRegistrationAsync(poolId, source.PluginTypeId, budget.Token).ConfigureAwait(false);
+            var list = await lists.OfAsync(source.AssemblyPath, budget.Token).ConfigureAwait(false);
+            return await caller.DescribeAsync(
+                new TypeDescribe(source.PluginTypeId, list.EntryPath, list.Digest, backendReplicaId), DescribeBudget, budget.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested)
+        {
+            throw failures.DescribeOverran(source.PluginTypeId, poolId, DescribeBudget);
         }
         catch (PoolCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)
         {
-            throw calls.Failures.PoolEndedDuringVerification(source.PluginTypeId, replica.PoolId);
+            throw failures.PoolEndedDuringVerification(source.PluginTypeId, poolId);
         }
         catch (PoolCallException exception) when (exception.Code == PoolCallCodes.DeadlineExceeded)
         {
-            throw calls.Failures.DescribeOverran(source.PluginTypeId, replica.PoolId, DescribeBudget);
-        }
-        catch (OperationCanceledException) when (budget.IsCancellationRequested || replica.Lost.IsCancellationRequested)
-        {
-            throw replica.Lost.IsCancellationRequested
-                ? calls.Failures.PoolEndedDuringVerification(source.PluginTypeId, replica.PoolId)
-                : calls.Failures.DescribeOverran(source.PluginTypeId, replica.PoolId, DescribeBudget);
+            throw failures.DescribeOverran(source.PluginTypeId, poolId, DescribeBudget);
         }
         catch (PoolCallException exception)
         {
-            throw calls.Failures.Map(exception, replica.PoolId);
+            throw failures.Map(exception, poolId);
         }
     }
 
-    private RefusalOutcome Refuse(PoolReplica replica, string key, Task verdict, PooledTypeRefusal refusal)
+    private async Task AwaitRegistrationAsync(string poolId, string pluginTypeId, CancellationToken cancellationToken)
+    {
+        using var bound = new CancellationTokenSource(RegistrationWait, timeProvider);
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, bound.Token);
+        try
+        {
+            await registrations().WhenRegisteredAsync(poolId, wait.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (bound.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw failures.PoolNotRegisteredForVerification(pluginTypeId, poolId);
+        }
+    }
+
+    private RefusalOutcome Refuse(string poolId, string key, Task verdict, PooledTypeRefusal refusal)
     {
         lock (sync)
         {
-            if (!Drop(replica, key, verdict))
+            if (!Drop(poolId, key, verdict))
             {
                 return RefusalOutcome.NotKept;
             }
@@ -390,33 +395,23 @@ internal sealed class PooledTypeVerification(
         }
     }
 
-    private Dictionary<string, Task> VerdictsOf(PoolReplica replica)
+    private Dictionary<string, Task> VerdictsOf(string poolId)
     {
-        if (verdicts.TryGetValue(replica.ReplicaId, out var existing))
+        if (!verdicts.TryGetValue(poolId, out var existing))
         {
-            return existing;
+            verdicts[poolId] = existing = new Dictionary<string, Task>(StringComparer.Ordinal);
         }
 
-        var created = new Dictionary<string, Task>(StringComparer.Ordinal);
-        verdicts[replica.ReplicaId] = created;
-        var replicaId = replica.ReplicaId;
-        _ = replica.Lost.Register(() =>
-        {
-            lock (sync)
-            {
-                verdicts.Remove(replicaId);
-            }
-        });
-        return created;
+        return existing;
     }
 
-    private bool Drop(PoolReplica replica, string key, Task verdict)
+    private bool Drop(string poolId, string key, Task verdict)
     {
-        if (verdicts.TryGetValue(replica.ReplicaId, out var ofReplica)
-            && ofReplica.TryGetValue(key, out var current)
+        if (verdicts.TryGetValue(poolId, out var ofPool)
+            && ofPool.TryGetValue(key, out var current)
             && ReferenceEquals(current, verdict))
         {
-            return ofReplica.Remove(key);
+            return ofPool.Remove(key);
         }
 
         return false;
@@ -426,8 +421,6 @@ internal sealed class PooledTypeVerification(
         PooledCallFailures.Verification(refusal.Code, kept ? $"{refusal.Problem} {KeptUntil}" : refusal.Problem);
 
     private static string KeyPrefix(string pluginTypeId) => pluginTypeId.ToLowerInvariant() + "\n";
-
-    private string KeyOf(PooledTypeSource source, PoolReplica replica) => KeyOf(source, replica.PoolId);
 
     private string KeyOf(PooledTypeSource source, string poolId) =>
         KeyPrefix(source.PluginTypeId) + poolId + "\n" + source.AssemblySha256.ToLowerInvariant() + "\n" + canonicalForms.GetValue(source.Declared, PluginDeclarations.Canonical);

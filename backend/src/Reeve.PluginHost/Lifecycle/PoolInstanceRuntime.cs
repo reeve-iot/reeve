@@ -13,9 +13,9 @@ internal sealed class PoolInstanceRuntime(PoolInstanceHost instances) : IInstanc
     public async Task<InstanceCapabilities> CreateAsync(CreateInstanceRequest spec, CancellationToken cancellationToken) =>
         (await instances.CreateAsync(spec, cancellationToken).ConfigureAwait(false)).Capabilities;
 
-    public async Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, CancellationToken cancellationToken) =>
+    public async Task<PluginTypeDescriptor?> DescribeAsync(InstanceBuild build, string? home, CancellationToken cancellationToken) =>
         build is { EntryPath: { } entry, FilesDigest: { } digest }
-            ? await instances.DescribeAsync(new DescribeTypeRequest(entry, build.PluginTypeId, digest), cancellationToken).ConfigureAwait(false)
+            ? await instances.DescribeAsync(new DescribeTypeRequest(entry, build.PluginTypeId, digest), cancellationToken, home).ConfigureAwait(false)
             : null;
 
     public async Task<PluginHealthReport> StartAsync(Guid instanceId, CancellationToken cancellationToken) =>

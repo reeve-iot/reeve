@@ -46,7 +46,6 @@ public sealed partial class PluginHealthView(
     TimeProvider time,
     PoolAbsenceRule poolAbsence,
     PoolFailures poolFailures,
-    IPoolAlertFacts poolFacts,
     ILogger<PluginHealthView> logger) : IPluginHealthView
 {
     public const string DisabledMessage = "The instance is disabled.";
@@ -69,7 +68,6 @@ public sealed partial class PluginHealthView(
             ? await ReadLiveReportAsync(enabled, cancellationToken).ConfigureAwait(false)
             : PublishedHealthOf(read);
         var reportTimes = read is null ? null : ReportTimesOf(read);
-        var awayPools = read is null ? null : await ReadAwayPoolsAsync(read, cancellationToken).ConfigureAwait(false);
         var rowsByInstance = await ReadRowsAsync(enabled, cancellationToken).ConfigureAwait(false);
         var standingFaults = live ? plugins.StandingFaults().ToDictionary(fault => fault.InstanceId) : null;
         foreach (var instance in enabled)
@@ -86,38 +84,19 @@ public sealed partial class PluginHealthView(
                 rows.Select(row => new WorkloadHealthFact(row.WorkloadId, row.State, row.StateMessage)).ToArray(),
                 new SessionFact(session.Reading, session.SessionRows.Select(row => row.State).ToArray()),
                 awaitingFirstReport: picked.ReplicaId is null && time.GetUtcNow() - instance.UpdatedAtUtc < FirstReportGrace,
-                poolNotRunningText: PoolNotRunningText(instance, standingFaults, awayPools));
+                poolNotRunningText: PoolNotRunningText(instance, standingFaults));
         }
 
         return result;
     }
 
-    private string? PoolNotRunningText(
-        PluginInstance instance, Dictionary<Guid, StandingPluginFault>? standingFaults, IReadOnlySet<string>? awayPools)
+    private string? PoolNotRunningText(PluginInstance instance, Dictionary<Guid, StandingPluginFault>? standingFaults)
     {
         if (poolAbsence.IsUnplaced(instance.PluginTypeId))
             return PooledCallFailures.TypeUnplacedText(instance.PluginTypeId);
-        if (standingFaults is not null)
-            return poolAbsence.Of(instance.PluginTypeId, standingFaults.GetValueOrDefault(instance.Id)) is { } absence
-                ? poolFailures.PoolNotRunningHealth(absence.PoolId, absence.Presence)
-                : null;
-        return awayPools is not null && poolAbsence.PooledPoolOf(instance.PluginTypeId) is { } poolId && awayPools.Contains(poolId)
-            ? poolFailures.NoReplicaHostsHealth(poolId)
+        return standingFaults is not null && poolAbsence.Of(instance.PluginTypeId, standingFaults.GetValueOrDefault(instance.Id)) is { } absence
+            ? poolFailures.PoolNotRunningHealth(absence.PoolId)
             : null;
-    }
-
-    private async Task<IReadOnlySet<string>?> ReadAwayPoolsAsync(ReplicaRoster read, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var facts = await poolFacts.ReadAsync(cancellationToken).ConfigureAwait(false);
-            return ClusterPoolAbsence.Of(facts, read, time.GetUtcNow()).Select(away => away.PoolId).ToHashSet(StringComparer.Ordinal);
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "The pools could not be read; no instance reads a pool as its cause.");
-            return null;
-        }
     }
 
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<PluginInstanceHealthStatus>>> ReadLiveReportAsync(

@@ -7,7 +7,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class WorkloadHostEndpoints(HostEndpoints endpoints, IPoolHostRule poolHostRule) : IPoolHostEndpoints
+internal sealed class WorkloadHostEndpoints(HostEndpoints endpoints, IPooledCopyRule poolHostRule) : IPoolHostEndpoints
 {
     public void Register(IPoolHandlers session, PoolReplicaId replicaId)
     {

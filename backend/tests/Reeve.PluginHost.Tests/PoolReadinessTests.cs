@@ -11,36 +11,20 @@ public sealed class PoolReadinessTests : IDisposable
     public void Dispose() => directory.Dispose();
 
     [Fact]
-    public void The_marker_exists_only_while_the_session_is_connected_and_the_silo_is_active()
+    public void The_marker_exists_only_while_the_silo_is_active()
     {
         var marker = new PoolReadyMarker(directory.Combine("ready"));
         var readiness = new PoolReadiness(marker);
 
-        using (var session = readiness.SessionConnected())
+        File.Exists(marker.Path).Should().BeFalse("the silo is not active yet");
+        using (var silo = readiness.SiloActive())
         {
-            File.Exists(marker.Path).Should().BeFalse("the silo is not active yet");
-            using (var silo = readiness.SiloActive())
-            {
-                File.Exists(marker.Path).Should().BeTrue();
-            }
-
-            File.Exists(marker.Path).Should().BeFalse("the silo stopped");
-            using var again = readiness.SiloActive();
             File.Exists(marker.Path).Should().BeTrue();
         }
 
-        File.Exists(marker.Path).Should().BeFalse("the session ended");
-    }
-
-    [Fact]
-    public void An_active_silo_without_a_session_is_not_ready()
-    {
-        var marker = new PoolReadyMarker(directory.Combine("ready"));
-        var readiness = new PoolReadiness(marker);
-
-        using var silo = readiness.SiloActive();
-
-        File.Exists(marker.Path).Should().BeFalse();
+        File.Exists(marker.Path).Should().BeFalse("the silo stopped");
+        using var again = readiness.SiloActive();
+        File.Exists(marker.Path).Should().BeTrue();
     }
 
     [Fact]
@@ -48,7 +32,6 @@ public sealed class PoolReadinessTests : IDisposable
     {
         var marker = new PoolReadyMarker(directory.Combine("ready"));
         var readiness = new PoolReadiness(marker);
-        using var session = readiness.SessionConnected();
         var first = readiness.SiloActive();
         first.Dispose();
         using var second = readiness.SiloActive();
@@ -63,7 +46,6 @@ public sealed class PoolReadinessTests : IDisposable
     {
         var readiness = new PoolReadiness(null);
 
-        using var session = readiness.SessionConnected();
         using var silo = readiness.SiloActive();
 
         Directory.GetFiles(directory.Root).Should().BeEmpty();

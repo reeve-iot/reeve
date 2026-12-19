@@ -23,9 +23,9 @@ internal sealed class RecordingTypeVerification : IPooledTypeVerification
         return hold;
     }
 
-    public async Task EnsureAsync(PoolReplica replica, PooledTypeSource source, CancellationToken cancellationToken)
+    public async Task EnsureAsync(string poolId, PooledTypeSource source, CancellationToken cancellationToken)
     {
-        if (holds.TryRemove(replica.PoolId, out var hold))
+        if (holds.TryRemove(poolId, out var hold))
         {
             hold.Arrived();
             await hold.Released.WaitAsync(HangGuard, cancellationToken).ConfigureAwait(false);

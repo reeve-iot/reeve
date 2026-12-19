@@ -28,7 +28,6 @@ public interface IPluginInstanceManager
 
     IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances();
 
-    bool RemoteTableUnknown => false;
 
     string? GetLoadedAssemblyPath(Guid instanceId) => null;
 

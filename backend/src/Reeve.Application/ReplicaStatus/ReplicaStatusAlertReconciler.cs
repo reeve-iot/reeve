@@ -43,7 +43,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
 
     private sealed record Evidence(
         IReadOnlyList<ReplicaStatusReport> Reports, IReadOnlyList<string> Silent, IReadOnlyList<ReplicaRefusal> Refusals,
-        IReadOnlyList<AwayPool> AwayPools, IReadOnlySet<string> ConnectingPoolIds, IReadOnlySet<string> RequiredPoolIds)
+        IReadOnlySet<string> RequiredPoolIds)
     {
         public ReplicaStatusReport? LatestReferenceScan { get; } = Reports.Where(report => report.UnresolvedSecretReferences is not null)
             .OrderByDescending(report => report.UnresolvedSecretReferencesScannedAtUtc ?? DateTimeOffset.MinValue)
@@ -53,7 +53,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
         public bool MayClear(OpenAlertRef alert) => alert.Kind == StartRefused || (Silent.Count == 0 && alert.Kind switch
         {
             LoadFault => Reports.All(report => report.PluginFaultsKnown),
-            PoolNotConnected => Reports.All(report => report.PluginFaultsKnown && report.PoolsNotConnected is not null && report.PoolClientFaults is not null),
+            PoolNotConnected => Reports.All(report => report.PoolClientFaults is not null),
             ProviderUnhealthy => Reports.All(report => report.SecretProvidersKnown),
             ReferencesUnresolved => Reports.Count > 0 && Reports.All(report => report.UnresolvedSecretReferences is not null)
                 && RaisedAt(alert) is { } raised
@@ -115,11 +115,9 @@ public sealed partial class ReplicaStatusAlertReconciler(
         {
             var roster = await rosterReader.ReadAsync(cancellationToken).ConfigureAwait(false);
             var reportsClientFaults = roster.Reports.Values.Any(report => report.PoolClientFaults is { Count: > 0 });
-            var facts = roster.Clustered || reportsClientFaults ? await poolFacts.ReadAsync(cancellationToken).ConfigureAwait(false) : null;
+            var facts = reportsClientFaults ? await poolFacts.ReadAsync(cancellationToken).ConfigureAwait(false) : null;
             return new Evidence(roster.Reports.Values.OrderBy(report => report.ReplicaId, StringComparer.Ordinal).ToList(), SilentReplicas(roster),
                 roster.Refusals.Values.OrderBy(refusal => refusal.ReplicaId, StringComparer.Ordinal).ToList(),
-                facts is null ? [] : ClusterPoolAbsence.Of(facts, roster, clock.UtcNow),
-                facts is null || !roster.Clustered ? new HashSet<string>(StringComparer.Ordinal) : facts.ConnectingPools.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal),
                 facts is null ? new HashSet<string>(StringComparer.Ordinal) : facts.ConnectingPools.Where(pool => pool.RequiredProcesses > 0).Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal));
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -148,7 +146,6 @@ public sealed partial class ReplicaStatusAlertReconciler(
 
         await AddLoadFaultsAsync(desired, reports, cancellationToken).ConfigureAwait(false);
         var everywhere = PoolsLostEverywhere(evidence, now);
-        AddPoolsNotConnected(desired, evidence, everywhere);
         AddPoolClientFaults(desired, evidence, now, everywhere);
         AddUnhealthyProviders(desired, reports);
         AddUnresolvedReferences(desired, evidence, open, now);
@@ -192,10 +189,6 @@ public sealed partial class ReplicaStatusAlertReconciler(
         }
     }
 
-    private static IEnumerable<(string ReplicaId, PoolNotConnectedStatus Pool)> NotConnectedReports(Evidence evidence) =>
-        evidence.Reports.SelectMany(report => (report.PoolsNotConnected ?? []).Select(pool => (report.ReplicaId, Pool: pool)))
-            .Where(item => !evidence.ConnectingPoolIds.Contains(item.Pool.PoolId));
-
     private static IEnumerable<(string ReplicaId, PoolClientFaultStatus Fault)> AgedClientFaults(Evidence evidence, DateTimeOffset now) =>
         evidence.Reports.SelectMany(report => (report.PoolClientFaults ?? [])
             .Where(fault => evidence.RequiredPoolIds.Contains(fault.PoolId) && now - fault.SinceUtc >= PoolClientFaultText.AlertAfter)
@@ -204,49 +197,14 @@ public sealed partial class ReplicaStatusAlertReconciler(
     private static HashSet<string> PoolsLostEverywhere(Evidence evidence, DateTimeOffset now)
     {
         var serving = evidence.Reports.Where(report => !report.SafeMode).Select(report => report.ReplicaId).ToHashSet(StringComparer.Ordinal);
-        var everywhere = evidence.AwayPools.Where(away => away.RequiredProcesses > 0).Select(away => away.PoolId).ToHashSet(StringComparer.Ordinal);
-        var cut = NotConnectedReports(evidence).Select(item => (item.ReplicaId, item.Pool.PoolId))
-            .Concat(AgedClientFaults(evidence, now).Select(item => (item.ReplicaId, item.Fault.PoolId)));
-        foreach (var group in cut.GroupBy(item => item.PoolId, StringComparer.Ordinal))
+        var everywhere = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in AgedClientFaults(evidence, now).GroupBy(item => item.Fault.PoolId, StringComparer.Ordinal))
         {
             if (serving.Count > 0 && serving.IsSubsetOf(group.Select(item => item.ReplicaId)))
                 everywhere.Add(group.Key);
         }
 
         return everywhere;
-    }
-
-    private static void AddPoolsNotConnected(Dictionary<string, Desired> desired, Evidence evidence, IReadOnlySet<string> everywhere)
-    {
-        foreach (var group in NotConnectedReports(evidence).GroupBy(item => item.Pool.PoolId, StringComparer.Ordinal))
-        {
-            var replicas = group.Select(item => item.ReplicaId).Distinct(StringComparer.Ordinal).ToArray();
-            var endedAt = group.Select(item => item.Pool.LastSessionEndedAtUtc).Max();
-            Add(desired, PoolNotConnected, new() { ["poolId"] = group.Key },
-                kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
-                {
-                    ["pool"] = group.Key,
-                    ["replicas"] = string.Join(", ", replicas),
-                    ["since"] = endedAt is { } ended
-                        ? $"it was last available until {ended:u}"
-                        : "it has not been available since the backend started",
-                    ["waiting"] = group.Max(item => item.Pool.WaitingInstances).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                }),
-                new PoolAlertMetadata(replicas, group.Key, everywhere.Contains(group.Key)), ApplicationJsonContext.Default.PoolAlertMetadata);
-        }
-
-        foreach (var away in evidence.AwayPools.Where(pool => pool.RequiredProcesses > 0))
-        {
-            Add(desired, PoolNotConnected, new() { ["poolId"] = away.PoolId },
-                kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
-                {
-                    ["pool"] = away.PoolId,
-                    ["replicas"] = "any replica",
-                    ["since"] = ClusterPoolAbsence.NoHostText,
-                    ["waiting"] = away.WaitingInstances.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                }),
-                new PoolAlertMetadata([], away.PoolId, true), ApplicationJsonContext.Default.PoolAlertMetadata);
-        }
     }
 
     private static void AddPoolClientFaults(Dictionary<string, Desired> desired, Evidence evidence, DateTimeOffset now, IReadOnlySet<string> everywhere)

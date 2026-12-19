@@ -18,10 +18,7 @@ public sealed class InstallPlacementAcrossReplicasTests(ClusterAcceptanceFactory
         try
         {
             var pool = await rig.CreatePoolAsync();
-            var process = rig.StartProcess(rig.BridgeB, pool);
-            await Task.WhenAll(
-                rig.InstallAsync(PoolHostArrangement.PluginTypeId, pool.Id),
-                rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
+            await rig.InstallAsync(PoolHostArrangement.PluginTypeId, pool.Id);
 
             var instanceId = await rig.CreateInstanceAsync(enabled: true);
 

@@ -312,20 +312,18 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         coordination.IsClustered.Returns(clustered);
         _recorder = new PluginInstanceOutageRecorder(
             _records, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), coordination,
-            new PoolHostRule(coordination, Substitute.For<IPoolReplicas>(), assignments),
+            new PooledCopyRule(coordination, assignments),
             NullLogger<PluginInstanceOutageRecorder>.Instance);
     }
 
     private static PooledPluginFactory PooledType(IPoolAssignments assignments)
     {
-        var replicas = Substitute.For<IPoolReplicas>();
         var descriptor = new PluginTypeDescriptor(
             TypeId,
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),
             new PluginPartsDescriptor([], [], []));
         return PooledFactories.Of(
-            descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), replicas, new PoolCalls(() => replicas),
-            new PooledBindings(), TimeProvider.System, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3),
+            descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), new PooledBindings(), TimeProvider.System, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3),
             PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000, assignments: assignments);
     }
 

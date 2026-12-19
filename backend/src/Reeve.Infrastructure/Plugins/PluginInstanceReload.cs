@@ -13,7 +13,6 @@ internal sealed class PluginInstanceReload(
     PluginInstanceManager.InstanceLane lane, PluginInstanceManager.LaneOperation op)
 {
     private readonly CancellationToken cancellationToken = op.StartToken;
-    private readonly bool forMove = op.Kind == PluginInstanceManager.LaneRequestKind.ReloadForPool;
 
     internal async Task<PluginInstanceManager.CallExit> RunAsync()
     {
@@ -71,10 +70,7 @@ internal sealed class PluginInstanceReload(
     private PluginInstanceManager.CallExit RefuseReload(
         string? version, string reason, string occurrenceReason, bool hostUpgradeCures, bool repeatsOnBoot, bool carriesVersion = false)
     {
-        if (forMove)
-            owner.RuntimeRecords.RecordOccurrenceUnlessRepeated(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
-        else
-            owner.RuntimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
+        owner.RuntimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
         if (hostUpgradeCures)
             owner.MarkHostUpgradeRequired(instanceId, reason);
         var refusal = CallResult.Failed.Refusal(reason, version, repeatsOnBoot, hostUpgradeCures);
@@ -108,7 +104,7 @@ internal sealed class PluginInstanceReload(
     private async Task<PluginInstanceManager.CallExit?> JudgePooledTargetAsync(
         PooledPluginFactory pooled, string? judgeAt, string? compatibilityWarning)
     {
-        if (owner.PoolHostRule.HoldsFor(pooled.PluginTypeId) || pooled.AssignedPool is not { } assignedPool)
+        if (pooled.AssignedPool is not { } assignedPool)
             return null;
 
         try
@@ -135,13 +131,6 @@ internal sealed class PluginInstanceReload(
             var refusal = PluginInstanceManager.StartRefusalOf(verdict, compatibilityWarning);
             return RefuseReload(
                 judgeAt, refusal.Failure, refusal.Occurrence!, refusal.HostUpgradeCures, repeatsOnBoot: true);
-        }
-        catch (PooledPluginCallException noPool)
-            when (forMove && PooledCallFailures.MetNoPoolOrLostIt(noPool))
-        {
-            return RefuseReload(
-                judgeAt, noPool.Message, noPool.Message, hostUpgradeCures: false,
-                repeatsOnBoot: false);
         }
         catch (Exception ex) when (!owner.IsCallerCancellation(ex, cancellationToken))
         {

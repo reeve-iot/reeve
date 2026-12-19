@@ -16,7 +16,7 @@ public sealed class PoolInstanceGateTests
     [Fact]
     public async Task A_second_instance_starts_calls_while_the_first_has_many_of_every_kind()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new ParkingPeer(pair.B);
         await pair.StartAsync();
         using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
@@ -78,7 +78,7 @@ public sealed class PoolInstanceGateTests
         private readonly List<(Guid Instance, int Count, TaskCompletionSource Signal)> waiting = [];
         private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public ParkingPeer(PoolSession session)
+        public ParkingPeer(IPoolHandlers session)
         {
             session.Handle(BaselineTargets.Protect, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, async (request, _, _) =>
             {

@@ -11,12 +11,8 @@ public sealed class PluginPoolsOptions
 {
     public const string SectionName = "Plugins:Pools";
 
-    public int HeartbeatSeconds { get; set; } = PoolLiveness.DefaultHeartbeatSeconds;
-
     public PoolEgressProxyOptions? EgressProxy { get; set; }
 
-    public TimeSpan SessionGrace() =>
-        TimeSpan.FromSeconds(HeartbeatSeconds) * PoolLiveness.Multiple + PoolDeadlines.SessionEndExit;
 }
 
 public sealed class PoolEgressProxyOptions
@@ -59,11 +55,6 @@ internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) 
         if (configuration.GetSection(ManagedPoolsSection).Exists())
         {
             failures.Add(LeftoverManagedPoolsText);
-        }
-
-        if (options.HeartbeatSeconds is < 1 or > 30)
-        {
-            failures.Add($"{PluginPoolsOptions.SectionName}:{nameof(PluginPoolsOptions.HeartbeatSeconds)} must be between 1 and 30 seconds.");
         }
 
         ValidateEgressProxy(failures, options.EgressProxy);

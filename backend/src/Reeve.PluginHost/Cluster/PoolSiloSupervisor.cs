@@ -70,7 +70,7 @@ internal sealed partial class PoolSiloSupervisor(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool has no Orleans silo: {Reason}. The next attempt is in {DelayMilliseconds} ms. The session of the pool runs on meanwhile.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool has no Orleans silo: {Reason}. The next attempt is in {DelayMilliseconds} ms.")]
     private static partial void LogAttemptFailed(ILogger logger, string reason, long delayMilliseconds);
 
     private abstract record SiloAttempt

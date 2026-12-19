@@ -143,7 +143,7 @@ internal sealed partial class InstanceLifecycle(
     {
         try
         {
-            return new TypeDescription.Described(await BoundAsync(token => runtime.DescribeAsync(build, token)).ConfigureAwait(true));
+            return new TypeDescription.Described(await BoundAsync(token => runtime.DescribeAsync(build, null, token)).ConfigureAwait(true));
         }
         catch (PoolCallException exception) when (DescribeFaults.Judges(exception.Code))
         {

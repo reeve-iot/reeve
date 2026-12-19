@@ -15,7 +15,7 @@ public sealed class PoolInstanceMarkedBlockingTests
     [Fact]
     public async Task A_describe_whose_block_registration_blocks_in_its_constructor_answers_its_cancellation_and_frees_the_slot()
     {
-        await using var rig = await PoolRig.StartAsync(sessionOptions: new PoolSessionOptions { MaxConcurrentInbound = 1 });
+        await using var rig = await PoolRig.StartAsync(maxInbound: 1);
         var bystander = Guid.NewGuid();
         await rig.CreateAsync(rig.CreateRequest(bystander));
         using var probe = new ProbeFile();

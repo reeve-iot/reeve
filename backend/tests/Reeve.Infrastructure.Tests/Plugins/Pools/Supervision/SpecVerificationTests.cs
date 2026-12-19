@@ -31,10 +31,13 @@ public sealed class SpecVerificationTests
         var provider = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
         verification = new PooledTypeVerification(
             TimeProvider.System,
-            new PoolCalls(() => Substitute.For<IPoolReplicas>()),
+            new Reeve.Infrastructure.Plugins.Pools.PoolFailures(),
             Substitute.For<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists>(),
             () => TestPluginRuntimeRecords.Create(),
             provider.GetRequiredService<IServiceScopeFactory>(),
+            () => throw new InvalidOperationException("A judgement describes nothing."),
+            () => throw new InvalidOperationException("A judgement registers nothing."),
+            "test-replica",
             NullLogger<PooledTypeVerification>.Instance);
         verification.Refused += raised.Add;
     }

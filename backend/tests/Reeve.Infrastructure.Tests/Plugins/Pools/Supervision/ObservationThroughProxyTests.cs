@@ -32,9 +32,8 @@ public sealed class ObservationThroughProxyTests
 
     public ObservationThroughProxyTests()
     {
-        var replicas = Substitute.For<IPoolReplicas>();
         var bindings = new PooledBindings();
-        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), bindings, TimeProvider.System)
+        var factory = PooledFactories.FactoriesOver(bindings, TimeProvider.System)
             .Create(Type, "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },
@@ -46,7 +45,7 @@ public sealed class ObservationThroughProxyTests
         var proxies = new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
         proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, Incarnation, Running())], ObservationStamps.Fixed));
         manager = SupervisionManagers.Build(TestPluginRuntimeRecords.Create(), remote: proxies);
-        router = new PluginDataFrameRouter(manager, () => Substitute.For<IPoolHostRefusals>());
+        router = new PluginDataFrameRouter(manager);
     }
 
     [Fact]
@@ -80,6 +79,8 @@ public sealed class ObservationThroughProxyTests
 
     private sealed class Recording : IPoolGrains
     {
+        public Task<CallResult> DescribeAsync(string poolId, TypeDescribe request) => Task.FromResult<CallResult>(new CallResult.NotRunning());
+
         public Task FeedAsync(Guid instanceId, FeedDelivery delivery) => Task.CompletedTask;
 
         public List<(PoolCallRoute Route, PoolCall Call)> Calls { get; } = [];

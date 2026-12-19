@@ -19,4 +19,8 @@ public interface IPoolSupervisorGrain : IGrainWithStringKey
     [ResponseTimeout(Supervision.SupervisorTimings.OperateCeiling)]
     [Alias("Operate")]
     Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation, long generation);
+
+    [ResponseTimeout(Envelope.EnvelopeTimeouts.ResponseCeiling)]
+    [Alias("Describe")]
+    Task<CallResult> Describe(TypeDescribe request);
 }

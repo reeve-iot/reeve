@@ -20,10 +20,10 @@ public sealed class PluginPoolStateReconciler(ReconcileDbContextFactory dbFactor
 
     internal ReconcileResult ResultOf(PluginPoolState state) => new(state)
     {
-        Deferred = (_, superseded) =>
+        Deferred = (_, _) =>
         {
             services.GetRequiredService<IPoolClientIntake>().Offer();
-            return services.GetRequiredService<IExternalPoolSessions>().CloseRevokedAsync(state.TokenHashes, superseded);
+            return Task.CompletedTask;
         },
     };
 }

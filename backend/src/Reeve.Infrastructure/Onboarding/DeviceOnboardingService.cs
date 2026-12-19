@@ -335,15 +335,6 @@ public sealed partial class DeviceOnboardingService : IDeviceOnboardingService
         {
             throw;
         }
-        catch (Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException ex)
-            when (Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardCodes.RanNothing(ex.Code))
-        {
-            _logger.LogWarning(
-                "Onboarding commission for session {SessionId} (instance {InstanceId}, kind {Kind}) was not run: {Code}.",
-                session.Id, session.PluginInstanceId, session.Kind, ex.Code);
-            await FailAsync(session, OnboardingFailureKind.Retryable, $"the plugin host did not take the commission ({ex.Code})", ct).ConfigureAwait(false);
-            return (null, CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false)));
-        }
         catch (TimeoutException)
         {
             _logger.LogWarning(

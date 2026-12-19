@@ -35,9 +35,8 @@ public sealed class PoolReconnectTests
 
     public PoolReconnectTests()
     {
-        var replicas = Substitute.For<IPoolReplicas>();
         var bindings = new PooledBindings();
-        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), bindings, TimeProvider.System)
+        var factory = PooledFactories.FactoriesOver(bindings, TimeProvider.System)
             .Create(Type, "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },
@@ -112,6 +111,8 @@ public sealed class PoolReconnectTests
 
     private sealed class Roster : IPoolClientRoster
     {
+        public DateTimeOffset? SinceOf(string poolId) => null;
+
         private readonly ConnectedPool pool = new(PoolId, Substitute.For<IClusterClient>());
 
         public bool Connected_ { get; set; } = true;

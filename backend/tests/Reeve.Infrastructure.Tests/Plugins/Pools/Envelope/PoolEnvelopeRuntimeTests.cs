@@ -105,7 +105,7 @@ public sealed class PoolEnvelopeRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Each_kind_of_grain_answers_busy_beyond_the_inbound_limit_of_a_session_and_serves_again_when_a_call_ends()
     {
-        var limit = new PoolSessionOptions().MaxConcurrentInbound;
+        var limit = PoolCallLimits.MaxConcurrentInbound;
         var release = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new SemaphoreSlim(0);
         var instances = new PoolHandlerRegistry();

@@ -38,7 +38,6 @@ public sealed class EndpointPluginAuthorizationTests : IAsyncLifetime
         builder.Logging.ClearProviders();
         builder.Services.AddRouting();
         builder.Services.AddSingleton(Substitute.For<IPluginInstanceManager>());
-        builder.Services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>(Reeve.Tests.Shared.FixedPoolHostRefusals.Never());
         builder.Services.AddSingleton<IReadOnlyDictionary<string, ClaimsPrincipal>>(_callers);
         builder.Services
             .AddAuthentication(PatAuthenticationDefaults.CookieOrPatSchemeName)

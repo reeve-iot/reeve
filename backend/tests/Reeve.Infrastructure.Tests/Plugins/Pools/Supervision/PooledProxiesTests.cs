@@ -27,28 +27,14 @@ public sealed class PooledProxiesTests
 
     public PooledProxiesTests()
     {
-        var replicas = Substitute.For<IPoolReplicas>();
-        var calls = new PoolCalls(() => replicas);
         var bindings = new PooledBindings();
-        var factory = PooledFactories.FactoriesOver(replicas, calls, bindings, TimeProvider.System).Create(Type, "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration);
+        var factory = PooledFactories.FactoriesOver(bindings, TimeProvider.System).Create(Type, "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
         proxies = new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
-    }
-
-    [Fact]
-    public void A_running_instance_of_the_pool_gets_a_proxy_every_replica_can_find_with_the_health_the_supervisor_observed()
-    {
-        proxies.Apply(Pool, Observed(Running(7, InstanceHealthStatus.Degraded, "slow")));
-
-        var found = proxies.Find(instance).Should().NotBeNull().And.Subject.As<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePlugin>();
-        found.PoolId.Should().Be(Pool);
-        found.PluginTypeId.Should().Be(Type);
-        found.Plugin.GetHealth().Should().Match<PluginHealthReport>(report => report.Status == PluginHealthStatus.Degraded && report.Message == "slow");
-        proxies.IsRunning(instance).Should().BeTrue();
     }
 
     [Fact]

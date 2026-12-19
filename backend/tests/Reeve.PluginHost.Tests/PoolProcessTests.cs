@@ -5,8 +5,6 @@ using Microsoft.Extensions.Time.Testing;
 using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Grains.PoolCluster;
 using Reeve.PluginHost.Protocol;
-using Reeve.PluginHost.Protocol.Handshake;
-using Reeve.PluginHost.Protocol.Tests;
 using Reeve.PluginHost.Tests.Files;
 using Xunit;
 
@@ -18,34 +16,27 @@ public sealed class PoolProcessTests : IAsyncDisposable
 
     private readonly FilesTestDirectory files = new();
     private readonly CancellationTokenSource stop = new();
-    private LoopbackPoolGateway? gateway;
 
     public async ValueTask DisposeAsync()
     {
         await stop.CancelAsync();
         stop.Dispose();
-        if (gateway is not null)
-        {
-            await gateway.DisposeAsync();
-        }
-
         files.Dispose();
     }
 
     [Fact]
-    public async Task The_end_of_the_session_starts_the_stop_of_the_silo_and_not_before()
+    public async Task A_stop_signal_stops_the_silo_and_ends_the_process_with_exit_code_zero()
     {
         var silo = new ScriptedSilo();
-        var (process, exits) = await StartAsync(silo, HttpStatusCode.NotFound);
+        var (process, exits) = StartAsync(silo, HttpStatusCode.NotFound);
         var run = process.RunAsync(stop.Token);
-        var session = await AcceptSessionAsync();
         await silo.Read.WaitAsync(HangGuard);
 
-        silo.StopBegan.IsCompleted.Should().BeFalse("the session still runs");
-        await session.DisposeAsync();
+        silo.StopBegan.IsCompleted.Should().BeFalse("the process still runs");
+        await stop.CancelAsync();
         await silo.StopBegan.WaitAsync(HangGuard);
 
-        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
         exits.Should().BeEmpty();
     }
 
@@ -53,23 +44,21 @@ public sealed class PoolProcessTests : IAsyncDisposable
     public async Task A_401_during_the_stop_of_the_silo_makes_the_process_exit_with_the_revoked_token_code()
     {
         var silo = new ScriptedSilo { RefusedDuringStop = true };
-        var (process, _) = await StartAsync(silo, HttpStatusCode.Unauthorized);
+        var (process, _) = StartAsync(silo, HttpStatusCode.Unauthorized);
         var run = process.RunAsync(stop.Token);
-        var session = await AcceptSessionAsync();
         await silo.Read.WaitAsync(HangGuard);
 
-        await session.DisposeAsync();
+        await stop.CancelAsync();
 
         (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.TokenRevoked);
     }
 
-    private async Task<(PoolProcess Process, List<int> Exits)> StartAsync(ScriptedSilo silo, HttpStatusCode backendAnswer)
+    private (PoolProcess Process, List<int> Exits) StartAsync(ScriptedSilo silo, HttpStatusCode backendAnswer)
     {
-        gateway = await LoopbackPoolGateway.StartAsync();
         var variables = new Dictionary<string, string>
         {
             [PoolConnectSettings.PoolIdVariable] = "garage",
-            [PoolConnectSettings.UrlVariable] = gateway.Address.ToString(),
+            [PoolConnectSettings.UrlVariable] = "http://backend.test:8080",
             [PoolConnectSettings.TokenVariable] = "rpt_token",
             [PoolConnectSettings.FilesDirectoryVariable] = files.Root,
             [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
@@ -90,15 +79,6 @@ public sealed class PoolProcessTests : IAsyncDisposable
             out error);
         created.Should().BeTrue(error);
         return (process!, exits);
-    }
-
-    private async Task<IAsyncDisposable> AcceptSessionAsync()
-    {
-        var connection = await gateway!.NextAsync().WaitAsync(HangGuard);
-        var stream = await connection.AcceptAsync();
-        var result = await PoolHandshake.AcceptAsync(stream, stream, PoolBuild.Current, 5, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
-        result.Accepted.Should().BeTrue();
-        return stream;
     }
 
     private sealed class ScriptedSilo : IPoolSiloRun

@@ -31,8 +31,8 @@ public sealed class PoolRevocationTests
         revocation.Request(PoolHostExitCodes.TokenRevoked);
         revocation.Request(PoolHostExitCodes.TokenRevoked);
         revocation.Request(PoolHostExitCodes.Failed);
-        time.Advance(PoolDeadlines.SessionEndExit);
-        time.Advance(PoolDeadlines.SessionEndExit);
+        time.Advance(PoolDeadlines.ExitBound);
+        time.Advance(PoolDeadlines.ExitBound);
 
         await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(60));
         exits.Should().Equal(PoolHostExitCodes.TokenRevoked);
@@ -49,12 +49,12 @@ public sealed class PoolRevocationTests
         using var run = new CancellationTokenSource();
         var revocation = new PoolRevocation(bound, run, NullLogger.Instance);
 
-        bound.Arm(PoolHostExitCodes.SessionLost);
+        bound.Arm(PoolHostExitCodes.Failed);
         revocation.Request(PoolHostExitCodes.TokenRevoked);
-        time.Advance(PoolDeadlines.SessionEndExit);
+        time.Advance(PoolDeadlines.ExitBound);
 
         exits.Should().Equal(PoolHostExitCodes.TokenRevoked);
-        revocation.Resolve(PoolHostExitCodes.SessionLost).Should().Be(PoolHostExitCodes.TokenRevoked);
+        revocation.Resolve(PoolHostExitCodes.Failed).Should().Be(PoolHostExitCodes.TokenRevoked);
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed class PoolRevocationTests
         using var run = new CancellationTokenSource();
 
         new PoolRevocation(bound, run, NullLogger.Instance).Request(PoolHostExitCodes.TokenRevoked);
-        time.Advance(PoolDeadlines.SessionEndExit - TimeSpan.FromMilliseconds(1));
+        time.Advance(PoolDeadlines.ExitBound - TimeSpan.FromMilliseconds(1));
 
         exits.Should().BeEmpty();
         run.IsCancellationRequested.Should().BeTrue();
@@ -79,7 +79,7 @@ public sealed class PoolRevocationTests
         using var run = new CancellationTokenSource();
         var revocation = new PoolRevocation(bound, run, NullLogger.Instance);
 
-        revocation.Resolve(PoolHostExitCodes.SessionLost).Should().Be(PoolHostExitCodes.SessionLost);
+        revocation.Resolve(PoolHostExitCodes.Failed).Should().Be(PoolHostExitCodes.Failed);
         revocation.Request(PoolHostExitCodes.TokenRevoked);
 
         revocation.Resolve(PoolHostExitCodes.Ok).Should().Be(PoolHostExitCodes.TokenRevoked);
@@ -119,7 +119,7 @@ public sealed class PoolRevocationTests
 
         await first.Should().ThrowAsync<PoolTokenRevokedException>();
         await stopping.Should().ThrowAsync<PoolTokenRevokedException>();
-        time.Advance(PoolDeadlines.SessionEndExit);
+        time.Advance(PoolDeadlines.ExitBound);
 
         exits.Should().Equal(PoolHostExitCodes.TokenRevoked);
     }

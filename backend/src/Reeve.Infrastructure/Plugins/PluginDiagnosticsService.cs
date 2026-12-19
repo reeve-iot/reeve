@@ -29,8 +29,6 @@ public sealed class PluginDiagnosticsService(
     IOptions<PluginsOptions> pluginsOptions,
     IReplicaIdentity replicaIdentity,
     ILogger<PluginDiagnosticsService> logger,
-    IPluginHealthView healthView,
-    Pools.IPoolHostRule poolHostRule,
     TimeProvider? timeProvider = null)
 {
     private const string ErrorKey = "_error";
@@ -67,7 +65,7 @@ public sealed class PluginDiagnosticsService(
         var factory = pluginRegistry.Find(instance.PluginTypeId);
         var schema = factory?.ConfigurationSchema ?? Array.Empty<PluginConfigField>();
         var runningPlugin = pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId);
-        var (snapshot, healthReplicaId) = await HealthSnapshotAsync(instance, cancellationToken).ConfigureAwait(false);
+        var snapshot = pluginInstanceManager.GetHealthSnapshot(instance.Id);
 
         var version = factory is Pools.Pooled.PooledPluginFactory
             ? pluginRegistry.FindRegistered(instance.PluginTypeId)?.Version
@@ -113,32 +111,8 @@ public sealed class PluginDiagnosticsService(
             PluginCustomData: pluginCustomData,
             View: view,
             ReplicaId: replicaIdentity.ReplicaId,
-            HealthReplicaId: healthReplicaId);
+            HealthReplicaId: null);
     }
-
-    private async Task<(PluginRuntimeHealthSnapshot Snapshot, string? HealthReplicaId)> HealthSnapshotAsync(
-        PluginInstance instance, CancellationToken cancellationToken)
-    {
-        var local = pluginInstanceManager.GetHealthSnapshot(instance.Id);
-        if (pluginInstanceManager.IsInstanceRunning(instance.Id) || !PoolIsHostedElsewhere(instance.PluginTypeId))
-        {
-            return (local, null);
-        }
-
-        var composed = await healthView.ReadAsync([instance], cancellationToken).ConfigureAwait(false);
-        return composed.TryGetValue(instance.Id, out var health)
-            ? (local with
-            {
-                CurrentHealth = health.Status,
-                HealthMessage = health.Message,
-                FaultedReason = health.Status == PluginHealthStatus.Faulted ? health.Message : null,
-                PluginTypeId = instance.PluginTypeId,
-            }, health.ReplicaId)
-            : (local, null);
-    }
-
-    private bool PoolIsHostedElsewhere(string pluginTypeId) =>
-        poolHostRule.HoldsFor(pluginTypeId);
 
     private async Task<DiagnosticsViewDescriptor?> BuildPluginViewAsync(
         IPluginDiagnosticsView plugin,
@@ -233,7 +207,7 @@ public sealed class PluginDiagnosticsService(
                 instanceId, ex.GetType().Name);
             return new Dictionary<string, object?>
             {
-                [ErrorKey] = ex is PooledPluginCallException { Code: var code } && Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardCodes.RanNothing(code) ? code : ex.GetType().Name,
+                [ErrorKey] = ex.GetType().Name,
                 ["_message"] = truncatedMessage
             };
         }

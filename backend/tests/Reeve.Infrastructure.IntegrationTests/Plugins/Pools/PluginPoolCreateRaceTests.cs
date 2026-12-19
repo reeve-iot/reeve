@@ -123,7 +123,6 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
             await call.ArgAt<Func<CancellationToken, Task>>(2)(CancellationToken.None);
             return true;
         });
-        var sessions = Substitute.For<IExternalPoolSessions>();
         try
         {
             await using var scope = world.Scope();
@@ -131,7 +130,7 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
                 .AddInterceptors(new RivalBeforeThePoolIsDeleted(() => RemoveAsync(poolId)))
                 .Options;
             await using var db = new ReeveDbContext(options);
-            var service = PoolServiceRig.Create(db, new FixedClock(), applications: applications, sessions: sessions);
+            var service = PoolServiceRig.Create(db, new FixedClock(), applications: applications);
 
             await service.DeleteAsync(actor, poolId).WaitAsync(HangGuard);
 
@@ -140,7 +139,6 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
             (await read.PluginPools.AsNoTracking().AnyAsync(pool => pool.Id == poolId)).Should().BeFalse();
             (await read.AuditEntries.AsNoTracking().Where(entry => entry.UserId == actor).Select(entry => entry.EventType).ToListAsync())
                 .Should().Equal(PluginPoolService.DeletedAuditEvent);
-            await sessions.Received(1).CloseAsync(poolId, PluginPoolService.DeletedCloseReason);
         }
         finally
         {

@@ -27,12 +27,11 @@ public sealed class PooledFeedScopesTests
 
     public PooledFeedScopesTests()
     {
-        var replicas = Substitute.For<IPoolReplicas>();
         var declaration = new PluginDeclaration(
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [Read], [], [], true),
             new PluginPartsDescriptor([], [], []));
-        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System).Create(Type, "1.0.0", "/plugins/Plugin.dll", declaration);
+        var factory = PooledFactories.FactoriesOver(new PooledBindings(), TimeProvider.System).Create(Type, "1.0.0", "/plugins/Plugin.dll", declaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),

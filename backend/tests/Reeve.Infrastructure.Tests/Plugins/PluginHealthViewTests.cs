@@ -38,21 +38,9 @@ public sealed class PluginHealthViewTests
     private readonly IReplicaRosterReader roster = Substitute.For<IReplicaRosterReader>();
     private readonly Dictionary<string, ReplicaStatusReport> published = new(StringComparer.Ordinal);
     private readonly FakeTimeProvider time = new(Now);
-    private HostStartMoment hostStart;
-    private readonly IPoolReplicas replicas = Substitute.For<IPoolReplicas>();
-    private readonly IPoolPresence poolPresence = Substitute.For<IPoolPresence>();
     private readonly FixedPoolAssignments assignments = new();
     private readonly Dictionary<string, IPluginFactory> factories = new(StringComparer.Ordinal);
     private readonly List<StandingPluginFault> standingFaults = [];
-    private readonly FixedPoolAlertFacts poolFacts = new();
-    private readonly HashSet<string> counted = new(StringComparer.Ordinal);
-
-    public PluginHealthViewTests()
-    {
-        poolPresence.Of(Arg.Any<string>()).Returns(_ => new PoolPresence(null, LastEnded, true));
-        hostStart = StartedHosts.StartedNow(time);
-        poolFacts.ReaderStartedAtUtc = Now.AddMinutes(-10);
-    }
 
     [Fact]
     public async Task Two_replicas_return_the_same_status_and_message_while_the_owners_live_report_has_moved_on()
@@ -359,135 +347,6 @@ public sealed class PluginHealthViewTests
     }
 
     [Fact]
-    public async Task A_pooled_instance_assigned_to_another_pool_names_that_pool_when_only_the_default_pool_is_published()
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, "garage");
-        PublishPool(PoolIds.Default);
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
-
-        var health = await ReadLiveAsync(PluginHealthStatus.Unhealthy, "Unreachable.");
-
-        health.Cause.Should().Be(PluginHealthCause.Pool);
-        health.Message.Should().Be("The pool 'garage' that runs this plugin is not connected. Its last session ended at 2026-11-05 21:28:00Z.");
-    }
-
-    [Fact]
-    public async Task An_instance_of_a_pool_that_connects_from_outside_reads_faulted_pool_and_not_connected_with_the_time()
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, "garage");
-        poolPresence.Of("garage").Returns(new PoolPresence(null, Now.AddSeconds(-90), true));
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
-
-        var health = await ReadLiveAsync(PluginHealthStatus.Healthy, "Fine until now.");
-        var faulted = await ReadLiveAsync(PluginHealthStatus.Faulted, "The pool 'garage' that runs this plugin is not connected.");
-
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Fine until now.", "reeve-0"));
-        faulted.Should().Be(new ComposedPluginHealth(
-            PluginHealthStatus.Faulted,
-            "The pool 'garage' that runs this plugin is not connected. Its last session ended at 2026-11-05 21:31:30Z.",
-            null,
-            PluginHealthCause.Pool));
-    }
-
-    [Fact]
-    public async Task A_pool_that_connects_from_outside_and_never_connected_is_not_shown_as_absent_inside_the_first_dial_window()
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, "garage");
-        poolPresence.Of("garage").Returns(new PoolPresence(null, Now, false));
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
-        time.Advance(PooledPlugin.FirstDialWindow - TimeSpan.FromSeconds(1));
-
-        var health = await ReadLiveAsync(PluginHealthStatus.Unknown, "Nothing reported yet.");
-
-        health.Status.Should().Be(PluginHealthStatus.Unknown);
-        health.Cause.Should().NotBe(PluginHealthCause.Pool);
-    }
-
-    [Fact]
-    public async Task A_default_pool_that_connects_and_never_connected_is_not_shown_as_absent_inside_the_first_dial_window()
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, PoolIds.Default);
-        poolPresence.Of(PoolIds.Default).Returns(new PoolPresence(null, Now, false));
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
-        time.Advance(PooledPlugin.FirstDialWindow - TimeSpan.FromSeconds(1));
-
-        var health = await ReadLiveAsync(PluginHealthStatus.Unknown, "Nothing reported yet.");
-
-        health.Status.Should().Be(PluginHealthStatus.Unknown);
-        health.Cause.Should().NotBe(PluginHealthCause.Pool);
-    }
-
-    [Fact]
-    public async Task A_default_pool_that_connects_and_never_connected_is_reported_once_the_first_dial_window_has_passed()
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, PoolIds.Default);
-        poolPresence.Of(PoolIds.Default).Returns(new PoolPresence(null, Now, false));
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
-        time.Advance(PooledPlugin.FirstDialWindow);
-
-        var health = await ReadLiveAsync(PluginHealthStatus.Unknown, "Nothing reported yet.");
-
-        health.Should().Be(new ComposedPluginHealth(
-            PluginHealthStatus.Faulted,
-            "The pool 'default' that runs this plugin is not connected. It has not connected since the backend started.",
-            null,
-            PluginHealthCause.Pool));
-    }
-
-    [Fact]
-    public async Task A_pool_that_connects_from_outside_is_not_shown_as_absent_before_the_host_has_started()
-    {
-        hostStart = StartedHosts.NotStarted(time);
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, "garage");
-        poolPresence.Of("garage").Returns(new PoolPresence(null, Now, false));
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
-        time.Advance(PooledPlugin.FirstDialWindow * 10);
-
-        var health = await ReadLiveAsync(PluginHealthStatus.Unknown, "Nothing reported yet.");
-
-        health.Status.Should().Be(PluginHealthStatus.Unknown);
-        health.Cause.Should().NotBe(PluginHealthCause.Pool);
-    }
-
-    [Theory]
-    [InlineData("default", "The pool 'default' that runs this plugin is not connected. It has not connected since the backend started.")]
-    [InlineData("garage", "The pool 'garage' that runs this plugin is not connected. It has not connected since the backend started.")]
-    public async Task After_the_bound_a_pool_never_published_is_reported(string poolId, string text)
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, poolId);
-        poolPresence.Of(poolId).Returns(new PoolPresence(null, Now, false));
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
-        time.Advance(PooledPlugin.FirstDialWindow);
-
-        var health = await ReadLiveAsync(PluginHealthStatus.Unknown, "Nothing reported yet.");
-
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Faulted, text, null, PluginHealthCause.Pool));
-    }
-
-    [Theory]
-    [InlineData("default")]
-    [InlineData("garage")]
-    public async Task A_pool_that_was_published_and_lost_is_reported_at_once(string poolId)
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, poolId);
-        poolPresence.Of(poolId).Returns(new PoolPresence(null, Now, true));
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
-
-        var health = await ReadLiveAsync(PluginHealthStatus.Unknown, "Nothing reported yet.");
-
-        health.Status.Should().Be(PluginHealthStatus.Faulted);
-        health.Cause.Should().Be(PluginHealthCause.Pool);
-    }
-
-    [Fact]
     public async Task A_failed_workload_of_an_instance_whose_pool_is_down_reads_the_pool_not_the_workload()
     {
         RegisterPooledType();
@@ -510,18 +369,6 @@ public sealed class PluginHealthViewTests
         var health = await ReadLiveAsync(PluginHealthStatus.Faulted, "Assembly load failed.");
 
         health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Faulted, "Assembly load failed.", "reeve-0"));
-    }
-
-    [Fact]
-    public async Task A_pooled_instance_whose_pool_is_published_keeps_the_plugins_own_unhealthy_report()
-    {
-        RegisterPooledType();
-        PublishPool(PoolIds.Default);
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
-
-        var health = await ReadLiveAsync(PluginHealthStatus.Unhealthy, "Broker refused the login.");
-
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Unhealthy, "Broker refused the login.", "reeve-0"));
     }
 
     [Fact]
@@ -610,8 +457,6 @@ public sealed class PluginHealthViewTests
         factories[Instance.PluginTypeId] = PooledFactories.Of(
             descriptor,
             PoolFixtureAssemblies.PathOf("PluginForPool"),
-            replicas,
-            new PoolCalls(() => replicas),
             new PooledBindings(),
             TimeProvider.System,
             PooledEgressParts.WithoutGates,
@@ -623,113 +468,9 @@ public sealed class PluginHealthViewTests
             assignments: assignments);
     }
 
-    private void PublishPool(string poolId) =>
-        poolPresence.Of(poolId).Returns(new PoolPresence(
-            new PoolReplica(poolId, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None), Now, true));
-
     private async Task<ComposedPluginHealth> ReadLiveAsync(PluginHealthStatus own, string ownMessage) =>
         (await View("reeve-0", own, ownMessage, clustered: false).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
 
-    private void ConnectingPool(string poolId, int required = 1) => poolFacts.Pools.Add(new ConnectingPoolFact(poolId, null, required, 1));
-
-    [Fact]
-    public async Task A_pooled_instance_of_a_pool_no_counted_replica_hosts_reads_the_pool_as_its_cause_on_a_cluster()
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, "garage");
-        ConnectingPool("garage");
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Present);
-
-        var health = await ReadAsync("backend-0", PluginHealthStatus.Unknown, "Nothing reported.");
-
-        health.Should().Be(new ComposedPluginHealth(
-            PluginHealthStatus.Faulted, "The pool 'garage' that runs this plugin is not connected. No replica hosts it now.", null, PluginHealthCause.Pool));
-    }
-
-    [Fact]
-    public async Task A_pool_that_requires_no_process_still_reads_as_the_cause_of_its_instances_health()
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, "garage");
-        ConnectingPool("garage", required: 0);
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Present);
-
-        var health = await ReadAsync("backend-0", PluginHealthStatus.Unknown, "Nothing reported.");
-
-        health.Cause.Should().Be(PluginHealthCause.Pool);
-    }
-
-    [Fact]
-    public async Task A_pooled_instance_whose_pool_a_counted_peer_hosts_keeps_the_report_that_peer_published()
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, "garage");
-        ConnectingPool("garage");
-        counted.Add("backend-1");
-        published["backend-1"] = new ReplicaStatusReport("backend-1", "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now, [],
-            PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, PluginHealthStatus.Unhealthy.ToString(), "Broker refused the login.")],
-            HostedPools: [new HostedPoolStatus("garage", Guid.NewGuid(), Now, "8.2.3", [])]);
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-1", AdapterSessionReading.Present);
-
-        var health = await ReadAsync("backend-0", PluginHealthStatus.Unknown, "Nothing reported.");
-
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Unhealthy, "Broker refused the login.", "backend-1", ReportedAtUtc: Now));
-    }
-
-    [Fact]
-    public async Task A_pooled_instance_whose_pool_the_reading_replica_hosts_keeps_the_plugins_own_report_on_a_cluster()
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, "garage");
-        ConnectingPool("garage");
-        poolFacts.HostedHere.Add("garage");
-        Publish("backend-0", PluginHealthStatus.Unhealthy, "Broker refused the login.");
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-0", AdapterSessionReading.Present);
-
-        var health = await ReadAsync("backend-0", PluginHealthStatus.Unknown, "Nothing reported.");
-
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Unhealthy, "Broker refused the login.", "backend-0", ReportedAtUtc: Now));
-    }
-
-    [Fact]
-    public async Task A_pool_within_its_first_dial_window_is_not_the_cause_on_a_cluster()
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, "garage");
-        ConnectingPool("garage");
-        poolFacts.ReaderStartedAtUtc = Now.AddSeconds(-30);
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Present);
-
-        var health = await ReadAsync("backend-0", PluginHealthStatus.Unknown, "Nothing reported.");
-
-        health.Cause.Should().NotBe(PluginHealthCause.Pool);
-    }
-
-    [Fact]
-    public async Task A_cluster_whose_pool_facts_cannot_be_read_reads_the_published_reports_without_a_pool_cause()
-    {
-        RegisterPooledType();
-        assignments.Assign(Instance.PluginTypeId, "garage");
-        ConnectingPool("garage");
-        poolFacts.Unreadable = true;
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Present);
-
-        var health = await ReadAsync("backend-0", PluginHealthStatus.Unknown, "Nothing reported.");
-
-        health.Cause.Should().NotBe(PluginHealthCause.Pool);
-    }
-
-    [Fact]
-    public async Task An_unclustered_backend_reads_no_pool_facts()
-    {
-        RegisterPooledType();
-        PublishPool(PoolIds.Default);
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
-
-        await ReadLiveAsync(PluginHealthStatus.Healthy, "Fine.");
-
-        poolFacts.Reads.Should().Be(0);
-    }
 
     private static WorkloadInstance Workload(WorkloadInstanceState state, string? message = null, string workloadId = "simulator")
     {
@@ -785,8 +526,8 @@ public sealed class PluginHealthViewTests
         coordination.IsClustered.Returns(clustered);
         roster.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => ReplicaRoster.Compose(replicaId, true, [],
             published.Keys.Append(replicaId).Distinct().Select(id => new ReplicaMember(id, "8.2.3", Now)).ToArray(),
-            new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15), hostCounted: counted));
+            new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15)));
         return new PluginHealthView(plugins, new ReplicaIdentity(replicaId), coordination, roster, workloads, sessions, presence, time,
-            new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, time, hostStart), new PoolFailures(), poolFacts, NullLogger<PluginHealthView>.Instance);
+            new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, () => new Reeve.Tests.Shared.NoPoolClients()), new PoolFailures(), NullLogger<PluginHealthView>.Instance);
     }
 }

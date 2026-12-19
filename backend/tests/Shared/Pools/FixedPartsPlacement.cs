@@ -27,9 +27,9 @@ internal sealed class FixedPartsPlacement : IPooledPartsPlacement
 
     public IReadOnlyList<PooledPartsType> Types() => [.. types];
 
-    public Task VerifyInAsync(PoolReplica replica, string pluginTypeId, CancellationToken cancellationToken)
+    public Task VerifyInAsync(string poolId, string pluginTypeId, CancellationToken cancellationToken)
     {
-        verified.Add((replica.PoolId, pluginTypeId));
+        verified.Add((poolId, pluginTypeId));
         return Task.CompletedTask;
     }
 

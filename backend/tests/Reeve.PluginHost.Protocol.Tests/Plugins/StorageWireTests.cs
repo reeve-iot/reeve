@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
-using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
@@ -45,13 +44,13 @@ public sealed class StorageWireTests
     }
 
     [Fact]
-    public void The_worst_case_chunk_is_written_without_escapes_and_fits_a_frame_with_margin()
+    public void The_worst_case_chunk_is_written_without_escapes_and_fits_a_call_with_margin()
     {
         var worst = Enumerable.Range(0, StorageWireLimits.ChunkBytes).Select(index => new byte[] { 0xFB, 0xEF, 0xBE }[index % 3]).ToArray();
 
         var json = JsonSerializer.SerializeToUtf8Bytes(new StorageChunkResponse(worst, false), PoolStorageJson.Default.StorageChunkResponse);
 
-        json.Length.Should().BeLessThan(PoolFrameCodec.MaxFrameBytes / 2);
+        json.Length.Should().BeLessThan(PoolPayloadLimits.MaxEnvelopeBytes / 2);
         JsonSerializer.Deserialize(json, PoolStorageJson.Default.StorageChunkResponse)!.Data.Should().Equal(worst);
     }
 

@@ -30,9 +30,8 @@ public sealed class GrainPooledInstanceHealthTests
 
     public GrainPooledInstanceHealthTests()
     {
-        var replicas = Substitute.For<IPoolReplicas>();
         var bindings = new PooledBindings();
-        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), bindings, TimeProvider.System)
+        var factory = PooledFactories.FactoriesOver(bindings, TimeProvider.System)
             .Create(Type, "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },
@@ -229,6 +228,8 @@ public sealed class GrainPooledInstanceHealthTests
 
     private sealed class HealthGrains : IPoolGrains
     {
+        public Task<CallResult> DescribeAsync(string poolId, TypeDescribe request) => Task.FromResult<CallResult>(new CallResult.NotRunning());
+
         public Task FeedAsync(Guid instanceId, FeedDelivery delivery) => Task.CompletedTask;
 
         private readonly object gate = new();

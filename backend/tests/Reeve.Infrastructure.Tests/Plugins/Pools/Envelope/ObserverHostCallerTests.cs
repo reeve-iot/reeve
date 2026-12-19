@@ -34,7 +34,7 @@ public sealed class ObserverHostCallerTests
         var observer = new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(Encoding.UTF8.GetBytes("{\"processId\":7,\"build\":\"b\"}"))));
         var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
 
-        var answer = await caller.CallAsync(Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, new PoolCallOptions(), CancellationToken.None);
+        var answer = await caller.CallAsync(Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolPingJson.Default.PoolPingResponse, new PoolCallOptions(), CancellationToken.None);
 
         answer.Should().Be(new PoolPingResponse(7, "b"));
     }
@@ -157,7 +157,7 @@ public sealed class ObserverHostCallerTests
         var lane = new PoolCallOptions(Lane: "binding");
 
         var calls = Enumerable.Range(0, Events)
-            .Select(index => caller.CallAsync(Target, new PoolPingResponse(index, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, lane, CancellationToken.None))
+            .Select(index => caller.CallAsync(Target, new PoolPingResponse(index, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, lane, CancellationToken.None))
             .ToList();
         await Task.WhenAll(calls).WaitAsync(Guard);
 
@@ -179,9 +179,9 @@ public sealed class ObserverHostCallerTests
             return new CallResult.Ok(EmptyAnswer);
         });
         var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
-        var slow = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "slow"), CancellationToken.None);
+        var slow = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "slow"), CancellationToken.None);
 
-        await caller.CallAsync(Target, new PoolPingResponse(2, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "other"), CancellationToken.None).WaitAsync(Guard);
+        await caller.CallAsync(Target, new PoolPingResponse(2, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "other"), CancellationToken.None).WaitAsync(Guard);
 
         slow.IsCompleted.Should().BeFalse();
         release.SetResult();
@@ -203,9 +203,9 @@ public sealed class ObserverHostCallerTests
             return new CallResult.Ok(EmptyAnswer);
         });
         var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), clock);
-        var first = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
-        var late = caller.CallAsync(Target, new PoolPingResponse(2, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(5), Lane: "lane"), CancellationToken.None);
-        var last = caller.CallAsync(Target, new PoolPingResponse(3, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
+        var first = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
+        var late = caller.CallAsync(Target, new PoolPingResponse(2, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(5), Lane: "lane"), CancellationToken.None);
+        var last = caller.CallAsync(Target, new PoolPingResponse(3, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
 
         clock.Advance(TimeSpan.FromSeconds(6));
         (await ((Func<Task>)(() => late)).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
@@ -232,9 +232,9 @@ public sealed class ObserverHostCallerTests
         });
         var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
         using var giveUp = new CancellationTokenSource();
-        var first = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
-        var abandoned = caller.CallAsync(Target, new PoolPingResponse(2, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), giveUp.Token);
-        var behind = caller.CallAsync(Target, new PoolPingResponse(3, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
+        var first = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
+        var abandoned = caller.CallAsync(Target, new PoolPingResponse(2, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), giveUp.Token);
+        var behind = caller.CallAsync(Target, new PoolPingResponse(3, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
 
         await giveUp.CancelAsync();
         await ((Func<Task>)(() => abandoned)).Should().ThrowAsync<OperationCanceledException>();
@@ -296,7 +296,7 @@ public sealed class ObserverHostCallerTests
         });
         var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
         using var cancel = new CancellationTokenSource();
-        var call = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(), cancel.Token);
+        var call = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(), cancel.Token);
 
         await cancel.CancelAsync();
 
@@ -309,7 +309,7 @@ public sealed class ObserverHostCallerTests
         var observer = new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(EmptyAnswer)));
         var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
 
-        var call = () => caller.CallAsync(Target, new PoolPingResponse(1, new string('x', PoolPayloadLimits.MaxEnvelopeBytes)), PoolProtocolJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(), CancellationToken.None);
+        var call = () => caller.CallAsync(Target, new PoolPingResponse(1, new string('x', PoolPayloadLimits.MaxEnvelopeBytes)), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(), CancellationToken.None);
 
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.RequestTooLarge);
         observer.Calls.Should().BeEmpty();
