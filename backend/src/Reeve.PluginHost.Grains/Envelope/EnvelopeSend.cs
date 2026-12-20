@@ -3,6 +3,12 @@ using Orleans.Runtime.Messaging;
 
 namespace Reeve.PluginHost.Grains.Envelope;
 
+public enum LossReach
+{
+    UnboundedCalls,
+    EveryCall,
+}
+
 public readonly record struct EnvelopeCall(Task<CallResult> Result, Task Settled);
 
 public static class EnvelopeSend
@@ -10,14 +16,27 @@ public static class EnvelopeSend
     public static Task<CallResult> RunAsync(Func<CancellationToken, Task<CallResult>> send, TimeSpan? deadline, TimeProvider clock, CancellationToken cancellationToken, CancellationToken lost = default) =>
         Start(send, deadline, clock, cancellationToken, lost).Result;
 
-    public static EnvelopeCall Start(Func<CancellationToken, Task<CallResult>> send, TimeSpan? deadline, TimeProvider clock, CancellationToken cancellationToken, CancellationToken lost = default)
+    public static EnvelopeCall Start(Func<CancellationToken, Task<CallResult>> send, TimeSpan? deadline, TimeProvider clock, CancellationToken cancellationToken, CancellationToken lost = default, LossReach reach = LossReach.UnboundedCalls)
     {
         var expiry = new CancellationTokenSource(deadline ?? Timeout.InfiniteTimeSpan, clock);
         var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
-        var unbounded = deadline is null ? lost.Register(linked.Cancel) : default;
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = reach switch
+        {
+            LossReach.UnboundedCalls => deadline is null,
+            LossReach.EveryCall => true,
+            _ => throw new InvalidOperationException($"The loss reach {reach} is not a known case."),
+        };
+        var unbounded = cut
+            ? lost.Register(() =>
+            {
+                linked.Cancel();
+                released.TrySetResult();
+            })
+            : default;
         var bound = linked.Token;
         var sent = SendAsync(send, bound);
-        var settled = sent.ContinueWith(
+        var finished = sent.ContinueWith(
             _ =>
             {
                 unbounded.Dispose();
@@ -27,7 +46,7 @@ public static class EnvelopeSend
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
-        return new EnvelopeCall(AwaitAsync(sent, bound, cancellationToken), settled);
+        return new EnvelopeCall(AwaitAsync(sent, bound, cancellationToken), Task.WhenAny(finished, released.Task));
     }
 
     public static CallResult Classify(Exception exception) => exception switch

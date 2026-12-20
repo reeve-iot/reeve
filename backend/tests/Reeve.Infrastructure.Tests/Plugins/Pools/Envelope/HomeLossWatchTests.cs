@@ -34,7 +34,7 @@ public sealed class HomeLossWatchTests
             await Task.Delay(Timeout.Infinite, token);
             return new CallResult.Ok(Encoding.UTF8.GetBytes("{}"));
         }));
-        caller = new ObserverHostCaller(observers, homes, clock);
+        caller = new ObserverHostCaller(observers, homes, clock, "silo-test");
         watch = new HomeLossWatch(observers, homes, clock, log);
     }
 
@@ -50,6 +50,7 @@ public sealed class HomeLossWatchTests
 
         observers.Live = ["replica-b"];
         await watch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
 
         (await ((Func<Task>)(() => call.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
     }
@@ -92,20 +93,141 @@ public sealed class HomeLossWatchTests
     }
 
     [Fact]
-    public async Task A_call_with_a_deadline_is_left_to_its_deadline_when_its_home_leaves()
+    public async Task A_call_with_a_deadline_to_a_home_that_leaves_is_cut_at_once_and_says_that_its_outcome_is_not_known()
     {
         var binding = Guid.NewGuid();
         homes.Remember(binding, "replica-a");
         observers.Live = ["replica-a"];
         await watch.SettleAsync(CancellationToken.None);
-        var call = Send(binding, deadline: TimeSpan.FromSeconds(5));
+        var call = Send(binding, deadline: TimeSpan.FromMinutes(30));
         await entered.Task.WaitAsync(Guard);
 
         observers.Live = [];
         await watch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
+
+        (await ((Func<Task>)(() => call.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+    }
+
+    [Fact]
+    public async Task A_call_that_starts_after_its_home_was_marked_lost_is_not_sent_and_says_that_the_session_ended()
+    {
+        var binding = Guid.NewGuid();
+        homes.Remember(binding, "replica-a");
+        observers.Live = [];
+        await watch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
+        var before = observers.Homes.Count;
+
+        var call = Send(binding, deadline: TimeSpan.FromMinutes(30));
+
+        (await ((Func<Task>)(() => call.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        observers.Homes.Count.Should().Be(before);
+    }
+
+    [Fact]
+    public async Task A_lane_held_by_a_call_to_a_home_that_leaves_is_free_for_the_call_behind_it_within_the_same_pass()
+    {
+        var binding = Guid.NewGuid();
+        homes.Remember(binding, "replica-a");
+        observers.Live = ["replica-a"];
+        await watch.SettleAsync(CancellationToken.None);
+        var first = Send(binding, deadline: TimeSpan.FromMinutes(30), lane: "lane");
+        await entered.Task.WaitAsync(Guard);
+        var behind = Send(binding, deadline: TimeSpan.FromMinutes(30), lane: "lane");
+
+        observers.Live = [];
+        await watch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
+
+        await ((Func<Task>)(() => first.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>();
+        (await ((Func<Task>)(() => behind.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
+    [Fact]
+    public async Task A_lane_is_free_after_a_loss_although_the_home_never_acknowledges_the_cut()
+    {
+        var silent = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deaf = new FixedObservers(new ScriptedObserver((_, _) =>
+        {
+            entered.TrySetResult();
+            return silent.Task;
+        }));
+        var deafCaller = new ObserverHostCaller(deaf, homes, clock, "silo-test");
+        var deafWatch = new HomeLossWatch(deaf, homes, clock, log);
+        var binding = Guid.NewGuid();
+        homes.Remember(binding, "replica-a");
+        deaf.Live = ["replica-a"];
+        await deafWatch.SettleAsync(CancellationToken.None);
+        var options = new PoolCallOptions(Deadline: TimeSpan.FromMinutes(30), Lane: "lane", Route: new PoolRoute.Binding(binding));
+        var first = deafCaller.CallAsync(Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, options, CancellationToken.None);
+        await entered.Task.WaitAsync(Guard);
+        var behind = deafCaller.CallAsync(Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, options, CancellationToken.None);
+
+        deaf.Live = [];
+        await deafWatch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
+
+        (await ((Func<Task>)(() => first.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        (await ((Func<Task>)(() => behind.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        silent.TrySetResult(new CallResult.Ok(Encoding.UTF8.GetBytes("{}")));
+    }
+
+    [Fact]
+    public async Task A_gate_slot_held_by_a_call_to_a_home_that_leaves_is_free_for_the_next_call_of_the_gate()
+    {
+        var binding = Guid.NewGuid();
+        homes.Remember(binding, "replica-a");
+        observers.Live = ["replica-a"];
+        await watch.SettleAsync(CancellationToken.None);
+        using var gate = new GatedPoolCaller(caller, clock, maxOutstanding: 1);
+        var options = new PoolCallOptions(Deadline: TimeSpan.FromMinutes(30), Route: new PoolRoute.Binding(binding));
+        var first = gate.CallAsync(Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, options, CancellationToken.None);
+        await entered.Task.WaitAsync(Guard);
+        var waiting = gate.CallAsync(Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, options, CancellationToken.None);
+        gate.Queued.Should().Be(1);
+
+        observers.Live = [];
+        await watch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
+
+        await ((Func<Task>)(() => first.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>();
+        (await ((Func<Task>)(() => waiting.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        gate.Queued.Should().Be(0);
+        gate.TrackedOwners.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_call_to_a_home_that_stays_live_is_not_cut_by_a_pass_that_finds_it_live()
+    {
+        var binding = Guid.NewGuid();
+        homes.Remember(binding, "replica-a");
+        observers.Live = ["replica-a"];
+        await watch.SettleAsync(CancellationToken.None);
+        var call = Send(binding, deadline: TimeSpan.FromMinutes(30));
+        await entered.Task.WaitAsync(Guard);
+
+        await watch.SettleAsync(CancellationToken.None);
+        await watch.SettleAsync(CancellationToken.None);
 
         call.IsCompleted.Should().BeFalse();
-        clock.Advance(TimeSpan.FromSeconds(6));
+    }
+
+    [Fact]
+    public async Task The_watch_runs_a_pass_on_every_tick_and_not_only_on_the_first()
+    {
+        var binding = Guid.NewGuid();
+        homes.Remember(binding, "replica-a");
+        observers.Live = ["replica-a"];
+        watch.Start();
+        await TickAsync();
+        var call = Send(binding, deadline: TimeSpan.FromMinutes(30));
+        await entered.Task.WaitAsync(Guard);
+
+        observers.Live = [];
+        await TickAsync();
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
+
         (await ((Func<Task>)(() => call.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
     }
 
@@ -116,6 +238,7 @@ public sealed class HomeLossWatchTests
         homes.Remember(old, "replica-a");
         observers.Live = [];
         await watch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(old).IsCancellationRequested.Should().BeTrue();
         var fresh = Guid.NewGuid();
         homes.Remember(fresh, "replica-a");
 
@@ -170,6 +293,16 @@ public sealed class HomeLossWatchTests
         call.IsCompleted.Should().BeFalse();
     }
 
-    private Task Send(Guid binding, TimeSpan? deadline) =>
-        caller.CallAsync(Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: deadline, Route: new PoolRoute.Binding(binding)), CancellationToken.None);
+    private Task Send(Guid binding, TimeSpan? deadline, string? lane = null) =>
+        caller.CallAsync(Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: deadline, Lane: lane, Route: new PoolRoute.Binding(binding)), CancellationToken.None);
+
+    private async Task TickAsync()
+    {
+        while (observers.Passes.Wait(0))
+        {
+        }
+
+        clock.Advance(HostRegistryTimings.RegisterInterval);
+        (await observers.Passes.WaitAsync(Guard)).Should().BeTrue();
+    }
 }

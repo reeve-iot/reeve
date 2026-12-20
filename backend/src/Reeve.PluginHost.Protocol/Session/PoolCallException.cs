@@ -40,6 +40,7 @@ public static class PoolRequestMeta
     public const string Binding = "binding";
     public const string Subject = "subject";
     public const string Type = "type";
+    public const string Caller = "caller";
 }
 
 public static class PoolCallLimits

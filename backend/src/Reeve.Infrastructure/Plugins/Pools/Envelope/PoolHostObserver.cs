@@ -19,10 +19,14 @@ internal sealed class PoolHostObserver : IPoolHostObserver, IDisposable
         }
 
         handlers.Seal();
-        dispatcher = new EnvelopeDispatcher(handlers, clock, logger, PoolCallLimits.MaxConcurrentInbound, "This backend replica is handling too many host calls.");
+        dispatcher = new EnvelopeDispatcher(handlers, clock, logger, PoolCallLimits.MaxConcurrentInbound, "This backend replica is handling too many host calls.", "Too many pool processes are calling this backend replica at once; the calls of processes that are gone must end first.");
     }
 
     public PoolReplicaId ReplicaId { get; }
+
+    public int TrackedCallers => dispatcher.TrackedCallers;
+
+    public int InFlightOf(string? caller) => dispatcher.InFlightOf(caller);
 
     public async Task<CallResult> HostCall(HostCall call, CancellationToken cancellationToken = default) =>
         Answer(await dispatcher.RunAsync(ContextOf(call), call.Payload, call.Deadline, cancellationToken).ConfigureAwait(false));
@@ -33,8 +37,21 @@ internal sealed class PoolHostObserver : IPoolHostObserver, IDisposable
         ended.Dispose();
     }
 
-    private static PoolRequestContext ContextOf(HostCall call) =>
-        new(call.Target, call.Binding is { } binding ? new Dictionary<string, string> { [PoolRequestMeta.Binding] = binding.ToString("N") } : new Dictionary<string, string>());
+    private static PoolRequestContext ContextOf(HostCall call)
+    {
+        var meta = new Dictionary<string, string>();
+        if (call.Binding is { } binding)
+        {
+            meta[PoolRequestMeta.Binding] = binding.ToString("N");
+        }
+
+        if (call.Caller is { } caller)
+        {
+            meta[PoolRequestMeta.Caller] = caller;
+        }
+
+        return new PoolRequestContext(call.Target, meta);
+    }
 
     private static CallResult Answer(EnvelopeOutcome outcome) => outcome switch
     {

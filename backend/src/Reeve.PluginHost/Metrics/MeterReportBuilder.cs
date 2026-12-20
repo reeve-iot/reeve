@@ -560,6 +560,12 @@ internal sealed class MeterReportBuilder
                 return false;
             }
 
+            if (key == MetricsWireLimits.ReservedTagKey)
+            {
+                refusal = $"the tag key {MetricsWireLimits.ReservedTagKey}, which the backend reserves for the pool process";
+                return false;
+            }
+
             if (value.TextLength > MetricsWireLimits.MaxTagValueLength || !MeterText.IsWellFormed(value.Text))
             {
                 refusal = $"a tag value that is not text or is longer than {MetricsWireLimits.MaxTagValueLength} characters";

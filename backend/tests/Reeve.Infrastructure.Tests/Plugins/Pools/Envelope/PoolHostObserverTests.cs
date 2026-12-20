@@ -19,6 +19,8 @@ public sealed class PoolHostObserverTests
 {
     private const string Probe = "test.observer.probe";
 
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
+
     private readonly PooledBindings bindings = new();
     private readonly PoolReplicaId replica = PoolReplicaId.New();
     private readonly List<PooledBinding> probed = [];
@@ -137,7 +139,7 @@ public sealed class PoolHostObserverTests
         var pending = Enumerable.Range(0, limit).Select(_ => observer.HostCall(new HostCall(binding.BindingId, Probe, Payload(binding.SubjectId), null, null))).ToList();
         for (var index = 0; index < limit; index++)
         {
-            await entered.WaitAsync(TimeSpan.FromSeconds(60));
+            (await entered.WaitAsync(Guard)).Should().BeTrue();
         }
 
         var over = await observer.HostCall(new HostCall(binding.BindingId, Probe, Payload(binding.SubjectId), null, null));
@@ -146,6 +148,99 @@ public sealed class PoolHostObserverTests
 
         over.Should().BeOfType<CallResult.Failed>().Which.Fault.Code.Should().Be(PoolCallCodes.Busy);
         pending.Select(task => task.Result).Should().AllBeOfType<CallResult.Ok>();
+    }
+
+    [Fact]
+    public async Task Every_calling_pool_process_has_the_inbound_limit_to_itself_and_a_process_beyond_its_limit_is_the_only_one_answered_busy()
+    {
+        var limit = PoolCallLimits.MaxConcurrentInbound;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new SemaphoreSlim(0);
+        var observer = Observer(async (_, _) =>
+        {
+            entered.Release();
+            await release.Task;
+        });
+        var binding = Bind(PooledBindingKind.Instance, Guid.NewGuid());
+        HostCall From(string? process) => new(binding.BindingId, Probe, Payload(binding.SubjectId), null, null, process);
+        var pending = new[] { "silo-a", "silo-b", "silo-c" }
+            .SelectMany(process => Enumerable.Range(0, limit).Select(_ => observer.HostCall(From(process))))
+            .ToList();
+        for (var index = 0; index < 3 * limit; index++)
+        {
+            (await entered.WaitAsync(Guard)).Should().BeTrue();
+        }
+
+        var over = await observer.HostCall(From("silo-b"));
+        var unnamed = observer.HostCall(From(null));
+        (await entered.WaitAsync(Guard)).Should().BeTrue();
+        release.SetResult();
+        await Task.WhenAll(pending);
+        await unnamed;
+
+        over.Should().BeOfType<CallResult.Failed>().Which.Fault.Code.Should().Be(PoolCallCodes.Busy);
+        pending.Select(task => task.Result).Should().AllBeOfType<CallResult.Ok>();
+        observer.TrackedCallers.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_calling_process_that_is_gone_leaves_no_entry_once_its_calls_have_been_cancelled()
+    {
+        var observer = Observer(async (_, token) => await Task.Delay(Timeout.InfiniteTimeSpan, token));
+        using var gone = new CancellationTokenSource();
+        var pending = StartFrom(observer, "silo-gone", gone.Token);
+        observer.InFlightOf("silo-gone").Should().Be(pending.Count);
+
+        await gone.CancelAsync();
+        foreach (var call in pending)
+        {
+            await ((Func<Task>)(() => call)).Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        observer.InFlightOf("silo-gone").Should().Be(0);
+        observer.TrackedCallers.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_calling_process_that_is_gone_leaves_no_entry_once_its_calls_have_ended()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observer = Observer(async (_, _) => await release.Task);
+        var pending = StartFrom(observer, "silo-gone", CancellationToken.None);
+        observer.InFlightOf("silo-gone").Should().Be(pending.Count);
+
+        release.SetResult();
+        var results = await Task.WhenAll(pending).WaitAsync(Guard);
+
+        results.Should().AllBeOfType<CallResult.Ok>();
+        observer.InFlightOf("silo-gone").Should().Be(0);
+        observer.TrackedCallers.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_calling_process_that_is_gone_leaves_no_entry_once_its_calls_have_failed()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observer = Observer(async (_, _) =>
+        {
+            await release.Task;
+            throw new InvalidOperationException("The endpoint failed.");
+        });
+        var pending = StartFrom(observer, "silo-gone", CancellationToken.None);
+        observer.InFlightOf("silo-gone").Should().Be(pending.Count);
+
+        release.SetResult();
+        var results = await Task.WhenAll(pending).WaitAsync(Guard);
+
+        results.Should().AllBeOfType<CallResult.Failed>();
+        observer.InFlightOf("silo-gone").Should().Be(0);
+        observer.TrackedCallers.Should().Be(0);
+    }
+
+    private List<Task<CallResult>> StartFrom(PoolHostObserver observer, string process, CancellationToken cancellationToken)
+    {
+        var binding = Bind(PooledBindingKind.Instance, Guid.NewGuid());
+        return [.. Enumerable.Range(0, 5).Select(_ => observer.HostCall(new HostCall(binding.BindingId, Probe, Payload(binding.SubjectId), null, null, process), cancellationToken))];
     }
 
     [Fact]

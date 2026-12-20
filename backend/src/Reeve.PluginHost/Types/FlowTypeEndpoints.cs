@@ -1,4 +1,4 @@
-using Reeve.PluginAbstractions.Actions;
+using Reeve.PluginHost.Envelope;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Instances;
@@ -10,7 +10,7 @@ namespace Reeve.PluginHost.Types;
 
 internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
 {
-    public void Register(IPoolHandlers handlers, PoolTypeHost types, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolTypeHost types, PoolInstanceHost _)
     {
         var json = PoolPluginJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
@@ -44,7 +44,20 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
         });
         types.Handle(handlers, FlowTargets.RepairStart, json.RepairStartRequest, json.FlowStepAnswer, async (scope, request, token) =>
         {
-            var flow = await RepairFlowAsync(instances, scope, request.RepairFlowId, token).ConfigureAwait(false);
+            var answer = await InstanceCalls(types).CallAsync(
+                scope.SubjectId,
+                FlowTargets.InstanceRepairStart,
+                new InstanceRepairStartRequest(scope.SubjectId, scope.Type.PluginTypeId, request),
+                json.InstanceRepairStartRequest,
+                json.InstanceRepairStartAnswer,
+                null,
+                token).ConfigureAwait(false);
+            if (answer.Answer is { } started)
+            {
+                return started;
+            }
+
+            var flow = await TypeRepairFlowAsync(scope, request.RepairFlowId, token).ConfigureAwait(false);
             return new FlowStepAnswer(FlowAnswers.Step(flow.StartStep));
         });
         types.Handle(handlers, FlowTargets.RepairSubmit, json.RepairSubmitRequest, json.FlowResultWire, async (scope, request, token) =>
@@ -54,7 +67,20 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
                 throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding subject {scope.SubjectId:N} is not the instance {request.Context.PluginInstanceId:N}");
             }
 
-            var flow = await RepairFlowAsync(instances, scope, request.RepairFlowId, token).ConfigureAwait(false);
+            var answer = await InstanceCalls(types).CallAsync(
+                scope.SubjectId,
+                FlowTargets.InstanceRepairSubmit,
+                new InstanceRepairSubmitRequest(scope.SubjectId, scope.Type.PluginTypeId, request, types.StepScopeOf(scope)),
+                json.InstanceRepairSubmitRequest,
+                json.InstanceRepairSubmitAnswer,
+                null,
+                token).ConfigureAwait(false);
+            if (answer.Result is { } ran)
+            {
+                return ran;
+            }
+
+            var flow = await TypeRepairFlowAsync(scope, request.RepairFlowId, token).ConfigureAwait(false);
             var context = new RepairFlowContext
             {
                 FlowId = request.Context.FlowId,
@@ -75,22 +101,14 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
                 throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding subject {scope.SubjectId:N} is not the instance {request.InstanceId:N}");
             }
 
-            var provider = ProviderOf(instances, scope);
-            var flow = ActionFlowEndpoints.Find(provider, request.ActionId)
-                ?? throw new PoolCallException(PluginCallCodes.FlowUnknown, $"The binding subject {scope.SubjectId:N} has no action flow '{request.ActionId}'.");
-            var own = instances.HostServicesOf(request.InstanceId)
-                ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding subject {scope.SubjectId:N} is not running in this pool.");
-            var context = new InstanceActionContext
-            {
-                FlowId = request.Context.FlowId,
-                UserId = request.Context.UserId,
-                PluginInstanceId = request.InstanceId,
-                ActionId = request.ActionId,
-                PriorStepAnswers = FlowAnswers.Prior(request.Context.PriorStepAnswers),
-                HostServices = new ActionStepHostServices(scope.HostServices, own),
-            };
-            var result = await flow.SubmitAsync(request.StepId, FlowAnswers.Answers(request.Answers), context, token).ConfigureAwait(false);
-            return FlowAnswers.Result(result);
+            return await InstanceCalls(types).CallAsync(
+                scope.SubjectId,
+                FlowTargets.InstanceActionSubmit,
+                new InstanceActionSubmitRequest(scope.SubjectId, request, types.StepScopeOf(scope)),
+                json.InstanceActionSubmitRequest,
+                json.FlowResultWire,
+                null,
+                token).ConfigureAwait(false);
         });
     }
 
@@ -98,15 +116,12 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
         await scope.Type.FactoryAsync(cancellationToken).ConfigureAwait(false) as IConfigFlowFactory
         ?? throw new PoolCallException(PluginCallCodes.CapabilityMissing, $"The plugin type {scope.Type.PluginTypeId} has no config flow.");
 
-    private static async Task<IRepairFlow> RepairFlowAsync(
-        PoolInstanceHost instances, PoolTypeScope scope, string repairFlowId, CancellationToken cancellationToken)
-    {
-        var flows = instances.RepairFactoryOf(scope.SubjectId, scope.Type.PluginTypeId)?.RepairFlows;
-        if (flows is null or { Count: 0 })
-        {
-            flows = (await scope.Type.FactoryAsync(cancellationToken).ConfigureAwait(false) as IRepairFlowFactory)?.RepairFlows;
-        }
+    private static IInstanceCalls InstanceCalls(PoolTypeHost types) =>
+        types.InstanceCalls ?? throw new InvalidOperationException("The type host has no route to the instance grains.");
 
+    private static async Task<IRepairFlow> TypeRepairFlowAsync(PoolTypeScope scope, string repairFlowId, CancellationToken cancellationToken)
+    {
+        var flows = (await scope.Type.FactoryAsync(cancellationToken).ConfigureAwait(false) as IRepairFlowFactory)?.RepairFlows;
         if (flows is null or { Count: 0 })
         {
             throw new PoolCallException(PluginCallCodes.CapabilityMissing, $"The plugin type {scope.Type.PluginTypeId} publishes no repair flows.");
@@ -114,21 +129,5 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
 
         return flows.FirstOrDefault(flow => string.Equals(flow.RepairFlowId, repairFlowId, StringComparison.Ordinal))
             ?? throw new PoolCallException(PluginCallCodes.FlowUnknown, $"The plugin type {scope.Type.PluginTypeId} publishes no repair flow '{repairFlowId}'.");
-    }
-
-    private static IInstanceActionFlowProvider ProviderOf(PoolInstanceHost instances, PoolTypeScope scope)
-    {
-        try
-        {
-            return instances.ContractOf<IInstanceActionFlowProvider>(scope.SubjectId);
-        }
-        catch (PoolCallException exception) when (exception.Code == PluginCallCodes.InstanceUnknown)
-        {
-            throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding subject {scope.SubjectId:N} is not running in this pool.");
-        }
-        catch (PoolCallException exception) when (exception.Code == PluginCallCodes.CapabilityMissing)
-        {
-            throw new PoolCallException(PluginCallCodes.CapabilityMissing, $"The binding subject {scope.SubjectId:N} has no action flows.");
-        }
     }
 }

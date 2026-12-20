@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Instances;
@@ -41,6 +42,10 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
     internal Action<PluginLoadContext>? ContextCreated { get; init; }
 
     internal Action<string, string>? ContextRetired { get; init; }
+
+    internal Envelope.IInstanceCalls? InstanceCalls { get; init; }
+
+    internal Envelope.BindingHomes? Homes { get; init; }
 
     internal int ScopeCount
     {
@@ -121,6 +126,12 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
         }
 
         await CloseAllAsync(clock ?? new TeardownClock(PoolInstanceHost.ShutdownBudget, timeProvider)).ConfigureAwait(false);
+    }
+
+    internal StepScope StepScopeOf(PoolTypeScope scope)
+    {
+        var home = Homes?.HomeKeyOf(scope.BindingId);
+        return new StepScope(scope.BindingId, home?.ReplicaId, home?.Incarnation, scope.Grant);
     }
 
     internal PoolHostServices? HostServicesOf(Guid bindingId)
@@ -229,7 +240,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
 
         var build = await files.EnsureAsync(grant.PluginTypeId, grant.FilesDigest, cancellationToken).ConfigureAwait(false);
         var identity = new HostCallIdentity(request.SubjectId, request.BindingId, PoolOwners.Type(grant.PluginTypeId), ForInstance: false);
-        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, outputPlugins: new PoolOutputPluginLocator(instances, grant.PluginTypeId));
+        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, outputPlugins: instances.OutputPluginsOf(grant.PluginTypeId));
         List<PoolTypeContext> retired = [];
         try
         {
@@ -282,7 +293,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
 
         context.Superseded = false;
         context.Claims++;
-        scopes.Add(request.BindingId, new PoolTypeScope(request.BindingId, request.SubjectId, context, services, logger));
+        scopes.Add(request.BindingId, new PoolTypeScope(request.BindingId, request.SubjectId, context, services, grant, logger));
     }
 
     private PoolTypeContext FindOrLoad(ScopeGrant grant, FetchedBuild build, out bool created)

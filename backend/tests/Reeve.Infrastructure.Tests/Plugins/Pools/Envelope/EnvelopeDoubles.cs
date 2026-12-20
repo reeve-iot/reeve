@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization.Metadata;
 using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Grains;
 
@@ -13,10 +14,16 @@ internal sealed class FixedObservers(IPoolHostObserver? observer) : IHostObserve
 
     public IReadOnlyDictionary<string, string> Incarnations { get; set; } = new Dictionary<string, string>();
 
-    public Task<IReadOnlyDictionary<string, string>?> IncarnationsAsync(CancellationToken cancellationToken) =>
-        Unreadable
+    public SemaphoreSlim Passes { get; } = new(0);
+
+    public Task<IReadOnlyDictionary<string, string>?> IncarnationsAsync(CancellationToken cancellationToken)
+    {
+        var answer = Unreadable
             ? throw new InvalidOperationException("The registry cannot be read.")
             : Task.FromResult<IReadOnlyDictionary<string, string>?>(Live?.ToDictionary(id => id, id => Incarnations.GetValueOrDefault(id, ""), StringComparer.Ordinal));
+        Passes.Release();
+        return answer;
+    }
 
     public IReadOnlyList<string?> Homes
     {
@@ -64,4 +71,23 @@ internal sealed class ScriptedObserver(Func<HostCall, CancellationToken, Task<Ca
 
         return script(call, cancellationToken);
     }
+}
+
+internal sealed class UnusedInstanceCalls : IInstanceCalls
+{
+    public Task<TResponse> CallAsync<TRequest, TResponse>(
+        Guid instanceId,
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        TimeSpan? deadline,
+        CancellationToken cancellationToken) =>
+        throw new InvalidOperationException($"The call {target} was routed to an instance although the test makes none.");
+}
+
+internal sealed class LocalOnlyObservations : IPoolObservations
+{
+    public Task<PoolObserved> ObserveAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new PoolObserved(1, "build-1", [], new ObservationStamp(Guid.Empty, 1, 1)));
 }

@@ -8,7 +8,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Envelope;
 
-internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes homes, TimeProvider clock) : IPoolCaller
+internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes homes, TimeProvider clock, string process) : IPoolCaller
 {
     private readonly LaneSequencer lanes = new();
 
@@ -37,7 +37,12 @@ internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes 
             cancellationToken,
             remaining =>
             {
-                var call = EnvelopeSend.Start(token => SendAsync(new HostCall(options.Binding, target, payload, remaining, home), home, token), remaining, clock, cancellationToken, lost);
+                if (lost.IsCancellationRequested)
+                {
+                    return (Task.FromResult<CallResult>(new CallResult.Unreachable()), Task.CompletedTask);
+                }
+
+                var call = EnvelopeSend.Start(token => SendAsync(new HostCall(options.Binding, target, payload, remaining, home, process), home, token), remaining, clock, cancellationToken, lost, LossReach.EveryCall);
                 return (call.Result, call.Settled);
             }).ConfigureAwait(false);
         if (options.Binding is { } binding && HomeDoesNotKnow(result))

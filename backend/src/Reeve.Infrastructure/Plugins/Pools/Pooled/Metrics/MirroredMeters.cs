@@ -7,9 +7,11 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Metrics;
 
-internal sealed class MirroredMeters : IDisposable
+internal sealed class MirroredMeters(string process) : IDisposable
 {
     private const double MaxExactInteger = MetricsWireLimits.MaxExactInteger;
+
+    private readonly KeyValuePair<string, object?> processTag = new(MetricsWireLimits.ReservedTagKey, process);
 
     private readonly Lock gate = new();
     [SingleNodeState("The meters this process mirrors for its own pool replica, keyed by the id the pool gave each meter. A peer replica mirrors the meters of its own pool, and a restarted process starts with none and receives its pool's declarations again.")]
@@ -47,7 +49,7 @@ internal sealed class MirroredMeters : IDisposable
         {
             if (disposed)
             {
-                return;
+                throw Released();
             }
 
             var plan = Validate(report);
@@ -82,6 +84,8 @@ internal sealed class MirroredMeters : IDisposable
         }
     }
 
+    public static PoolCallException Released() => new(PoolCallCodes.Busy, "The backend released the mirror of this pool process's meters before the report was applied, so the report is refused and the pool sends this report's declarations again.");
+
     private static PoolCallException Refused(string reason) => new(PoolCallCodes.MalformedRequest, reason);
 
     private static void RequirePositive(int id, string what)
@@ -92,14 +96,14 @@ internal sealed class MirroredMeters : IDisposable
         }
     }
 
-    private static KeyValuePair<string, object?>[] DecodeTags(IReadOnlyList<MetricTag> tags)
+    private static KeyValuePair<string, object?>[] DecodeTags(IReadOnlyList<MetricTag> tags, KeyValuePair<string, object?>? appended = null)
     {
         if (tags.Count > MetricsWireLimits.MaxTagsPerSet)
         {
             throw Refused($"A tag set holds more than {MetricsWireLimits.MaxTagsPerSet} tags.");
         }
 
-        var decoded = new KeyValuePair<string, object?>[tags.Count];
+        var decoded = new KeyValuePair<string, object?>[tags.Count + (appended is null ? 0 : 1)];
         for (var index = 0; index < tags.Count; index++)
         {
             var tag = tags[index];
@@ -108,7 +112,17 @@ internal sealed class MirroredMeters : IDisposable
                 throw Refused($"A tag key is longer than {MetricsWireLimits.MaxTagKeyLength} characters.");
             }
 
+            if (tag.Key == MetricsWireLimits.ReservedTagKey)
+            {
+                throw Refused($"A tag key is the reserved name {MetricsWireLimits.ReservedTagKey}.");
+            }
+
             decoded[index] = new KeyValuePair<string, object?>(tag.Key, DecodeTagValue(tag.Value));
+        }
+
+        if (appended is { } extra)
+        {
+            decoded[^1] = extra;
         }
 
         return decoded;
@@ -356,7 +370,7 @@ internal sealed class MirroredMeters : IDisposable
                 throw Refused("A counter point is negative.");
             }
 
-            plan.Points.Add(new PlannedPoint(point.InstrumentId, DecodeTags(point.Tags), point.Value));
+            plan.Points.Add(new PlannedPoint(point.InstrumentId, DecodeTags(point.Tags, processTag), point.Value));
         }
     }
 
@@ -379,7 +393,7 @@ internal sealed class MirroredMeters : IDisposable
             foreach (var sample in observation.Samples)
             {
                 CheckValue(sample.Value, instrument.Integral);
-                samples.Add(new PlannedPoint(observation.InstrumentId, DecodeTags(sample.Tags), sample.Value));
+                samples.Add(new PlannedPoint(observation.InstrumentId, DecodeTags(sample.Tags, processTag), sample.Value));
             }
 
             plan.Observations.Add(new PlannedObservation(observation.InstrumentId, samples));
@@ -440,7 +454,7 @@ internal sealed class MirroredMeters : IDisposable
     {
         foreach (var wire in plan.NewMeters)
         {
-            var meter = new Meter(new MeterOptions(wire.Name) { Version = wire.Version, Tags = DecodeTags(wire.Tags), Scope = this });
+            var meter = new Meter(new MeterOptions(wire.Name) { Version = wire.Version, Tags = DecodeTags(wire.Tags, processTag), Scope = this });
             meters.Add(wire.MeterId, new MirroredMeter(wire, meter));
         }
 

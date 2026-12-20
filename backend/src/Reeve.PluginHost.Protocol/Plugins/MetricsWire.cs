@@ -12,6 +12,7 @@ public static class MetricsTargets
 public static class MetricsWireLimits
 {
     public const string MeterNamePrefix = "Reeve.Plugins.";
+    public const string ReservedTagKey = "pool_process";
     public const int MaxMeters = 256;
     public const int MaxInstruments = 1024;
     public const int MaxNameLength = 255;

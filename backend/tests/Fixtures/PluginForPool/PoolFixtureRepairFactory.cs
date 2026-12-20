@@ -49,8 +49,16 @@ public sealed class CreatedRepairFlow(PoolFixtureRepairPlugin plugin) : IRepairF
 
     public ConfigFlowStep StartStep => ConfigFlowStep.Form("created-start", plugin.Value, [], "Repair from the created plugin");
 
-    public Task<ConfigFlowResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?> answers, RepairFlowContext context, CancellationToken cancellationToken) =>
-        Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Retry($"{plugin.Value}:{plugin.NextRead()}"));
+    public async Task<ConfigFlowResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?> answers, RepairFlowContext context, CancellationToken cancellationToken)
+    {
+        if (stepId == "host-call")
+        {
+            await context.HostServices.TryGet<ISceneControlAccess>()!.WithSceneServiceAsync((service, token) => service.GetScenesAsync(token), cancellationToken);
+            return new ConfigFlowResult.Retry("host-called");
+        }
+
+        return new ConfigFlowResult.Retry($"{plugin.Value}:{plugin.NextRead()}");
+    }
 }
 
 public sealed class TypeRepairFlow : IRepairFlow
