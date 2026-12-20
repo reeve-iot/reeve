@@ -27,6 +27,7 @@ public sealed class PooledPluginMetersTests : IDisposable
 
     private readonly SiloAddress first = SiloAddress.New(IPAddress.Parse("192.0.2.10"), 11111, 7);
     private readonly SiloAddress second = SiloAddress.New(IPAddress.Parse("192.0.2.11"), 11111, 8);
+    private readonly SiloAddress third = SiloAddress.New(IPAddress.Parse("192.0.2.12"), 11111, 9);
     private readonly FakeTimeProvider clock = new();
     private readonly IPoolMembership membership = Substitute.For<IPoolMembership>();
     private readonly PooledPluginMeters meters;
@@ -199,17 +200,19 @@ public sealed class PooledPluginMetersTests : IDisposable
     [Theory]
     [InlineData(SiloStatus.Created)]
     [InlineData(SiloStatus.Joining)]
+    [InlineData(SiloStatus.Active)]
     [InlineData(SiloStatus.Stopping)]
     [InlineData(SiloStatus.ShuttingDown)]
-    public async Task A_sweep_keeps_the_mirror_of_a_process_whose_row_is_not_yet_active_or_is_draining(SiloStatus status)
+    public async Task A_sweep_keeps_the_mirror_of_a_process_whose_row_is_live_and_drops_one_without_a_row(SiloStatus status)
     {
         await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));
         await SendAsync(second, Report(Guid.NewGuid(), "A", 1, 1));
+        await SendAsync(third, Report(Guid.NewGuid(), "A", 1, 1));
         rows = [(first, SiloStatus.Active), (second, status)];
 
         await meters.SweepAsync(CancellationToken.None);
 
-        Held(completed).Should().BeEmpty();
+        Held(completed).Should().Equal((prefix + "A", third.ToParsableString()));
     }
 
     [Fact]
