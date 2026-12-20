@@ -178,6 +178,13 @@ public sealed class TypedDeviceSnapshotsTests
                 BatteryLow: false, Percent: 70, PresetMode: "breeze", Direction: "forward"),
             """{"on":true,"fanMode":"high","percent":70,"presetMode":"breeze","oscillating":true,"direction":"forward","batteryLow":false}"""
         },
+        {
+            new AirPurifierDevice(Guid.NewGuid(), "purifier-1", "Purifier", Online: true, At, IsOn: true, FanMode: "auto", Oscillating: true,
+                Percent: 60, PresetMode: "sleep", Direction: "forward", Temperature: 21.5, Humidity: 45, Co2: 800, Voc: 120, Pm1: 3,
+                Pm25: 8.5, Pm10: 12, Formaldehyde: 0.02, AirQualityIndex: 42, AirQuality: "good", HepaFilterLife: 72, CarbonFilterLife: 90,
+                HepaFilterChange: "warning", CarbonFilterChange: "ok", Command: "reset_hepa_filter"),
+            """{"on":true,"fanMode":"auto","percent":60,"presetMode":"sleep","oscillating":true,"direction":"forward","temperature":21.5,"humidity":45,"co2":800,"voc":120,"pm1":3,"pm25":8.5,"pm10":12,"formaldehyde":0.02,"airQualityIndex":42,"airQuality":"good","hepaFilterLife":72,"carbonFilterLife":90,"hepaFilterChange":"warning","carbonFilterChange":"ok"}"""
+        },
     };
 
     [Theory]

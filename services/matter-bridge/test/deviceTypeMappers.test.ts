@@ -379,6 +379,84 @@ describe("AirPurifier", () => {
     expect(enumOnly.map((p) => p.member.kind)).toEqual(["single", "channel"]);
     expect(behaviorsOf(enumOnly[1]!)).toContain("airQuality");
   });
+
+  it("oscillation, direction and preset project like a fan's", () => {
+    const d = descriptor("AirPurifier", [
+      cap("airpurifier.isOn", "Toggle"),
+      cap("airpurifier.oscillating", "Toggle"),
+      cap("airpurifier.direction", "Enum", true, ["forward", "reverse"]),
+      cap("airpurifier.presetMode", "OpenEnum", true, ["sleep", "turbo"]),
+    ]);
+    const proj = airPurifierMapper.stateToAttributes(
+      M_SINGLE,
+      {
+        "airpurifier.oscillating": { kind: "Toggle", toggle: true },
+        "airpurifier.direction": { kind: "Enum", text: "reverse" },
+        "airpurifier.presetMode": { kind: "OpenEnum", text: "turbo" },
+      },
+      d,
+    );
+    expect(applied(proj, "fanControl", "rockSetting")).toEqual({ rockLeftRight: true });
+    expect(applied(proj, "fanControl", "airflowDirection")).toBe(FanControl.AirflowDirection.Reverse);
+    expect(applied(proj, "modeSelect", "currentMode")).toBe(1);
+  });
+
+  describe("controller writes", () => {
+    type Listener = (value: unknown) => void;
+
+    function wire(caps: CapabilityAvailability[]) {
+      const listeners: Record<string, Listener> = {};
+      const fanEvents = new Proxy(
+        {},
+        { get: (_, name: string) => ({ on: (cb: Listener) => void (listeners[name] = cb) }) },
+      );
+      const published: unknown[][] = [];
+      airPurifierMapper.wireCommands({
+        endpoint: { id: "ep", events: { fanControl: fanEvents } } as never,
+        member: M_SINGLE,
+        descriptor: descriptor("AirPurifier", caps),
+        publishOptimistic: (values) => void published.push([...values]),
+        publishAndAwait: async () => true,
+        isEcho: () => false,
+      });
+      return { listeners, published };
+    }
+
+    it("publishes the purifier's own keys for the fan writes it declares as controllable", () => {
+      const { listeners, published } = wire([
+        cap("airpurifier.percent", "Number"),
+        cap("airpurifier.fanMode", "Enum", true, ["low", "high"]),
+        cap("airpurifier.oscillating", "Toggle"),
+        cap("airpurifier.direction", "Enum", true, ["forward", "reverse"]),
+      ]);
+      listeners["percentSetting$Changed"]!(40);
+      listeners["fanMode$Changed"]!(FanControl.FanMode.High);
+      listeners["rockSetting$Changed"]!({ rockLeftRight: true });
+      listeners["airflowDirection$Changed"]!(FanControl.AirflowDirection.Reverse);
+      expect(published.flat().map((v) => (v as { key: string }).key)).toEqual([
+        "airpurifier.percent",
+        "airpurifier.fanMode",
+        "airpurifier.oscillating",
+        "airpurifier.direction",
+      ]);
+    });
+
+    it("snaps a percent write to a fan mode when only the mode is controllable, and refuses when neither is", () => {
+      const modeOnly = wire([cap("airpurifier.percent", "Number", false), cap("airpurifier.fanMode", "Enum", true, ["low"])]);
+      modeOnly.listeners["percentSetting$Changed"]!(20);
+      expect(modeOnly.published.flat()).toEqual([{ key: "airpurifier.fanMode", kind: "Enum", tokenValue: "low" }]);
+
+      const neither = wire([
+        cap("airpurifier.percent", "Number", false),
+        cap("airpurifier.fanMode", "Enum", false),
+        cap("airpurifier.oscillating", "Toggle", false),
+      ]);
+      neither.listeners["percentSetting$Changed"]!(20);
+      neither.listeners["fanMode$Changed"]!(FanControl.FanMode.Low);
+      neither.listeners["rockSetting$Changed"]!({ rockLeftRight: true });
+      expect(neither.published).toEqual([]);
+    });
+  });
 });
 
 
