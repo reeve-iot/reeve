@@ -250,6 +250,16 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_search_path_that_only_starts_with_the_cluster_schema_name_is_refused()
+    {
+        var connection = new NpgsqlConnectionStringBuilder(StoreConnectionString) { SearchPath = "clusterfoo" }.ConnectionString;
+
+        var ensure = () => Installer(connection).EnsureAsync(First);
+
+        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*clusterfoo*pooler*");
+    }
+
+    [Fact]
     public async Task A_role_that_cannot_create_the_schema_is_refused_in_plain_words()
     {
         var role = $"reeve_cluster_it_role_{Guid.NewGuid():N}";

@@ -75,7 +75,7 @@ public sealed partial class OrleansStoreInstaller(
     {
         var searchPath = await ScalarAsync(connection, null, "SELECT current_setting('search_path')", cancellationToken)
             .ConfigureAwait(false) as string;
-        if (searchPath is null || !searchPath.StartsWith(OrleansDatabaseOptions.SchemaName, StringComparison.Ordinal))
+        if (searchPath is null || searchPath.Split(',')[0].Trim().Trim('"') != OrleansDatabaseOptions.SchemaName)
         {
             throw new InvalidOperationException(
                 $"The connection to the cluster store has the search path '{searchPath}' and not '{OrleansDatabaseOptions.SchemaName}'. "
