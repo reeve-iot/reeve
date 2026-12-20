@@ -1172,7 +1172,7 @@ Limits on what you return:
 - A serialised payload past one mebibyte is discarded whole, with a too-large marker, never truncated.
 - Collection runs on a thread-pool thread inside the HTTP request, not on your receive loop, so it must never block synchronously.
 
-Name your meter `Reeve.Plugins.<typeId>`, within the plugin meter namespace `Reeve.Plugins.*`, and your instruments are exported to the same pipeline as core metrics with no host change. The host subscribes to the whole namespace by wildcard, so never add your meter name to host startup. Tag measurements with low-cardinality labels (outcome, result, operation), never with device ids or payloads.
+Name your meter `Reeve.Plugins.<typeId>`, within the plugin meter namespace `Reeve.Plugins.*`, and your instruments are exported to the same pipeline as core metrics with no host change. The host subscribes to the whole namespace by wildcard, so never add your meter name to host startup. Tag measurements with low-cardinality labels (outcome, result, operation), never with device ids or payloads. The backend adds the label `pool_process` to every series, so a tag of that name is refused.
 
 ### How the pool collects your meter
 

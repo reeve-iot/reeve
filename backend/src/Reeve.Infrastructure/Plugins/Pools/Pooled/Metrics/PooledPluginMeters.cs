@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using Orleans;
+using Orleans.Runtime;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -7,14 +10,32 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Metrics;
 
-internal sealed partial class PooledPluginMeters(ILogger<PooledPluginMeters> logger) : IPoolHostEndpoints, IDisposable
+internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposable
 {
-    [SingleNodeState("The mirrors of the meters of this process's own pool replica, one per backend replica and pool, replaced when the pool process changes. A peer replica mirrors the meters of its own pool, and a restarted process starts with none.")]
-    private readonly ConcurrentDictionary<PoolReplicaId, MirrorSlot> replicas = new();
+    public static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(15);
+
+    private readonly ILogger<PooledPluginMeters> logger;
+    private readonly Func<PoolReplicaId, string?> poolOf;
+    private readonly Func<IPoolMembership> membership;
+    private readonly CancellationTokenSource stopping = new();
+    private readonly PeriodicTimer timer;
+    private readonly Task sweeping;
+
+    [SingleNodeState("The mirrors of the meters of the pool processes that report to this backend replica, one set per backend replica and pool and one mirror per pool process in it, dropped when the process leaves the pool's membership. A peer replica mirrors the meters of its own pool, and a restarted process starts with none.")]
+    private readonly ConcurrentDictionary<PoolReplicaId, ProcessMirrors> replicas = new();
+
+    public PooledPluginMeters(Func<PoolReplicaId, string?> poolOf, Func<IPoolMembership> membership, TimeProvider clock, ILogger<PooledPluginMeters> logger)
+    {
+        this.poolOf = poolOf;
+        this.membership = membership;
+        this.logger = logger;
+        timer = new PeriodicTimer(SweepInterval, clock);
+        sweeping = Task.Run(() => SweepLoopAsync(stopping.Token));
+    }
 
     public void Register(IPoolHandlers handlers, PoolReplicaId replicaId)
     {
-        var mirrors = new MirrorSlot();
+        var mirrors = new ProcessMirrors();
         if (replicas.TryRemove(replicaId, out var previous))
         {
             previous.Dispose();
@@ -25,9 +46,9 @@ internal sealed partial class PooledPluginMeters(ILogger<PooledPluginMeters> log
             MetricsTargets.Report,
             PoolPluginJson.Default.MetricsReport,
             PoolProtocolJson.Default.PoolEmpty,
-            (report, _, _) =>
+            (report, context, _) =>
             {
-                mirrors.Apply(report);
+                mirrors.Apply(CallerOf(context), report);
                 if (report.Dropped > 0)
                 {
                     LogDropped(logger, report.Dropped);
@@ -37,13 +58,49 @@ internal sealed partial class PooledPluginMeters(ILogger<PooledPluginMeters> log
             });
         handlers.Ended.Register(() =>
         {
-            replicas.TryRemove(new KeyValuePair<PoolReplicaId, MirrorSlot>(replicaId, mirrors));
+            replicas.TryRemove(new KeyValuePair<PoolReplicaId, ProcessMirrors>(replicaId, mirrors));
             mirrors.Dispose();
         });
     }
 
+    public async Task SweepAsync(CancellationToken cancellationToken)
+    {
+        foreach (var (replicaId, mirrors) in replicas)
+        {
+            if (!mirrors.HoldsProcesses || poolOf(replicaId) is not { } poolId)
+            {
+                continue;
+            }
+
+            switch (await ReadMembersAsync(poolId, cancellationToken).ConfigureAwait(false))
+            {
+                case MembersRead.Known known:
+                    mirrors.Keep(known.Silos);
+                    if (mirrors.ReadabilityChanged(true))
+                    {
+                        LogMembershipReadable(logger, poolId);
+                    }
+
+                    break;
+                case MembersRead.Unreadable unreadable:
+                    if (mirrors.ReadabilityChanged(false))
+                    {
+                        LogMembershipUnreadable(logger, poolId, unreadable.Reason);
+                    }
+
+                    break;
+                default:
+                    throw new InvalidOperationException("The membership read is not a known case.");
+            }
+        }
+    }
+
     public void Dispose()
     {
+        stopping.Cancel();
+        timer.Dispose();
+        sweeping.GetAwaiter().GetResult();
+        stopping.Dispose();
         foreach (var mirrors in replicas.Values)
         {
             mirrors.Dispose();
@@ -52,16 +109,77 @@ internal sealed partial class PooledPluginMeters(ILogger<PooledPluginMeters> log
         replicas.Clear();
     }
 
-    private sealed class MirrorSlot : IDisposable
+    private static string CallerOf(PoolRequestContext context) =>
+        context.Meta.GetValueOrDefault(PoolRequestMeta.Caller)
+            ?? throw new PoolCallException(PoolCallCodes.MalformedRequest, "A metrics report does not name the pool process that sends it.");
+
+    private static bool InPool(SiloStatus status) => status switch
+    {
+        SiloStatus.Created or SiloStatus.Joining or SiloStatus.Active => true,
+        SiloStatus.None or SiloStatus.ShuttingDown or SiloStatus.Stopping or SiloStatus.Dead => false,
+        _ => throw new InvalidOperationException($"The silo status {status} is not a known case."),
+    };
+
+    private async Task SweepLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                await SweepAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            LogSweepFailed(logger, exception);
+        }
+    }
+
+    private async Task<MembersRead> ReadMembersAsync(string poolId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var table = await membership().ReadAllAsync(poolId, cancellationToken).ConfigureAwait(false);
+            return new MembersRead.Known([.. table.Members.Where(member => InPool(member.Item1.Status)).Select(member => member.Item1.SiloAddress.ToParsableString())]);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
+        {
+            return new MembersRead.Unreadable(exception.Message);
+        }
+    }
+
+    private abstract record MembersRead
+    {
+        public sealed record Known(HashSet<string> Silos) : MembersRead;
+
+        public sealed record Unreadable(string Reason) : MembersRead;
+    }
+
+    private sealed class ProcessMirrors : IDisposable
     {
         private readonly Lock gate = new();
-        private MirroredMeters mirrors = new();
-        private Guid incarnation;
+        private readonly Dictionary<string, ProcessMirror> processes = [];
+        private bool unreadable;
         private bool disposed;
 
-        public void Apply(MetricsReport report)
+        public bool HoldsProcesses
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return processes.Count > 0;
+                }
+            }
+        }
+
+        public void Apply(string process, MetricsReport report)
         {
             MirroredMeters target;
+            MirroredMeters? replaced = null;
             lock (gate)
             {
                 if (disposed)
@@ -69,29 +187,83 @@ internal sealed partial class PooledPluginMeters(ILogger<PooledPluginMeters> log
                     return;
                 }
 
-                if (report.Incarnation != incarnation)
+                if (processes.TryGetValue(process, out var held) && held.Incarnation != report.Incarnation)
                 {
-                    mirrors.Dispose();
-                    mirrors = new MirroredMeters();
-                    incarnation = report.Incarnation;
+                    replaced = held.Meters;
+                    processes.Remove(process);
                 }
 
-                target = mirrors;
+                if (!processes.TryGetValue(process, out var current))
+                {
+                    current = new ProcessMirror(report.Incarnation, new MirroredMeters(process));
+                    processes.Add(process, current);
+                }
+
+                target = current.Meters;
             }
 
+            replaced?.Dispose();
             target.Apply(report);
+        }
+
+        public void Keep(HashSet<string> silos)
+        {
+            List<MirroredMeters> departed;
+            lock (gate)
+            {
+                var gone = processes.Where(entry => !silos.Contains(entry.Key)).ToList();
+                foreach (var entry in gone)
+                {
+                    processes.Remove(entry.Key);
+                }
+
+                departed = [.. gone.Select(entry => entry.Value.Meters)];
+            }
+
+            foreach (var meters in departed)
+            {
+                meters.Dispose();
+            }
+        }
+
+        public bool ReadabilityChanged(bool readable)
+        {
+            lock (gate)
+            {
+                var changed = unreadable == readable;
+                unreadable = !readable;
+                return changed;
+            }
         }
 
         public void Dispose()
         {
+            List<MirroredMeters> held;
             lock (gate)
             {
                 disposed = true;
-                mirrors.Dispose();
+                held = [.. processes.Values.Select(entry => entry.Meters)];
+                processes.Clear();
+            }
+
+            foreach (var meters in held)
+            {
+                meters.Dispose();
             }
         }
     }
 
+    private sealed record ProcessMirror(Guid Incarnation, MirroredMeters Meters);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool dropped {Dropped} plugin measurements before they reached the backend.")]
     private static partial void LogDropped(ILogger logger, long dropped);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The membership of the pool {PoolId} could not be read, so the mirrored meters of a pool process that left it stay until it can: {Reason}")]
+    private static partial void LogMembershipUnreadable(ILogger logger, string poolId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The membership of the pool {PoolId} can be read again.")]
+    private static partial void LogMembershipReadable(ILogger logger, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The sweep of the mirrored plugin meters failed and the meters of a pool process that left its pool are no longer dropped.")]
+    private static partial void LogSweepFailed(ILogger logger, Exception exception);
 }

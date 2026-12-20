@@ -259,8 +259,14 @@ plugin. A plugin is heard in the pool process: the pool reports what it hears to
 backend records it on meters of the same names, instruments and tags, which the exporters read like any other. A value
 reaches the exporters up to five seconds after the plugin records it.
 
-- **A restart of the pool resets the plugin's counters**, as a restart of the backend does. The meters of a pool that
-  has ended are removed from the backend with its session, so the series of its plugins stop.
+- **Every series carries the label `pool_process`.** It names the pool process that reported the series, the silo's
+  address with its generation (`S10.1.2.3:11111:123456789`), so a pool with several processes gives one series per
+  process and a plugin's total is a `sum without (pool_process)`. A plugin tag of that name is refused. A pool process
+  that restarts has a new generation, so its series are new and a counter starts from zero. The series of a process
+  stop within 15 s after its silo leaves the pool's membership, and those of a pool that has ended stop with its
+  session. The label holds the processes of a pool at once, so the series of one instrument grow with them: size
+  `OpenTelemetry:MetricCardinalityLimit` for the processes of the largest pool.
+- **A restart of the pool resets the plugin's counters**, as a restart of the backend does.
 - **Spans and runtime metrics of code in the pool are not exported.** See [Traces](#traces).
 - **The measurements of the last seconds before a pool stops are lost.** The pool sends no final report: it tears down
   after its session has ended.
