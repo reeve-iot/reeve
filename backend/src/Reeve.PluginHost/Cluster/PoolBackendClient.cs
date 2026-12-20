@@ -10,6 +10,8 @@ public sealed class PoolBackendClient(HttpClient http, Uri backend, string token
 {
     private readonly AuthenticationHeaderValue authorization = new("Bearer", token);
 
+    private int revoked;
+
     public string TokenFingerprint { get; } = PoolTokenFingerprint.OfToken(token);
 
     internal static PoolBackendClient ForSettings(PoolConnectSettings settings, HttpClient http, Action<int> exit) =>
@@ -32,6 +34,11 @@ public sealed class PoolBackendClient(HttpClient http, Uri backend, string token
 
     private async Task<PoolBackendReply> SendAsync(string route, HttpContent? content, CancellationToken cancellationToken)
     {
+        if (Volatile.Read(ref revoked) == 1)
+        {
+            throw new PoolTokenRevokedException();
+        }
+
         using var message = new HttpRequestMessage(HttpMethod.Post, Endpoint(route)) { Content = content };
         message.Headers.Authorization = authorization;
         using var response = await http.SendAsync(message, cancellationToken).ConfigureAwait(false);
@@ -48,7 +55,11 @@ public sealed class PoolBackendClient(HttpClient http, Uri backend, string token
 
     private PoolBackendReply Revoked()
     {
-        exit(PoolHostExitCodes.TokenRevoked);
+        if (Interlocked.Exchange(ref revoked, 1) == 0)
+        {
+            exit(PoolHostExitCodes.TokenRevoked);
+        }
+
         throw new PoolTokenRevokedException();
     }
 

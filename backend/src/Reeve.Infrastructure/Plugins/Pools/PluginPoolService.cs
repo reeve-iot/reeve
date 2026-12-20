@@ -15,6 +15,7 @@ using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol;
@@ -40,7 +41,9 @@ public sealed class PluginPoolService(
     IWorkloadInstanceRepository workloadInstances,
     IWorkloadOperationsService workloadOperations,
     IActiveWorkloadIntentProvider activeIntents,
-    Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster> clients) : IPluginPoolService
+    Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster> clients,
+    IPoolClusterErasure erasure,
+    PoolDeleteLimit deleteLimit) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -213,15 +216,47 @@ public sealed class PluginPoolService(
             throw PoolRequestRefusals.PoolHasTypes(row.Id, held);
         }
 
+        using var bound = deleteLimit.Start(cancellationToken);
+        try
+        {
+            await RemoveWorkloadAndRowAsync(actorUserId, row, assigned.Left, bound.Token);
+        }
+        catch (OperationCanceledException) when (bound.Expired)
+        {
+            throw PoolRequestRefusals.PoolDeleteTimedOut(row.Id, deleteLimit.Span);
+        }
+    }
+
+    private async Task RemoveWorkloadAndRowAsync(
+        Guid actorUserId, PluginPool row, List<PluginPoolAssignment> left, CancellationToken cancellationToken)
+    {
         if (row.ApplicationId is { } applicationId)
         {
             await applications.RemovePluginPoolAsync(
-                actorUserId, applicationId, token => RemoveRowAsync(actorUserId, row, assigned.Left, token), cancellationToken);
+                actorUserId, applicationId, token => RemoveRowAsync(actorUserId, row, left, token), cancellationToken,
+                token => RevokeAndEraseAsync(row, token));
         }
         else
         {
-            await RemoveRowAsync(actorUserId, row, assigned.Left, cancellationToken);
+            await RevokeAndEraseAsync(row, cancellationToken);
+            await RemoveRowAsync(actorUserId, row, left, cancellationToken);
         }
+    }
+
+    private async Task RevokeAndEraseAsync(PluginPool row, CancellationToken cancellationToken)
+    {
+        row.ReplaceTokenHash(PoolTokens.Generate().Hash);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            throw PoolRequestRefusals.PoolUnknown(row.Id);
+        }
+
+        await erasure.EraseAsync(row.Id, cancellationToken);
     }
 
     private async Task RemoveRowAsync(

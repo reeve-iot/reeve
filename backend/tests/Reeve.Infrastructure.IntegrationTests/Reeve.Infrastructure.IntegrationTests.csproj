@@ -94,6 +94,7 @@
     <Compile Include="..\Shared\Pools\FixedPooledCopyRule.cs" Link="Shared\Pools\FixedPooledCopyRule.cs" />
     <Compile Include="..\Shared\NoRemotePlugins.cs" Link="Shared\NoRemotePlugins.cs" />
     <Compile Include="..\Shared\Pools\NoPoolClients.cs" Link="Shared\Pools\NoPoolClients.cs" />
+    <Compile Include="..\Shared\Pools\RecordingPoolClusterErasure.cs" Link="Shared\Pools\RecordingPoolClusterErasure.cs" />
     <Compile Include="..\Shared\Pools\ConnectedPoolClients.cs" Link="Shared\Pools\ConnectedPoolClients.cs" />
     <Compile Include="..\Shared\TestPluginRuntimeRecords.cs" Link="Shared\TestPluginRuntimeRecords.cs" />
     <Compile Include="..\Shared\TestBlockRetirements.cs" Link="Shared\TestBlockRetirements.cs" />

@@ -225,6 +225,11 @@ Upgrading:
 
 ### Changed
 
+- Deleting a pool revokes its token, deletes its Orleans membership and stored state, and tears its workload down, so a
+  pool created again under the same id starts empty. The whole delete is bound by `Cluster:ActionTimeBudget` less 2 s;
+  when it does not finish it answers `409 pool_delete_timed_out`, and the silos of a pool that keep changing their rows
+  answer `409 pool_cluster_busy`. Delete the pool again in both cases.
+- A pool process that was refused with 401 sends nothing more to the backend once its token is revoked.
 - A `SubWorkflow` node whose child timed out or was cancelled elsewhere fails in the parent: the node's error policy
   applies, and the parent fails like any run whose node failed unless the parent itself was cancelled (ReeveWorkflow
   1.5.0).

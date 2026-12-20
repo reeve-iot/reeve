@@ -247,7 +247,8 @@ public sealed partial class PluginPoolsController(
             PoolRequestRefusals.PoolIdInvalidCode or PoolRequestRefusals.PoolNameInvalidCode
                 or PoolRequestRefusals.RequiredProcessesInvalidCode => StatusCodes.Status400BadRequest,
             PoolRequestRefusals.PoolExistsCode or PoolRequestRefusals.PoolHasTypesCode
-                or PoolRequestRefusals.PoolDefaultChangedCode or PoolRequestRefusals.PoolNotDeployedCode => StatusCodes.Status409Conflict,
+                or PoolRequestRefusals.PoolDefaultChangedCode or PoolRequestRefusals.PoolNotDeployedCode
+                or PoolRequestRefusals.PoolClusterBusyCode or PoolRequestRefusals.PoolDeleteTimedOutCode => StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));

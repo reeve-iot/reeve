@@ -9,6 +9,7 @@ using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Clients;
@@ -29,8 +30,11 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
     {
         factory = new FakePoolClientFactory(clock);
         clients = new PoolClients(factory, PoolClientSettings.Default, clock, NullLogger<PoolClients>.Instance);
-        supervisor = new PoolClientSupervisor(clients, phase, generations, safeMode, clock, NullLogger<PoolClientSupervisor>.Instance);
+        supervisor = new PoolClientSupervisor(clients, Stores(), phase, generations, safeMode, clock, NullLogger<PoolClientSupervisor>.Instance);
     }
+
+    private static PoolClusterStores Stores() =>
+        new(Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.OrleansStore.OrleansDatabaseOptions()), NullLoggerFactory.Instance);
 
     private void SetPools(IReadOnlyDictionary<string, string> hashes)
     {
@@ -70,7 +74,7 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
         SetPools(Hashes);
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddSingleton(_ => clients);
-        builder.Services.AddSingleton(services => new PoolClientSupervisor(services.GetRequiredService<PoolClients>(), phase, generations, safeMode, clock, NullLogger<PoolClientSupervisor>.Instance));
+        builder.Services.AddSingleton(services => new PoolClientSupervisor(services.GetRequiredService<PoolClients>(), Stores(), phase, generations, safeMode, clock, NullLogger<PoolClientSupervisor>.Instance));
         builder.Services.AddHostedService(services => services.GetRequiredService<PoolClientSupervisor>());
         using var host = builder.Build();
         var running = host.RunAsync();

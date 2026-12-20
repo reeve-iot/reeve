@@ -4,11 +4,13 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
 public sealed partial class PoolClientSupervisor(
     PoolClients clients,
+    PoolClusterStores stores,
     IReplicaPhase phase,
     IClusterGenerations generations,
     ISafeModeState safeMode,
@@ -44,14 +46,19 @@ public sealed partial class PoolClientSupervisor(
         await clients.CloseAsync().ConfigureAwait(false);
     }
 
-    private IReadOnlyDictionary<string, string> CurrentTokenHashes() =>
-        generations.Current?.Get<PluginPoolState>(PluginPoolState.AggregateType)?.TokenHashes ?? new Dictionary<string, string>();
+    private IReadOnlyDictionary<string, string>? CurrentTokenHashes() =>
+        generations.Current?.Get<PluginPoolState>(PluginPoolState.AggregateType)?.TokenHashes;
 
     private async Task ApplyAsync(ReplicaPhase seen, CancellationToken stoppingToken)
     {
         try
         {
-            await clients.ApplyAsync(PoolClientDemand.Of(seen, safeMode.IsActive, CurrentTokenHashes()), stoppingToken).ConfigureAwait(false);
+            var hashes = CurrentTokenHashes();
+            await clients.ApplyAsync(PoolClientDemand.Of(seen, safeMode.IsActive, hashes ?? new Dictionary<string, string>()), stoppingToken).ConfigureAwait(false);
+            if (hashes is not null)
+            {
+                stores.Retain(hashes.Keys.ToHashSet(StringComparer.Ordinal));
+            }
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {

@@ -71,7 +71,8 @@ public interface IWorkloadApplicationService
         Guid actorUserId, Guid applicationId, ApplicationDeployRequest request, CancellationToken cancellationToken);
 
     Task<bool> RemovePluginPoolAsync(
-        Guid actorUserId, Guid applicationId, Func<CancellationToken, Task> removeThePool, CancellationToken cancellationToken);
+        Guid actorUserId, Guid applicationId, Func<CancellationToken, Task> removeThePool, CancellationToken cancellationToken,
+        Func<CancellationToken, Task>? beforeTeardown = null);
 
     Task<PluginPoolsUpdatePreviewResponse?> PreviewPluginPoolsUpdateAsync(CancellationToken cancellationToken);
 
@@ -832,8 +833,11 @@ public sealed partial class WorkloadApplicationService(
         await RemoveAsync(actorUserId, admission, application, purgeData, cancellationToken).ConfigureAwait(false);
     }
 
+    private const string LostBeforePoolRemoved = "This replica lost its hold on the pool's application before it removed the pool, so the pool was kept. Delete it again.";
+
     public async Task<bool> RemovePluginPoolAsync(
-        Guid actorUserId, Guid applicationId, Func<CancellationToken, Task> removeThePool, CancellationToken cancellationToken)
+        Guid actorUserId, Guid applicationId, Func<CancellationToken, Task> removeThePool, CancellationToken cancellationToken,
+        Func<CancellationToken, Task>? beforeTeardown = null)
     {
         ArgumentNullException.ThrowIfNull(removeThePool);
         await using var admission = await AdmitChangeAsync(applicationId, cancellationToken).ConfigureAwait(false);
@@ -841,10 +845,15 @@ public sealed partial class WorkloadApplicationService(
             .SingleOrDefaultAsync(candidate => candidate.Id == applicationId, cancellationToken).ConfigureAwait(false);
         if (application is not null)
         {
-            await RemoveAsync(actorUserId, admission, application, purgeData: true, cancellationToken).ConfigureAwait(false);
+            await RemoveAsync(actorUserId, admission, application, purgeData: true, cancellationToken, beforeTeardown).ConfigureAwait(false);
+        }
+        else
+        {
+            RefuseIfLost(admission, LostBeforePoolRemoved);
+            await RunAsync(beforeTeardown, cancellationToken).ConfigureAwait(false);
         }
 
-        RefuseIfLost(admission, "This replica lost its hold on the pool's application before it removed the pool, so the pool was kept. Delete it again.");
+        RefuseIfLost(admission, LostBeforePoolRemoved);
         await removeThePool(cancellationToken).ConfigureAwait(false);
         return application is not null;
     }
@@ -860,12 +869,17 @@ public sealed partial class WorkloadApplicationService(
         }
     }
 
+    private static Task RunAsync(Func<CancellationToken, Task>? step, CancellationToken cancellationToken) =>
+        step is null ? Task.CompletedTask : step(cancellationToken);
+
     private async Task RemoveAsync(
-        Guid actorUserId, IClusterMutex admission, WorkloadApplication application, bool purgeData, CancellationToken cancellationToken)
+        Guid actorUserId, IClusterMutex admission, WorkloadApplication application, bool purgeData, CancellationToken cancellationToken,
+        Func<CancellationToken, Task>? beforeTeardown = null)
     {
         var id = application.Id;
         await RefuseWhileUpdatingAsync(id, "removed", cancellationToken).ConfigureAwait(false);
         RefuseIfLost(admission);
+        await RunAsync(beforeTeardown, cancellationToken).ConfigureAwait(false);
         var retention = purgeData ? WorkloadRetention.PurgeAll : WorkloadRetention.RetainAll;
         await lifecycle.BeginUninstallAsync(id, retention, cancellationToken).ConfigureAwait(false);
         var rows = await workloadInstances.ListByPluginInstanceAsync(id, cancellationToken).ConfigureAwait(false);

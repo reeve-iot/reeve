@@ -280,7 +280,8 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         return new PluginPoolService(
             db, Substitute.For<IAuthorizationService>(), clock ?? fixedClock, registry, view, DeploymentCapabilities.All,
             Substitute.For<IPoolPlacements>(), new PoolFailures(), new FixedPartsPlacement(),
-            Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), new PoolTokenProtector(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>(), () => clients);
+            Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), new PoolTokenProtector(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>(), () => clients,
+            new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System));
     }
 
     private sealed class MeetingClock(Barrier barrier) : ISystemClock

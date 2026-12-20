@@ -42,7 +42,7 @@ internal sealed class PoolHostArrangement
 
     private readonly ClusterAcceptanceFactory factory;
     private readonly ProbeFile probe = new();
-    private readonly Dictionary<string, IAsyncDisposable> silos = [];
+    private readonly Dictionary<string, RunningSilo> silos = [];
     private readonly List<Guid> instances = [];
     private readonly List<string> pools = [];
     private readonly HashSet<FencedReplica> stopped = [];
@@ -180,9 +180,12 @@ internal sealed class PoolHostArrangement
 
     private static string NewPoolId() => $"pool-{Guid.NewGuid():N}"[..20];
 
-    public async Task<HostedPool> CreatePoolAsync()
+    public IReadOnlyList<IServiceProvider> Replicas => [B.Services, C.Services];
+
+    public Task<HostedPool> CreatePoolAsync() => CreatePoolAsync(NewPoolId());
+
+    public async Task<HostedPool> CreatePoolAsync(string poolId)
     {
-        var poolId = NewPoolId();
         pools.Add(poolId);
         await using var scope = B.Services.CreateAsyncScope();
         var (pool, token) = DeployedPoolRows.New(scope.ServiceProvider, poolId, "Pool host fact", requiredProcesses: 0);
@@ -191,17 +194,82 @@ internal sealed class PoolHostArrangement
         await db.SaveChangesAsync();
         var hosted = new HostedPool(poolId, token);
         silos[poolId] = await StartSiloAsync(hosted);
-        await Task.WhenAll(new[] { B, C }.Select(replica => Waits.UntilAsync(
-            () => replica.Services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().Any(connected => connected.PoolId == poolId),
-            $"replica {replica.ReplicaId} connects its client to the silo of {poolId}",
-            PoolHostBounds.Admission)));
+        await WaitConnectedOnAllReplicasAsync(hosted);
         return hosted;
     }
 
+    public Task WaitConnectedOnAllReplicasAsync(HostedPool pool) =>
+        Task.WhenAll(Replicas.Select((replica, index) => Waits.UntilAsync(
+            () => replica.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().Any(connected => connected.PoolId == pool.Id),
+            $"replica {index} connects its client to the silo of {pool.Id}",
+            PoolHostBounds.Admission)));
+
     public async Task LoseSiloAsync(HostedPool pool)
     {
-        await silos[pool.Id].DisposeAsync();
+        await silos[pool.Id].Silo.DisposeAsync();
         silos[pool.Id] = await StartSiloAsync(pool);
+    }
+
+    public IReadOnlyList<int> ExitsOf(HostedPool pool) => silos[pool.Id].Exits.Snapshot();
+
+    public async Task<HostedPool> RotateAsync(HostedPool pool)
+    {
+        using var response = await Within(B.Client.PostAsync($"/api/plugins/pools/{pool.Id}/token", null), PoolHostBounds.Rest, "the token is rotated");
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
+        await using var scope = B.Services.CreateAsyncScope();
+        var row = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools.AsNoTracking().SingleAsync(candidate => candidate.Id == pool.Id);
+        return pool with { Token = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.External.PoolTokenProtector>().Unprotect(pool.Id, row.ProtectedToken!) };
+    }
+
+    public async Task<IReadOnlyList<int>> ReplaceSiloAsync(HostedPool rotated)
+    {
+        var previous = silos[rotated.Id];
+        await previous.Silo.DisposeAsync();
+        silos[rotated.Id] = await StartSiloAsync(rotated, (previous.SiloPort, previous.GatewayPort));
+        return previous.Exits.Snapshot();
+    }
+
+    public async Task<IReadOnlyList<int>> DisposeSiloAsync(HostedPool pool)
+    {
+        var previous = silos[pool.Id];
+        await previous.Silo.DisposeAsync();
+        silos.Remove(pool.Id);
+        return previous.Exits.Snapshot();
+    }
+
+    public async Task<IAsyncDisposable> HoldApplicationChangeAsync(HostedPool pool)
+    {
+        await using var scope = B.Services.CreateAsyncScope();
+        var row = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools.AsNoTracking().SingleAsync(candidate => candidate.Id == pool.Id);
+        return await C.Services.GetRequiredService<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>()
+            .TryAcquireAsync($"application-change:{row.ApplicationId}")
+            ?? throw new InvalidOperationException("The change of the application is held already.");
+    }
+
+    public async Task<HttpResponseMessage> DeletePoolAsync(HostedPool pool, FencedReplica? at = null)
+    {
+        var response = await Within((at ?? B).Client.DeleteAsync($"/api/plugins/pools/{pool.Id}"), PoolHostBounds.Rest, "the pool is deleted");
+        if (response.StatusCode == HttpStatusCode.NoContent)
+        {
+            pools.Remove(pool.Id);
+        }
+
+        return response;
+    }
+
+    public Task<long> MembershipRowsAsync(HostedPool pool) =>
+        OrleansCountAsync("SELECT count(*) FROM orleansmembershiptable WHERE deploymentid = @id", pool);
+
+    public Task<long> StorageRowsAsync(HostedPool pool) =>
+        OrleansCountAsync("SELECT count(*) FROM orleansstorage WHERE serviceid = @id", pool);
+
+    private async Task<long> OrleansCountAsync(string sql, HostedPool pool)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(factory.OrleansConnectionString);
+        await connection.OpenAsync();
+        await using var command = new Npgsql.NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("id", Reeve.PluginHost.Grains.PoolCluster.PoolClusterIds.ClusterIdOf(pool.Id));
+        return (long)(await command.ExecuteScalarAsync())!;
     }
 
     public async Task WaitConnectedEverywhereAsync(HostedPool pool)
@@ -212,17 +280,17 @@ internal sealed class PoolHostArrangement
             PoolHostBounds.Admission)));
     }
 
-    private async Task<IAsyncDisposable> StartSiloAsync(HostedPool pool)
+    private async Task<RunningSilo> StartSiloAsync(HostedPool pool, (int Silo, int Gateway)? ports = null)
     {
-        var exits = new List<int>();
+        var exits = new ExitLog();
         var backend = new Reeve.PluginHost.Cluster.PoolBackendClient(B.Client, B.Client.BaseAddress!, pool.Token, exits.Add);
         var identity = await Reeve.PluginHost.Cluster.PoolCertificateFetch.FetchAsync(backend, CancellationToken.None);
         using var first = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
         using var second = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
         first.Start();
         second.Start();
-        var siloPort = ((IPEndPoint)first.LocalEndpoint).Port;
-        var gatewayPort = ((IPEndPoint)second.LocalEndpoint).Port;
+        var siloPort = ports?.Silo ?? ((IPEndPoint)first.LocalEndpoint).Port;
+        var gatewayPort = ports?.Gateway ?? ((IPEndPoint)second.LocalEndpoint).Port;
         first.Stop();
         second.Stop();
         var endpoints = new Reeve.PluginHost.Cluster.PoolSiloEndpointSettings(siloPort, gatewayPort, IPAddress.Loopback, null, null);
@@ -230,7 +298,31 @@ internal sealed class PoolHostArrangement
         files.Prepare();
         var plan = new Reeve.PluginHost.Cluster.PoolSiloPlan(
             identity, backend, endpoints, new Reeve.PluginHost.Cluster.PoolAdvertisementChoice.Advertised(IPAddress.Loopback, siloPort, gatewayPort), Reeve.PluginHost.Protocol.PoolBuild.Current, files);
-        return await Reeve.PluginHost.Cluster.PoolSilo.StartAsync(plan, new SilentLogs(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
+        var silo = await Reeve.PluginHost.Cluster.PoolSilo.StartAsync(plan, new SilentLogs(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
+        return new RunningSilo(silo, backend, exits, siloPort, gatewayPort);
+    }
+
+    private sealed record RunningSilo(Reeve.PluginHost.Cluster.PoolSilo Silo, Reeve.PluginHost.Cluster.PoolBackendClient Backend, ExitLog Exits, int SiloPort, int GatewayPort);
+
+    private sealed class ExitLog
+    {
+        private readonly List<int> codes = [];
+
+        public void Add(int code)
+        {
+            lock (codes)
+            {
+                codes.Add(code);
+            }
+        }
+
+        public IReadOnlyList<int> Snapshot()
+        {
+            lock (codes)
+            {
+                return [.. codes];
+            }
+        }
     }
 
     private sealed class SilentLogs : Microsoft.Extensions.Logging.ILoggerFactory
@@ -564,7 +656,7 @@ internal sealed class PoolHostArrangement
 
         foreach (var silo in silos.Values)
         {
-            await AttemptAsync(failures, async () => await silo.DisposeAsync());
+            await AttemptAsync(failures, async () => await silo.Silo.DisposeAsync());
         }
 
         foreach (var typeId in installedTypes)

@@ -46,6 +46,9 @@ internal sealed partial class PoolInstanceReconciler(
     [SingleNodeState("What this process last said about each pool it stayed silent for or could not reach, so that a repeated reason is logged once. A peer replica keeps its own, and a restarted process logs again.")]
     private readonly ConcurrentDictionary<string, string> reported = new(StringComparer.Ordinal);
 
+    [SingleNodeState("The desired set this process last sent each pool, so that a set it sends again unchanged is not logged again. A peer replica keeps its own, and a restarted process logs again.")]
+    private readonly ConcurrentDictionary<string, DesiredInstances> sent = new(StringComparer.Ordinal);
+
     public async Task PassAsync(CancellationToken cancellationToken)
     {
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -62,6 +65,8 @@ internal sealed partial class PoolInstanceReconciler(
             var requested = resets.Requested;
             var connected = roster.Connected();
             var known = roster.Known();
+            Trim(sent, known);
+            Trim(reported, known);
             proxies.Retain(known);
             applier.Retain(known);
             var connectedIds = connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal);
@@ -259,6 +264,7 @@ internal sealed partial class PoolInstanceReconciler(
             switch (await PoolDesiredSets.BuildAsync(pool.PoolId, inputs, builds, bound.Token).ConfigureAwait(false))
             {
                 case PoolDesired.Silent silent:
+                    sent.TryRemove(pool.PoolId, out _);
                     Report(pool.PoolId, $"silent: {silent.Reason}", () => LogSilent(logger, pool.PoolId, silent.Reason));
                     await ObservedAsync(pool, await supervisors.ObserveAsync(pool, bound.Token).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
                     return false;
@@ -301,11 +307,27 @@ internal sealed partial class PoolInstanceReconciler(
 
     private async Task<bool> EnsureAsync(ConnectedPool pool, DesiredInstances desired, bool resetting, CancellationToken bound, CancellationToken cancellationToken)
     {
-        Report(pool.PoolId, $"ensured: {desired.Generation}/{desired.Instances.Count}", () => LogEnsured(logger, pool.PoolId, desired.Generation, desired.Instances.Count));
+        if (!sent.TryGetValue(pool.PoolId, out var previous) || !Same(previous, desired))
+        {
+            sent[pool.PoolId] = desired;
+            LogEnsured(logger, pool.PoolId, desired.Generation, desired.Instances.Count);
+        }
+
         var observed = await supervisors.EnsureAsync(pool, desired, bound).ConfigureAwait(false);
         await ObservedAsync(pool, observed, cancellationToken).ConfigureAwait(false);
         return !resetting || await ResetAsync(pool, observed, desired.Generation, cancellationToken).ConfigureAwait(false);
     }
+
+    private static void Trim<T>(ConcurrentDictionary<string, T> memory, IReadOnlySet<string> known)
+    {
+        foreach (var poolId in memory.Keys.Where(poolId => !known.Contains(poolId)))
+        {
+            memory.TryRemove(poolId, out _);
+        }
+    }
+
+    private static bool Same(DesiredInstances previous, DesiredInstances desired) =>
+        previous.Generation == desired.Generation && previous.Instances.SequenceEqual(desired.Instances);
 
     private async Task ObservedAsync(ConnectedPool pool, PoolObserved observed, CancellationToken cancellationToken)
     {

@@ -3683,6 +3683,33 @@ a client of another fingerprint, or a client whose certificate ends within 30 da
 after. A rotated token changes the fingerprint, so a replica never keeps refusing the silos of a rotated token. A
 renewal that fails keeps the working client. A deleted pool's client is disposed.
 
+**Deleting a pool's cluster.** The backend alone deletes a pool's cluster; a pool's own membership table refuses
+`DeleteMembershipTableEntries`. `PluginPoolService.DeleteAsync` opens a `PoolDeleteBound` of `Cluster:ActionTimeBudget`
+less 2 s (53 s by default) around the whole delete. After the refusal for held types it calls
+`RemovePluginPoolAsync`, which takes the application's change lock and makes its own refusals (`Busy` while another
+change or an update runs, or when this replica lost its hold) before anything is touched. Then, in this order:
+
+1. The token is revoked: the pool row gets a hash no token has, in a save of its own, so every replica's gateway
+   answers 401 to the pool at once and no write of the pool lands after the steps below.
+2. `PoolClusterErasure` reads the membership rows of `ClusterId = pool:{id}` and marks each one that is not dead as
+   `Dead`, with the table's own etag and version. A row that other writes change five times during the marking ends the
+   delete with `pool_cluster_busy`; the token is revoked and nothing else was removed.
+3. It disposes this replica's client of the pool (`IPoolClientWithdrawal`) with its removal handlers.
+4. It deletes the membership rows of the cluster. A table whose version row is gone reads as an empty one
+   (`ReadAllOrEmptyAsync`), so a second delete on a replica that still holds the table finishes.
+5. It deletes the rows of `OrleansStorage` whose `ServiceId` is `pool:{id}`, so a pool created again under the same id
+   inherits no supervisor state and no drain bytes.
+6. The application's workload is torn down and the pool row is removed.
+
+A delete that is not done within the bound answers `pool_delete_timed_out`; what it removed stays removed, the pool
+stays without a usable token, and a second delete finishes it (a new token makes the pool usable again). A silo that
+reads its own row dead ends through `PoolSiloFatalErrorHandler`, and the pool process starts another silo in place
+(`PoolSiloSupervisor`), which can join again only while the token is valid; the revoked token is what ends the process,
+with exit code 5 on its next call, which is also the last call: `PoolBackendClient` sends nothing after the first 401.
+The other replicas learn of the delete from the `plugin_pool` state, not from a message: their supervisor removes the
+client of a pool that is gone, and after every apply it calls `PoolClusterStores.Retain` with the pools of that state,
+which evicts the cached tables and storages of any other pool.
+
 **The connection.** The client's `ClusterId` and `ServiceId` are `PoolClusterIds.ClusterIdOf(pool id)`. Its gateway
 list comes from `PoolGatewayListProvider`, which reads the membership rows through the same `PoolClusterStores` table
 the endpoints serve, scoped by `PoolScope`, so the rows are those of `DeploymentId = 'pool:{pool id}'` and never of
@@ -3962,8 +3989,8 @@ request live in `PoolRequestRefusals`; the exception is `PluginPoolRefusedExcept
 | --- | --- | --- | --- |
 | `DeployAsync`, `POST api/plugins/pools` with `{ id, name, parameters, requiredProcesses, requirementsFingerprint }` | 201, the pool (`PluginPoolResponse`) | stores the row with the hash of a generated token, its copy protected with Data Protection (purpose `Reeve.PluginPools.Token.v1`) and the id of a new application, with the audit entry `plugin.pool.created` (the id, the name, the required process count, 1 when the request names none, and the application) in one save, then deploys the application of the type `plugin-pool` with the parameters and the fingerprint of the preview `POST api/applications/types/plugin-pool/preview`. A deploy the applications refuse removes the row again and answers their refusal | `pool_id_invalid`, `pool_name_invalid` (blank, over 100 characters after trimming, or holding a control or invisible formatting character), `pool_required_processes_invalid` (a count other than 0 or 1), `pool_exists`, and the refusals of an application deploy, among them a changed `plugin-pool` manifest the deployed pools are not updated to yet ([updating the pools](../operations/plugin-pools.md#updating-the-pools)); a new pool otherwise joins the others at their installed version |
 | `UpdateAsync`, `PATCH api/plugins/pools/{id}` with `{ requiredProcesses }` | 204 | sets the pool's required process count and writes `plugin.pool.required-processes-changed` (the pool, the count it had and the count it has) in one save; a request for the count the pool has writes nothing. The count is not part of any state a replica holds, so the write appends no change entry and its answer waits for no replica | `pool_unknown`, `pool_required_processes_invalid` |
-| `RotateTokenAsync`, `POST api/plugins/pools/{id}/token` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | replaces the hash and the protected copy and writes `plugin.pool.token-rotated` in one save, closes the pool's session, then has the provider apply the pool's workload again, so the pool restarts with the new token | `pool_unknown`, `pool_not_deployed` for a row that has no application |
-| `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | tears down the pool's application, its files volume included, then removes the row, and the rows of its types that are neither installed nor loaded by this host (a type that declares parts and no factory is loaded), and writes `plugin.pool.deleted` (with `wasDefault`) in one save, then closes the pool's session. The default pool may be deleted and then no pool is the default | `pool_unknown`, `pool_has_types` (the installed types it holds, sorted, ten named and the count of the rest; for an assignment that lands during the delete, every type the pool is assigned then) |
+| `RotateTokenAsync`, `POST api/plugins/pools/{id}/token` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | replaces the hash and the protected copy and writes `plugin.pool.token-rotated` in one save, then has the provider apply the pool's workload again, so the pool restarts with the new token. The old token's next call to `/api/pool-cluster/` answers 401 and the old process ends with exit code 5; every replica rebuilds its client for the fingerprint of the new token, so it refuses the certificate of a silo that still runs on the old one (`CertificateRefused`) until a silo started with the new token joins | `pool_unknown`, `pool_not_deployed` for a row that has no application |
+| `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | refuses a pool that holds types, revokes the pool's token and erases its cluster ([deleting a pool's cluster](#the-backends-pool-clients)), tears down the pool's application, its files volume included, then removes the row, and the rows of its types that are neither installed nor loaded by this host (a type that declares parts and no factory is loaded), and writes `plugin.pool.deleted` (with `wasDefault`) in one save. The default pool may be deleted and then no pool is the default. The whole delete is bound by `Cluster:ActionTimeBudget` less 2 s from the moment the service starts it | `pool_unknown`, `pool_has_types` (the installed types it holds, sorted, ten named and the count of the rest; for an assignment that lands during the delete, every type the pool is assigned then), `pool_cluster_busy`, `pool_delete_timed_out` |
 | `ListAsync`, `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) | answers the rows by id, each with `isDefault`, with the connection of each pool from `IPoolClientRoster`, its required process count and the types it holds | none |
 
 Three more routes complete the pool API. `POST api/plugins/pools/{id}/default` makes the pool the default: in one
@@ -3981,7 +4008,7 @@ The assignment of a type, `PUT api/plugins/pools/{id}/types/{pluginTypeId}`, has
 described under [moving a type](#moving-a-type). The records are in `Reeve.Api.Contracts`. A refused request is answered
 with the refusal's code as `errorCode` and its text as the detail: `pool_unknown` is 404; `pool_id_invalid`,
 `pool_name_invalid` and `pool_required_processes_invalid` are 400;
-`pool_exists`, `pool_not_deployed`, `pool_has_types` and `pool_default_changed` are 409. A blank or missing `id` or `name` reaches the service
+`pool_exists`, `pool_not_deployed`, `pool_has_types`, `pool_default_changed`, `pool_cluster_busy` and `pool_delete_timed_out` are 409. A blank or missing `id` or `name` reaches the service
 and is refused as `pool_id_invalid` or `pool_name_invalid`; a code the controller does not map is answered as a 500.
 The request bounds its strings at the transport, an `id` at 256 and a `name` at 200 characters, to guard against
 absurd input; a value over them is answered 400 by the framework, without an `errorCode`, before the capability check. The domain's rules stay in the service, which also answers an id of 64 to 256 characters

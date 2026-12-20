@@ -578,6 +578,35 @@ public sealed class WorkloadApplicationServiceTests
         poolRemoved.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Removing_a_plugin_pool_runs_the_step_before_the_teardown_and_never_when_the_change_is_refused()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Removing_a_plugin_pool_runs_the_step_before_the_teardown_and_never_when_the_change_is_refused));
+        RequireTheTypeOf(PluginPoolApplication.TypeId);
+        var applicationId = Guid.NewGuid();
+        await PoolRowAsync(db, applicationId);
+        await Service(db).DeployPluginPoolAsync(ActorId, applicationId, Request(Fingerprint), CancellationToken.None);
+        var steps = new List<string>();
+        lifecycle.BeginUninstallAsync(applicationId, Arg.Any<WorkloadRetention>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                steps.Add("teardown");
+                return Task.CompletedTask;
+            });
+        mutexes.TryAcquireAsync($"application-change:{applicationId}", Arg.Any<CancellationToken>()).Returns((IClusterMutex?)null);
+
+        var refused = () => Service(db).RemovePluginPoolAsync(
+            ActorId, applicationId, _ => Task.CompletedTask, CancellationToken.None, _ => { steps.Add("step"); return Task.CompletedTask; });
+        (await refused.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        steps.Should().BeEmpty();
+
+        mutexes.TryAcquireAsync($"application-change:{applicationId}", Arg.Any<CancellationToken>()).Returns(Substitute.For<IClusterMutex>());
+        await Service(db).RemovePluginPoolAsync(
+            ActorId, applicationId, _ => Task.CompletedTask, CancellationToken.None, _ => { steps.Add("step"); return Task.CompletedTask; });
+
+        steps.Should().Equal("step", "teardown");
+    }
+
     private static async Task<Guid> PoolRowAsync(ReeveDbContext db, Guid? applicationId = null)
     {
         var id = applicationId ?? Guid.NewGuid();

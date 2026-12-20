@@ -364,6 +364,8 @@ dialog that sent the request, which stays open.
 | `pool_exists` | 409 | A pool has this id | Choose another id, or use the pool that exists |
 | `pool_unknown` | 404 | No pool has this id, or it was deleted meanwhile | Reload the tab |
 | `pool_has_types` | 409 | The pool still holds installed plugin types, which the text names (ten, and the count of the rest), or a type was assigned to it while it was being deleted; the default pool is no exception | Move the types to another pool in Settings > Plugins > Pools, or uninstall them, then delete the pool |
+| `pool_cluster_busy` | 409 | The silos of the pool kept changing their membership rows while the delete marked them dead; the pool's token is revoked and nothing else was removed | Delete the pool again, or give it a new token |
+| `pool_delete_timed_out` | 409 | The delete did not finish within `Cluster:ActionTimeBudget` less 2 s (the workload's teardown or the Orleans database was slow); what it removed stays removed, and the pool's token is revoked | Delete the pool again, or give it a new token |
 | `pool_default_changed` | 409 | Another change of the default pool committed first | Reload the pools and make the pool the default again |
 | `no_plugin_pool` | 409 | An install or an update from a repository was refused because no pool exists | Deploy a pool in the Pools tab and make it the default |
 | `install_pool_required` | 409 | No pool is the default and the install of a native type named no pool | Choose a pool in the install dialog, or make a pool the default |

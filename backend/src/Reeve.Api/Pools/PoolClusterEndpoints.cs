@@ -43,14 +43,7 @@ public static class PoolClusterEndpoints
         Call(group, PoolClusterRoutes.MembershipReadAll, PoolClusterJson.Default.MembershipDataWire, async (scope, stores, cancellationToken) =>
         {
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
-            try
-            {
-                return MembershipDataWire.From(await table.ReadAllAsync(cancellationToken).ConfigureAwait(false));
-            }
-            catch (ArgumentOutOfRangeException)
-            {
-                return MembershipDataWire.From(new MembershipTableData([], new TableVersion(0, string.Empty)));
-            }
+            return MembershipDataWire.From(await table.ReadAllOrEmptyAsync(cancellationToken).ConfigureAwait(false));
         });
         Call(group, PoolClusterRoutes.MembershipInsert, PoolClusterJson.Default.InsertRowRequest, PoolClusterJson.Default.RowWriteResult, async (scope, request, stores, cancellationToken) =>
         {
