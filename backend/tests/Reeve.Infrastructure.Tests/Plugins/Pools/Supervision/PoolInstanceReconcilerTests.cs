@@ -475,6 +475,21 @@ public sealed class PoolInstanceReconcilerTests
         SendsLogged().Should().Be(2);
     }
 
+    [Fact]
+    public async Task What_the_replica_remembers_of_a_pool_that_left_the_roster_is_dropped_so_that_a_pool_created_again_under_its_id_is_logged_again()
+    {
+        var reconciler = Reconciler();
+        await reconciler.PassAsync(CancellationToken.None);
+        SendsLogged().Should().Be(1);
+
+        roster.Departed = true;
+        await reconciler.PassAsync(CancellationToken.None);
+        roster.Departed = false;
+        await reconciler.PassAsync(CancellationToken.None);
+
+        SendsLogged().Should().Be(2);
+    }
+
     private int SendsLogged() =>
         log.Entries.Count(entry => entry.Level == LogLevel.Information && entry.Message.StartsWith("This replica sends the pool", StringComparison.Ordinal) && entry.Message.Contains("desired set of generation", StringComparison.Ordinal));
 
@@ -923,7 +938,9 @@ public sealed class PoolInstanceReconcilerTests
 
         public IReadOnlyList<ConnectedPool> Connected() => [.. pools];
 
-        public IReadOnlySet<string> Known() => new HashSet<string>([.. poolIds, "pool-unreachable"]);
+        public bool Departed { get; set; }
+
+        public IReadOnlySet<string> Known() => Departed ? new HashSet<string>(["pool-unreachable"]) : new HashSet<string>([.. poolIds, "pool-unreachable"]);
 
         private TaskCompletionSource next = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

@@ -65,6 +65,8 @@ internal sealed partial class PoolInstanceReconciler(
             var requested = resets.Requested;
             var connected = roster.Connected();
             var known = roster.Known();
+            Trim(sent, known);
+            Trim(reported, known);
             proxies.Retain(known);
             applier.Retain(known);
             var connectedIds = connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal);
@@ -314,6 +316,14 @@ internal sealed partial class PoolInstanceReconciler(
         var observed = await supervisors.EnsureAsync(pool, desired, bound).ConfigureAwait(false);
         await ObservedAsync(pool, observed, cancellationToken).ConfigureAwait(false);
         return !resetting || await ResetAsync(pool, observed, desired.Generation, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void Trim<T>(ConcurrentDictionary<string, T> memory, IReadOnlySet<string> known)
+    {
+        foreach (var poolId in memory.Keys.Where(poolId => !known.Contains(poolId)))
+        {
+            memory.TryRemove(poolId, out _);
+        }
     }
 
     private static bool Same(DesiredInstances previous, DesiredInstances desired) =>
