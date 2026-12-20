@@ -2,7 +2,7 @@ using System.Diagnostics.Metrics;
 using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using OpenTelemetry;
@@ -30,6 +30,7 @@ public sealed class PooledPluginMetersTests : IDisposable
     private readonly SiloAddress third = SiloAddress.New(IPAddress.Parse("192.0.2.12"), 11111, 9);
     private readonly FakeTimeProvider clock = new();
     private readonly IPoolMembership membership = Substitute.For<IPoolMembership>();
+    private readonly CapturingLogger logger = new();
     private readonly PooledPluginMeters meters;
     private readonly PoolHandlerRegistry registry = new();
     private readonly string prefix = "Reeve.Plugins.Mirror" + Guid.NewGuid().ToString("N");
@@ -44,7 +45,7 @@ public sealed class PooledPluginMetersTests : IDisposable
     {
         rows = [(first, SiloStatus.Active), (second, SiloStatus.Active)];
         membership.ReadAllAsync(Pool, Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult(Table()));
-        meters = new PooledPluginMeters(_ => Pool, () => membership, clock, NullLogger<PooledPluginMeters>.Instance);
+        meters = new PooledPluginMeters(_ => Pool, () => membership, clock, logger);
         listener.InstrumentPublished = (instrument, source) =>
         {
             if (instrument.Meter.Name.StartsWith(prefix, StringComparison.Ordinal))
@@ -216,14 +217,25 @@ public sealed class PooledPluginMetersTests : IDisposable
     }
 
     [Fact]
-    public async Task A_sweep_reads_no_membership_while_a_single_process_is_held()
+    public async Task A_sweep_drops_the_only_mirror_held_when_its_silo_is_dead_and_another_is_active()
     {
         await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));
+        rows = [(first, SiloStatus.Dead), (second, SiloStatus.Active)];
 
         await meters.SweepAsync(CancellationToken.None);
+
+        Held(completed).Should().Equal((prefix + "A", first.ToParsableString()));
+    }
+
+    [Fact]
+    public async Task A_sweep_keeps_the_only_mirror_held_when_its_silo_is_active()
+    {
+        await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));
+        rows = [(first, SiloStatus.Active), (second, SiloStatus.Active)];
+
         await meters.SweepAsync(CancellationToken.None);
 
-        await membership.DidNotReceive().ReadAllAsync(Pool, Arg.Any<CancellationToken>());
+        Held(completed).Should().BeEmpty();
     }
 
     [Fact]
@@ -252,30 +264,72 @@ public sealed class PooledPluginMetersTests : IDisposable
     [Fact]
     public async Task A_pool_that_already_holds_the_most_processes_refuses_a_new_one_and_keeps_the_others()
     {
-        var processes = Enumerable.Range(0, InboundSlots.MaxCallerNames).Select(Silo).ToList();
+        var processes = Enumerable.Range(0, PooledPluginMeters.MaxMirroredProcesses).Select(Silo).ToList();
         foreach (var process in processes)
         {
             await SendAsync(process, Report(Guid.NewGuid(), "A", 1, 1));
         }
 
-        var refused = async () => await SendAsync(Silo(InboundSlots.MaxCallerNames), Report(Guid.NewGuid(), "A", 1, 1));
+        var refused = async () => await SendAsync(Silo(PooledPluginMeters.MaxMirroredProcesses), Report(Guid.NewGuid(), "A", 1, 1));
 
-        (await refused.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
-        Held(alive).Should().HaveCount(InboundSlots.MaxCallerNames);
+        (await refused.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.Busy);
+        Held(alive).Should().HaveCount(PooledPluginMeters.MaxMirroredProcesses);
         Held(completed).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Repeated_refusals_of_further_processes_log_one_warning_that_names_the_pool_and_the_cap()
+    {
+        foreach (var process in Enumerable.Range(0, PooledPluginMeters.MaxMirroredProcesses).Select(Silo))
+        {
+            await SendAsync(process, Report(Guid.NewGuid(), "A", 1, 1));
+        }
+
+        for (var number = 0; number < 3; number++)
+        {
+            var refused = async () => await SendAsync(Silo(PooledPluginMeters.MaxMirroredProcesses + number), Report(Guid.NewGuid(), "A", 1, 1));
+            await refused.Should().ThrowAsync<PoolCallException>();
+        }
+
+        var warnings = logger.Messages.Where(entry => entry.Level == LogLevel.Warning).ToList();
+        warnings.Should().ContainSingle().Which.Message.Should().Contain(Pool).And.Contain(PooledPluginMeters.MaxMirroredProcesses.ToString());
+    }
+
+    [Fact]
+    public void A_report_applied_to_a_disposed_mirror_is_refused_busy_instead_of_acknowledged()
+    {
+        var mirror = new MirroredMeters(first.ToParsableString());
+        mirror.Dispose();
+
+        var refused = () => mirror.Apply(Report(Guid.NewGuid(), "A", 1, 1));
+
+        refused.Should().Throw<PoolCallException>().Which.Code.Should().Be(PoolCallCodes.Busy);
+        Held(alive).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_report_that_reaches_a_released_mirror_is_refused_busy_so_the_pool_declares_again()
+    {
+        var process = Guid.NewGuid();
+        await SendAsync(first, Report(process, "A", 1, 1));
+        meters.Dispose();
+
+        var refused = async () => await SendAsync(first, Points(process, 1, 5));
+
+        (await refused.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.Busy);
     }
 
     [Fact]
     public async Task A_refused_first_report_leaves_no_entry_that_counts_against_the_most_processes()
     {
         var unknownInstrument = Points(Guid.NewGuid(), 99, 1);
-        for (var number = 0; number < InboundSlots.MaxCallerNames; number++)
+        for (var number = 0; number < PooledPluginMeters.MaxMirroredProcesses; number++)
         {
             var refused = async () => await SendAsync(Silo(number), unknownInstrument);
             await refused.Should().ThrowAsync<PoolCallException>();
         }
 
-        var accepted = async () => await SendAsync(Silo(InboundSlots.MaxCallerNames), Report(Guid.NewGuid(), "A", 1, 1));
+        var accepted = async () => await SendAsync(Silo(PooledPluginMeters.MaxMirroredProcesses), Report(Guid.NewGuid(), "A", 1, 1));
 
         await accepted.Should().NotThrowAsync();
     }
@@ -382,6 +436,36 @@ public sealed class PooledPluginMetersTests : IDisposable
 
         await ending.Should().NotThrowAsync();
         Held(completed).Select(entry => entry.Meter).Should().Contain(prefix + "D");
+    }
+
+    private sealed class CapturingLogger : ILogger<PooledPluginMeters>
+    {
+        private readonly Lock entries = new();
+        private readonly List<(LogLevel Level, string Message)> messages = [];
+
+        public IReadOnlyList<(LogLevel Level, string Message)> Messages
+        {
+            get
+            {
+                lock (entries)
+                {
+                    return [.. messages];
+                }
+            }
+        }
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (entries)
+            {
+                messages.Add((logLevel, formatter(state, exception)));
+            }
+        }
     }
 
     private static SiloAddress Silo(int number) => SiloAddress.New(IPAddress.Parse("192.0.2.12"), 11111, 100 + number);

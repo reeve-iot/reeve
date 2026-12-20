@@ -12,6 +12,8 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Metrics;
 
 internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposable
 {
+    public const int MaxMirroredProcesses = 20;
+
     public static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(15);
 
     private readonly ILogger<PooledPluginMeters> logger;
@@ -36,7 +38,7 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
 
     public void Register(IPoolHandlers handlers, PoolReplicaId replicaId)
     {
-        var mirrors = new ProcessMirrors();
+        var mirrors = new ProcessMirrors(() => LogMirroredProcessesFull(logger, poolOf(replicaId) ?? replicaId.ToString(), MaxMirroredProcesses));
         if (replicas.TryRemove(replicaId, out var previous))
         {
             previous.Dispose();
@@ -68,7 +70,7 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
     {
         foreach (var (replicaId, mirrors) in replicas)
         {
-            if (mirrors.ProcessCount < 2 || poolOf(replicaId) is not { } poolId)
+            if (mirrors.ProcessCount == 0 || poolOf(replicaId) is not { } poolId)
             {
                 continue;
             }
@@ -164,11 +166,12 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
         public sealed record Unreadable(string Reason) : MembersRead;
     }
 
-    private sealed class ProcessMirrors : IDisposable
+    private sealed class ProcessMirrors(Action announceFull) : IDisposable
     {
         private readonly Lock gate = new();
         private readonly Dictionary<string, ProcessMirror> processes = [];
         private bool unreadable;
+        private bool fullAnnounced;
         private bool disposed;
 
         public int ProcessCount
@@ -184,13 +187,14 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
 
         public void Apply(string process, MetricsReport report)
         {
-            MirroredMeters target;
+            MirroredMeters? target;
             MirroredMeters? replaced = null;
+            var announce = false;
             lock (gate)
             {
                 if (disposed)
                 {
-                    return;
+                    throw MirroredMeters.Released();
                 }
 
                 if (processes.TryGetValue(process, out var held) && held.Incarnation != report.Incarnation)
@@ -201,19 +205,32 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
 
                 if (!processes.TryGetValue(process, out var current))
                 {
-                    if (processes.Count >= InboundSlots.MaxCallerNames)
+                    if (processes.Count >= MaxMirroredProcesses)
                     {
-                        throw new PoolCallException(PoolCallCodes.MalformedRequest, $"The pool already has {InboundSlots.MaxCallerNames} processes reporting meters to this backend replica, so a new one is refused.");
+                        announce = !fullAnnounced;
+                        fullAnnounced = true;
                     }
-
-                    current = new ProcessMirror(report.Incarnation, new MirroredMeters(process));
-                    processes.Add(process, current);
+                    else
+                    {
+                        current = new ProcessMirror(report.Incarnation, new MirroredMeters(process));
+                        processes.Add(process, current);
+                    }
                 }
 
-                target = current.Meters;
+                target = current?.Meters;
             }
 
             replaced?.Dispose();
+            if (target is null)
+            {
+                if (announce)
+                {
+                    announceFull();
+                }
+
+                throw new PoolCallException(PoolCallCodes.Busy, $"The pool already has {MaxMirroredProcesses} processes reporting meters to this backend replica, so a new one is refused until a process that left the pool is released at the next sweep.");
+            }
+
             try
             {
                 target.Apply(report);
@@ -252,6 +269,10 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
                 }
 
                 departed = [.. gone.Select(entry => entry.Value.Meters)];
+                if (processes.Count < MaxMirroredProcesses)
+                {
+                    fullAnnounced = false;
+                }
             }
 
             foreach (var meters in departed)
@@ -291,6 +312,9 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool dropped {Dropped} plugin measurements before they reached the backend.")]
     private static partial void LogDropped(ILogger logger, long dropped);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool {PoolId} already has {Cap} processes reporting plugin meters to this backend replica, so a report of a further process is refused with busy; a process that left the pool is released at the next sweep, and this warning is logged again after the pool drops below the cap.")]
+    private static partial void LogMirroredProcessesFull(ILogger logger, string poolId, int cap);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The membership of the pool {PoolId} could not be read, so the mirrored meters of a pool process that left it stay until it can: {Reason}")]
     private static partial void LogMembershipUnreadable(ILogger logger, string poolId, string reason);

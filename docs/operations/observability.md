@@ -270,9 +270,10 @@ reaches the exporters up to five seconds after the plugin records it.
   generation, so its series are new and a counter starts from zero. The series of a process stop within 15 s after
   its silo is dead or gone from the pool's membership, and those of a pool that has ended stop with its session. A
   silo that is stopping keeps reporting until it ends, so its series stay until then. A backend replica holds the
-  series of at most 20 processes of one pool, and refuses the reports of a further process with `malformed_request`.
-  While a single process of a pool reports, the backend reads no membership; once two or more are held it reads the
-  pool's membership every 15 s, and a membership table that is readable and lists no silo of the pool drops every
+  series of at most 20 processes of one pool, and refuses the reports of a further process with `busy` (the pool logs
+  `busy` as the reason a report was not delivered); the backend logs one warning naming the pool and the cap, and again
+  only after the pool has dropped below the cap, and a process that left the pool is released at the next sweep. While
+  the backend holds the series of at least one process of a pool, it reads the pool's membership every 15 s, and a membership table that is readable and lists no silo of the pool drops every
   mirror of it, so a pool with no silos in membership does not keep its series. A membership that cannot be read
   leaves them as they are.
 - **What grows with the processes.** The SDK keeps one stream per instrument, meter scope and reader, and every pool

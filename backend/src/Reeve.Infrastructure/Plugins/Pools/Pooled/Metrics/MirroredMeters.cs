@@ -49,7 +49,7 @@ internal sealed class MirroredMeters(string process) : IDisposable
         {
             if (disposed)
             {
-                return;
+                throw Released();
             }
 
             var plan = Validate(report);
@@ -83,6 +83,8 @@ internal sealed class MirroredMeters(string process) : IDisposable
             meter.Dispose();
         }
     }
+
+    public static PoolCallException Released() => new(PoolCallCodes.Busy, "The backend released the mirror of this pool process's meters before the report was applied, so the report is refused and the pool declares its meters again.");
 
     private static PoolCallException Refused(string reason) => new(PoolCallCodes.MalformedRequest, reason);
 
