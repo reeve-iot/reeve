@@ -28,6 +28,7 @@ public enum DeviceCategory
     Camera,
     Chime,
     Appliance,
+    AirPurifier,
     Presence,
 }
 

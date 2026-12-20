@@ -104,6 +104,7 @@ public sealed partial record DeviceTileState(
             DeviceCategory.Camera => CameraContent(s),
             DeviceCategory.Chime => ChimeContent(s),
             DeviceCategory.Appliance => ApplianceContent(s),
+            DeviceCategory.AirPurifier => AirPurifierContent(s),
             DeviceCategory.Cover => CoverContent(s),
             _ when on.IsReading => ReadingContent(s, category),
             _ => ControlContent(s, category, on),
@@ -332,6 +333,23 @@ public sealed partial record DeviceTileState(
 
     private static Content ChimeContent(TypedDeviceSummaryResponse s) =>
         new(null, ReadToggle(s, "chime.enabled") == false ? "Disabled" : "Ready");
+
+    private static Content AirPurifierContent(TypedDeviceSummaryResponse s)
+    {
+        if (ReadToggle(s, "airpurifier.isOn") is not bool isOn)
+        {
+            return new Content(null, NoValue);
+        }
+
+        if (!isOn)
+        {
+            return new Content(null, CanonicalValueFormatter.ToggleOff);
+        }
+
+        return ReadToken(s, "airpurifier.airQuality") is string quality
+            ? new Content(null, CanonicalValueFormatter.ToggleOn + ClauseSeparator + CanonicalValueFormatter.Token(quality, NoValue))
+            : new Content(null, CanonicalValueFormatter.ToggleOn);
+    }
 
     private static Content ApplianceContent(TypedDeviceSummaryResponse s)
     {
