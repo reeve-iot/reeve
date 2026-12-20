@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using Reeve.PluginHost.Envelope;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Tests.Cluster;
 using Reeve.PluginHost.Files;
 using Reeve.PluginPackaging.Declarations;
 using Microsoft.Extensions.Logging;
@@ -47,9 +49,10 @@ internal sealed class PoolRig : IAsyncDisposable
         filesDirectory = PoolFileDirectory.Resolve("rig", filesRoot.Root);
         filesDirectory.Prepare();
         PluginFiles = new PoolPluginFiles(filesDirectory, Caller, HostTime, Logs.CreateLogger<PoolPluginFiles>());
-        Host = new PoolInstanceHost(Caller, PluginFiles, HostTime, Logs) { ContextCreated = contextCreated, Homes = homes };
+        var calls = instanceCalls ?? new LoopbackInstanceCalls(Pair);
+        Host = new PoolInstanceHost(Caller, PluginFiles, new PoolOutputLocators(observations ?? new ScriptedObservations(), calls), HostTime, Logs) { ContextCreated = contextCreated, Homes = homes };
         Host.Register(Pair.B);
-        Types = new PoolTypeHost(Caller, PluginFiles, Host, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired, InstanceCalls = instanceCalls ?? new LoopbackInstanceCalls(Pair), Observations = observations, Homes = homes };
+        Types = new PoolTypeHost(Caller, PluginFiles, Host, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired, InstanceCalls = calls, Homes = homes };
         Types.Register(Pair.B);
         foreach (var endpoints in PoolEndpointSets.All)
         {

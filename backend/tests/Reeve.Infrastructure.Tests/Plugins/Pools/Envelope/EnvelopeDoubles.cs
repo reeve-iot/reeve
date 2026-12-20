@@ -79,3 +79,9 @@ internal sealed class UnusedInstanceCalls : IInstanceCalls
         CancellationToken cancellationToken) =>
         throw new InvalidOperationException($"The call {target} was routed to an instance although the test makes none.");
 }
+
+internal sealed class LocalOnlyObservations : IPoolObservations
+{
+    public Task<PoolObserved> ObserveAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new PoolObserved(1, "build-1", [], new ObservationStamp(Guid.Empty, 1, 1)));
+}

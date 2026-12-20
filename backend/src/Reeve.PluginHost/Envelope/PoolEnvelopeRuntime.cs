@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
@@ -55,17 +56,17 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         TimeProvider clock,
         ILoggerFactory loggerFactory,
         IInstanceCalls instanceCalls,
+        IPoolObservations observations,
         IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null,
-        IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null,
-        IPoolObservations? observations = null)
+        IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
     {
         var homes = new BindingHomes();
         var watch = new HomeLossWatch(observers, homes, clock, loggerFactory.CreateLogger<HomeLossWatch>());
         watch.Start();
         var caller = new GatedPoolCaller(new ObserverHostCaller(observers, homes, clock), clock);
         var files = new PoolPluginFiles(filesDirectory, caller, clock, loggerFactory.CreateLogger<PoolPluginFiles>());
-        var instances = new PoolInstanceHost(caller, files, clock, loggerFactory) { Homes = homes };
-        var types = new PoolTypeHost(caller, files, instances, clock, loggerFactory) { InstanceCalls = instanceCalls, Observations = observations, Homes = homes };
+        var instances = new PoolInstanceHost(caller, files, new PoolOutputLocators(observations, instanceCalls), clock, loggerFactory) { Homes = homes };
+        var types = new PoolTypeHost(caller, files, instances, clock, loggerFactory) { InstanceCalls = instanceCalls, Homes = homes };
         var meters = new PluginMeterForwarder(caller, observers, clock, loggerFactory.CreateLogger<PluginMeterForwarder>());
         meters.Start();
         var instanceHandlers = new PoolHandlerRegistry();

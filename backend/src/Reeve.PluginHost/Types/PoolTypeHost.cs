@@ -45,8 +45,6 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
 
     internal Envelope.IInstanceCalls? InstanceCalls { get; init; }
 
-    internal Envelope.IPoolObservations? Observations { get; init; }
-
     internal Envelope.BindingHomes? Homes { get; init; }
 
     internal int ScopeCount
@@ -232,14 +230,6 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
     Task Envelope.IScopeHost.CloseAsync(Guid bindingId, CancellationToken cancellationToken) =>
         CloseAsync(bindingId, new TeardownClock(PoolDeadlines.Teardown, timeProvider), cancellationToken);
 
-    private IOutputPluginLocator OutputPluginsOf(string pluginTypeId)
-    {
-        var local = new PoolOutputPluginLocator(instances, pluginTypeId);
-        return Observations is { } observations && InstanceCalls is { } calls
-            ? new PoolWideOutputPluginLocator(local, pluginTypeId, observations, calls)
-            : local;
-    }
-
     private async Task OpenAsync(OpenScopeRequest request, CancellationToken cancellationToken)
     {
         var grant = request.Grant;
@@ -250,7 +240,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
 
         var build = await files.EnsureAsync(grant.PluginTypeId, grant.FilesDigest, cancellationToken).ConfigureAwait(false);
         var identity = new HostCallIdentity(request.SubjectId, request.BindingId, PoolOwners.Type(grant.PluginTypeId), ForInstance: false);
-        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, outputPlugins: OutputPluginsOf(grant.PluginTypeId));
+        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, outputPlugins: instances.OutputPluginsOf(grant.PluginTypeId));
         List<PoolTypeContext> retired = [];
         try
         {

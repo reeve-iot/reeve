@@ -1,6 +1,7 @@
 using Orleans;
 using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Grains;
+using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Tests.Egress;
 
@@ -14,7 +15,10 @@ internal sealed class ScriptedObservations : IPoolObservations
         new(1, "build-1", instances, new ObservationStamp(Guid.Empty, 1, 1));
 
     public static ObservedInstance Running(Guid instanceId, string pluginTypeId, params string[] contracts) =>
-        new(instanceId, 1, new InstanceState.Running(contracts, new InstanceBuild(pluginTypeId, "sha", null, 0), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1));
+        Running(instanceId, pluginTypeId, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), contracts);
+
+    public static ObservedInstance Running(Guid instanceId, string pluginTypeId, InstanceHealth health, params string[] contracts) =>
+        new(instanceId, 1, new InstanceState.Running(contracts, new InstanceBuild(pluginTypeId, "sha", null, 0), ReadOnlyMemory<byte>.Empty, health, 1));
 
     public void Report(params ObservedInstance[] instances) => observed = Of(instances);
 
@@ -24,10 +28,6 @@ internal sealed class ScriptedObservations : IPoolObservations
 internal sealed class PoolWideSilos : IAsyncDisposable
 {
     public const string Fixture = "pool-fixture";
-
-    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
-
-    private bool peerStopped;
 
     private PoolWideSilos(FlowStepSilo observer, FlowStepSilo peer, ScriptedObservations observations)
     {
@@ -45,7 +45,7 @@ internal sealed class PoolWideSilos : IAsyncDisposable
     public static async Task<PoolWideSilos> StartAsync()
     {
         var observations = new ScriptedObservations();
-        var (observer, peer) = await FlowStepSilo.StartPairAsync(scopeObservations: observations);
+        var (observer, peer) = await FlowStepSilo.StartPairAsync(observations: observations);
         return new PoolWideSilos(observer, peer, observations);
     }
 
@@ -61,25 +61,22 @@ internal sealed class PoolWideSilos : IAsyncDisposable
     public static ObservedInstance Observed(Guid instanceId, string pluginTypeId = Fixture) =>
         ScriptedObservations.Running(instanceId, pluginTypeId, InstanceContracts.Output, InstanceContracts.NotificationSink);
 
-    public async Task<Reeve.PluginAbstractions.IOutputPluginLocator> LocatorOfAScopeOnTheObserverAsync()
+    public async Task<IOutputPluginLocator> LocatorOfAScopeOnTheObserverAsync()
     {
         var binding = Guid.NewGuid();
         await Guarded.For(Observer.Rig.OpenScopeAsync(binding), "the scope opening");
-        return Observer.Rig.Types.HostServicesOf(binding)!.TryGet<Reeve.PluginAbstractions.IOutputPluginLocator>()!;
+        return Observer.Rig.Types.HostServicesOf(binding)!.TryGet<IOutputPluginLocator>()!;
     }
 
-    public async Task StopPeerAsync()
-    {
-        peerStopped = true;
-        await Peer.DisposeAsync().AsTask().WaitAsync(HangGuard);
-    }
+    public static IOutputPluginLocator LocatorOfAStepOn(FlowStepSilo silo) =>
+        silo.Rig.Host.OpenStepServices(Guid.NewGuid(), new StepScope(Guid.NewGuid(), null, null, PoolRig.ScopeGrantOf("sha"))).Services.TryGet<IOutputPluginLocator>()!;
+
+    public static IOutputPluginLocator LocatorOfTheInstance(FlowStepSilo silo, Guid instanceId) =>
+        silo.Rig.Host.HostServicesOf(instanceId)!.TryGet<IOutputPluginLocator>()!;
 
     public async ValueTask DisposeAsync()
     {
         await Observer.DisposeAsync();
-        if (!peerStopped)
-        {
-            await Peer.DisposeAsync();
-        }
+        await Peer.DisposeAsync();
     }
 }

@@ -17,7 +17,7 @@ public sealed class PoolWideSilosTests
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     [Fact]
-    public async Task A_block_lists_the_output_instance_of_the_other_silo_next_to_its_own()
+    public async Task A_type_scope_lists_the_output_instance_of_the_other_silo_next_to_its_own()
     {
         await using var silos = await PoolWideSilos.StartAsync();
         var onPeer = await PoolWideSilos.StartedAsync(silos.Peer);
@@ -46,18 +46,32 @@ public sealed class PoolWideSilosTests
     }
 
     [Fact]
-    public async Task An_instance_on_a_silo_that_is_gone_is_left_out_while_the_others_are_listed()
+    public async Task A_flow_step_lists_the_output_instance_of_the_other_silo_next_to_its_own()
     {
         await using var silos = await PoolWideSilos.StartAsync();
         var onPeer = await PoolWideSilos.StartedAsync(silos.Peer);
         var onObserver = await PoolWideSilos.StartedAsync(silos.Observer);
         silos.Observations.Report(PoolWideSilos.Observed(onObserver), PoolWideSilos.Observed(onPeer));
-        var locator = await silos.LocatorOfAScopeOnTheObserverAsync();
-        await silos.StopPeerAsync();
+        var locator = PoolWideSilos.LocatorOfAStepOn(silos.Peer);
 
         var found = await Task.Run(locator.GetOutputPlugins).WaitAsync(HangGuard);
 
-        found.Select(entry => entry.InstanceId).Should().Equal(onObserver);
+        found.Select(entry => entry.InstanceId).Should().BeEquivalentTo([onObserver, onPeer]);
+        silos.Peer.Rig.Host.InstanceIds.Should().NotContain(onObserver);
+    }
+
+    [Fact]
+    public async Task An_instance_lists_the_output_instance_of_the_other_silo_next_to_its_own_through_its_host_services()
+    {
+        await using var silos = await PoolWideSilos.StartAsync();
+        var onPeer = await PoolWideSilos.StartedAsync(silos.Peer);
+        var onObserver = await PoolWideSilos.StartedAsync(silos.Observer);
+        silos.Observations.Report(PoolWideSilos.Observed(onObserver), PoolWideSilos.Observed(onPeer));
+        var locator = PoolWideSilos.LocatorOfTheInstance(silos.Peer, onPeer);
+
+        var found = await Task.Run(locator.GetOutputPlugins).WaitAsync(HangGuard);
+
+        found.Select(entry => entry.InstanceId).Should().BeEquivalentTo([onObserver, onPeer]);
     }
 
     [Fact]
@@ -97,7 +111,7 @@ public sealed class PoolWideSilosTests
 
         var result = await new GrainSiloReleases(silos.Observer.Grains, TimeProvider.System).ReleaseAsync(absent, Fixture, TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(HangGuard);
 
-        result.Should().NotBeOfType<CallResult.Ok>();
+        result.Should().BeOfType<CallResult.NotRunning>();
     }
 
     private static async Task LoadedAsync(FlowStepSilo silo)

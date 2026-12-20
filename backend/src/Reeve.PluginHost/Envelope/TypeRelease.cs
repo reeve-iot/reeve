@@ -42,13 +42,25 @@ internal sealed class GrainSiloReleases(IGrainFactory grains, TimeProvider clock
     public Task<CallResult> ReleaseAsync(SiloAddress silo, string pluginTypeId, TimeSpan deadline, CancellationToken cancellationToken)
     {
         var grain = grains.GetGrain<ISiloTypeReleaseGrain>(silo.ToParsableString());
-        return EnvelopeSend.RunAsync(_ => grain.Release(pluginTypeId), deadline, clock, cancellationToken);
+        return EnvelopeSend.RunAsync(_ => ReleaseAsync(grain, pluginTypeId), deadline, clock, cancellationToken);
+    }
+
+    private static async Task<CallResult> ReleaseAsync(ISiloTypeReleaseGrain grain, string pluginTypeId)
+    {
+        try
+        {
+            return await grain.Release(pluginTypeId).ConfigureAwait(false);
+        }
+        catch (SiloHoldsNoReleaseGrainException)
+        {
+            return new CallResult.NotRunning();
+        }
     }
 }
 
 internal sealed partial class TypeReleaseFanOut(IActiveSilos silos, ISiloReleases releases, ILogger logger)
 {
-    public static readonly TimeSpan Bound = PoolDeadlines.Teardown;
+    public static readonly TimeSpan Bound = PoolDeadlines.Health;
 
     public async Task<IReadOnlyList<SiloRelease>> RunAsync(string pluginTypeId, CancellationToken cancellationToken) =>
         await Task.WhenAll(silos.Active().Select(silo => ReleaseOnAsync(silo, pluginTypeId, cancellationToken))).ConfigureAwait(false);

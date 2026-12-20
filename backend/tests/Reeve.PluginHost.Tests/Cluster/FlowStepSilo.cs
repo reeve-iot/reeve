@@ -40,14 +40,17 @@ internal sealed class FlowStepSilo : IAsyncDisposable
 
     public SiloAddress Address => host.Services.GetRequiredService<ILocalSiloDetails>().SiloAddress;
 
-    public static async Task<(FlowStepSilo Scope, FlowStepSilo Instance)> StartPairAsync(Action<PoolRig, BindingHomes>? beforeInstanceRigStarts = null, IPoolObservations? scopeObservations = null)
+    public static async Task<(FlowStepSilo Scope, FlowStepSilo Instance)> StartPairAsync(Action<PoolRig, BindingHomes>? beforeInstanceRigStarts = null, IPoolObservations? observations = null)
     {
         var ports = FreePorts(4);
-        var calls = new DeferredInstanceCalls();
-        var scope = await StartAsync(ports[0], ports[1], null, calls, observations: scopeObservations);
-        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), null, beforeInstanceRigStarts);
+        var shared = observations ?? new ScriptedObservations();
+        var scopeCalls = new DeferredInstanceCalls();
+        var instanceCalls = new DeferredInstanceCalls();
+        var scope = await StartAsync(ports[0], ports[1], null, scopeCalls, observations: shared);
+        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), instanceCalls, beforeInstanceRigStarts, shared);
         await scope.WaitUntilSeesAsync(instance.Address);
-        calls.Use(new PlacedInstanceCalls(new GrainInstanceCalls(scope.Grains, TimeProvider.System), instance.Address));
+        scopeCalls.Use(new PlacedInstanceCalls(new GrainInstanceCalls(scope.Grains, TimeProvider.System), instance.Address));
+        instanceCalls.Use(new PlacedInstanceCalls(new GrainInstanceCalls(instance.Grains, TimeProvider.System), scope.Address));
         return (scope, instance);
     }
 

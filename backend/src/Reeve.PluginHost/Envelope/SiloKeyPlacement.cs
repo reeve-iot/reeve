@@ -22,6 +22,10 @@ internal sealed class SiloKeyPlacementDirector : IPlacementDirector
         var named = SiloAddress.FromParsableString(target.GrainIdentity.Key.ToString());
         return context.GetCompatibleSilos(target).Contains(named)
             ? Task.FromResult(named)
-            : throw new InvalidOperationException($"The silo {named} named by the grain key is not an active silo that hosts this grain.");
+            : throw new SiloHoldsNoReleaseGrainException();
     }
 }
+
+[GenerateSerializer, Alias("reeve.pool.SiloHoldsNoReleaseGrainException")]
+internal sealed class SiloHoldsNoReleaseGrainException()
+    : Exception("The silo named by the grain key is not an active silo that hosts the release grain.");

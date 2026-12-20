@@ -5,9 +5,11 @@ using Microsoft.Extensions.Time.Testing;
 using Orleans;
 using Orleans.Runtime;
 using Orleans.Runtime.Messaging;
+using System.Collections.Immutable;
 using System.Net;
 using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Protocol;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Grains;
@@ -108,6 +110,49 @@ public sealed class TypeReleaseFanOutTests
     }
 
     [Fact]
+    public async Task An_active_silo_that_never_answers_failed_within_the_health_deadline_and_the_others_are_released()
+    {
+        var time = new FakeTimeProvider();
+        var silos = new ScriptedSilos(First, Second);
+        var grains = new HangingGrains(Second);
+        var fanOut = new TypeReleaseFanOut(silos, new GrainSiloReleases(grains.Factory, time), NullLogger.Instance);
+
+        var running = fanOut.RunAsync(Type, CancellationToken.None);
+        await grains.Hung;
+        time.Advance(PoolDeadlines.Health);
+        var outcomes = await running.WaitAsync(TimeSpan.FromSeconds(30));
+
+        outcomes[0].Should().Be(new SiloRelease.Released(First));
+        outcomes[1].Should().BeOfType<SiloRelease.Failed>().Which.Reason.Should().Contain("did not confirm");
+    }
+
+    [Fact]
+    public async Task A_silo_that_holds_no_release_grain_failed_and_the_release_names_that_reason()
+    {
+        var time = new FakeTimeProvider();
+        var silos = new ScriptedSilos(First);
+        var grains = new HangingGrains(First) { Failure = new SiloHoldsNoReleaseGrainException() };
+        var fanOut = new TypeReleaseFanOut(silos, new GrainSiloReleases(grains.Factory, time), NullLogger.Instance);
+
+        var outcomes = await fanOut.RunAsync(Type, CancellationToken.None);
+
+        outcomes.Should().ContainSingle().Which.Should().BeOfType<SiloRelease.Failed>().Which.Reason.Should().Contain("holds no release grain");
+    }
+
+    [Fact]
+    public void Only_a_member_in_the_active_status_is_an_active_silo()
+    {
+        var statuses = new[] { SiloStatus.Active, SiloStatus.Joining, SiloStatus.ShuttingDown, SiloStatus.Stopping, SiloStatus.Dead };
+        var members = statuses.Select((status, index) => new ClusterMember(SiloAddress.New(new IPEndPoint(IPAddress.Loopback, 12000 + index), 1), status, $"silo-{index}")).ToList();
+        var silos = new ClusterSilos(new FixedMembership(members));
+
+        silos.Active().Should().Equal(members[0].SiloAddress);
+        silos.IsActive(members[0].SiloAddress).Should().BeTrue();
+        members.Skip(1).Select(member => silos.IsActive(member.SiloAddress)).Should().AllBeEquivalentTo(false);
+        silos.IsActive(SiloAddress.New(new IPEndPoint(IPAddress.Loopback, 13000), 1)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_gateway_too_busy_to_take_the_release_is_read_as_a_silo_that_could_not_be_reached()
     {
         var time = new FakeTimeProvider();
@@ -133,6 +178,17 @@ public sealed class TypeReleaseFanOutTests
     {
         silos.Leave(silo);
         return result;
+    }
+
+    private sealed class FixedMembership(IReadOnlyList<ClusterMember> members) : IClusterMembershipService
+    {
+        public ClusterMembershipSnapshot CurrentSnapshot { get; } = new(members.ToImmutableDictionary(member => member.SiloAddress), new MembershipVersion(1));
+
+        public IAsyncEnumerable<ClusterMembershipSnapshot> MembershipUpdates => throw new NotSupportedException();
+
+        public ValueTask Refresh(MembershipVersion targetVersion = default, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        public Task<bool> TryKill(SiloAddress siloAddress) => Task.FromResult(false);
     }
 
     private sealed class ScriptedSilos(params SiloAddress[] active) : IActiveSilos

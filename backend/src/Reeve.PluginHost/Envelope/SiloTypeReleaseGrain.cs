@@ -1,12 +1,13 @@
 using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Concurrency;
+using Orleans.Placement;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Envelope;
 
-[SiloKeyPlacement, Reentrant]
+[SiloKeyPlacement, Reentrant, Immovable(ImmovableKind.Any)]
 internal sealed class SiloTypeReleaseGrain(PoolEnvelopeRuntime runtime) : Grain, ISiloTypeReleaseGrain
 {
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();

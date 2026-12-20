@@ -28,7 +28,7 @@ public sealed class PoolWideOutputPluginLocatorTests
         var found = Locator(calls, [Entry(local, calls)], ScriptedObservations.Running(remote, Type, InstanceContracts.Output)).GetOutputPlugins();
 
         found.Select(entry => entry.InstanceId).Should().Equal(local, remote);
-        calls.Asked.Should().Equal((remote, LifecycleTargets.Health));
+        calls.Sent.Should().BeEmpty();
     }
 
     [Fact]
@@ -40,27 +40,7 @@ public sealed class PoolWideOutputPluginLocatorTests
         var found = Locator(calls, [Entry(local, calls)], ScriptedObservations.Running(local, Type, InstanceContracts.Output)).GetOutputPlugins();
 
         found.Select(entry => entry.InstanceId).Should().Equal(local);
-        calls.Asked.Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData(PluginCallCodes.InstanceUnknown)]
-    [InlineData(PoolCallCodes.SessionEnded)]
-    [InlineData(PoolCallCodes.DeadlineExceeded)]
-    [InlineData(PluginCallCodes.PluginFailed)]
-    public void A_remote_instance_whose_call_fails_is_left_out_and_the_others_are_listed(string code)
-    {
-        var gone = Guid.NewGuid();
-        var alive = Guid.NewGuid();
-        var calls = new ScriptedCalls { Answer = id => id == gone ? throw new PoolCallException(code, "gone") : Healthy };
-
-        var found = Locator(
-            calls,
-            [],
-            ScriptedObservations.Running(gone, Type, InstanceContracts.Output),
-            ScriptedObservations.Running(alive, Type, InstanceContracts.Output)).GetOutputPlugins();
-
-        found.Select(entry => entry.InstanceId).Should().Equal(alive);
+        calls.Sent.Should().BeEmpty();
     }
 
     [Fact]
@@ -71,7 +51,38 @@ public sealed class PoolWideOutputPluginLocatorTests
 
         var list = () => locator.GetOutputPlugins();
 
-        list.Should().Throw<PoolCallException>().Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        list.Should().Throw<HostCallFailedException>().Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
+    [Fact]
+    public void A_pool_whose_supervisor_does_not_answer_in_time_refuses_the_call_with_a_timeout()
+    {
+        var failure = new PoolCallException(PoolCallCodes.DeadlineExceeded, "late");
+        var locator = new PoolWideOutputPluginLocator(new ScriptedLocal([]), Type, new FailingObservations(failure), new ScriptedCalls());
+
+        var list = () => locator.GetOutputPlugins();
+
+        list.Should().Throw<TimeoutException>();
+    }
+
+    [Fact]
+    public void The_health_a_remote_instance_was_observed_with_is_the_health_it_reports()
+    {
+        var degraded = new InstanceHealth(InstanceHealthStatus.Degraded, "slow", DateTimeOffset.UnixEpoch);
+        var observed = ScriptedObservations.Running(Guid.NewGuid(), Type, degraded, InstanceContracts.Output);
+
+        var plugin = Locator(new ScriptedCalls(), [], observed).GetOutputPlugins().Single().Plugin;
+
+        plugin.GetHealth().Should().Be(new PluginHealthReport(PluginHealthStatus.Degraded, "slow", DateTimeOffset.UnixEpoch));
+    }
+
+    [Fact]
+    public void Every_observed_health_status_is_reported_as_the_status_of_the_same_name()
+    {
+        foreach (var status in Enum.GetValues<InstanceHealthStatus>())
+        {
+            PoolInstanceHealth.ReportOf(new InstanceHealth(status, null, DateTimeOffset.UnixEpoch)).Status.ToString().Should().Be(status.ToString());
+        }
     }
 
     [Fact]
@@ -91,7 +102,7 @@ public sealed class PoolWideOutputPluginLocatorTests
         var found = Locator(calls, [], observed).GetOutputPlugins();
 
         found.Should().BeEmpty();
-        calls.Asked.Should().BeEmpty();
+        calls.Sent.Should().BeEmpty();
     }
 
     [Fact]
@@ -141,11 +152,24 @@ public sealed class PoolWideOutputPluginLocatorTests
         var remote = Guid.NewGuid();
         var calls = new ScriptedCalls();
         var found = Locator(calls, [], ScriptedObservations.Running(remote, Type, InstanceContracts.Output, InstanceContracts.NotificationSink)).GetOutputPlugins();
-        calls.Answer = _ => throw new PoolCallException(PoolCallCodes.DeadlineExceeded, "late");
+        calls.Answer = _ => throw new PoolCallException(PluginCallCodes.InstanceUnknown, "gone");
 
         var send = () => ((INotificationSink)found.Single().Plugin).SendNotificationAsync("title", "message");
 
-        (await send.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        (await send.Should().ThrowAsync<HostCallFailedException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+    }
+
+    [Fact]
+    public async Task A_notification_to_a_remote_sink_that_is_not_answered_in_time_is_a_timeout_for_the_plugin()
+    {
+        var remote = Guid.NewGuid();
+        var calls = new ScriptedCalls();
+        var found = Locator(calls, [], ScriptedObservations.Running(remote, Type, InstanceContracts.Output, InstanceContracts.NotificationSink)).GetOutputPlugins();
+        calls.Answer = _ => throw new PoolCallException(PoolCallCodes.DeadlineExceeded, "late");
+
+        var send = () => ((INotificationSink)found.Single().Plugin).TestNotificationAsync("title", "message");
+
+        await send.Should().ThrowAsync<TimeoutException>();
     }
 
     [Fact]
@@ -184,29 +208,17 @@ public sealed class PoolWideOutputPluginLocatorTests
 
     private sealed class ScriptedCalls : IInstanceCalls
     {
-        private readonly List<(Guid, string)> asked = [];
         private readonly List<(Guid, string, object?)> sent = [];
 
-        public Func<Guid, object?> Answer { get; set; } = _ => Healthy;
-
-        public IReadOnlyList<(Guid InstanceId, string Target)> Asked
-        {
-            get
-            {
-                lock (asked)
-                {
-                    return [.. asked.Where(entry => entry.Item2 == LifecycleTargets.Health)];
-                }
-            }
-        }
+        public Func<Guid, object?> Answer { get; set; } = _ => null;
 
         public IReadOnlyList<(Guid InstanceId, string Target, object? Request)> Sent
         {
             get
             {
-                lock (asked)
+                lock (sent)
                 {
-                    return [.. sent.Where(entry => entry.Item2 != LifecycleTargets.Health)];
+                    return [.. sent];
                 }
             }
         }
@@ -220,15 +232,15 @@ public sealed class PoolWideOutputPluginLocatorTests
             TimeSpan? deadline,
             CancellationToken cancellationToken)
         {
-            lock (asked)
+            lock (sent)
             {
-                asked.Add((instanceId, target));
                 sent.Add((instanceId, target, request));
             }
 
             try
             {
-                return Task.FromResult(Answered<TResponse>(instanceId, target));
+                _ = Answer(instanceId);
+                return Task.FromResult(Plain<TResponse>());
             }
             catch (PoolCallException exception)
             {
@@ -236,15 +248,7 @@ public sealed class PoolWideOutputPluginLocatorTests
             }
         }
 
-        private TResponse Answered<TResponse>(Guid instanceId, string target) =>
-            target == LifecycleTargets.Health || typeof(TResponse) == typeof(PluginHealthReport)
-                ? (TResponse)Answer(instanceId)!
-                : Plain<TResponse>(instanceId);
-
-        private TResponse Plain<TResponse>(Guid instanceId)
-        {
-            _ = Answer(instanceId);
-            return (TResponse)(object)new PoolEmpty();
-        }
+        private static TResponse Plain<TResponse>() =>
+            typeof(TResponse) == typeof(TestNotifyResponse) ? (TResponse)(object)new TestNotifyResponse([]) : (TResponse)(object)new PoolEmpty();
     }
 }
