@@ -298,7 +298,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The API integration project runs as five jobs split by test-name prefix. The last one runs every test the
+          # The API integration project runs as six jobs split by test-name prefix. The last one runs every test the
           # others do not name, so its filter excludes each prefix they include; move a prefix between jobs to rebalance.
           - name: backend API, cluster acceptance D, F, S
             suite: api
@@ -307,11 +307,18 @@ jobs:
             filter: "FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.D|FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.F|FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.S"
             report: backend-api-integration-cluster-dfs.xml
             timeout: 45
+          - name: backend API, cluster acceptance, P
+            suite: api
+            shard: cluster-p
+            project: backend/tests/Reeve.Api.IntegrationTests/Reeve.Api.IntegrationTests.csproj
+            filter: "FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.P"
+            report: backend-api-integration-cluster-p.xml
+            timeout: 45
           - name: backend API, cluster acceptance, the rest
             suite: api
             shard: cluster-rest
             project: backend/tests/Reeve.Api.IntegrationTests/Reeve.Api.IntegrationTests.csproj
-            filter: "FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.&FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.D&FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.F&FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.S"
+            filter: "FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.&FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.D&FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.F&FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.S&FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.P"
             report: backend-api-integration-cluster-rest.xml
             timeout: 45
           - name: backend API, A, M, P
