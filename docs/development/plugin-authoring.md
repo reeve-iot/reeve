@@ -157,8 +157,8 @@ that connection: like any raw socket it passes neither the host list nor the add
 `mqtt.outbound` is refused as an unknown code.
 
 The client carries what the host does not: a client id unique per replica (build it from `IPluginHostServices.ReplicaId`,
-the instance id and the connection's role; for a native plugin, which has one copy, `ReplicaId` is the id of the backend
-that hosts its pool and changes when the pool moves, and an id derived from it stays unique because there is one copy),
+the instance id and the connection's role; for a native plugin, which has one copy, `ReplicaId` is the id of the replica
+that answered the instance's spec, its binding's home, which changes when the instance reloads, and an id derived from it stays unique because there is one copy),
 reconnects and resubscription, and TLS checked with `IHostTlsTrust`. A connection that publishes a retained status topic
 with a will is opened only by the process that holds the instance's connection-ownership lease, so the dropped link of a
 second process does not mark the topic offline.
@@ -513,6 +513,8 @@ registrations, alert subscribers, config, repair and action flows) share it, and
 it, neither the host nor another package. Do not rely on static state either way: an instance runs in a load context of
 its own, while the type-level parts of one assembly share a type context. Keep shared state behind the host facade or in
 your storage.
+
+Type-level code may run in several pool processes at once, so a type-level part must not assume it is the only copy in its pool; the SDK page [plugin processes](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-processes.md) describes what that means for a plugin.
 
 What a plugin notices in a pool:
 

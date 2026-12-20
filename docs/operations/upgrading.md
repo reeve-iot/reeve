@@ -169,7 +169,8 @@ Before you stop the old release:
    so a pool that Reeve deploys needs nothing set. Every backend replica has to reach the gateway port of every pool
    process, and the processes of one pool each other's two ports; a firewall or a network policy of your own has to let
    them through ([network policy](deployment.md#network-policy)). The backend checks nothing in advance: it connects, and
-   on failure it raises `plugin.pool_not_connected` with the address it could not reach.
+   when a pool has stayed unreachable for two minutes it raises `plugin.pool_not_connected` with the address it could
+   not reach.
 3. **Set the advertised address of a pool outside the backend's network.** A pool advertises the first IPv4 address of
    its container that is neither loopback nor link-local. A pool you run yourself, with the Manual provider, on another
    machine or behind a published port sets `REEVE_POOL_ADVERTISED_ADDRESS` to the address the backend and the other
@@ -182,14 +183,16 @@ Before you stop the old release:
 
 After the start:
 
-- Each pool moves to the image of the new build when the new build applies its workload; until then the clients refuse
-  it with `build_mismatch` and the types in it are unavailable ([the pools during a roll](#the-pools-during-a-roll)). A
+- Each pool moves to the image of the new build when the new build applies its workload. A pool of the previous release
+  has no silo and only dials `/ws/pools`, which this release no longer serves, so until the pool runs the new image the
+  clients find no gateway of it, the types in it are unavailable and the alert reads "finds no active gateway of pool"
+  once it has lasted two minutes ([the pools during a roll](#the-pools-during-a-roll)). A
   pool on the Manual provider connects again once you reveal its artifact again and apply it: the new artifact carries
   `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT`, and a pool without them ends with exit code 2.
 - The instances of every pool start again once in the new pool process, and the pooled plugins' log lines are in the
   pool's own log, in the workload's log of the UI, and not in the backend's.
-- A pool that an operator rotates to a new token answers the old token with 401 and its old process ends with exit code
-  5; deleting a pool refuses first (a pool that holds types, a pool that is busy), then revokes the token, marks its
+- A pool that an operator rotates to a new token: the backend answers the old token with 401 and the old process ends
+  with exit code 5; deleting a pool refuses first (a pool that holds types, a pool that is busy), then revokes the token, marks its
   membership dead, withdraws the clients on every replica, deletes the membership rows, purges the stored state, tears
   the workload down and removes the row ([plugin pools](plugin-pools.md)).
 - The accepted limits of the pool model, such as one process for each pool and a frozen membership while the backend is
@@ -619,9 +622,9 @@ On a mutable image tag with `imagePullPolicy: Always`, any backend pod re-create
 
 **Helm Deployment.** Set `cluster.fullStopUpgrade: true`, and the chart renders `strategy: Recreate`. On an unchanged tag an upgrade changes no pod template, so run `kubectl rollout restart deploy/<fullname>-backend`, which honours `Recreate`.
 
-**Pools.** The pools keep running through the stop and wait for a backend. The first reconcile of the new build applies
-each pool's workload with the image of that build, and the pool connects then; until then the backend refuses it with
-`build_mismatch` ([updating the pools](plugin-pools.md#updating-the-pools)).
+**Pools.** A pool of the previous release exits when the stop ends its session with the backend, and its image has no silo
+for the clients to reach. The first reconcile of the new build applies each pool's workload with the image of that build,
+and the clients connect to its silo once that image runs ([updating the pools](plugin-pools.md#updating-the-pools)).
 
 **Helm StatefulSet (`persistence.plugins.mode: perReplica`).** With `cluster.fullStopUpgrade: true` the chart renders `updateStrategy: OnDelete`. A new chart or image then changes no pod by itself, and neither does `kubectl rollout restart`. A pod takes the new template whenever it is re-created, one that crashed or was evicted included. The full stop is:
 

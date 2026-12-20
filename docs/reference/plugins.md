@@ -125,8 +125,8 @@ joiner too, and the instance stays down until the next recovery sweep or start r
 An operator's write reaches every replica as a generation of two aggregates, `plugin_instance` and `plugin_grant`. A
 request that creates, enables, disables or edits an instance, or changes its permissions, writes and returns. It does
 not start, restart or reload anything itself. The generation that carries the write converges the instance on every
-replica alike, the writer included: an instance starts at the host of its pool
-and every other replica leaves it out. Installing a plugin type is the exception: it pulls and loads inline, because no
+replica alike, the writer included: an instance starts in its pool
+and no replica runs it itself. Installing a plugin type is the exception: it pulls and loads inline, because no
 generation carries the files.
 
 - The response does not wait for the replica to apply its own generation. The Plugins page refetches its instance list
@@ -409,7 +409,7 @@ where they are not (the list ends with it):
    unreadable session adds nothing.
 4. **The pool of a pooled instance.** On a host that reads its own live report (a host with `Coordination:Clustered`
    unset, and a clustered one whose roster read fails) the pool is read from this replica's own pool clients: when the
-   instance's plugin type is pooled and the pool the type is assigned to has no published replica on this replica, and
+   instance's plugin type is pooled and this replica's client of the pool the type is assigned to is not connected, and
    the picked report is Faulted, Unhealthy or Unknown, unless the instance has a standing fault that does not carry that
    pool ([a pool that is not connected raises one
    alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the verdict is Faulted with the
@@ -492,7 +492,7 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
   Pair it with a fixed-resource lease when mutual exclusion matters. Switching its backend to the
   filesystem makes it silently per-replica.
 - An operator's edit restarts your instance. The PUT advances a revision on the instance row, and the replica that runs
-  the instance (the host of its pool, for a native plugin) rebuilds a copy still on an older one — so configuration read
+  the instance (the pool, for a native plugin) rebuilds a copy still on an older one — so configuration read
   at start is applied when the plugin_instance generation reaches that replica, once the write is acknowledged. A newer
   edit supersedes a start still under way: the host cancels the token it gave `StartAsync` and discards the instance if
   it returns anyway. Writes your plugin makes to its own settings stay state: they advance nothing and restart nothing.

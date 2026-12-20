@@ -536,7 +536,17 @@ These are not security boundaries, but an operator reading the figures they affe
 - **A revoked pool is stopped on its next call.** A rotated or revoked token is refused at once, and the backend's
   clients refuse the certificate of a silo that still runs on it, but the old process ends only when its next call to
   the backend is answered 401 (exit code 5). A pool that is deleted has its membership rows marked dead first, so its
-  silos stop themselves. A process that makes no call keeps running until you stop it.
+  silos stop themselves. A silo asks the backend for the membership table about once a minute by default, so a process
+  that is revoked or whose membership is marked dead ends within that interval, as long as the backend answers.
+- **A pool whose gateway the backend cannot reach does not work.** Every backend replica connects to the gateway port of
+  every pool process itself, and nothing checks that in advance. A pool behind a firewall, a network policy or an
+  unpublished port that keeps the backend out runs on its side and is unavailable on the backend's: its types and
+  instances fail, and `plugin.pool_not_connected` is raised once that has lasted two minutes
+  ([what "not connected" means](../../operations/plugin-pools.md#what-not-connected-means)).
+- **Handles, uploads, egress connections and viewer sessions die with their binding's home replica.** What a binding
+  opens on its home replica (object-storage handles, uploads, egress connections, a viewer's WebRTC session) is held
+  there only, and a binding is not moved under a running instance. When the home replica restarts or leaves, the
+  instances homed on it are reloaded by a live replica and the plugin opens its handles, uploads and connections again.
 - **A backend replica that is replaced reloads its instances.** The instances whose host calls went to a replica that
   left under another replica id are reloaded by a live replica (drain, stop, start), because a binding is not moved to
   another replica under a running instance ([plugin pools](../../operations/plugin-pools.md#what-the-backend-does-with-a-pools-gateways)).

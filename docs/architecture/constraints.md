@@ -353,7 +353,7 @@ a section with the SDK's strict reader and takes a new section schema by raising
 
 Pool code ends a `PluginLoadContext` (from `Reeve.PluginPackaging`) through `Retire`, which unloads the context and
 releases `System.Text.Json`'s type caches, never through `Unload` alone. This holds for the context of an instance and
-for a type context that the scopes of one build of a plugin type share, which, while the session runs, is retired when
+for a type context that the scopes of one build of a plugin type share, which is retired while the pool runs when
 it holds no claim (a scope's or a running construction's) and an open of another build of the type or a release has made
 it obsolete. A plugin type the serializer cached, for the pool or for the plugin, keeps its context loaded until the
 next retire of any context releases the caches, and a pool restarts instances far more often than it exits ([the pool
@@ -889,11 +889,6 @@ A request from a peer over the member ask still reaches a fenced replica, and it
 ### A request that stays open ends when the host stops
 
 An endpoint that holds a request open until its client leaves (a WebSocket, a live stream) ends on `IHostApplicationLifetime.ApplicationStopping`, not on `RequestAborted` alone. Kestrel waits for open requests before any hosted service stops, so one that ignores the stop holds the whole shutdown timeout on every rollout. Send a WebSocket a going-away close first and cancel its loops afterwards. The work such a request starts for its whole lifetime does not run in the request's cluster scope, see [Configuration-derived state is read through a generation](#configuration-derived-state-is-read-through-a-generation). A bounded response such as a download is not ended early, and a body cut for any reason other than the client leaving aborts the connection. `ShutdownAwareRequest` in `Reeve.Api/Http` is the shared helper. It is internal to `Reeve.Api`, so an endpoint mapped from a plugin or library follows the rule only by being written to it.
-
-The pool gateway is the one place this budget has a stated exception. The stop does not end a dial that was upgraded
-and has not finished its handshake. A hello that arrives after the stop is answered `backend_stopping`, and a dial that
-sends none ends with `handshake_timeout` at the handshake timeout of 10 s, so a stop can wait that long for it. A stop
-meets such a handshake only when a token holder's dial stalls at that instant, and the wait is bounded.
 
 ### Postgres arbitrates ownership; windows are Redis claims
 

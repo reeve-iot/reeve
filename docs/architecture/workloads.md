@@ -489,6 +489,9 @@ never mis-attributed.
   follow the same Warning rule, and the observation gap that follows recovers them.
 - A frame for an instance that is not running is dropped with a warning that names the instance and says nothing can
   interpret the frame.
+- When a pooled instance is deleted, a replica that neither served the delete nor answered the instance's spec keeps its
+  cached owner and sink for the instance until it restarts. No frames arrive for them, because the workloads are torn
+  down before the row is deleted.
 - An undeliverable frame warns once per (session, reason), then logs at Debug. Logs never carry the
   device id or payload, because the adapter controls the device id.
 

@@ -9,11 +9,12 @@ checked against.
 
 Upgrading:
 
-- **Plugin pools run on Orleans, and this release is a full stop.** Each pool is an Orleans cluster of its own: a pool
-  process is a silo, a plugin instance is a grain, and every backend replica is a client of every pool's cluster, so any
-  replica calls any instance directly and no replica hosts a pool. Stop every replica of the previous release and start
-  the fleet on this one: no build older than this release serves beside it, and a pool of the previous build is refused
-  by the clients as a build mismatch until its workload runs the new image
+- **Plugin pools run on Orleans, and this release is a full stop.** It sets `ReeveRollFrom` to 1.6.0, its own core.
+  Each pool is an Orleans cluster of its own: a pool process is a silo, a plugin instance is a grain, and every backend
+  replica is a client of every pool's cluster, so any replica calls any instance directly and no replica hosts a pool.
+  Stop every replica of the previous release and start the fleet on this one: no build older than this release serves
+  beside it, and a pool of the previous build has no silo, so the clients find no gateway of it ("finds no active
+  gateway of pool") until its workload runs the new image
   ([the full stop](docs/operations/upgrading.md#the-full-stop),
   [plugin pools on Orleans](docs/operations/upgrading.md#plugin-pools-are-orleans-clusters)).
   - **Create the Orleans database before you upgrade.** `ConnectionStrings:Orleans` is a new required setting: an empty
@@ -180,7 +181,7 @@ Upgrading from 1.4.x:
   `network.externalService` and point `lanHost`, `publicHost`, the router's forward and the firewall at the new
   address; the old plane's Secret and Services can then be deleted
   ([upgrading](docs/operations/upgrading.md#the-media-plane-is-a-reeve-application)).
-- The workloads library is 1.9.0 ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-190)). A workload
+- The workloads library is 1.9.0. A workload
   can publish the ports it marks external, as host ports on Docker or through a second NodePort or LoadBalancer
   Service on Kubernetes, and can ask Kubernetes for a device plugin's resource without running privileged; the media
   plane uses both. Kubernetes now deletes a Service of a workload that its current render no longer names. No
@@ -308,7 +309,7 @@ Upgrading from 1.4.x:
   pooled blocks, blocks of called workflows included, when another replica hosts all of them, so those blocks run
   without a forward per execution. A host that declines or does not take the start leaves the run where it was asked;
   each block call still goes to its pool's host by itself, so a type that moves while a run goes still completes
-  ([the run start](docs/architecture/cluster.md#a-workflow-run-starts-at-the-host-of-its-pools)).
+  (the run start).
 - The media plane's read timeout and hardware encoder are parameters of the deployed plane, which every replica reads,
   instead of backend settings; `Cameras:MediaPlane` keeps only `ViewerStunUrls`, `IngestAddress`, `PathReadyWait`,
   `IngestCandidateGrace` and `IngestCapacity` ([backend settings](docs/reference/media-plane.md#backend-settings)).

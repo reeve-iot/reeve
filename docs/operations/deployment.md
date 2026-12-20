@@ -518,7 +518,7 @@ spec:
           port: 6379
 ```
 
-Allow the workload pods to reach only the backend and DNS, and nothing to reach them, which also blocks the backend's calls to the pools' gateway port: add the pool rows of the table above. It assumes a workloads namespace
+Allow the workload pods to reach only the backend and DNS, and accept no connection, which also blocks the backend's calls to the pools' gateway port: the pool policy below opens that port and the pool rows of the table above add the rest. It assumes a workloads namespace
 of its own, `reeve-workloads` here, with the release in `my-namespace`, and selects every pod in it: the pools, so every native plugin runs under it, and
 the sidecar workloads. It cuts off every socket a plugin or a sidecar opens itself to a device or service on the site
 network, and any name server other than the cluster's: what such a plugin needs has to go through the backend's egress
