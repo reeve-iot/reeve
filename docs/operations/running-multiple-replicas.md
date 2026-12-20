@@ -496,15 +496,14 @@ calculating the share makes no membership read.
 
 ### Adapter frames of a plugin with one copy
 
-A pooled plugin on a cluster runs on the host of its pool only. An adapter session that terminates on another replica reaches it through the forward: each snapshot entry, state, discovery and data frame is one call to the host, awaited before the next frame of the session is read, so the order within one session holds. What this costs and where it stops:
+A pooled plugin has one copy, an instance grain in its pool, which every backend replica calls. An adapter session that terminates on any replica reaches it directly: each snapshot entry, state, discovery and data frame is one call on the instance's grain, awaited before the next frame of the session is read, so the order within one session holds. What this costs and where it stops:
 
 - Order is not kept across two sessions of one workload. When the adapter reconnects to another replica while frames are in flight, the two sessions' frames can interleave, and the new session's snapshot re-asserts the state.
 - A snapshot of k entries is k calls on the instance's grain, one after the other.
 - A call is bounded by its own 30 s. The gateway closes a session whose dispatch stalls only after at least 270 s. One hanging call delays the session without closing it, but a snapshot is one dispatch: when a hanging pool makes its entries each wait their 30 s, the gateway closes the session after the stall bound and the reconnect sends the snapshot again.
-- A replica that is fenced closes its adapter sessions as before.
-- A frame that cannot be forwarded is dropped, the sink logs one error per plugin instance every 10 minutes, and the session stays open. A frame for an instance whose pool has no host the replica knows is dropped with a warning that says the pool has no host.
-- A frame for an instance that is reloading or restarting at the host ends `gone` and is dropped. The replica that holds the session asks it to reconnect when its host table first shows the new incarnation, so the snapshot follows a start by one or two status intervals.
-- When a pooled instance is deleted, a replica that neither served the delete nor runs a copy keeps its cached owner for the workload until it restarts. No frames arrive for it, because the workloads are torn down before the row is deleted.
+- A replica that is fenced closes its adapter sessions.
+- A frame whose call fails is dropped and the session stays open. The sink logs one line per plugin instance every 10 minutes: at Warning when the pool is not connected, at Error for any other failure.
+- A frame for an instance that is reloading or restarting is dropped. The replica that holds the session asks the adapter to reconnect when the pool's observation first shows the instance running again, so the snapshot follows the start.
 
 ### Plugin reloads and replicated sessions
 

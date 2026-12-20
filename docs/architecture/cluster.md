@@ -333,7 +333,7 @@ ask ([constraint](constraints.md#a-request-to-another-replica-goes-through-the-r
 | Call | Addresses | Used for |
 |---|---|---|
 | `SendAsync` | A process | Flow submits, the flow end hook |
-| `SendWithoutRosterAsync` | A process, no roster read | Callbacks to the process that forwarded a pool call |
+| `SendWithoutRosterAsync` | A process, no roster read | A caller whose own table already counted the process; no caller uses it today |
 | `SendToReplicaAsync` | A replica id, no process check | Replica logs, the recovery restart, the redescribe walk, a plugin's holder call |
 | `ListLivePeersAsync` | The running peers | Peer lookups |
 
@@ -355,11 +355,11 @@ The router answers one of three results, and every caller maps them in one place
 | `NotRun` | Nothing ran, safe to send again: `NoOwner` (no replica owns the key within the owner wait), `NotTaken` (nobody took it within the take bound, or the owner was stopping or had no handler for the kind) or `TooLarge` (the sealed request does not fit) | The library's `NoOwner` and `NotTaken`, a `busy` or `gone` answer, the size check |
 | `Unconfirmed` | It may have run: `NoAnswer` (taken and not answered in time, or the owner lost the key after it took it) or `Fault` (an answer that carries a transport error, does not open or names another status) | The library's `TakenUnanswered` and `OwnerLost`, a faulted answer |
 
-The router retries nothing. A forward that cannot read the owner's row because PostgreSQL is unreachable ends as the
+The router retries nothing. No feature sends a request through it at present. A request that cannot read the owner's row because PostgreSQL is unreachable ends as the
 library ends it, never from a report.
 
 A request the router delivered runs under the owner's tenure of the key. When that tenure stops while the request runs,
-because the owner is fenced, the handler's token is cancelled, which cancels the pool call it makes, and the sender gets
+because the owner is fenced, the handler's token is cancelled, which cancels the work it does, and the sender gets
 `Unconfirmed`: the call may have run. A fenced owner takes no new request for the key; the request finds no other owner
 and ends `NotRun`. A graceful stop does not cut a request this way: the member-ask dispatcher stops before the library
 releases the tenures and lets the requests it took finish ([shutdown order](#start-up-and-shutdown)).

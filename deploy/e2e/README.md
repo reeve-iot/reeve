@@ -40,7 +40,7 @@ runtime and the backend deploys the simulator itself. `docker-compose.e2e.yml` i
    (the row holds the hash of the stack's pool token, is the default pool and holds every native type the backend
    loaded), then waits for the `default-pool` service to be healthy. `E2E_UP_TIMEOUT_S` (default 600)
    bounds the waits, and `up.sh` stops early when the backend or the pool container exits. The pool's healthcheck is
-   the readiness file `REEVE_POOL_READY_FILE`, which the pool writes once the backend has accepted its session and its Orleans silo is active, so the
+   the readiness file `REEVE_POOL_READY_FILE`, which the pool writes while its Orleans silo is active, so the
    suite starts only once a native type can start.
 
 The shared stack rotates the bootstrap administrator password between runs. `POST /api/test/reset` restores the

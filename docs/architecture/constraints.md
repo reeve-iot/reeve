@@ -337,10 +337,9 @@ the rows and the pause, and appends the `workload_settings` change entry in the 
 
 The protocol between the backend and `Reeve.PluginHost` is one that nothing else speaks and that is not a contract: it
 has no version negotiation and may change in any release. It travels over two carriers, both used by a pool process an operator starts from the backend's image and that
-connects with a token: the WebSocket session, and the pool cluster's HTTP store (`/api/pool-cluster/`, with its
-certificate), which holds a silo's membership table and grain state. The hello carries each side's build,
-compared ordinally, and a different build is refused. The pool executable therefore ships in the same artefact as the
-backend, and nothing but that image and the pool process that dials the backend may start it or talk to it. A change to
+presents a token: the Orleans silo and gateway ports, which speak mTLS with certificates the backend issues, and the pool cluster's HTTP store (`/api/pool-cluster/`), which holds a silo's membership table and grain state. The pool puts its build in its silo's metadata, the backend's clients compare it
+ordinally, and a different build is refused with `build_mismatch`. The pool executable therefore ships in the same artefact as the
+backend, and nothing but that image and the pool process that presents a token to the backend may start it or talk to it. A change to
 a frame or message needs no compatibility shim, because the two sides are never different builds.
 
 One part of what the protocol carries is a contract. The records `PluginDeclaration` holds, the factory descriptor, the
@@ -372,11 +371,11 @@ a new endpoint of that group takes its scope from `PoolClusterAuthentication` an
 backend issues names its pool in the subject, and a silo or a backend client accepts only the subjects
 `PoolCertificateValidator` allows.
 
-### A pool process ends with its session
+### A pool process ends when its token is refused
 
-A pool process that loses its session exits; it never runs detached from a backend. The backend, for its part, starts
-no process: it ends the session and waits for the pool, which its container's restart policy starts again, to dial
-again. Neither side keeps a pool process alive to wait for the other.
+A pool process that is refused with 401 exits with code 5 and never runs on after its token was revoked or rotated or its
+pool deleted. The backend starts no process: the workload provider that runs the pool's workload starts it again, with the
+current token. A pool the backend does not answer does not exit; it waits and tries again.
 
 ### The backend never blocks on a pool call
 
@@ -430,7 +429,7 @@ any handler runs. A new target that serves something only an
 instance owns says so with `BindingKinds.Instance`. A subject's bindings on one backend are in its type's assigned pool,
 and during a move also in the pool it left until the convergence ends them; any other process that holds a binding of
 the same subject is the pool process of another backend replica. Within one pool the backend cannot tell which binding's
-code made a call: plugin code can name any binding its pool hosts, so the unit of isolation is the pool process and
+code made a call: plugin code can name any binding of its pool, so the unit of isolation is the pool process and
 never the instance or the scope
 ([the pool process is the unit of isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The subject id
 names the instance or the scope, not the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and
@@ -495,8 +494,8 @@ plugin type (`PoolOwners`), has at most 16 outstanding calls in each direction, 
 long call cannot take the places of other owners. A block of a run that a script started is refused with
 `plugin-block-nested-places-taken` when every one of the 16 block places of its type, or of the 32 block places all types
 share, on the replica that runs the workflow is taken, instead
-of queueing behind the blocks that wait for it. A call has one of three classes: ordinary, urgent (8 places) or reserved (4 places), and only
-`pool.shutdown` is reserved, so the shutdown never waits behind other traffic.
+of queueing behind the blocks that wait for it. A call has one of three classes: ordinary, urgent (8 places) or reserved (4 places), and no call
+of the pool's protocol uses the reserved class.
 
 ### The pool never resolves a name it sends to the proxy
 
@@ -504,7 +503,7 @@ A pooled plugin's HTTP client hands the proxy the host name as it is, and the pr
 backend, and dials the addresses it checked. Nothing in the pool process resolves a name it then asks the proxy to
 reach, and nothing in the backend dials a name a second time, so the grant and the address rule are judged on the
 same answer. An address literal is never resolved, and a SOCKS request that names an IP address as a domain is a
-protocol error. The proxy's own host name is the exception: the pool host does not check the proxy address it is sent,
+protocol error. The proxy's own host name is the exception: the pool process does not check the proxy address it is sent,
 and the framework's handler in the pool resolves a host name there, because the backend is the authority of the grant.
 Destination names still go to the proxy unresolved.
 
@@ -522,8 +521,8 @@ the grant of the binding its credentials name, never against anything the client
 started only when `Plugins:Pools:EgressProxy` is set and not in safe mode; it serves every pool. Port 0 is accepted only on a loopback listen address, where the
 system chooses the port. A credential is valid at the replica that holds its binding. The pool a binding
 runs in is told the advertised address, and a binding with an egress gate is refused while no address is configured. The
-lines of the listener name the end point it belongs to, and the pool host's warning for a request that failed because it
-could not reach the proxy names the proxy by host and port; the pool host writes it to its own output under the
+lines of the listener name the end point it belongs to, and the pool process's warning for a request that failed because it
+could not reach the proxy names the proxy by host and port; the pool process writes it to its own output under the
 binding's category when the instance's minimum log level admits a Warning, so it is read in the pool's log and not in
 the backend's.
 
@@ -917,7 +916,7 @@ A request one replica sends another (a flow step or end, a redescribe, the repli
 
 The library writes requests and answers to Redis in plain text, so they are sealed with ASP.NET Data Protection under the purpose `Reeve.ReplicaRequestRelay` before they reach Redis. A handler's failure reaches the library with no text.
 
-`ReplicaRunning` alone decides whether a replica runs, because the library never deletes a member row. A target that is not running is not asked. A process-addressed send names its process, and the target answers `gone` if its own process differs. A caller whose own table already decided that the process is a counted member uses `SendWithoutRosterAsync`, which skips the roster read and keeps the process check; no other caller does. A flow is adopted only when its owner's process is gone, never on a roster fault or an unanswered ask, because a fenced replica is readmitted and its flows wait. Code that a unit or job handler can reach takes `IClusterAsk` lazily, because an eager one creates a dependency cycle that deadlocks host start without an exception.
+`ReplicaRunning` alone decides whether a replica runs, because the library never deletes a member row. A target that is not running is not asked. A process-addressed send names its process, and the target answers `gone` if its own process differs. `SendWithoutRosterAsync` is the variant for a caller whose own table already decided that the process is a counted member: it skips the roster read and keeps the process check. No caller uses it today. A flow is adopted only when its owner's process is gone, never on a roster fault or an unanswered ask, because a fenced replica is readmitted and its flows wait. Code that a unit or job handler can reach takes `IClusterAsk` lazily, because an eager one creates a dependency cycle that deadlocks host start without an exception.
 
 ### Every process has one replica id and a role that can read replication
 
@@ -952,7 +951,7 @@ A request reads configuration-derived state through `IConfigView<TState>`, or `I
 
 ### A configuration write is answered once every serving replica has applied it
 
-A request that writes configuration is answered after every serving replica has applied the generation holding the write. Controllers get the acknowledgement filter from the library, and a minimal-API group that writes configuration carries `AcknowledgeWrites()`. The stated exception is a write a pooled plugin makes through a host call (`host.device-event`, `host.devices.metadata` and `host.peers.invoke`, which can reach both): it runs in the pool session's dispatch, not in the request, so no acknowledgement covers it. That holds for a call made on the host of the pool and for a forwarded one alike, and for a block or an alert delivery that a type forward runs at the host, and other replicas see the write once they apply its generation: at once when the library's wake-up over Redis reaches them, otherwise at their next poll. Do not wait for a component a generation converges (an instance start, a trigger arm) inside a request or a reconciler, because a reconciler that waits for a slow component stalls the applier and fences the replica. The library refuses to start unless `ReadIndexTimeout` + `ActionTimeBudget` + `AckTimeout` < `ProxyReadTimeout`.
+A request that writes configuration is answered after every serving replica has applied the generation holding the write. Controllers get the acknowledgement filter from the library, and a minimal-API group that writes configuration carries `AcknowledgeWrites()`. The stated exception is a write a pooled plugin makes through a host call (`host.device-event`, `host.devices.metadata` and `host.peers.invoke`, which can reach both): it runs in the dispatch of the host call at the binding's home replica, not in the request, so no acknowledgement covers it. That holds for a call of an instance and for a call of a type scope alike, and other replicas see the write once they apply its generation: at once when the library's wake-up over Redis reaches them, otherwise at their next poll. Do not wait for a component a generation converges (an instance start, a trigger arm) inside a request or a reconciler, because a reconciler that waits for a slow component stalls the applier and fences the replica. The library refuses to start unless `ReadIndexTimeout` + `ActionTimeBudget` + `AckTimeout` < `ProxyReadTimeout`.
 
 ### Plugin type registry writes happen inside the swap, under the type's gate
 

@@ -788,6 +788,8 @@ values. The pool runs the image `ghcr.io/reeve-iot/reeve-plugin-pool` at the run
 configuration](workloads-configuration.md)) names another, for instance through `backend.extraEnv`. [Plugin
 pools](plugin-pools.md) describes the pool's settings, its token and its updates.
 
+A pool runs one Orleans silo and listens on two ports of its workload, 11111 for the silo and 30000 for the gateway, which the `plugin-pool` application sets and exposes. Neither is a chart value, and the chart renders no Service and no NetworkPolicy for them. Every backend pod has to reach the gateway port of each pool pod, and the pods of one pool each other's two ports ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports), [network policy](deployment.md#network-policy)). The pools' clusters are stored in the Orleans database, which `ConnectionStrings__Orleans` names and the `postgresql.orleans.*` values configure ([the Orleans database](#the-orleans-database)).
+
 The chart refuses to render when:
 
 - `pools` is set, even as an empty list: the chart runs no pool, so remove the block and deploy each pool in

@@ -207,7 +207,7 @@ backend:
 
   # The port of the proxy the plugin pools reach the network through. Reeve deploys the pools from Settings > Plugins >
   # Pools; the chart runs none and refuses a pools value. Every backend pod listens on it on every address and tells the
-  # pools its own pod address, so a pool reaches the proxy of the backend that holds its session. It must not be the
+  # pools its own pod address, so a pool reaches the proxy of the backend that holds a binding. It must not be the
   # backend's own HTTP port, 8080.
   poolEgressProxy:
     port: 1080

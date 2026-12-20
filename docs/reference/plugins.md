@@ -408,15 +408,14 @@ where they are not (the list ends with it):
    of its last change (a plugin start and a status interval). A plugin's own Unknown explains nothing. An
    unreadable session adds nothing.
 4. **The pool of a pooled instance.** On a host that reads its own live report (a host with `Coordination:Clustered`
-   unset, and a clustered one whose roster read fails) the pool is read from this replica's own sessions: when the
+   unset, and a clustered one whose roster read fails) the pool is read from this replica's own pool clients: when the
    instance's plugin type is pooled and the pool the type is assigned to has no published replica on this replica, and
    the picked report is Faulted, Unhealthy or Unknown, unless the instance has a standing fault that does not carry that
    pool ([a pool that is not connected raises one
    alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the verdict is Faulted with the
    text "The pool '<id>' that runs this plugin is not connected." ([plugin pools](../operations/plugin-pools.md)), the
-   cause `Pool` and no replica id, followed by " Its last session ended at <time>." or " It has not connected since the
-   backend started." It replaces the verdict of the first three inputs for those reports: the workload reasons and the
-   plugin's own text are left out of the message. The session-lost fact still passes through. A Healthy, Degraded or
+   cause `Pool` and no replica id. It replaces the verdict of the first three inputs for those reports: the workload reasons and the
+   plugin's own text are left out of the message. A Healthy, Degraded or
    NotConfigured report keeps the verdict of the first three inputs. A pool counts as absent while no client of this replica is connected to it ([what "not connected"
    means](../operations/plugin-pools.md#what-not-connected-means)).
 

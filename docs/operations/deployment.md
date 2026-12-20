@@ -464,12 +464,14 @@ either end.
 | Viewers and cameras | Media plane workload pod | 8189, UDP and TCP, from any source | The media plane application is deployed and published |
 | Media plane workload pod | Cameras and STUN servers | Addresses and ports your plugins and the plane's `stunUrls` choose; STUN queries are UDP egress and the answers return on 8189 | The media plane application is deployed |
 | Pool workload pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend replica that holds the binding | A pool is deployed |
+| Backend pods | Pool workload pods | TCP 30000, the pool's Orleans gateway port | A pool is deployed |
+| Pool workload pods | Pool workload pods of the same pool | TCP 11111, the silo port, and TCP 30000, the gateway port | A pool is deployed |
 | Pool workload pods | Cluster DNS | UDP and TCP 53 | A pool is deployed |
 | Pool workload pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | A pool is deployed |
 | Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
 
-Nothing dials the pool pods. The proxy listens on every address of each backend pod and a pool dials the pod address of
-the backend that holds its session, so the pool hop is to a backend pod's address on the proxy port, not to the backend
+The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other's silo and gateway ports; both ports speak mTLS ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports)). The proxy listens on every address of each backend pod and a pool dials the pod address of
+the backend replica that holds the binding, so the pool hop is to a backend pod's address on the proxy port, not to the backend
 Service, which does not carry the port. A host-network pod (the Matter bridge, a host-network adapter) egresses from the
 node's own namespace, and pod-selector rules do not cover it. The chart ships no policy and sets none.
 
@@ -507,7 +509,7 @@ spec:
           port: 6379
 ```
 
-Allow the workload pods to reach only the backend and DNS, and nothing to reach them. It assumes a workloads namespace
+Allow the workload pods to reach only the backend and DNS, and nothing to reach them, which also blocks the backend's calls to the pools' gateway port: add the pool rows of the table above. It assumes a workloads namespace
 of its own, `reeve-workloads` here, with the release in `my-namespace`, and selects every pod in it: the pools, so every native plugin runs under it, and
 the sidecar workloads. It cuts off every socket a plugin or a sidecar opens itself to a device or service on the site
 network, and any name server other than the cluster's: what such a plugin needs has to go through the backend's egress

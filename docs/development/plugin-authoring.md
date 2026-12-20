@@ -518,7 +518,7 @@ What a plugin notices in a pool:
 
 - **Static state.** Never shared with the backend. The framework's statics are the pool process's, shared with the other
   plugins of the pool; a static field of your own assembly is per load context.
-- **Working directory.** The working directory is the pool host's, so a relative path resolves there and not where the
+- **Working directory.** The working directory is the pool process's, so a relative path resolves there and not where the
   backend runs. Use a path the host services or your configuration give you.
 - **The assembly's directory.** Write nothing in the directory of your build, in any pool: no cache, no log, no native
   library unpacked at first use. The host offers a plugin no directory to write to. What it would have kept in a file
@@ -806,8 +806,7 @@ the session: the backend that holds the session sends each frame to your instanc
 session arrive in the order the session sent them, and a frame that cannot be delivered is dropped and never retried.
 The frames of two sessions of one workload (the adapter reconnected to another backend) are not ordered against each
 other, and the new session's snapshot re-asserts. When the pool's process is replaced, each backend that holds a session
-of the instance asks it to reconnect once its table shows the new incarnation, so the snapshot reaches the new copy one
-or two status intervals after the start. The rest of this section is the contract of observation replication, which
+of the instance asks it to reconnect once the pool's observation shows the new incarnation, so the snapshot reaches the new copy shortly after the start. The rest of this section is the contract of observation replication, which
 concerns a plugin that has a copy beside the owner's. A native plugin has none on a cluster, and the replay tool below
 checks the contract.
 

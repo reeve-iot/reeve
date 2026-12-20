@@ -490,7 +490,7 @@ template:
               fieldRef:
                 fieldPath: status.podIP
           {{- /* The proxy the pools reach the network through. A binding's credentials live in the memory of the
-                 backend that holds the pool's session, so a pool reaches the proxy of that backend: its pod address. */}}
+                 backend that holds the binding, so a pool reaches the proxy of that backend: its pod address. */}}
           - name: Plugins__Pools__EgressProxy__ListenAddress
             value: "0.0.0.0"
           - name: Plugins__Pools__EgressProxy__Port
