@@ -237,7 +237,7 @@ public sealed class SystemControlProjectionTests
             [DeviceType.Camera] = (false, false),
             [DeviceType.Chime] = (false, false),
             [DeviceType.Appliance] = (false, false),
-                    };
+        };
 
     public static TheoryData<DeviceType> EveryCanonicalDeviceType()
     {

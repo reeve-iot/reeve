@@ -134,6 +134,7 @@ function readAirPurifierView(device: TypedAirPurifierDevice, canControl: boolean
     isOn: toggleValue(isOnEntry) ?? false,
     canTogglePower: isControllable(canControl, isOnEntry),
     airQualityEntry,
+    commandEntry,
     airQuality: enumToken(airQualityEntry),
     fanModeEntry,
     fanMode: enumToken(fanModeEntry),
@@ -156,7 +157,7 @@ function readAirPurifierView(device: TypedAirPurifierDevice, canControl: boolean
     directionTokens: directionEntry?.allowedTokens ?? [],
     canDirection: isControllable(canControl, directionEntry),
     readings: READING_KEYS.map(entry).filter(
-      (reading): reading is CapabilityModelEntry => reading !== undefined && numberValue(reading) !== null,
+      (reading): reading is CapabilityModelEntry => reading !== undefined,
     ),
     filters: FILTERS.map((filter) => ({
       ...filter,
@@ -405,7 +406,7 @@ function renderReadings(c: AirPurifierContext) {
         <Box key={reading.key} sx={{ display: 'flex', justifyContent: 'space-between' }}>
           <Typography variant="body2">{capabilityLabel(reading)}</Typography>
           <Typography variant="body2" color="textSecondary">
-            {getTreatment(reading).format(reading)}
+            {getTreatment(reading).format(reading) ?? '—'}
           </Typography>
         </Box>
       ))}
@@ -416,7 +417,10 @@ function renderReadings(c: AirPurifierContext) {
 function renderFilters(c: AirPurifierContext) {
   if (c.filters.length === 0) return null
   return (
-    <CapabilityGroup title="Filters" entries={c.filters.flatMap((filter) => [filter.lifeEntry, filter.changeEntry])}>
+    <CapabilityGroup
+      title="Filters"
+      entries={c.filters.flatMap((filter) => [filter.lifeEntry, filter.changeEntry, filter.declaresReset ? c.commandEntry : undefined])}
+    >
       {c.filters.map((filter) => {
         const life = numberValue(filter.lifeEntry)
         const change = enumToken(filter.changeEntry)

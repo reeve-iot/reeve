@@ -278,7 +278,7 @@ The phone ships a device-controls provider for the power menu and lock screen, t
 **Device Controls panel.** The service is bound with `android.permission.BIND_CONTROLS`.
 
 - With no session the feed returns a placeholder, decided before any API call. One control that cannot be built is skipped.
-- Confirmation is capability-keyed and decided in Core. The allowlist that may skip authentication fails closed: only light, switch, outlet, fan and cover. Locks and security devices always require authentication. Choosing per control is an Android 13 API, so on Android 11 and 12 every control requires authentication.
+- Confirmation is capability-keyed and decided in Core. The allowlist that may skip authentication fails closed: only light, switch, outlet, fan, air purifier and cover. Locks and security devices always require authentication. Choosing per control is an Android 13 API, so on Android 11 and 12 every control requires authentication.
 - Only an explicit success or challenge maps to a success response. Never latch a tile to a state the device did not reach.
 
 **Quick Settings tiles.** There are exactly three scene slots, one tile per manifest component, because slots cannot be generated at runtime.
