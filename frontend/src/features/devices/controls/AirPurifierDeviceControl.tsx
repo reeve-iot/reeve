@@ -127,12 +127,13 @@ function readAirPurifierView(device: TypedAirPurifierDevice, canControl: boolean
   const commandEntry = entry(AirPurifierCapabilityKeys.command)
   const percentSetting = numberSetting(percentEntry, canControl, { min: 0, max: 100, unit: '%' })
 
-  const commandTokens = commandEntry?.allowedTokens ?? null
+  const commandTokens = commandEntry?.allowedTokens ?? []
   const canSendCommand = isControllable(canControl, commandEntry) && commandEntry !== undefined
 
   return {
     isOn: toggleValue(isOnEntry) ?? false,
     canTogglePower: isControllable(canControl, isOnEntry),
+    airQualityEntry,
     airQuality: enumToken(airQualityEntry),
     fanModeEntry,
     fanMode: enumToken(fanModeEntry),
@@ -161,9 +162,11 @@ function readAirPurifierView(device: TypedAirPurifierDevice, canControl: boolean
       ...filter,
       lifeEntry: entry(filter.life),
       changeEntry: entry(filter.change),
-      canReset:
-        canSendCommand && (commandTokens === null || commandTokens.includes(filter.resetToken)),
-    })).filter((filter) => filter.lifeEntry !== undefined || filter.changeEntry !== undefined),
+      declaresReset: commandTokens.includes(filter.resetToken),
+      canReset: canSendCommand && commandTokens.includes(filter.resetToken),
+    })).filter(
+      (filter) => filter.lifeEntry !== undefined || filter.changeEntry !== undefined || filter.declaresReset,
+    ),
   }
 }
 
@@ -260,9 +263,11 @@ function renderHeader(c: AirPurifierContext) {
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
             {c.isOn ? 'Running' : 'Stopped'}
           </Typography>
-          <Typography variant="body2" color="textSecondary">
-            {c.airQuality === null ? 'Air quality unknown' : `Air quality ${formatCanonicalToken(c.airQuality).toLowerCase()}`}
-          </Typography>
+          {c.airQualityEntry !== undefined && (
+            <Typography variant="body2" color="textSecondary">
+              {c.airQuality === null ? 'Air quality unknown' : `Air quality ${formatCanonicalToken(c.airQuality).toLowerCase()}`}
+            </Typography>
+          )}
         </Box>
       </Stack>
       <Tooltip title={c.isOn ? 'Turn off' : 'Turn on'}>
@@ -400,7 +405,7 @@ function renderReadings(c: AirPurifierContext) {
         <Box key={reading.key} sx={{ display: 'flex', justifyContent: 'space-between' }}>
           <Typography variant="body2">{capabilityLabel(reading)}</Typography>
           <Typography variant="body2" color="textSecondary">
-            {getTreatment(reading).format(reading) ?? '—'}
+            {getTreatment(reading).format(reading)}
           </Typography>
         </Box>
       ))}

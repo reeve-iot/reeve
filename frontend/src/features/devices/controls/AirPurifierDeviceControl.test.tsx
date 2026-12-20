@@ -176,4 +176,26 @@ describe('AirPurifierDeviceControl', () => {
 
     expect(screen.getByText('On · Good')).toBeInTheDocument()
   })
+
+  it('shows no filters, readings or air quality for a purifier that declares none', () => {
+    const fanOnly = capabilities.filter((capability) =>
+      ['airpurifier.isOn', 'airpurifier.fanMode', 'airpurifier.percent'].includes(capability.key),
+    )
+    render(<AirPurifierDeviceControl device={purifier(fanOnly)} canControl />, { wrapper: createWrapper() })
+
+    expect(screen.queryByRole('region', { name: 'Filters' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Readings' })).toBeNull()
+    expect(screen.queryByText(/Air quality/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /Reset/ })).toBeNull()
+  })
+
+  it('offers a reset for a filter that declares only the reset token', () => {
+    const resetOnly = capabilities.filter(
+      (capability) => !capability.key.includes('FilterLife') && !capability.key.includes('FilterChange'),
+    )
+    render(<AirPurifierDeviceControl device={purifier(resetOnly)} canControl />, { wrapper: createWrapper() })
+
+    expect(screen.getByRole('button', { name: 'Reset HEPA filter' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reset Carbon filter' })).toBeInTheDocument()
+  })
 })
