@@ -33,7 +33,7 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
         this.membership = membership;
         this.logger = logger;
         timer = new PeriodicTimer(SweepInterval, clock);
-        sweeping = Task.Run(() => SweepLoopAsync(stopping.Token));
+        sweeping = Task.Run(() => SweepLoopAsync(stopping.Token), CancellationToken.None);
     }
 
     public void Register(IPoolHandlers handlers, PoolReplicaId replicaId)
