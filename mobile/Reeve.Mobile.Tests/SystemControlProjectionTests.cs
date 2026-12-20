@@ -213,6 +213,7 @@ public sealed class SystemControlProjectionTests
             [DeviceType.Switch] = (true, true),
             [DeviceType.Outlet] = (true, true),
             [DeviceType.Fan] = (true, true),
+            [DeviceType.AirPurifier] = (true, true),
 
             [DeviceType.Cover] = (true, false),
 
@@ -236,8 +237,7 @@ public sealed class SystemControlProjectionTests
             [DeviceType.Camera] = (false, false),
             [DeviceType.Chime] = (false, false),
             [DeviceType.Appliance] = (false, false),
-            [DeviceType.AirPurifier] = (false, false),
-        };
+                    };
 
     public static TheoryData<DeviceType> EveryCanonicalDeviceType()
     {

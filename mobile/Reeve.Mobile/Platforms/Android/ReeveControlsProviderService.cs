@@ -319,6 +319,7 @@ public class ReeveControlsProviderService : ControlsProviderService
         "outlet" => AndroidDeviceType.Outlet,
         "climate" => AndroidDeviceType.Thermostat,
         "fan" => AndroidDeviceType.Fan,
+        "airpurifier" => AndroidDeviceType.AirPurifier,
         "lock" => AndroidDeviceType.Lock,
         "cover" => AndroidDeviceType.Blinds,
 
