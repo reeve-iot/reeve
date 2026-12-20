@@ -886,6 +886,43 @@ public sealed class CanonicalDeviceStateMapTests
     }
 
     [Fact]
+    public void AirPurifier_FanReadingsAndFilters_ResolveAndTheCommandCarriesNoState()
+    {
+        var purifier = new CanonicalContracts.AirPurifierDevice(
+            Guid.NewGuid(), "purifier-1", "Purifier", Online: true, LastUpdateUtc: Now,
+            IsOn: true, FanMode: "auto", Percent: 60, PresetMode: "sleep", Pm25: 8.5, AirQuality: "good",
+            HepaFilterLife: 72, HepaFilterChange: "warning", Command: "reset_hepa_filter");
+
+        var descriptor = CanonicalAvailabilityDescriptor(
+            DeviceType.AirPurifier,
+            ("airpurifier.isOn", CapabilityKind.Toggle),
+            ("airpurifier.fanMode", CapabilityKind.Enum),
+            ("airpurifier.percent", CapabilityKind.Number),
+            ("airpurifier.presetMode", CapabilityKind.OpenEnum),
+            ("airpurifier.oscillating", CapabilityKind.Toggle),
+            ("airpurifier.pm25", CapabilityKind.Number),
+            ("airpurifier.airQuality", CapabilityKind.Enum),
+            ("airpurifier.hepaFilterLife", CapabilityKind.Number),
+            ("airpurifier.hepaFilterChange", CapabilityKind.Enum),
+            ("airpurifier.carbonFilterLife", CapabilityKind.Number),
+            ("airpurifier.command", CapabilityKind.Enum));
+
+        var map = CanonicalDeviceStateMap.Build(StateOf(purifier), descriptor);
+
+        map["airpurifier.isOn"]!.Toggle.Should().Be(true);
+        map["airpurifier.fanMode"]!.Text.Should().Be("auto");
+        map["airpurifier.percent"]!.Number.Should().Be(60);
+        map["airpurifier.presetMode"]!.Text.Should().Be("sleep");
+        map["airpurifier.pm25"]!.Number.Should().Be(8.5);
+        map["airpurifier.airQuality"]!.Text.Should().Be("good");
+        map["airpurifier.hepaFilterLife"]!.Number.Should().Be(72);
+        map["airpurifier.hepaFilterChange"]!.Text.Should().Be("warning");
+        map["airpurifier.oscillating"].Should().BeNull("the purifier reports no oscillation");
+        map["airpurifier.carbonFilterLife"].Should().BeNull("the purifier reports no carbon filter");
+        map["airpurifier.command"].Should().BeNull("a filter reset is written, never read back");
+    }
+
+    [Fact]
     public void Siren_IsOn_ResolvesToggle()
     {
         var siren = new CanonicalContracts.SirenDevice(

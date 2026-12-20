@@ -209,6 +209,28 @@ internal static class TypedDeviceSnapshots
                 members.Add("error", applianceSnap.Error);
                 members.Add("on", applianceSnap.IsOn);
                 break;
+            case AirPurifierDevice airPurifierSnap:
+                members.Add("on", airPurifierSnap.IsOn);
+                members.Add("fanMode", airPurifierSnap.FanMode);
+                members.Add("percent", airPurifierSnap.Percent);
+                members.Add("presetMode", airPurifierSnap.PresetMode);
+                members.Add("oscillating", airPurifierSnap.Oscillating);
+                members.Add("direction", airPurifierSnap.Direction);
+                members.Add("temperature", airPurifierSnap.Temperature);
+                members.Add("humidity", airPurifierSnap.Humidity);
+                members.Add("co2", airPurifierSnap.Co2);
+                members.Add("voc", airPurifierSnap.Voc);
+                members.Add("pm1", airPurifierSnap.Pm1);
+                members.Add("pm25", airPurifierSnap.Pm25);
+                members.Add("pm10", airPurifierSnap.Pm10);
+                members.Add("formaldehyde", airPurifierSnap.Formaldehyde);
+                members.Add("airQualityIndex", airPurifierSnap.AirQualityIndex);
+                members.Add("airQuality", airPurifierSnap.AirQuality);
+                members.Add("hepaFilterLife", airPurifierSnap.HepaFilterLife);
+                members.Add("carbonFilterLife", airPurifierSnap.CarbonFilterLife);
+                members.Add("hepaFilterChange", airPurifierSnap.HepaFilterChange);
+                members.Add("carbonFilterChange", airPurifierSnap.CarbonFilterChange);
+                break;
             case CameraDevice cameraSnap:
                 members.Add("streamState", cameraSnap.StreamState);
                 members.Add("motion", cameraSnap.Motion);

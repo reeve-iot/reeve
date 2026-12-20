@@ -277,6 +277,7 @@ public sealed class PluginWireTests
             new DiscoveredCameraDevice("s", "n", "t", options, toggle),
             new DiscoveredChimeDevice("s", "n", "t", options, options, toggle, unmapped),
             new DiscoveredApplianceDevice("s", "n", "t", options, options, options, options, RemainingTime: numeric, IsOn: toggle, UnmappedProperties: unmapped),
+            new DiscoveredAirPurifierDevice("s", "n", "t", toggle, options, toggle, numeric, options, options, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, options, numeric, numeric, options, options, options, unmapped),
             new DiscoveredUnknownDevice("s", "n", "t", unmapped),
         }.ToDictionary(device => device.GetType().Name);
     }

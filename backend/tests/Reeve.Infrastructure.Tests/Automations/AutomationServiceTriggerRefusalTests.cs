@@ -149,6 +149,20 @@ public sealed class AutomationServiceTriggerRefusalTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_state_change_trigger_on_an_air_purifier_command_is_refused()
+    {
+        var purifier = new AirPurifierDevice(Guid.NewGuid(), "0x00124b0022aa55f0", "Purifier", Online: true, LastUpdateUtc: DateTimeOffset.UnixEpoch, IsOn: true);
+        await SeedAutomationAsync();
+        var deviceId = await SeedDeviceAsync(DeviceTypes.AirPurifier, purifier);
+
+        var act = () => Service().AddTriggerAsync(userId, automationId, new CreateAutomationTriggerRequest(
+            "StateChange", $$"""{"toValue":"reset_hepa_filter","deviceId":"{{deviceId}}","canonicalCapabilityKey":"airpurifier.command"}"""));
+
+        (await act.Should().ThrowAsync<ArgumentException>()).And.Message.Should().Contain("airpurifier.command");
+        db.AutomationTriggers.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_state_change_trigger_on_a_key_the_device_never_reports_is_refused()
     {
         var light = new LightDevice(Guid.NewGuid(), "0x00124b0022aa55cc", "Light", Online: true, LastUpdateUtc: DateTimeOffset.UnixEpoch, IsOn: false);

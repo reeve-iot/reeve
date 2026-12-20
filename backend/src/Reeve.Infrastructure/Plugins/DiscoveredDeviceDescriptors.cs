@@ -34,6 +34,7 @@ internal static class DiscoveredDeviceDescriptors
         DiscoveredCameraDevice camera => Camera(camera),
         DiscoveredChimeDevice chime => Chime(chime),
         DiscoveredApplianceDevice appliance => Appliance(appliance),
+        DiscoveredAirPurifierDevice airPurifier => AirPurifier(airPurifier),
         _ => null,
     };
 
@@ -241,6 +242,31 @@ internal static class DiscoveredDeviceDescriptors
             .ReadOnlyNumber("appliance.remainingTime", appliance.RemainingTime)
             .ReadOnlyText("appliance.error", appliance.Error)
             .Toggle("appliance.isOn", appliance.IsOn)
+            .Build();
+
+    private static CapabilityAvailabilityDescriptor AirPurifier(DiscoveredAirPurifierDevice airPurifier) =>
+        new DiscoveredFeatureDeclarations(CanonicalDeviceType.AirPurifier)
+            .RequiredToggle("airpurifier.isOn", airPurifier.State)
+            .Enum("airpurifier.fanMode", airPurifier.FanMode)
+            .Toggle("airpurifier.oscillating", airPurifier.Oscillating)
+            .Number("airpurifier.percent", airPurifier.SpeedPercent)
+            .OpenEnum("airpurifier.presetMode", airPurifier.PresetMode)
+            .Enum("airpurifier.direction", airPurifier.Direction)
+            .ReadOnlyNumber("airpurifier.temperature", airPurifier.Temperature)
+            .ReadOnlyNumber("airpurifier.humidity", airPurifier.Humidity)
+            .ReadOnlyNumber("airpurifier.co2", airPurifier.Co2)
+            .ReadOnlyNumber("airpurifier.voc", airPurifier.Voc)
+            .ReadOnlyNumber("airpurifier.pm1", airPurifier.Pm1)
+            .ReadOnlyNumber("airpurifier.pm25", airPurifier.Pm25)
+            .ReadOnlyNumber("airpurifier.pm10", airPurifier.Pm10)
+            .ReadOnlyNumber("airpurifier.formaldehyde", airPurifier.Formaldehyde)
+            .ReadOnlyNumber("airpurifier.airQualityIndex", airPurifier.AirQualityIndex)
+            .ReadOnlyEnum("airpurifier.airQuality", airPurifier.AirQuality)
+            .ReadOnlyNumber("airpurifier.hepaFilterLife", airPurifier.HepaFilterLife)
+            .ReadOnlyNumber("airpurifier.carbonFilterLife", airPurifier.CarbonFilterLife)
+            .ReadOnlyEnum("airpurifier.hepaFilterChange", airPurifier.HepaFilterChange)
+            .ReadOnlyEnum("airpurifier.carbonFilterChange", airPurifier.CarbonFilterChange)
+            .Enum("airpurifier.command", airPurifier.Command)
             .Build();
 
     private static CapabilityAvailabilityDescriptor Humidifier(DiscoveredHumidifierDevice humidifier) =>
