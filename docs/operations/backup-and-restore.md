@@ -102,12 +102,14 @@ After a restore, the cluster store has to be empty, and the backend and the plug
 how it comes out empty depends on where it lives:
 
 - **In the application database (the default).** The store is the schema `cluster`. The backup script leaves that
-  schema out (`pg_dump --exclude-schema=cluster`), and the restore script drops and creates the database, so the
+  schema out (`pg_dump --exclude-schema=cluster`), and refuses while the database still holds `cluster.plugin_roll_turns`, the
+  table that releases before 1.6.0 kept there (take that backup with the release the database is on, or finish the upgrade
+  to 1.6.0 first), and the restore script drops and creates the database, so the
   restored database has no schema `cluster`; the backend installs an empty one when it starts. A backup taken by another
-  tool may hold the schema: after restoring one, run `DROP SCHEMA IF EXISTS cluster CASCADE;` in the application database
+  tool may hold the schema: after restoring one into a database already at 1.6.0 or later, run `DROP SCHEMA IF EXISTS cluster CASCADE;` in the application database
   before the backend starts.
 - **In another database (`ConnectionStrings:ClusterStore`).** The restore does not touch it, and it still holds the state of
-  before the restore. Run `DROP SCHEMA IF EXISTS cluster CASCADE;` in that database. The backend creates the schema again
+  before the restore. In a database already at 1.6.0 or later, run `DROP SCHEMA IF EXISTS cluster CASCADE;` in that database. The backend creates the schema again
   when it starts.
 
 **The target server needs the backup's TimescaleDB version.** The Compose file pins the image, so a restore onto

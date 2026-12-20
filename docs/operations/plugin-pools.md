@@ -530,7 +530,7 @@ supervisor then ignores every set the backend sends: no instance of the pool sta
 log (not the backend's, because the supervisor runs in the pool) holds a Warning that names both generations ("A desired
 set of generation ... was ignored").
 
-After restoring the application database, empty the cluster store as well: drop the schema `cluster` (`DROP SCHEMA IF
+After restoring the application database, empty the cluster store as well: drop the schema `cluster` of a database already at 1.6.0 or later (`DROP SCHEMA IF
 EXISTS cluster CASCADE;`, in the application database or in the database `ConnectionStrings:ClusterStore` names), restart the
 backend, which creates the schema again and installs the store into it at its start, and restart every pool. With the
 default layout and a restore by the restore script there is nothing to drop: the dump leaves the schema out and the restore

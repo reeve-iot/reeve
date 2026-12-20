@@ -141,7 +141,7 @@ Without a password in the connection string, set `ClusterStore:Password`; it acc
 settings (`ClusterStore__Password`, `_FILE` or `_REF`) and is merged into `ConnectionStrings:ClusterStore` only.
 
 Whatever is in the schema `cluster` belongs to the store: when the store changes, the backend drops the schema with
-`CASCADE` and creates it again. Nothing outside that schema is ever dropped, and the backend checks nothing else in the
+`CASCADE` and creates it again. Only that schema is dropped, with whatever was made to depend on it (views, foreign keys), and the backend checks nothing else in the
 database: what else the database holds is yours to decide.
 
 The store is disposable, so it needs no backup. The backup script leaves the schema out, and after a restore the
