@@ -9,11 +9,9 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Metrics;
 
 internal sealed class MirroredMeters(string process) : IDisposable
 {
-    public const string ProcessTagKey = "pool_process";
-
     private const double MaxExactInteger = MetricsWireLimits.MaxExactInteger;
 
-    private readonly KeyValuePair<string, object?> processTag = new(ProcessTagKey, process);
+    private readonly KeyValuePair<string, object?> processTag = new(MetricsWireLimits.ReservedTagKey, process);
 
     private readonly Lock gate = new();
     [SingleNodeState("The meters this process mirrors for its own pool replica, keyed by the id the pool gave each meter. A peer replica mirrors the meters of its own pool, and a restarted process starts with none and receives its pool's declarations again.")]
@@ -112,9 +110,9 @@ internal sealed class MirroredMeters(string process) : IDisposable
                 throw Refused($"A tag key is longer than {MetricsWireLimits.MaxTagKeyLength} characters.");
             }
 
-            if (tag.Key == ProcessTagKey)
+            if (tag.Key == MetricsWireLimits.ReservedTagKey)
             {
-                throw Refused($"A tag key is the reserved name {ProcessTagKey}.");
+                throw Refused($"A tag key is the reserved name {MetricsWireLimits.ReservedTagKey}.");
             }
 
             decoded[index] = new KeyValuePair<string, object?>(tag.Key, DecodeTagValue(tag.Value));

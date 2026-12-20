@@ -68,7 +68,7 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
     {
         foreach (var (replicaId, mirrors) in replicas)
         {
-            if (!mirrors.HoldsProcesses || poolOf(replicaId) is not { } poolId)
+            if (mirrors.ProcessCount < 2 || poolOf(replicaId) is not { } poolId)
             {
                 continue;
             }
@@ -119,10 +119,10 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
         context.Meta.GetValueOrDefault(PoolRequestMeta.Caller)
             ?? throw new PoolCallException(PoolCallCodes.MalformedRequest, "A metrics report does not name the pool process that sends it.");
 
-    private static bool InPool(SiloStatus status) => status switch
+    private static bool Listed(SiloStatus status) => status switch
     {
-        SiloStatus.Created or SiloStatus.Joining or SiloStatus.Active => true,
-        SiloStatus.None or SiloStatus.ShuttingDown or SiloStatus.Stopping or SiloStatus.Dead => false,
+        SiloStatus.Created or SiloStatus.Joining or SiloStatus.Active or SiloStatus.ShuttingDown or SiloStatus.Stopping => true,
+        SiloStatus.None or SiloStatus.Dead => false,
         _ => throw new InvalidOperationException($"The silo status {status} is not a known case."),
     };
 
@@ -149,7 +149,7 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
         try
         {
             var table = await membership().ReadAllAsync(poolId, cancellationToken).ConfigureAwait(false);
-            return new MembersRead.Known([.. table.Members.Where(member => InPool(member.Item1.Status)).Select(member => member.Item1.SiloAddress.ToParsableString())]);
+            return new MembersRead.Known([.. table.Members.Where(member => Listed(member.Item1.Status)).Select(member => member.Item1.SiloAddress.ToParsableString())]);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
         {
@@ -171,13 +171,13 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
         private bool unreadable;
         private bool disposed;
 
-        public bool HoldsProcesses
+        public int ProcessCount
         {
             get
             {
                 lock (gate)
                 {
-                    return processes.Count > 0;
+                    return processes.Count;
                 }
             }
         }
@@ -201,6 +201,11 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
 
                 if (!processes.TryGetValue(process, out var current))
                 {
+                    if (processes.Count >= InboundSlots.MaxCallerNames)
+                    {
+                        throw new PoolCallException(PoolCallCodes.MalformedRequest, $"The pool already has {InboundSlots.MaxCallerNames} processes reporting meters to this backend replica, so a new one is refused.");
+                    }
+
                     current = new ProcessMirror(report.Incarnation, new MirroredMeters(process));
                     processes.Add(process, current);
                 }
@@ -209,7 +214,30 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
             }
 
             replaced?.Dispose();
-            target.Apply(report);
+            try
+            {
+                target.Apply(report);
+            }
+            catch (PoolCallException)
+            {
+                Forget(process, target);
+                throw;
+            }
+        }
+
+        private void Forget(string process, MirroredMeters target)
+        {
+            lock (gate)
+            {
+                if (target.MeterCount > 0 || !processes.TryGetValue(process, out var held) || !ReferenceEquals(held.Meters, target))
+                {
+                    return;
+                }
+
+                processes.Remove(process);
+            }
+
+            target.Dispose();
         }
 
         public void Keep(HashSet<string> silos)

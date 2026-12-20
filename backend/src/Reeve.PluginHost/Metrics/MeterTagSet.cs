@@ -310,7 +310,7 @@ internal sealed class MeterTagSetComparer : IEqualityComparer<MeterTagSet>, IAlt
         for (var index = 0; index < tags.Length; index++)
         {
             var key = tags[index].Key;
-            if (key is null || key.Length > MetricsWireLimits.MaxTagKeyLength || !MeterText.IsWellFormed(key))
+            if (key is null || key.Length > MetricsWireLimits.MaxTagKeyLength || key == MetricsWireLimits.ReservedTagKey || !MeterText.IsWellFormed(key))
             {
                 return false;
             }

@@ -760,6 +760,27 @@ public sealed class PluginMeterForwarderTests
         report.Points.Should().HaveCount(2);
     }
 
+    [Theory]
+    [InlineData("instrument")]
+    [InlineData("meter")]
+    public void An_instrument_tagged_with_the_reserved_process_key_is_refused_and_a_sibling_is_still_reported(string carrier)
+    {
+        var builder = new MeterReportBuilder();
+        var reserved = new KeyValuePair<string, object?>(MetricsWireLimits.ReservedTagKey, "x");
+        using var meter = new Meter("Reeve.Plugins.Test." + Guid.NewGuid().ToString("N"), null, carrier == "meter" ? [reserved] : null);
+        using var other = new Meter("Reeve.Plugins.Test." + Guid.NewGuid().ToString("N"));
+
+        var refused = builder.Admit(meter.CreateCounter<int>("tagged", null, null, carrier == "instrument" ? [reserved] : []));
+        var sibling = builder.Admit(other.CreateCounter<int>("sibling"));
+        builder.Record(sibling.State!, 1, default);
+        var report = builder.Take().NextReport()!.Wire;
+
+        refused.State.Should().BeNull();
+        refused.Refusal.Should().Contain(MetricsWireLimits.ReservedTagKey);
+        report.Instruments.Should().ContainSingle(announced => announced.Name == "sibling");
+        report.Points.Should().ContainSingle();
+    }
+
     [Fact]
     public void When_the_meter_identifiers_run_out_the_instruments_of_held_meters_are_still_collected()
     {
@@ -823,6 +844,7 @@ public sealed class PluginMeterForwarderTests
     [Theory]
     [InlineData("tags")]
     [InlineData("key")]
+    [InlineData("reserved")]
     [InlineData("value")]
     [InlineData("nan")]
     [InlineData("series")]
@@ -843,6 +865,9 @@ public sealed class PluginMeterForwarderTests
                 break;
             case "key":
                 counter.Add(1, new KeyValuePair<string, object?>(new string('k', MetricsWireLimits.MaxTagKeyLength + 1), "v"));
+                break;
+            case "reserved":
+                counter.Add(1, new KeyValuePair<string, object?>(MetricsWireLimits.ReservedTagKey, "v"));
                 break;
             case "value":
                 counter.Add(1, new KeyValuePair<string, object?>("k", new string('v', MetricsWireLimits.MaxTagValueLength + 1)));

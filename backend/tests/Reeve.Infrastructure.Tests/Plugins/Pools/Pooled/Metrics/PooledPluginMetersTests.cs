@@ -5,6 +5,8 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
 using Orleans;
 using Orleans.Runtime;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
@@ -14,6 +16,7 @@ using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
+using MetricPoint = Reeve.PluginHost.Protocol.Plugins.MetricPoint;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.Metrics;
 
@@ -22,8 +25,8 @@ public sealed class PooledPluginMetersTests : IDisposable
     private const string Pool = "pool";
     private const string ProcessTag = "pool_process";
 
-    private readonly SiloAddress first = SiloAddress.New(IPAddress.Parse("10.1.2.3"), 11111, 7);
-    private readonly SiloAddress second = SiloAddress.New(IPAddress.Parse("10.1.2.4"), 11111, 8);
+    private readonly SiloAddress first = SiloAddress.New(IPAddress.Parse("192.0.2.10"), 11111, 7);
+    private readonly SiloAddress second = SiloAddress.New(IPAddress.Parse("192.0.2.11"), 11111, 8);
     private readonly FakeTimeProvider clock = new();
     private readonly IPoolMembership membership = Substitute.For<IPoolMembership>();
     private readonly PooledPluginMeters meters;
@@ -181,10 +184,10 @@ public sealed class PooledPluginMetersTests : IDisposable
 
     [Theory]
     [InlineData(SiloStatus.Dead)]
-    [InlineData(SiloStatus.Stopping)]
-    [InlineData(SiloStatus.ShuttingDown)]
-    public async Task A_sweep_drops_the_mirror_of_a_process_whose_row_is_leaving_or_dead(SiloStatus status)
+    [InlineData(SiloStatus.None)]
+    public async Task A_sweep_drops_the_mirror_of_a_process_whose_row_is_dead(SiloStatus status)
     {
+        await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));
         await SendAsync(second, Report(Guid.NewGuid(), "A", 1, 1));
         rows = [(first, SiloStatus.Active), (second, status)];
 
@@ -193,10 +196,113 @@ public sealed class PooledPluginMetersTests : IDisposable
         Held(completed).Should().Equal((prefix + "A", second.ToParsableString()));
     }
 
+    [Theory]
+    [InlineData(SiloStatus.Created)]
+    [InlineData(SiloStatus.Joining)]
+    [InlineData(SiloStatus.Stopping)]
+    [InlineData(SiloStatus.ShuttingDown)]
+    public async Task A_sweep_keeps_the_mirror_of_a_process_whose_row_is_not_yet_active_or_is_draining(SiloStatus status)
+    {
+        await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));
+        await SendAsync(second, Report(Guid.NewGuid(), "A", 1, 1));
+        rows = [(first, SiloStatus.Active), (second, status)];
+
+        await meters.SweepAsync(CancellationToken.None);
+
+        Held(completed).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_sweep_reads_no_membership_while_a_single_process_is_held()
+    {
+        await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));
+
+        await meters.SweepAsync(CancellationToken.None);
+        await meters.SweepAsync(CancellationToken.None);
+
+        await membership.DidNotReceive().ReadAllAsync(Pool, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_sweep_reads_the_membership_while_two_processes_are_held()
+    {
+        await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));
+        await SendAsync(second, Report(Guid.NewGuid(), "A", 1, 1));
+
+        await meters.SweepAsync(CancellationToken.None);
+
+        await membership.Received(1).ReadAllAsync(Pool, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_sweep_drops_every_mirror_when_the_readable_membership_lists_no_silo()
+    {
+        await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));
+        await SendAsync(second, Report(Guid.NewGuid(), "A", 1, 1));
+        rows = [];
+
+        await meters.SweepAsync(CancellationToken.None);
+
+        Held(completed).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_pool_that_already_holds_the_most_processes_refuses_a_new_one_and_keeps_the_others()
+    {
+        var processes = Enumerable.Range(0, InboundSlots.MaxCallerNames).Select(Silo).ToList();
+        foreach (var process in processes)
+        {
+            await SendAsync(process, Report(Guid.NewGuid(), "A", 1, 1));
+        }
+
+        var refused = async () => await SendAsync(Silo(InboundSlots.MaxCallerNames), Report(Guid.NewGuid(), "A", 1, 1));
+
+        (await refused.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        Held(alive).Should().HaveCount(InboundSlots.MaxCallerNames);
+        Held(completed).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_refused_first_report_leaves_no_entry_that_counts_against_the_most_processes()
+    {
+        var unknownInstrument = Points(Guid.NewGuid(), 99, 1);
+        for (var number = 0; number < InboundSlots.MaxCallerNames; number++)
+        {
+            var refused = async () => await SendAsync(Silo(number), unknownInstrument);
+            await refused.Should().ThrowAsync<PoolCallException>();
+        }
+
+        var accepted = async () => await SendAsync(Silo(InboundSlots.MaxCallerNames), Report(Guid.NewGuid(), "A", 1, 1));
+
+        await accepted.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task The_series_of_a_process_still_export_after_the_other_process_with_the_same_meter_is_dropped()
+    {
+        var exporter = new CapturingExporter();
+        using var provider = Sdk.CreateMeterProviderBuilder()
+            .AddMeter(prefix + "*")
+            .AddReader(new PeriodicExportingMetricReader(exporter, exportIntervalMilliseconds: Timeout.Infinite))
+            .Build();
+        var secondProcess = Guid.NewGuid();
+        await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));
+        await SendAsync(second, Report(secondProcess, "A", 1, 1));
+        rows = [(second, SiloStatus.Active)];
+        await meters.SweepAsync(CancellationToken.None);
+        await SendAsync(second, Points(secondProcess, 1, 5));
+        exporter.Clear();
+
+        provider.ForceFlush(5000);
+
+        exporter.Series.Should().Contain((second.ToParsableString(), 6L));
+    }
+
     [Fact]
     public async Task A_sweep_keeps_every_mirror_while_the_membership_cannot_be_read()
     {
         await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));
+        await SendAsync(second, Report(Guid.NewGuid(), "A", 1, 1));
         membership.ReadAllAsync(Pool, Arg.Any<CancellationToken>()).Returns<Task<MembershipTableData>>(_ => throw new InvalidOperationException("The store is away."));
 
         await meters.SweepAsync(CancellationToken.None);
@@ -208,6 +314,7 @@ public sealed class PooledPluginMetersTests : IDisposable
     public async Task A_late_report_of_a_dropped_process_that_depends_on_its_declarations_is_refused()
     {
         var process = Guid.NewGuid();
+        await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));
         await SendAsync(second, Report(process, "A", 1, 1));
         rows = [(first, SiloStatus.Active)];
         await meters.SweepAsync(CancellationToken.None);
@@ -220,6 +327,7 @@ public sealed class PooledPluginMetersTests : IDisposable
     [Fact]
     public async Task The_sweep_runs_every_interval_without_a_call()
     {
+        await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));
         await SendAsync(second, Report(Guid.NewGuid(), "A", 1, 1));
         rows = [(first, SiloStatus.Active)];
         var dropped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -271,6 +379,55 @@ public sealed class PooledPluginMetersTests : IDisposable
 
         await ending.Should().NotThrowAsync();
         Held(completed).Select(entry => entry.Meter).Should().Contain(prefix + "D");
+    }
+
+    private static SiloAddress Silo(int number) => SiloAddress.New(IPAddress.Parse("192.0.2.12"), 11111, 100 + number);
+
+    private sealed class CapturingExporter : BaseExporter<Metric>
+    {
+        private readonly Lock gate = new();
+        private readonly List<(string Process, long Value)> series = [];
+
+        public IReadOnlyList<(string Process, long Value)> Series
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return [.. series];
+                }
+            }
+        }
+
+        public void Clear()
+        {
+            lock (gate)
+            {
+                series.Clear();
+            }
+        }
+
+        public override ExportResult Export(in Batch<Metric> batch)
+        {
+            lock (gate)
+            {
+                foreach (var metric in batch)
+                {
+                    foreach (var point in metric.GetMetricPoints())
+                    {
+                        foreach (var tag in point.Tags)
+                        {
+                            if (tag.Key == ProcessTag)
+                            {
+                                series.Add(((string)tag.Value!, point.GetSumLong()));
+                            }
+                        }
+                    }
+                }
+            }
+
+            return ExportResult.Success;
+        }
     }
 
     private static string? ProcessOf(Instrument instrument) =>
