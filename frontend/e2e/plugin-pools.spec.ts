@@ -18,7 +18,6 @@ const DEPLOY_TIMEOUT_MS = 180_000
 interface PoolView {
   id: string
   connected: boolean
-  since: string | null
   isDefault: boolean
   applicationId: string | null
   types: Array<{ pluginTypeId: string; instances: Array<{ runningPoolId: string | null }> }> | null
@@ -97,10 +96,6 @@ test.describe('plugin pools deployed by Reeve', () => {
 
     await deployPoolInPanel(page, poolId)
     await expectPoolConnected(api, poolId, true)
-    const firstSince = (await readPools(api)).find((pool) => pool.id === poolId)?.since ?? null
-    expect(firstSince).not.toBeNull()
-    const firstSinceTime = Date.parse(firstSince as string)
-
     await page.getByTestId(`pool-${poolId}`).getByRole('button', { name: /^New token for / }).click({ timeout: POLL_TIMEOUT_MS })
     const answered = page.waitForResponse((response) =>
       response.request().method() === 'POST' && response.url().endsWith(`${POOL_API}/${poolId}/token`),
@@ -109,12 +104,8 @@ test.describe('plugin pools deployed by Reeve', () => {
     expect((await answered).status()).toBe(204)
     await expect(page.getByRole('dialog')).toHaveCount(0)
 
-    await expect
-      .poll(async () => {
-        const pool = (await readPools(api)).find((candidate) => candidate.id === poolId)
-        return pool?.connected === true && pool.since !== null && Date.parse(pool.since) > firstSinceTime
-      }, { timeout: DEPLOY_TIMEOUT_MS })
-      .toBe(true)
+    await expectPoolConnected(api, poolId, false)
+    await expectPoolConnected(api, poolId, true)
   })
 
   test('a pool made the default places nothing already placed and is deleted empty without leaving a default', async ({ page }) => {
