@@ -173,6 +173,14 @@ public sealed class PooledPluginMetersTests : IDisposable
     }
 
     [Fact]
+    public async Task A_sweep_reads_no_membership_while_no_process_is_held()
+    {
+        await meters.SweepAsync(CancellationToken.None);
+
+        await membership.DidNotReceive().ReadAllAsync(Pool, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task A_sweep_drops_the_mirror_of_a_process_that_left_the_membership_and_keeps_the_other()
     {
         await SendAsync(first, Report(Guid.NewGuid(), "A", 1, 1));

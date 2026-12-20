@@ -84,7 +84,7 @@ internal sealed class MirroredMeters(string process) : IDisposable
         }
     }
 
-    public static PoolCallException Released() => new(PoolCallCodes.Busy, "The backend released the mirror of this pool process's meters before the report was applied, so the report is refused and the pool declares its meters again.");
+    public static PoolCallException Released() => new(PoolCallCodes.Busy, "The backend released the mirror of this pool process's meters before the report was applied, so the report is refused and the pool sends this report's declarations again.");
 
     private static PoolCallException Refused(string reason) => new(PoolCallCodes.MalformedRequest, reason);
 
