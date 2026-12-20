@@ -76,6 +76,20 @@ public sealed class PoolConnectionOwnershipTests
     }
 
     [Fact]
+    public async Task The_token_of_an_ended_lease_stays_cancelled_and_runs_a_callback_registered_afterwards()
+    {
+        await using var ownership = new PoolConnectionOwnership(new RecordingLoggerFactory().CreateLogger("ownership"));
+        var lease = (await ownership.TryAcquireAsync("resource-1"))!;
+
+        await lease.DisposeAsync();
+
+        var signalled = false;
+        await using var registration = lease.Lost.Register(() => signalled = true);
+        lease.Lost.IsCancellationRequested.Should().BeTrue();
+        signalled.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Disposing_the_ownership_ends_every_lease_and_refuses_a_new_one()
     {
         var ownership = new PoolConnectionOwnership(new RecordingLoggerFactory().CreateLogger("ownership"));

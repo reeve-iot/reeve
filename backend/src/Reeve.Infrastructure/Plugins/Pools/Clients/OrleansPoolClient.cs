@@ -49,7 +49,7 @@ internal sealed partial class OrleansPoolClient : IPoolClient
         remove => view.BecameConnected -= value;
     }
 
-    public void Start() => starting = Task.Run(ConnectAsync);
+    public void Start() => starting = Task.Run(ConnectAsync, CancellationToken.None);
 
     public async ValueTask DisposeAsync()
     {

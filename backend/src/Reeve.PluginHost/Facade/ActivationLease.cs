@@ -3,14 +3,24 @@ using Reeve.PluginAbstractions.Cluster;
 
 namespace Reeve.PluginHost.Facade;
 
-internal sealed partial class ActivationLease(PoolConnectionOwnership owner, string resourceId, ILogger logger) : IPluginConnectionLease
+internal sealed partial class ActivationLease : IPluginConnectionLease
 {
-    private readonly CancellationTokenSource lost = new();
+    private readonly PoolConnectionOwnership owner;
+    private readonly ILogger logger;
+    private readonly CancellationTokenSource lostSource = new();
     private int ended;
 
-    public string ResourceId { get; } = resourceId;
+    public ActivationLease(PoolConnectionOwnership owner, string resourceId, ILogger logger)
+    {
+        this.owner = owner;
+        this.logger = logger;
+        ResourceId = resourceId;
+        Lost = lostSource.Token;
+    }
 
-    public CancellationToken Lost => lost.Token;
+    public string ResourceId { get; }
+
+    public CancellationToken Lost { get; }
 
     public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(Volatile.Read(ref ended) == 0);
@@ -25,11 +35,15 @@ internal sealed partial class ActivationLease(PoolConnectionOwnership owner, str
         owner.Forget(this);
         try
         {
-            lost.Cancel();
+            lostSource.Cancel();
         }
         catch (Exception exception)
         {
             LogLostCallbackFailed(logger, exception, ResourceId);
+        }
+        finally
+        {
+            lostSource.Dispose();
         }
 
         return ValueTask.CompletedTask;
