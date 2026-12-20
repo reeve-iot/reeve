@@ -989,24 +989,37 @@ and before the host services are disposed, and one that fails is logged and stop
 awaits the object's dispose, logs a failure of it, and then throws `ObjectDisposedException`, once; the handler that
 calls it is a counted call, so the scope's claim covers the dispose.
 
-The flow targets are the eight names of `FlowTargets`. Six run under a type scope: `plugin.config.start`,
+The flow targets are the eleven names of `FlowTargets`. Six run under a type scope: `plugin.config.start`,
 `plugin.config.submit` and `plugin.config.ended`, `plugin.repair.start` and `plugin.repair.submit`, and
-`plugin.action.submit`, whose scope has the instance as its subject. Two run on the instance and name it in the request,
-as every instance target does: `plugin.action.start` and `plugin.action.ended`, which `PoolEndpointSets.All` lists in
-`ActionFlowEndpoints`. The submit of an action step and the steps of a repair flow do not read the instance from the instance host of the silo that holds the scope: the scope's handler makes an envelope call on the instance grain of the subject (`plugin.instance.action.submit`, `plugin.instance.repair.start` and `plugin.instance.repair.submit`, listed by `FlowStepEndpoints`), so the step runs on the silo where the instance is activated, against that instance's provider. A submit carries the scope's grant, so the silo of the instance builds the step's host services from it, for the length of the step, and closes them after it. A step answers a `FlowResultWire` of the kind `Next`, `Finish`, `Retry`, `Error` or `Poll`, and a
-start answers a `FlowStepAnswer`, whose step is null only from `plugin.config.start` for a factory whose `StartStep` is
-null; the two ended targets answer `PoolEmpty`. The pool mirrors the SDK enums `ConfigFlowStepMode` and
+`plugin.action.submit`, whose scope has the instance as its subject. Five run on the instance and name it in the
+request, as every instance target does: `plugin.action.start` and `plugin.action.ended`, which `PoolEndpointSets.All`
+lists in `ActionFlowEndpoints`, and `plugin.instance.action.submit`, `plugin.instance.repair.start` and
+`plugin.instance.repair.submit`, which it lists in `FlowStepEndpoints`. The submit of an action step and the steps of a
+repair flow do not read the instance from the instance host of the silo that holds the scope: the scope's handler makes
+an envelope call on the instance grain of its subject, so the step runs on the silo where the instance is activated,
+against that instance's provider. That call is sent as every envelope call is: a silo that cannot be reached answers
+`session_ended`, and a call that was sent and not answered answers `deadline_exceeded`, whose message says that whether
+it took effect is not known. The instance-side submit carries the scope's grant and its home, so the silo of the
+instance builds the step's host services from the grant, for the length of the step, knows the home of the binding for
+as long as any step of it runs, and closes both after the step. It refuses a grant of another plugin type than the
+instance's, `instance_unknown`. A step answers a `FlowResultWire` of the kind `Next`, `Finish`, `Retry`, `Error` or
+`Poll`, and a start answers a `FlowStepAnswer`, whose step is null only from `plugin.config.start` for a factory whose
+`StartStep` is null; the two ended targets answer `PoolEmpty`. The pool mirrors the SDK enums `ConfigFlowStepMode` and
 `ConfigFlowEndReason` as the protocol enums `FlowStepMode` and `FlowEndReason`, written as names, and refuses an SDK
 value without a mirror, naming the value.
 
 The config targets run on the plugin type's factory, the object `PoolTypeContext.FactoryAsync` builds once for a type
 context and every scope of that context shares, so a flow's in-memory work lives as long as the context and not as long
 as a scope. A repair flow names its instance, which is the subject of its scope. When that instance is running in the
-pool, neither stopped nor disposed, with the same plugin type id, `PoolInstanceHost.RepairFactoryOf` on the silo of its grain answers the factory
-object that created it, and when that factory publishes at least one repair flow the repair flow is read from it, so a
-flow that reads state its `Create` set sees it on every step. Otherwise the repair flow runs on the type's factory,
-which shares no in-memory state with an instance. A repair submit whose context names another instance than the subject
-of its scope is refused `instance_unknown`. The backend opens every flow scope with the installed assembly of the type,
+pool, neither stopped nor disposed, with the same plugin type id, `PoolInstanceHost.RepairFactoryOf` on the silo of its
+grain answers the factory object that created it, and when that factory publishes at least one repair flow the repair
+flow is read from it, so a flow that reads state its `Create` set sees it on every step. The instance side tells the
+scope in its answer, before any plugin code runs, that it has no repair flows to offer, and only that answer sends the
+scope to the type's factory, which shares no in-memory state with an instance. An error of a step that ran on the
+instance, including a refusal of a host call it made, reaches the caller as it is and the step is not run again.
+Host services of an action or repair step are made for that step: its cache and the facades handed out in it end when
+the step returns, so state that lasts across the steps of a flow belongs in the flow's own state. A repair submit whose
+context names another instance than the subject of its scope is refused `instance_unknown`. The backend opens every flow scope with the installed assembly of the type,
 whether or not an instance runs ([flows of a pooled type](#flows-of-a-pooled-type)), so the context is the one loaded
 from that assembly. A factory that is not an `IConfigFlowFactory` answers every config target `capability_missing`; a
 factory that is not an `IRepairFlowFactory` or publishes no repair flow answers the repair targets `capability_missing`;

@@ -419,8 +419,10 @@ own (see [Triggers](../reference/automation-and-workflows.md#triggers)), and its
 type](#triggers-of-a-pooled-type)), workflow blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)),
 configuration flows, repair flows and instance action flows run in the pool. A flow step sees the host
 services of the plugin except the ones that belong to an instance (see "Multi-step configuration"); an action step's
-audit sink, logger, issue registry, data protector and own-device event sink are its instance's. Keep long-lived
-connections in the instance.
+audit sink, logger, issue registry, data protector and own-device event sink are its instance's. The host services of an
+action or repair step live for that step only: their cache and the facades handed out in the step are released when
+`SubmitAsync` returns, so keep state that lasts across steps in the flow's own state. Keep long-lived connections in the
+instance.
 
 ### Reporting plugin issues
 
