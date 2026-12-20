@@ -23,7 +23,7 @@ public sealed class WaitForTriggerBlockGapTests
     };
 
     private static Func<Task> Run(Dictionary<string, object?> inputs) =>
-        () => new WaitForTriggerBlock().ExecuteAsync(inputs, Ctx(), CancellationToken.None);
+        () => new WaitForTriggerBlock(TimeProvider.System).ExecuteAsync(inputs, Ctx(), CancellationToken.None);
 
     [Fact]
     public async Task Missing_triggerIds_requires_at_least_one()

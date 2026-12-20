@@ -8,12 +8,15 @@ using ReeveWorkflow.Core.Execution;
 
 namespace Reeve.Infrastructure.Automations.Blocks;
 
-public sealed class WaitTemplateBlock : IWorkflowBlockPlugin
+public sealed class WaitTemplateBlock(TimeProvider time) : IWorkflowBlockPlugin
 {
     public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        throw new WorkflowSuspendException(Park(inputs).Row);
+
+    private WaitCoreResult.Park Park(IReadOnlyDictionary<string, object?> inputs)
     {
         var timeoutSeconds = ResolvePositiveInt(inputs, "TimeoutSeconds");
 
@@ -26,7 +29,7 @@ public sealed class WaitTemplateBlock : IWorkflowBlockPlugin
             pollIntervalOverride = parsed;
         }
 
-        var timeoutAtUtc = DateTimeOffset.UtcNow.AddSeconds(timeoutSeconds);
+        var timeoutAtUtc = time.GetUtcNow().AddSeconds(timeoutSeconds);
 
         var configJson = JsonSerializer.Serialize(new WorkflowWaitTemplateConfig
         {
@@ -34,7 +37,7 @@ public sealed class WaitTemplateBlock : IWorkflowBlockPlugin
             PollIntervalSecondsOverride = pollIntervalOverride,
         });
 
-        throw new WorkflowSuspendException(new SuspendResult(
+        return new WaitCoreResult.Park(new SuspendResult(
             WorkflowSuspensionKind.WaitTemplate,
             configJson,
             timeoutAtUtc));
@@ -53,7 +56,7 @@ public sealed class WaitTemplateBlock : IWorkflowBlockPlugin
     }
 }
 
-public sealed class WaitTemplateBlockFactory : IWorkflowBlockFactory
+public sealed class WaitTemplateBlockFactory(TimeProvider time) : IWorkflowBlockFactory
 {
     public string BlockTypeId => "WaitTemplate";
     public string DisplayName => "Wait For Template";
@@ -95,5 +98,5 @@ public sealed class WaitTemplateBlockFactory : IWorkflowBlockFactory
 
     public bool CanSuspend => true;
 
-    public IWorkflowBlockPlugin Create() => new WaitTemplateBlock();
+    public IWorkflowBlockPlugin Create() => new WaitTemplateBlock(time);
 }

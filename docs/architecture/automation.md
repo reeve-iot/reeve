@@ -372,6 +372,11 @@ on them. A `WaitTemplate` is evaluated on the waker's pass every `Workflow:WaitP
 compare-and-swap decides which wake resumes the run. A wait answers at once if its predicate already holds, and a wait
 inside a container is refused, because nothing could resume it.
 
+A wait's timeout is a named wall-clock concern under [One clock](constraints.md#one-clock): `WaitForTrigger`,
+`WaitTemplate` and `WaitForProperty` read the `TimeProvider` they were built with, which the host builds as the system
+clock, because the waker compares `TimeoutAtUtc` with the database's time and a timeout stamped on the workflow clock
+would be due at once wherever that clock is pinned.
+
 A `WaitForDuration` of at least `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` (30 s by default; empty disables)
 parks as a `Sleep` suspension instead of holding the run, its slot and its outputs in memory. It parks only on the root
 canvas of a root run in `Single` or `Restart` mode with no debugger, recorded run log, execution timeout or

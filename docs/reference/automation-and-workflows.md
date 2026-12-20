@@ -561,7 +561,7 @@ channel input except another channel of its list.
 | Read blocks name the device port `Device`, write blocks `DeviceId` | Pick one for a new block and keep the other as an alias. Existing graphs persist their mappings. |
 | Accept both `connections` and `edges`, case-insensitively | A definition's edge list may be spelled either way. Anything that diffs, scans, imports or migrates must handle both. |
 | Never let a double-underscore config key reach a block | Those keys are editor-only. The same exclusion covers the retry and timeout resilience keys. |
-| Read plugin configuration from the block context's service provider at execution time | Factories take no constructor arguments. Sensitive values arrive decrypted. The call returns an empty dictionary, never null. |
+| Read plugin configuration from the block context's service provider at execution time | Factories take no constructor arguments, except the three wait factories, which take a `TimeProvider` from `BuiltInWorkflowBlocks`; the host builds that with the system clock. Sensitive values arrive decrypted. The call returns an empty dictionary, never null. |
 | Declare `IsIdempotent` explicitly | The default is `false`, so a factory that never mentions it is never retried. |
 
 `IsIdempotent` matters when the engine retries only idempotent blocks: it gates a node that says nothing about retries
@@ -824,6 +824,9 @@ compare-and-swap decides which replica wakes the run.
 | `WaitTemplate` | `Expression*` (must start with `expr:`), `TimeoutSeconds*`, `PollIntervalSecondsOverride` | `Outcome`, `LastEvaluation` |
 | `WaitForProperty` | `Predicate*`, `TimeoutSeconds` (default 300); `Target` is a port | `Outcome` = `satisfied`/`timed_out`, `Value` |
 | `WaitForDuration` | `DurationMs*` | `Completed`, `DurationMs` |
+
+A wait's timeout counts on the system clock, the one the waker compares with the database's time, not on the host's
+workflow clock.
 
 **A wait must sit on the root canvas.** A wait inside a loop, a try/catch or any other container is refused by name.
 Move it out of the container.

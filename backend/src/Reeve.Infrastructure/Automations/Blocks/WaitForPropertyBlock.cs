@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Reeve.Application.Automations;
 using ReeveWorkflow.Abstractions;
@@ -6,9 +7,23 @@ using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Automations.Blocks;
 
-public sealed class WaitForPropertyBlock : IWorkflowBlockPlugin, IWorkflowResumedOutputs
+public sealed class WaitForPropertyBlock(TimeProvider time) : IWorkflowBlockPlugin, IWorkflowResumedOutputs
 {
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+        IReadOnlyDictionary<string, object?> inputs,
+        WorkflowBlockContext context,
+        CancellationToken cancellationToken)
+    {
+        var result = await EvaluateAsync(inputs, context, cancellationToken);
+        return result switch
+        {
+            WaitCoreResult.Ready ready => ready.Outputs,
+            WaitCoreResult.Park park => throw new WorkflowSuspendException(park.Row),
+            _ => throw new UnreachableException(),
+        };
+    }
+
+    private async Task<WaitCoreResult> EvaluateAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
         CancellationToken cancellationToken)
@@ -22,11 +37,11 @@ public sealed class WaitForPropertyBlock : IWorkflowBlockPlugin, IWorkflowResume
             && context.Expressions.Evaluate(WaitForPropertyBlockFactory.PredicateInput,
                 new Dictionary<string, object?> { [WaitForPropertyBlockFactory.ValueVariable] = value }) is true)
         {
-            return new Dictionary<string, object?>
+            return new WaitCoreResult.Ready(new Dictionary<string, object?>
             {
                 [WaitForPropertyBlockFactory.OutcomeOutput] = WorkflowWaitOutcomes.Satisfied,
                 [WaitForPropertyBlockFactory.ValueOutput] = PropertyBlockTargets.Output(context, WaitForPropertyBlockFactory.ValueOutput, value),
-            };
+            });
         }
 
         var deviceKey = target.DeviceId.ToString("D");
@@ -35,10 +50,10 @@ public sealed class WaitForPropertyBlock : IWorkflowBlockPlugin, IWorkflowResume
             [deviceKey, $"{deviceKey}/{target.Key}"],
             PropertyTargets.ToJson(target));
 
-        throw new WorkflowSuspendException(new SuspendResult(
+        return new WaitCoreResult.Park(new SuspendResult(
             WorkflowSuspensionKind.Predicate,
             JsonSerializer.Serialize(config),
-            DateTimeOffset.UtcNow.AddSeconds(timeoutSeconds)));
+            time.GetUtcNow().AddSeconds(timeoutSeconds)));
     }
 
     public IReadOnlyDictionary<string, object?> ResumedOutputs(JsonElement outcome, WorkflowBlockContext context) =>
@@ -60,7 +75,7 @@ public sealed class WaitForPropertyBlock : IWorkflowBlockPlugin, IWorkflowResume
     }
 }
 
-public sealed class WaitForPropertyBlockFactory : IWorkflowBlockFactory
+public sealed class WaitForPropertyBlockFactory(TimeProvider time) : IWorkflowBlockFactory
 {
     public const string PredicateInput = "Predicate";
     public const string TimeoutInput = "TimeoutSeconds";
@@ -104,5 +119,5 @@ public sealed class WaitForPropertyBlockFactory : IWorkflowBlockFactory
             DefaultValue: "300", Description: "Maximum seconds to wait. Resumes with outcome='timed_out' after this delay."),
     ];
 
-    public IWorkflowBlockPlugin Create() => new WaitForPropertyBlock();
+    public IWorkflowBlockPlugin Create() => new WaitForPropertyBlock(time);
 }

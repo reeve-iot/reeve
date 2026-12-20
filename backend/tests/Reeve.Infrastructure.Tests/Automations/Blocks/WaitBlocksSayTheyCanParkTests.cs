@@ -66,6 +66,6 @@ public sealed class WaitBlocksSayTheyCanParkTests
         container.OnlyDrivesItsSubCanvases.Returns(false);
 
         return new WorkflowBlockRegistry(
-            [new WaitForTriggerBlockFactory(), new WaitTemplateBlockFactory(), container], [], true);
+            [new WaitForTriggerBlockFactory(TimeProvider.System), new WaitTemplateBlockFactory(TimeProvider.System), container], [], true);
     }
 }
