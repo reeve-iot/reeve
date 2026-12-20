@@ -50,6 +50,7 @@ public sealed class HomeLossWatchTests
 
         observers.Live = ["replica-b"];
         await watch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
 
         (await ((Func<Task>)(() => call.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
     }
@@ -103,6 +104,7 @@ public sealed class HomeLossWatchTests
 
         observers.Live = [];
         await watch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
 
         (await ((Func<Task>)(() => call.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
     }
@@ -114,6 +116,7 @@ public sealed class HomeLossWatchTests
         homes.Remember(binding, "replica-a");
         observers.Live = [];
         await watch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
         var before = observers.Homes.Count;
 
         var call = Send(binding, deadline: TimeSpan.FromMinutes(30));
@@ -135,6 +138,7 @@ public sealed class HomeLossWatchTests
 
         observers.Live = [];
         await watch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
 
         await ((Func<Task>)(() => first.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>();
         (await ((Func<Task>)(() => behind.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
@@ -162,6 +166,7 @@ public sealed class HomeLossWatchTests
 
         deaf.Live = [];
         await deafWatch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
 
         (await ((Func<Task>)(() => first.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
         (await ((Func<Task>)(() => behind.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
@@ -184,6 +189,7 @@ public sealed class HomeLossWatchTests
 
         observers.Live = [];
         await watch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
 
         await ((Func<Task>)(() => first.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>();
         (await ((Func<Task>)(() => waiting.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
@@ -220,6 +226,7 @@ public sealed class HomeLossWatchTests
 
         observers.Live = [];
         await TickAsync();
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
 
         (await ((Func<Task>)(() => call.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
     }
@@ -231,6 +238,7 @@ public sealed class HomeLossWatchTests
         homes.Remember(old, "replica-a");
         observers.Live = [];
         await watch.SettleAsync(CancellationToken.None);
+        homes.LostOfBinding(old).IsCancellationRequested.Should().BeTrue();
         var fresh = Guid.NewGuid();
         homes.Remember(fresh, "replica-a");
 

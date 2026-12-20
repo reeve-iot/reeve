@@ -201,6 +201,37 @@ public sealed class EnvelopeDispatcherTests
     }
 
     [Fact]
+    public async Task The_caller_name_beyond_the_cap_is_answered_with_the_names_full_message_while_a_known_name_is_still_admitted()
+    {
+        var release = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new SemaphoreSlim(0);
+        handlers.Handle("a.target", (_, _, _) =>
+        {
+            entered.Release();
+            return release.Task;
+        });
+        var dispatcher = new EnvelopeDispatcher(handlers, clock, NullLogger.Instance, 5, "limit reached", "names reached");
+        var held = Enumerable.Range(0, InboundSlots.MaxCallerNames)
+            .Select(index => dispatcher.RunAsync(From("silo-" + index), Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None))
+            .ToList();
+        for (var index = 0; index < InboundSlots.MaxCallerNames; index++)
+        {
+            (await entered.WaitAsync(Guard)).Should().BeTrue();
+        }
+
+        var beyond = await dispatcher.RunAsync(From("silo-beyond"), Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None);
+        var known = dispatcher.RunAsync(From("silo-0"), Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None);
+        (await entered.WaitAsync(Guard)).Should().BeTrue();
+        release.SetResult(JsonSerializer.SerializeToElement(1));
+        await Task.WhenAll(held.Append(known));
+
+        var failed = beyond.Should().BeOfType<EnvelopeOutcome.Failed>().Which;
+        failed.Code.Should().Be(PoolCallCodes.Busy);
+        failed.Message.Should().Be("names reached");
+        (await known).Should().BeOfType<EnvelopeOutcome.Ok>();
+    }
+
+    [Fact]
     public async Task Every_calling_process_has_a_concurrency_budget_of_its_own_and_a_process_that_is_done_leaves_no_entry()
     {
         var release = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);

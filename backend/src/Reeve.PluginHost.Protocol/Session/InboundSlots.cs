@@ -34,7 +34,12 @@ public sealed class InboundSlots(int limit, int maxNames = InboundSlots.MaxCalle
         lock (sync)
         {
             var known = inFlight.TryGetValue(key, out var count);
-            if (count >= limit || (!known && NamesFull(key)))
+            if (!known && NamesFull(key))
+            {
+                return InboundAdmission.NamesFull.Instance;
+            }
+
+            if (count >= limit)
             {
                 return InboundAdmission.Full.Instance;
             }
@@ -75,6 +80,11 @@ public sealed class InboundSlots(int limit, int maxNames = InboundSlots.MaxCalle
         public sealed class Full : InboundAdmission
         {
             public static readonly Full Instance = new();
+        }
+
+        public sealed class NamesFull : InboundAdmission
+        {
+            public static readonly NamesFull Instance = new();
         }
 
         public sealed class Taken : InboundAdmission, IDisposable

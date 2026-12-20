@@ -3,11 +3,12 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.PluginHost.Protocol.Session;
 
-public sealed partial class EnvelopeDispatcher(PoolHandlerRegistry handlers, TimeProvider clock, ILogger logger, int maxConcurrent = int.MaxValue, string busyMessage = "This process is handling too many requests.")
+public sealed partial class EnvelopeDispatcher(PoolHandlerRegistry handlers, TimeProvider clock, ILogger logger, int maxConcurrent = int.MaxValue, string busyMessage = "This process is handling too many requests.", string namesFullMessage = "Too many processes are calling this process at once.", int maxNames = InboundSlots.MaxCallerNames)
 {
     private const string HandlerFailedMessage = "The handler failed.";
 
-    private readonly InboundSlots slots = new(maxConcurrent);
+    private readonly InboundSlots slots = new(maxConcurrent, maxNames);
+    private int namesFullLogged;
 
     public int TrackedCallers => slots.Tracked;
 
@@ -35,6 +36,14 @@ public sealed partial class EnvelopeDispatcher(PoolHandlerRegistry handlers, Tim
 
             case InboundSlots.InboundAdmission.Full:
                 return EnvelopeOutcome.Failed.Of(PoolCallCodes.Busy, busyMessage);
+
+            case InboundSlots.InboundAdmission.NamesFull:
+                if (Interlocked.Exchange(ref namesFullLogged, 1) == 0)
+                {
+                    LogNamesFull(logger, maxNames);
+                }
+
+                return EnvelopeOutcome.Failed.Of(PoolCallCodes.Busy, namesFullMessage);
 
             default:
                 throw new InvalidOperationException("The inbound admission is not a known case.");
@@ -105,6 +114,9 @@ public sealed partial class EnvelopeDispatcher(PoolHandlerRegistry handlers, Tim
             return DeadlineExceeded();
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Calls arrive under more than {MaxNames} distinct caller names; calls under a further name are answered busy until the calls of a caller that is gone have ended.")]
+    private static partial void LogNamesFull(ILogger logger, int maxNames);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The handler for pool target {Target} failed.")]
     private static partial void LogHandlerFailed(ILogger logger, Exception exception, string target);
