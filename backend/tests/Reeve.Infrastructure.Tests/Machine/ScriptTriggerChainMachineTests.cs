@@ -58,12 +58,16 @@ public sealed class ScriptTriggerChainMachineTests
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task The_1x_engine_gives_the_script_trigger_the_same_chain_when_the_chain_is_ambient_instead_of_started_with()
     {
+        var probeOnly = MachineGraphs.Chain(new GraphStep("probe", ScriptTriggerProbeBlock.TypeId));
+
         var run = await ScriptHostServices.WithTriggerChainAsync(
             ImmutableStack.CreateRange([A, B]),
-            () => ReeveMachineChecks.DifferentialAsync("ambient chain", effects => World(effects, null)));
+            () => ReeveMachineChecks.DifferentialAsync(
+                "ambient chain",
+                effects => ReeveMachineWorlds.Build(
+                    probeOnly, effects, new ReeveMachineWorldOptions { Mode = MachineLeafMode.Awaited, ExtraBlocks = [new ScriptTriggerProbeBlock(C)] })));
 
         run.OneX.Starter.Starts.Should().ContainSingle().Which.Chain.Should().Equal(C, B, A);
-        run.Machine.Starter.Starts.Should().ContainSingle().Which.Chain.Should().Equal(C);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]

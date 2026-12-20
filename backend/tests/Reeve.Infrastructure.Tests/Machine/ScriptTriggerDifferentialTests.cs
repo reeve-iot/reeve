@@ -30,7 +30,23 @@ public sealed class ScriptTriggerDifferentialTests
         var run = await ReeveMachineChecks.DifferentialAsync($"script trigger {answer}", Build);
         var cut = await MachineHarness.CutAnywhereAsync(new MachineScenario($"script trigger {answer}", () => Build(new ReeveMachineEffects())));
 
+        var reference = await new MachineReferenceDriver(Build(new ReeveMachineEffects())).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var response = ReeveMachineChecks.OutputOf(reference, "probe", "Response").GetString()!;
+
         ReeveMachineChecks.AssertWalk(run.Report);
+        switch (answer)
+        {
+            case ScriptStartAnswerKind.Returns:
+                response.Should().Contain("\"total\":3").And.NotContain("12121212");
+                break;
+            case ScriptStartAnswerKind.Refuses:
+                response.Should().Contain("the starter refused the run").And.NotContain("\"total\"");
+                break;
+            default:
+                response.Should().Contain("12121212-1212-1212-1212-121212121212").And.NotContain("\"total\"");
+                break;
+        }
+
         cut.Cuts.Should().BeGreaterThan(0);
         foreach (var side in new[] { run.Machine, run.OneX })
         {

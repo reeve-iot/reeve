@@ -2,6 +2,7 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Automations;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Testing;
 using Xunit;
 
@@ -40,11 +41,12 @@ public sealed class WaitForTriggerDifferentialTests
     };
 
     [Theory(Timeout = HangGuardMilliseconds)]
-    [InlineData("delivered on the second trigger", 1)]
-    [InlineData("times out", 1)]
-    [InlineData("foreign trigger", 0)]
-    [InlineData("zero timeout", 0)]
-    public async Task A_wait_for_a_trigger_is_woken_times_out_or_is_refused_the_same_way_on_both_sides(string kind, int parks)
+    [InlineData("delivered on the second trigger", 1, "satisfied", 10, 1)]
+    [InlineData("times out", 1, "timed_out", 60, 1)]
+    [InlineData("foreign trigger", 0, null, 0, 0)]
+    [InlineData("zero timeout", 0, null, 0, 0)]
+    public async Task A_wait_for_a_trigger_is_woken_times_out_or_is_refused_the_same_way_on_both_sides(
+        string kind, int parks, string? waitOutcome, int finishedAtSeconds, int commands)
     {
         var owner = ReeveMachinePostgresWorlds.SeedOwner($"{nameof(A_wait_for_a_trigger_is_woken_times_out_or_is_refused_the_same_way_on_both_sides)}{kind.Replace(' ', '_')}");
         var first = await ReeveMachinePostgresWorlds.SeedTriggerAsync(owner.DatabaseName, owner.UserId);
@@ -59,9 +61,24 @@ public sealed class WaitForTriggerDifferentialTests
 
         var run = await ReeveMachinePostgresWorlds.DifferentialAsync(
             kind, effects => ReeveMachinePostgresWorlds.Build(owner, graph, effects, options), cut: parks == 1);
+        var referenceEffects = new ReeveMachineEffects();
+        var reference = await new MachineReferenceDriver(ReeveMachinePostgresWorlds.Build(owner, graph, referenceEffects, options))
+            .RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         ReeveMachineChecks.AssertEngine(run.Report, calls: 0, parks: parks);
-        run.Machine.CanonicalCommandCount.Should().Be(run.OneX.CanonicalCommandCount);
+        run.Machine.CanonicalCommandCount.Should().Be(commands);
+        run.OneX.CanonicalCommandCount.Should().Be(commands);
+        referenceEffects.CanonicalCommandCount.Should().Be(commands);
+        if (waitOutcome is null)
+        {
+            reference.Outcome.Should().BeOfType<MachineOutcome.Failed>();
+            return;
+        }
+
+        reference.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        ReeveMachineChecks.OutputOf(reference, "w", "Outcome").GetString().Should().Be(waitOutcome);
+        reference.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At
+            .Should().Be(ReeveMachineWorlds.T0.AddSeconds(finishedAtSeconds));
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]

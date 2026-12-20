@@ -93,7 +93,7 @@ public sealed class HostBlockDifferentialTests
         var graph = MachineGraphs.Chain(
             MachineGraphs.ForLoop("loop", 3, MachineGraphs.Body(Activate)),
             MachineGraphs.IfElse(
-                "if", on, MachineGraphs.Body(SetRaw()), MachineGraphs.Body()) with
+                "if", !on, MachineGraphs.Body(SetRaw()), MachineGraphs.Body()) with
             {
                 Wires = new Dictionary<string, (string, string)> { ["Condition"] = ("start", "on") },
             });

@@ -2,6 +2,7 @@
 using AwesomeAssertions;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Testing;
 using Xunit;
 
@@ -21,7 +22,7 @@ public sealed class WaitTemplateDifferentialTests
         Helpers = clock => new HelperTrueFrom(clock, trueAfter),
     };
 
-    private static async Task<DifferentialRun> RunAsync(string name, WorkflowDefinition graph, TimeSpan trueAfter, bool cut)
+    private static async Task<(DifferentialRun Run, MachineDriveResult Reference)> RunAsync(string name, WorkflowDefinition graph, TimeSpan trueAfter, bool cut)
     {
         var options = Options(trueAfter);
         var compiled = await ReeveMachineWorlds.CompileAsync(graph, options);
@@ -34,19 +35,24 @@ public sealed class WaitTemplateDifferentialTests
             cutReport.Cuts.Should().BeGreaterThan(0);
         }
 
-        return run;
+        var reference = await new MachineReferenceDriver(Build(new ReeveMachineEffects())).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+        return (run, reference);
     }
 
     [Theory(Timeout = HangGuardMilliseconds)]
-    [InlineData(12)]
-    [InlineData(86_400)]
-    public async Task A_template_on_a_helper_is_satisfied_or_times_out_the_same_way_on_both_sides(int trueAfterSeconds)
+    [InlineData(12, "satisfied", 15)]
+    [InlineData(86_400, "timed_out", 20)]
+    public async Task A_template_on_a_helper_is_satisfied_or_times_out_the_same_way_on_both_sides(int trueAfterSeconds, string outcome, int finishedAtSeconds)
     {
         var graph = MachineGraphs.Chain(Wait, new GraphStep("after", "recording"));
 
-        var run = await RunAsync($"template {trueAfterSeconds}", graph, TimeSpan.FromSeconds(trueAfterSeconds), cut: false);
+        var (run, reference) = await RunAsync($"template {trueAfterSeconds}", graph, TimeSpan.FromSeconds(trueAfterSeconds), cut: false);
 
         ReeveMachineChecks.AssertEngine(run.Report, calls: 0, parks: 1);
+        reference.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        ReeveMachineChecks.OutputOf(reference, "w", "Outcome").GetString().Should().Be(outcome);
+        reference.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At
+            .Should().Be(ReeveMachineWorlds.T0.AddSeconds(finishedAtSeconds));
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -57,7 +63,7 @@ public sealed class WaitTemplateDifferentialTests
             new GraphStep("sleep", "WaitForDuration") { Config = new Dictionary<string, object?> { ["DurationMs"] = 5000 } },
             new GraphStep("after", "recording"));
 
-        var run = await RunAsync("template then sleep", graph, TimeSpan.FromSeconds(12), cut: true);
+        var (run, _) = await RunAsync("template then sleep", graph, TimeSpan.FromSeconds(12), cut: true);
 
         ReeveMachineChecks.AssertEngine(run.Report, calls: 0, parks: 1);
     }

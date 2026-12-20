@@ -207,7 +207,6 @@ internal sealed record ReeveMachineWorldOptions
 
     public ReeveWorkflow.Core.Model.WorkflowRetryPolicy? RunRetryPolicy { get; init; }
 
-    public Guid? UserId { get; init; }
 }
 
 internal static class ReeveMachineWorlds
@@ -280,7 +279,7 @@ internal static class ReeveMachineWorlds
     {
         MachineWorld? world = null;
         var start = new MachineRunStart(
-            ExecutionId, options.UserId ?? options.Owner, options.Parameters ?? new Dictionary<string, object?>(), options.TriggerId, options.Envelope,
+            ExecutionId, options.Owner, options.Parameters ?? new Dictionary<string, object?>(), options.TriggerId, options.Envelope,
             options.StartChain ?? [], null, options.RunRetryPolicy);
         world = new MachineWorld(
             compiled,

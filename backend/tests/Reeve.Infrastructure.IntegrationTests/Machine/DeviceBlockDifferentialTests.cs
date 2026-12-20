@@ -3,6 +3,8 @@ using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine;
+using ReeveWorkflow.Machine.Testing;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Machine;
@@ -85,7 +87,22 @@ public sealed class DeviceBlockDifferentialTests
 
         var run = await ReeveMachinePostgresWorlds.DifferentialAsync(
             $"hidden device {policy}", effects => ReeveMachinePostgresWorlds.Build(owner, graph, effects), cut: false);
+        var reference = await new MachineReferenceDriver(ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects()))
+            .RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         ReeveMachineChecks.AssertWalk(run.Report);
+        if (policy == NodeErrorPolicy.FailWorkflow)
+        {
+            reference.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Code.Should().Be("device.not-found");
+        }
+        else
+        {
+            reference.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+            using var error = System.Text.Json.JsonDocument.Parse(
+                reference.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "get").Error!.ErrorJson);
+            error.RootElement.GetProperty("message").GetString().Should().Be($"Device '{lamp:D}' was not found.");
+            error.RootElement.GetProperty("caughtBy").GetString().Should().Be("errorPolicy");
+            reference.Events.OfType<NodeLogged>().Should().Contain(logged => logged.Node.NodeId == "get" && logged.Message.Contains($"Device '{lamp:D}' was not found."));
+        }
     }
 }
