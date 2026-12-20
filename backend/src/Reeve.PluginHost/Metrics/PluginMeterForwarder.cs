@@ -12,8 +12,10 @@ namespace Reeve.PluginHost.Metrics;
 internal sealed partial class PluginMeterForwarder : IAsyncDisposable
 {
     private const int LoggedNameLength = 512;
+    private const int MaxDeparted = 8;
 
     private readonly IPoolCaller caller;
+    private readonly MetricsHome home;
     private readonly TimeProvider timeProvider;
     private readonly ILogger logger;
     private readonly MeterReportBuilder builder;
@@ -22,11 +24,15 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
     private Task loop = Task.CompletedTask;
     private int lastFailedCallbacks;
     private int failedRounds;
+    private bool homeUnreadable;
+    private MetricsHomeId? declaredAt;
+    private readonly List<Departure> departed = [];
 
-    public PluginMeterForwarder(IPoolCaller caller, TimeProvider timeProvider, ILogger logger, MeterReportBuilder? builder = null)
+    public PluginMeterForwarder(IPoolCaller caller, MetricsHome home, TimeProvider timeProvider, ILogger logger, MeterReportBuilder? builder = null)
     {
         this.builder = builder ?? new MeterReportBuilder();
         this.caller = caller;
+        this.home = home;
         this.timeProvider = timeProvider;
         this.logger = logger;
     }
@@ -152,8 +158,16 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
         {
             while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
             {
+                var view = await ResolveHomeAsync(token).ConfigureAwait(false);
+                if (view is null)
+                {
+                    continue;
+                }
+
+                MoveTo(view.Home);
+                await ReleaseDepartedAsync(view, token).ConfigureAwait(false);
                 PollObservableInstruments();
-                if (!await SendAsync(builder.Take(), token).ConfigureAwait(false))
+                if (!await SendAsync(builder.Take(), view.Home.ReplicaId, token).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -165,6 +179,85 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
         catch (Exception exception)
         {
             LogLoopFailed(logger, exception);
+        }
+    }
+
+    private async Task<MetricsHomeView?> ResolveHomeAsync(CancellationToken token)
+    {
+        try
+        {
+            var view = await home.ResolveAsync(token).ConfigureAwait(false);
+            if (homeUnreadable)
+            {
+                homeUnreadable = false;
+                LogHomeReadable(logger);
+            }
+
+            return view;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested && exception is not OutOfMemoryException)
+        {
+            if (!homeUnreadable)
+            {
+                homeUnreadable = true;
+                LogHomeUnreadable(logger, exception.Message);
+            }
+
+            return null;
+        }
+    }
+
+    private void MoveTo(MetricsHomeId target)
+    {
+        if (declaredAt == target)
+        {
+            return;
+        }
+
+        var declared = builder.ResetDeclarations();
+        departed.RemoveAll(departure => departure.ReplicaId == target.ReplicaId);
+        if (declaredAt is { } left && declared.Count > 0)
+        {
+            departed.RemoveAll(departure => departure.ReplicaId == left.ReplicaId);
+            departed.Add(new Departure(left.ReplicaId, left.Incarnation, declared));
+            if (departed.Count > MaxDeparted)
+            {
+                departed.RemoveAt(0);
+            }
+        }
+
+        declaredAt = target;
+    }
+
+    private async Task ReleaseDepartedAsync(MetricsHomeView view, CancellationToken token)
+    {
+        foreach (var departure in departed.ToList())
+        {
+            if (!view.Live.TryGetValue(departure.ReplicaId, out var incarnation))
+            {
+                continue;
+            }
+
+            if (incarnation != departure.Incarnation)
+            {
+                departed.Remove(departure);
+                continue;
+            }
+
+            try
+            {
+                await caller.CallAsync(
+                    MetricsTargets.Report,
+                    new MetricsReport([], [], [], [], departure.Instruments, 0),
+                    PoolPluginJson.Default.MetricsReport,
+                    PoolProtocolJson.Default.PoolEmpty,
+                    new PoolCallOptions(Deadline: PoolDeadlines.Call, Owner: PoolOwners.Metrics, Route: new PoolRoute.Replica(departure.ReplicaId)),
+                    token).ConfigureAwait(false);
+                departed.Remove(departure);
+            }
+            catch (Exception exception) when (!token.IsCancellationRequested && exception is not OutOfMemoryException)
+            {
+            }
         }
     }
 
@@ -211,9 +304,9 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
         lastFailedCallbacks = failed;
     }
 
-    private async Task<bool> SendAsync(MeterFlush flush, CancellationToken token)
+    private async Task<bool> SendAsync(MeterFlush flush, string homeReplicaId, CancellationToken token)
     {
-        var options = new PoolCallOptions(Deadline: PoolDeadlines.Call, Owner: PoolOwners.Metrics);
+        var options = new PoolCallOptions(Deadline: PoolDeadlines.Call, Owner: PoolOwners.Metrics, Route: new PoolRoute.Replica(homeReplicaId));
         while (flush.NextReport() is { } report)
         {
             try
@@ -233,7 +326,7 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
             }
             catch (Exception exception)
             {
-                if (exception is PoolCallException { Code: PoolCallCodes.SessionEnded } or ObjectDisposedException)
+                if (exception is ObjectDisposedException)
                 {
                     return false;
                 }
@@ -252,6 +345,14 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
 
         return true;
     }
+
+    private sealed record Departure(string ReplicaId, string Incarnation, IReadOnlyList<int> Instruments);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool cannot read the live backend replicas from its registry, so plugin metrics are not reported until it can: {Reason}")]
+    private static partial void LogHomeUnreadable(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The pool reads the live backend replicas for plugin metrics again.")]
+    private static partial void LogHomeReadable(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The instrument {Instrument} of the meter {Meter} is not collected: {Reason}.")]
     private static partial void LogInstrumentRefused(ILogger logger, string instrument, string meter, string reason);

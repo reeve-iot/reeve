@@ -209,6 +209,26 @@ internal sealed class MeterReportBuilder
         }
     }
 
+    public IReadOnlyList<int> ResetDeclarations()
+    {
+        lock (gate)
+        {
+            var declared = new List<int>();
+            foreach (var state in live.Concat(completing))
+            {
+                if (state.Declared)
+                {
+                    declared.Add(state.Id);
+                }
+
+                state.Declared = false;
+                state.BackendHoldsSamples = false;
+            }
+
+            return declared;
+        }
+    }
+
     public void CountDropped(long count) => Interlocked.Add(ref dropped, count);
 
     public long TakeDropped() => Interlocked.Exchange(ref dropped, 0);
