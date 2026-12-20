@@ -39,13 +39,6 @@ Upgrading:
   version already applied keeps serving until the key is deleted. The selection endpoint ignores an
   `allowUnpinnedImages` field, so dropping it from a script is optional
   ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1100)).
-- **Deleting a pool erases its Orleans cluster.** The backend marks the pool's membership rows dead, drops its clients,
-  deletes the rows and the grain state (`OrleansStorage`, service id `pool:{id}`) the pool stored in the Orleans database
-  and tears the workload down, and every replica drops its cached tables of the pool, so a pool created again under the
-  same id starts empty. The whole delete is bound by `Cluster:ActionTimeBudget` less 2 s and answers
-  `pool_delete_timed_out` (409) when it does not finish; the silos of a pool that keep changing their rows during the
-  delete answer `pool_cluster_busy` (409). Delete the pool again in both cases
-  ([deleting a pool's cluster](docs/architecture/plugins.md#the-backends-pool-clients)).
 - **A pooled plugin's log lines are in the pool's own log.** The pool writes them to its output under the plugin's
   category (`Plugin.<plugin type id>.<subject id>`) instead of sending them to the backend, so read them in the log of
   the pool's workload, shown in the UI's workload logs (for a Manual pool, in the output of the container where you run
@@ -232,6 +225,11 @@ Upgrading:
 
 ### Changed
 
+- Deleting a pool revokes its token, deletes its Orleans membership and stored state, and tears its workload down, so a
+  pool created again under the same id starts empty. The whole delete is bound by `Cluster:ActionTimeBudget` less 2 s;
+  when it does not finish it answers `409 pool_delete_timed_out`, and the silos of a pool that keep changing their rows
+  answer `409 pool_cluster_busy`. Delete the pool again in both cases.
+- A pool process that was refused with 401 sends nothing more to the backend once its token is revoked.
 - A `SubWorkflow` node whose child timed out or was cancelled elsewhere fails in the parent: the node's error policy
   applies, and the parent fails like any run whose node failed unless the parent itself was cancelled (ReeveWorkflow
   1.5.0).

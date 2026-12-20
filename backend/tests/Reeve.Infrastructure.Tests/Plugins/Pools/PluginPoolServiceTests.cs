@@ -90,7 +90,12 @@ public sealed class PluginPoolServiceTests : IDisposable
             .ReturnsForAnyArgs(WorkloadOperationResult.Success(Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstanceState.Deploying));
         applications.RemovePluginPoolAsync(default, default, null!, default).ReturnsForAnyArgs(async call =>
         {
-            await call.ArgAt<Func<CancellationToken, Task>>(2)(CancellationToken.None);
+            if (call.ArgAt<Func<CancellationToken, Task>?>(4) is { } beforeTeardown)
+            {
+                await beforeTeardown(call.ArgAt<CancellationToken>(3));
+            }
+
+            await call.ArgAt<Func<CancellationToken, Task>>(2)(call.ArgAt<CancellationToken>(3));
             return true;
         });
         clock.UtcNow.Returns(Now);
@@ -981,19 +986,36 @@ public sealed class PluginPoolServiceTests : IDisposable
     [Fact]
     public async Task A_delete_erases_the_cluster_of_the_pool_before_its_application_is_removed()
     {
-        var erasedAtRemoval = new List<string>();
-        applications.RemovePluginPoolAsync(actor, EdgeApplication, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+        var erasedAtTeardown = new List<string>();
+        var tokenAtTeardown = string.Empty;
+        applications.RemovePluginPoolAsync(actor, EdgeApplication, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>(), Arg.Any<Func<CancellationToken, Task>?>())
             .Returns(async call =>
             {
-                erasedAtRemoval.AddRange(erasure.Erased);
+                await call.ArgAt<Func<CancellationToken, Task>?>(4)!(CancellationToken.None);
+                erasedAtTeardown.AddRange(erasure.Erased);
+                tokenAtTeardown = (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "edge")).TokenHash;
                 await call.ArgAt<Func<CancellationToken, Task>>(2)(CancellationToken.None);
                 return true;
             });
 
         await Sut().DeleteAsync(actor, "edge").WaitAsync(HangGuard);
 
-        erasedAtRemoval.Should().Equal("edge");
+        erasedAtTeardown.Should().Equal("edge");
+        tokenAtTeardown.Should().NotBe("hash", "the token is revoked before the cluster is erased");
         await AssertNoPoolRowAsync("edge");
+    }
+
+    [Fact]
+    public async Task A_delete_the_application_refuses_leaves_the_token_and_the_cluster_untouched()
+    {
+        applications.RemovePluginPoolAsync(actor, EdgeApplication, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>(), Arg.Any<Func<CancellationToken, Task>?>())
+            .Returns(Task.FromException<bool>(new ApplicationRefusedException(ApplicationRefusedException.Busy, "Another change is in progress.")));
+
+        var act = () => Sut().DeleteAsync(actor, "edge").WaitAsync(HangGuard);
+
+        (await act.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        erasure.Erased.Should().BeEmpty();
+        (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "edge")).TokenHash.Should().Be("hash");
     }
 
     [Fact]
@@ -1005,7 +1027,9 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         refused.Code.Should().Be(PoolRequestRefusals.PoolClusterBusyCode);
         (await db.PluginPools.CountAsync(pool => pool.Id == "edge")).Should().Be(1);
-        await applications.DidNotReceiveWithAnyArgs().RemovePluginPoolAsync(default, default, null!, default);
+        await applications.Received(1).RemovePluginPoolAsync(
+            actor, EdgeApplication, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>(), Arg.Any<Func<CancellationToken, Task>?>());
+        (await db.PluginPoolAssignments.CountAsync()).Should().Be(0);
     }
 
     [Fact]
@@ -1081,7 +1105,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     public async Task Delete_removes_the_pool_s_application_then_the_row()
     {
         var rowPresentAtRemoval = false;
-        applications.RemovePluginPoolAsync(actor, EdgeApplication, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+        applications.RemovePluginPoolAsync(actor, EdgeApplication, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>(), Arg.Any<Func<CancellationToken, Task>?>())
             .Returns(async call =>
             {
                 rowPresentAtRemoval = await db.PluginPools.AsNoTracking().AnyAsync(pool => pool.Id == "edge");
@@ -1093,7 +1117,7 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         rowPresentAtRemoval.Should().BeTrue("the application is removed before the row");
         await applications.Received(1).RemovePluginPoolAsync(
-            actor, EdgeApplication, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
+            actor, EdgeApplication, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>(), Arg.Any<Func<CancellationToken, Task>?>());
         await AssertNoPoolRowAsync("edge");
         var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
         entry.EventType.Should().Be(PluginPoolService.DeletedAuditEvent);
@@ -1103,7 +1127,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     [Fact]
     public async Task A_delete_whose_application_removal_is_refused_keeps_the_row()
     {
-        applications.RemovePluginPoolAsync(actor, EdgeApplication, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+        applications.RemovePluginPoolAsync(actor, EdgeApplication, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>(), Arg.Any<Func<CancellationToken, Task>?>())
             .Returns(Task.FromException<bool>(new ApplicationRefusedException(ApplicationRefusedException.Busy, "Remove it again.")));
 
         var act = () => Sut().DeleteAsync(actor, "edge").WaitAsync(HangGuard);

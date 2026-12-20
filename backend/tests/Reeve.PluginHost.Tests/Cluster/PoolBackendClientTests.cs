@@ -22,6 +22,30 @@ public sealed class PoolBackendClientTests
         exits.Should().Equal(PoolHostExitCodes.TokenRevoked);
     }
 
+    [Fact]
+    public async Task After_a_401_no_further_request_is_sent_and_every_later_call_surfaces_as_a_revoked_token_without_a_second_exit()
+    {
+        var exits = new List<int>();
+        var handler = new AnsweringHandler(HttpStatusCode.Unauthorized, string.Empty);
+        var client = new PoolBackendClient(new HttpClient(handler), Backend, "rpt_secret", exits.Add);
+        var first = () => client.PostAsync(PoolClusterRoutes.MembershipReadAll, CancellationToken.None);
+        await first.Should().ThrowAsync<PoolTokenRevokedException>();
+
+        var later = new Func<Task>[]
+        {
+            () => client.PostAsync(PoolClusterRoutes.MembershipReadAll, CancellationToken.None),
+            () => client.PostAsync(PoolClusterRoutes.MembershipCleanup, new CleanupRequest(DateTimeOffset.UnixEpoch), PoolClusterJson.Default.CleanupRequest, CancellationToken.None),
+            () => client.PostOrConflictAsync(PoolClusterRoutes.StorageWrite, new GrainStateClearRequest("t", "g", null), PoolClusterJson.Default.GrainStateClearRequest, CancellationToken.None),
+        };
+        foreach (var call in later)
+        {
+            await call.Should().ThrowAsync<PoolTokenRevokedException>();
+        }
+
+        handler.Requests.Should().ContainSingle();
+        exits.Should().Equal(PoolHostExitCodes.TokenRevoked);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.InternalServerError)]
     [InlineData(HttpStatusCode.BadGateway)]

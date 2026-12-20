@@ -32,9 +32,9 @@ public sealed class PoolClusterStores(IOptions<OrleansDatabaseOptions> database,
 
     public Task<AdoNetGrainStorage> StorageAsync(PoolScope scope) => Shared(storage, scope.PoolId, () => CreateStorageAsync(scope));
 
-    public bool Holds(string poolId) => membership.ContainsKey(poolId) || storage.ContainsKey(poolId);
+    internal bool Holds(string poolId) => membership.ContainsKey(poolId) || storage.ContainsKey(poolId);
 
-    public void Evict(string poolId)
+    private void Evict(string poolId)
     {
         membership.TryRemove(poolId, out _);
         storage.TryRemove(poolId, out _);

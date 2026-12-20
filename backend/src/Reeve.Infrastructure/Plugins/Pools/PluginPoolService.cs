@@ -219,7 +219,6 @@ public sealed class PluginPoolService(
         using var bound = deleteLimit.Start(cancellationToken);
         try
         {
-            await erasure.EraseAsync(row.Id, bound.Token);
             await RemoveWorkloadAndRowAsync(actorUserId, row, assigned.Left, bound.Token);
         }
         catch (OperationCanceledException) when (bound.Expired)
@@ -228,12 +227,37 @@ public sealed class PluginPoolService(
         }
     }
 
-    private Task RemoveWorkloadAndRowAsync(
-        Guid actorUserId, PluginPool row, List<PluginPoolAssignment> left, CancellationToken cancellationToken) =>
-        row.ApplicationId is { } applicationId
-            ? applications.RemovePluginPoolAsync(
-                actorUserId, applicationId, token => RemoveRowAsync(actorUserId, row, left, token), cancellationToken)
-            : RemoveRowAsync(actorUserId, row, left, cancellationToken);
+    private async Task RemoveWorkloadAndRowAsync(
+        Guid actorUserId, PluginPool row, List<PluginPoolAssignment> left, CancellationToken cancellationToken)
+    {
+        if (row.ApplicationId is { } applicationId)
+        {
+            await applications.RemovePluginPoolAsync(
+                actorUserId, applicationId, token => RemoveRowAsync(actorUserId, row, left, token), cancellationToken,
+                token => RevokeAndEraseAsync(row, token));
+        }
+        else
+        {
+            await RevokeAndEraseAsync(row, cancellationToken);
+            await RemoveRowAsync(actorUserId, row, left, cancellationToken);
+        }
+    }
+
+    private async Task RevokeAndEraseAsync(PluginPool row, CancellationToken cancellationToken)
+    {
+        row.ReplaceTokenHash(PoolTokens.Generate().Hash);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            throw PoolRequestRefusals.PoolUnknown(row.Id);
+        }
+
+        await erasure.EraseAsync(row.Id, cancellationToken);
+    }
 
     private async Task RemoveRowAsync(
         Guid actorUserId, PluginPool row, List<PluginPoolAssignment> left, CancellationToken cancellationToken)

@@ -22,14 +22,13 @@ public sealed class PoolClusterErasure(PoolClusterStores stores, IPoolClientWith
         await clients.WithdrawAsync(poolId, cancellationToken).ConfigureAwait(false);
         await table.DeleteMembershipTableEntries(scope.ClusterId).WaitAsync(cancellationToken).ConfigureAwait(false);
         await stores.PurgeStorageAsync(scope, cancellationToken).ConfigureAwait(false);
-        stores.Evict(poolId);
     }
 
     private static async Task MarkDeadAsync(string poolId, AdoNetClusteringTable table, CancellationToken cancellationToken)
     {
         for (var conflicts = 0; conflicts < MaxConflicts;)
         {
-            var rows = await table.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+            var rows = await table.ReadAllOrEmptyAsync(cancellationToken).ConfigureAwait(false);
             if (rows.Members.FirstOrDefault(row => row.Item1.Status != SiloStatus.Dead) is not { } alive)
             {
                 return;

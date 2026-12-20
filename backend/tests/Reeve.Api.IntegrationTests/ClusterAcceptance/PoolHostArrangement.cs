@@ -79,8 +79,6 @@ internal sealed class PoolHostArrangement
         var settings = new Dictionary<string, string>
         {
             ["Plugins:InstanceSweepInterval"] = PoolHostBounds.InstanceSweep.ToString("c", System.Globalization.CultureInfo.InvariantCulture),
-            ["Workloads:Gateway:HandshakeRateLimitPermits"] = "10000",
-            ["Workloads:Gateway:HandshakeRateLimitWindowSeconds"] = "3600",
         };
         FencedReplica? b = null;
         FencedReplica? c = null;
@@ -214,9 +212,6 @@ internal sealed class PoolHostArrangement
 
     public IReadOnlyList<int> ExitsOf(HostedPool pool) => silos[pool.Id].Exits.Snapshot();
 
-    public Task CallAsTheRunningProcessAsync(HostedPool pool) =>
-        silos[pool.Id].Backend.PostAsync(Reeve.PluginHost.Grains.PoolCluster.PoolClusterRoutes.MembershipReadAll, CancellationToken.None);
-
     public async Task<HostedPool> RotateAsync(HostedPool pool)
     {
         using var response = await Within(B.Client.PostAsync($"/api/plugins/pools/{pool.Id}/token", null), PoolHostBounds.Rest, "the token is rotated");
@@ -226,17 +221,29 @@ internal sealed class PoolHostArrangement
         return pool with { Token = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.External.PoolTokenProtector>().Unprotect(pool.Id, row.ProtectedToken!) };
     }
 
-    public async Task ReplaceSiloAsync(HostedPool rotated)
+    public async Task<IReadOnlyList<int>> ReplaceSiloAsync(HostedPool rotated)
     {
         var previous = silos[rotated.Id];
         await previous.Silo.DisposeAsync();
         silos[rotated.Id] = await StartSiloAsync(rotated, (previous.SiloPort, previous.GatewayPort));
+        return previous.Exits.Snapshot();
     }
 
-    public async Task DisposeSiloAsync(HostedPool pool)
+    public async Task<IReadOnlyList<int>> DisposeSiloAsync(HostedPool pool)
     {
-        await silos[pool.Id].Silo.DisposeAsync();
+        var previous = silos[pool.Id];
+        await previous.Silo.DisposeAsync();
         silos.Remove(pool.Id);
+        return previous.Exits.Snapshot();
+    }
+
+    public async Task<IAsyncDisposable> HoldApplicationChangeAsync(HostedPool pool)
+    {
+        await using var scope = B.Services.CreateAsyncScope();
+        var row = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools.AsNoTracking().SingleAsync(candidate => candidate.Id == pool.Id);
+        return await C.Services.GetRequiredService<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>()
+            .TryAcquireAsync($"application-change:{row.ApplicationId}")
+            ?? throw new InvalidOperationException("The change of the application is held already.");
     }
 
     public async Task<HttpResponseMessage> DeletePoolAsync(HostedPool pool, FencedReplica? at = null)

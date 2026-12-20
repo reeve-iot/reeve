@@ -1,5 +1,6 @@
 using System.Net;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Orleans.Runtime;
 using Reeve.Application.ReplicaStatus;
@@ -37,11 +38,9 @@ public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory fa
                     .Any(fault => fault.PoolId == pool.Id && fault.Kind == PoolClientFaultKind.CertificateRefused),
                 $"replica {index} refuses the certificate of the silo that runs on the old token",
                 PoolHostBounds.Convergence)));
-            var oldCall = () => rig.CallAsTheRunningProcessAsync(pool);
-            await oldCall.Should().ThrowAsync<PoolTokenRevokedException>();
-            rig.ExitsOf(pool).Should().NotBeEmpty().And.OnlyContain(code => code == PoolHostExitCodes.TokenRevoked);
 
-            await rig.ReplaceSiloAsync(rotated);
+            var oldProcessExits = await rig.ReplaceSiloAsync(rotated);
+            oldProcessExits.Should().NotBeEmpty().And.OnlyContain(code => code == PoolHostExitCodes.TokenRevoked);
             await rig.WaitConnectedOnAllReplicasAsync(rotated);
             foreach (var replica in rig.Replicas)
             {
@@ -68,16 +67,14 @@ public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory fa
             probe.StatusesWhenWithdrawn.Should().NotBeEmpty().And.OnlyContain(status => status == SiloStatus.Dead);
             (await rig.MembershipRowsAsync(pool)).Should().Be(0);
             (await rig.StorageRowsAsync(pool)).Should().Be(0);
-            var oldCall = () => rig.CallAsTheRunningProcessAsync(pool);
-            await oldCall.Should().ThrowAsync<PoolTokenRevokedException>();
-            rig.ExitsOf(pool).Should().Contain(PoolHostExitCodes.TokenRevoked);
             await Task.WhenAll(rig.Replicas.Select((replica, index) => Waits.UntilAsync(
                 () => !replica.GetRequiredService<PoolClusterStores>().Holds(pool.Id)
                     && replica.GetRequiredService<IPoolClients>().For(pool.Id) is PoolClientResult.Unknown,
                 $"replica {index} drops the client and the cached stores of the deleted pool",
                 PoolHostBounds.Convergence)));
 
-            await rig.DisposeSiloAsync(pool);
+            var oldProcessExits = await rig.DisposeSiloAsync(pool);
+            oldProcessExits.Should().Contain(PoolHostExitCodes.TokenRevoked);
             var created = await rig.CreatePoolAsync(pool.Id);
 
             (await rig.MembershipRowsAsync(created)).Should().Be(1);
@@ -103,6 +100,61 @@ public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory fa
             (await rig.MembershipRowsAsync(pool)).Should().BePositive();
             (await rig.StorageRowsAsync(pool)).Should().BePositive();
             rig.Replicas.Select(replica => replica.GetRequiredService<IPoolClients>().For(pool.Id)).Should().AllBeOfType<PoolClientResult.Connected>();
+        });
+    }
+
+    [Fact]
+    public async Task A_delete_refused_as_busy_leaves_the_cluster_the_storage_the_token_and_the_clients_untouched()
+    {
+        var probe = new PoolDeleteProbe();
+        await RunAsync("pool-delete-busy", probe, withType: false, async (rig, pool) =>
+        {
+            await StoreSupervisorStateAsync(rig, pool);
+            var holder = await rig.HoldApplicationChangeAsync(pool);
+
+            using (var busy = await rig.DeletePoolAsync(pool))
+            {
+                busy.StatusCode.Should().Be(HttpStatusCode.Conflict);
+                (await AcceptanceSupport.ErrorCodeAsync(busy)).Should().Be(Reeve.Infrastructure.Applications.ApplicationRefusedException.Busy);
+            }
+
+            probe.StatusesWhenWithdrawn.Should().BeEmpty();
+            (await rig.MembershipRowsAsync(pool)).Should().BePositive();
+            (await rig.StorageRowsAsync(pool)).Should().BePositive();
+            rig.Replicas.Select(replica => replica.GetRequiredService<IPoolClients>().For(pool.Id)).Should().AllBeOfType<PoolClientResult.Connected>();
+            using (var scope = rig.B.Services.CreateScope())
+            {
+                var row = await scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Persistence.ReeveDbContext>().PluginPools.AsNoTracking().SingleAsync(candidate => candidate.Id == pool.Id);
+                Reeve.Infrastructure.Plugins.Pools.External.PoolTokens.Hash(pool.Token).Should().Be(row.TokenHash);
+            }
+
+            await holder.DisposeAsync();
+            using var released = await rig.DeletePoolAsync(pool);
+            released.StatusCode.Should().Be(HttpStatusCode.NoContent, await released.Content.ReadAsStringAsync());
+        });
+    }
+
+    [Fact]
+    public async Task A_second_delete_on_another_replica_finishes_a_delete_that_stopped_after_the_cluster_rows_were_deleted()
+    {
+        var probe = new PoolDeleteProbe();
+        await RunAsync("pool-delete-resumed", probe, withType: false, async (rig, pool) =>
+        {
+            await StoreSupervisorStateAsync(rig, pool);
+            probe.FailAfterNextErasure();
+
+            using (var stopped = await rig.DeletePoolAsync(pool))
+            {
+                stopped.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            }
+
+            (await rig.MembershipRowsAsync(pool)).Should().Be(0);
+            rig.C.Services.GetRequiredService<PoolClusterStores>().Holds(pool.Id).Should().BeTrue("the other replica still holds the table whose version row is gone");
+
+            using var finished = await rig.DeletePoolAsync(pool, rig.C);
+
+            finished.StatusCode.Should().Be(HttpStatusCode.NoContent, await finished.Content.ReadAsStringAsync());
+            (await rig.StorageRowsAsync(pool)).Should().Be(0);
         });
     }
 
