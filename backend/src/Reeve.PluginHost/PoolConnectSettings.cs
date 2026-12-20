@@ -12,19 +12,19 @@ internal sealed partial class PoolConnectSettings
     public const string TokenVariable = "REEVE_POOL_TOKEN";
     public const string TokenFileVariable = "REEVE_POOL_TOKEN_FILE";
     public const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
-    public const string ReadyFileVariable = "REEVE_POOL_READY_FILE";
 
     internal const string PoolIdShape = @"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z";
 
     internal static readonly string RefusedStartText =
-        $"Reeve.PluginHost takes no arguments and runs only as a pool that joins the cluster of a backend: set {PoolIdVariable}, {UrlVariable}, {FilesDirectoryVariable}, {PoolSiloEndpointSettings.SiloPortVariable}, {PoolSiloEndpointSettings.GatewayPortVariable} and a token ({TokenVariable} or {TokenFileVariable}) to start it.";
+        $"Reeve.PluginHost takes no arguments and runs only as a pool that joins the cluster of a backend: set {PoolIdVariable}, {UrlVariable}, {FilesDirectoryVariable}, {PoolSiloEndpointSettings.SiloPortVariable}, {PoolSiloEndpointSettings.GatewayPortVariable}, {PoolHealthSettings.PortVariable} and a token ({TokenVariable} or {TokenFileVariable}) to start it.";
 
     private const char FirstVisibleAscii = '!';
     private const char LastVisibleAscii = '~';
 
-    private PoolConnectSettings(string poolId, Uri url, string token, PoolFileDirectory filesDirectory, PoolSiloEndpointSettings silo)
+    private PoolConnectSettings(string poolId, Uri url, string token, PoolFileDirectory filesDirectory, PoolSiloEndpointSettings silo, PoolHealthSettings health)
     {
         Silo = silo;
+        Health = health;
         PoolId = poolId;
         Url = url;
         Token = token;
@@ -41,7 +41,7 @@ internal sealed partial class PoolConnectSettings
 
     public PoolSiloEndpointSettings Silo { get; }
 
-    public PoolReadyMarker? ReadyMarker { get; private init; }
+    public PoolHealthSettings Health { get; }
 
     public static bool TryRead(Func<string, string?> lookup, Func<string, string?> readFile, [NotNullWhen(true)] out PoolConnectSettings? settings, [NotNullWhen(false)] out string? error)
     {
@@ -77,22 +77,13 @@ internal sealed partial class PoolConnectSettings
             return false;
         }
 
-        var readyFile = lookup(ReadyFileVariable);
-        if (readyFile is not null && !Path.IsPathFullyQualified(readyFile))
-        {
-            error = $"{ReadyFileVariable} must be an absolute path.";
-            return false;
-        }
-
-        if (!PoolSiloEndpointSettings.TryRead(lookup, out var silo, out error))
+        if (!PoolSiloEndpointSettings.TryRead(lookup, out var silo, out error)
+            || !PoolHealthSettings.TryRead(lookup, silo, out var health, out error))
         {
             return false;
         }
 
-        settings = new PoolConnectSettings(poolId, url, token, PoolFileDirectory.Resolve(poolId, filesBase), silo)
-        {
-            ReadyMarker = readyFile is null ? null : new PoolReadyMarker(readyFile),
-        };
+        settings = new PoolConnectSettings(poolId, url, token, PoolFileDirectory.Resolve(poolId, filesBase), silo, health);
         return true;
     }
 

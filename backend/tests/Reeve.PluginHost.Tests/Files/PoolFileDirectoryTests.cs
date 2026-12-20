@@ -137,6 +137,7 @@ public sealed class PoolFileDirectoryTests
             [PoolConnectSettings.FilesDirectoryVariable] = "relative/files",
             [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
             [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
+            [PoolHealthSettings.PortVariable] = "8080",
         };
 
         var read = PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error);
@@ -158,6 +159,7 @@ public sealed class PoolFileDirectoryTests
             [PoolConnectSettings.FilesDirectoryVariable] = root.Root,
             [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
             [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
+            [PoolHealthSettings.PortVariable] = "8080",
         };
 
         PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error).Should().BeTrue(error);

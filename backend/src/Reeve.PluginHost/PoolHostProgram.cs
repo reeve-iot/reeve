@@ -36,16 +36,6 @@ internal static class PoolHostProgram
 
         try
         {
-            settings.ReadyMarker?.Lower();
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            await Console.Error.WriteLineAsync($"{PoolConnectSettings.ReadyFileVariable} names a file that cannot be removed: {exception.Message}");
-            return PoolHostExitCodes.BadArguments;
-        }
-
-        try
-        {
             settings.FilesDirectory.Prepare();
         }
         catch (PoolFileDirectoryException exception)

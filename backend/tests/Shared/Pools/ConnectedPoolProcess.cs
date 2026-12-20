@@ -12,6 +12,7 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
     public const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
     public const string SiloPortVariable = "REEVE_POOL_SILO_PORT";
     public const string GatewayPortVariable = "REEVE_POOL_GATEWAY_PORT";
+    public const string HealthPortVariable = "REEVE_POOL_HEALTH_PORT";
     public const string AdvertisedAddressVariable = "REEVE_POOL_ADVERTISED_ADDRESS";
 
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
@@ -46,13 +47,18 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         }
     }
 
-    private static (int First, int Second) FreePortPair()
+    private static (int First, int Second, int Third) FreePorts()
     {
         using var first = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         using var second = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        using var third = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         first.Start();
         second.Start();
-        return (((System.Net.IPEndPoint)first.LocalEndpoint).Port, ((System.Net.IPEndPoint)second.LocalEndpoint).Port);
+        third.Start();
+        return (
+            ((System.Net.IPEndPoint)first.LocalEndpoint).Port,
+            ((System.Net.IPEndPoint)second.LocalEndpoint).Port,
+            ((System.Net.IPEndPoint)third.LocalEndpoint).Port);
     }
 
     public static IReadOnlyList<string> BuildsIn(string poolFiles) =>
@@ -139,7 +145,7 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
             startInfo.Environment[variable.Key] = variable.Value;
         }
 
-        var (siloPort, gatewayPort) = FreePortPair();
+        var (siloPort, gatewayPort, healthPort) = FreePorts();
         if (!variables.ContainsKey(SiloPortVariable))
         {
             startInfo.Environment[SiloPortVariable] = siloPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -148,6 +154,11 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         if (!variables.ContainsKey(GatewayPortVariable))
         {
             startInfo.Environment[GatewayPortVariable] = gatewayPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (!variables.ContainsKey(HealthPortVariable))
+        {
+            startInfo.Environment[HealthPortVariable] = healthPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         if (!variables.ContainsKey(AdvertisedAddressVariable))

@@ -67,6 +67,7 @@ public sealed class PoolAdvertisementTests
             [PoolConnectSettings.FilesDirectoryVariable] = Path.GetFullPath("pool-files"),
             [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
             [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
+            [PoolHealthSettings.PortVariable] = "8080",
         };
         PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out _).Should().BeTrue();
         using var bound = new PoolExitBound(TimeProvider.System, _ => { }, TextWriter.Null);
