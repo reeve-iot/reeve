@@ -886,6 +886,92 @@ public sealed class CanonicalDeviceStateMapTests
     }
 
     [Fact]
+    public void AirPurifier_FanReadingsAndFilters_ResolveAndTheCommandCarriesNoState()
+    {
+        var purifier = new CanonicalContracts.AirPurifierDevice(
+            Guid.NewGuid(), "purifier-1", "Purifier", Online: true, LastUpdateUtc: Now,
+            IsOn: true, FanMode: "auto", Percent: 60, PresetMode: "sleep", Pm25: 8.5, AirQuality: "good",
+            HepaFilterLife: 72, HepaFilterChange: "warning", Command: "reset_hepa_filter");
+
+        var descriptor = CanonicalAvailabilityDescriptor(
+            DeviceType.AirPurifier,
+            ("airpurifier.isOn", CapabilityKind.Toggle),
+            ("airpurifier.fanMode", CapabilityKind.Enum),
+            ("airpurifier.percent", CapabilityKind.Number),
+            ("airpurifier.presetMode", CapabilityKind.OpenEnum),
+            ("airpurifier.oscillating", CapabilityKind.Toggle),
+            ("airpurifier.pm25", CapabilityKind.Number),
+            ("airpurifier.airQuality", CapabilityKind.Enum),
+            ("airpurifier.hepaFilterLife", CapabilityKind.Number),
+            ("airpurifier.hepaFilterChange", CapabilityKind.Enum),
+            ("airpurifier.carbonFilterLife", CapabilityKind.Number),
+            ("airpurifier.command", CapabilityKind.Enum));
+
+        var map = CanonicalDeviceStateMap.Build(StateOf(purifier), descriptor);
+
+        map["airpurifier.isOn"]!.Toggle.Should().Be(true);
+        map["airpurifier.fanMode"]!.Text.Should().Be("auto");
+        map["airpurifier.percent"]!.Number.Should().Be(60);
+        map["airpurifier.presetMode"]!.Text.Should().Be("sleep");
+        map["airpurifier.pm25"]!.Number.Should().Be(8.5);
+        map["airpurifier.airQuality"]!.Text.Should().Be("good");
+        map["airpurifier.hepaFilterLife"]!.Number.Should().Be(72);
+        map["airpurifier.hepaFilterChange"]!.Text.Should().Be("warning");
+        map["airpurifier.oscillating"].Should().BeNull("the purifier reports no oscillation");
+        map["airpurifier.carbonFilterLife"].Should().BeNull("the purifier reports no carbon filter");
+        map["airpurifier.command"].Should().BeNull("a filter reset is written, never read back");
+    }
+
+    [Fact]
+    public void AirPurifier_EveryDeclaredMemberResolvesItsReportedValue()
+    {
+        var purifier = new CanonicalContracts.AirPurifierDevice(
+            Guid.NewGuid(), "purifier-1", "Purifier", Online: true, LastUpdateUtc: Now,
+            IsOn: true, FanMode: "auto", Oscillating: true, Percent: 60, PresetMode: "sleep", Direction: "reverse",
+            Temperature: 21.5, Humidity: 45, Co2: 800, Voc: 120, Pm1: 3, Pm25: 8.5, Pm10: 12, Formaldehyde: 0.02,
+            AirQualityIndex: 42, AirQuality: "good", HepaFilterLife: 72, CarbonFilterLife: 90,
+            HepaFilterChange: "warning", CarbonFilterChange: "ok");
+
+        var numbers = new Dictionary<string, double>
+        {
+            ["airpurifier.percent"] = 60, ["airpurifier.temperature"] = 21.5, ["airpurifier.humidity"] = 45,
+            ["airpurifier.co2"] = 800, ["airpurifier.voc"] = 120, ["airpurifier.pm1"] = 3, ["airpurifier.pm25"] = 8.5,
+            ["airpurifier.pm10"] = 12, ["airpurifier.formaldehyde"] = 0.02, ["airpurifier.airQualityIndex"] = 42,
+            ["airpurifier.hepaFilterLife"] = 72, ["airpurifier.carbonFilterLife"] = 90,
+        };
+        var enums = new Dictionary<string, string>
+        {
+            ["airpurifier.fanMode"] = "auto", ["airpurifier.direction"] = "reverse", ["airpurifier.airQuality"] = "good",
+            ["airpurifier.hepaFilterChange"] = "warning", ["airpurifier.carbonFilterChange"] = "ok",
+        };
+        var descriptor = CanonicalAvailabilityDescriptor(
+            DeviceType.AirPurifier,
+            new (string Key, CapabilityKind Kind)[]
+            {
+                ("airpurifier.isOn", CapabilityKind.Toggle),
+                ("airpurifier.oscillating", CapabilityKind.Toggle),
+                ("airpurifier.presetMode", CapabilityKind.OpenEnum),
+            }
+            .Concat(numbers.Keys.Select(key => (key, CapabilityKind.Number)))
+            .Concat(enums.Keys.Select(key => (key, CapabilityKind.Enum)))
+            .ToArray());
+
+        var map = CanonicalDeviceStateMap.Build(StateOf(purifier), descriptor);
+
+        map["airpurifier.isOn"]!.Toggle.Should().Be(true);
+        map["airpurifier.oscillating"]!.Toggle.Should().Be(true);
+        map["airpurifier.presetMode"]!.Text.Should().Be("sleep");
+        foreach (var (key, number) in numbers)
+        {
+            map[key]!.Number.Should().Be(number, key);
+        }
+        foreach (var (key, text) in enums)
+        {
+            map[key]!.Text.Should().Be(text, key);
+        }
+    }
+
+    [Fact]
     public void Siren_IsOn_ResolvesToggle()
     {
         var siren = new CanonicalContracts.SirenDevice(

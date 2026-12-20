@@ -150,7 +150,7 @@ public sealed class CanonicalDeviceState
         return false;
     }
 
-    private static readonly HashSet<string> WriteOnlyKeys = new(StringComparer.Ordinal) { "chime.command", "appliance.command" };
+    private static readonly HashSet<string> WriteOnlyKeys = new(StringComparer.Ordinal) { "chime.command", "appliance.command", "airpurifier.command" };
 
     public static bool IsWriteOnly(string capabilityKey) => WriteOnlyKeys.Contains(capabilityKey);
 
@@ -194,6 +194,7 @@ public sealed class CanonicalDeviceState
             CanonicalContracts.CameraDevice d => TryResolveCamera(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
             CanonicalContracts.ChimeDevice d => TryResolveChime(d, capabilityKey, ref kind, ref boolean, ref text),
             CanonicalContracts.ApplianceDevice d => TryResolveAppliance(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
+            CanonicalContracts.AirPurifierDevice d => TryResolveAirPurifier(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
             CanonicalContracts.SceneControllerDevice d => TryResolveSceneController(d, capabilityKey, ref kind, ref boolean, ref number),
             _ => false,
         };
@@ -477,6 +478,31 @@ public sealed class CanonicalDeviceState
         "appliance.remainingTime" => Number(d.RemainingTime, ref kind, ref number),
         "appliance.error" => Text(d.Error, ref kind, ref text),
         "appliance.isOn" => d.IsOn is { } on && Toggle(on, ref kind, ref boolean),
+        _ => false,
+    };
+
+    private static bool TryResolveAirPurifier(CanonicalContracts.AirPurifierDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref double number, ref string? text) => key switch
+    {
+        "airpurifier.isOn" => Toggle(d.IsOn, ref kind, ref boolean),
+        "airpurifier.fanMode" => Enum(d.FanMode, ref kind, ref text),
+        "airpurifier.oscillating" => d.Oscillating is { } o && Toggle(o, ref kind, ref boolean),
+        "airpurifier.percent" => Number(d.Percent, ref kind, ref number),
+        "airpurifier.presetMode" => OpenEnum(d.PresetMode, ref kind, ref text),
+        "airpurifier.direction" => Enum(d.Direction, ref kind, ref text),
+        "airpurifier.temperature" => Number(d.Temperature, ref kind, ref number),
+        "airpurifier.humidity" => Number(d.Humidity, ref kind, ref number),
+        "airpurifier.co2" => Number(d.Co2, ref kind, ref number),
+        "airpurifier.voc" => Number(d.Voc, ref kind, ref number),
+        "airpurifier.pm1" => Number(d.Pm1, ref kind, ref number),
+        "airpurifier.pm25" => Number(d.Pm25, ref kind, ref number),
+        "airpurifier.pm10" => Number(d.Pm10, ref kind, ref number),
+        "airpurifier.formaldehyde" => Number(d.Formaldehyde, ref kind, ref number),
+        "airpurifier.airQualityIndex" => Number(d.AirQualityIndex, ref kind, ref number),
+        "airpurifier.airQuality" => Enum(d.AirQuality, ref kind, ref text),
+        "airpurifier.hepaFilterLife" => Number(d.HepaFilterLife, ref kind, ref number),
+        "airpurifier.carbonFilterLife" => Number(d.CarbonFilterLife, ref kind, ref number),
+        "airpurifier.hepaFilterChange" => Enum(d.HepaFilterChange, ref kind, ref text),
+        "airpurifier.carbonFilterChange" => Enum(d.CarbonFilterChange, ref kind, ref text),
         _ => false,
     };
 

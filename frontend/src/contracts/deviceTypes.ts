@@ -23,6 +23,7 @@ export const DeviceTypes = {
   Camera: 'Camera',
   Chime: 'Chime',
   Appliance: 'Appliance',
+  AirPurifier: 'AirPurifier',
   Unknown: 'Unknown',
 } as const satisfies { readonly [K in DeviceTypeToken | 'Unknown']: K }
 
@@ -52,4 +53,5 @@ export const USER_FACING_DEVICE_TYPES: readonly DeviceType[] = [
   DeviceTypes.Camera,
   DeviceTypes.Chime,
   DeviceTypes.Appliance,
+  DeviceTypes.AirPurifier,
 ]

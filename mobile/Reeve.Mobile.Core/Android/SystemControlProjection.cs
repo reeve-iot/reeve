@@ -14,6 +14,7 @@ public static class SystemControlProjection
         DeviceType.Outlet,
         DeviceType.Climate,
         DeviceType.Fan,
+        DeviceType.AirPurifier,
         DeviceType.Lock,
         DeviceType.Cover,
     ];
@@ -24,6 +25,7 @@ public static class SystemControlProjection
         DeviceType.Switch,
         DeviceType.Outlet,
         DeviceType.Fan,
+        DeviceType.AirPurifier,
         DeviceType.Cover,
     ];
 
@@ -151,6 +153,11 @@ public static class SystemControlProjection
             case DeviceType.Fan:
                 toggle = ReadToggle(state, "fan.isOn");
                 commandKeys.Add("fan.isOn");
+                break;
+
+            case DeviceType.AirPurifier:
+                toggle = ReadToggle(state, "airpurifier.isOn");
+                commandKeys.Add("airpurifier.isOn");
                 break;
 
             case DeviceType.Lock:

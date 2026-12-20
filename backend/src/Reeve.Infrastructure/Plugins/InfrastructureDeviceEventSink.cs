@@ -1483,6 +1483,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             DiscoveredAlarmControlPanelDevice => DeviceTypes.AlarmControlPanel,
             DiscoveredChimeDevice => DeviceTypes.Chime,
             DiscoveredApplianceDevice => DeviceTypes.Appliance,
+            DiscoveredAirPurifierDevice => DeviceTypes.AirPurifier,
             _ => CanonicalDeviceType.Unknown.ToString()
         };
     }

@@ -213,6 +213,7 @@ public sealed class SystemControlProjectionTests
             [DeviceType.Switch] = (true, true),
             [DeviceType.Outlet] = (true, true),
             [DeviceType.Fan] = (true, true),
+            [DeviceType.AirPurifier] = (true, true),
 
             [DeviceType.Cover] = (true, false),
 

@@ -31,9 +31,9 @@ For the full device model, the device API and the rules for drivers, see [device
 Device types, capabilities, value kinds, enum tokens and units are a closed set owned by Reeve. Every integration maps
 its vendor vocabulary onto that set in both directions, so no vendor field name reaches the core.
 
-There are 23 device types: `Switch`, `Light`, `Outlet`, `Sensor`, `Climate`, `Cover`, `Lock`, `Fan`,
+There are 24 device types: `Switch`, `Light`, `Outlet`, `Sensor`, `Climate`, `Cover`, `Lock`, `Fan`,
 `SmokeCoDetector`, `GasDetector`, `Valve`, `Coordinator`, `Siren`, `Humidifier`, `WaterHeater`, `Vacuum`,
-`SceneController`, `MediaPlayer`, `AlarmControlPanel`, `Unknown`, `Camera`, `Chime` and `Appliance`.
+`SceneController`, `MediaPlayer`, `AlarmControlPanel`, `Unknown`, `Camera`, `Chime`, `Appliance` and `AirPurifier`.
 
 Smoke and carbon monoxide detection share one type, and gas detection has its own. Each carries end-of-life, fault,
 muted, sensitivity and a unified alarm state. A `Sensor` carries home-relevant measurements and one named toggle per
@@ -43,6 +43,11 @@ presence and motion stay separate. A freeze reading raises a room's safety alarm
 A `Chime` plays a sound once on command and keeps no on/off state, which is why it is not a `Siren`. It carries a
 write-only `chime.command` (the token `play`), a selectable `chime.sound` and a `chime.enabled` switch. A scene never
 captures the command.
+
+An `AirPurifier` is a fan with air readings and filters. It has the fan controls of a `Fan` (power, mode, speed,
+oscillation, direction and preset), the air readings of a `Sensor` and an air quality rating, and the life left and the
+change indication of its HEPA and activated carbon filters. Its two filter reset verbs are a write-only command: the
+controls offer only the verbs the purifier declares, a scene never captures them and a state-change trigger refuses them.
 
 An `Appliance` is a washer, dryer, dishwasher, oven, cooktop, microwave or refrigerator that runs a programme. It
 reports its class, its programme state (stopped, running, paused or error), the programme, its phase, the time left and
@@ -848,7 +853,7 @@ Several backend replicas can run behind a load balancer with no session affinity
 
 Reeve publishes its devices as a local Matter bridge node: a root node, an aggregator and one bridged endpoint
 per exposed device. Any Matter controller can commission it over the LAN, such as Apple Home, Google Home, Alexa
-or Home Assistant. Twenty-one of the twenty-three canonical device types are covered, appliances only as washers, dryers and dishwashers. Commissioning uses IP and mDNS
+or Home Assistant. Twenty-two of the twenty-four canonical device types are covered, appliances only as washers, dryers and dishwashers. Commissioning uses IP and mDNS
 only. The full description is in [Matter bridge](matter-bridge.md).
 
 ### What is exposed

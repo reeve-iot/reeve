@@ -146,6 +146,11 @@ const HEADLINES: Readonly<Record<DeviceCategoryKey, CategoryHeadline>> = {
     stateTokens: ['appliance.operationalState'],
     readings: ['appliance.remainingTime'],
   },
+  [DeviceCategory.AirPurifier]: {
+    action: ['airpurifier.isOn', 'airpurifier.percent'],
+    stateTokens: ['airpurifier.airQuality', 'airpurifier.fanMode'],
+    readings: ['airpurifier.pm25', 'airpurifier.airQualityIndex', 'airpurifier.percent'],
+  },
   [DeviceCategory.Coordinator]: NO_HEADLINE,
   [DeviceCategory.Presence]: NO_HEADLINE,
   [DeviceCategory.Unknown]: NO_HEADLINE,

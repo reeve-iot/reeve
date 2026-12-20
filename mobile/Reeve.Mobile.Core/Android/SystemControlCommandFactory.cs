@@ -73,6 +73,7 @@ public static class SystemControlCommandFactory
         {
             "light" => DeviceCommandValue.Toggle("light.isOn", state),
             "fan" => DeviceCommandValue.Toggle("fan.isOn", state),
+            "airpurifier" => DeviceCommandValue.Toggle("airpurifier.isOn", state),
 
             "switch" or "outlet" =>
                 DeviceControlGangs.ResolveChannelToggleKey(deviceType, channelIndex) is { } channelKey
@@ -118,6 +119,7 @@ public static class SystemControlCommandFactory
             "outlet" => DeviceType.Outlet,
             "climate" => DeviceType.Climate,
             "fan" => DeviceType.Fan,
+            "airpurifier" => DeviceType.AirPurifier,
             "lock" => DeviceType.Lock,
             "cover" => DeviceType.Cover,
             _ => DeviceType.Unknown,

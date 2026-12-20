@@ -270,6 +270,8 @@ const STATE_ENUM_KEYS = new Set<string>([
   'alarmcontrolpanel.state',
   'fan.fanMode',
   'appliance.operationalState',
+  'airpurifier.airQuality',
+  'airpurifier.fanMode',
 ])
 
 const CONFIGURATION_ENUM_KEYS = new Set<string>([
@@ -296,6 +298,10 @@ const CONFIGURATION_ENUM_KEYS = new Set<string>([
   'chime.command',
   'appliance.deviceClass',
   'appliance.command',
+  'airpurifier.direction',
+  'airpurifier.hepaFilterChange',
+  'airpurifier.carbonFilterChange',
+  'airpurifier.command',
   'camera.nightVision',
   'camera.nightVisionIllumination',
   'camera.twoWayTalk',

@@ -323,7 +323,34 @@ const WASHER_DEVICE = makeDevice({
   },
 })
 
+const PURIFIER_DEVICE = makeDevice({
+  id: '88888888-8888-4888-8888-888888888888',
+  friendlyName: 'Bedroom purifier',
+  deviceType: 'AirPurifier',
+  availabilityDescriptor: {
+    deviceType: CanonicalDeviceType.AirPurifier,
+    capabilities: [
+      { key: 'airpurifier.isOn', kind: CapabilityKind.Toggle, controllable: true, label: 'Is on' },
+      { key: 'airpurifier.command', kind: CapabilityKind.Enum, controllable: true, label: 'Command', allowedTokens: ['reset_hepa_filter', 'reset_carbon_filter'] },
+    ],
+  },
+})
+
 describe('StateChangeTriggerForm — canonical (descriptor-driven)', () => {
+  it('offers an air purifier its power switch but not its write-only filter reset command', async () => {
+    vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([PURIFIER_DEVICE])
+    const user = setupUser()
+
+    render(<StateChangeTriggerForm configurationJson="{}" onChange={vi.fn()} />)
+
+    await selectOption(user, DEVICE, 'Bedroom purifier')
+
+    await user.click(await findEnabled(() => combo(CAPABILITY)))
+    const listbox = await screen.findByRole('listbox')
+    expect(within(listbox).getByRole('option', { name: 'Is on' })).toBeInTheDocument()
+    expect(within(listbox).queryByRole('option', { name: 'Command' })).not.toBeInTheDocument()
+  })
+
   it('offers an appliance its operational state but not its write-only command verbs', async () => {
     server.use(http.get('/api/devices', () => HttpResponse.json([WASHER_DEVICE])))
     const user = setupUser()

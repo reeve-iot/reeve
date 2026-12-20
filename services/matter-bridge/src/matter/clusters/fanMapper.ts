@@ -33,12 +33,27 @@ import {
 import { ReeveRawServer, reeveRawDefaults } from "./reeveRaw.js";
 import { allowedTokensFor, makeModeSelectServer, modeSelectDefaults, tokenToModeIndex } from "./modeSelect.js";
 
-const KEY_IS_ON = "fan.isOn";
-const KEY_FAN_MODE = "fan.fanMode";
-const KEY_PERCENT = "fan.percent";
-const KEY_OSCILLATING = "fan.oscillating";
-const KEY_DIRECTION = "fan.direction";
-const KEY_PRESET = "fan.presetMode";
+export interface FanKeys {
+  readonly isOn: string;
+  readonly fanMode: string;
+  readonly percent: string;
+  readonly oscillating: string;
+  readonly direction: string;
+  readonly preset: string;
+}
+
+export function fanKeysFor(root: string): FanKeys {
+  return {
+    isOn: `${root}.isOn`,
+    fanMode: `${root}.fanMode`,
+    percent: `${root}.percent`,
+    oscillating: `${root}.oscillating`,
+    direction: `${root}.direction`,
+    preset: `${root}.presetMode`,
+  };
+}
+
+const FAN_KEYS = fanKeysFor("fan");
 
 export function fanModeToMatter(token: string | undefined): number | undefined {
   switch (token) {
@@ -87,54 +102,75 @@ function directionToMatter(token: string | undefined): number | undefined {
   }
 }
 
-class ReeveFanOnOffServer extends OnOffServer {
-  async #publish(value: boolean): Promise<void> {
-    const runtime = getEndpointRuntime(this.endpoint.id);
-    if (runtime === undefined) {
-      return;
+export function makeFanOnOffServer(keyIsOn: string): typeof OnOffServer {
+  class ReeveFanOnOffServer extends OnOffServer {
+    async #publish(value: boolean): Promise<void> {
+      const runtime = getEndpointRuntime(this.endpoint.id);
+      if (runtime === undefined) {
+        return;
+      }
+      if (!runtime.descriptor.capabilities.some((c) => c.key === keyIsOn && c.controllable)) {
+        console.warn("[matter-bridge] bridge.command_rejected_not_controllable", {
+          endpoint: this.endpoint.id,
+          key: keyIsOn,
+        });
+        throw new StatusResponseError(`${keyIsOn} is not controllable`, Status.UnsupportedAccess);
+      }
+      const values: DeviceCommandValue[] = [{ key: keyIsOn, kind: "Toggle", boolValue: value }];
+      const accepted = await runtime.translator.publishAndAwait(values);
+      if (!accepted) {
+        throw new StatusResponseError(`backend rejected ${keyIsOn}`, Status.Failure);
+      }
     }
-    if (!runtime.descriptor.capabilities.some((c) => c.key === KEY_IS_ON && c.controllable)) {
-      console.warn("[matter-bridge] bridge.command_rejected_not_controllable", {
-        endpoint: this.endpoint.id,
-        key: KEY_IS_ON,
-      });
-      throw new StatusResponseError("fan.isOn is not controllable", Status.UnsupportedAccess);
-    }
-    const values: DeviceCommandValue[] = [{ key: KEY_IS_ON, kind: "Toggle", boolValue: value }];
-    const accepted = await runtime.translator.publishAndAwait(values);
-    if (!accepted) {
-      throw new StatusResponseError("backend rejected fan.isOn", Status.Failure);
-    }
-  }
 
-  override async on(): Promise<void> {
-    await this.#publish(true);
-    await super.on();
-  }
+    override async on(): Promise<void> {
+      await this.#publish(true);
+      await super.on();
+    }
 
-  override async off(): Promise<void> {
-    await this.#publish(false);
-    await super.off();
+    override async off(): Promise<void> {
+      await this.#publish(false);
+      await super.off();
+    }
   }
+  return ReeveFanOnOffServer;
 }
 
-const FanControlAll = FanControlServer.with(
+const ReeveFanOnOffServer = makeFanOnOffServer(FAN_KEYS.isOn);
+
+export const FanControlAll = FanControlServer.with(
   FanControl.Feature.MultiSpeed,
   FanControl.Feature.Auto,
   FanControl.Feature.Rocking,
   FanControl.Feature.AirflowDirection,
 );
 
-const FanPresetModeServer = makeModeSelectServer(KEY_PRESET, "OpenEnum");
+const FanPresetModeServer = makeModeSelectServer(FAN_KEYS.preset, "OpenEnum");
+
+export function fanControlDefaults(): Record<string, unknown> {
+  return {
+    fanMode: FanControl.FanMode.Off,
+    fanModeSequence: 2,
+    percentSetting: 0,
+    percentCurrent: 0,
+    speedMax: 100,
+    speedSetting: 0,
+    speedCurrent: 0,
+    rockSupport: { rockLeftRight: true },
+    rockSetting: { rockLeftRight: false },
+    airflowDirection: FanControl.AirflowDirection.Forward,
+  };
+}
 
 function projectFanMode(
   b: StateBuilder,
   canonicalState: CanonicalStateFrame,
   descriptor: CapabilityAvailabilityDescriptor,
   isOn: boolean | undefined,
+  keys: FanKeys,
 ): void {
-  if (hasCapability(descriptor, KEY_FAN_MODE)) {
-    const mode = fanModeToMatter(readText(canonicalState, KEY_FAN_MODE));
+  if (hasCapability(descriptor, keys.fanMode)) {
+    const mode = fanModeToMatter(readText(canonicalState, keys.fanMode));
     if (mode !== undefined && isOn !== false) {
       b.cluster("fanControl", "fanMode", mode);
     }
@@ -145,9 +181,10 @@ function projectPercentAndMotion(
   b: StateBuilder,
   canonicalState: CanonicalStateFrame,
   descriptor: CapabilityAvailabilityDescriptor,
+  keys: FanKeys,
 ): void {
-  if (hasCapability(descriptor, KEY_PERCENT)) {
-    const pct = readNumber(canonicalState, KEY_PERCENT);
+  if (hasCapability(descriptor, keys.percent)) {
+    const pct = readNumber(canonicalState, keys.percent);
     if (pct !== undefined) {
       const clamped = Math.round(Math.max(0, Math.min(100, pct)));
       b.cluster("fanControl", "percentSetting", clamped);
@@ -155,37 +192,63 @@ function projectPercentAndMotion(
     }
   }
 
-  if (hasCapability(descriptor, KEY_OSCILLATING)) {
-    const osc = readToggle(canonicalState, KEY_OSCILLATING);
+  if (hasCapability(descriptor, keys.oscillating)) {
+    const osc = readToggle(canonicalState, keys.oscillating);
     if (osc !== undefined) {
       b.cluster("fanControl", "rockSetting", { rockLeftRight: osc });
     }
   }
 
-  if (hasCapability(descriptor, KEY_DIRECTION)) {
-    const dir = directionToMatter(readText(canonicalState, KEY_DIRECTION));
+  if (hasCapability(descriptor, keys.direction)) {
+    const dir = directionToMatter(readText(canonicalState, keys.direction));
     if (dir !== undefined) {
       b.cluster("fanControl", "airflowDirection", dir);
     }
   }
 }
 
-function projectPresetAndBattery(
+export function projectFan(
   b: StateBuilder,
   canonicalState: CanonicalStateFrame,
   descriptor: CapabilityAvailabilityDescriptor,
+  keys: FanKeys,
 ): void {
-  if (hasCapability(descriptor, KEY_PRESET)) {
-    const preset = readText(canonicalState, KEY_PRESET);
+  const isOn = readToggle(canonicalState, keys.isOn);
+  if (isOn !== undefined) {
+    b.cluster("onOff", "onOff", isOn);
+    if (!isOn) {
+      b.cluster("fanControl", "fanMode", FanControl.FanMode.Off);
+    }
+  }
+
+  projectFanMode(b, canonicalState, descriptor, isOn, keys);
+  projectPercentAndMotion(b, canonicalState, descriptor, keys);
+  projectPreset(b, canonicalState, descriptor, keys);
+}
+
+function projectPreset(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  keys: FanKeys,
+): void {
+  if (hasCapability(descriptor, keys.preset)) {
+    const preset = readText(canonicalState, keys.preset);
     if (preset !== undefined) {
-      const idx = tokenToModeIndex(allowedTokensFor(descriptor, KEY_PRESET), preset);
+      const idx = tokenToModeIndex(allowedTokensFor(descriptor, keys.preset), preset);
       if (idx !== undefined) {
         b.cluster("modeSelect", "currentMode", idx);
       }
       b.rawEntry("presetMode", preset);
     }
   }
+}
 
+function projectBattery(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
   if (hasCapability(descriptor, "fan.batteryLow")) {
     const low = readToggle(canonicalState, "fan.batteryLow");
     if (low !== undefined) {
@@ -200,27 +263,16 @@ export class FanMapper implements DeviceMapper {
   matterEndpoints(device: MatterBridgeExposeDevice): readonly EndpointPlan[] {
     const d = device.availabilityDescriptor;
     const hasBattery = hasCapability(d, "fan.batteryLow");
-    const hasPreset = hasCapability(d, KEY_PRESET);
+    const hasPreset = hasCapability(d, FAN_KEYS.preset);
 
     const composed: unknown[] = [FanControlAll, ReeveFanOnOffServer, BridgedDeviceBasicInformationServer, ReeveRawServer];
     const defaults: Record<string, unknown> = {
       ...reeveRawDefaults([]),
-      fanControl: {
-        fanMode: FanControl.FanMode.Off,
-        fanModeSequence: 2,
-        percentSetting: 0,
-        percentCurrent: 0,
-        speedMax: 100,
-        speedSetting: 0,
-        speedCurrent: 0,
-        rockSupport: { rockLeftRight: true },
-        rockSetting: { rockLeftRight: false },
-        airflowDirection: FanControl.AirflowDirection.Forward,
-      },
+      fanControl: fanControlDefaults(),
     };
     if (hasPreset) {
       composed.push(FanPresetModeServer);
-      defaults["modeSelect"] = modeSelectDefaults("Preset", allowedTokensFor(d, KEY_PRESET));
+      defaults["modeSelect"] = modeSelectDefaults("Preset", allowedTokensFor(d, FAN_KEYS.preset));
     }
     if (hasBattery) {
       composed.push(PowerSourceServer.with(PowerSource.Feature.Battery));
@@ -245,94 +297,89 @@ export class FanMapper implements DeviceMapper {
   ): StateProjection {
     const b = new StateBuilder();
 
-    const isOn = readToggle(canonicalState, KEY_IS_ON);
-    if (isOn !== undefined) {
-      b.cluster("onOff", "onOff", isOn);
-      if (!isOn) {
-        b.cluster("fanControl", "fanMode", FanControl.FanMode.Off);
-      }
-    }
-
-    projectFanMode(b, canonicalState, descriptor, isOn);
-    projectPercentAndMotion(b, canonicalState, descriptor);
-    projectPresetAndBattery(b, canonicalState, descriptor);
+    projectFan(b, canonicalState, descriptor, FAN_KEYS);
+    projectBattery(b, canonicalState, descriptor);
 
     return b.build();
   }
 
   wireCommands(ctx: CommandWiringContext): void {
-    const endpoint = ctx.endpoint as Endpoint;
-    const events = endpoint.events as Record<string, Record<string, { on(cb: (v: unknown) => void): void } | undefined>>;
+    wireFanCommands(ctx, FAN_KEYS);
+  }
+}
 
-    if (hasCapability(ctx.descriptor, KEY_PERCENT)) {
-      events["fanControl"]?.["percentSetting$Changed"]?.on((value) => {
-        const pct = value as number | null;
-        if (pct === null) {
-          return;
-        }
-        if (ctx.isEcho("fanControl", "percentSetting", pct)) {
-          return;
-        }
-        if (isControllable(ctx.descriptor, KEY_PERCENT)) {
-          ctx.publishOptimistic([{ key: KEY_PERCENT, kind: "Number", numberValue: pct }]);
-        } else if (isControllable(ctx.descriptor, KEY_FAN_MODE)) {
-          ctx.publishOptimistic([{ key: KEY_FAN_MODE, kind: "Enum", tokenValue: snapPercentToMode(pct) }]);
-        } else {
-          gateLog(ctx, KEY_PERCENT);
-        }
-      });
-    }
+export function wireFanCommands(ctx: CommandWiringContext, keys: FanKeys): void {
+  const endpoint = ctx.endpoint as Endpoint;
+  const events = endpoint.events as Record<string, Record<string, { on(cb: (v: unknown) => void): void } | undefined>>;
 
-    if (hasCapability(ctx.descriptor, KEY_FAN_MODE)) {
-      events["fanControl"]?.["fanMode$Changed"]?.on((value) => {
-        const mode = value as number | null;
-        if (mode === null) {
-          return;
-        }
-        if (ctx.isEcho("fanControl", "fanMode", mode)) {
-          return;
-        }
-        if (!gate(ctx, KEY_FAN_MODE)) {
-          return;
-        }
-        ctx.publishOptimistic([{ key: KEY_FAN_MODE, kind: "Enum", tokenValue: matterToFanMode(mode) }]);
-      });
-    }
+  if (hasCapability(ctx.descriptor, keys.percent)) {
+    events["fanControl"]?.["percentSetting$Changed"]?.on((value) => {
+      const pct = value as number | null;
+      if (pct === null) {
+        return;
+      }
+      if (ctx.isEcho("fanControl", "percentSetting", pct)) {
+        return;
+      }
+      if (isControllable(ctx.descriptor, keys.percent)) {
+        ctx.publishOptimistic([{ key: keys.percent, kind: "Number", numberValue: pct }]);
+      } else if (isControllable(ctx.descriptor, keys.fanMode)) {
+        ctx.publishOptimistic([{ key: keys.fanMode, kind: "Enum", tokenValue: snapPercentToMode(pct) }]);
+      } else {
+        gateLog(ctx, keys.percent);
+      }
+    });
+  }
 
-    if (hasCapability(ctx.descriptor, KEY_OSCILLATING)) {
-      events["fanControl"]?.["rockSetting$Changed"]?.on((value) => {
-        const rock = value as { rockLeftRight?: boolean; rockUpDown?: boolean; rockRound?: boolean } | null;
-        if (rock === null) {
-          return;
-        }
-        const on = Boolean(rock.rockLeftRight || rock.rockUpDown || rock.rockRound);
-        if (ctx.isEcho("fanControl", "rockSetting", value)) {
-          return;
-        }
-        if (!gate(ctx, KEY_OSCILLATING)) {
-          return;
-        }
-        ctx.publishOptimistic([{ key: KEY_OSCILLATING, kind: "Toggle", boolValue: on }]);
-      });
-    }
+  if (hasCapability(ctx.descriptor, keys.fanMode)) {
+    events["fanControl"]?.["fanMode$Changed"]?.on((value) => {
+      const mode = value as number | null;
+      if (mode === null) {
+        return;
+      }
+      if (ctx.isEcho("fanControl", "fanMode", mode)) {
+        return;
+      }
+      if (!gate(ctx, keys.fanMode)) {
+        return;
+      }
+      ctx.publishOptimistic([{ key: keys.fanMode, kind: "Enum", tokenValue: matterToFanMode(mode) }]);
+    });
+  }
 
-    if (hasCapability(ctx.descriptor, KEY_DIRECTION)) {
-      events["fanControl"]?.["airflowDirection$Changed"]?.on((value) => {
-        const dir = value as number | null;
-        if (dir === null) {
-          return;
-        }
-        if (ctx.isEcho("fanControl", "airflowDirection", dir)) {
-          return;
-        }
-        if (!gate(ctx, KEY_DIRECTION)) {
-          return;
-        }
-        ctx.publishOptimistic([
-          { key: KEY_DIRECTION, kind: "Enum", tokenValue: dir === FanControl.AirflowDirection.Reverse ? "reverse" : "forward" },
-        ]);
-      });
-    }
+  if (hasCapability(ctx.descriptor, keys.oscillating)) {
+    events["fanControl"]?.["rockSetting$Changed"]?.on((value) => {
+      const rock = value as { rockLeftRight?: boolean; rockUpDown?: boolean; rockRound?: boolean } | null;
+      if (rock === null) {
+        return;
+      }
+      const on = Boolean(rock.rockLeftRight || rock.rockUpDown || rock.rockRound);
+      if (ctx.isEcho("fanControl", "rockSetting", value)) {
+        return;
+      }
+      if (!gate(ctx, keys.oscillating)) {
+        return;
+      }
+      ctx.publishOptimistic([{ key: keys.oscillating, kind: "Toggle", boolValue: on }]);
+    });
+  }
+
+  if (hasCapability(ctx.descriptor, keys.direction)) {
+    events["fanControl"]?.["airflowDirection$Changed"]?.on((value) => {
+      const dir = value as number | null;
+      if (dir === null) {
+        return;
+      }
+      if (ctx.isEcho("fanControl", "airflowDirection", dir)) {
+        return;
+      }
+      if (!gate(ctx, keys.direction)) {
+        return;
+      }
+      ctx.publishOptimistic([
+        { key: keys.direction, kind: "Enum", tokenValue: dir === FanControl.AirflowDirection.Reverse ? "reverse" : "forward" },
+      ]);
+    });
   }
 }
 

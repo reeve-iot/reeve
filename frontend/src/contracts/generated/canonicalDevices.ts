@@ -106,6 +106,15 @@ export type ApplianceOperationalStateToken = z.infer<typeof applianceOperational
 export const applianceCommandTokenSchema = z.enum(['start', 'pause', 'resume', 'stop'])
 export type ApplianceCommandToken = z.infer<typeof applianceCommandTokenSchema>
 
+export const airQualityTokenSchema = z.enum(['good', 'fair', 'moderate', 'poor', 'very_poor', 'extremely_poor'])
+export type AirQualityToken = z.infer<typeof airQualityTokenSchema>
+
+export const filterChangeIndicationTokenSchema = z.enum(['ok', 'warning', 'critical'])
+export type FilterChangeIndicationToken = z.infer<typeof filterChangeIndicationTokenSchema>
+
+export const airPurifierCommandTokenSchema = z.enum(['reset_hepa_filter', 'reset_carbon_filter'])
+export type AirPurifierCommandToken = z.infer<typeof airPurifierCommandTokenSchema>
+
 export const ColorModel = {
   Rgb: 0,
   HueSaturation: 1,
@@ -628,6 +637,38 @@ export const applianceDeviceSchema = z.object({
 }).passthrough()
 export type ApplianceDevice = z.infer<typeof applianceDeviceSchema>
 
+export const airPurifierDeviceSchema = z.object({
+  id: guidSchema,
+  sourceId: z.string(),
+  friendlyName: z.string(),
+  type: z.literal('AirPurifier'),
+  online: z.boolean(),
+  lastUpdateUtc: isoDateTimeSchema.nullable(),
+  isOn: z.boolean(),
+  fanMode: fanModeTokenSchema.nullable().optional(),
+  oscillating: z.boolean().nullable().optional(),
+  percent: z.number().nullable().optional(),
+  presetMode: z.string().nullable().optional(),
+  direction: fanDirectionTokenSchema.nullable().optional(),
+  temperature: z.number().nullable().optional(),
+  humidity: z.number().nullable().optional(),
+  co2: z.number().nullable().optional(),
+  voc: z.number().nullable().optional(),
+  pm1: z.number().nullable().optional(),
+  pm25: z.number().nullable().optional(),
+  pm10: z.number().nullable().optional(),
+  formaldehyde: z.number().nullable().optional(),
+  airQualityIndex: z.number().nullable().optional(),
+  airQuality: airQualityTokenSchema.nullable().optional(),
+  hepaFilterLife: z.number().nullable().optional(),
+  carbonFilterLife: z.number().nullable().optional(),
+  hepaFilterChange: filterChangeIndicationTokenSchema.nullable().optional(),
+  carbonFilterChange: filterChangeIndicationTokenSchema.nullable().optional(),
+  command: airPurifierCommandTokenSchema.nullable().optional(),
+  unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),
+}).passthrough()
+export type AirPurifierDevice = z.infer<typeof airPurifierDeviceSchema>
+
 export interface CanonicalCapabilityDescriptor {
   key: string
   kind: CapabilityKind
@@ -906,6 +947,29 @@ export const canonicalCapabilityCatalog = {
     { key: 'appliance.remainingTime', kind: 'Number', label: 'Remaining time', unit: 'second', min: 0, max: 259200 },
     { key: 'appliance.error', kind: 'Text', label: 'Error' },
     { key: 'appliance.isOn', kind: 'Toggle', label: 'Is on' },
+  ],
+  AirPurifier: [
+    { key: 'airpurifier.isOn', kind: 'Toggle', label: 'Is on' },
+    { key: 'airpurifier.fanMode', kind: 'Enum', label: 'Fan mode', allowedTokens: ['stopped', 'low', 'medium', 'high', 'auto'] },
+    { key: 'airpurifier.oscillating', kind: 'Toggle', label: 'Oscillating' },
+    { key: 'airpurifier.percent', kind: 'Number', label: 'Percent', unit: 'percent', min: 0, max: 100, step: 1 },
+    { key: 'airpurifier.presetMode', kind: 'OpenEnum', label: 'Preset mode' },
+    { key: 'airpurifier.direction', kind: 'Enum', label: 'Direction', allowedTokens: ['forward', 'reverse'] },
+    { key: 'airpurifier.temperature', kind: 'Number', label: 'Temperature', unit: 'celsius' },
+    { key: 'airpurifier.humidity', kind: 'Number', label: 'Humidity', unit: 'percent', min: 0, max: 100 },
+    { key: 'airpurifier.co2', kind: 'Number', label: 'Co2', unit: 'ppm' },
+    { key: 'airpurifier.voc', kind: 'Number', label: 'Voc', unit: 'microgram_per_cubic_meter' },
+    { key: 'airpurifier.pm1', kind: 'Number', label: 'Pm1', unit: 'microgram_per_cubic_meter' },
+    { key: 'airpurifier.pm25', kind: 'Number', label: 'Pm25', unit: 'microgram_per_cubic_meter' },
+    { key: 'airpurifier.pm10', kind: 'Number', label: 'Pm10', unit: 'microgram_per_cubic_meter' },
+    { key: 'airpurifier.formaldehyde', kind: 'Number', label: 'Formaldehyde', unit: 'microgram_per_cubic_meter' },
+    { key: 'airpurifier.airQualityIndex', kind: 'Number', label: 'Air quality index', unit: 'index' },
+    { key: 'airpurifier.airQuality', kind: 'Enum', label: 'Air quality', allowedTokens: ['good', 'fair', 'moderate', 'poor', 'very_poor', 'extremely_poor'] },
+    { key: 'airpurifier.hepaFilterLife', kind: 'Number', label: 'Hepa filter life', unit: 'percent', min: 0, max: 100 },
+    { key: 'airpurifier.carbonFilterLife', kind: 'Number', label: 'Carbon filter life', unit: 'percent', min: 0, max: 100 },
+    { key: 'airpurifier.hepaFilterChange', kind: 'Enum', label: 'Hepa filter change', allowedTokens: ['ok', 'warning', 'critical'] },
+    { key: 'airpurifier.carbonFilterChange', kind: 'Enum', label: 'Carbon filter change', allowedTokens: ['ok', 'warning', 'critical'] },
+    { key: 'airpurifier.command', kind: 'Enum', label: 'Command', allowedTokens: ['reset_hepa_filter', 'reset_carbon_filter'], isCommand: true },
   ],
 } as const satisfies Record<string, readonly CanonicalCapabilityDescriptor[]>
 
