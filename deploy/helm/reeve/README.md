@@ -268,5 +268,5 @@ helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.1.0 \
   --set redis.external.host=redis.example.com
 ```
 
-The cluster store lives in the schema `cluster` of the application database unless `postgresql.cluster.database` names
+The cluster store lives in the schema `cluster` of the application database unless `postgresql.clusterStore.database` names
 another one ([the cluster store](../../../docs/operations/helm-values.md#the-cluster-store)).

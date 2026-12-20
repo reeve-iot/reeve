@@ -165,7 +165,7 @@ CONSISTENCY_LOG="$TMP/consistency.log"
 : >"$CONSISTENCY_LOG"
 helm() {
   if [[ "${1:-}" != template ]]; then command helm "$@"; return; fi
-  local out rc=0 a prev="" partial=0 allowed="reeve-db-app,reeve-cluster-role" missing capture
+  local out rc=0 a prev="" partial=0 allowed="reeve-db-app,reeve-cluster-store-role" missing capture
   capture="$(mktemp -p "$TMP")"
   command helm "$@" >"$capture" || rc=$?
   cat "$capture"; out="$(cat "$capture")"; rm -f "$capture"
@@ -511,7 +511,7 @@ if want rm; then
   else
     bad "an optional backend *_FILE path has no mount in its receiving container"
   fi
-  if secret_refs_ok "$source_value" "reeve-db-app,reeve-cluster-role"; then
+  if secret_refs_ok "$source_value" "reeve-db-app,reeve-cluster-store-role"; then
     ok "every default pod Secret reference is chart-created or the CNPG operator Secret"
   else
     bad "default pod contains a Secret reference with no chart resource or operator source"
@@ -526,7 +526,7 @@ if want rm; then
   source_existing="$(helm template rel "$CHART" "${SETS[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.existingSecret=jwt-secret --set secrets.bootstrapAdminPassword.value= --set secrets.bootstrapAdminPassword.existingSecret=bootstrap-secret 2>&1)"
   if grep -q 'secretName: jwt-secret' <<<"$source_existing" && grep -q 'secretName: bootstrap-secret' <<<"$source_existing" \
     && grep -q 'name: Authentication__Jwt__SigningKey_FILE' <<<"$source_existing" \
-    && secret_refs_ok "$source_existing" "reeve-db-app,reeve-cluster-role,jwt-secret,bootstrap-secret"; then
+    && secret_refs_ok "$source_existing" "reeve-db-app,reeve-cluster-store-role,jwt-secret,bootstrap-secret"; then
     ok "existingSecret sources render mounted files and retain the string form"
   else
     bad "existingSecret sources should render secret volumes and *_FILE variables"
@@ -552,7 +552,7 @@ if want rm; then
   source_external="$(helm template rel "$CHART" "${SETS[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.externalSecret.storeRef.name=vault --set secrets.jwtSigningKey.externalSecret.remoteRef.key=reeve/jwt --set secrets.bootstrapAdminPassword.value=Sup3rStr0ngP@ss-x9 2>&1)"
   if grep -q 'kind: ExternalSecret' <<<"$source_external" && grep -q 'remoteRef:' <<<"$source_external" \
     && grep -q 'name: Authentication__Jwt__SigningKey_FILE' <<<"$source_external" \
-    && secret_refs_ok "$source_external" "reeve-db-app,reeve-cluster-role"; then
+    && secret_refs_ok "$source_external" "reeve-db-app,reeve-cluster-store-role"; then
     ok "externalSecret creates a remote object and mounts its target file"
   else
     bad "externalSecret should create an ExternalSecret and mount its target"
@@ -562,7 +562,7 @@ if want rm; then
   db_target="$(awk "$K_AWK_TARGET_NAME" <<<"$db_ext_doc")"
   if [[ -n "$db_target" ]] && grep -q "secretName: $db_target" <<<"$source_database" \
     && grep -q 'name: Database__Password_FILE' <<<"$source_database" && env_order_ok "$source_database" \
-    && secret_refs_ok "$source_database" "reeve-db-app,reeve-cluster-role"; then
+    && secret_refs_ok "$source_database" "reeve-db-app,reeve-cluster-store-role"; then
     ok "database ExternalSecret target matches a mounted secret and connection expansions resolve"
   else
     bad "database password ExternalSecret must match its mounted Secret and CNPG env references"
@@ -577,65 +577,71 @@ if want rm; then
   fi
   source_one_of_three="$(helm template rel "$CHART" "${SETS[@]}" --set secrets.oidcStateSigningKey.value=state-key-value \
     --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.existingSecret=my-secret 2>&1)"
-  if grep -q 'secretName: my-secret' <<<"$source_one_of_three" && secret_refs_ok "$source_one_of_three" "reeve-db-app,reeve-cluster-role,my-secret"; then
+  if grep -q 'secretName: my-secret' <<<"$source_one_of_three" && secret_refs_ok "$source_one_of_three" "reeve-db-app,reeve-cluster-store-role,my-secret"; then
     ok "one setting's existingSecret beside the other settings' values renders and mounts"
   else
     bad "an existingSecret for one setting must render beside values for the others"
   fi
   cluster_omitted="$source_value"
-  if ! grep -q 'ConnectionStrings__Cluster' <<<"$cluster_omitted" && ! grep -q 'Cluster__Password' <<<"$cluster_omitted" \
-    && ! grep -q 'secret-cluster-password' <<<"$cluster_omitted" && ! grep -q 'reeve-cluster-role' <<<"$cluster_omitted"; then
-    ok "(cluster store) without postgresql.cluster.database the backend gets no cluster connection, password or Secret mount"
+  if ! grep -q 'ConnectionStrings__ClusterStore' <<<"$cluster_omitted" && ! grep -q 'ClusterStore__Password' <<<"$cluster_omitted" \
+    && ! grep -q 'secret-cluster-store-password' <<<"$cluster_omitted" && ! grep -q 'reeve-cluster-store-role' <<<"$cluster_omitted"; then
+    ok "(cluster store) without postgresql.clusterStore.database the backend gets no cluster connection, password or Secret mount"
   else
-    bad "(cluster store) without postgresql.cluster.database nothing of a separate cluster database may render"
+    bad "(cluster store) without postgresql.clusterStore.database nothing of a separate cluster database may render"
   fi
-  cluster_default="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.cluster.database=reeve_cluster 2>&1)"
-  if grep -q 'name: Cluster__Password_FILE' <<<"$cluster_default" \
-    && ! grep -q 'Password=' <<<"$(grep -A1 'name: ConnectionStrings__Cluster' <<<"$cluster_default")" \
-    && grep -q 'secretName: reeve-cluster-role' <<<"$cluster_default" && env_order_ok "$cluster_default" \
+  cluster_unused="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.clusterStore.password.value=Unused-Value-1 2>&1)"
+  if ! grep -q 'Unused-Value-1' <<<"$cluster_unused" && ! grep -q 'cluster-store-password' <<<"$cluster_unused"; then
+    ok "(cluster store) a password set without postgresql.clusterStore.database renders no Secret"
+  else
+    bad "(cluster store) a password set without postgresql.clusterStore.database must render no Secret"
+  fi
+  cluster_default="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.clusterStore.database=reeve_cluster_store 2>&1)"
+  if grep -q 'name: ClusterStore__Password_FILE' <<<"$cluster_default" \
+    && ! grep -q 'Password=' <<<"$(grep -A1 'name: ConnectionStrings__ClusterStore' <<<"$cluster_default")" \
+    && grep -q 'secretName: reeve-cluster-store-role' <<<"$cluster_default" && env_order_ok "$cluster_default" \
     && file_env_mounts_ok "$cluster_default"; then
     ok "(cluster store) the default role password is the CNPG managed role Secret, mounted as a file and kept out of the connection string"
   else
     bad "(cluster store) the default cluster password must come from the role Secret as a mounted file"
   fi
-  cluster_value="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.cluster.database=reeve_cluster --set postgresql.cluster.password.value=Cluster-Value-1 2>&1)"
-  if grep -q 'name: rel-reeve-cluster-password' <<<"$cluster_value" && grep -q 'secretName: rel-reeve-cluster-password' <<<"$cluster_value" \
-    && grep -q 'name: rel-reeve-db-migrate-cluster' <<<"$cluster_value" && grep -q 'secretName: rel-reeve-db-migrate-cluster' <<<"$cluster_value" \
+  cluster_value="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.clusterStore.database=reeve_cluster_store --set postgresql.clusterStore.password.value=Cluster-Value-1 2>&1)"
+  if grep -q 'name: rel-reeve-cluster-store-password' <<<"$cluster_value" && grep -q 'secretName: rel-reeve-cluster-store-password' <<<"$cluster_value" \
+    && grep -q 'name: rel-reeve-db-migrate-cluster-store' <<<"$cluster_value" && grep -q 'secretName: rel-reeve-db-migrate-cluster-store' <<<"$cluster_value" \
     && ! grep -q 'Cluster-Value-1.*Cluster__' <<<"$cluster_value"; then
     ok "(cluster store) a password value creates the Secret the backend mounts and a hook copy for the migration Job"
   else
     bad "(cluster store) a password value must create a Secret for the backend and one for the migration Job"
   fi
-  cluster_external="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.cluster.database=reeve_cluster --set postgresql.cluster.password.externalSecret.storeRef.name=vault --set postgresql.cluster.password.externalSecret.remoteRef.key=reeve/cluster 2>&1)"
-  cluster_target="$(awk "$K_AWK_TARGET_NAME" <<<"$(doc "$cluster_external" ExternalSecret 'rel-reeve-cluster-password')")"
+  cluster_external="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.clusterStore.database=reeve_cluster_store --set postgresql.clusterStore.password.externalSecret.storeRef.name=vault --set postgresql.clusterStore.password.externalSecret.remoteRef.key=reeve/cluster 2>&1)"
+  cluster_target="$(awk "$K_AWK_TARGET_NAME" <<<"$(doc "$cluster_external" ExternalSecret 'rel-reeve-cluster-store-password')")"
   if [[ -n "$cluster_target" ]] && grep -q "secretName: $cluster_target" <<<"$cluster_external" \
-    && [[ -n "$(doc "$cluster_external" ExternalSecret 'rel-reeve-db-migrate-cluster-source')" ]]; then
+    && [[ -n "$(doc "$cluster_external" ExternalSecret 'rel-reeve-db-migrate-cluster-store-source')" ]]; then
     ok "(cluster store) an externalSecret password targets the mounted Secret and has a hook copy for the migration Job"
   else
     bad "(cluster store) an externalSecret password must match its mounted Secret and have a migration hook copy"
   fi
-  cluster_ref="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.cluster.database=reeve_cluster --set postgresql.cluster.password.ref=bao:reeve/cluster#password 2>&1)"
-  if grep -q 'name: Cluster__Password_REF' <<<"$cluster_ref" && ! grep -q 'secret-cluster-password' <<<"$cluster_ref"; then
-    ok "(cluster store) a password reference renders Cluster__Password_REF without a Secret mount"
+  cluster_ref="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.clusterStore.database=reeve_cluster_store --set postgresql.clusterStore.password.ref=bao:reeve/cluster#password 2>&1)"
+  if grep -q 'name: ClusterStore__Password_REF' <<<"$cluster_ref" && ! grep -q 'secret-cluster-store-password' <<<"$cluster_ref"; then
+    ok "(cluster store) a password reference renders ClusterStore__Password_REF without a Secret mount"
   else
-    bad "(cluster store) a password reference must render only Cluster__Password_REF"
+    bad "(cluster store) a password reference must render only ClusterStore__Password_REF"
   fi
-  cluster_file="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.cluster.database=reeve_cluster --set postgresql.cluster.password.file=/run/csi/cluster 2>&1)"
-  if grep -q '/run/csi/cluster' <<<"$cluster_file" && ! grep -q 'secret-cluster-password' <<<"$cluster_file"; then
-    ok "(cluster store) a password file is passed through Cluster__Password_FILE without a Secret mount"
+  cluster_file="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.clusterStore.database=reeve_cluster_store --set postgresql.clusterStore.password.file=/run/csi/cluster 2>&1)"
+  if grep -q '/run/csi/cluster' <<<"$cluster_file" && ! grep -q 'secret-cluster-store-password' <<<"$cluster_file"; then
+    ok "(cluster store) a password file is passed through ClusterStore__Password_FILE without a Secret mount"
   else
-    bad "(cluster store) a password file must render only Cluster__Password_FILE"
+    bad "(cluster store) a password file must render only ClusterStore__Password_FILE"
   fi
-  cluster_existing="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.cluster.database=reeve_cluster --set postgresql.cluster.password.existingSecret=my-cluster 2>&1)"
+  cluster_existing="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.clusterStore.database=reeve_cluster_store --set postgresql.clusterStore.password.existingSecret=my-cluster 2>&1)"
   if grep -q 'secretName: my-cluster' <<<"$cluster_existing" && secret_refs_ok "$cluster_existing" "reeve-db-app,my-cluster"; then
     ok "(cluster store) an existingSecret password is mounted from the named Secret"
   else
     bad "(cluster store) an existingSecret password must be mounted from the named Secret"
   fi
-  refuses "(cluster store) a placeholder cluster password value is refused" "postgresql.cluster.password.value is set to a known placeholder value" "${SETS[@]}" --set postgresql.cluster.database=reeve_cluster \
-    --set postgresql.cluster.password.value=changeme
-  refuses "(cluster store) two sources for the cluster password are rejected by name" "postgresql.cluster.password has multiple secret sources set" "${SETS[@]}" --set postgresql.cluster.database=reeve_cluster \
-    --set postgresql.cluster.password.value=a --set postgresql.cluster.password.file=/run/csi/cluster
+  refuses "(cluster store) a placeholder cluster password value is refused" "postgresql.clusterStore.password.value is set to a known placeholder value" "${SETS[@]}" --set postgresql.clusterStore.database=reeve_cluster_store \
+    --set postgresql.clusterStore.password.value=changeme
+  refuses "(cluster store) two sources for the cluster password are rejected by name" "postgresql.clusterStore.password has multiple secret sources set" "${SETS[@]}" --set postgresql.clusterStore.database=reeve_cluster_store \
+    --set postgresql.clusterStore.password.value=a --set postgresql.clusterStore.password.file=/run/csi/cluster
   refuses "two sources for one setting are rejected by name" "secrets.jwtSigningKey has multiple secret sources set: secrets.jwtSigningKey.value, secrets.jwtSigningKey.existingSecret" "${SETS[@]}" \
     --set secrets.jwtSigningKey.existingSecret=jwt-secret
 fi

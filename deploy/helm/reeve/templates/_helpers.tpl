@@ -368,7 +368,7 @@ template:
           {{- end }}
           - name: ConnectionStrings__PrimaryDatabase
             value: "{{ include "reeve.postgresql.connectionString" . | trim }}"
-          {{- include "reeve.postgresql.clusterEnv" . | nindent 10 }}
+          {{- include "reeve.postgresql.clusterStoreEnv" . | nindent 10 }}
           {{- if .Values.postgresql.external.readReplica.enabled }}
           {{- if .Values.postgresql.external.useCnpgSecret }}
           {{- include "reeve.postgresql.replicaEnv" . | nindent 10 }}
@@ -754,9 +754,9 @@ template:
 {{- $askPreviousKeySource := .Values.cluster.ask.previousKeySource | default dict -}}
 {{- if and (or $askPreviousKeySource.value $askPreviousKeySource.existingSecret $askPreviousKeySource.externalSecret $askPreviousKeySource.file $askPreviousKeySource.ref) (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.previousKeySource only verifies during a rotation and needs a key: remove cluster.ask.allowNoKey." -}}{{- end -}}
 {{- if and .Values.cluster.ask.acceptUnauthenticated (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.acceptUnauthenticated only applies while introducing the Ask key: remove cluster.ask.allowNoKey, or the flag." -}}{{- end -}}
-{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password "postgresql.cluster.password" .Values.postgresql.cluster.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "cluster.ask.keySource" $askKeySource "cluster.ask.previousKeySource" $askPreviousKeySource -}}
+{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password "postgresql.clusterStore.password" .Values.postgresql.clusterStore.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "cluster.ask.keySource" $askKeySource "cluster.ask.previousKeySource" $askPreviousKeySource -}}
 {{- range $name, $source := $sources }}
-{{- if and $source.ref (not (has $name (list "database.password" "postgresql.cluster.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek" "cluster.ask.keySource" "cluster.ask.previousKeySource"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
+{{- if and $source.ref (not (has $name (list "database.password" "postgresql.clusterStore.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek" "cluster.ask.keySource" "cluster.ask.previousKeySource"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
 {{- $count := 0 -}}
 {{- $set := list -}}
 {{- range $key := list "value" "existingSecret" "externalSecret" "file" "ref" -}}
@@ -799,14 +799,14 @@ Call with (dict "root" $ "id" "<setting id>"); prints one of ref, file, existing
 {{- else if eq .id "dataprotection-kek" }}{{ $s = $r.Values.dataProtection.kek }}
 {{- else if eq .id "dataprotection-kek-previous" }}{{ $s = $r.Values.dataProtection.kekPrevious }}
 {{- else if eq .id "database-password" }}{{ $s = $r.Values.database.password }}
-{{- else if eq .id "cluster-password" }}{{ $s = $r.Values.postgresql.cluster.password }}
+{{- else if eq .id "cluster-store-password" }}{{ if include "reeve.postgresql.clusterStore.enabled" $r }}{{ $s = $r.Values.postgresql.clusterStore.password }}{{ end }}
 {{- else if eq .id "redis-password" }}{{ $s = include "reeve.redis.passwordSource" $r | fromYaml }}
 {{- else if eq .id "metrics-token" }}{{ $s = include "reeve.metrics.bearerTokenSource" $r | fromYaml }}
 {{- else if eq .id "cluster-ask-key" }}{{ $s = include "reeve.clusterAsk.keySource" $r | fromYaml }}
 {{- else if eq .id "cluster-ask-previous-key" }}{{ $s = $r.Values.cluster.ask.previousKeySource | default dict }}
 {{- else }}{{ fail (printf "reeve.secret.mode: unknown secret id %q" .id) }}
 {{- end -}}
-{{- if $s.ref }}{{- if has .id (list "jwt" "bootstrap" "oidc-state" "database-password" "cluster-password" "dataprotection-kek" "dataprotection-kek-previous" "cluster-ask-key" "cluster-ask-previous-key") }}ref{{- else }}{{- fail (printf "secret id %q does not support a provider ref." .id) }}{{- end }}
+{{- if $s.ref }}{{- if has .id (list "jwt" "bootstrap" "oidc-state" "database-password" "cluster-store-password" "dataprotection-kek" "dataprotection-kek-previous" "cluster-ask-key" "cluster-ask-previous-key") }}ref{{- else }}{{- fail (printf "secret id %q does not support a provider ref." .id) }}{{- end }}
 {{- else if $s.file }}file
 {{- else if $s.existingSecret }}existingSecret
 {{- else if $s.externalSecret }}externalSecret
@@ -843,22 +843,22 @@ Call with (dict "root" $ "id" "<setting id>"); prints one of ref, file, existing
 {{- else }}password{{ end -}}
 {{- end -}}
 
-{{- define "reeve.clusterDatabase.passwordSecretName" -}}
-{{- $s := .Values.postgresql.cluster.password -}}
-{{- if or $s.externalSecret $s.existingSecret $s.value }}{{ include "reeve.secret.name" (dict "root" . "source" $s "fallback" (printf "%s-cluster-password" (include "reeve.fullname" .)) "existingName" "") }}
-{{- else }}{{ .Values.postgresql.cluster.existingSecret }}{{ end -}}
+{{- define "reeve.clusterStore.passwordSecretName" -}}
+{{- $s := .Values.postgresql.clusterStore.password -}}
+{{- if or $s.externalSecret $s.existingSecret $s.value }}{{ include "reeve.secret.name" (dict "root" . "source" $s "fallback" (printf "%s-cluster-store-password" (include "reeve.fullname" .)) "existingName" "") }}
+{{- else }}{{ .Values.postgresql.clusterStore.existingSecret }}{{ end -}}
 {{- end -}}
 
-{{- define "reeve.clusterDatabase.passwordSecretKey" -}}
-{{- $s := .Values.postgresql.cluster.password -}}
+{{- define "reeve.clusterStore.passwordSecretKey" -}}
+{{- $s := .Values.postgresql.clusterStore.password -}}
 {{- if or $s.externalSecret $s.existingSecret $s.value }}{{ include "reeve.secret.key" (dict "source" $s "fallback" "password") }}
-{{- else }}{{ .Values.postgresql.cluster.existingSecretPasswordKey }}{{ end -}}
+{{- else }}{{ .Values.postgresql.clusterStore.existingSecretPasswordKey }}{{ end -}}
 {{- end -}}
 
-{{- define "reeve.backend.migrationClusterSecretName" -}}
+{{- define "reeve.backend.migrationClusterStoreSecretName" -}}
 {{- $r := .root -}}
-{{- $mode := include "reeve.secret.mode" (dict "root" $r "id" "cluster-password") -}}
-{{- if or (eq $mode "value") (eq $mode "externalSecret") }}{{- printf "%s-db-migrate-cluster" (include "reeve.fullname" $r) }}{{- else }}{{- include "reeve.clusterDatabase.passwordSecretName" $r }}{{- end -}}
+{{- $mode := include "reeve.secret.mode" (dict "root" $r "id" "cluster-store-password") -}}
+{{- if or (eq $mode "value") (eq $mode "externalSecret") }}{{- printf "%s-db-migrate-cluster-store" (include "reeve.fullname" $r) }}{{- else }}{{- include "reeve.clusterStore.passwordSecretName" $r }}{{- end -}}
 {{- end -}}
 
 {{- define "reeve.backend.migrationDatabaseSecretName" -}}
@@ -1067,9 +1067,9 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
 {{- define "reeve.backend.hostSecretMounts" -}}
 {{- $r := .root -}}
 {{- include "reeve.backend.secretProviderMounts" $r }}
-{{- if and (include "reeve.postgresql.clusterDatabase.enabled" $r) (not $r.Values.postgresql.cluster.password.file) (not $r.Values.postgresql.cluster.password.ref) }}
-- name: secret-cluster-password
-  mountPath: /run/reeve-secrets/cluster
+{{- if and (include "reeve.postgresql.clusterStore.enabled" $r) (not $r.Values.postgresql.clusterStore.password.file) (not $r.Values.postgresql.clusterStore.password.ref) }}
+- name: secret-cluster-store-password
+  mountPath: /run/reeve-secrets/cluster-store
   readOnly: true
 {{- end }}
 {{- if and (include "reeve.database.passwordConfigured" $r) (not $r.Values.database.password.file) (not $r.Values.database.password.ref) }}
@@ -1118,12 +1118,12 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
 {{- $r := .root -}}
 {{- $full := include "reeve.fullname" $r -}}
 {{- include "reeve.backend.secretProviderVolumes" $r }}
-{{- if and (include "reeve.postgresql.clusterDatabase.enabled" $r) (not $r.Values.postgresql.cluster.password.file) (not $r.Values.postgresql.cluster.password.ref) }}
-- name: secret-cluster-password
+{{- if and (include "reeve.postgresql.clusterStore.enabled" $r) (not $r.Values.postgresql.clusterStore.password.file) (not $r.Values.postgresql.clusterStore.password.ref) }}
+- name: secret-cluster-store-password
   secret:
-    secretName: {{ if .migration }}{{ include "reeve.backend.migrationClusterSecretName" (dict "root" $r) }}{{ else }}{{ include "reeve.clusterDatabase.passwordSecretName" $r }}{{ end }}
+    secretName: {{ if .migration }}{{ include "reeve.backend.migrationClusterStoreSecretName" (dict "root" $r) }}{{ else }}{{ include "reeve.clusterStore.passwordSecretName" $r }}{{ end }}
     items:
-      - key: {{ if and .migration (eq (include "reeve.backend.migrationClusterSecretName" (dict "root" $r)) (printf "%s-db-migrate-cluster" $full)) }}password{{ else }}{{ include "reeve.clusterDatabase.passwordSecretKey" $r }}{{ end }}
+      - key: {{ if and .migration (eq (include "reeve.backend.migrationClusterStoreSecretName" (dict "root" $r)) (printf "%s-db-migrate-cluster-store" $full)) }}password{{ else }}{{ include "reeve.clusterStore.passwordSecretKey" $r }}{{ end }}
         path: password
 {{- end }}
 {{- if and (include "reeve.database.passwordConfigured" $r) (not $r.Values.database.password.file) (not $r.Values.database.password.ref) }}
@@ -1234,30 +1234,30 @@ in reeve.postgresql.connectionString.
 
 {{/*
 The connection string of a cluster database of its own, without a password: the backend merges the password in
-through Cluster__Password_FILE or Cluster__Password_REF, from the sources of postgresql.cluster.password; the server
-is the one of postgresql.external. It renders only when postgresql.cluster.database is set. Without it the cluster
+through ClusterStore__Password_FILE or ClusterStore__Password_REF, from the sources of postgresql.clusterStore.password; the server
+is the one of postgresql.external. It renders only when postgresql.clusterStore.database is set. Without it the cluster
 store lives in the schema "cluster" of the application database and the backend needs no setting. Rendered into the
 backend pods and the migration Job, which installs the cluster store.
 */}}
-{{- define "reeve.postgresql.clusterDatabase.enabled" -}}
-{{- if (.Values.postgresql.cluster | default dict).database }}true{{ end -}}
+{{- define "reeve.postgresql.clusterStore.enabled" -}}
+{{- if (.Values.postgresql.clusterStore | default dict).database }}true{{ end -}}
 {{- end -}}
 
-{{- define "reeve.postgresql.clusterEnv" -}}
-{{- if include "reeve.postgresql.clusterDatabase.enabled" . }}
-{{- $source := .Values.postgresql.cluster.password }}
+{{- define "reeve.postgresql.clusterStoreEnv" -}}
+{{- if include "reeve.postgresql.clusterStore.enabled" . }}
+{{- $source := .Values.postgresql.clusterStore.password }}
 {{- if $source.ref }}
-- name: Cluster__Password_REF
+- name: ClusterStore__Password_REF
   value: {{ $source.ref | quote }}
 {{- else }}
-- name: Cluster__Password_FILE
-  value: {{ if $source.file }}{{ $source.file | quote }}{{ else }}"/run/reeve-secrets/cluster/password"{{ end }}
+- name: ClusterStore__Password_FILE
+  value: {{ if $source.file }}{{ $source.file | quote }}{{ else }}"/run/reeve-secrets/cluster-store/password"{{ end }}
 {{- end }}
-- name: ConnectionStrings__Cluster
+- name: ConnectionStrings__ClusterStore
   {{- if .Values.postgresql.external.useCnpgSecret }}
-  value: "Host=$(DB_HOST);Port=$(DB_PORT);Database={{ .Values.postgresql.cluster.database }};Username={{ .Values.postgresql.cluster.username }}"
+  value: "Host=$(DB_HOST);Port=$(DB_PORT);Database={{ .Values.postgresql.clusterStore.database }};Username={{ .Values.postgresql.clusterStore.username }}"
   {{- else }}
-  value: "Host={{ .Values.postgresql.external.host }};Port={{ include "reeve.postgresql.port" . }};Database={{ .Values.postgresql.cluster.database }};Username={{ .Values.postgresql.cluster.username }}"
+  value: "Host={{ .Values.postgresql.external.host }};Port={{ include "reeve.postgresql.port" . }};Database={{ .Values.postgresql.clusterStore.database }};Username={{ .Values.postgresql.clusterStore.username }}"
   {{- end }}
 {{- end }}
 {{- end }}
@@ -1719,7 +1719,7 @@ Kubernetes Secret / external secret store without inline values.
 {{- $bootstrapPasswordNormalized := $bootstrapPassword | lower }}
 {{- $databasePassword := .Values.database.password.value | default "" | trim }}
 {{- $databasePasswordNormalized := $databasePassword | lower }}
-{{- $clusterPasswordNormalized := .Values.postgresql.cluster.password.value | default "" | trim | lower }}
+{{- $clusterPasswordNormalized := .Values.postgresql.clusterStore.password.value | default "" | trim | lower }}
 
 {{- if not (or .Values.secrets.jwtSigningKey.existingSecret .Values.secrets.jwtSigningKey.externalSecret .Values.secrets.jwtSigningKey.file .Values.secrets.jwtSigningKey.ref) }}
 {{- if not $jwtSigningKey }}{{- fail "SECURITY: configure exactly one of secrets.jwtSigningKey.value, existingSecret, externalSecret, or file." }}{{- end }}
@@ -1751,7 +1751,7 @@ Kubernetes Secret / external secret store without inline values.
 {{- fail "SECURITY: database.password.value is set to a known placeholder value. Set a strong password." }}
 {{- end }}
 {{- if has $clusterPasswordNormalized (list "changeme" "your-secret-here" "your-secure-password" "placeholder" "replace-me" "todo" "<changeme>" "<placeholder>") }}
-{{- fail "SECURITY: postgresql.cluster.password.value is set to a known placeholder value. Set a strong password." }}
+{{- fail "SECURITY: postgresql.clusterStore.password.value is set to a known placeholder value. Set a strong password." }}
 {{- end }}
 
 {{- end }}
