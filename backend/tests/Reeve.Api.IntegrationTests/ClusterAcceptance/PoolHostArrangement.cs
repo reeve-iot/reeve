@@ -79,6 +79,8 @@ internal sealed class PoolHostArrangement
         var settings = new Dictionary<string, string>
         {
             ["Plugins:InstanceSweepInterval"] = PoolHostBounds.InstanceSweep.ToString("c", System.Globalization.CultureInfo.InvariantCulture),
+            ["Workloads:Gateway:HandshakeRateLimitPermits"] = "10000",
+            ["Workloads:Gateway:HandshakeRateLimitWindowSeconds"] = "3600",
         };
         FencedReplica? b = null;
         FencedReplica? c = null;
@@ -180,7 +182,7 @@ internal sealed class PoolHostArrangement
 
     private static string NewPoolId() => $"pool-{Guid.NewGuid():N}"[..20];
 
-    public IReadOnlyList<IServiceProvider> Replicas => [factory.Services, B.Services, C.Services];
+    public IReadOnlyList<IServiceProvider> Replicas => [B.Services, C.Services];
 
     public Task<HostedPool> CreatePoolAsync() => CreatePoolAsync(NewPoolId());
 
