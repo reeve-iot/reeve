@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
 using ReeveWorkflow.Abstractions;
 
@@ -17,27 +18,24 @@ public sealed class BlockConfigPortParityTests
         ["WaitForProperty.Target"] = "a Property<$T> object has no field type; the editor's target picker writes a literal mapping",
     };
 
-    public static TheoryData<Type> AllBuiltInFactories()
-    {
-        var data = new TheoryData<Type>();
-        foreach (var type in typeof(GetDevicesBlockFactory).Assembly
-            .GetTypes()
-            .Where(t => t is { IsAbstract: false, IsInterface: false }
-                        && typeof(IWorkflowBlockFactory).IsAssignableFrom(t)
-                        && t.GetConstructor(Type.EmptyTypes) != null)
-            .OrderBy(t => t.Name, StringComparer.Ordinal))
-        {
-            data.Add(type);
-        }
+    private static readonly IReadOnlyList<IWorkflowBlockFactory> Factories =
+    [
+        .. new BuiltInWorkflowBlocks(TimeProvider.System).GetWorkflowBlockFactories(),
+        new SsrfGuardedHttpRequestBlockFactory(),
+        new AuthorizingSubWorkflowBlockFactory(),
+    ];
 
-        return data;
-    }
+    public static TheoryData<string> AllBuiltInFactories() =>
+        new(Factories.Select(f => f.BlockTypeId).OrderBy(id => id, StringComparer.Ordinal));
+
+    private static IWorkflowBlockFactory FactoryOf(string blockTypeId) =>
+        Factories.Single(f => f.BlockTypeId == blockTypeId);
 
     [Theory]
     [MemberData(nameof(AllBuiltInFactories))]
-    public void ConfigField_sharedNameWithInputPort_mustNotBeRequired(Type factoryType)
+    public void ConfigField_sharedNameWithInputPort_mustNotBeRequired(string blockTypeId)
     {
-        var factory = (IWorkflowBlockFactory)Activator.CreateInstance(factoryType)!;
+        var factory = FactoryOf(blockTypeId);
 
         var inputPortNames = factory.Inputs
             .Select(p => p.Name)
@@ -49,7 +47,7 @@ public sealed class BlockConfigPortParityTests
             .ToList();
 
         violations.Should().BeEmpty(
-            because: $"Config fields in {factoryType.Name} that duplicate an input port " +
+            because: $"Config fields in {blockTypeId} that duplicate an input port " +
                      $"name must be Required=false — the port carries the value via edge mapping; " +
                      $"requiring it as a config field too causes spurious validation errors. " +
                      $"Offending field(s): {string.Join(", ", violations)}");
@@ -57,9 +55,9 @@ public sealed class BlockConfigPortParityTests
 
     [Theory]
     [MemberData(nameof(AllBuiltInFactories))]
-    public void EveryInputPort_hasAConfigField_orAnArguedExemption(Type factoryType)
+    public void EveryInputPort_hasAConfigField_orAnArguedExemption(string blockTypeId)
     {
-        var factory = (IWorkflowBlockFactory)Activator.CreateInstance(factoryType)!;
+        var factory = FactoryOf(blockTypeId);
         if (factory.HasDynamicPorts) return;
 
         var configuredNames = factory.ConfigurationSchema

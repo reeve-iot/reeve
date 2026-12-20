@@ -54,7 +54,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         services.AddSingleton<IHelperResolver>(sp => new HelperResolver(sp.GetRequiredService<IServiceScopeFactory>(), NullLogger<HelperResolver>.Instance));
         services.AddSingleton(sp => TestWorkflowEngine.Compiler(
             sp.GetRequiredService<IServiceScopeFactory>(),
-            new WorkflowBlockRegistry([new SetHelperValueBlockFactory(), new IncrementHelperBlockFactory(), new WaitForTriggerBlockFactory()], [], true),
+            new WorkflowBlockRegistry([new SetHelperValueBlockFactory(), new IncrementHelperBlockFactory(), new WaitForTriggerBlockFactory(TimeProvider.System)], [], true),
             sp.GetRequiredService<IHelperResolver>()));
         _services = services.BuildServiceProvider();
 

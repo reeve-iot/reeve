@@ -42,6 +42,7 @@
     <ProjectReference Include="..\..\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Reeve.PluginHost\Reeve.PluginHost.csproj" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore" />
+    <PackageReference Include="ReeveWorkflow.Machine.Testing" />
     <ProjectReference Include="..\Fixtures\PluginWithConfigSchema\PluginWithConfigSchema.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginForPool\PluginForPool.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithDuplicateId\PluginWithDuplicateId.csproj" ReferenceOutputAssembly="false" />
@@ -64,6 +65,9 @@
     <Compile Include="..\Shared\EngineComposition.cs" Link="Shared\EngineComposition.cs" />
     <Compile Include="..\Shared\TestWorkflowEngine.cs" Link="Shared\TestWorkflowEngine.cs" />
     <Compile Include="..\Shared\TestTypeRegistry.cs" Link="Shared\TestTypeRegistry.cs" />
+    <Compile Include="..\Shared\MachineGraphs.cs" Link="Shared\MachineGraphs.cs" />
+    <Compile Include="..\Shared\ReeveMachineChecks.cs" Link="Shared\ReeveMachineChecks.cs" />
+    <Compile Include="..\Shared\ReeveMachineWorlds.cs" Link="Shared\ReeveMachineWorlds.cs" />
     <Compile Include="..\Shared\InProcessAlertSubscribers.cs" Link="Shared\InProcessAlertSubscribers.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Spin.cs" Link="Shared\Spin.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />

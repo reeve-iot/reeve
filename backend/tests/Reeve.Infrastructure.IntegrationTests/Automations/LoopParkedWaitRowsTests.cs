@@ -68,7 +68,7 @@ public sealed class LoopParkedWaitRowsTests
             scopeFactory, TestDomainMetrics.Create());
         var registry = new WorkflowBlockRegistry(
         [
-            new ForLoopBlockFactory(), new WaitTemplateBlockFactory(), new WaitForTriggerBlockFactory(),
+            new ForLoopBlockFactory(), new WaitTemplateBlockFactory(TimeProvider.System), new WaitForTriggerBlockFactory(TimeProvider.System),
             new AuthorizingSubWorkflowBlockFactory()
         ], [], true);
         var notifier = Substitute.For<Reeve.Application.Automations.IWorkflowExecutionNotifier>();

@@ -23,7 +23,7 @@ public sealed class WaitTemplateBlockGapTests
     };
 
     private static Func<Task> Run(Dictionary<string, object?> inputs) =>
-        () => new WaitTemplateBlock().ExecuteAsync(inputs, Ctx(), CancellationToken.None);
+        () => new WaitTemplateBlock(TimeProvider.System).ExecuteAsync(inputs, Ctx(), CancellationToken.None);
 
     [Fact]
     public async Task Null_timeout_reports_required_not_nre()

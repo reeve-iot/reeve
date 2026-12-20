@@ -23,7 +23,7 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
         }
 
         RefuseInputsNamedAsOutputs(inputs);
-        var run = new PooledRunContext(context.UserId, context.ExecutionId, ScriptHostServices.CurrentTriggerChain);
+        var run = new PooledRunContext(context.UserId, context.ExecutionId, ScriptHostServices.TriggerChainOf(context));
         var written = WriteInputs(inputs, context);
         return await ExecuteInScopeAsync(host, run, inputs, written, context, cancellationToken).ConfigureAwait(false);
     }
