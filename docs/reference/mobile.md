@@ -184,7 +184,7 @@ Critical-action confirmation is set per capability on the server and is off by d
 
 The generic Control sheet shows every part the device declares: a dial or vessel for the first number, a primary button (the device's own `.isOn` or `.isOpen` when it declares exactly one, else "Apply" for the vessel), the colour surface, and a row for each other enum (chips), number (stepper, or an entry without a range), text and on/off. An account that cannot control the device sees the rows read-only, without the dial, button or colour surface. A channel row and a second colour are not rendered here.
 
-A control shows and sends the value the device reported, verbatim. Only the control's geometry (fill fraction, needle angle) may clamp. A number with no resolved range is never shown as a percentage or any other invented scale. For a lock, "on" means locked. Locks and security devices always require authentication on the system controls panel, while lights, switches, outlets, fans and covers do not. Channel and gang numbers are device-reported and may start at one.
+A control shows and sends the value the device reported, verbatim. Only the control's geometry (fill fraction, needle angle) may clamp. A number with no resolved range is never shown as a percentage or any other invented scale. For a lock, "on" means locked. Locks and security devices always require authentication on the system controls panel, while lights, switches, outlets, fans, air purifiers and covers do not. Channel and gang numbers are device-reported and may start at one.
 
 Scenes can be listed and run. There is no undo and no prior-state capture. A strip reporting how many things changed fades after a few seconds.
 
@@ -205,6 +205,7 @@ State line (without "as of"):
 | Vacuum | State and battery ("Docked · 100 %") |
 | Camera | "Live" or "Offline", never pan, tilt, zoom or frame rate. The last still shows only after **Show preview** on the tile is tapped, or for every camera with Auto-preview cameras on. **Hide preview** puts the placeholder back. The request is kept per camera until sign-out. |
 | Chime | "Ready", or "Disabled" when its enabled switch is off; never "Off" |
+| Air purifier | "On" with its air quality ("On · Good"), or "Off" |
 | Appliance | Its programme state and the time left ("Running · 31 min left"), or "On" or "Off" from its power switch when it reports no state |
 | Sensor | Its most important reading (temperature before humidity), then the next one ("Humidity 24 %"). It speaks its battery only when nothing else can. A battery is never the hero. |
 

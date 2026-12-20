@@ -21,6 +21,7 @@ import { sceneControllerMapper } from "./clusters/sceneControllerMapper.js";
 import { cameraMapper } from "./clusters/cameraMapper.js";
 import { chimeMapper } from "./clusters/chimeMapper.js";
 import { applianceMapper } from "./clusters/applianceMapper.js";
+import { airPurifierMapper } from "./clusters/airPurifierMapper.js";
 import { unknownMapper } from "./clusters/unknownMapper.js";
 
 export function createDefaultMapperRegistry(): DeviceMapperRegistry {
@@ -47,6 +48,7 @@ export function createDefaultMapperRegistry(): DeviceMapperRegistry {
   registry.register(cameraMapper);
   registry.register(chimeMapper);
   registry.register(applianceMapper);
+  registry.register(airPurifierMapper);
   registry.register(unknownMapper);
   return registry;
 }

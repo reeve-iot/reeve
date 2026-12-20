@@ -14,6 +14,7 @@ public static partial class TileToggle
         [DeviceCategory.Switch] = ["switch.channels[].isOn"],
         [DeviceCategory.Outlet] = ["outlet.channels[].isOn"],
         [DeviceCategory.Fan] = ["fan.isOn", "fan.percent"],
+        [DeviceCategory.AirPurifier] = ["airpurifier.isOn", "airpurifier.percent"],
         [DeviceCategory.Valve] = ["valve.isOpen", "valve.position"],
         [DeviceCategory.Siren] = ["siren.isOn"],
         [DeviceCategory.Humidifier] = ["humidifier.isOn", "humidifier.targetHumidity"],

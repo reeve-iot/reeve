@@ -186,6 +186,20 @@ export class SensorMapper implements DeviceMapper {
     return plans;
   }
 
+  measurementEndpoint(d: CapabilityAvailabilityDescriptor):
+    | { type: import("@matter/main").EndpointType; defaults: Record<string, unknown> }
+    | undefined {
+    return this.#primaryEndpointType(d);
+  }
+
+  measurementProjection(
+    canonicalState: CanonicalStateFrame,
+    descriptor: CapabilityAvailabilityDescriptor,
+    airQualityBucket?: number,
+  ): StateProjection {
+    return this.#primaryProjection(canonicalState, descriptor, airQualityBucket);
+  }
+
   #primaryEndpointType(d: CapabilityAvailabilityDescriptor, batteryOnBoolean = false):
     | { type: import("@matter/main").EndpointType; defaults: Record<string, unknown> }
     | undefined {
@@ -242,7 +256,14 @@ export class SensorMapper implements DeviceMapper {
 
     if (hasAirQuality) {
       baseDevice = AirQualitySensorDevice;
-      composed.push(AirQualityServer);
+      composed.push(
+        AirQualityServer.with(
+          AirQuality.Feature.Fair,
+          AirQuality.Feature.Moderate,
+          AirQuality.Feature.VeryPoor,
+          AirQuality.Feature.ExtremelyPoor,
+        ),
+      );
       defaults["airQuality"] = { airQuality: AirQuality.AirQualityEnum.Unknown };
     } else if (hasOccupancy) {
       baseDevice = OccupancySensorDevice;
@@ -396,6 +417,7 @@ export class SensorMapper implements DeviceMapper {
   #primaryProjection(
     canonicalState: CanonicalStateFrame,
     descriptor: CapabilityAvailabilityDescriptor,
+    airQualityBucket?: number,
   ): StateProjection {
     const b = new StateBuilder();
 
@@ -411,7 +433,7 @@ export class SensorMapper implements DeviceMapper {
     this.#numberCluster(b, canonicalState, descriptor, "sensor.formaldehyde", "formaldehydeConcentrationMeasurement", "measuredValue", (v) => v);
 
     projectOccupancy(b, canonicalState, descriptor);
-    projectAirQuality(b, canonicalState, descriptor);
+    projectAirQuality(b, canonicalState, descriptor, airQualityBucket);
 
     if (!batteryRidesTheBoolean(descriptor)) {
       this.#projectBattery(b, canonicalState, descriptor);
@@ -465,11 +487,15 @@ function projectAirQuality(
   b: StateBuilder,
   canonicalState: CanonicalStateFrame,
   descriptor: CapabilityAvailabilityDescriptor,
+  bucketOverride?: number,
 ): void {
   if (hasCapability(descriptor, "sensor.airQualityIndex")) {
     const idx = readNumber(canonicalState, "sensor.airQualityIndex");
+    const bucket = bucketOverride ?? (idx === undefined ? undefined : airQualityBucket(idx));
+    if (bucket !== undefined) {
+      b.cluster("airQuality", "airQuality", bucket);
+    }
     if (idx !== undefined) {
-      b.cluster("airQuality", "airQuality", airQualityBucket(idx));
       b.rawEntry("airQualityIndex", String(idx));
     }
   }

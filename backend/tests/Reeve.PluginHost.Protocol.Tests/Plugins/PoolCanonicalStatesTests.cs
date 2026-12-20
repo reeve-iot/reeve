@@ -86,6 +86,7 @@ public sealed class PoolCanonicalStatesTests
             new CameraDevice(Id, "s", "n", true, Updated, UnmappedProperties: Unmapped),
             new ChimeDevice(Id, "s", "n", true, Updated, Sound: "ding", Enabled: true, UnmappedProperties: Unmapped),
             new ApplianceDevice(Id, "s", "n", true, Updated, DeviceClass: "dishwasher", OperationalState: "paused", RemainingTime: 600, UnmappedProperties: Unmapped),
+            new AirPurifierDevice(Id, "s", "n", true, Updated, IsOn: true, FanMode: "auto", Percent: 40, Pm25: 12.5, AirQuality: "fair", HepaFilterLife: 80, HepaFilterChange: "ok", UnmappedProperties: Unmapped),
             new SceneControllerDevice(Id, "s", "n", true, Updated, Unmapped, Buttons: [new ButtonChannel(1, "top")]),
         }.ToDictionary(device => device.Type);
     }

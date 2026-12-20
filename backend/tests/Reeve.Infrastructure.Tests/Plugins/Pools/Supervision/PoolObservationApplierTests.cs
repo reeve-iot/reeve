@@ -6,10 +6,12 @@ using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Application.Workloads;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.Tests.Shared;
@@ -23,7 +25,8 @@ public sealed class PoolObservationApplierTests
     private const string Type = "fixture.plugin";
 
     private readonly Guid instance = Guid.NewGuid();
-    private readonly PluginRuntimeRecords records = TestPluginRuntimeRecords.Create();
+    private readonly PluginRegistry registry = new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
+    private readonly PluginRuntimeRecords records;
     private readonly List<Guid> stopCompleted = [];
     private readonly List<InstanceStatus> statuses = [];
     private readonly Dictionary<Guid, PluginInstanceRowState> rows = [];
@@ -33,6 +36,7 @@ public sealed class PoolObservationApplierTests
 
     public PoolObservationApplierTests()
     {
+        records = TestPluginRuntimeRecords.Create(registry);
         resyncs = new ResyncRequests();
         manager = SupervisionManagers.Build(records, scopes: new ServiceCollection()
             .AddSingleton<IWorkloadSessionResyncRequester>(resyncs)
@@ -58,6 +62,21 @@ public sealed class PoolObservationApplierTests
 
         records.Get(instance)!.Status.Should().Be(InstanceStatus.Running);
         manager.FaultedPlugins.Should().NotContainKey(instance);
+    }
+
+    [Fact]
+    public void A_running_instance_is_recorded_at_the_version_without_its_build_metadata_so_that_the_type_reads_loaded()
+    {
+        var factory = Substitute.For<IPluginFactory>();
+        factory.PluginTypeId.Returns(Type);
+        registry.Register(factory, "2.0.0");
+
+        applier.Apply(Pool, Observed(Running(1, "2.0.0+abcdef0123456789")));
+
+        records.Get(instance)!.Version.Should().Be("2.0.0");
+        var state = records.Read(Type);
+        state.State.Should().Be(ReplicaTypeState.LoadedAt);
+        state.Version.Should().Be("2.0.0");
     }
 
     [Fact]
@@ -408,11 +427,11 @@ public sealed class PoolObservationApplierTests
     private ObservedInstance Failed(string message) =>
         new(instance, 0, new InstanceState.Failed(new Fault("x", message, new Dictionary<string, string>())));
 
-    private ObservedInstance Running(long incarnation) =>
+    private ObservedInstance Running(long incarnation, string version = "1.0.0") =>
         new(instance, incarnation, new InstanceState.Running(
             [],
             new InstanceBuild(Type, "sha", "digest", 1),
-            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
+            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, version), PoolPluginJson.Default.InstanceFacts),
             new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
             incarnation));
 

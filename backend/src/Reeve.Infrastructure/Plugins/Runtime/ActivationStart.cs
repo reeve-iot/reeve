@@ -20,6 +20,12 @@ internal static partial class ActivationStart
         var subject = new FaultSubject.Instance(instanceId);
         if (instances.IsSupervised(instanceId))
         {
+            if (target is not null)
+            {
+                var awaited = await instances.WhenSupervisedRunsAsync(instanceId, target, cancellationToken).ConfigureAwait(false);
+                return new ActivationStartAnswer(new ActivationCall(CallKind.Start, subject, awaited), false);
+            }
+
             return new ActivationStartAnswer(new ActivationCall(CallKind.Start, subject, new CallResult.NotApplicable()), false);
         }
 

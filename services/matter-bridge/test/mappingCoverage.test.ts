@@ -53,6 +53,7 @@ const COMMAND_ONLY_KEYS: Readonly<Record<string, readonly string[]>> = {
   MediaPlayer: ["mediaplayer.command"],
   Chime: ["chime.command"],
   Appliance: ["appliance.command"],
+  AirPurifier: ["airpurifier.command"],
 };
 
 const STRUCTURAL_ONLY_KEYS: Readonly<Record<string, readonly string[]>> = {
@@ -327,6 +328,29 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "chime.command": "COMMAND_ONLY",
     "chime.sound": ["chime.selectedChime", "reeveRaw:sound"],
     "chime.enabled": "chime.enabled",
+  },
+  AirPurifier: {
+    "airpurifier.isOn": "onOff.onOff",
+    "airpurifier.fanMode": "fanControl.fanMode",
+    "airpurifier.oscillating": "fanControl.rockSetting",
+    "airpurifier.percent": ["fanControl.percentSetting", "fanControl.percentCurrent"],
+    "airpurifier.presetMode": ["modeSelect.currentMode", "reeveRaw:presetMode"],
+    "airpurifier.direction": "fanControl.airflowDirection",
+    "airpurifier.temperature": "temperatureMeasurement.measuredValue",
+    "airpurifier.humidity": "relativeHumidityMeasurement.measuredValue",
+    "airpurifier.co2": "carbonDioxideConcentrationMeasurement.measuredValue",
+    "airpurifier.voc": "totalVolatileOrganicCompoundsConcentrationMeasurement.measuredValue",
+    "airpurifier.pm1": "pm1ConcentrationMeasurement.measuredValue",
+    "airpurifier.pm25": "pm25ConcentrationMeasurement.measuredValue",
+    "airpurifier.pm10": "pm10ConcentrationMeasurement.measuredValue",
+    "airpurifier.formaldehyde": "formaldehydeConcentrationMeasurement.measuredValue",
+    "airpurifier.airQualityIndex": ["airQuality.airQuality", "reeveRaw:airQualityIndex"],
+    "airpurifier.airQuality": "airQuality.airQuality",
+    "airpurifier.hepaFilterLife": ["hepaFilterMonitoring.condition", "hepaFilterMonitoring.changeIndication"],
+    "airpurifier.hepaFilterChange": "hepaFilterMonitoring.changeIndication",
+    "airpurifier.carbonFilterLife": ["activatedCarbonFilterMonitoring.condition", "activatedCarbonFilterMonitoring.changeIndication"],
+    "airpurifier.carbonFilterChange": "activatedCarbonFilterMonitoring.changeIndication",
+    "airpurifier.command": "COMMAND_ONLY",
   },
   Appliance: {
     "appliance.deviceClass": "STRUCTURAL_ONLY",
@@ -1007,8 +1031,40 @@ maybe("Command-only keys are genuinely wired in Direction B (driven on a live en
     await factory.unexposeDevice(device.logicalDeviceId);
   });
 
+  it("airpurifier.command — HEPA and carbon ResetCondition publish the matching reset token, only when declared", async () => {
+    const device: MatterBridgeExposeDevice = {
+      logicalDeviceId: "55550000-2222-3333-4444-555566667777",
+      friendlyName: "Purifier",
+      deviceType: "AirPurifier",
+      availability: "Online",
+      availabilityDescriptor: {
+        deviceType: "AirPurifier",
+        capabilities: [
+          exerciseCap("airpurifier.isOn", "Toggle"),
+          exerciseCap("airpurifier.hepaFilterLife", "Number"),
+          exerciseCap("airpurifier.carbonFilterLife", "Number"),
+          exerciseCap("airpurifier.command", "Enum", true, ["reset_hepa_filter"]),
+        ],
+      },
+    };
+    const built = await factory.exposeDevice(device);
+    const ep = built[0]!.endpoint as Endpoint;
+
+    reset();
+    await act(ep, (a) => a["hepaFilterMonitoring"]!["resetCondition"]!());
+    expect(sink.awaited.map((c) => c.request.values)).toEqual([
+      [{ key: "airpurifier.command", kind: "Enum", tokenValue: "reset_hepa_filter" }],
+    ]);
+
+    reset();
+    await expect(act(ep, (a) => a["activatedCarbonFilterMonitoring"]!["resetCondition"]!())).rejects.toThrow();
+    expect(sink.awaited).toEqual([]);
+
+    await factory.unexposeDevice(device.logicalDeviceId);
+  });
+
   it("every declared COMMAND_ONLY key has an exercise above (no unproven allowlist entry)", () => {
-    const proven = new Set(["vacuum.command", "mediaplayer.command", "chime.command", "appliance.command"]);
+    const proven = new Set(["vacuum.command", "mediaplayer.command", "chime.command", "appliance.command", "airpurifier.command"]);
     const declared = new Set(Object.values(COMMAND_ONLY_KEYS).flat());
     expect([...declared].sort()).toEqual([...proven].sort());
   });

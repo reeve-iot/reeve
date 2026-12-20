@@ -379,11 +379,13 @@ row that matches is the answer.
 | Anything else: a call failed for another reason (a refusal that does not repeat on boot, such as `manifest_missing`), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." | The replica's log; the response carries only `requiresRestart` |
 
 The table is the road without a workload. An update of a type with a workload is answered 201 with an intent and no
-outcome, and the pool judges the release when the roll's first turn reloads an instance; a refusal of the build there
+outcome, and the pool judges the release when the roll's first turn asks it for the new build; a refusal of the build there
 shows as the faults of the halted roll (`plugin.roll_incomplete`, the roll's `faults`) and as the instance's health
 after a restart, not as *Rejected* on a response, and the instance's badge is not written, because only the serving
 install writes the markers. See
 [a halt on a build the pool refuses](../operations/upgrading.md#a-halt-on-a-build-the-pool-refuses).
+
+The activation of an instance that its pool supervisor runs starts nothing in the replica. It sends the pool `Ensure` and waits up to 80 seconds (`PluginInstanceManager.SupervisedRunWait`) until the instance's runtime record is Running at the target version; the waits of the type's instances run together and share that bound. A record that is Starting keeps the wait open. When the bound passes, the call fails, naming the version the pool runs and the pool's fault text when the instance stands faulted, and the failure counts as a start that waits for the pool in the table above. The version recorded for a pooled instance drops SemVer build metadata (`+…`).
 
 A refusal that repeats on boot is a registration the next boot would repeat, the pool's verification of the build
 against its declaration, or the manifest's selection of the build, at a start or at a reload; a kept verification

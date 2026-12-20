@@ -251,6 +251,74 @@ public sealed partial class PluginInstanceManager(
         }
     }
 
+    internal static readonly TimeSpan SupervisedRunWait =
+        Reeve.Infrastructure.Plugins.Pools.Supervision.PoolInstanceReconciler.EnsureDeadline + (2 * Reeve.PluginHost.Grains.Supervision.SupervisorTimings.StepBudget);
+
+    public async Task<CallResult> WhenSupervisedRunsAsync(Guid instanceId, string version, CancellationToken cancellationToken)
+    {
+        if (runtimeRecords.Get(instanceId) is not { Status: InstanceStatus.Running or InstanceStatus.Starting })
+        {
+            return new CallResult.NotApplicable();
+        }
+
+        if (RunsAt(instanceId, version))
+        {
+            return new CallResult.Ok(version);
+        }
+
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnChanged(string _)
+        {
+            if (RunsAt(instanceId, version))
+            {
+                reached.TrySetResult();
+            }
+        }
+
+        using var deadline = new CancellationTokenSource(SupervisedRunWait, _timeProvider);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        runtimeRecords.Changed += OnChanged;
+        try
+        {
+            EnsurePooledInstances();
+            OnChanged(string.Empty);
+            try
+            {
+                await reached.Task.WaitAsync(linked.Token).ConfigureAwait(false);
+                return new CallResult.Ok(version);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return new CallResult.Cancelled();
+            }
+            catch (OperationCanceledException)
+            {
+                return new CallResult.Failed(SupervisedRunTimeoutReason(instanceId, version), null)
+                {
+                    UnsettledPoolId = pooledInstances?.PoolOf(instanceId),
+                };
+            }
+        }
+        finally
+        {
+            runtimeRecords.Changed -= OnChanged;
+        }
+    }
+
+    private string SupervisedRunTimeoutReason(Guid instanceId, string version)
+    {
+        var observed = runtimeRecords.Get(instanceId) is { Status: InstanceStatus.Running, Version: { Length: > 0 } running } ? running : null;
+        var runs = observed is null
+            ? $"does not run {version} in its pool,"
+            : $"runs {observed} in its pool, not {version},";
+        var reason = $"Plugin instance {instanceId} {runs} {SupervisedRunWait.TotalSeconds:0} seconds after the pool was asked for it; its pool supervisor carries on.";
+        return FaultedPlugins.TryGetValue(instanceId, out var fault) ? $"{reason} The pool reports: {fault.ErrorMessage}" : reason;
+    }
+
+    private bool RunsAt(Guid instanceId, string version) =>
+        runtimeRecords.Get(instanceId) is { Status: InstanceStatus.Running } record
+        && string.Equals(record.Version, version, StringComparison.Ordinal);
+
     internal bool SupervisorHolds => pooledInstances is not null;
 
     public bool IsSupervised(Guid instanceId) => OwnedBySupervisor(instanceId);

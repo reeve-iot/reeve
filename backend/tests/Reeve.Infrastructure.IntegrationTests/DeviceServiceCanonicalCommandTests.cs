@@ -451,6 +451,34 @@ public sealed class DeviceServiceCanonicalCommandTests
     }
 
     [Fact]
+    public async Task SendCanonicalCommandAsync_delivers_an_air_purifier_filter_reset_to_the_plugin()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(SendCanonicalCommandAsync_delivers_an_air_purifier_filter_reset_to_the_plugin));
+        var clock = new TestClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
+        var (service, plugin, user, deviceId, _) = Arrange(
+            dbContext,
+            clock,
+            deviceType: "AirPurifier",
+            descriptor: new CapabilityAvailabilityDescriptor(
+                DeviceType.AirPurifier,
+                new[]
+                {
+                    new CapabilityAvailability(
+                        "airpurifier.command", CapabilityKind.Enum, Controllable: true, "Command",
+                        AllowedTokens: AirPurifierCommandTokens.All),
+                }),
+            supportsTypedCommands: true);
+
+        await service.SendCanonicalCommandAsync(
+            user.Id, deviceId,
+            new CanonicalDeviceCommandRequest(DeviceType.AirPurifier, new[] { DeviceCommandValue.Enum("airpurifier.command", AirPurifierCommandTokens.ResetCarbonFilter) }));
+
+        var command = plugin.ReceivedCommands.Should().ContainSingle().Subject.Command;
+        command.Values.Should().ContainSingle().Which.Should().Match<DeviceCommandValue>(
+            v => v.Key == "airpurifier.command" && v.TokenValue == "reset_carbon_filter");
+    }
+
+    [Fact]
     public async Task SendCanonicalCommandAsync_rejects_number_above_catalog_max()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(SendCanonicalCommandAsync_rejects_number_above_catalog_max));

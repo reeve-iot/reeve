@@ -495,6 +495,29 @@ public sealed partial class DeviceTileStateTests
         Tile(device).StatusLine.Should().Be("Off");
     }
 
+    [Theory]
+    [InlineData(true, "very_poor", "On · Very poor")]
+    [InlineData(true, null, "On")]
+    [InlineData(false, "good", "Off")]
+    public void An_air_purifier_reads_as_its_power_and_the_air_quality(bool on, string? airQuality, string expected)
+    {
+        var state = new List<(string, CanonicalCapabilityStateValue)> { ("airpurifier.isOn", Toggle(on)) };
+        if (airQuality is not null)
+        {
+            state.Add(("airpurifier.airQuality", Token(airQuality)));
+        }
+
+        var device = Device(
+            "airpurifier", DeviceType.AirPurifier,
+            [OnCap("airpurifier.isOn"), EnumCap("airpurifier.airQuality", "Air quality")],
+            [.. state]);
+
+        var tile = Tile(device);
+
+        tile.StatusLine.Should().Be(expected);
+        tile.IconKey.Should().Be("IconAirPurifier");
+    }
+
     [Fact]
     public void A_reachable_camera_asks_for_its_still_and_an_offline_one_or_a_light_does_not()
     {

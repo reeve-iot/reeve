@@ -294,3 +294,27 @@ describe('sensorCapabilityTreatments — the catalogue role decides the group', 
     expect(order.indexOf('outlet.power.voltage')).toBeLessThan(order.indexOf('sensor.gasDetected'))
   })
 })
+
+describe('sensorCapabilityTreatments — air purifier readings and filters', () => {
+  it.each([
+    ['airpurifier.pm25', 'sensor.pm25', 20],
+    ['airpurifier.co2', 'sensor.co2', 1500],
+    ['airpurifier.airQualityIndex', 'sensor.airQualityIndex', 120],
+    ['airpurifier.temperature', 'sensor.temperature', 21.5],
+  ])('%s is read like %s', (purifierKey, sensorKey, reading) => {
+    const purifier = SENSOR_TREATMENTS[purifierKey]!
+    const sensor = SENSOR_TREATMENTS[sensorKey]!
+    const unit = sensorKey === 'sensor.temperature' ? 'celsius' : undefined
+    expect(purifier.format(numberEntry(purifierKey, reading, unit))).toBe(sensor.format(numberEntry(sensorKey, reading, unit)))
+    expect(purifier.tone!(numberEntry(purifierKey, reading)).fg).toBe(sensor.tone!(numberEntry(sensorKey, reading)).fg)
+  })
+
+  it.each([
+    [80, 'success.main'],
+    [20, 'warning.main'],
+    [5, 'error.main'],
+  ])('a filter with %d%% life left gives the %s tone', (life, foreground) => {
+    const entry = numberEntry('airpurifier.hepaFilterLife', life, 'percent')
+    expect(SENSOR_TREATMENTS['airpurifier.hepaFilterLife']!.tone!(entry).fg).toBe(foreground)
+  })
+})

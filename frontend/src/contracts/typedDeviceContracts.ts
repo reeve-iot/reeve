@@ -102,6 +102,10 @@ export const typedApplianceDeviceSchema = baseTypedDeviceSchema.extend({
   deviceType: z.literal('Appliance'),
 })
 
+export const typedAirPurifierDeviceSchema = baseTypedDeviceSchema.extend({
+  deviceType: z.literal('AirPurifier'),
+})
+
 export const typedUnknownDeviceSchema = baseTypedDeviceSchema.extend({
   deviceType: z.literal('Unknown'),
 })
@@ -130,6 +134,7 @@ export const typedDeviceSummarySchema = z.union([
     typedCameraDeviceSchema,
     typedChimeDeviceSchema,
     typedApplianceDeviceSchema,
+    typedAirPurifierDeviceSchema,
     typedUnknownDeviceSchema,
   ]),
   baseTypedDeviceSchema,
@@ -228,6 +233,10 @@ export const typedApplianceDeviceDetailSchema = baseTypedDeviceDetailSchema.exte
   deviceType: z.literal('Appliance'),
 })
 
+export const typedAirPurifierDeviceDetailSchema = baseTypedDeviceDetailSchema.extend({
+  deviceType: z.literal('AirPurifier'),
+})
+
 export const typedUnknownDeviceDetailSchema = baseTypedDeviceDetailSchema.extend({
   deviceType: z.literal('Unknown'),
 })
@@ -256,6 +265,7 @@ export const typedDeviceDetailSchema = z.union([
     typedCameraDeviceDetailSchema,
     typedChimeDeviceDetailSchema,
     typedApplianceDeviceDetailSchema,
+    typedAirPurifierDeviceDetailSchema,
     typedUnknownDeviceDetailSchema,
   ]),
   baseTypedDeviceDetailSchema,
@@ -284,6 +294,7 @@ export type TypedSceneControllerDevice = z.infer<typeof typedSceneControllerDevi
 export type TypedCameraDevice = z.infer<typeof typedCameraDeviceSchema>
 export type TypedChimeDevice = z.infer<typeof typedChimeDeviceSchema>
 export type TypedApplianceDevice = z.infer<typeof typedApplianceDeviceSchema>
+export type TypedAirPurifierDevice = z.infer<typeof typedAirPurifierDeviceSchema>
 export type TypedUnknownDevice = z.infer<typeof typedUnknownDeviceSchema>
 export type TypedDeviceSummary = z.infer<typeof typedDeviceSummarySchema>
 
@@ -310,5 +321,6 @@ export type TypedSceneControllerDeviceDetail = z.infer<typeof typedSceneControll
 export type TypedCameraDeviceDetail = z.infer<typeof typedCameraDeviceDetailSchema>
 export type TypedChimeDeviceDetail = z.infer<typeof typedChimeDeviceDetailSchema>
 export type TypedApplianceDeviceDetail = z.infer<typeof typedApplianceDeviceDetailSchema>
+export type TypedAirPurifierDeviceDetail = z.infer<typeof typedAirPurifierDeviceDetailSchema>
 export type TypedUnknownDeviceDetail = z.infer<typeof typedUnknownDeviceDetailSchema>
 export type TypedDeviceDetail = z.infer<typeof typedDeviceDetailSchema>

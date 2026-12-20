@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Plugins;
@@ -34,6 +35,109 @@ public sealed class SupervisedInstanceManagerTests
 
     private void Answers(PoolOperationKind kind, PoolOperation answer) =>
         pooled.OperateAsync(owned, kind, Arg.Any<CancellationToken>()).Returns(Task.FromResult(answer));
+
+    private PluginInstanceManager Waiting(PluginRuntimeRecords records, FakeTimeProvider time) =>
+        SupervisionManagers.Build(records, pooled, time: time);
+
+    [Fact]
+    public async Task A_supervised_wait_nudges_the_pool_and_completes_once_the_instance_runs_the_target()
+    {
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        records.SetFinal(owned, Type, "1.0.0", InstanceStatus.Running);
+        var waiting = Waiting(records, new FakeTimeProvider());
+
+        var wait = waiting.WhenSupervisedRunsAsync(owned, "2.0.0", CancellationToken.None);
+
+        pooled.Received(1).Ensure();
+        wait.IsCompleted.Should().BeFalse();
+        records.SetFinal(owned, Type, "2.0.0", InstanceStatus.Running);
+        (await wait.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(new CallResult.Ok("2.0.0"));
+    }
+
+    [Fact]
+    public async Task A_supervised_wait_for_a_build_the_pool_never_runs_fails_naming_what_the_pool_runs_after_its_deadline()
+    {
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        records.SetFinal(owned, Type, "1.0.0", InstanceStatus.Running);
+        pooled.PoolOf(owned).Returns("pool-1");
+        var time = new FakeTimeProvider();
+        var waiting = Waiting(records, time);
+
+        var wait = waiting.WhenSupervisedRunsAsync(owned, "2.0.0", CancellationToken.None);
+        time.Advance(PluginInstanceManager.SupervisedRunWait);
+
+        var failed = (await wait.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Reason.Should().Be(
+            $"Plugin instance {owned} runs 1.0.0 in its pool, not 2.0.0, {PluginInstanceManager.SupervisedRunWait.TotalSeconds:0} seconds after the pool was asked for it; its pool supervisor carries on.");
+        failed.UnsettledPoolId.Should().Be("pool-1");
+    }
+
+    [Fact]
+    public async Task A_supervised_wait_for_an_instance_that_stands_faulted_appends_the_pools_fault_text()
+    {
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        records.SetFinal(owned, Type, "1.0.0", InstanceStatus.Running);
+        var time = new FakeTimeProvider();
+        var waiting = Waiting(records, time);
+        waiting.FaultedPlugins[owned] = new StandingFault(Type, "the build was refused");
+
+        var wait = waiting.WhenSupervisedRunsAsync(owned, "2.0.0", CancellationToken.None);
+        time.Advance(PluginInstanceManager.SupervisedRunWait);
+
+        var failed = (await wait.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Reason.Should().EndWith("its pool supervisor carries on. The pool reports: the build was refused");
+    }
+
+    [Fact]
+    public async Task A_supervised_wait_for_an_instance_the_pool_is_restarting_stays_open_until_it_runs_the_target()
+    {
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        records.SetFinal(owned, Type, "2.0.0", InstanceStatus.Starting);
+        var waiting = Waiting(records, new FakeTimeProvider());
+
+        var wait = waiting.WhenSupervisedRunsAsync(owned, "2.0.0", CancellationToken.None);
+
+        wait.IsCompleted.Should().BeFalse();
+        records.SetFinal(owned, Type, "2.0.0", InstanceStatus.Running);
+        (await wait.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(new CallResult.Ok("2.0.0"));
+    }
+
+    [Fact]
+    public async Task A_supervised_wait_that_the_caller_cancels_answers_cancelled()
+    {
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        records.SetFinal(owned, Type, "1.0.0", InstanceStatus.Running);
+        using var cancel = new CancellationTokenSource();
+        var wait = Waiting(records, new FakeTimeProvider()).WhenSupervisedRunsAsync(owned, "2.0.0", cancel.Token);
+
+        await cancel.CancelAsync();
+
+        (await wait.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeOfType<CallResult.Cancelled>();
+    }
+
+    [Fact]
+    public async Task A_supervised_wait_for_an_instance_that_is_not_running_is_not_applicable_and_does_not_nudge_the_pool()
+    {
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        records.SetFinal(owned, Type, "1.0.0", InstanceStatus.Stopped);
+
+        var result = await Waiting(records, new FakeTimeProvider()).WhenSupervisedRunsAsync(owned, "2.0.0", CancellationToken.None);
+
+        result.Should().BeOfType<CallResult.NotApplicable>();
+        pooled.DidNotReceive().Ensure();
+    }
+
+    [Fact]
+    public async Task A_supervised_wait_for_an_instance_already_at_the_target_completes_without_nudging_the_pool()
+    {
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        records.SetFinal(owned, Type, "2.0.0", InstanceStatus.Running);
+
+        var result = await Waiting(records, new FakeTimeProvider()).WhenSupervisedRunsAsync(owned, "2.0.0", CancellationToken.None);
+
+        result.Should().Be(new CallResult.Ok("2.0.0"));
+        pooled.DidNotReceive().Ensure();
+    }
 
     [Fact]
     public async Task A_start_of_an_instance_its_pool_supervisor_runs_waits_for_its_proxy_and_loads_nothing_in_process()

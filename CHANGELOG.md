@@ -72,6 +72,22 @@ Upgrading:
     instance can briefly run twice during a membership change, and a revoked pool ends on its next call
     ([known limitations](docs/architecture/security/known-limitations.md#operational-limitations)).
 
+- **Reeve SDK 1.10.0.** The host provides SDK 1.10.0, so a plugin whose manifest requires it installs. SDK 1.10.0 adds
+  the `AirPurifier` device type.
+- **Air purifiers.** An `AirPurifier` device reports its fan, air readings, air quality and the life left and change
+  indication of its HEPA and activated carbon filters, and takes the write-only verbs `reset_hepa_filter` and
+  `reset_carbon_filter`. The web application shows its fan controls, readings and filters with a reset for each filter,
+  and the mobile companion shows its power and air quality on the tile. A scene does not capture the verbs. The Matter
+  bridge exposes it as a Matter Air Purifier with filter monitoring and a sensor endpoint for its readings.
+
+## [1.6.0-alpha.3] - 2026-12-20
+
+An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
+1.6.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-alpha.3/CHANGELOG.md#unreleased)
+  lists.
+
 ## [1.6.0-alpha.2] - 2026-12-20
 
 An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
