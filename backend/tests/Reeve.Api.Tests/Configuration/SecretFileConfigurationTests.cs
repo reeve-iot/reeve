@@ -435,28 +435,28 @@ public sealed class SecretFileConfigurationTests
     [Fact]
     public void A_cluster_connection_never_borrows_the_database_password()
     {
-        using var env = new SecretEnvironment("Database__Password", "Cluster__Password", "ConnectionStrings__Cluster");
+        using var env = new SecretEnvironment("Database__Password", "ClusterStore__Password", "ConnectionStrings__ClusterStore");
         Environment.SetEnvironmentVariable("Database__Password", "db-literal");
-        Environment.SetEnvironmentVariable("Cluster__Password", null);
-        Environment.SetEnvironmentVariable("ConnectionStrings__Cluster", "Host=localhost;Database=reeve_cluster;Username=reeve_cluster;Password=");
+        Environment.SetEnvironmentVariable("ClusterStore__Password", null);
+        Environment.SetEnvironmentVariable("ConnectionStrings__ClusterStore", "Host=localhost;Database=reeve_cluster;Username=reeve_cluster;Password=");
         using var config = new ConfigurationManager();
         config.AddEnvironmentVariables();
         config.AddSecretFiles();
-        config["ConnectionStrings:Cluster"].Should().NotContain("db-literal");
+        config["ConnectionStrings:ClusterStore"].Should().NotContain("db-literal");
     }
 
     [Fact]
     public void The_cluster_password_goes_into_the_cluster_connection_only()
     {
-        using var env = new SecretEnvironment("Database__Password", "Cluster__Password", "ConnectionStrings__Cluster", "ConnectionStrings__PrimaryDatabase");
+        using var env = new SecretEnvironment("Database__Password", "ClusterStore__Password", "ConnectionStrings__ClusterStore", "ConnectionStrings__PrimaryDatabase");
         Environment.SetEnvironmentVariable("Database__Password", "db-literal");
-        Environment.SetEnvironmentVariable("Cluster__Password", "cluster-literal");
-        Environment.SetEnvironmentVariable("ConnectionStrings__Cluster", "Host=localhost;Database=reeve_cluster;Username=reeve_cluster;Password=");
+        Environment.SetEnvironmentVariable("ClusterStore__Password", "cluster-literal");
+        Environment.SetEnvironmentVariable("ConnectionStrings__ClusterStore", "Host=localhost;Database=reeve_cluster;Username=reeve_cluster;Password=");
         Environment.SetEnvironmentVariable("ConnectionStrings__PrimaryDatabase", "Host=localhost;Database=reeve;Username=reeve;Password=");
         using var config = new ConfigurationManager();
         config.AddEnvironmentVariables();
         config.AddSecretFiles();
-        config["ConnectionStrings:Cluster"].Should().Contain("Password=cluster-literal");
+        config["ConnectionStrings:ClusterStore"].Should().Contain("Password=cluster-literal");
         config["ConnectionStrings:PrimaryDatabase"].Should().Contain("Password=db-literal");
     }
 

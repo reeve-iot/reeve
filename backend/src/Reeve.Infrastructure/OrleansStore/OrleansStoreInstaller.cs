@@ -61,12 +61,26 @@ public sealed partial class OrleansStoreInstaller(
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await RequireSearchPathAsync(connection, cancellationToken).ConfigureAwait(false);
             return connection;
         }
         catch
         {
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
+        }
+    }
+
+    private static async Task RequireSearchPathAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        var searchPath = await ScalarAsync(connection, null, "SELECT current_setting('search_path')", cancellationToken)
+            .ConfigureAwait(false) as string;
+        if (searchPath is null || !searchPath.StartsWith(OrleansDatabaseOptions.SchemaName, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"The connection to the cluster store has the search path '{searchPath}' and not '{OrleansDatabaseOptions.SchemaName}'. "
+                + "A connection pooler between Reeve and PostgreSQL drops the startup parameter that sets it: connect to PostgreSQL "
+                + "directly, or configure the pooler to pass search_path through.");
         }
     }
 
@@ -119,8 +133,7 @@ public sealed partial class OrleansStoreInstaller(
         {
             throw new InvalidOperationException(
                 $"The role of the cluster database cannot create the schema '{OrleansDatabaseOptions.SchemaName}'. "
-                + $"Grant it CREATE on the database (GRANT CREATE ON DATABASE <database> TO <role>) or create the schema "
-                + $"yourself with that role as its owner (CREATE SCHEMA {OrleansDatabaseOptions.SchemaName} AUTHORIZATION <role>).",
+                + "Grant it CREATE on the database (GRANT CREATE ON DATABASE <database> TO <role>).",
                 ex);
         }
     }

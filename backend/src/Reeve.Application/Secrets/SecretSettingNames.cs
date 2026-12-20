@@ -6,7 +6,7 @@ public static class SecretSettingNames
 {
     public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "Database:Password", "Cluster:Password", "Redis:Password", "Authentication:Jwt:SigningKey",
+        "Database:Password", "ClusterStore:Password", "Redis:Password", "Authentication:Jwt:SigningKey",
         "Authentication:Oidc:StateSigningKey",
         "BootstrapAdmin:InitialPassword", "Metrics:BearerToken", "Plugins:GitHubToken",
         "Plugins:Pools:Default:Token",

@@ -208,6 +208,48 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_schema_that_existed_before_the_first_install_is_dropped_and_installed_again_by_a_version_change()
+    {
+        await ExecuteAsync("CREATE SCHEMA cluster; CREATE TABLE cluster.leftover (id int)");
+
+        var first = await Installer().EnsureAsync(First);
+        await ExecuteAsync("CREATE TABLE cluster.marker (id int)");
+        var second = await Installer().EnsureAsync(Second);
+
+        first.Should().Be(new OrleansStoreAction.Install());
+        second.Should().Be(new OrleansStoreAction.Recreate());
+        (await TableExistsAsync("cluster.leftover")).Should().BeFalse();
+        (await TableExistsAsync("cluster.marker")).Should().BeFalse();
+        (await TableExistsAsync("cluster.orleansmembershiptable")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_role_with_create_on_the_database_installs_and_recreates_the_store()
+    {
+        var role = $"reeve_cluster_it_role_{Guid.NewGuid():N}";
+        extraRoles.Add(role);
+        await ExecuteAsync($"CREATE ROLE \"{role}\" LOGIN PASSWORD 'p'; GRANT CREATE ON DATABASE \"{databaseName}\" TO \"{role}\"");
+        var connection = OrleansDatabaseOptions.InSchema(
+            $"Host={TestDbContextFactory.PostgresHost};Port={TestDbContextFactory.PostgresPort};Database={databaseName};Username={role};Password=p;Pooling=false");
+
+        var first = await Installer(connection).EnsureAsync(First);
+        var second = await Installer(connection).EnsureAsync(Second);
+
+        first.Should().Be(new OrleansStoreAction.Install());
+        second.Should().Be(new OrleansStoreAction.Recreate());
+        (await ScalarAsync("SELECT version FROM cluster.reeve_cluster_store")).Should().Be(Second.Value);
+    }
+
+    [Fact]
+    public async Task A_connection_whose_search_path_is_not_the_cluster_schema_is_refused_naming_the_pooler()
+    {
+        var ensure = () => Installer(StoreConnectionString).EnsureAsync(First);
+
+        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*search path*pooler*");
+        (await TableExistsAsync("public.orleansquery")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_role_that_cannot_create_the_schema_is_refused_in_plain_words()
     {
         var role = $"reeve_cluster_it_role_{Guid.NewGuid():N}";

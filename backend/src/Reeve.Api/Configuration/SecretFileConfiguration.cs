@@ -150,7 +150,7 @@ internal static class SecretFileConfiguration
         return contents;
     }
 
-    private const string ClusterConnectionKey = "ConnectionStrings:Cluster";
+    private const string ClusterConnectionKey = "ConnectionStrings:ClusterStore";
 
     private static void ApplyPasswords(ConfigurationManager configuration, Dictionary<string, string?> data,
         Dictionary<string, (string Form, string Value)> selected)
@@ -166,7 +166,7 @@ internal static class SecretFileConfiguration
                 data[key] = new NpgsqlConnectionStringBuilder(configuration[key]) { Password = databasePassword }.ConnectionString;
             }
         }
-        if (Password("Cluster:Password") is { } clusterPassword && !string.IsNullOrEmpty(configuration[ClusterConnectionKey]))
+        if (Password("ClusterStore:Password") is { } clusterPassword && !string.IsNullOrEmpty(configuration[ClusterConnectionKey]))
         {
             data[ClusterConnectionKey] = new NpgsqlConnectionStringBuilder(configuration[ClusterConnectionKey]) { Password = clusterPassword }.ConnectionString;
         }
