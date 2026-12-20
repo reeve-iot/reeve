@@ -2321,6 +2321,34 @@ describe('real backend declare order', () => {
     expect(screen.getByTestId('basic-device-state')).toHaveTextContent(word)
   })
 
+  it.each([
+    [true, 'good', 'On · Good'],
+    [true, 'very_poor', 'On · Very poor'],
+    [false, 'good', 'Off'],
+  ])('reads an air purifier (on=%s, air quality %s) as %s', (isOn, quality, line) => {
+    renderTile(
+      buildDevice({
+        deviceType: 'AirPurifier',
+        availabilityDescriptor: {
+          deviceType: 'AirPurifier',
+          capabilities: [
+            toggleCap('airpurifier.isOn', 'Is on'),
+            enumCap('airpurifier.airQuality', 'Air quality', ['good', 'fair', 'moderate', 'poor', 'very_poor', 'extremely_poor']),
+            { key: 'airpurifier.command', kind: CapabilityKind.Enum, controllable: true, label: 'Command', allowedTokens: ['reset_hepa_filter', 'reset_carbon_filter'], isCritical: false },
+          ],
+        },
+        canonicalState: {
+          'airpurifier.isOn': toggleState(isOn),
+          'airpurifier.airQuality': enumState(quality),
+        },
+      }),
+    )
+
+    const state = screen.getByTestId('basic-device-state')
+    expect(state).toHaveTextContent(line)
+    expect(state).not.toHaveTextContent('Reset')
+  })
+
   it('reads a running appliance as its operational state and the time left, never its command verbs', () => {
     renderTile(
       buildDevice({

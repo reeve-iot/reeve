@@ -50,6 +50,7 @@ declare module '@reeve-iot/workflow-core' {
     CameraDevice: true
     ChimeDevice: true
     ApplianceDevice: true
+    AirPurifierDevice: true
     OutletChannel: true
     SwitchChannel: true
     Room: true

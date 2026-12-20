@@ -132,7 +132,7 @@ const EMPTY_SUBJECT = {
   operator: 'eq',
 } as const satisfies Omit<StateChangeTriggerConfig, 'source'>
 
-const WRITE_ONLY_CAPABILITY_KEYS: ReadonlySet<string> = new Set(['chime.command', 'appliance.command'])
+const WRITE_ONLY_CAPABILITY_KEYS: ReadonlySet<string> = new Set(['chime.command', 'appliance.command', 'airpurifier.command'])
 
 function canonicalComparableCapabilities(
   device: TypedDeviceSummary | undefined,

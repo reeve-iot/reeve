@@ -9,7 +9,7 @@ export interface RoomDeviceGroup {
 
 const GROUPS: { key: string; label: string; categories: string[] }[] = [
   { key: 'lighting', label: 'Lighting', categories: ['Light'] },
-  { key: 'climate', label: 'Climate & comfort', categories: ['Climate', 'Valve', 'WaterHeater', 'Humidifier', 'Fan'] },
+  { key: 'climate', label: 'Climate & comfort', categories: ['Climate', 'Valve', 'WaterHeater', 'Humidifier', 'Fan', 'AirPurifier'] },
   { key: 'covers', label: 'Covers', categories: ['Cover'] },
   { key: 'plugs', label: 'Switches & plugs', categories: ['Switch', 'Outlet'] },
   { key: 'safety', label: 'Safety', categories: ['SmokeCoDetector', 'GasDetector', 'Siren', 'AlarmControlPanel', 'Camera'] },

@@ -9,6 +9,7 @@ import HubOutlinedIcon from '@mui/icons-material/HubOutlined'
 import BlindsOutlinedIcon from '@mui/icons-material/BlindsOutlined'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 import AirOutlinedIcon from '@mui/icons-material/AirOutlined'
+import BlurCircularOutlinedIcon from '@mui/icons-material/BlurCircularOutlined'
 import LocalFireDepartmentOutlinedIcon from '@mui/icons-material/LocalFireDepartmentOutlined'
 import GasMeterOutlinedIcon from '@mui/icons-material/GasMeterOutlined'
 import PlumbingOutlinedIcon from '@mui/icons-material/PlumbingOutlined'
@@ -51,6 +52,7 @@ export const DeviceCategory = {
   Camera: 'Camera',
   Chime: 'Chime',
   Appliance: 'Appliance',
+  AirPurifier: 'AirPurifier',
   Presence: 'Presence',
 } as const
 
@@ -124,6 +126,8 @@ function getCategoryLabel(key: string | null | undefined): string {
       return 'Chime'
     case DeviceCategory.Appliance:
       return 'Appliance'
+    case DeviceCategory.AirPurifier:
+      return 'Air purifier'
     case DeviceCategory.Presence:
       return 'Presence'
     default:
@@ -158,6 +162,7 @@ const CATEGORY_ICONS: Record<DeviceCategoryKey, ComponentType<SvgIconProps>> = {
   [DeviceCategory.Camera]: VideocamOutlinedIcon,
   [DeviceCategory.Chime]: NotificationsActiveOutlinedIcon,
   [DeviceCategory.Appliance]: KitchenOutlinedIcon,
+  [DeviceCategory.AirPurifier]: BlurCircularOutlinedIcon,
   [DeviceCategory.Presence]: SmartphoneOutlinedIcon,
   [DeviceCategory.Unknown]: DeviceUnknownOutlinedIcon,
 }

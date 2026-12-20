@@ -22,6 +22,7 @@ import type {
   TypedSirenDevice,
   TypedChimeDevice,
   TypedApplianceDevice,
+  TypedAirPurifierDevice,
   TypedSmokeCoDetectorDevice,
   TypedSwitchDevice,
   TypedVacuumDevice,
@@ -48,6 +49,7 @@ import { ValveDeviceControl } from './controls/ValveDeviceControl'
 import { SirenDeviceControl } from './controls/SirenDeviceControl'
 import { ChimeDeviceControl } from './controls/ChimeDeviceControl'
 import { ApplianceDeviceControl } from './controls/ApplianceDeviceControl'
+import { AirPurifierDeviceControl } from './controls/AirPurifierDeviceControl'
 import { HumidifierDeviceControl } from './controls/HumidifierDeviceControl'
 import { WaterHeaterDeviceControl } from './controls/WaterHeaterDeviceControl'
 import { VacuumDeviceControl } from './controls/VacuumDeviceControl'
@@ -220,6 +222,14 @@ export function DeviceControlPanel({
         return (
           <ApplianceDeviceControl
             device={device as TypedApplianceDevice}
+            canControl={canControl}
+            compact={compact}
+          />
+        )
+      case DeviceCategory.AirPurifier:
+        return (
+          <AirPurifierDeviceControl
+            device={device as TypedAirPurifierDevice}
             canControl={canControl}
             compact={compact}
           />

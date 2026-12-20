@@ -35,6 +35,7 @@ import BubbleChartOutlined from '@mui/icons-material/BubbleChartOutlined'
 import HealthAndSafetyOutlined from '@mui/icons-material/HealthAndSafetyOutlined'
 import SellOutlined from '@mui/icons-material/SellOutlined'
 import TimerOutlined from '@mui/icons-material/TimerOutlined'
+import FilterAltOutlined from '@mui/icons-material/FilterAltOutlined'
 
 import { CapabilityKind } from '../../../contracts/capabilityAvailability'
 import { numberValue, toggleValue, formatCanonicalNumber } from './capabilityRendering'
@@ -95,6 +96,14 @@ function airQualityIndexTone(entry: CapabilityModelEntry): TileColors {
   if (v <= 100) return MODERATE
   if (v <= 150) return POOR
   return BAD
+}
+
+function filterLifeTone(entry: CapabilityModelEntry): TileColors {
+  const v = numberValue(entry)
+  if (v == null) return DISABLED
+  if (v <= 10) return BAD
+  if (v <= 25) return MODERATE
+  return OK
 }
 
 function soilMoistureTone(entry: CapabilityModelEntry): TileColors {
@@ -205,7 +214,7 @@ export const GROUP_LABELS: Record<SensorGroup, string> = {
   device: 'Device',
 }
 
-export const SENSOR_TREATMENTS: Record<string, SensorTreatment> = {
+const SENSOR_KEY_TREATMENTS: Record<string, SensorTreatment> = {
   'sensor.temperature': {
     group: 'environment',
     label: 'Temperature',
@@ -413,6 +422,21 @@ export const SENSOR_TREATMENTS: Record<string, SensorTreatment> = {
     tone: () => NEUTRAL,
   },
 
+  'airpurifier.hepaFilterLife': {
+    group: 'device',
+    label: 'HEPA filter',
+    icon: FilterAltOutlined,
+    format: numFmt,
+    tone: filterLifeTone,
+  },
+  'airpurifier.carbonFilterLife': {
+    group: 'device',
+    label: 'Carbon filter',
+    icon: FilterAltOutlined,
+    format: numFmt,
+    tone: filterLifeTone,
+  },
+
   'sensor.contactOpen': {
     group: 'security',
     label: 'Contact',
@@ -516,6 +540,25 @@ export const SENSOR_TREATMENTS: Record<string, SensorTreatment> = {
     },
     tone: () => NEUTRAL,
   },
+}
+
+const AIR_PURIFIER_READING_NAMES = [
+  'temperature',
+  'humidity',
+  'co2',
+  'voc',
+  'pm1',
+  'pm25',
+  'pm10',
+  'formaldehyde',
+  'airQualityIndex',
+] as const
+
+export const SENSOR_TREATMENTS: Record<string, SensorTreatment> = {
+  ...SENSOR_KEY_TREATMENTS,
+  ...Object.fromEntries(
+    AIR_PURIFIER_READING_NAMES.map((name) => [`airpurifier.${name}`, SENSOR_KEY_TREATMENTS[`sensor.${name}`]]),
+  ),
 }
 
 function treatmentFor(metricName: string): SensorTreatment | undefined {
