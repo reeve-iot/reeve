@@ -2369,8 +2369,15 @@ scope](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance). An unin
 retirement of native blocks ([an uninstall retires a native plugin's
 blocks](#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)), which starts only for a type with
 registered blocks, and releases the type's context in the pool for every pooled type, whether or not it has blocks:
-`IPooledTypeRelease` forgets the type's owner, starts the release in every connected pool (`IPoolSupervisorGrain.ReleaseType`, which runs the pool's `plugin.type.release`) and does not wait for it, and a release that
-fails is logged as a warning naming the type, so the context then stays loaded until the pool restarts. The pool
+`IPooledTypeRelease` forgets the type's owner, starts the release in every connected pool (`IPoolSupervisorGrain.ReleaseType`) and does not wait for it, and a release that
+fails is logged as a warning naming the type, so the context then stays loaded until the pool restarts. The supervisor
+reaches every active silo of the pool: it reads the active silos from the cluster's membership and asks, for each, the
+release grain keyed by that silo's address (`ISiloTypeReleaseGrain`), which a placement director puts on the silo its key
+names and which runs the release of the silo's own type host. A silo that has left the membership by the time it answers
+holds nothing to release and is logged as departed; a silo that is still active and does not confirm the release within
+`PoolDeadlines.Teardown`, or refuses it, makes the call fail naming how many silos were not released, and the supervisor
+logs each of them. An older silo that has no release grain is such a silo, so during a rolling update of a pool the
+call fails and that silo keeps the type until it is replaced. The pool
 retires a released context when its last scope closes, so an execution still running ends on it.
 
 A run that is still going when its plugin is uninstalled keeps the scope it already holds for the type: its blocks of
@@ -2675,6 +2682,8 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | The pool arms, fires, stops and disposes a trigger, with its lifetime token, its payload rules and its stop order | `TriggerTypeEndpointsTests`, `PoolTriggerArmTests` |
 | The pool activates a subscriber and delivers to it | `AlertTypeEndpointsTests` |
 | The pool's locator returns the running output instances of the caller's own type, as the plugin objects, to an instance and to a type scope without a grant | `PoolOutputPluginLocatorTests` |
+| The locator of a type scope lists the running outputs of the type on every silo of the pool, the remote ones as forwarding plugin objects, and leaves out an instance that the pool cannot reach | `PoolWideOutputPluginLocatorTests`, `PoolWideSilosTests` |
+| A release of a type reaches every active silo, a silo that left is departed, and a silo that stays active without releasing fails the call | `TypeReleaseFanOutTests`, `PoolWideSilosTests` |
 | A lost arm is stopped, disposed and started again in one pass | `TriggerLostArmTests`, `TriggerLoopTests` |
 | A scope grain answers open for its binding only while it holds it, an empty activation answers not open, a pool that cannot be asked is not open, and a scope whose home refused its binding is closed by its grain | `GrainTypeScopesTests` (the grain half: a refused binding closes its scope and later probes answer not held), `ObserverHostCallerTests` (the marking half: only an `instance_unknown` answer of the home marks the binding). No test drives the two together through a real home |
 | A pooled type's trigger lies in the leader lane and is armed by the leader loop only | `TriggerLanesTests`, `TriggerLoopTests` |
@@ -2976,9 +2985,16 @@ files digest. The backend names the gated facades the host services of the bindi
 creates the instance or opens the scope. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade
 name is among them and `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the
 backend. The pool creates a stub at the first call, answers the same object afterwards and disposes it with the host
-services. The interface `IOutputPluginLocator` needs no grant and is answered by the pool itself for an instance and for
-a type scope: it reads the pool's instance table at each call and returns the plugin objects of the running instances of
-the caller's own plugin type, an instance pinned to another version of the type included. Unlike the backend's locator
+services. The interface `IOutputPluginLocator` needs no grant and is answered by the pool itself. For an instance and for
+a step it reads the pool's instance table at each call and returns the plugin objects of the running instances of the
+caller's own plugin type that run in the same silo, an instance pinned to another version of the type included. For a type
+scope it lists the running output instances of the caller's own plugin type on every silo of the pool: the instances of
+its own silo as the plugin objects, and each instance that the pool supervisor observes running on another silo as an
+object that forwards `INotificationSink` calls to it through the instance's grain, after a health call to that grain has
+shown it running. An instance whose call fails (a silo that has just left, an instance that stopped since the
+observation) is left out, as an instance that does not run is, and a pool whose supervisor cannot be asked fails the whole
+call with `session_ended` or `deadline_exceeded`, because a partial list would pass for the whole one. The forwarding
+object refuses `StartAsync` and `StopAsync`, which belong to the pool. Unlike the backend's locator
 it asks neither whether the replica is eligible nor whether an instance is admitted to dispatch, so on a fenced replica
 it still returns the instances that run in its pool. `IHostTlsTrust` (facade `tls.trust`) is carried whatever the grant,
 for every binding whose host services hold it (those of an instance always do), and `IHttpEgress` when the grant holds
@@ -3005,7 +3021,7 @@ connection lease](#a-pooled-plugins-connection-lease-is-answered-in-the-pool) de
 | `peers` | `IPeerPluginInvoke` | `peers.list`, `peers.invoke` |
 | `storage` | `IObjectStorageAccess` | `storage.exists`, `storage.metadata`, `storage.delete`, `storage.limits`, `storage.put`, `storage.read.*`, `storage.write.*`, `storage.list.*`, `storage.close` ([handles and object storage](#a-pooled-instances-handles-and-object-storage)) |
 | `connection.ownership` | `IPluginConnectionOwnership` | `lease.acquire`, `lease.check`, `lease.release`, `holder.command`, `holder.typed-command`, `holder.resync` |
-| none | `IOutputPluginLocator` | none: the pool answers it from its own instances |
+| none | `IOutputPluginLocator` | none: the pool answers it from its instances |
 
 Every instance holds `workloads.endpoints`; the other facades follow the grant, and `connection.ownership` needs no
 permission and belongs to an instance only: the grant of a [type

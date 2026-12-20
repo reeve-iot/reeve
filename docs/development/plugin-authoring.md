@@ -322,13 +322,15 @@ A request reaches a running instance of the type whose grant includes `http.endp
 Fetch a gated capability from the bag and degrade when it is absent. Never catch an exception to discover a denial. The baseline capabilities are always present and need no declaration: logger, audit sink, own-device event sink, private memory cache, issue registry, instance-scoped data protector, replica id and connection-ownership lease.
 
 `IOutputPluginLocator` is present in every facade and returns only the running output instances of your own plugin type:
-the instance's type, or the type your manifest declares for a type-level part such as an alert subscriber, that run in
-your own pool process. A second plugin type exported from the same assembly is another type and is not returned, and the
+the instance's type, or the type your manifest declares for a type-level part such as an alert subscriber. The locator of
+an instance lists those that run in your own pool process; the locator of a type-level part lists those of every replica
+of the pool. A second plugin type exported from the same assembly is another type and is not returned, and the
 parts of an assembly installed without a manifest belong to its file name, so their locator returns nothing. To reach
 another plugin type, use `IPeerPluginInvoke`, which the `plugins.invoke` grant gates.
 
-The locator returns the running instances themselves, which live in the same pool process as your
-subscriber but in another load context: use them inside the delivery that located them and do not keep them, and
+The locator returns the running instances themselves when they live in the same pool process as your
+subscriber, but in another load context, and an object that forwards the calls of the SDK interfaces to the instance when
+it runs on another replica of the pool (an instance that cannot be reached is left out): use them inside the delivery that located them and do not keep them, and
 cross to them only through SDK interfaces such as `INotificationSink`, never by casting to a type of your own assembly.
 An instance pinned to another version of the type is returned too; to pick instances by class, compare
 `GetType().FullName`. The locator does not check whether the replica is eligible, so on
