@@ -21,7 +21,6 @@ interface PoolView {
   since: string | null
   isDefault: boolean
   applicationId: string | null
-  replicaId: string | null
   types: Array<{ pluginTypeId: string; instances: Array<{ runningPoolId: string | null }> }> | null
 }
 
@@ -98,8 +97,9 @@ test.describe('plugin pools deployed by Reeve', () => {
 
     await deployPoolInPanel(page, poolId)
     await expectPoolConnected(api, poolId, true)
-    const firstProcess = (await readPools(api)).find((pool) => pool.id === poolId)?.replicaId ?? null
-    expect(firstProcess).not.toBeNull()
+    const firstSince = (await readPools(api)).find((pool) => pool.id === poolId)?.since ?? null
+    expect(firstSince).not.toBeNull()
+    const firstSinceTime = Date.parse(firstSince as string)
 
     await page.getByTestId(`pool-${poolId}`).getByRole('button', { name: /^New token for / }).click({ timeout: POLL_TIMEOUT_MS })
     const answered = page.waitForResponse((response) =>
@@ -112,7 +112,7 @@ test.describe('plugin pools deployed by Reeve', () => {
     await expect
       .poll(async () => {
         const pool = (await readPools(api)).find((candidate) => candidate.id === poolId)
-        return pool?.connected === true && pool.replicaId !== firstProcess
+        return pool?.connected === true && pool.since !== null && Date.parse(pool.since) > firstSinceTime
       }, { timeout: DEPLOY_TIMEOUT_MS })
       .toBe(true)
   })
