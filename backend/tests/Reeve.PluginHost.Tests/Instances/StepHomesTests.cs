@@ -137,6 +137,18 @@ public sealed class StepHomesTests
     }
 
     [Fact]
+    public void A_lent_home_that_is_no_longer_live_is_already_lost_for_whoever_asks_after_membership_settled()
+    {
+        var homes = new BindingHomes();
+        var binding = Guid.NewGuid();
+        using var loan = homes.Lend(binding, "r1", "i1");
+
+        homes.Settle(new Dictionary<string, string> { ["r2"] = "i2" });
+
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_step_of_a_scope_with_a_home_knows_the_home_only_while_its_services_are_open()
     {
         var homes = new BindingHomes();
