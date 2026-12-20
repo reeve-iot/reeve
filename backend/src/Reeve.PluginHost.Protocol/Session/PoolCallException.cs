@@ -48,7 +48,6 @@ public static class PoolCallLimits
     public const int MaxOutstandingPerOwner = 16;
     public const int MaxOutstandingPerWork = 32;
     public const int MaxUrgentOutstanding = 8;
-    public const int MaxReservedOutstanding = 4;
     public const int MaxQueuedPerOwner = 1024;
     public const int MaxErrorCodeLength = 128;
     public const int MaxErrorMessageLength = 2048;

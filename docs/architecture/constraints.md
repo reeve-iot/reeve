@@ -494,8 +494,7 @@ plugin type (`PoolOwners`), has at most 16 outstanding calls in each direction, 
 long call cannot take the places of other owners. A block of a run that a script started is refused with
 `plugin-block-nested-places-taken` when every one of the 16 block places of its type, or of the 32 block places all types
 share, on the replica that runs the workflow is taken, instead
-of queueing behind the blocks that wait for it. A call has one of three classes: ordinary, urgent (8 places) or reserved (4 places), and no call
-of the pool's protocol uses the reserved class.
+of queueing behind the blocks that wait for it. A call has one of two classes: ordinary or urgent (8 places).
 
 ### The pool never resolves a name it sends to the proxy
 
@@ -912,11 +911,11 @@ Rate limits are not a cluster primitive. The named policies and the failed-login
 
 ### A request to another replica goes through the relay port, sealed
 
-A request one replica sends another (a flow step or end, a redescribe, the replica logs, the recovery restart or a plugin's holder call) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask. A request for a keyed resource's owner goes through `IOwnerRouter`, sealed as every relay request is, and its callers map the router's three results (`Ran`, `NotRun`, `Unconfirmed`) instead of reading the library's outcomes.
+A request one replica sends another (a flow step or end, a redescribe, the replica logs, the recovery restart or a plugin's holder call) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask.
 
 The library writes requests and answers to Redis in plain text, so they are sealed with ASP.NET Data Protection under the purpose `Reeve.ReplicaRequestRelay` before they reach Redis. A handler's failure reaches the library with no text.
 
-`ReplicaRunning` alone decides whether a replica runs, because the library never deletes a member row. A target that is not running is not asked. A process-addressed send names its process, and the target answers `gone` if its own process differs. `SendWithoutRosterAsync` is the variant for a caller whose own table already decided that the process is a counted member: it skips the roster read and keeps the process check. No caller uses it today. A flow is adopted only when its owner's process is gone, never on a roster fault or an unanswered ask, because a fenced replica is readmitted and its flows wait. Code that a unit or job handler can reach takes `IClusterAsk` lazily, because an eager one creates a dependency cycle that deadlocks host start without an exception.
+`ReplicaRunning` alone decides whether a replica runs, because the library never deletes a member row. A target that is not running is not asked. A process-addressed send names its process, and the target answers `gone` if its own process differs. A flow is adopted only when its owner's process is gone, never on a roster fault or an unanswered ask, because a fenced replica is readmitted and its flows wait. Code that a unit or job handler can reach takes `IClusterAsk` lazily, because an eager one creates a dependency cycle that deadlocks host start without an exception.
 
 ### Every process has one replica id and a role that can read replication
 

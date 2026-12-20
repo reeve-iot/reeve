@@ -15,15 +15,15 @@ internal sealed partial class PluginFilesHostEndpoints(IPluginFileLists lists, F
     [SingleNodeState("The newest list this process computed for each build path a loaded plugin type has now, so that the reads of one fetch do not list the build again; a path the type no longer has is dropped at the next request for the type. A peer replica computes its own, and a restarted process computes again on the next list.")]
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, PluginFileList>> computed = new(StringComparer.OrdinalIgnoreCase);
 
-    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers handlers, PoolReplicaId replicaId)
     {
         var json = PoolPluginJson.Default;
-        session.Handle(
+        handlers.Handle(
             PluginFilesTargets.List,
             json.PluginFilesListRequest,
             json.PluginFilesListResponse,
             (request, _, cancellationToken) => ListAsync(replicaId, request, cancellationToken));
-        session.Handle(
+        handlers.Handle(
             PluginFilesTargets.Read,
             json.PluginFileReadRequest,
             json.PluginFileChunk,

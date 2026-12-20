@@ -7,11 +7,11 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class ObservationEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(IPoolHandlers session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
-        session.Handle(
+        handlers.Handle(
             AdapterTargets.Observe,
             json.ObserveRequest,
             empty,
@@ -22,7 +22,7 @@ internal sealed class ObservationEndpoints : IPoolInstanceEndpoints
                 await instances.InvokePluginAsync(request.InstanceId, async token => await consumer.ObserveAsync(observation, token).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
                 return new PoolEmpty();
             });
-        session.Handle(
+        handlers.Handle(
             AdapterTargets.Gap,
             json.ObservationGapRequest,
             empty,
@@ -33,7 +33,7 @@ internal sealed class ObservationEndpoints : IPoolInstanceEndpoints
                 await instances.InvokePluginAsync(request.InstanceId, async token => await consumer.OnObservationGapAsync(gap, token).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
                 return new PoolEmpty();
             });
-        session.Handle(
+        handlers.Handle(
             AdapterTargets.CheckpointCreate,
             json.CheckpointRequest,
             json.CheckpointAnswer,
@@ -49,7 +49,7 @@ internal sealed class ObservationEndpoints : IPoolInstanceEndpoints
                     },
                     cancellationToken).ConfigureAwait(false);
             });
-        session.Handle(
+        handlers.Handle(
             AdapterTargets.CheckpointRestore,
             json.CheckpointRestoreRequest,
             empty,

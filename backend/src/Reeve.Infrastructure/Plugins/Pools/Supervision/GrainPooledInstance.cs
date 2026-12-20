@@ -77,7 +77,7 @@ internal sealed class GrainPooledInstance : PooledInstance
         var facts = JsonSerializer.Deserialize(running.Facts.Span, PoolPluginJson.Default.InstanceFacts)
             ?? throw new InvalidOperationException("The observed facts of a running instance are empty.");
         var contracts = running.Contracts.ToHashSet(StringComparer.Ordinal);
-        exposure = PooledExposure.Build(this, new InstanceCapabilities([.. contracts], facts), contracts, () => webRtc(this), remote: true);
+        exposure = PooledExposure.Build(this, new InstanceCapabilities([.. contracts], facts), contracts, () => webRtc(this));
     }
 
     public long Incarnation { get; }

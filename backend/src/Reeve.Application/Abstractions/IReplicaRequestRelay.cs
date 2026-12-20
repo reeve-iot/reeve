@@ -41,9 +41,6 @@ public interface IReplicaRequestRelay
     Task<ReplicaRelayOutcome> SendAsync(
         ReplicaProcess target, string kind, string payload, TimeSpan answerBudget, TimeSpan takeBudget, CancellationToken cancellationToken);
 
-    Task<ReplicaRelayOutcome> SendWithoutRosterAsync(
-        ReplicaProcess target, string kind, string payload, TimeSpan answerBudget, TimeSpan takeBudget, CancellationToken cancellationToken);
-
     Task<ReplicaRelayOutcome> SendToReplicaAsync(
         string replicaId, string kind, string payload, TimeSpan answerBudget, CancellationToken cancellationToken);
 

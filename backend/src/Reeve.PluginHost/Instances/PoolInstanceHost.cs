@@ -45,57 +45,57 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
 
     internal Action<PluginLoadContext>? ContextCreated { get; init; }
 
-    public void Register(IPoolHandlers session)
+    public void Register(IPoolHandlers handlers)
     {
         var empty = PoolProtocolJson.Default.PoolEmpty;
         var instance = PoolPluginJson.Default.InstanceRef;
         var health = PoolPluginJson.Default.PluginHealthReport;
 
-        session.Handle(
+        handlers.Handle(
             LifecycleTargets.Describe,
             PoolPluginJson.Default.DescribeTypeRequest,
             PoolPluginJson.Default.PluginTypeDescriptor,
             (request, _, token) => DescribeAsync(request, token));
-        session.Handle(LifecycleTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (request, _, token) => CreateAsync(request, token));
-        session.Handle(LifecycleTargets.Start, instance, PoolPluginJson.Default.StartInstanceResponse, (request, _, token) => StartInstanceAsync(request.InstanceId, token));
-        session.Handle(LifecycleTargets.Menu, instance, PoolPluginJson.Default.InstanceMenu, (request, _, token) => Find(request.InstanceId).MenuAsync(token));
-        session.Handle(LifecycleTargets.Stop, instance, empty, async (request, _, token) =>
+        handlers.Handle(LifecycleTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (request, _, token) => CreateAsync(request, token));
+        handlers.Handle(LifecycleTargets.Start, instance, PoolPluginJson.Default.StartInstanceResponse, (request, _, token) => StartInstanceAsync(request.InstanceId, token));
+        handlers.Handle(LifecycleTargets.Menu, instance, PoolPluginJson.Default.InstanceMenu, (request, _, token) => Find(request.InstanceId).MenuAsync(token));
+        handlers.Handle(LifecycleTargets.Stop, instance, empty, async (request, _, token) =>
         {
             await Find(request.InstanceId).StopAsync(token).ConfigureAwait(false);
             return new PoolEmpty();
         });
-        session.Handle(LifecycleTargets.Dispose, instance, empty, async (request, _, token) =>
+        handlers.Handle(LifecycleTargets.Dispose, instance, empty, async (request, _, token) =>
         {
             await DisposeInstanceAsync(request.InstanceId, token).ConfigureAwait(false);
             return new PoolEmpty();
         });
-        session.Handle(LifecycleTargets.Health, instance, health, (request, _, token) => HealthOfAsync(request.InstanceId, token));
-        session.Handle(InputTargets.Resync, PoolPluginJson.Default.ResyncRequest, empty, async (request, _, token) =>
+        handlers.Handle(LifecycleTargets.Health, instance, health, (request, _, token) => HealthOfAsync(request.InstanceId, token));
+        handlers.Handle(InputTargets.Resync, PoolPluginJson.Default.ResyncRequest, empty, async (request, _, token) =>
         {
             await Find(request.InstanceId).ResyncAsync(token).ConfigureAwait(false);
             return new PoolEmpty();
         });
-        session.Handle(InputTargets.Command, PoolPluginJson.Default.RawCommandRequest, empty, async (request, _, token) =>
+        handlers.Handle(InputTargets.Command, PoolPluginJson.Default.RawCommandRequest, empty, async (request, _, token) =>
         {
             await Find(request.InstanceId).CommandAsync(request, token).ConfigureAwait(false);
             return new PoolEmpty();
         });
-        session.Handle(InputTargets.TypedCommand, PoolPluginJson.Default.TypedCommandRequest, empty, async (request, _, token) =>
+        handlers.Handle(InputTargets.TypedCommand, PoolPluginJson.Default.TypedCommandRequest, empty, async (request, _, token) =>
         {
             await Find(request.InstanceId).TypedCommandAsync(request, token).ConfigureAwait(false);
             return new PoolEmpty();
         });
-        session.Handle(
+        handlers.Handle(
             InputTargets.Redescribe,
             PoolPluginJson.Default.RedescribeRequest,
             PoolPluginJson.Default.RedescribeAnswer,
             (request, _, token) => Find(request.InstanceId).RedescribeAsync(request, token));
-        session.Handle(SinkTargets.Notify, PoolPluginJson.Default.NotifyRequest, empty, async (request, _, token) =>
+        handlers.Handle(SinkTargets.Notify, PoolPluginJson.Default.NotifyRequest, empty, async (request, _, token) =>
         {
             await Find(request.InstanceId).NotifyAsync(request, token).ConfigureAwait(false);
             return new PoolEmpty();
         });
-        session.Handle(
+        handlers.Handle(
             SinkTargets.TestNotify,
             PoolPluginJson.Default.NotifyRequest,
             PoolPluginJson.Default.TestNotifyResponse,

@@ -9,12 +9,12 @@ internal sealed class PeerHostEndpoints(HostEndpoints endpoints) : IPoolHostEndp
 {
     public const int MaxPluginTypeIdLength = 512;
 
-    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers handlers, PoolReplicaId replicaId)
     {
         var json = PoolPluginJson.Default;
 
-        endpoints.Handle(session, replicaId, PeerTargets.List, json.InstanceRef, json.PeerListResponse, request => request.InstanceId, ListAsync);
-        endpoints.Handle(session, replicaId, PeerTargets.Invoke, json.PeerInvokeRequest, json.PeerInvokeResponse, request => request.InstanceId, InvokeAsync);
+        endpoints.Handle(handlers, replicaId, PeerTargets.List, json.InstanceRef, json.PeerListResponse, request => request.InstanceId, ListAsync);
+        endpoints.Handle(handlers, replicaId, PeerTargets.Invoke, json.PeerInvokeRequest, json.PeerInvokeResponse, request => request.InstanceId, InvokeAsync);
     }
 
     private static Task<PeerListResponse> ListAsync(PooledBinding binding, InstanceRef request, CancellationToken cancellationToken) =>

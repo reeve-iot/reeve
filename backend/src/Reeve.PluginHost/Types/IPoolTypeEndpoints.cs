@@ -5,5 +5,5 @@ namespace Reeve.PluginHost.Types;
 
 internal interface IPoolTypeEndpoints
 {
-    void Register(IPoolHandlers session, PoolTypeHost types, PoolInstanceHost instances);
+    void Register(IPoolHandlers handlers, PoolTypeHost types, PoolInstanceHost instances);
 }

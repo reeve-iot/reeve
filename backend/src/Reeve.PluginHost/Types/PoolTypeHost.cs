@@ -64,20 +64,20 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
         }
     }
 
-    public void Register(IPoolHandlers session)
+    public void Register(IPoolHandlers handlers)
     {
         var empty = PoolProtocolJson.Default.PoolEmpty;
-        session.Handle(ScopeTargets.Open, PoolPluginJson.Default.OpenScopeRequest, empty, async (request, _, cancellationToken) =>
+        handlers.Handle(ScopeTargets.Open, PoolPluginJson.Default.OpenScopeRequest, empty, async (request, _, cancellationToken) =>
         {
             await OpenAsync(request, cancellationToken).ConfigureAwait(false);
             return new PoolEmpty();
         });
-        session.Handle(ScopeTargets.Close, PoolPluginJson.Default.ScopeRef, empty, async (request, _, token) =>
+        handlers.Handle(ScopeTargets.Close, PoolPluginJson.Default.ScopeRef, empty, async (request, _, token) =>
         {
             await CloseAsync(request.BindingId, new TeardownClock(PoolDeadlines.Teardown, timeProvider), token).ConfigureAwait(false);
             return new PoolEmpty();
         });
-        session.Handle(ScopeTargets.Release, PoolPluginJson.Default.TypeReleaseRequest, empty, (request, _, _) =>
+        handlers.Handle(ScopeTargets.Release, PoolPluginJson.Default.TypeReleaseRequest, empty, (request, _, _) =>
         {
             Release(request.PluginTypeId);
             return Task.FromResult(new PoolEmpty());
@@ -132,13 +132,13 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
     }
 
     internal void Handle<TRequest, TResponse>(
-        IPoolHandlers session,
+        IPoolHandlers handlers,
         string target,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
         Func<PoolTypeScope, TRequest, CancellationToken, Task<TResponse>> handler,
         Func<Exception, PoolCallException?>? faultOf = null) =>
-        session.Handle(target, requestInfo, responseInfo, (request, context, cancellationToken) =>
+        handlers.Handle(target, requestInfo, responseInfo, (request, context, cancellationToken) =>
         {
             var scope = Begin(context);
             return PluginCalls.RunAsync(

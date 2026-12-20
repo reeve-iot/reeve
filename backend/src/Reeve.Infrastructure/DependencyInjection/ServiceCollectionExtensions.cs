@@ -302,8 +302,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay>(
             sp, new Lazy<Reeve.Cluster.IClusterAsk>(() => sp.GetRequiredService<Reeve.Cluster.IClusterAsk>()), TimeProvider.System));
         services.AddSingleton<IReplicaRequestRelay>(sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay>());
-        services.AddSingleton<IOwnerRouter>(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Cluster.ClusterOwnerRouter>(
-            sp, new Lazy<Reeve.Cluster.IClusterAsk>(() => sp.GetRequiredService<Reeve.Cluster.IClusterAsk>())));
 
         services.AddSingleton<Reeve.Infrastructure.Cluster.ReplicaEligibility>();
 

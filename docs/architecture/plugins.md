@@ -1258,15 +1258,14 @@ bound or token, so a getter that never returns is entered once and holds one poo
 A host call that waits on its binding's lane holds one of the backend's inbound slots; a backend replica accepts 64 inbound
 calls from one pool at a time (`MaxConcurrentInbound`) and answers the 65th `busy`. A call that was cancelled, or whose deadline
 passed while it waited, keeps its slot until it reaches the head of its lane. Each side therefore keeps at most 48 of
-its own requests outstanding (`MaxOutstanding`) and, beside them, at most 8 urgent ones (`MaxUrgentOutstanding`) and at
-most 4 reserved ones (`MaxReservedOutstanding`). Of the 48, at most 32 are for one kind of work
+its own requests outstanding (`MaxOutstanding`) and, beside them, at most 8 urgent ones (`MaxUrgentOutstanding`). Of the 48, at most 32 are for one kind of work
 (`MaxOutstandingPerWork`). The dispatcher frees the inbound slot of a call when its handler has ended, before it writes the
 response, so a caller that sends its next request as soon as it reads a response is never refused for a slot the
-finished call still held. The sum, 60, stays below the other side's 64 slots, and the 4 that are spare are for the calls
+finished call still held. The sum, 56, stays below the other side's 64 slots, and the 8 that are spare are for the calls
 whose slots the other side still holds when the caller has already freed its own: the caller frees the slot of a
 cancelled call or of a call whose deadline passed at once, while the other side keeps the slot until that call's handler
 has ended. When the other side holds more such calls than the spare slots cover, a call that the gate admitted can be
-answered `busy`, and an urgent call has no retry. A gate refuses a limit whose sum with the urgent and the reserved
+answered `busy`, and an urgent call has no retry. A gate refuses a limit whose sum with the urgent
 limit would reach the other side's 64. At most 16 of the 48 are for one owner, so that an owner with many slow calls
 cannot take every slot from the others. There is one owner per unit of plugin code, and every owner string comes from
 `PoolOwners` in the protocol library: `PoolOwners.Instance` makes `instance:` and the instance id in `N` format, and
@@ -1287,7 +1286,7 @@ calls; `PooledScope.CallAsync` takes the word and forms the owner and the work f
 with a work only while fewer than 32 calls of that work are outstanding, whichever owners they belong to, and counts by
 the work without parsing an owner string. A call held back by its work waits in its owner's queue with its deadline, and
 its owner does not hold back the owners behind it; when a call of that work ends, the owners waiting on it start in
-turn, one call each, in the order in which they wait. Urgent and reserved calls ignore the work.
+turn, one call each, in the order in which they wait. Urgent calls ignore the work.
 
 The arm and the stop of a trigger and the activation and the delivery of an alert subscriber carry the plain `type:<id>`
 owner and share its 16 places with the type's host calls; each of them has a deadline, and a scope holds one arm or one
@@ -1313,10 +1312,7 @@ costs neither unbounded memory nor the calls of other owners. A freed slot goes 
 and room to run in turn, one call each, the owner after the one served last first, so one owner's calls start in the
 order they were made and a deep backlog of one owner never delays another owner's call. A call marked urgent skips its
 owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond the 8 waits in one
-queue in arrival order that is served before any other. A reserved call takes one of 4 places of its own: it counts
-toward neither the 48, nor the 16 of its owner, nor the 8 urgent places, and beyond the 4 it waits in a queue of its own
-in arrival order, so it is never behind an urgent or an ordinary call; a reserved call takes no owner place, whatever
-owner it carries. No call of the pool's protocol is reserved. On the backend's side the
+queue in arrival order that is served before any other. On the backend's side the
 urgent lane holds the create, start, stop, dispose, health and describe calls; nothing else
 the backend sends is urgent. On the pool's side the host calls a plugin blocks a thread on are urgent.
 Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because they touch
@@ -3784,7 +3780,7 @@ grain are [the pool supervisor's](#the-pool-supervisor-and-the-instance-lifecycl
 `Open` with another binding and a deactivation forget the old one.
 
 **Pool to backend.** `ObserverHostCaller` is the pool's `IPoolCaller`, wrapped in a `GatedPoolCaller` (which wraps any
-`IPoolCaller`: the per-owner fairness, the urgent and reserved classes, the work limits and the outstanding cap belong
+`IPoolCaller`: the per-owner fairness, the urgent class, the work limits and the outstanding cap belong
 to the gate). It writes the request as JSON (a request over 1 MiB is `request_too_large`) and sends a `HostCall` to the
 observer that the pool's `IHostRegistryGrain` returns for the binding's home (`BindingHomes`). A call without a binding
 goes to `Any()`; a call whose binding has no known home answers `Unreachable`. A watch in the pool (`HomeLossWatch`) reads the registry's live replicas every 30 seconds and marks each home that is not among them as lost: a call of a binding whose home the registry no longer lists answers `Unreachable`, and a call without a deadline that is in flight to a lost home, such as `host.script.workflows.trigger`, is cut and answers `Unconfirmed`. A binding that a home answers a spec or a scope open for marks that home as live again at once, and the next tick of the watch settles the others. The watch does nothing while the registry answers unknown or cannot be read. Calls that share a

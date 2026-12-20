@@ -175,9 +175,9 @@ public sealed class PoolHostObserverTests
 
     private sealed class ProbeEndpoints(HostEndpoints endpoints, List<PooledBinding> probed, Func<PooledBinding, CancellationToken, Task>? onProbe) : IPoolHostEndpoints
     {
-        public void Register(IPoolHandlers session, PoolReplicaId replica)
+        public void Register(IPoolHandlers handlers, PoolReplicaId replica)
         {
-            endpoints.Handle(session, replica, Probe, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, async (binding, _, token) =>
+            endpoints.Handle(handlers, replica, Probe, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, async (binding, _, token) =>
             {
                 if (onProbe is not null)
                 {
@@ -191,7 +191,7 @@ public sealed class PoolHostObserverTests
 
                 return new PoolEmpty();
             });
-            endpoints.Handle(session, replica, Probe + ".instances", PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, (_, _, _) => Task.FromResult(new PoolEmpty()), BindingKinds.Instance);
+            endpoints.Handle(handlers, replica, Probe + ".instances", PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, (_, _, _) => Task.FromResult(new PoolEmpty()), BindingKinds.Instance);
         }
     }
 }

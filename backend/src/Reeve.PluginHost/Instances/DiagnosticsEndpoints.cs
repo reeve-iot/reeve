@@ -6,10 +6,10 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class DiagnosticsEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(IPoolHandlers session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
-        session.Handle(
+        handlers.Handle(
             DiagnosticsTargets.Collect,
             json.InstanceRef,
             json.DiagnosticsData,
@@ -21,7 +21,7 @@ internal sealed class DiagnosticsEndpoints : IPoolInstanceEndpoints
                     async token => new DiagnosticsData(CarriedValues.ToElements(await diagnostics.CollectAsync(token).ConfigureAwait(false), "diagnostics value")),
                     cancellationToken).ConfigureAwait(false);
             });
-        session.Handle(
+        handlers.Handle(
             DiagnosticsTargets.View,
             json.InstanceRef,
             json.DiagnosticsViewAnswer,

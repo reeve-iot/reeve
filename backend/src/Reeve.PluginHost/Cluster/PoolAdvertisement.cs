@@ -13,7 +13,7 @@ internal abstract record PoolAdvertisementChoice
     public sealed record NoAddress : PoolAdvertisementChoice
     {
         public const string Text =
-            $"The pool host has no non-loopback, non-link-local IPv4 address to advertise to the other replicas of its pool. Give the container a network, or set {PoolSiloEndpointSettings.AdvertisedAddressVariable} to the address the other replicas and the backend reach it at.";
+            $"The pool process has no non-loopback, non-link-local IPv4 address to advertise to the other replicas of its pool. Give the container a network, or set {PoolSiloEndpointSettings.AdvertisedAddressVariable} to the address the other replicas and the backend reach it at.";
     }
 }
 

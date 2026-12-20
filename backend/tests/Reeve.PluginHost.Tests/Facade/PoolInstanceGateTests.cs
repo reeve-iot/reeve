@@ -78,14 +78,14 @@ public sealed class PoolInstanceGateTests
         private readonly List<(Guid Instance, int Count, TaskCompletionSource Signal)> waiting = [];
         private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public ParkingPeer(IPoolHandlers session)
+        public ParkingPeer(IPoolHandlers handlers)
         {
-            session.Handle(BaselineTargets.Protect, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, async (request, _, _) =>
+            handlers.Handle(BaselineTargets.Protect, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, async (request, _, _) =>
             {
                 await Park(request.InstanceId);
                 return new PoolEmpty();
             });
-            session.Handle(StorageTargets.ReadOpen, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, async (request, _, _) =>
+            handlers.Handle(StorageTargets.ReadOpen, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, async (request, _, _) =>
             {
                 await Park(request.InstanceId);
                 return new PoolEmpty();
