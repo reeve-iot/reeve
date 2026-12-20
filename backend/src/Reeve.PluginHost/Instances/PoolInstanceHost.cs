@@ -180,7 +180,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
         slots.TryGetValue(instanceId, out var slot) ? slot.TryHostServices() : null;
 
     internal string? PluginTypeIdOf(Guid instanceId) =>
-        slots.TryGetValue(instanceId, out var slot) && slot.TryRunning() is { } instance ? instance.PluginTypeId : null;
+        slots.TryGetValue(instanceId, out var slot) && slot.TryLive() is { } instance ? instance.PluginTypeId : null;
 
     internal IRepairFlowFactory? RepairFactoryOf(Guid instanceId, string pluginTypeId) =>
         slots.TryGetValue(instanceId, out var slot)

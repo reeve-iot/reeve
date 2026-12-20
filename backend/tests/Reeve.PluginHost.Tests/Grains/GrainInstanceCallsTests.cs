@@ -38,9 +38,9 @@ public sealed class GrainInstanceCallsTests
     }
 
     [Fact]
-    public async Task A_silo_that_vanishes_during_the_call_answers_deadline_exceeded_and_says_the_effect_is_not_known()
+    public async Task A_call_that_times_out_in_flight_answers_deadline_exceeded_and_says_the_effect_is_not_known()
     {
-        var grain = new ScriptedGrain(_ => throw new SiloUnavailableException("gone"));
+        var grain = new ScriptedGrain(_ => throw new TimeoutException("no response"));
 
         var call = () => CallAsync(grain);
 

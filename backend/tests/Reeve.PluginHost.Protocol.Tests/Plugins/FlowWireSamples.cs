@@ -91,6 +91,10 @@ internal static class FlowWireSamples
         Add("populated", new InstanceRepairStartRequest(InstanceId, "reeve.demo", new RepairStartRequest("fixture-repair")), json.InstanceRepairStartRequest);
         Add("populated", new InstanceRepairSubmitRequest(InstanceId, "reeve.demo", new RepairSubmitRequest("fixture-repair", "start", answers, repairContext), homed), json.InstanceRepairSubmitRequest);
         Add("populated", new InstanceActionSubmitRequest(InstanceId, new ActionSubmitRequest(InstanceId, "pair", "start", answers, actionContext), homed), json.InstanceActionSubmitRequest);
+        Add("populated", new InstanceRepairStartAnswer(new FlowStepAnswer(form)), json.InstanceRepairStartAnswer);
+        Add("none", new InstanceRepairStartAnswer(null), json.InstanceRepairStartAnswer);
+        Add("populated", new InstanceRepairSubmitAnswer(new FlowResultWire(FlowResultKind.Retry, null, null, Marker, null, null)), json.InstanceRepairSubmitAnswer);
+        Add("none", new InstanceRepairSubmitAnswer(null), json.InstanceRepairSubmitAnswer);
         return entries;
     }
 }

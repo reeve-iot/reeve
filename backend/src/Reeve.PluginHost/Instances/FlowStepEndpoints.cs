@@ -21,9 +21,10 @@ internal sealed class FlowStepEndpoints : IPoolInstanceEndpoints
             {
                 var submit = request.Submit;
                 RequireNamed(request.InstanceId, submit.InstanceId);
-                var flow = ActionFlowEndpoints.Find(ProviderOf(instances, request.InstanceId), submit.ActionId)
-                    ?? throw new PoolCallException(PluginCallCodes.FlowUnknown, $"The instance {request.InstanceId:N} has no action flow '{submit.ActionId}'.");
+                var provider = ProviderOf(instances, request.InstanceId);
                 RequireGrantOf(instances, request.InstanceId, request.Scope);
+                var flow = ActionFlowEndpoints.Find(provider, submit.ActionId)
+                    ?? throw new PoolCallException(PluginCallCodes.FlowUnknown, $"The instance {request.InstanceId:N} has no action flow '{submit.ActionId}'.");
                 var own = instances.HostServicesOf(request.InstanceId)
                     ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {request.InstanceId:N} is not running in this pool.");
                 await using var step = instances.OpenStepServices(request.InstanceId, request.Scope);

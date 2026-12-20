@@ -529,7 +529,9 @@ public sealed class FlowTypeEndpointsTests
 
         var submit = () => FlowCalls.RepairSubmitAsync(rig, binding, "created-repair", "host-call", context: FlowCalls.RepairContext(instance));
 
-        (await submit.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        var failure = (await submit.Should().ThrowAsync<PoolCallException>()).Which;
+        failure.Code.Should().Be(PluginCallCodes.PluginFailed);
+        failure.Message.Should().Contain(PluginCallCodes.InstanceUnknown);
         Volatile.Read(ref asked).Should().Be(1);
     }
 
