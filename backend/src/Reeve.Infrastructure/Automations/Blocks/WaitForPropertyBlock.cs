@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using System.Diagnostics;
 using System.Text.Json;
 using Reeve.Application.Automations;
@@ -7,7 +8,7 @@ using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Automations.Blocks;
 
-public sealed class WaitForPropertyBlock(TimeProvider time) : IWorkflowBlockPlugin, IWorkflowResumedOutputs
+public sealed class WaitForPropertyBlock(TimeProvider time) : IWorkflowBlockPlugin, IWorkflowLeafWaits, IWorkflowResumedOutputs
 {
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
@@ -19,6 +20,20 @@ public sealed class WaitForPropertyBlock(TimeProvider time) : IWorkflowBlockPlug
         {
             WaitCoreResult.Ready ready => ready.Outputs,
             WaitCoreResult.Park park => throw new WorkflowSuspendException(park.Row),
+            _ => throw new UnreachableException(),
+        };
+    }
+
+    public async Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
+        IReadOnlyDictionary<string, object?> inputs,
+        WorkflowBlockContext context,
+        CancellationToken cancellationToken)
+    {
+        var result = await EvaluateAsync(inputs, context, cancellationToken);
+        return result switch
+        {
+            WaitCoreResult.Ready ready => WorkflowLeafAnswer.Done(ready.Outputs),
+            WaitCoreResult.Park park => WorkflowLeafAnswer.Wait(park.Wait),
             _ => throw new UnreachableException(),
         };
     }
@@ -45,15 +60,18 @@ public sealed class WaitForPropertyBlock(TimeProvider time) : IWorkflowBlockPlug
         }
 
         var deviceKey = target.DeviceId.ToString("D");
-        var config = new WorkflowPredicateWaitConfig(
-            WaitForPropertyBlockFactory.PredicateInput,
-            [deviceKey, $"{deviceKey}/{target.Key}"],
-            PropertyTargets.ToJson(target));
+        string[] keys = [deviceKey, $"{deviceKey}/{target.Key}"];
+        var host = PropertyTargets.ToJson(target);
+        var config = new WorkflowPredicateWaitConfig(WaitForPropertyBlockFactory.PredicateInput, keys, host);
+        var now = time.GetUtcNow();
+        var timeoutAtUtc = now.AddSeconds(timeoutSeconds);
 
         return new WaitCoreResult.Park(new SuspendResult(
             WorkflowSuspensionKind.Predicate,
             JsonSerializer.Serialize(config),
-            time.GetUtcNow().AddSeconds(timeoutSeconds)));
+            timeoutAtUtc),
+            new WorkflowWaitTrigger(
+                keys, new WorkflowWaitCheck(WaitForPropertyBlockFactory.PredicateInput), timeoutAtUtc - now, host.GetRawText()));
     }
 
     public IReadOnlyDictionary<string, object?> ResumedOutputs(JsonElement outcome, WorkflowBlockContext context) =>

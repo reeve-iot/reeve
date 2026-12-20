@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using System.Text.Json;
 using Reeve.Application.Automations;
 using Reeve.Domain.Entities;
@@ -8,13 +9,19 @@ using ReeveWorkflow.Core.Execution;
 
 namespace Reeve.Infrastructure.Automations.Blocks;
 
-public sealed class WaitTemplateBlock(TimeProvider time) : IWorkflowBlockPlugin
+public sealed class WaitTemplateBlock(TimeProvider time) : IWorkflowBlockPlugin, IWorkflowLeafWaits
 {
     public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
         CancellationToken cancellationToken) =>
         throw new WorkflowSuspendException(Park(inputs).Row);
+
+    public Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
+        IReadOnlyDictionary<string, object?> inputs,
+        WorkflowBlockContext context,
+        CancellationToken cancellationToken) =>
+        Task.FromResult(WorkflowLeafAnswer.Wait(Park(inputs).Wait));
 
     private WaitCoreResult.Park Park(IReadOnlyDictionary<string, object?> inputs)
     {
@@ -29,7 +36,8 @@ public sealed class WaitTemplateBlock(TimeProvider time) : IWorkflowBlockPlugin
             pollIntervalOverride = parsed;
         }
 
-        var timeoutAtUtc = time.GetUtcNow().AddSeconds(timeoutSeconds);
+        var now = time.GetUtcNow();
+        var timeoutAtUtc = now.AddSeconds(timeoutSeconds);
 
         var configJson = JsonSerializer.Serialize(new WorkflowWaitTemplateConfig
         {
@@ -40,7 +48,9 @@ public sealed class WaitTemplateBlock(TimeProvider time) : IWorkflowBlockPlugin
         return new WaitCoreResult.Park(new SuspendResult(
             WorkflowSuspensionKind.WaitTemplate,
             configJson,
-            timeoutAtUtc));
+            timeoutAtUtc),
+            new WorkflowWaitRecheck(
+                null, new WorkflowWaitCheck(WaitTemplateBlockFactory.ExpressionInput), null, timeoutAtUtc - now, null));
     }
 
     private static int ResolvePositiveInt(IReadOnlyDictionary<string, object?> inputs, string key)

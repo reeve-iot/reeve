@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,7 +11,7 @@ using ReeveWorkflow.Core.Execution;
 
 namespace Reeve.Infrastructure.Automations.Blocks;
 
-public sealed class WaitForTriggerBlock(TimeProvider time) : IWorkflowBlockPlugin
+public sealed class WaitForTriggerBlock(TimeProvider time) : IWorkflowBlockPlugin, IWorkflowLeafWaits
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -26,6 +27,15 @@ public sealed class WaitForTriggerBlock(TimeProvider time) : IWorkflowBlockPlugi
         throw new WorkflowSuspendException(park.Row);
     }
 
+    public async Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
+        IReadOnlyDictionary<string, object?> inputs,
+        WorkflowBlockContext context,
+        CancellationToken cancellationToken)
+    {
+        var park = await ParkAsync(inputs, context, cancellationToken).ConfigureAwait(false);
+        return WorkflowLeafAnswer.Wait(park.Wait);
+    }
+
     private async Task<WaitCoreResult.Park> ParkAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
@@ -39,14 +49,16 @@ public sealed class WaitForTriggerBlock(TimeProvider time) : IWorkflowBlockPlugi
 
         await EnsureOwnedByRunUserAsync(triggerIds, context, cancellationToken).ConfigureAwait(false);
 
-        var timeoutAtUtc = time.GetUtcNow().AddSeconds(timeoutSeconds);
+        var now = time.GetUtcNow();
+        var timeoutAtUtc = now.AddSeconds(timeoutSeconds);
 
         var configJson = JsonSerializer.Serialize(new WaitForTriggerConfig(triggerIds), JsonOptions);
 
         return new WaitCoreResult.Park(new SuspendResult(
             WorkflowSuspensionKind.WaitForTrigger,
             configJson,
-            timeoutAtUtc));
+            timeoutAtUtc),
+            new WorkflowWaitTrigger(triggerIds, null, timeoutAtUtc - now, null));
     }
 
     private static async Task EnsureOwnedByRunUserAsync(

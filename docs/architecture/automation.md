@@ -377,6 +377,13 @@ A wait's timeout is a named wall-clock concern under [One clock](constraints.md#
 clock, because the waker compares `TimeoutAtUtc` with the database's time and a timeout stamped on the workflow clock
 would be due at once wherever that clock is pinned.
 
+The three wait blocks also implement the cluster library's experimental leaf wait contract (`RWMACHINE001`), which
+only tests use until execution moves to the machine. `WaitForTrigger` answers a trigger wait on every trigger id it
+parks on, `WaitTemplate` a recheck wait on its `Expression` input at the host's recheck interval, and `WaitForProperty`
+either its outputs, when the predicate already holds, or a trigger wait on the device key and the `device/property` key
+with the predicate as its check and the property target as host data. Each wait times out after exactly
+`TimeoutSeconds`, counted from the same instant as the row the 1.x path parks.
+
 A `WaitForDuration` of at least `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` (30 s by default; empty disables)
 parks as a `Sleep` suspension instead of holding the run, its slot and its outputs in memory. It parks only on the root
 canvas of a root run in `Single` or `Restart` mode with no debugger, recorded run log, execution timeout or
