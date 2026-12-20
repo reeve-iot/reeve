@@ -119,7 +119,9 @@ public sealed class TypeReleaseFanOutTests
 
         var running = fanOut.RunAsync(Type, CancellationToken.None);
         await grains.Hung;
-        time.Advance(PoolDeadlines.Health);
+        time.Advance(PoolDeadlines.Health - TimeSpan.FromTicks(1));
+        running.IsCompleted.Should().BeFalse();
+        time.Advance(TimeSpan.FromTicks(1));
         var outcomes = await running.WaitAsync(TimeSpan.FromSeconds(30));
 
         outcomes[0].Should().Be(new SiloRelease.Released(First));

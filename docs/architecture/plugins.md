@@ -2990,12 +2990,10 @@ files digest. The backend names the gated facades the host services of the bindi
 creates the instance or opens the scope. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade
 name is among them and `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the
 backend. The pool creates a stub at the first call, answers the same object afterwards and disposes it with the host
-services. The interface `IOutputPluginLocator` needs no grant and is answered by the pool itself. For an instance and for
-a step it reads the pool's instance table at each call and returns the plugin objects of the running instances of the
-caller's own plugin type that run in the same silo, an instance pinned to another version of the type included. For a
-step and for an instance's own host services, as for a type scope, it lists the running output instances of the caller's
-own plugin type on every silo of the pool, built by one factory that all three share: the instances of its own silo as the
-plugin objects, and each instance that the pool supervisor observes running on another silo as an object that forwards
+services. The interface `IOutputPluginLocator` needs no grant and is answered by the pool itself. For a type scope, for a
+flow step and for an instance alike it lists the running output instances of the caller's own plugin type on every silo of
+the pool, an instance pinned to another version of the type included, built by one factory that all three share: the
+instances of its own silo as the plugin objects, and each instance that the pool supervisor observes running on another silo as an object that forwards
 `INotificationSink` calls to it through the instance's grain. The object reports the health the supervisor observed with
 the instance, and the instance is not asked at listing time; one that has stopped or whose silo has left since the
 observation fails at the first call made to it. A call to it that fails reaches the plugin as the same exceptions as any

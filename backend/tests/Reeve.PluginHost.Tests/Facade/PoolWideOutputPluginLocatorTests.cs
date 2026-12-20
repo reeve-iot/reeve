@@ -52,6 +52,7 @@ public sealed class PoolWideOutputPluginLocatorTests
         var list = () => locator.GetOutputPlugins();
 
         list.Should().Throw<HostCallFailedException>().Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        list.Should().Throw<HostCallFailedException>().Which.Message.Should().Contain("outputs.list");
     }
 
     [Fact]
