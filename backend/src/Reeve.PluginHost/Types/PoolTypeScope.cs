@@ -1,10 +1,11 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Types;
 
-internal sealed partial class PoolTypeScope(Guid bindingId, Guid subjectId, PoolTypeContext type, PoolHostServices hostServices, ILogger logger)
+internal sealed partial class PoolTypeScope(Guid bindingId, Guid subjectId, PoolTypeContext type, PoolHostServices hostServices, ScopeGrant grant, ILogger logger)
 {
     private readonly object gate = new();
     private readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -19,6 +20,8 @@ internal sealed partial class PoolTypeScope(Guid bindingId, Guid subjectId, Pool
     public PoolTypeContext Type => type;
 
     public PoolHostServices HostServices => hostServices;
+
+    public ScopeGrant Grant => grant;
 
     internal TaskCompletionSource? Closing { get; set; }
 

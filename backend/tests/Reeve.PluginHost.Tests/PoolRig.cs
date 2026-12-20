@@ -48,7 +48,7 @@ internal sealed class PoolRig : IAsyncDisposable
         PluginFiles = new PoolPluginFiles(filesDirectory, Caller, HostTime, Logs.CreateLogger<PoolPluginFiles>());
         Host = new PoolInstanceHost(Caller, PluginFiles, HostTime, Logs) { ContextCreated = contextCreated };
         Host.Register(Pair.B);
-        Types = new PoolTypeHost(Caller, PluginFiles, Host, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired };
+        Types = new PoolTypeHost(Caller, PluginFiles, Host, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired, InstanceCalls = new LoopbackInstanceCalls(Pair) };
         Types.Register(Pair.B);
         foreach (var endpoints in PoolEndpointSets.All)
         {

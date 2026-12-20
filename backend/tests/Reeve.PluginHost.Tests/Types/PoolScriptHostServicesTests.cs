@@ -232,7 +232,7 @@ public sealed class PoolScriptHostServicesTests
         var bindingId = Guid.NewGuid();
         var logs = new RecordingLoggerFactory();
         var services = new PoolHostServices(new HostCallIdentity(subjectId, bindingId, PoolOwners.Type(TypeId), ForInstance: false), grant, caller, local, logs);
-        return new PoolTypeScope(bindingId, subjectId, Fixture.Value, services, logs.CreateLogger("script-test"));
+        return new PoolTypeScope(bindingId, subjectId, Fixture.Value, services, grant, logs.CreateLogger("script-test"));
     }
 
     private static readonly Lazy<PoolTypeContext> Fixture = new(() =>

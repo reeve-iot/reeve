@@ -42,6 +42,10 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
 
     internal Action<string, string>? ContextRetired { get; init; }
 
+    internal Envelope.IInstanceCalls? InstanceCalls { get; init; }
+
+    internal Envelope.BindingHomes? Homes { get; init; }
+
     internal int ScopeCount
     {
         get
@@ -121,6 +125,12 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
         }
 
         await CloseAllAsync(clock ?? new TeardownClock(PoolInstanceHost.ShutdownBudget, timeProvider)).ConfigureAwait(false);
+    }
+
+    internal StepScope StepScopeOf(PoolTypeScope scope)
+    {
+        var home = Homes?.HomeKeyOf(scope.BindingId);
+        return new StepScope(scope.BindingId, home?.ReplicaId, home?.Incarnation, scope.Grant);
     }
 
     internal PoolHostServices? HostServicesOf(Guid bindingId)
@@ -282,7 +292,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, En
 
         context.Superseded = false;
         context.Claims++;
-        scopes.Add(request.BindingId, new PoolTypeScope(request.BindingId, request.SubjectId, context, services, logger));
+        scopes.Add(request.BindingId, new PoolTypeScope(request.BindingId, request.SubjectId, context, services, grant, logger));
     }
 
     private PoolTypeContext FindOrLoad(ScopeGrant grant, FetchedBuild build, out bool created)

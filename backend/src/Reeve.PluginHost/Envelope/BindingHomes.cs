@@ -19,6 +19,17 @@ internal sealed class BindingHomes
         }
     }
 
+    public IDisposable Lend(Guid bindingId, string homeReplicaId, string? incarnation)
+    {
+        if (homes.ContainsKey(bindingId))
+        {
+            return NoLoan.Instance;
+        }
+
+        Remember(bindingId, homeReplicaId, incarnation);
+        return new Loan(this, bindingId);
+    }
+
     public void Forget(Guid bindingId)
     {
         homes.TryRemove(bindingId, out _);
@@ -35,6 +46,9 @@ internal sealed class BindingHomes
 
     public CancellationToken RefusedOf(Guid bindingId) =>
         refusals.TryGetValue(bindingId, out var source) ? source.Token : CancellationToken.None;
+
+    public (string ReplicaId, string? Incarnation)? HomeKeyOf(Guid bindingId) =>
+        homes.TryGetValue(bindingId, out var key) ? (key.ReplicaId, key.Incarnation) : null;
 
     public string? HomeOf(Guid bindingId) => homes.GetValueOrDefault(bindingId)?.ReplicaId;
 
@@ -64,6 +78,20 @@ internal sealed class BindingHomes
                     break;
             }
         }
+    }
+
+    private sealed class NoLoan : IDisposable
+    {
+        public static readonly NoLoan Instance = new();
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class Loan(BindingHomes owner, Guid bindingId) : IDisposable
+    {
+        public void Dispose() => owner.Forget(bindingId);
     }
 
     private sealed record HomeKey(string ReplicaId, string? Incarnation);

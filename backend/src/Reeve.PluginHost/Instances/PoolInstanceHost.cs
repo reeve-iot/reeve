@@ -45,6 +45,26 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
 
     internal Action<PluginLoadContext>? ContextCreated { get; init; }
 
+    internal Envelope.BindingHomes? Homes { get; init; }
+
+    internal StepHostServices OpenStepServices(Guid instanceId, StepScope scope)
+    {
+        var loan = scope is { HomeReplicaId: { } home } && Homes is { } homes
+            ? homes.Lend(scope.BindingId, home, scope.HomeIncarnation)
+            : null;
+        try
+        {
+            var identity = new HostCallIdentity(instanceId, scope.BindingId, PoolOwners.Type(scope.Grant.PluginTypeId), ForInstance: false);
+            var services = new PoolHostServices(identity, scope.Grant, host, timeProvider, loggerFactory, outputPlugins: new PoolOutputPluginLocator(this, scope.Grant.PluginTypeId));
+            return new StepHostServices(services, loan);
+        }
+        catch
+        {
+            loan?.Dispose();
+            throw;
+        }
+    }
+
     public void Register(IPoolHandlers handlers)
     {
         var empty = PoolProtocolJson.Default.PoolEmpty;

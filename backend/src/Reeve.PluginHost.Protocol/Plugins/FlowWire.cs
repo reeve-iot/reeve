@@ -16,6 +16,9 @@ public static class FlowTargets
     public const string ActionStart = "plugin.action.start";
     public const string ActionSubmit = "plugin.action.submit";
     public const string ActionEnded = "plugin.action.ended";
+    public const string InstanceRepairStart = "plugin.instance.repair.start";
+    public const string InstanceRepairSubmit = "plugin.instance.repair.submit";
+    public const string InstanceActionSubmit = "plugin.instance.action.submit";
 }
 
 [JsonConverter(typeof(StrictStringEnumConverter<FlowStepMode>))]
@@ -212,6 +215,21 @@ public sealed record RepairSubmitRequest(string RepairFlowId, string StepId, IRe
         return true;
     }
 }
+
+public sealed record StepScope(Guid BindingId, string? HomeReplicaId, string? HomeIncarnation, ScopeGrant Grant)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("BindingId = ").Append(BindingId);
+        return true;
+    }
+}
+
+public sealed record InstanceRepairStartRequest(Guid InstanceId, string PluginTypeId, RepairStartRequest Start);
+
+public sealed record InstanceRepairSubmitRequest(Guid InstanceId, string PluginTypeId, RepairSubmitRequest Submit, StepScope Scope);
+
+public sealed record InstanceActionSubmitRequest(Guid InstanceId, ActionSubmitRequest Submit, StepScope Scope);
 
 public sealed record ActionStartRequest(Guid InstanceId, string ActionId);
 

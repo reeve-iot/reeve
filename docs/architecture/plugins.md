@@ -993,7 +993,7 @@ The flow targets are the eight names of `FlowTargets`. Six run under a type scop
 `plugin.config.submit` and `plugin.config.ended`, `plugin.repair.start` and `plugin.repair.submit`, and
 `plugin.action.submit`, whose scope has the instance as its subject. Two run on the instance and name it in the request,
 as every instance target does: `plugin.action.start` and `plugin.action.ended`, which `PoolEndpointSets.All` lists in
-`ActionFlowEndpoints`. A step answers a `FlowResultWire` of the kind `Next`, `Finish`, `Retry`, `Error` or `Poll`, and a
+`ActionFlowEndpoints`. The submit of an action step and the steps of a repair flow do not read the instance from the instance host of the silo that holds the scope: the scope's handler makes an envelope call on the instance grain of the subject (`plugin.instance.action.submit`, `plugin.instance.repair.start` and `plugin.instance.repair.submit`, listed by `FlowStepEndpoints`), so the step runs on the silo where the instance is activated, against that instance's provider. A submit carries the scope's grant, so the silo of the instance builds the step's host services from it, for the length of the step, and closes them after it. A step answers a `FlowResultWire` of the kind `Next`, `Finish`, `Retry`, `Error` or `Poll`, and a
 start answers a `FlowStepAnswer`, whose step is null only from `plugin.config.start` for a factory whose `StartStep` is
 null; the two ended targets answer `PoolEmpty`. The pool mirrors the SDK enums `ConfigFlowStepMode` and
 `ConfigFlowEndReason` as the protocol enums `FlowStepMode` and `FlowEndReason`, written as names, and refuses an SDK
@@ -1001,8 +1001,8 @@ value without a mirror, naming the value.
 
 The config targets run on the plugin type's factory, the object `PoolTypeContext.FactoryAsync` builds once for a type
 context and every scope of that context shares, so a flow's in-memory work lives as long as the context and not as long
-as a scope. A repair flow names its instance, which is the subject of its scope. When that instance is running in this
-pool, neither stopped nor disposed, with the same plugin type id, `PoolInstanceHost.RepairFactoryOf` answers the factory
+as a scope. A repair flow names its instance, which is the subject of its scope. When that instance is running in the
+pool, neither stopped nor disposed, with the same plugin type id, `PoolInstanceHost.RepairFactoryOf` on the silo of its grain answers the factory
 object that created it, and when that factory publishes at least one repair flow the repair flow is read from it, so a
 flow that reads state its `Create` set sees it on every step. Otherwise the repair flow runs on the type's factory,
 which shares no in-memory state with an instance. A repair submit whose context names another instance than the subject
