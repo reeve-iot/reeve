@@ -140,8 +140,8 @@ internal static class PluginWireSamples
         Add("populated", new MetricSample(metricTags, 3), json.MetricSample);
         Add("populated", new MetricObservation(2, [new MetricSample(metricTags, 3)]), json.MetricObservation);
         Add("empty", new MetricObservation(2, []), json.MetricObservation);
-        Add("populated", new MetricsReport([new MetricMeter(1, "Reeve.Plugins.Demo", null, metricTags)], [new MetricInstrument(1, 1, "demo.count", MetricInstrumentKind.Counter, true, null, null, [], null)], [new MetricPoint(1, metricTags, 2)], [new MetricObservation(2, [])], [3], 1), json.MetricsReport);
-        Add("empty", new MetricsReport([], [], [], [], [], 0), json.MetricsReport);
+        Add("populated", new MetricsReport([new MetricMeter(1, "Reeve.Plugins.Demo", null, metricTags)], [new MetricInstrument(1, 1, "demo.count", MetricInstrumentKind.Counter, true, null, null, [], null)], [new MetricPoint(1, metricTags, 2)], [new MetricObservation(2, [])], [3], 1, Guid.Parse("00000000-0000-0000-0000-000000000007")), json.MetricsReport);
+        Add("empty", new MetricsReport([], [], [], [], [], 0, Guid.Empty), json.MetricsReport);
         return entries;
     }
 }

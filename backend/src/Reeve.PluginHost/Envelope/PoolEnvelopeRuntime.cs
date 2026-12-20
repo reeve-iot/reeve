@@ -64,7 +64,7 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         var files = new PoolPluginFiles(filesDirectory, caller, clock, loggerFactory.CreateLogger<PoolPluginFiles>());
         var instances = new PoolInstanceHost(caller, files, clock, loggerFactory);
         var types = new PoolTypeHost(caller, files, instances, clock, loggerFactory);
-        var meters = new PluginMeterForwarder(caller, new MetricsHome(observers), clock, loggerFactory.CreateLogger<PluginMeterForwarder>());
+        var meters = new PluginMeterForwarder(caller, observers, clock, loggerFactory.CreateLogger<PluginMeterForwarder>());
         meters.Start();
         var instanceHandlers = new PoolHandlerRegistry();
         var scopeHandlers = new PoolHandlerRegistry();

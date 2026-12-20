@@ -47,12 +47,20 @@ public sealed class PoolMetricsAcrossReplicasTests(ClusterAcceptanceFactory fact
                 using var echo = await rig.SendEchoAsync(rig.B, deviceId);
                 echo.StatusCode.Should().Be(HttpStatusCode.OK, await echo.Content.ReadAsStringAsync());
                 var expected = command;
-                await Waits.UntilAsync(
-                    () => mirrored.Total == expected,
-                    $"the replica that mirrors the meters of the pool has counted {expected} commands of the plugin after the registration of another replica became the newest",
-                    Reported);
+                try
+                {
+                    await Waits.UntilAsync(
+                        () => mirrored.Total >= expected,
+                        $"the replica that mirrors the meters of the pool has counted {expected} commands of the plugin after the registration of another replica became the newest",
+                        Reported);
+                }
+                catch (TimeoutException exception)
+                {
+                    throw new TimeoutException($"{exception.Message} Seen: {mirrored.Describe()}", exception);
+                }
             }
 
+            mirrored.Total.Should().Be(newest.Length);
             mirrored.Sources.Should().Be(1);
         }
         catch (Exception exception)
@@ -70,6 +78,7 @@ public sealed class PoolMetricsAcrossReplicasTests(ClusterAcceptanceFactory fact
     {
         private readonly MeterListener listener = new();
         private readonly ConcurrentDictionary<object, long> bySource = new(ReferenceEqualityComparer.Instance);
+        private readonly ConcurrentQueue<string> seen = new();
 
         public MirroredCommands(string instanceTag)
         {
@@ -83,13 +92,19 @@ public sealed class PoolMetricsAcrossReplicasTests(ClusterAcceptanceFactory fact
                     source.EnableMeasurementEvents(instrument, scope);
                 }
             };
-            listener.SetMeasurementEventCallback<long>((_, value, _, state) => bySource.AddOrUpdate(state!, value, (_, held) => held + value));
+            listener.SetMeasurementEventCallback<long>((_, value, _, state) =>
+            {
+                seen.Enqueue($"{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(state!)}:{value}");
+                bySource.AddOrUpdate(state!, value, (_, held) => held + value);
+            });
             listener.Start();
         }
 
         public long Total => bySource.Values.Sum();
 
         public int Sources => bySource.Count;
+
+        public string Describe() => string.Join(", ", seen);
 
         public void Dispose() => listener.Dispose();
     }

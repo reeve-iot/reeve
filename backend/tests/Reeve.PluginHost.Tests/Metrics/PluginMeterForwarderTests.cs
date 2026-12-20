@@ -912,7 +912,7 @@ public sealed class PluginMeterForwarderTests
             using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
             var time = new ObservedTimeProvider();
             var logs = new RecordingLoggerFactory();
-            var forwarder = new PluginMeterForwarder(caller, new MetricsHome(new ScriptedObservers(("backend-a", "1"))), time, logs.CreateLogger("test"));
+            var forwarder = new PluginMeterForwarder(caller, new ScriptedObservers(("backend-a", "1")), time, logs.CreateLogger("test"));
             try
             {
                 forwarder.Start();
@@ -1061,8 +1061,10 @@ public sealed class PluginMeterForwarderTests
         meter.CreateCounter<int>("c").Add(3);
         rig.Observers.Register();
         await rig.AdvanceAsync();
+        await rig.Observers.ReadAsync(1);
         rig.Observers.Unreadable = true;
         await rig.AdvanceAsync();
+        await rig.Observers.ReadAsync(2);
 
         rig.Observers.Unreadable = false;
         rig.Observers.Register(("backend-a", "1"));
@@ -1074,27 +1076,48 @@ public sealed class PluginMeterForwarderTests
     }
 
     [Fact]
-    public async Task A_departed_home_that_returns_is_told_to_complete_what_it_mirrored()
+    public async Task A_home_that_keeps_failing_is_logged_once_until_a_report_is_delivered_again()
     {
         await using var rig = new Rig();
+        var failing = true;
+        rig.Caller.Script(MetricsTargets.Report, _ => failing
+            ? throw new PoolCallException(PoolCallCodes.SessionEnded, "unreachable")
+            : new PoolEmpty());
         var meter = rig.Meter();
         var counter = meter.CreateCounter<int>("c");
         counter.Add(1);
-        var first = await rig.TickAsync();
-        rig.Observers.Register(("backend-b", "1"));
+        await rig.TickAsync();
         counter.Add(1);
         await rig.TickAsync(2);
+        counter.Add(1);
+        await rig.TickAsync(3);
+        rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("not delivered", StringComparison.Ordinal)).Should().ContainSingle();
 
-        rig.Observers.Register(("backend-a", "1"), ("backend-b", "1"));
+        failing = false;
         counter.Add(1);
         await rig.TickAsync(4);
+        await rig.AdvanceAsync();
 
-        var calls = rig.Caller.CallsTo(MetricsTargets.Report);
-        var release = calls[2].RequestAs<MetricsReport>();
-        calls[2].Options.Route.Should().Be(new PoolRoute.Replica("backend-a"));
-        release.Completed.Should().Equal(first.Of(meter).Instruments.Select(instrument => instrument.InstrumentId));
-        release.Points.Should().BeEmpty();
-        calls[3].Options.Route.Should().Be(new PoolRoute.Replica("backend-b"));
+        rig.Logs.Entries.Where(entry => entry.Message.Contains("delivered again", StringComparison.Ordinal)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Every_report_names_the_incarnation_of_the_process_that_sent_it()
+    {
+        await using var first = new Rig();
+        await using var second = new Rig();
+        var one = first.Meter();
+        one.CreateCounter<int>("c").Add(1);
+        var two = second.Meter();
+        two.CreateCounter<int>("c").Add(1);
+
+        var a = await first.TickAsync();
+        var b = await second.TickAsync();
+        first.Meter().CreateCounter<int>("d").Add(1);
+        var again = await first.TickAsync(2);
+
+        a.Incarnation.Should().NotBe(Guid.Empty).And.NotBe(b.Incarnation);
+        again.Incarnation.Should().Be(a.Incarnation);
     }
 
     [Fact]
@@ -1143,7 +1166,7 @@ public sealed class PluginMeterForwarderTests
                 Caller.Script(MetricsTargets.Report, _ => new PoolEmpty());
             }
 
-            Forwarder = new PluginMeterForwarder(Caller, new MetricsHome(Observers), Time, Logs.CreateLogger("metrics"), builder);
+            Forwarder = new PluginMeterForwarder(Caller, Observers, Time, Logs.CreateLogger("metrics"), builder);
             Forwarder.Start();
         }
 

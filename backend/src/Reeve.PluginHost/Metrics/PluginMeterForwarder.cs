@@ -1,6 +1,7 @@
 using System.Diagnostics.Metrics;
 using System.Numerics;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
@@ -12,10 +13,9 @@ namespace Reeve.PluginHost.Metrics;
 internal sealed partial class PluginMeterForwarder : IAsyncDisposable
 {
     private const int LoggedNameLength = 512;
-    private const int MaxDeparted = 8;
 
     private readonly IPoolCaller caller;
-    private readonly MetricsHome home;
+    private readonly IHostObservers observers;
     private readonly TimeProvider timeProvider;
     private readonly ILogger logger;
     private readonly MeterReportBuilder builder;
@@ -25,14 +25,14 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
     private int lastFailedCallbacks;
     private int failedRounds;
     private bool homeUnreadable;
+    private string? failingWith;
     private MetricsHomeId? declaredAt;
-    private readonly List<Departure> departed = [];
 
-    public PluginMeterForwarder(IPoolCaller caller, MetricsHome home, TimeProvider timeProvider, ILogger logger, MeterReportBuilder? builder = null)
+    public PluginMeterForwarder(IPoolCaller caller, IHostObservers observers, TimeProvider timeProvider, ILogger logger, MeterReportBuilder? builder = null)
     {
         this.builder = builder ?? new MeterReportBuilder();
         this.caller = caller;
-        this.home = home;
+        this.observers = observers;
         this.timeProvider = timeProvider;
         this.logger = logger;
     }
@@ -158,16 +158,14 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
         {
             while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
             {
-                var view = await ResolveHomeAsync(token).ConfigureAwait(false);
-                if (view is null)
+                var target = await ResolveHomeAsync(token).ConfigureAwait(false);
+                if (target is null)
                 {
                     continue;
                 }
 
-                MoveTo(view.Home);
-                await ReleaseDepartedAsync(view, token).ConfigureAwait(false);
                 PollObservableInstruments();
-                if (!await SendAsync(builder.Take(), view.Home.ReplicaId, token).ConfigureAwait(false))
+                if (!await SendAsync(builder.Take(), target.Value.ReplicaId, token).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -182,18 +180,17 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
         }
     }
 
-    private async Task<MetricsHomeView?> ResolveHomeAsync(CancellationToken token)
+    private async Task<MetricsHomeId?> ResolveHomeAsync(CancellationToken token)
     {
+        IReadOnlyDictionary<string, string>? live;
         try
         {
-            var view = await home.ResolveAsync(token).ConfigureAwait(false);
+            live = await observers.IncarnationsAsync(token).ConfigureAwait(false);
             if (homeUnreadable)
             {
                 homeUnreadable = false;
                 LogHomeReadable(logger);
             }
-
-            return view;
         }
         catch (Exception exception) when (!token.IsCancellationRequested && exception is not OutOfMemoryException)
         {
@@ -205,60 +202,19 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
 
             return null;
         }
-    }
 
-    private void MoveTo(MetricsHomeId target)
-    {
-        if (declaredAt == target)
+        if (live is null || MetricsHome.Choose(live, declaredAt) is not { } chosen)
         {
-            return;
+            return null;
         }
 
-        var declared = builder.ResetDeclarations();
-        departed.RemoveAll(departure => departure.ReplicaId == target.ReplicaId);
-        if (declaredAt is { } left && declared.Count > 0)
+        if (declaredAt != chosen)
         {
-            departed.RemoveAll(departure => departure.ReplicaId == left.ReplicaId);
-            departed.Add(new Departure(left.ReplicaId, left.Incarnation, declared));
-            if (departed.Count > MaxDeparted)
-            {
-                departed.RemoveAt(0);
-            }
+            builder.ResetDeclarations();
+            declaredAt = chosen;
         }
 
-        declaredAt = target;
-    }
-
-    private async Task ReleaseDepartedAsync(MetricsHomeView view, CancellationToken token)
-    {
-        foreach (var departure in departed.ToList())
-        {
-            if (!view.Live.TryGetValue(departure.ReplicaId, out var incarnation))
-            {
-                continue;
-            }
-
-            if (incarnation != departure.Incarnation)
-            {
-                departed.Remove(departure);
-                continue;
-            }
-
-            try
-            {
-                await caller.CallAsync(
-                    MetricsTargets.Report,
-                    new MetricsReport([], [], [], [], departure.Instruments, 0),
-                    PoolPluginJson.Default.MetricsReport,
-                    PoolProtocolJson.Default.PoolEmpty,
-                    new PoolCallOptions(Deadline: PoolDeadlines.Call, Owner: PoolOwners.Metrics, Route: new PoolRoute.Replica(departure.ReplicaId)),
-                    token).ConfigureAwait(false);
-                departed.Remove(departure);
-            }
-            catch (Exception exception) when (!token.IsCancellationRequested && exception is not OutOfMemoryException)
-            {
-            }
-        }
+        return chosen;
     }
 
     private void PollObservableInstruments()
@@ -319,6 +275,11 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
                     options,
                     token).ConfigureAwait(false);
                 MeterFlush.Answered(report);
+                if (failingWith is not null)
+                {
+                    failingWith = null;
+                    LogReportsDelivered(logger);
+                }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -332,21 +293,24 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
                 }
 
                 flush.Failed(report);
-                if (exception is PoolCallException call)
+                var failure = exception is PoolCallException call ? call.Code : exception.GetType().Name;
+                if (failure != failingWith)
                 {
-                    LogReportFailed(logger, call.Code);
-                }
-                else
-                {
-                    LogReportFaulted(logger, exception);
+                    failingWith = failure;
+                    if (exception is PoolCallException)
+                    {
+                        LogReportFailed(logger, failure);
+                    }
+                    else
+                    {
+                        LogReportFaulted(logger, exception);
+                    }
                 }
             }
         }
 
         return true;
     }
-
-    private sealed record Departure(string ReplicaId, string Incarnation, IReadOnlyList<int> Instruments);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool cannot read the live backend replicas from its registry, so plugin metrics are not reported until it can: {Reason}")]
     private static partial void LogHomeUnreadable(ILogger logger, string reason);
@@ -371,6 +335,9 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A metrics report was not delivered: {Code}. Its measurements are counted as dropped.")]
     private static partial void LogReportFailed(ILogger logger, string code);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Metrics reports are delivered again.")]
+    private static partial void LogReportsDelivered(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A metrics report was not delivered because of an unexpected error. Its measurements are counted as dropped.")]
     private static partial void LogReportFaulted(ILogger logger, Exception exception);
