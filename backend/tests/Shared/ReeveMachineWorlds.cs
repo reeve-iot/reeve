@@ -71,6 +71,11 @@ internal sealed class ReeveMachineEffects
         .Select(call => (CameraNotificationMedia?)call.GetArguments()[4])
         .ToList();
 
+    public IReadOnlyList<string> NotifiedMessages => Notifications.ReceivedCalls()
+        .Where(call => call.GetMethodInfo().Name == nameof(IAutomationNotificationService.SendNotificationAsync))
+        .Select(call => (string)call.GetArguments()[2]!)
+        .ToList();
+
     public string? BaseUrl { get; init; } = "https://home.test";
 
     private static IDeviceService NewDevices()
@@ -129,7 +134,7 @@ internal sealed class ReeveMachineEffects
 
 internal sealed record ScriptStartRecord(Guid WorkflowId, Guid? ParentExecutionId, IReadOnlyList<Guid> Chain);
 
-internal enum ScriptStartAnswerKind
+public enum ScriptStartAnswerKind
 {
     Returns,
     Refuses,

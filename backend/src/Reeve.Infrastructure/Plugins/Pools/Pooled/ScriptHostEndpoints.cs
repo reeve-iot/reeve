@@ -103,7 +103,7 @@ internal sealed class ScriptHostEndpoints(HostEndpoints endpoints, IScriptHostSe
         return new ScriptCall(run, binding.Ended, scripts.Create(run.OwnerUserId, run.ExecutionId, logger, cancellationToken));
     }
 
-    private static async Task<ScriptTriggerResponse> TriggerAsync(ScriptCall call, ScriptTriggerRequest request, CancellationToken cancellationToken)
+    internal static async Task<ScriptTriggerResponse> TriggerAsync(ScriptCall call, ScriptTriggerRequest request, CancellationToken cancellationToken)
     {
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, call.Ended);
         try
@@ -158,5 +158,5 @@ internal sealed class ScriptHostEndpoints(HostEndpoints endpoints, IScriptHostSe
 
     private static ScriptValueResponse Value<T>(T value) => new(PoolContractJson.ToElement(value));
 
-    private sealed record ScriptCall(PooledRunContext Run, CancellationToken Ended, IScriptHostServices Host);
+    internal sealed record ScriptCall(PooledRunContext Run, CancellationToken Ended, IScriptHostServices Host);
 }

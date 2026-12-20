@@ -15,7 +15,7 @@ public sealed record GraphStep(string Id, string BlockTypeId)
 
     public IReadOnlyDictionary<string, WorkflowDefinition>? Bodies { get; init; }
 
-    public IReadOnlyDictionary<string, string>? Parameters { get; init; }
+    public IReadOnlyDictionary<string, (string Source, string Output)>? Wires { get; init; }
 }
 
 public static class MachineGraphs
@@ -69,15 +69,15 @@ public static class MachineGraphs
                 TargetNodeId = step.Id,
                 Mappings = JsonSerializer.SerializeToElement(mappings),
             });
-            if (step.Parameters is not null)
+            foreach (var wire in (step.Wires ?? new Dictionary<string, (string Source, string Output)>()).GroupBy(pair => pair.Value.Source))
             {
                 edges.Add(new WorkflowConnectionDefinition
                 {
-                    Id = $"parameters-{step.Id}",
-                    SourceNodeId = input,
+                    Id = $"wires-{step.Id}-{wire.Key}",
+                    SourceNodeId = wire.Key,
                     TargetNodeId = step.Id,
-                    Mappings = JsonSerializer.SerializeToElement(step.Parameters.ToDictionary(
-                        pair => pair.Key, pair => (object)new { type = "direct", sourceOutputName = pair.Value })),
+                    Mappings = JsonSerializer.SerializeToElement(wire.ToDictionary(
+                        pair => pair.Key, pair => (object)new { type = "direct", sourceOutputName = pair.Value.Output })),
                 });
             }
 
