@@ -32,7 +32,7 @@ public sealed class ObserverHostCallerTests
     public async Task An_ok_result_is_the_response_the_caller_asked_for()
     {
         var observer = new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(Encoding.UTF8.GetBytes("{\"processId\":7,\"build\":\"b\"}"))));
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System, "silo-test");
 
         var answer = await caller.CallAsync(Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolPingJson.Default.PoolPingResponse, new PoolCallOptions(), CancellationToken.None);
 
@@ -44,7 +44,7 @@ public sealed class ObserverHostCallerTests
     public async Task Every_other_result_becomes_the_exception_the_session_raised_for_it(CallResult result, string code)
     {
         var observer = new ScriptedObserver((_, _) => Task.FromResult(result));
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System, "silo-test");
 
         var call = () => Ping(caller, new PoolCallOptions());
 
@@ -75,7 +75,7 @@ public sealed class ObserverHostCallerTests
         var bound = Guid.NewGuid();
         homes.Remember(bound, "replica-b");
         var observer = new ScriptedObserver((_, _) => Task.FromResult(result));
-        var caller = new ObserverHostCaller(new FixedObservers(observer), homes, TimeProvider.System);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), homes, TimeProvider.System, "silo-test");
 
         try
         {
@@ -91,7 +91,7 @@ public sealed class ObserverHostCallerTests
     [Fact]
     public async Task A_cluster_without_a_registered_observer_is_unreachable()
     {
-        var caller = new ObserverHostCaller(new FixedObservers(null), new BindingHomes(), TimeProvider.System);
+        var caller = new ObserverHostCaller(new FixedObservers(null), new BindingHomes(), TimeProvider.System, "silo-test");
 
         var call = () => Ping(caller, new PoolCallOptions());
 
@@ -105,7 +105,7 @@ public sealed class ObserverHostCallerTests
         var bound = Guid.NewGuid();
         homes.Remember(bound, "replica-b");
         var observers = new FixedObservers(new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(EmptyAnswer))));
-        var caller = new ObserverHostCaller(observers, homes, TimeProvider.System);
+        var caller = new ObserverHostCaller(observers, homes, TimeProvider.System, "silo-test");
 
         await Ping(caller, new PoolCallOptions(Route: new PoolRoute.Binding(bound)));
         await Ping(caller, new PoolCallOptions());
@@ -120,12 +120,10 @@ public sealed class ObserverHostCallerTests
     {
         var observer = new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(EmptyAnswer)));
         var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System, "silo-a");
-        var anonymous = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
 
         await Ping(caller, new PoolCallOptions());
-        await Ping(anonymous, new PoolCallOptions());
 
-        observer.Calls.Select(call => call.Caller).Should().Equal("silo-a", null);
+        observer.Calls.Select(call => call.Caller).Should().Equal("silo-a");
     }
 
     [Fact]
@@ -135,7 +133,7 @@ public sealed class ObserverHostCallerTests
         var observer = new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(EmptyAnswer)));
         var homes = new BindingHomes();
         homes.Remember(bound, "replica-a");
-        var caller = new ObserverHostCaller(new FixedObservers(observer), homes, TimeProvider.System);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), homes, TimeProvider.System, "silo-test");
         var instance = Guid.NewGuid();
 
         await caller.CallAsync(Target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(bound)), CancellationToken.None);
@@ -166,7 +164,7 @@ public sealed class ObserverHostCallerTests
             Interlocked.Decrement(ref running);
             return new CallResult.Ok(EmptyAnswer);
         });
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System, "silo-test");
         var lane = new PoolCallOptions(Lane: "binding");
 
         var calls = Enumerable.Range(0, Events)
@@ -191,7 +189,7 @@ public sealed class ObserverHostCallerTests
 
             return new CallResult.Ok(EmptyAnswer);
         });
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System, "silo-test");
         var slow = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "slow"), CancellationToken.None);
 
         await caller.CallAsync(Target, new PoolPingResponse(2, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "other"), CancellationToken.None).WaitAsync(Guard);
@@ -215,7 +213,7 @@ public sealed class ObserverHostCallerTests
 
             return new CallResult.Ok(EmptyAnswer);
         });
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), clock);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), clock, "silo-test");
         var first = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
         var late = caller.CallAsync(Target, new PoolPingResponse(2, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(5), Lane: "lane"), CancellationToken.None);
         var last = caller.CallAsync(Target, new PoolPingResponse(3, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
@@ -243,7 +241,7 @@ public sealed class ObserverHostCallerTests
 
             return new CallResult.Ok(EmptyAnswer);
         });
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System, "silo-test");
         using var giveUp = new CancellationTokenSource();
         var first = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), CancellationToken.None);
         var abandoned = caller.CallAsync(Target, new PoolPingResponse(2, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Lane: "lane"), giveUp.Token);
@@ -267,7 +265,7 @@ public sealed class ObserverHostCallerTests
             await Task.Delay(TimeSpan.FromSeconds(40), clock, token);
             return new CallResult.Ok(EmptyAnswer);
         });
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), clock);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), clock, "silo-test");
         var call = Ping(caller, new PoolCallOptions(Deadline: TimeSpan.FromMinutes(2)));
 
         clock.Advance(TimeSpan.FromSeconds(31));
@@ -289,7 +287,7 @@ public sealed class ObserverHostCallerTests
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return new CallResult.Ok(EmptyAnswer);
         });
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), clock);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), clock, "silo-test");
         var call = Ping(caller, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(45)));
 
         clock.Advance(TimeSpan.FromSeconds(46));
@@ -307,7 +305,7 @@ public sealed class ObserverHostCallerTests
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return new CallResult.Ok(EmptyAnswer);
         });
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System, "silo-test");
         using var cancel = new CancellationTokenSource();
         var call = caller.CallAsync(Target, new PoolPingResponse(1, "b"), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(), cancel.Token);
 
@@ -320,7 +318,7 @@ public sealed class ObserverHostCallerTests
     public async Task A_request_larger_than_one_call_is_refused_before_it_is_sent()
     {
         var observer = new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(EmptyAnswer)));
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System, "silo-test");
 
         var call = () => caller.CallAsync(Target, new PoolPingResponse(1, new string('x', PoolPayloadLimits.MaxEnvelopeBytes)), PoolPingJson.Default.PoolPingResponse, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(), CancellationToken.None);
 
@@ -332,7 +330,7 @@ public sealed class ObserverHostCallerTests
     public async Task An_answer_that_does_not_fit_the_response_type_is_a_malformed_response()
     {
         var observer = new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(Encoding.UTF8.GetBytes("[1]"))));
-        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System, "silo-test");
 
         var call = () => Ping(caller, new PoolCallOptions());
 

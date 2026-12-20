@@ -34,7 +34,7 @@ public sealed class HomeLossWatchTests
             await Task.Delay(Timeout.Infinite, token);
             return new CallResult.Ok(Encoding.UTF8.GetBytes("{}"));
         }));
-        caller = new ObserverHostCaller(observers, homes, clock);
+        caller = new ObserverHostCaller(observers, homes, clock, "silo-test");
         watch = new HomeLossWatch(observers, homes, clock, log);
     }
 
@@ -138,6 +138,34 @@ public sealed class HomeLossWatchTests
 
         await ((Func<Task>)(() => first.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>();
         (await ((Func<Task>)(() => behind.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
+    [Fact]
+    public async Task A_lane_is_free_after_a_loss_although_the_home_never_acknowledges_the_cut()
+    {
+        var silent = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deaf = new FixedObservers(new ScriptedObserver((_, _) =>
+        {
+            entered.TrySetResult();
+            return silent.Task;
+        }));
+        var deafCaller = new ObserverHostCaller(deaf, homes, clock, "silo-test");
+        var deafWatch = new HomeLossWatch(deaf, homes, clock, log);
+        var binding = Guid.NewGuid();
+        homes.Remember(binding, "replica-a");
+        deaf.Live = ["replica-a"];
+        await deafWatch.SettleAsync(CancellationToken.None);
+        var options = new PoolCallOptions(Deadline: TimeSpan.FromMinutes(30), Lane: "lane", Route: new PoolRoute.Binding(binding));
+        var first = deafCaller.CallAsync(Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, options, CancellationToken.None);
+        await entered.Task.WaitAsync(Guard);
+        var behind = deafCaller.CallAsync(Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, options, CancellationToken.None);
+
+        deaf.Live = [];
+        await deafWatch.SettleAsync(CancellationToken.None);
+
+        (await ((Func<Task>)(() => first.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        (await ((Func<Task>)(() => behind.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        silent.TrySetResult(new CallResult.Ok(Encoding.UTF8.GetBytes("{}")));
     }
 
     [Fact]
@@ -266,10 +294,7 @@ public sealed class HomeLossWatchTests
         {
         }
 
-        do
-        {
-            clock.Advance(HostRegistryTimings.RegisterInterval);
-        }
-        while (!await observers.Passes.WaitAsync(TimeSpan.FromMilliseconds(50)));
+        clock.Advance(HostRegistryTimings.RegisterInterval);
+        (await observers.Passes.WaitAsync(Guard)).Should().BeTrue();
     }
 }

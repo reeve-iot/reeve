@@ -29,7 +29,7 @@ public sealed class PoolEnvelopeRuntimeTests : IAsyncLifetime
         var lifecycle = new PoolHandlerRegistry();
         lifecycle.Seal();
         probing = new PoolEnvelopeRuntime(instances, scopes, lifecycle, new BindingHomes(), TimeProvider.System, NullLogger.Instance, ScriptedLifecycle.Idle(), InertScopeHost.Instance);
-        real = PoolEnvelopeRuntime.ForPool(new FixedObservers(null), PoolFileDirectory.Resolve("garage", Path.GetTempPath()), TimeProvider.System, NullLoggerFactory.Instance, new UnusedInstanceCalls(), new LocalOnlyObservations());
+        real = PoolEnvelopeRuntime.ForPool(new FixedObservers(null), PoolFileDirectory.Resolve("garage", Path.GetTempPath()), TimeProvider.System, NullLoggerFactory.Instance, new UnusedInstanceCalls(), new LocalOnlyObservations(), "silo-test");
         return ValueTask.CompletedTask;
     }
 

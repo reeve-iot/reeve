@@ -13,6 +13,8 @@ public sealed class EnvelopeDispatcherTests
 {
     private static readonly PoolRequestContext Context = new("a.target", new Dictionary<string, string>());
 
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
+
     private readonly FakeTimeProvider clock = new();
     private readonly PoolHandlerRegistry handlers = new();
 
@@ -214,7 +216,7 @@ public sealed class EnvelopeDispatcherTests
         var elsewhere = dispatcher.RunAsync(From("silo-b"), Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None);
         for (var index = 0; index < 3; index++)
         {
-            await entered.WaitAsync(TimeSpan.FromSeconds(60));
+            (await entered.WaitAsync(Guard)).Should().BeTrue();
         }
 
         var over = await dispatcher.RunAsync(From("silo-a"), Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None);

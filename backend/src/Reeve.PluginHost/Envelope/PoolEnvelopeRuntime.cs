@@ -57,9 +57,9 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         ILoggerFactory loggerFactory,
         IInstanceCalls instanceCalls,
         IPoolObservations observations,
+        string process,
         IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null,
-        IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null,
-        string? process = null)
+        IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
     {
         var homes = new BindingHomes();
         var watch = new HomeLossWatch(observers, homes, clock, loggerFactory.CreateLogger<HomeLossWatch>());

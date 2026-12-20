@@ -8,7 +8,9 @@ public sealed class InboundSlotsTests
 {
     private const int Limit = 3;
 
-    private readonly InboundSlots slots = new(Limit);
+    private const int Names = 2;
+
+    private readonly InboundSlots slots = new(Limit, Names);
 
     [Fact]
     public void A_caller_is_admitted_up_to_its_limit_and_refused_beyond_it()
@@ -85,6 +87,45 @@ public sealed class InboundSlotsTests
         slots.Tracked.Should().Be(1);
         b.Dispose();
         slots.Tracked.Should().Be(0);
+    }
+
+    [Fact]
+    public void A_new_name_beyond_the_cap_is_refused_while_a_known_name_and_the_unnamed_caller_are_still_admitted()
+    {
+        var a = (InboundSlots.InboundAdmission.Taken)slots.Enter("silo-a");
+        var b = (InboundSlots.InboundAdmission.Taken)slots.Enter("silo-b");
+
+        slots.Enter("silo-c").Should().BeOfType<InboundSlots.InboundAdmission.Full>();
+        slots.Enter("silo-a").Should().BeOfType<InboundSlots.InboundAdmission.Taken>();
+        slots.Enter(null).Should().BeOfType<InboundSlots.InboundAdmission.Taken>();
+        slots.Enter("silo-d").Should().BeOfType<InboundSlots.InboundAdmission.Full>();
+        slots.InFlight("silo-c").Should().Be(0);
+        a.Dispose();
+        b.Dispose();
+    }
+
+    [Fact]
+    public void A_name_freed_at_count_zero_gives_its_place_to_a_new_name()
+    {
+        var a = (InboundSlots.InboundAdmission.Taken)slots.Enter("silo-a");
+        var b = (InboundSlots.InboundAdmission.Taken)slots.Enter("silo-b");
+        slots.Enter("silo-c").Should().BeOfType<InboundSlots.InboundAdmission.Full>();
+
+        a.Dispose();
+
+        slots.Enter("silo-c").Should().BeOfType<InboundSlots.InboundAdmission.Taken>();
+        slots.Enter("silo-a").Should().BeOfType<InboundSlots.InboundAdmission.Full>();
+        b.Dispose();
+    }
+
+    [Fact]
+    public void The_default_cap_on_names_is_the_pool_replica_ceiling()
+    {
+        var wide = new InboundSlots(Limit);
+        var taken = Enumerable.Range(0, InboundSlots.MaxCallerNames).Select(index => wide.Enter("silo-" + index)).ToList();
+
+        taken.Should().AllBeOfType<InboundSlots.InboundAdmission.Taken>();
+        wide.Enter("silo-over").Should().BeOfType<InboundSlots.InboundAdmission.Full>();
     }
 
     [Fact]

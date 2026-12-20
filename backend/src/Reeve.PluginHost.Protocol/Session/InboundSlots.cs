@@ -1,7 +1,11 @@
 namespace Reeve.PluginHost.Protocol.Session;
 
-public sealed class InboundSlots(int limit)
+public sealed class InboundSlots(int limit, int maxNames = InboundSlots.MaxCallerNames)
 {
+    public const int MaxCallerNames = 20;
+
+    private const string Unnamed = "";
+
     private readonly Dictionary<string, int> inFlight = [];
     private readonly object sync = new();
 
@@ -29,8 +33,8 @@ public sealed class InboundSlots(int limit)
         var key = KeyOf(caller);
         lock (sync)
         {
-            var count = inFlight.GetValueOrDefault(key);
-            if (count >= limit)
+            var known = inFlight.TryGetValue(key, out var count);
+            if (count >= limit || (!known && NamesFull(key)))
             {
                 return InboundAdmission.Full.Instance;
             }
@@ -41,7 +45,10 @@ public sealed class InboundSlots(int limit)
         return new InboundAdmission.Taken(this, key);
     }
 
-    private static string KeyOf(string? caller) => caller ?? string.Empty;
+    private static string KeyOf(string? caller) => caller ?? Unnamed;
+
+    private bool NamesFull(string key) =>
+        key != Unnamed && inFlight.Count - (inFlight.ContainsKey(Unnamed) ? 1 : 0) >= maxNames;
 
     private void Leave(string key)
     {

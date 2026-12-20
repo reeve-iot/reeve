@@ -86,7 +86,7 @@ admitted:
 | The type id, digest, path and offset of a plugin file call | A type id of at most 512 characters, a digest of 64 lowercase hexadecimal characters, a path of at most 512 characters that is one of the list's, an offset within the listed size; a read returns at most 256 KiB; the digest must be the one of the build this replica holds of the type, asked by the pool the type is assigned to, else `plugin_files_not_offered`; the pool itself refuses a list whose digest is not the one its spec names; neither call names or answers a directory of the host | `PluginFilesHostEndpoints`, `PoolPluginFiles`, `PluginFilesLimits` |
 | The meters a pool declares | At most 256 meters net of the emptied ones and at most 1024 instruments net of the completed ones, names, units, descriptions, tags, series and buckets within the limits of `MetricsWireLimits`; a mirror lives until its pool replica leaves the registry | `MirroredMeters`, `PooledPluginMeters` |
 | The size of a call | At most 1 MiB, else `request_too_large` or `response_too_large` | `PoolPayloadLimits` |
-| The host calls it makes at once | At most 64 are handled for each pool process (silo), the next from that process is answered `busy`; a call that names no process, as an older pool sends it, shares one count of 64 | `PoolCallLimits.MaxConcurrentInbound` |
+| The host calls it makes at once | At most 64 are handled for each pool process (silo), the next from that process is answered `busy`; at most 20 process names are tracked at once and a call under a further name is answered `busy`; calls that name no process share one count of 64 | `PoolCallLimits.MaxConcurrentInbound`, `InboundSlots.MaxCallerNames` |
 | The shape of a payload | A record that does not match its type is answered `malformed_request` and no handler runs | `EnvelopeDispatcher`, the serializer contexts of the protocol library |
 
 Four things the backend takes on trust without a bound:
@@ -97,8 +97,8 @@ Four things the backend takes on trust without a bound:
   until its replica leaves the registry, and the 768 KiB of `MetricsWireLimits.MaxReportBytes`
   is the pool's own cap on the report it builds, not one the backend enforces; the backend's bound is the call size.
 - The budget of a plugin. The limits on outstanding and queued calls per owner are kept by the side that sends the call,
-  which for a host call is the pool. The backend bounds the host calls of a pool as a whole, at most 64 at a time as
-  the table above says, and holds no budget of outstanding or queued calls per plugin or per binding, because a pool
+  which for a host call is the pool. The backend bounds the host calls of a pool by process name, at most 64 at a time for each of at most 20 names, plus 64 for the calls that
+  name none, so at most 21 times 64 at once, and the name is taken as the pool sends it. It holds no budget of outstanding or queued calls per plugin or per binding, because a pool
   can name any binding it holds.
 - The deadline of a host call. It is the one the pool sends: a request without one ends with its handler or a cancellation, and a deadline of zero or less is refused. A handler that runs another party, such as a pooled
   peer, carries a bound of its own.

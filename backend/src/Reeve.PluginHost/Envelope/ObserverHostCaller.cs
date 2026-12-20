@@ -8,7 +8,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Envelope;
 
-internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes homes, TimeProvider clock, string? process = null) : IPoolCaller
+internal sealed class ObserverHostCaller(IHostObservers observers, BindingHomes homes, TimeProvider clock, string process) : IPoolCaller
 {
     private readonly LaneSequencer lanes = new();
 
