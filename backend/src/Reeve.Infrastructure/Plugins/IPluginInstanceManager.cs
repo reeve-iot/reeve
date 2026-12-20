@@ -8,6 +8,9 @@ public interface IPluginInstanceManager
 {
     Task WhenStartedAsync(Guid instanceId, string pluginTypeId, CancellationToken cancellationToken) => Task.CompletedTask;
 
+    Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> WhenSupervisedRunsAsync(Guid instanceId, string version, CancellationToken cancellationToken) =>
+        Task.FromResult<Reeve.Infrastructure.Plugins.Runtime.CallResult>(new Reeve.Infrastructure.Plugins.Runtime.CallResult.NotApplicable());
+
     Task StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
     Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
     Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken);

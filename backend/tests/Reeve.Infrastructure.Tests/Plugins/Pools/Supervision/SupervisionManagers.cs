@@ -22,7 +22,8 @@ internal static class SupervisionManagers
         IRemotePlugins? remote = null,
         IServiceScopeFactory? scopes = null,
         PluginRegistry? registry = null,
-        IPluginInstanceRowStore? rows = null) =>
+        IPluginInstanceRowStore? rows = null,
+        TimeProvider? time = null) =>
         new(
             registry ?? new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             Options.Create(new PluginsOptions()),
@@ -38,7 +39,7 @@ internal static class SupervisionManagers
             NullLogger<PluginInstanceManager>.Instance,
             TestDomainMetrics.Create(),
             rows ?? Substitute.For<IPluginInstanceRowStore>(),
-            TimeProvider.System,
+            time ?? TimeProvider.System,
             new ReplicaEligibility(),
             Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance,
             runtimeRecords: records,

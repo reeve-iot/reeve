@@ -208,17 +208,20 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
 
         if (before is { Phase: Phase.Unreachable } && before.Incarnation == running.Incarnation)
         {
-            manager.RuntimeRecords.SetFinal(id, typeId, JsonSerializer.Deserialize(running.Facts.Span, PoolPluginJson.Default.InstanceFacts)?.PluginVersion, InstanceStatus.Running);
+            manager.RuntimeRecords.SetFinal(id, typeId, VersionOf(running), InstanceStatus.Running);
             return new Recorded(poolId, typeId, Phase.Running, running.Incarnation, null);
         }
 
         manager.NoteStarted(id);
-        var version = JsonSerializer.Deserialize(running.Facts.Span, PoolPluginJson.Default.InstanceFacts)?.PluginVersion;
+        var version = VersionOf(running);
         manager.RuntimeRecords.SetFinal(id, typeId, version, InstanceStatus.Running);
         LogRunning(logger, id, typeId);
         started.Add(id);
         return new Recorded(poolId, typeId, Phase.Running, running.Incarnation, null);
     }
+
+    private static string? VersionOf(InstanceState.Running running) =>
+        PluginVersionText.WithoutBuildMetadata(JsonSerializer.Deserialize(running.Facts.Span, PoolPluginJson.Default.InstanceFacts)?.PluginVersion);
 
     private Recorded OnFailed(PluginInstanceManager manager, string poolId, Guid id, string typeId, InstanceState.Failed failed, Recorded? before)
     {
