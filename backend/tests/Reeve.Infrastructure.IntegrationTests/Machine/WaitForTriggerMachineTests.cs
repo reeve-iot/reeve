@@ -19,7 +19,7 @@ public sealed class WaitForTriggerMachineTests
 
     private static ReeveMachineWorldOptions Delivered(Guid triggerId) => new()
     {
-        Deliveries = [new MachineDelivery(ReeveMachineWorlds.T0.AddSeconds(10), triggerId.ToString("D"), new Dictionary<string, object?> { ["door"] = "open" })],
+        Deliveries = [new MachineDelivery(ReeveMachineWorlds.T0.AddSeconds(10), triggerId.ToString("D"), new Dictionary<string, object?> { ["triggerData"] = new Dictionary<string, object?> { ["door"] = "open" } })],
     };
 
     [Fact(Timeout = HangGuardMilliseconds)]

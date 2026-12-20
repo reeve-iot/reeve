@@ -36,10 +36,8 @@ public static class MachineGraphs
                 Id = $"edge-{step.Id}",
                 SourceNodeId = previous,
                 TargetNodeId = step.Id,
-                Mappings = step.Literals.Count == 0
-                    ? null
-                    : JsonSerializer.SerializeToElement(step.Literals.ToDictionary(
-                        pair => pair.Key, pair => (object)new { type = "literal", literalValue = pair.Value })),
+                Mappings = JsonSerializer.SerializeToElement(step.Literals.ToDictionary(
+                    pair => pair.Key, pair => (object)new { type = "literal", literalValue = pair.Value })),
             });
             previous = step.Id;
         }

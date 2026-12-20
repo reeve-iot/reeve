@@ -82,6 +82,8 @@ internal static class ReeveMachineWorlds
 {
     public static readonly DateTimeOffset T0 = new(2026, 12, 17, 10, 30, 0, TimeSpan.Zero);
 
+    public static readonly Guid ExecutionId = Guid.Parse("77777777-7777-7777-7777-777777777777");
+
     public static readonly Guid Owner = Guid.Parse("55555555-5555-5555-5555-555555555555");
 
     public static MachineWorld Build(
@@ -105,7 +107,7 @@ internal static class ReeveMachineWorlds
             ? MachineCompiledWorkflow.Compile(graph, shapes, CanvasSignature.Empty, compilation)
             : MachineCompiledWorkflow.CompileCalling(graph, shapes, CanvasSignature.Empty, callees, compilation);
         compiled = compiled with { OwnerId = options.Owner };
-        var start = new MachineRunStart(Guid.NewGuid(), options.Owner, new Dictionary<string, object?>(), null, null, options.StartChain ?? [], null, null);
+        var start = new MachineRunStart(ExecutionId, options.Owner, new Dictionary<string, object?>(), null, null, options.StartChain ?? [], null, null);
         world = new MachineWorld(
             compiled,
             () => Registry(world!.Time, ledger, options.ExtraBlocks),
