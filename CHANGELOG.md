@@ -72,6 +72,14 @@ Upgrading:
     instance can briefly run twice during a membership change, and a revoked pool ends on its next call
     ([known limitations](docs/architecture/security/known-limitations.md#operational-limitations)).
 
+## [1.6.0-alpha.2] - 2026-12-20
+
+An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
+1.6.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-alpha.2/CHANGELOG.md#unreleased)
+  lists.
+
 ## [1.6.0-alpha.1] - 2026-12-20
 
 An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
