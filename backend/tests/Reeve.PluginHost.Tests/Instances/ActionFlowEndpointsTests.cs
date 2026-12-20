@@ -119,7 +119,7 @@ public sealed class ActionFlowEndpointsTests
         (await ended.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         var refused = (await submit.Should().ThrowAsync<PoolCallException>()).Which;
         refused.Code.Should().Be(PluginCallCodes.InstanceUnknown);
-        refused.Message.Should().Contain("binding subject").And.NotContain("The instance");
+        refused.Message.Should().Contain(missing.ToString("N"));
         (await unbound.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
     }
 
@@ -135,7 +135,7 @@ public sealed class ActionFlowEndpointsTests
         (await start.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.FlowUnknown);
         var refused = (await submit.Should().ThrowAsync<PoolCallException>()).Which;
         refused.Code.Should().Be(PluginCallCodes.FlowUnknown);
-        refused.Message.Should().Contain("binding subject").And.NotContain("The instance");
+        refused.Message.Should().Contain(instance.ToString("N")).And.Contain("'other'");
         await Guarded.For(FlowCalls.ActionEndedAsync(rig, instance, "other", "flow-1", FlowEndReason.Aborted), "the end hook");
     }
 
@@ -154,7 +154,7 @@ public sealed class ActionFlowEndpointsTests
         (await start.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.CapabilityMissing);
         var refused = (await submit.Should().ThrowAsync<PoolCallException>()).Which;
         refused.Code.Should().Be(PluginCallCodes.CapabilityMissing);
-        refused.Message.Should().Contain("binding subject").And.NotContain("The instance");
+        refused.Message.Should().Contain(instance.ToString("N"));
         await Guarded.For(FlowCalls.ActionEndedAsync(rig, instance, "pair", "flow-1", FlowEndReason.Aborted), "the end hook");
     }
 }

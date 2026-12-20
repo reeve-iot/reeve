@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
 using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Grains;
@@ -30,7 +29,7 @@ public sealed class PoolEnvelopeRuntimeTests : IAsyncLifetime
         var lifecycle = new PoolHandlerRegistry();
         lifecycle.Seal();
         probing = new PoolEnvelopeRuntime(instances, scopes, lifecycle, new BindingHomes(), TimeProvider.System, NullLogger.Instance, ScriptedLifecycle.Idle(), InertScopeHost.Instance);
-        real = PoolEnvelopeRuntime.ForPool(new FixedObservers(null), PoolFileDirectory.Resolve("garage", Path.GetTempPath()), TimeProvider.System, NullLoggerFactory.Instance, Substitute.For<IInstanceCalls>());
+        real = PoolEnvelopeRuntime.ForPool(new FixedObservers(null), PoolFileDirectory.Resolve("garage", Path.GetTempPath()), TimeProvider.System, NullLoggerFactory.Instance, new UnusedInstanceCalls());
         return ValueTask.CompletedTask;
     }
 

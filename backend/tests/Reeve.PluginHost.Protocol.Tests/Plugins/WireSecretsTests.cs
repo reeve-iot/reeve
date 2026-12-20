@@ -56,6 +56,18 @@ public sealed partial class WireSecretsTests
         [typeof(ConfigSubmitRequest)] = () => new ConfigSubmitRequest("step", FlowAnswers(), FlowConfigContext()),
         [typeof(RepairSubmitRequest)] = () => new RepairSubmitRequest("repair", "step", FlowAnswers(), new RepairFlowContextWire("flow", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), FlowPrior())),
         [typeof(ActionSubmitRequest)] = () => new ActionSubmitRequest(Guid.NewGuid(), "pair", "step", FlowAnswers(), new ActionContextWire("flow", Guid.NewGuid(), FlowPrior())),
+        [typeof(StepScope)] = () => new StepScope(
+            Guid.NewGuid(), "replica", "incarnation-1",
+            new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", [], true, [], 2, [], new PoolEgressSettings("127.0.0.1", 1080, "instance", Secret, 5000, 1048576), 10_000, null)),
+        [typeof(InstanceActionSubmitRequest)] = () => new InstanceActionSubmitRequest(
+            Guid.NewGuid(),
+            new ActionSubmitRequest(Guid.NewGuid(), "pair", "step", FlowAnswers(), new ActionContextWire("flow", Guid.NewGuid(), FlowPrior())),
+            new StepScope(Guid.NewGuid(), null, null, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", [], true, [], 2, [], new PoolEgressSettings("127.0.0.1", 1080, "instance", Secret, 5000, 1048576), 10_000, null))),
+        [typeof(InstanceRepairSubmitRequest)] = () => new InstanceRepairSubmitRequest(
+            Guid.NewGuid(),
+            "reeve.demo",
+            new RepairSubmitRequest("repair", "step", FlowAnswers(), new RepairFlowContextWire("flow", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), FlowPrior())),
+            new StepScope(Guid.NewGuid(), null, null, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", [], true, [], 2, [], new PoolEgressSettings("127.0.0.1", 1080, "instance", Secret, 5000, 1048576), 10_000, null))),
         [typeof(ThreadDatasetWire)] = () => new ThreadDatasetWire(Secret, "border-agent"),
         [typeof(OnboardingContextWire)] = () => new OnboardingContextWire(new ThreadDatasetWire(Secret, "border-agent")),
         [typeof(OnboardingResultWire)] = () => OnboardingResult(),

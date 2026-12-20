@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Files;
 using Reeve.PluginPackaging.Declarations;
 using Microsoft.Extensions.Logging;
@@ -38,7 +39,7 @@ internal sealed class PoolRig : IAsyncDisposable
     private bool plugsHang;
     private Hold? heldDeviceEvents;
 
-    private PoolRig(Action<PluginLoadContext>? contextCreated, int maxInbound, Action<PluginLoadContext>? typeContextCreated, Action<string, string>? typeContextRetired)
+    private PoolRig(Action<PluginLoadContext>? contextCreated, int maxInbound, Action<PluginLoadContext>? typeContextCreated, Action<string, string>? typeContextRetired, IInstanceCalls? instanceCalls, BindingHomes? homes)
     {
         Pair = new LoopbackPair(null, maxInbound);
         HostTime = new ObservedTimeProvider();
@@ -46,9 +47,9 @@ internal sealed class PoolRig : IAsyncDisposable
         filesDirectory = PoolFileDirectory.Resolve("rig", filesRoot.Root);
         filesDirectory.Prepare();
         PluginFiles = new PoolPluginFiles(filesDirectory, Caller, HostTime, Logs.CreateLogger<PoolPluginFiles>());
-        Host = new PoolInstanceHost(Caller, PluginFiles, HostTime, Logs) { ContextCreated = contextCreated };
+        Host = new PoolInstanceHost(Caller, PluginFiles, HostTime, Logs) { ContextCreated = contextCreated, Homes = homes };
         Host.Register(Pair.B);
-        Types = new PoolTypeHost(Caller, PluginFiles, Host, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired, InstanceCalls = new LoopbackInstanceCalls(Pair) };
+        Types = new PoolTypeHost(Caller, PluginFiles, Host, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired, InstanceCalls = instanceCalls ?? new LoopbackInstanceCalls(Pair), Homes = homes };
         Types.Register(Pair.B);
         foreach (var endpoints in PoolEndpointSets.All)
         {
@@ -83,9 +84,11 @@ internal sealed class PoolRig : IAsyncDisposable
         int maxInbound = int.MaxValue,
         Action<PoolRig>? beforeStart = null,
         Action<PluginLoadContext>? typeContextCreated = null,
-        Action<string, string>? typeContextRetired = null)
+        Action<string, string>? typeContextRetired = null,
+        IInstanceCalls? instanceCalls = null,
+        BindingHomes? homes = null)
     {
-        var rig = new PoolRig(contextCreated, maxInbound, typeContextCreated, typeContextRetired);
+        var rig = new PoolRig(contextCreated, maxInbound, typeContextCreated, typeContextRetired, instanceCalls, homes);
         beforeStart?.Invoke(rig);
         await rig.Pair.StartAsync();
         return rig;

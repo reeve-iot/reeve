@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization.Metadata;
 using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Grains;
 
@@ -64,4 +65,17 @@ internal sealed class ScriptedObserver(Func<HostCall, CancellationToken, Task<Ca
 
         return script(call, cancellationToken);
     }
+}
+
+internal sealed class UnusedInstanceCalls : IInstanceCalls
+{
+    public Task<TResponse> CallAsync<TRequest, TResponse>(
+        Guid instanceId,
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        TimeSpan? deadline,
+        CancellationToken cancellationToken) =>
+        throw new InvalidOperationException($"The call {target} was routed to an instance although the test makes none.");
 }
