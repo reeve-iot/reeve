@@ -27,7 +27,7 @@ import type { PluginPoolResponse, PluginPoolTypeResponse } from '../../contracts
 import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { PageTabs } from '../layout/PageTabs'
 import { PLUGIN_TABS } from '../layout/pageTabsConfig'
-import { DeployPoolDialog, PoolApplicationSection, PoolsUpdateSection } from './PluginPoolDeployment'
+import { DeployPoolDialog, PoolApplicationSection, PoolReplicasDialog, PoolsUpdateSection } from './PluginPoolDeployment'
 import { usePluginPoolApplications } from './pluginPoolApplications'
 import { NO_PLUGIN_POOL_TEXT } from './NoPluginPoolNotice'
 
@@ -48,6 +48,15 @@ function sortedPools(pools: PluginPoolResponse[]): PluginPoolResponse[] {
     ...pools.filter((p) => p.isDefault),
     ...pools.filter((p) => !p.isDefault).sort(byId),
   ]
+}
+
+function PoolReplicas({ pool }: { pool: PluginPoolResponse }) {
+  return (
+    <Typography variant="body2" color="textSecondary" data-testid={`pool-${pool.id}-replicas`}>
+      {pool.replicas === 1 ? '1 replica' : `${pool.replicas} replicas`}
+      {pool.activeReplicas !== null ? `, ${pool.activeReplicas} of ${pool.replicas} active` : null}
+    </Typography>
+  )
 }
 
 function PoolState({ pool }: { pool: PluginPoolResponse }) {
@@ -203,6 +212,7 @@ export function PluginPoolsPage() {
   const queryClient = useQueryClient()
 
   const [deployOpen, setDeployOpen] = useState(false)
+  const [replicasTarget, setReplicasTarget] = useState<PluginPoolResponse | null>(null)
   const [rotateTarget, setRotateTarget] = useState<PluginPoolResponse | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<PluginPoolResponse | null>(null)
   const [moving, setMoving] = useState<{ type: PluginPoolTypeResponse; pool: PluginPoolResponse | null } | null>(null)
@@ -368,6 +378,7 @@ export function PluginPoolsPage() {
                 </Stack>
                 <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>{pool.id}</Typography>
                 <PoolState pool={pool} />
+                <PoolReplicas pool={pool} />
               </Box>
               <Stack direction="row" spacing={1}>
                 {pool.isDefault ? (
@@ -392,6 +403,16 @@ export function PluginPoolsPage() {
                     Make default
                   </Button>
                 )}
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={!canChange || pool.applicationId === null}
+                  title={writeTitle}
+                  aria-label={`Change replicas of ${pool.name}`}
+                  onClick={() => setReplicasTarget(pool)}
+                >
+                  Replicas
+                </Button>
                 <Button
                   size="small"
                   variant="outlined"
@@ -443,6 +464,8 @@ export function PluginPoolsPage() {
           }}
         />
       )}
+
+      {replicasTarget && <PoolReplicasDialog pool={replicasTarget} onClose={() => setReplicasTarget(null)} />}
 
       <DeployPoolDialog
         open={deployOpen}
