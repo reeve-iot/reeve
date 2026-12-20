@@ -34,7 +34,6 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
         DeviceEvents = new PoolDeviceEventSink(identity.SubjectId, calls);
         IssueRegistry = new PoolIssueRegistry(identity.SubjectId, calls);
         DataProtector = new PoolDataProtector(identity.SubjectId, calls);
-        RefreshContexts = new PoolOAuthRefreshContexts(identity.SubjectId, calls);
         ReplicaId = grant.ReplicaId;
         GrantedPermissions = grant.GrantedPermissions.ToArray();
         GrantedDeviceTypes = ScopeOf(grant);
@@ -55,8 +54,6 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
     public string ReplicaId { get; }
 
     internal PoolFacades Facades { get; }
-
-    internal PoolOAuthRefreshContexts RefreshContexts { get; }
 
     public IReadOnlyCollection<string> GrantedPermissions { get; }
 

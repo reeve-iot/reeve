@@ -13,6 +13,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
@@ -26,10 +27,9 @@ internal static class PoolServiceRig
 
     public static PluginPoolService Create(
         ReeveDbContext db, ISystemClock clock, PluginRegistry? registry = null,
-        IWorkloadApplicationService? applications = null, IExternalPoolSessions? sessions = null,
+        IWorkloadApplicationService? applications = null, IPoolClientRoster? clients = null,
         IWorkloadInstanceRepository? workloads = null, IWorkloadOperationsService? workloadOperations = null)
     {
-        var directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
         if (workloadOperations is null)
         {
             workloadOperations = Substitute.For<IWorkloadOperationsService>();
@@ -39,18 +39,14 @@ internal static class PoolServiceRig
 
         return new PluginPoolService(
             db, Substitute.For<IAuthorizationService>(), clock, registry ?? EmptyRegistry(),
-            directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, directory,
-            sessions ?? Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
+            Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All,
             Substitute.For<IPoolPlacements>(), new PoolFailures(),
-            new ReplicaIdentity("replica-A"),
-            () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(),
-            () => Substitute.For<IPoolHostRefusals>(),
-            () => NoAssignmentForward.Instance,
             new FixedPartsPlacement(),
             applications ?? Substitute.For<IWorkloadApplicationService>(),
             Tokens,
             workloads ?? Substitute.For<IWorkloadInstanceRepository>(),
-            workloadOperations, Substitute.For<IActiveWorkloadIntentProvider>());
+            workloadOperations, Substitute.For<IActiveWorkloadIntentProvider>(), () => clients ?? Reeve.Tests.Shared.NoPoolClients.Instance,
+            new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System));
     }
 
     public static PluginRegistry EmptyRegistry() =>

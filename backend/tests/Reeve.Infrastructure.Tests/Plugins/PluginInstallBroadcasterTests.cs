@@ -495,7 +495,7 @@ public sealed class PluginInstallBroadcasterTests
                 Reeve.Tests.Shared.TestBlockRetirements.RegistryOwning("orphan-driver", "orphan.block"), records,
                 new Reeve.Tests.Shared.TestBlockRetirements.ScriptedLiveRuns([]), gate: activationGate)
             : null;
-        var scopes = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingScopes();
+        var scopes = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingReleases();
         using var rig = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig();
         var release = rig.Release(
             scopes,
@@ -552,7 +552,7 @@ public sealed class PluginInstallBroadcasterTests
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
         deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
         var release = rig.Release(
-            new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingScopes(), registrar,
+            new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingReleases(), registrar,
             NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>.Instance);
         return Build(pluginRegistry: registry, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options, runtimeRecords: records,

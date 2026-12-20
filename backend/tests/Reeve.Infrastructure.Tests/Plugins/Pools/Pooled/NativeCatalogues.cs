@@ -14,9 +14,8 @@ internal static class NativeCatalogues
 {
     public static PooledPluginFactories InertFactories()
     {
-        var replicas = NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>();
         return PooledFactories.FactoriesOver(
-            replicas, new Reeve.Infrastructure.Plugins.Pools.PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System);
+            new PooledBindings(), TimeProvider.System);
     }
 
     public static NativePluginCatalogue Over(PluginsOptions options) => Over(options, EmptyInstallRecords.Scopes());

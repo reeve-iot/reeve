@@ -133,13 +133,20 @@ bind-mounted plugin binary is fetched. The plugin pool image is built from the c
 when `E2E_POOL_IMAGE` names an image built already), pushed to the mirror, and its digest exported as
 `E2E_POOL_IMAGE_DIGEST`, which the backend takes as the digest of the product image `plugin-pool`, so a pool the specs
 deploy runs the backend's own build. Skipping any of them leaves a stack that reports every container healthy and fails
-every device-bound or pool spec in setup. `up.sh` then waits for `/api/auth/login-options` to answer, seeds the row of the pool `default` through the test-only
+every device-bound or pool spec in setup. `up.sh` then starts every service but `default-pool`, waits for
+`/api/auth/login-options` to answer, seeds the row of the pool `default` through the test-only
 endpoint `POST /api/test/plugins/pools/default` (the row holds the hash of the stack's pool token, is the default pool
-and holds every native type the backend loaded), and waits for the healthcheck of the `default-pool` service, which is the
-file the pool writes once the backend has accepted its session. Every native plugin type runs in that pool, and a start
+and holds every native type the backend loaded), starts `default-pool`, and waits for its healthcheck, which is the
+file the pool writes while its Orleans silo is active. The pool starts only after its row exists, as a pool
+Reeve deploys does: a pool whose token no row holds ends with exit code 5. Every native plugin type runs in that pool, and a start
 fails at once while it is away. A reset of the database keeps the pool rows and their placements, the applications
 (`core.workload_applications` and `core.workload_application_releases`) and the workload rows they own, and
-`resetDatabase` of the specs calls the seed endpoint after every reset, so a reset of every table gets the pool back.
+`resetDatabase` of the specs calls the seed endpoint after every reset. A reset of every table (`scope=all`) keeps the
+row of the pool `default` with its token and removes every other pool and every placement, which the seed endpoint
+gives back. Both scopes keep the pool certificate authority (the `poolCluster` row of `integration.integration_settings`)
+and remove the other integration settings. The `default-pool` process outlives every reset: a token the backend no
+longer knows ends it with exit code 5, and a certificate authority the backend made again after a restart is one its
+silo does not trust.
 
 Stop the stack with `docker compose -f deploy/docker-compose.e2e.yml down`, and read the backend's log with the same
 file and `logs backend`.
@@ -189,7 +196,7 @@ mirror of `ghcr.io` (`E2E_MIRROR_REGISTRY`, default `127.0.0.1:5010`), deletes e
 back first, and waits until `virtual-devices`, the pooled type the stack installs, runs in `default`. Its tests deploy a
 pool in the panel and move the type to it, refuse its deletion while it holds the type, give it a new token and wait for
 it to connect again, make it the default, and assign a type again after a reset. Each step is proved at the API, by
-polling for the state a deploy, a session's end or a move's walk produces. A deploy waits up to three minutes, because
+polling for the state a deploy, a restart or a move's walk produces. A deploy waits up to three minutes, because
 the provider pulls the pool image from the mirror. No token is read: Reeve hands it to the pool's workload. The spec
 switches off the trace, the screenshot and the video, and each test sets its own timeout. A pool a test leaves is
 deleted after it and before the next one, which tears its workload down.
@@ -311,8 +318,8 @@ not hold exactly one `REEVE_POOL_TOKEN` of the token's form, writes its variable
 can read, and starts the stack's `roll-pool` service with that file and the pool image of the build that rendered it.
 The pool keeps its build while any replica runs it. Once no replica does, the harness reveals the env artifact again on a
 replica of the build every replica runs and starts the pool on that build's image. A pool is admitted only by replicas
-of its own build, so a type in the pool runs on its host, and the harness sends the fixture's endpoint call to the
-replica that hosts the pool.
+of its own build, so a type in the pool is reachable from the replicas of that build, and the harness sends the
+fixture's endpoint call to one of them.
 
 The fixtures are native plugins in `tools/roll-harness/plugins/`, built against the SDK packages of
 `Directory.Packages.props`, declared with `reeve-plugindev declare` and pushed unsigned with `oras` to the stack's
@@ -330,7 +337,7 @@ polls for an absence.
 | 1 | sign-in and configuration write | a cookie issued by one replica is accepted by the others. A room, a helper and an automation written through a replica of each build answer 201 and are read back once on the other replicas |
 | 2 | one owner per unit kind | the candidate's `unit:` capabilities contain every baseline one except the kinds the harness lists as removed (`REMOVED_UNIT_KINDS`). Each `reeve_cluster.owned` row of a baseline kind has a live owner holding its capability; a row of a listed kind is not judged |
 | 3 | outsider refused | a candidate process started with `--roll-from-for-testing 99.0.0` exits 76 and records a `[window] ` reason with no consecutive failure and no member row. `/api/system/status` shows the replica as `Refused` with its `refusalReason` |
-| 4 | an event fires once | a StateChange trigger on the switch the fixture reports. Per step the fire claim keys are cleared, OFF then ON is posted to the endpoint on the pool's host, every replica shows each state, and exactly one run and one `holder-claim:fire:*` key are expected. The stack widens `Workflow:Engine:FireDedupWindowSeconds` to 120 s so the key outlives the wait for the run |
+| 4 | an event fires once | a StateChange trigger on the switch the fixture reports. Per step the fire claim keys are cleared, OFF then ON is posted to the endpoint of one replica, every replica shows each state, and exactly one run and one `holder-claim:fire:*` key are expected. The stack widens `Workflow:Engine:FireDedupWindowSeconds` to 120 s so the key outlives the wait for the run |
 | 5 | plugin update | on a mixed step an update of a deployment-bearing plugin answers 409 `host_builds_mixed` on a replica of each build. After the leg's last replacement the same call is accepted |
 | 6 | parameter encryption | a fresh sentinel written to a workload parameter is absent from `workloads.workload_instances` and `enc:v1:` is present (a direct read) |
 

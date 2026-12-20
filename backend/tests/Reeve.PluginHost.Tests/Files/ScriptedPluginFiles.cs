@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging;
 using Reeve.Tests.Shared;
 
 namespace Reeve.PluginHost.Tests.Files;
@@ -27,38 +28,62 @@ internal sealed class ScriptedPluginFiles
     public static PluginFileEntry EntryOf(string path, byte[] content) =>
         new(path, content.Length, Convert.ToHexStringLower(SHA256.HashData(content)));
 
-    public void Offer(string pluginTypeId, string digest, params (string Path, byte[] Content)[] files) =>
-        Offer(pluginTypeId, digest, files.Select(file => EntryOf(file.Path, file.Content)).ToList(), files);
+    public static string DigestOf(IEnumerable<(string Path, byte[] Content)> files) =>
+        PluginBuildDigest.DigestOf(files.Select(file => (EntryOf(file.Path, file.Content).Sha256, file.Path)).OrderBy(file => file.Path, StringComparer.Ordinal));
 
-    public void Offer(string pluginTypeId, string digest, IReadOnlyList<PluginFileEntry> entries, params (string Path, byte[] Content)[] contents)
+    public static string FixtureDigest => fixtureDigest.Value;
+
+    public string Offer(string pluginTypeId, params (string Path, byte[] Content)[] files)
     {
+        var ordered = files.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray();
+        return Offer(pluginTypeId, ordered.Select(file => EntryOf(file.Path, file.Content)).ToList(), ordered);
+    }
+
+    public string Offer(string pluginTypeId, IReadOnlyList<PluginFileEntry> entries, params (string Path, byte[] Content)[] contents)
+    {
+        var digest = ListedDigest(entries);
         lock (gate)
         {
             offered[KeyOf(pluginTypeId, digest)] = new Offered(entries, contents.ToDictionary(file => file.Path, file => file.Content, StringComparer.Ordinal));
         }
+
+        return digest;
     }
 
-    public void OfferFixtureBuild(string pluginTypeId, string digest)
+    public void ServeInstead(string pluginTypeId, string digest, string otherTypeId, string otherDigest)
+    {
+        lock (gate)
+        {
+            offered[KeyOf(pluginTypeId, digest)] = offered[KeyOf(otherTypeId, otherDigest)];
+        }
+    }
+
+    public string OfferFixtureBuild(string pluginTypeId) =>
+        OfferDirectory(pluginTypeId, Path.GetDirectoryName(PoolFixtureAssemblies.PathOf("PluginForPool"))!);
+
+    public (string Entry, string Digest) OfferBuildOf(string pluginTypeId, string assemblyPath) =>
+        (Path.GetFileName(assemblyPath), OfferDirectory(pluginTypeId, Path.GetDirectoryName(assemblyPath)!));
+
+    private string OfferDirectory(string pluginTypeId, string root) =>
+        Offer(pluginTypeId, PluginBuildDigest.Files(root).Select(file => (file.RelativePath, File.ReadAllBytes(file.FullPath))).ToArray());
+
+    private static string ListedDigest(IReadOnlyList<PluginFileEntry> entries)
+    {
+        try
+        {
+            return PluginBuildDigest.DigestOf(entries.Select(entry => (entry.Sha256, entry.Path)));
+        }
+        catch (ArgumentException)
+        {
+            return Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', entries.Select(entry => entry.Path + ":" + entry.Sha256)))));
+        }
+    }
+
+    private static readonly Lazy<string> fixtureDigest = new(() =>
     {
         var root = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf("PluginForPool"))!;
-        var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-            .Select(file => (Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'), File.ReadAllBytes(file)))
-            .ToArray();
-        Offer(pluginTypeId, digest, files);
-    }
-
-    public (string Entry, string Digest) OfferBuildOf(string pluginTypeId, string assemblyPath)
-    {
-        var root = Path.GetDirectoryName(assemblyPath)!;
-        var files = Directory.EnumerateFiles(root, "*", SearchOption.TopDirectoryOnly)
-            .Select(file => (Path: Path.GetFileName(file), Content: File.ReadAllBytes(file)))
-            .OrderBy(file => file.Path, StringComparer.Ordinal)
-            .ToArray();
-        var listing = string.Join('\n', files.Select(file => $"{file.Path}:{Convert.ToHexStringLower(SHA256.HashData(file.Content))}"));
-        var digest = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(listing)));
-        Offer(pluginTypeId, digest, files);
-        return (Path.GetFileName(assemblyPath), digest);
-    }
+        return PluginBuildDigest.DigestOf(PluginBuildDigest.Files(root).Select(file => (EntryOf(file.RelativePath, File.ReadAllBytes(file.FullPath)).Sha256, file.RelativePath)));
+    });
 
     public ScopeGrant Prepared(ScopeGrant grant)
     {
@@ -71,11 +96,11 @@ internal sealed class ScriptedPluginFiles
         return grant with { AssemblyPath = entry, FilesDigest = digest };
     }
 
-    public void Register(PoolSession session)
+    public void Register(IPoolHandlers handlers)
     {
         var json = PoolPluginJson.Default;
-        session.Handle(PluginFilesTargets.List, json.PluginFilesListRequest, json.PluginFilesListResponse, (request, _, _) => ListAsync(request));
-        session.Handle(PluginFilesTargets.Read, json.PluginFileReadRequest, json.PluginFileChunk, ReadAsync);
+        handlers.Handle(PluginFilesTargets.List, json.PluginFilesListRequest, json.PluginFilesListResponse, (request, _, _) => ListAsync(request));
+        handlers.Handle(PluginFilesTargets.Read, json.PluginFileReadRequest, json.PluginFileChunk, ReadAsync);
     }
 
     private Task<PluginFilesListResponse> ListAsync(PluginFilesListRequest request)

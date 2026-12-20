@@ -6,6 +6,8 @@ namespace Reeve.Infrastructure.Plugins;
 
 public interface IPluginInstanceManager
 {
+    Task WhenStartedAsync(Guid instanceId, string pluginTypeId, CancellationToken cancellationToken) => Task.CompletedTask;
+
     Task StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
     Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
     Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
@@ -26,7 +28,6 @@ public interface IPluginInstanceManager
 
     IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances();
 
-    bool RemoteTableUnknown => false;
 
     string? GetLoadedAssemblyPath(Guid instanceId) => null;
 
@@ -69,7 +70,7 @@ public interface IPluginInstanceManager
 
     IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) => GetLoadedPlugin(instanceId);
 
-    bool HasRemoteInstanceOf(string pluginTypeId) => false;
+    bool IsSupervised(Guid instanceId) => false;
 
     bool IsSingleCopy(Guid instanceId) => false;
 

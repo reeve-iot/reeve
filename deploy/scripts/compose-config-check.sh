@@ -21,6 +21,7 @@ ROLL_SECRET_BOOTSTRAP_ADMIN_PASSWORD=x
 ROLL_SECRET_OIDC_STATE_SIGNING_KEY=x
 ROLL_SECRET_REDIS_PASSWORD=x
 ROLL_SECRET_CLUSTER_ASK_KEY=x
+ROLL_SECRET_ORLEANS_PASSWORD=x
 EOF
 
 NO_COMPOSE_MEDIA_PLANE='
@@ -227,11 +228,13 @@ if not pool.get("read_only") or pool.get("cap_drop") != ["ALL"] or "no-new-privi
     sys.exit("the e2e pool is not read-only without capabilities and privilege gain")
 if pool["tmpfs"] != ["/tmp"] or "/var/lib/reeve" not in [volume["target"] for volume in pool["volumes"]]:
     sys.exit("the e2e pool lacks its tmpfs or its files volume")
+if pool["environment"]["REEVE_POOL_SILO_PORT"] == pool["environment"]["REEVE_POOL_GATEWAY_PORT"]:
+    sys.exit("the e2e pool listens on one port for its silo and its gateway")
 ready = pool["environment"]["REEVE_POOL_READY_FILE"]
 if pool["healthcheck"]["test"][-1] != "test -f " + ready:
     sys.exit("the e2e pool healthcheck does not read the readiness file: %r" % pool["healthcheck"]["test"])
-if "default-pool" not in backend["depends_on"] or pool.get("depends_on"):
-    sys.exit("the e2e backend does not depend on the pool alone")
+if "default-pool" in backend["depends_on"] or pool.get("depends_on"):
+    sys.exit("compose ties the e2e backend and the pool together: up.sh starts the pool only after it seeds the pool row")
 image = {key: backend["environment"].get("Workloads__ProductImages__Components__plugin-pool__" + key) for key in ("Ref", "Digest")}
 if image["Ref"] != "ghcr.io/reeve-iot/reeve-plugin-pool" or image["Digest"] != "sha256:" + "0" * 64:
     sys.exit("the e2e backend does not pin the pool image it deploys to the digest up.sh pushed: %r" % image)

@@ -8,7 +8,7 @@ What a Reeve installation needs from the machines, the network and the clients. 
 | Component | Required | Notes |
 |---|---|---|
 | Backend | yes | The whole application. Stateless; any number of replicas behind a balancer, see [Running multiple replicas](running-multiple-replicas.md) |
-| Frontend | yes | Static single-page application served by nginx, which also proxies `/api/`, `/hubs/` and `/ws/pools/` to the backend |
+| Frontend | yes | Static single-page application served by nginx, which also proxies `/api/` and `/hubs/` to the backend |
 | PostgreSQL 18 or newer with TimescaleDB | yes | The only persistent store |
 | Redis 8.4 or newer | yes | Sessions, cache, queues and cross-replica coordination. Mandatory on every installation, one replica included. A server below 8.4 aborts the backend's start |
 | MQTT broker | only for MQTT integrations | Zigbee2MQTT and the other MQTT plugins, which connect to the broker named in their configuration. Reeve ships none: run your own, any MQTT 3.1.1 or 5 broker. The host itself and sidecar workloads never use one |
@@ -101,6 +101,9 @@ and its retention; see [History and retention](configuration.md#history-and-rete
 - TimescaleDB Community edition. Reeve is MIT-licensed, but it uses compression, retention policies and continuous
   aggregates, which are Timescale License features, so the Apache-2.0-only `-oss` edition is not enough. Self-hosting
   under the Timescale License is free, including commercially.
+- A second database on the same server, with its own role, for the plugin pools' Orleans clusters
+  (`ConnectionStrings:Orleans`). The backend installs and replaces its tables itself; it needs no backup and no
+  TimescaleDB. See [the Orleans database](deployment.md#the-orleans-database).
 - `transaction_timeout` and `statement_timeout` at 0 for the application role, the database and the server;
   the backend refuses a connection that has either.
 - With a standby, synchronous replication, and `wal_receiver_status_interval` at 1 s; see
@@ -113,7 +116,7 @@ and its retention; see [History and retention](configuration.md#history-and-rete
 ## Network
 
 - **One origin.** Browsers reach the frontend, which proxies the API; the backend is not published on its
-  own. A reverse proxy in front must pass WebSocket upgrades on `/hubs`, `/ws/workloads` and `/ws/pools`, keep read
+  own. A reverse proxy in front must pass WebSocket upgrades on `/hubs` and `/ws/workloads`, keep read
   timeouts above the 25-second workload heartbeat, and must not compress the API or hub paths; see
   [Ingress](deployment.md#ingress).
 - **A hybrid key exchange at your TLS edge.** The edge should offer X25519MLKEM768 (X25519 combined with ML-KEM-768),

@@ -13,9 +13,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
-using Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.OAuth;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginAbstractions;
 using System.Net;
 using System.Net.Http;
@@ -400,7 +400,7 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
     public async Task A_context_only_the_host_of_the_pool_holds_is_read_from_it_and_used_for_the_refresh()
     {
         var instanceId = await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4), localContext: false);
-        var remote = new FakeRemoteOAuthContexts { Answer = new OAuthRefreshContext("https://host.example.com/token", "remote-client", "remote-secret") };
+        var remote = new FakeRemoteOAuthContexts { Pooled = true, Answer = new OAuthRefreshContext("https://host.example.com/token", "remote-client", "remote-secret") };
         var sent = new List<(Uri? Uri, string Form)>();
         tokenHttpHandler.ResponseFactory = request =>
         {
@@ -415,6 +415,40 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
         request.Form.Should().Contain("client_id=remote-client").And.Contain("client_secret=remote-secret");
         dataProtector.Unprotect((await GetTokenRecordAsync(instanceId))!.AccessTokenEncrypted).Should().Be("fresh-from-remote");
         remote.Reads.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_pooled_instance_reads_only_its_pool_though_this_process_holds_an_older_context_of_the_in_process_run()
+    {
+        await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4));
+        var remote = new FakeRemoteOAuthContexts { Pooled = true, Answer = new OAuthRefreshContext("https://host.example.com/token", "pooled-client", "pooled-secret") };
+        var sent = new List<string>();
+        tokenHttpHandler.ResponseFactory = request =>
+        {
+            sent.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            return Ok("fresh-from-pool");
+        };
+
+        await CreateFreshRunner(remoteContexts: remote).RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
+
+        sent.Should().ContainSingle().Which.Should().Contain("client_secret=pooled-secret").And.NotContain(TestClientSecret);
+    }
+
+    [Fact]
+    public async Task A_pooled_instance_whose_pool_holds_no_context_is_skipped_though_this_process_holds_one()
+    {
+        await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4));
+        var remote = new FakeRemoteOAuthContexts { Pooled = true };
+        var requests = 0;
+        tokenHttpHandler.ResponseFactory = _ =>
+        {
+            requests++;
+            return Ok("never");
+        };
+
+        await CreateFreshRunner(remoteContexts: remote).RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
+
+        requests.Should().Be(0);
     }
 
     [Fact]
@@ -449,30 +483,26 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
         auditWriter.Events.Should().BeEmpty();
     }
 
-    public enum ForwardOutcome { NoAnswer, NotTaken, NoOwner, Failed, NotAdmitted }
+    public enum PoolOutcome { NotRunning, Unreachable, Unconfirmed, Failed }
 
     [Theory]
-    [InlineData(ForwardOutcome.NoAnswer)]
-    [InlineData(ForwardOutcome.NotTaken)]
-    [InlineData(ForwardOutcome.NoOwner)]
-    [InlineData(ForwardOutcome.Failed)]
-    [InlineData(ForwardOutcome.NotAdmitted)]
-    public async Task A_forward_that_fails_moves_no_reauthorisation_count(ForwardOutcome outcome)
+    [InlineData(PoolOutcome.NotRunning)]
+    [InlineData(PoolOutcome.Unreachable)]
+    [InlineData(PoolOutcome.Unconfirmed)]
+    [InlineData(PoolOutcome.Failed)]
+    public async Task A_read_of_the_pool_that_fails_moves_no_reauthorisation_count(PoolOutcome outcome)
     {
         var instanceId = await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4), localContext: false);
-        var forward = new RemotePluginRig();
-        forward.Forward.SenderRouter.AskOwnerAsync(
-                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<Reeve.Application.Abstractions.OwnerAnswer>(outcome switch
-            {
-                ForwardOutcome.NoAnswer => new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.NoAnswer),
-                ForwardOutcome.NotTaken => new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NotTaken),
-                ForwardOutcome.NoOwner => new Reeve.Application.Abstractions.OwnerAnswer.NotRun(Reeve.Application.Abstractions.OwnerNotRunReason.NoOwner),
-                ForwardOutcome.NotAdmitted => new Reeve.Application.Abstractions.OwnerAnswer.Ran(PoolForwardWire.Of(PoolForwardCodes.NotAdmitted)),
-                _ => new Reeve.Application.Abstractions.OwnerAnswer.Unconfirmed(Reeve.Application.Abstractions.OwnerUnconfirmedReason.Fault),
-            }));
+        var pooled = new ScriptedPooledInstance(instanceId);
+        pooled.Fails(new PooledPluginCallException(outcome switch
+        {
+            PoolOutcome.NotRunning => "plugin_instance_unknown",
+            PoolOutcome.Unreachable => "session_ended",
+            PoolOutcome.Unconfirmed => "deadline_exceeded",
+            _ => "handler_failed",
+        }, "The read failed."));
         var manager = Substitute.For<IPluginInstanceManager>();
-        manager.GetPlugin(instanceId).Returns(forward.Plugin);
+        manager.GetPlugin(instanceId).Returns(pooled.Instance);
         var remote = new RemoteOAuthRefreshContexts(new Lazy<IPluginInstanceManager>(manager), NullLogger<RemoteOAuthRefreshContexts>.Instance);
         var requests = 0;
         tokenHttpHandler.ResponseFactory = _ =>
@@ -486,14 +516,7 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
             await runner.RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
         requests.Should().Be(0);
 
-        forward.Forward.SenderRouter.AskOwnerAsync(
-                Arg.Any<OwnerKey>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<OwnerBudget>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<Reeve.Application.Abstractions.OwnerAnswer>(new Reeve.Application.Abstractions.OwnerAnswer.Ran(PoolForwardWire.WriteAnswer(new PoolForwardAnswer(
-                PoolForwardWire.Ok,
-                System.Text.Json.JsonSerializer.SerializeToElement(
-                    new OAuthRefreshContextAnswer(new OAuthRefreshContext(TestTokenEndpoint, TestClientId, TestClientSecret)),
-                    PoolForwardJsonContext.Default.OAuthRefreshContextAnswer),
-                null, null, null)))));
+        pooled.Answers(new OAuthRefreshContextAnswer(new OAuthRefreshContext(TestTokenEndpoint, TestClientId, TestClientSecret)));
         for (var tick = 0; tick < options.MaxTransientRefreshFailures - 1; tick++)
             await runner.RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
 

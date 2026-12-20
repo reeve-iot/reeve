@@ -693,7 +693,6 @@ export const pluginPoolInstanceResponseSchema = z.object({
   name: z.string(),
   enabled: z.boolean(),
   runningPoolId: z.string().nullable(),
-  moveRefusal: z.string().nullable(),
 })
 export type PluginPoolInstanceResponse = z.infer<typeof pluginPoolInstanceResponseSchema>
 
@@ -709,11 +708,9 @@ export const pluginPoolResponseSchema = z.object({
   name: z.string(),
   connected: z.boolean(),
   since: z.iso.datetime({ offset: true }).nullable(),
-  replicaId: guidSchema.nullable(),
   build: z.string().nullable(),
   types: z.array(pluginPoolTypeResponseSchema).nullable().default([]),
   requiredProcesses: z.number().int().default(1),
-  hostReplicaId: z.string().nullable().default(null),
   isDefault: z.boolean().default(false),
   applicationId: guidSchema.nullable().default(null),
 })

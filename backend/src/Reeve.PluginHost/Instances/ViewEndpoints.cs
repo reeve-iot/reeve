@@ -6,8 +6,8 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class ViewEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(PoolSession session, PoolInstanceHost instances) =>
-        session.Handle(
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances) =>
+        handlers.Handle(
             ViewTargets.Build,
             PoolPluginJson.Default.ViewBuildRequest,
             PoolPluginJson.Default.ViewAnswer,

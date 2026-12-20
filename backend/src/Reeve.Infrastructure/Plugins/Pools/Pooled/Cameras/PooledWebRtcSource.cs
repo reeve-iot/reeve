@@ -6,11 +6,9 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 
-internal sealed class PooledWebRtcSource(IPooledInstance owner, Func<PooledBinding?> currentBinding, PooledHandles handles, ILoggerFactory loggerFactory) : ICameraWebRtcSource
+internal sealed class PooledWebRtcSource(IPooledInstance owner, IPooledViewerSeats seats, PooledHandles handles, ILoggerFactory loggerFactory) : ICameraWebRtcSource
 {
     public const int MaxSessionsPerInstance = 48;
-
-    private static readonly PooledHandleCap SessionCap = new("webrtc-sessions", MaxSessionsPerInstance);
 
     private readonly ILogger sinkLogger = loggerFactory.CreateLogger<PooledSignalSink>();
     private readonly ILogger sessionLogger = loggerFactory.CreateLogger<PooledWebRtcSession>();
@@ -26,18 +24,53 @@ internal sealed class PooledWebRtcSource(IPooledInstance owner, Func<PooledBindi
         string deviceSourceId,
         Guid sessionId,
         ICameraSignalSink sink,
+        CancellationToken cancellationToken) =>
+        await (seats.Take() switch
+        {
+            ViewerSeat.Granted granted => OpenSeatedAsync(deviceSourceId, sessionId, sink, granted.Seat, cancellationToken),
+            ViewerSeat.Full => ValueTask.FromResult(CameraWebRtcOpening.Refused(CameraEndReason.OutOfResources, "The camera plugin holds its limit of WebRTC sessions")),
+            ViewerSeat.NotRunning => throw owner.Failures.PoolNotRunning(owner.PoolForFailures, owner.PluginTypeId),
+            var other => throw new InvalidOperationException($"The viewer seat {other.GetType().Name} is not a known case."),
+        }).ConfigureAwait(false);
+
+    private async ValueTask<CameraWebRtcOpening> OpenSeatedAsync(
+        string deviceSourceId,
+        Guid sessionId,
+        ICameraSignalSink sink,
+        PooledViewerSeat seat,
         CancellationToken cancellationToken)
     {
-        var binding = currentBinding();
-        if (binding is null || binding.Ended.IsCancellationRequested)
+        CameraWebRtcOpening opening;
+        try
         {
-            throw owner.Failures.PoolNotRunning(owner.PoolForFailures, owner.PluginTypeId);
+            opening = await TryOpenAsync(deviceSourceId, sessionId, sink, seat, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            seat.Dispose();
+            throw;
         }
 
+        if (opening.Session is null)
+        {
+            seat.Dispose();
+        }
+
+        return opening;
+    }
+
+    private async ValueTask<CameraWebRtcOpening> TryOpenAsync(
+        string deviceSourceId,
+        Guid sessionId,
+        ICameraSignalSink sink,
+        PooledViewerSeat seat,
+        CancellationToken cancellationToken)
+    {
+        var binding = seat.Binding;
         var pooledSink = new PooledSignalSink(sink, binding, owner.TimeProvider, sinkLogger);
         try
         {
-            handles.Open(binding, sessionId, pooledSink, closeWhenIdle: false, SessionCap);
+            handles.Open(binding, sessionId, pooledSink, closeWhenIdle: false);
         }
         catch (PoolCallException exception) when (exception.Code == HostFaultCodes.LimitReached)
         {
@@ -57,7 +90,7 @@ internal sealed class PooledWebRtcSource(IPooledInstance owner, Func<PooledBindi
         {
             answer = await owner.CallAsync(
                 CameraTargets.Open,
-                new WebRtcOpenRequest(owner.InstanceId, deviceSourceId, sessionId),
+                new WebRtcOpenRequest(owner.InstanceId, deviceSourceId, sessionId, binding.BindingId, seat.HomeHint),
                 PoolPluginJson.Default.WebRtcOpenRequest,
                 PoolPluginJson.Default.WebRtcOpenAnswer,
                 PoolDeadlines.Call,
@@ -87,7 +120,7 @@ internal sealed class PooledWebRtcSource(IPooledInstance owner, Func<PooledBindi
             throw owner.Failures.PoolNotRunning(owner.PoolForFailures, owner.PluginTypeId);
         }
 
-        return CameraWebRtcOpening.Open(new PooledWebRtcSession(owner, binding, sessionId, handles, sessionLogger));
+        return CameraWebRtcOpening.Open(new PooledWebRtcSession(owner, seat, sessionId, handles, sessionLogger));
     }
 
     async ValueTask<bool> ICameraWebRtcSource.CanNegotiateAsync(string deviceSourceId, CancellationToken cancellationToken)

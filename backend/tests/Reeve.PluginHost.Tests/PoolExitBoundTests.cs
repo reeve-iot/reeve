@@ -15,7 +15,7 @@ public sealed class PoolExitBoundTests
         using var bound = new PoolExitBound(time, exits.Add, new StringWriter());
 
         bound.Arm(4);
-        time.Advance(PoolDeadlines.SessionEndExit - TimeSpan.FromMilliseconds(1));
+        time.Advance(PoolDeadlines.ExitBound - TimeSpan.FromMilliseconds(1));
 
         exits.Should().BeEmpty();
 
@@ -34,7 +34,7 @@ public sealed class PoolExitBoundTests
         bound.Arm(4);
         time.Advance(TimeSpan.FromSeconds(10));
         bound.Arm(0);
-        time.Advance(PoolDeadlines.SessionEndExit);
+        time.Advance(PoolDeadlines.ExitBound);
 
         exits.Should().Equal(4);
     }
@@ -48,10 +48,10 @@ public sealed class PoolExitBoundTests
         using var bound = new PoolExitBound(time, _ => seen.Add(error.ToString()), error);
 
         bound.Arm(4);
-        time.Advance(PoolDeadlines.SessionEndExit);
+        time.Advance(PoolDeadlines.ExitBound);
 
         seen.Should().ContainSingle().Which.Should().Be(
-            $"The pool did not finish its teardown within {(int)PoolDeadlines.SessionEndExit.TotalSeconds} s after its session ended; the process ends." + Environment.NewLine);
+            $"The pool did not finish its teardown within {(int)PoolDeadlines.ExitBound.TotalSeconds} s after it was asked to stop; the process ends." + Environment.NewLine);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class PoolExitBoundTests
         bound.Arm(4);
 
         bound.Dispose();
-        time.Advance(PoolDeadlines.SessionEndExit * 2);
+        time.Advance(PoolDeadlines.ExitBound * 2);
 
         exits.Should().BeEmpty();
     }
@@ -91,7 +91,7 @@ public sealed class PoolExitBoundTests
         var exits = new List<int>();
         using var bound = new PoolExitBound(time, exits.Add, new StringWriter());
 
-        time.Advance(PoolDeadlines.SessionEndExit * 2);
+        time.Advance(PoolDeadlines.ExitBound * 2);
 
         exits.Should().BeEmpty();
     }
@@ -108,5 +108,32 @@ public sealed class PoolExitBoundTests
             State = state;
             return new FakeTimeProvider().CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
+    }
+
+    [Fact]
+    public void A_replaced_code_is_the_one_the_armed_bound_exits_with()
+    {
+        var time = new FakeTimeProvider();
+        var exits = new List<int>();
+        using var bound = new PoolExitBound(time, exits.Add, new StringWriter());
+
+        bound.Arm(PoolHostExitCodes.Failed);
+        bound.Replace(PoolHostExitCodes.TokenRevoked);
+        time.Advance(PoolDeadlines.ExitBound);
+
+        exits.Should().Equal(PoolHostExitCodes.TokenRevoked);
+    }
+
+    [Fact]
+    public void Replacing_the_code_of_a_bound_that_is_not_armed_arms_it()
+    {
+        var time = new FakeTimeProvider();
+        var exits = new List<int>();
+        using var bound = new PoolExitBound(time, exits.Add, new StringWriter());
+
+        bound.Replace(PoolHostExitCodes.TokenRevoked);
+        time.Advance(PoolDeadlines.ExitBound);
+
+        exits.Should().Equal(PoolHostExitCodes.TokenRevoked);
     }
 }

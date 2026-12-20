@@ -8,10 +8,10 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class ActionFlowEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(PoolSession session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
-        session.Handle(
+        handlers.Handle(
             FlowTargets.ActionStart,
             json.ActionStartRequest,
             json.FlowStepAnswer,
@@ -26,7 +26,7 @@ internal sealed class ActionFlowEndpoints : IPoolInstanceEndpoints
                             : throw new PoolCallException(PluginCallCodes.FlowUnknown, $"The instance {request.InstanceId:N} has no action flow '{request.ActionId}'.")),
                     cancellationToken).ConfigureAwait(false);
             });
-        session.Handle(
+        handlers.Handle(
             FlowTargets.ActionEnded,
             json.ActionEndedRequest,
             PoolProtocolJson.Default.PoolEmpty,

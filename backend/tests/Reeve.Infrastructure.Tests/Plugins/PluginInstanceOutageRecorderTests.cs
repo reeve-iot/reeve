@@ -131,17 +131,6 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_pool_that_was_lost_is_recorded_as_an_outage_in_a_clustered_fleet_until_a_start_lifts_it()
-    {
-        await StartAsync(clustered: true);
-
-        _recorder!.NotePoolLost(_instanceId);
-        _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
-
-        (await _outage.WaitForAsync(2)).Should().Equal(("record", _instanceId), ("lift", _instanceId));
-    }
-
-    [Fact]
     public async Task A_repeated_status_records_nothing_more()
     {
         await StartAsync(clustered: false);
@@ -323,20 +312,18 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         coordination.IsClustered.Returns(clustered);
         _recorder = new PluginInstanceOutageRecorder(
             _records, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), coordination,
-            new PoolHostRule(coordination, Substitute.For<IPoolReplicas>(), assignments),
+            new PooledCopyRule(coordination, assignments),
             NullLogger<PluginInstanceOutageRecorder>.Instance);
     }
 
     private static PooledPluginFactory PooledType(IPoolAssignments assignments)
     {
-        var replicas = Substitute.For<IPoolReplicas>();
         var descriptor = new PluginTypeDescriptor(
             TypeId,
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),
             new PluginPartsDescriptor([], [], []));
         return PooledFactories.Of(
-            descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), replicas, new PoolCalls(() => replicas),
-            new PooledBindings(), TimeProvider.System, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3),
+            descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), new PooledBindings(), TimeProvider.System, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3),
             PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000, assignments: assignments);
     }
 

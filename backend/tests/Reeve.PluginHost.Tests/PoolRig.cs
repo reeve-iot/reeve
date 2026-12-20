@@ -38,9 +38,9 @@ internal sealed class PoolRig : IAsyncDisposable
     private bool plugsHang;
     private Hold? heldDeviceEvents;
 
-    private PoolRig(Action<PluginLoadContext>? contextCreated, PoolSessionOptions? sessionOptions, Action<PluginLoadContext>? typeContextCreated, Action<string, string>? typeContextRetired)
+    private PoolRig(Action<PluginLoadContext>? contextCreated, int maxInbound, Action<PluginLoadContext>? typeContextCreated, Action<string, string>? typeContextRetired)
     {
-        Pair = new SessionPair(sessionOptions);
+        Pair = new LoopbackPair(null, maxInbound);
         HostTime = new ObservedTimeProvider();
         Caller = new GatedPoolCaller(Pair.B, Pair.TimeB);
         filesDirectory = PoolFileDirectory.Resolve("rig", filesRoot.Root);
@@ -65,7 +65,7 @@ internal sealed class PoolRig : IAsyncDisposable
         RegisterSignals();
     }
 
-    public SessionPair Pair { get; }
+    public LoopbackPair Pair { get; }
     public RecordingLoggerFactory Logs { get; } = new();
     public ObservedTimeProvider HostTime { get; }
     public GatedPoolCaller Caller { get; }
@@ -80,12 +80,12 @@ internal sealed class PoolRig : IAsyncDisposable
 
     public static async Task<PoolRig> StartAsync(
         Action<PluginLoadContext>? contextCreated = null,
-        PoolSessionOptions? sessionOptions = null,
+        int maxInbound = int.MaxValue,
         Action<PoolRig>? beforeStart = null,
         Action<PluginLoadContext>? typeContextCreated = null,
         Action<string, string>? typeContextRetired = null)
     {
-        var rig = new PoolRig(contextCreated, sessionOptions, typeContextCreated, typeContextRetired);
+        var rig = new PoolRig(contextCreated, maxInbound, typeContextCreated, typeContextRetired);
         beforeStart?.Invoke(rig);
         await rig.Pair.StartAsync();
         return rig;
@@ -93,7 +93,7 @@ internal sealed class PoolRig : IAsyncDisposable
 
     public static LoadedLocations RecordLoadedLocations() => new();
 
-    public void OfferFixtureBuild(string pluginTypeId, string digest) => Files.OfferFixtureBuild(pluginTypeId, digest);
+    public string OfferFixtureBuild(string pluginTypeId) => Files.OfferFixtureBuild(pluginTypeId);
 
     public static CreateInstanceRequest WithBuild(CreateInstanceRequest request, string digest) =>
         request with { Grant = request.Grant with { AssemblyPath = BuildEntry, FilesDigest = digest } };
@@ -166,12 +166,18 @@ internal sealed class PoolRig : IAsyncDisposable
         CallEmptyAsync(LifecycleTargets.Dispose, instanceId, cancellationToken);
 
     public Task<PoolEmpty> ResyncAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
-        ResyncForwardedAsync(instanceId, false, cancellationToken);
+        CallAsync(
+            InputTargets.Resync,
+            new ResyncRequest(instanceId),
+            PoolPluginJson.Default.ResyncRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            null,
+            cancellationToken);
 
     public Task<PoolEmpty> CommandAsync(Guid instanceId, string source, string name, string payloadJson, CancellationToken cancellationToken = default) =>
         CallAsync(
             InputTargets.Command,
-            new RawCommandRequest(instanceId, source, name, payloadJson, false),
+            new RawCommandRequest(instanceId, source, name, payloadJson),
             PoolPluginJson.Default.RawCommandRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
@@ -180,34 +186,7 @@ internal sealed class PoolRig : IAsyncDisposable
     public Task<PoolEmpty> TypedCommandAsync(Guid instanceId, string source, DeviceCommand command, CancellationToken cancellationToken = default) =>
         CallAsync(
             InputTargets.TypedCommand,
-            new TypedCommandRequest(instanceId, source, command, false),
-            PoolPluginJson.Default.TypedCommandRequest,
-            PoolProtocolJson.Default.PoolEmpty,
-            null,
-            cancellationToken);
-
-    public Task<PoolEmpty> ResyncForwardedAsync(Guid instanceId, bool forwarded, CancellationToken cancellationToken = default) =>
-        CallAsync(
-            InputTargets.Resync,
-            new ResyncRequest(instanceId, forwarded),
-            PoolPluginJson.Default.ResyncRequest,
-            PoolProtocolJson.Default.PoolEmpty,
-            null,
-            cancellationToken);
-
-    public Task<PoolEmpty> CommandForwardedAsync(Guid instanceId, string source, string name, string payloadJson, bool forwarded, CancellationToken cancellationToken = default) =>
-        CallAsync(
-            InputTargets.Command,
-            new RawCommandRequest(instanceId, source, name, payloadJson, forwarded),
-            PoolPluginJson.Default.RawCommandRequest,
-            PoolProtocolJson.Default.PoolEmpty,
-            null,
-            cancellationToken);
-
-    public Task<PoolEmpty> TypedCommandForwardedAsync(Guid instanceId, string source, DeviceCommand command, bool forwarded, CancellationToken cancellationToken = default) =>
-        CallAsync(
-            InputTargets.TypedCommand,
-            new TypedCommandRequest(instanceId, source, command, forwarded),
+            new TypedCommandRequest(instanceId, source, command),
             PoolPluginJson.Default.TypedCommandRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
@@ -465,9 +444,6 @@ internal sealed class PoolRig : IAsyncDisposable
         RegisterRecording(BaselineTargets.Audit, PoolPluginJson.Default.AuditRequest);
         RegisterRecording(BaselineTargets.RaiseIssue, PoolPluginJson.Default.RaiseIssueRequest);
         RegisterRecording(BaselineTargets.ClearIssue, PoolPluginJson.Default.ClearIssueRequest);
-        RegisterRecording(LeaseTargets.HolderTypedCommand, PoolLeaseJson.Default.HolderTypedCommandRequest);
-        RegisterRecording(LeaseTargets.HolderCommand, PoolLeaseJson.Default.HolderRawCommandRequest);
-        RegisterRecording(LeaseTargets.HolderResync, PoolLeaseJson.Default.HolderResyncRequest);
         Pair.A.Handle(BaselineTargets.Protect, PoolPluginJson.Default.ProtectRequest, PoolPluginJson.Default.ProtectResponse, (request, _, _) =>
         {
             Record(request);

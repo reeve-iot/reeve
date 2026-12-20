@@ -12,7 +12,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Types;
 
-public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
+public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims, Envelope.IScopeHost
 {
     private readonly IPoolCaller host;
     private readonly PoolPluginFiles files;
@@ -64,20 +64,20 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
         }
     }
 
-    public void Register(PoolSession session)
+    public void Register(IPoolHandlers handlers)
     {
         var empty = PoolProtocolJson.Default.PoolEmpty;
-        session.Handle(ScopeTargets.Open, PoolPluginJson.Default.OpenScopeRequest, empty, async (request, _, cancellationToken) =>
+        handlers.Handle(ScopeTargets.Open, PoolPluginJson.Default.OpenScopeRequest, empty, async (request, _, cancellationToken) =>
         {
             await OpenAsync(request, cancellationToken).ConfigureAwait(false);
             return new PoolEmpty();
         });
-        session.Handle(ScopeTargets.Close, PoolPluginJson.Default.ScopeRef, empty, async (request, _, token) =>
+        handlers.Handle(ScopeTargets.Close, PoolPluginJson.Default.ScopeRef, empty, async (request, _, token) =>
         {
             await CloseAsync(request.BindingId, new TeardownClock(PoolDeadlines.Teardown, timeProvider), token).ConfigureAwait(false);
             return new PoolEmpty();
         });
-        session.Handle(ScopeTargets.Release, PoolPluginJson.Default.TypeReleaseRequest, empty, (request, _, _) =>
+        handlers.Handle(ScopeTargets.Release, PoolPluginJson.Default.TypeReleaseRequest, empty, (request, _, _) =>
         {
             Release(request.PluginTypeId);
             return Task.FromResult(new PoolEmpty());
@@ -132,13 +132,13 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
     }
 
     internal void Handle<TRequest, TResponse>(
-        PoolSession session,
+        IPoolHandlers handlers,
         string target,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
         Func<PoolTypeScope, TRequest, CancellationToken, Task<TResponse>> handler,
         Func<Exception, PoolCallException?>? faultOf = null) =>
-        session.Handle(target, requestInfo, responseInfo, (request, context, cancellationToken) =>
+        handlers.Handle(target, requestInfo, responseInfo, (request, context, cancellationToken) =>
         {
             var scope = Begin(context);
             return PluginCalls.RunAsync(
@@ -178,10 +178,46 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
             scopes.TryGetValue(bindingId, out scope);
         }
 
-        return scope is not null && scope.TryBeginCall()
+        return scope is not null && Serves(scope, context) && scope.TryBeginCall()
             ? scope
             : throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding {bindingId:N} is not open in this pool.");
     }
+
+    private static bool Serves(PoolTypeScope scope, PoolRequestContext context) =>
+        (!context.Meta.TryGetValue(PoolRequestMeta.Subject, out var subject) || subject == scope.SubjectId.ToString("N"))
+        && (!context.Meta.TryGetValue(PoolRequestMeta.Type, out var type) || string.Equals(type, scope.Type.PluginTypeId, StringComparison.OrdinalIgnoreCase));
+
+    async Task<ReadOnlyMemory<byte>> Envelope.IScopeHost.OpenAsync(ReadOnlyMemory<byte> opening, bool describe, CancellationToken cancellationToken)
+    {
+        var request = System.Text.Json.JsonSerializer.Deserialize(opening.Span, PoolPluginJson.Default.OpenScopeRequest)
+            ?? throw new PoolCallException(PluginCallCodes.PluginArgumentInvalid, "The scope open request is empty.");
+        await OpenAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!describe)
+        {
+            return ReadOnlyMemory<byte>.Empty;
+        }
+
+        try
+        {
+            var described = await instances.DescribeAsync(
+                new DescribeTypeRequest(request.Grant.AssemblyPath, request.Grant.PluginTypeId, request.Grant.FilesDigest), cancellationToken).ConfigureAwait(false);
+            return System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(described, PoolPluginJson.Default.PluginTypeDescriptor);
+        }
+        catch
+        {
+            await CloseAsync(request.BindingId, new TeardownClock(PoolDeadlines.Teardown, timeProvider), CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    Task Envelope.IScopeHost.ReleaseAsync(string pluginTypeId, CancellationToken cancellationToken)
+    {
+        Release(pluginTypeId);
+        return Task.CompletedTask;
+    }
+
+    Task Envelope.IScopeHost.CloseAsync(Guid bindingId, CancellationToken cancellationToken) =>
+        CloseAsync(bindingId, new TeardownClock(PoolDeadlines.Teardown, timeProvider), cancellationToken);
 
     private async Task OpenAsync(OpenScopeRequest request, CancellationToken cancellationToken)
     {

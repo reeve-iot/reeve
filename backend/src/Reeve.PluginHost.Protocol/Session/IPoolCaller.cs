@@ -6,10 +6,25 @@ public enum PoolCallClass
 {
     Normal,
     Urgent,
-    Reserved,
 }
 
-public readonly record struct PoolCallOptions(TimeSpan? Deadline = null, string? Lane = null, string? Owner = null, PoolCallClass Class = PoolCallClass.Normal, Guid? Binding = null, string? Work = null);
+public abstract record PoolRoute
+{
+    private PoolRoute()
+    {
+    }
+
+    public sealed record Instance(Guid InstanceId) : PoolRoute;
+
+    public sealed record Binding(Guid BindingId, string? HomeHint = null) : PoolRoute;
+
+    public sealed record Replica(string ReplicaId) : PoolRoute;
+}
+
+public readonly record struct PoolCallOptions(TimeSpan? Deadline = null, string? Lane = null, string? Owner = null, PoolCallClass Class = PoolCallClass.Normal, PoolRoute? Route = null, string? Work = null)
+{
+    public Guid? Binding => Route is PoolRoute.Binding binding ? binding.BindingId : null;
+}
 
 public interface IPoolCaller
 {

@@ -14,7 +14,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task No_more_than_the_limit_of_calls_are_outstanding()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(3);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -38,7 +38,7 @@ public sealed class GatedPoolCallerTests
     public async Task Calls_started_in_order_reach_a_lane_in_order_while_others_wait()
     {
         const int Calls = 200;
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(Calls);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -58,7 +58,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task A_call_is_not_held_up_by_the_serialisation_of_another_call_being_started()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(3);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -94,7 +94,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task A_waiting_call_is_cancelled_by_its_token_without_being_sent()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(3);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -119,7 +119,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task A_call_still_queued_at_its_deadline_fails_as_a_missed_deadline()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(2);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -143,7 +143,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task A_call_that_starts_after_waiting_gets_the_remaining_deadline()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(2);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -168,7 +168,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task A_cancelled_waiter_in_the_middle_of_the_queue_is_removed_at_once()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(4);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -197,7 +197,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task The_lane_option_travels_as_request_meta()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var lanes = new List<string?>();
         pair.B.Handle(
             "greet",
@@ -224,7 +224,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task Calls_in_flight_and_waiting_fail_as_session_ended_when_the_session_ends()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(2);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -243,7 +243,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task A_call_on_a_disposed_caller_fails_as_session_ended()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(1);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -256,23 +256,23 @@ public sealed class GatedPoolCallerTests
     }
 
     [Fact]
-    public async Task The_limit_plus_the_urgent_and_reserved_limits_must_stay_below_the_default_inbound_limit()
+    public async Task The_limit_plus_the_urgent_limit_must_stay_below_the_default_inbound_limit()
     {
-        await using var pair = new SessionPair();
-        var largest = new PoolSessionOptions().MaxConcurrentInbound - PoolCallLimits.MaxUrgentOutstanding - PoolCallLimits.MaxReservedOutstanding - 1;
+        await using var pair = new LoopbackPair();
+        var largest = PoolCallLimits.MaxConcurrentInbound - PoolCallLimits.MaxUrgentOutstanding - 1;
 
         var accepted = () => new GatedPoolCaller(pair.A, pair.TimeA, largest).Dispose();
         var refused = () => new GatedPoolCaller(pair.A, pair.TimeA, largest + 1);
 
         accepted.Should().NotThrow();
         refused.Should().Throw<ArgumentOutOfRangeException>()
-            .WithMessage("The limit plus the urgent and reserved limits must stay below the default inbound limit of the peer.*");
+            .WithMessage("The limit plus the urgent limit must stay below the default inbound limit of the peer.*");
     }
 
     [Fact]
     public async Task An_owner_at_its_limit_does_not_delay_another_owners_calls()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(21);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -303,7 +303,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task An_owners_waiting_calls_start_in_arrival_order_as_its_slots_free_up()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(20);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -335,7 +335,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task Calls_without_an_owner_are_limited_only_by_the_total()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(PoolCallLimits.MaxOutstanding + 1);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -361,7 +361,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task The_total_limit_still_holds_across_owners()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(65);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -396,7 +396,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task A_waiting_call_of_a_full_owner_fails_at_its_deadline_and_leaves_the_queue()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(18);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -432,7 +432,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task An_urgent_call_starts_while_its_owner_and_the_replica_are_at_their_limits()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(PoolCallLimits.MaxOutstanding + 1);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -461,7 +461,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task An_urgent_call_beyond_the_urgent_limit_waits_for_an_urgent_slot_and_starts_before_any_queued_call()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var urgent = PoolCallLimits.MaxUrgentOutstanding;
         var full = PoolCallLimits.MaxOutstanding;
         var peer = new GatedPeer(urgent + full + 2);
@@ -496,102 +496,9 @@ public sealed class GatedPoolCallerTests
     }
 
     [Fact]
-    public async Task A_reserved_call_starts_while_every_urgent_place_is_taken()
-    {
-        await using var pair = new SessionPair();
-        var urgent = PoolCallLimits.MaxUrgentOutstanding;
-        var peer = new GatedPeer(urgent + 1);
-        peer.Register(pair.B);
-        await pair.StartAsync();
-        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
-
-        var calls = Enumerable.Range(1, urgent).Select(number => Call(caller, number, new PoolCallOptions(Class: PoolCallClass.Urgent))).ToList();
-        for (var number = 1; number <= urgent; number++)
-        {
-            await peer.Entered(number).WaitAsync(HangGuard);
-        }
-
-        calls.Add(Call(caller, urgent + 1, new PoolCallOptions(Class: PoolCallClass.Reserved)));
-        await peer.Entered(urgent + 1).WaitAsync(HangGuard);
-
-        caller.Queued.Should().Be(0);
-        for (var number = 1; number <= urgent + 1; number++)
-        {
-            peer.Release(number);
-        }
-
-        await Task.WhenAll(calls).WaitAsync(HangGuard);
-    }
-
-    [Fact]
-    public async Task A_reserved_call_starts_while_an_owner_is_full()
-    {
-        await using var pair = new SessionPair();
-        var full = PoolCallLimits.MaxOutstanding;
-        var peer = new GatedPeer(full + 1);
-        peer.Register(pair.B);
-        await pair.StartAsync();
-        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
-
-        var calls = Enumerable.Range(1, full)
-            .Select(number => Call(caller, number, new PoolCallOptions(Owner: $"owner-{(number - 1) / 16}")))
-            .ToList();
-        for (var number = 1; number <= full; number++)
-        {
-            await peer.Entered(number).WaitAsync(HangGuard);
-        }
-
-        calls.Add(Call(caller, full + 1, new PoolCallOptions(Owner: "owner-0", Class: PoolCallClass.Reserved)));
-        await peer.Entered(full + 1).WaitAsync(HangGuard);
-
-        caller.Queued.Should().Be(0);
-        for (var number = 1; number <= full + 1; number++)
-        {
-            peer.Release(number);
-        }
-
-        await Task.WhenAll(calls).WaitAsync(HangGuard);
-    }
-
-    [Fact]
-    public async Task Reserved_calls_beyond_their_places_start_in_order()
-    {
-        await using var pair = new SessionPair();
-        var places = PoolCallLimits.MaxReservedOutstanding;
-        var peer = new GatedPeer(places + 3);
-        peer.Register(pair.B);
-        await pair.StartAsync();
-        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
-        var reserved = new PoolCallOptions(Class: PoolCallClass.Reserved);
-
-        var calls = Enumerable.Range(1, places + 3).Select(number => Call(caller, number, reserved)).ToList();
-        for (var number = 1; number <= places; number++)
-        {
-            await peer.Entered(number).WaitAsync(HangGuard);
-        }
-
-        caller.Queued.Should().Be(3);
-        peer.Seen.Should().BeEquivalentTo(Enumerable.Range(1, places));
-        peer.Release(2);
-        await peer.Entered(places + 1).WaitAsync(HangGuard);
-        peer.Release(1);
-        await peer.Entered(places + 2).WaitAsync(HangGuard);
-        peer.Release(3);
-        await peer.Entered(places + 3).WaitAsync(HangGuard);
-
-        peer.Seen.Skip(places).Should().Equal(places + 1, places + 2, places + 3);
-        for (var number = 1; number <= places + 3; number++)
-        {
-            peer.Release(number);
-        }
-
-        await Task.WhenAll(calls).WaitAsync(HangGuard);
-    }
-
-    [Fact]
     public async Task A_finished_call_has_released_its_place_and_its_owner_before_its_task_completes()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         pair.B.Handle("gated", SessionTestJson.Default.Greeting, SessionTestJson.Default.Greeting, (request, _, _) => Task.FromResult(request));
         await pair.StartAsync();
         using var caller = new GatedPoolCaller(pair.A, pair.TimeA, 1);
@@ -641,7 +548,7 @@ public sealed class GatedPoolCallerTests
     public async Task An_owner_with_a_deep_backlog_does_not_delay_another_owner()
     {
         const int Backlog = 1000;
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(PoolCallLimits.MaxOutstandingPerOwner + Backlog + 1);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -674,7 +581,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task Owners_with_queued_calls_are_served_in_turn()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var full = PoolCallLimits.MaxOutstanding;
         var peer = new GatedPeer(full + 6);
         peer.Register(pair.B);
@@ -716,7 +623,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task The_call_after_the_owners_queue_limit_is_refused_busy()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var queuedLimit = PoolCallLimits.MaxQueuedPerOwner;
         var held = PoolCallLimits.MaxOutstandingPerOwner;
         var peer = new GatedPeer(held + queuedLimit + 2);
@@ -752,7 +659,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task A_queued_urgent_call_whose_deadline_passes_fails_and_frees_its_place()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var urgent = PoolCallLimits.MaxUrgentOutstanding;
         var peer = new GatedPeer(urgent + 2);
         peer.Register(pair.B);
@@ -786,101 +693,65 @@ public sealed class GatedPoolCallerTests
     }
 
     [Fact]
-    public async Task A_queued_reserved_call_whose_deadline_passes_fails_and_frees_its_place()
+    public async Task A_queued_urgent_call_that_is_cancelled_fails_and_frees_its_place()
     {
-        await using var pair = new SessionPair();
-        var reserved = PoolCallLimits.MaxReservedOutstanding;
-        var peer = new GatedPeer(reserved + 2);
-        peer.Register(pair.B);
-        await pair.StartAsync();
-        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
-        var deadline = TimeSpan.FromSeconds(5);
-
-        var calls = Enumerable.Range(1, reserved).Select(number => Call(caller, number, new PoolCallOptions(Class: PoolCallClass.Reserved))).ToList();
-        for (var number = 1; number <= reserved; number++)
-        {
-            await peer.Entered(number).WaitAsync(HangGuard);
-        }
-
-        var waiting = Call(caller, reserved + 1, new PoolCallOptions(deadline, Class: PoolCallClass.Reserved));
-        var behind = Call(caller, reserved + 2, new PoolCallOptions(Class: PoolCallClass.Reserved));
-        caller.Queued.Should().Be(2);
-        pair.TimeA.Advance(deadline);
-
-        (await waiting.Invoking(task => task).Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard)).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
-        caller.Queued.Should().Be(1);
-        peer.Release(1);
-        await peer.Entered(reserved + 2).WaitAsync(HangGuard);
-        peer.Seen.Should().NotContain(reserved + 1);
-        for (var number = 2; number <= reserved; number++)
-        {
-            peer.Release(number);
-        }
-
-        peer.Release(reserved + 2);
-        await Task.WhenAll(calls.Append(behind)).WaitAsync(HangGuard);
-    }
-
-    [Fact]
-    public async Task A_queued_reserved_call_that_is_cancelled_fails_and_frees_its_place()
-    {
-        await using var pair = new SessionPair();
-        var reserved = PoolCallLimits.MaxReservedOutstanding;
-        var peer = new GatedPeer(reserved + 2);
+        await using var pair = new LoopbackPair();
+        var urgent = PoolCallLimits.MaxUrgentOutstanding;
+        var peer = new GatedPeer(urgent + 2);
         peer.Register(pair.B);
         await pair.StartAsync();
         using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
         using var cancellation = new CancellationTokenSource();
 
-        var calls = Enumerable.Range(1, reserved).Select(number => Call(caller, number, new PoolCallOptions(Class: PoolCallClass.Reserved))).ToList();
-        for (var number = 1; number <= reserved; number++)
+        var calls = Enumerable.Range(1, urgent).Select(number => Call(caller, number, new PoolCallOptions(Class: PoolCallClass.Urgent))).ToList();
+        for (var number = 1; number <= urgent; number++)
         {
             await peer.Entered(number).WaitAsync(HangGuard);
         }
 
-        var waiting = Call(caller, reserved + 1, new PoolCallOptions(Class: PoolCallClass.Reserved), cancellation.Token);
-        var behind = Call(caller, reserved + 2, new PoolCallOptions(Class: PoolCallClass.Reserved));
+        var waiting = Call(caller, urgent + 1, new PoolCallOptions(Class: PoolCallClass.Urgent), cancellation.Token);
+        var behind = Call(caller, urgent + 2, new PoolCallOptions(Class: PoolCallClass.Urgent));
         caller.Queued.Should().Be(2);
         await cancellation.CancelAsync();
 
         await waiting.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>().WaitAsync(HangGuard);
         caller.Queued.Should().Be(1);
         peer.Release(1);
-        await peer.Entered(reserved + 2).WaitAsync(HangGuard);
-        peer.Seen.Should().NotContain(reserved + 1);
-        for (var number = 2; number <= reserved; number++)
+        await peer.Entered(urgent + 2).WaitAsync(HangGuard);
+        peer.Seen.Should().NotContain(urgent + 1);
+        for (var number = 2; number <= urgent; number++)
         {
             peer.Release(number);
         }
 
-        peer.Release(reserved + 2);
+        peer.Release(urgent + 2);
         await Task.WhenAll(calls.Append(behind)).WaitAsync(HangGuard);
     }
 
     [Fact]
-    public async Task A_queued_reserved_call_fails_as_session_ended_when_the_session_ends()
+    public async Task A_queued_urgent_call_fails_as_session_ended_when_the_session_ends()
     {
-        await using var pair = new SessionPair();
-        var reserved = PoolCallLimits.MaxReservedOutstanding;
-        var peer = new GatedPeer(reserved + 1);
+        await using var pair = new LoopbackPair();
+        var urgent = PoolCallLimits.MaxUrgentOutstanding;
+        var peer = new GatedPeer(urgent + 1);
         peer.Register(pair.B);
         await pair.StartAsync();
         using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
 
-        var calls = Enumerable.Range(1, reserved).Select(number => Call(caller, number, new PoolCallOptions(Class: PoolCallClass.Reserved))).ToList();
-        for (var number = 1; number <= reserved; number++)
+        var calls = Enumerable.Range(1, urgent).Select(number => Call(caller, number, new PoolCallOptions(Class: PoolCallClass.Urgent))).ToList();
+        for (var number = 1; number <= urgent; number++)
         {
             await peer.Entered(number).WaitAsync(HangGuard);
         }
 
-        var waiting = Call(caller, reserved + 1, new PoolCallOptions(Class: PoolCallClass.Reserved));
+        var waiting = Call(caller, urgent + 1, new PoolCallOptions(Class: PoolCallClass.Urgent));
         caller.Queued.Should().Be(1);
         await pair.StopAAsync();
 
         (await waiting.Invoking(task => task).Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard)).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         caller.Queued.Should().Be(0);
-        peer.Seen.Should().NotContain(reserved + 1);
-        for (var number = 1; number <= reserved; number++)
+        peer.Seen.Should().NotContain(urgent + 1);
+        for (var number = 1; number <= urgent; number++)
         {
             peer.Release(number);
         }
@@ -891,7 +762,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task A_queued_call_of_an_owner_whose_deadline_passes_fails_and_leaves_no_trace_of_the_owner()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var full = PoolCallLimits.MaxOutstanding;
         var peer = new GatedPeer(full + 1);
         peer.Register(pair.B);
@@ -926,7 +797,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task A_cancelled_queued_call_of_an_owner_frees_its_place_in_the_queue_limit()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var held = PoolCallLimits.MaxOutstandingPerOwner;
         var queuedLimit = PoolCallLimits.MaxQueuedPerOwner;
         var peer = new GatedPeer(held + queuedLimit + 1);
@@ -965,7 +836,7 @@ public sealed class GatedPoolCallerTests
     {
         const int Scopes = 3;
         var calls = PoolCallLimits.MaxOutstandingPerOwner * Scopes;
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(calls);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -973,7 +844,7 @@ public sealed class GatedPoolCallerTests
         var bindings = Enumerable.Range(0, Scopes).Select(_ => Guid.NewGuid()).ToList();
 
         var held = Enumerable.Range(1, calls)
-            .Select(number => Call(caller, number, new PoolCallOptions(Owner: PoolOwners.Type("Vendor.Thing"), Binding: bindings[(number - 1) % Scopes])))
+            .Select(number => Call(caller, number, new PoolCallOptions(Owner: PoolOwners.Type("Vendor.Thing"), Route: new PoolRoute.Binding(bindings[(number - 1) % Scopes]))))
             .ToList();
         for (var number = 1; number <= PoolCallLimits.MaxOutstandingPerOwner; number++)
         {
@@ -995,7 +866,7 @@ public sealed class GatedPoolCallerTests
     {
         var first = PoolCallLimits.MaxOutstandingPerOwner + 4;
         var other = first + 1;
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(other);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -1026,7 +897,7 @@ public sealed class GatedPoolCallerTests
         var typeSpelledAsInstance = instanceId.ToString("N");
         var typeCalls = PoolCallLimits.MaxOutstandingPerOwner + 1;
         var instanceCall = typeCalls + 1;
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(instanceCall);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -1054,7 +925,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task Ordered_calls_of_two_bindings_of_one_owner_do_not_wait_on_each_other()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(2);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -1063,9 +934,9 @@ public sealed class GatedPoolCallerTests
         var bindingA = Guid.NewGuid();
         var bindingB = Guid.NewGuid();
 
-        var parked = Call(caller, 1, new PoolCallOptions(Lane: PoolOwners.Lane(bindingA), Owner: owner, Binding: bindingA));
+        var parked = Call(caller, 1, new PoolCallOptions(Lane: PoolOwners.Lane(bindingA), Owner: owner, Route: new PoolRoute.Binding(bindingA)));
         await peer.Entered(1).WaitAsync(HangGuard);
-        var other = Call(caller, 2, new PoolCallOptions(Lane: PoolOwners.Lane(bindingB), Owner: owner, Binding: bindingB));
+        var other = Call(caller, 2, new PoolCallOptions(Lane: PoolOwners.Lane(bindingB), Owner: owner, Route: new PoolRoute.Binding(bindingB)));
         await peer.Entered(2).WaitAsync(HangGuard);
         peer.Release(2);
         await other.WaitAsync(HangGuard);
@@ -1103,7 +974,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task Block_executions_of_three_types_cannot_take_every_place_of_the_replica()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(51);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -1126,7 +997,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task A_freed_place_of_a_work_starts_the_owners_waiting_on_it_in_turn()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(38);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -1152,7 +1023,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task Three_owners_waiting_on_a_full_work_are_served_in_turn()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(41);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -1178,7 +1049,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task An_owner_blocked_by_its_work_does_not_hold_back_other_owners()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(53);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -1210,7 +1081,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task Two_kinds_of_work_are_capped_apart()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(49);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -1230,7 +1101,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task An_urgent_call_ignores_the_work_cap()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(33);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -1248,7 +1119,7 @@ public sealed class GatedPoolCallerTests
     [Fact]
     public async Task A_call_waiting_on_its_work_fails_at_its_deadline()
     {
-        await using var pair = new SessionPair();
+        await using var pair = new LoopbackPair();
         var peer = new GatedPeer(34);
         peer.Register(pair.B);
         await pair.StartAsync();
@@ -1340,8 +1211,8 @@ public sealed class GatedPoolCallerTests
 
         public void Release(int number) => released[number].TrySetResult();
 
-        public void Register(PoolSession session) =>
-            session.Handle(
+        public void Register(IPoolHandlers handlers) =>
+            handlers.Handle(
                 "gated",
                 SessionTestJson.Default.Greeting,
                 SessionTestJson.Default.Greeting,

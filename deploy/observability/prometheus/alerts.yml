@@ -49,7 +49,7 @@ groups:
           severity: warning
         annotations:
           summary: "Plugin health degraded"
-          description: "Plugin {{ $labels.plugin }} is producing errors at rate {{ $value | humanize }}/s. An instance that finds its pool away when it starts counts no error, but one whose start was running when its pool ended does, so a crash-looping pool adds to this rate. The Reeve alert 'Plugin pool not available' and PluginPoolRestarting name the pool."
+          description: "Plugin {{ $labels.plugin }} is producing errors at rate {{ $value | humanize }}/s. An instance that finds its pool away when it starts counts no error, but one whose start was running when its pool ended does, so a crash-looping pool adds to this rate. The Reeve alert 'Plugin pool not available' names the pool."
 
       - alert: DbConnectionsExhausted
         expr: pg_stat_activity_count > 80
@@ -68,14 +68,6 @@ groups:
         annotations:
           summary: "Reeve backend is down"
           description: "Backend metrics not received for 2 minutes. The service may be offline, unreachable, or metrics are disabled."
-
-      - alert: PluginPoolRestarting
-        expr: sum by (instance, pool_id) (increase(reeve_pool_restarts_total[15m])) >= 3
-        labels:
-          severity: warning
-        annotations:
-          summary: "Plugin pool restarting repeatedly"
-          description: "The pool {{ $labels.pool_id }} on {{ $labels.instance }} counted about {{ printf `%.0f` $value }} restarts in 15 minutes. Each is a session of a pool that ended without the backend's request: a plugin in the pool crashed or hung it, or the network between the pool and the backend broke. The pool runs in a container of its own (the chart's Deployment, the Compose service) or in the developer's second terminal, and for a pool of the chart the loop in its container has started the process again: read the pool's own log and the backend's Warning 'Pool … is not connected: its session ended'."
 
   - name: reeve-cluster
     rules:

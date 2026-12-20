@@ -8,30 +8,28 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class DataHostEndpoints(HostEndpoints endpoints, PooledBindings bindings) : IPoolHostEndpoints
+internal sealed class DataHostEndpoints(HostEndpoints endpoints) : IPoolHostEndpoints
 {
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers handlers, PoolReplicaId replicaId)
     {
         var empty = PoolProtocolJson.Default.PoolEmpty;
         var json = PoolPluginJson.Default;
 
-        endpoints.Handle(session, replicaId, SceneTargets.List, json.InstanceRef, json.SceneListResponse, request => request.InstanceId, ScenesListAsync);
-        endpoints.Handle(session, replicaId, SceneTargets.Activate, json.ScenesActivateRequest, empty, request => request.InstanceId, ScenesActivateAsync);
-        endpoints.Handle(session, replicaId, SettingsTargets.ConfigGet, json.SettingsConfigGetRequest, json.SettingsConfigResponse, request => request.InstanceId, ConfigGetAsync);
-        endpoints.Handle(session, replicaId, SettingsTargets.ConfigSave, json.SettingsConfigSaveRequest, empty, request => request.InstanceId, ConfigSaveAsync);
-        endpoints.Handle(session, replicaId, SettingsTargets.ConfigDelete, json.SettingsConfigDeleteRequest, empty, request => request.InstanceId, ConfigDeleteAsync);
-        endpoints.Handle(session, replicaId, SettingsTargets.ValueGet, json.SettingsValueGetRequest, json.SettingsValueResponse, request => request.InstanceId, ValueGetAsync);
-        endpoints.Handle(session, replicaId, SettingsTargets.ValueSave, json.SettingsValueSaveRequest, empty, request => request.InstanceId, ValueSaveAsync);
-        endpoints.Handle(session, replicaId, OAuthTargets.TokensGet, json.OAuthTokensGetRequest, json.OAuthTokensResponse, request => request.InstanceId, TokensGetAsync);
-        endpoints.Handle(session, replicaId, OAuthTargets.RefreshContextSet, json.OAuthRefreshContextSetRequest, empty, request => request.InstanceId, RefreshContextSetAsync, BindingKinds.Instance);
-        endpoints.Handle(session, replicaId, OAuthTargets.RefreshContextClear, json.InstanceRef, empty, request => request.InstanceId, RefreshContextClearAsync, BindingKinds.Instance);
-        endpoints.Handle(session, replicaId, CacheTargets.Get, json.CacheGetRequest, json.CacheValueResponse, request => request.InstanceId, CacheGetAsync);
-        endpoints.Handle(session, replicaId, CacheTargets.GetDelete, json.CacheGetRequest, json.CacheValueResponse, request => request.InstanceId, CacheGetDeleteAsync);
-        endpoints.Handle(session, replicaId, CacheTargets.Set, json.CacheSetRequest, empty, request => request.InstanceId, CacheSetAsync);
-        endpoints.Handle(session, replicaId, CacheTargets.TrySet, json.CacheSetRequest, json.CacheTrySetResponse, request => request.InstanceId, CacheTrySetAsync);
-        endpoints.Handle(session, replicaId, CacheTargets.Remove, json.CacheRemoveRequest, empty, request => request.InstanceId, CacheRemoveAsync);
-        endpoints.Handle(session, replicaId, PushTargets.List, json.PushListRequest, json.PushDeviceListResponse, request => request.InstanceId, PushListAsync);
-        endpoints.Handle(session, replicaId, PushTargets.Delete, json.PushDeleteRequest, empty, request => request.InstanceId, PushDeleteAsync);
+        endpoints.Handle(handlers, replicaId, SceneTargets.List, json.InstanceRef, json.SceneListResponse, request => request.InstanceId, ScenesListAsync);
+        endpoints.Handle(handlers, replicaId, SceneTargets.Activate, json.ScenesActivateRequest, empty, request => request.InstanceId, ScenesActivateAsync);
+        endpoints.Handle(handlers, replicaId, SettingsTargets.ConfigGet, json.SettingsConfigGetRequest, json.SettingsConfigResponse, request => request.InstanceId, ConfigGetAsync);
+        endpoints.Handle(handlers, replicaId, SettingsTargets.ConfigSave, json.SettingsConfigSaveRequest, empty, request => request.InstanceId, ConfigSaveAsync);
+        endpoints.Handle(handlers, replicaId, SettingsTargets.ConfigDelete, json.SettingsConfigDeleteRequest, empty, request => request.InstanceId, ConfigDeleteAsync);
+        endpoints.Handle(handlers, replicaId, SettingsTargets.ValueGet, json.SettingsValueGetRequest, json.SettingsValueResponse, request => request.InstanceId, ValueGetAsync);
+        endpoints.Handle(handlers, replicaId, SettingsTargets.ValueSave, json.SettingsValueSaveRequest, empty, request => request.InstanceId, ValueSaveAsync);
+        endpoints.Handle(handlers, replicaId, OAuthTargets.TokensGet, json.OAuthTokensGetRequest, json.OAuthTokensResponse, request => request.InstanceId, TokensGetAsync);
+        endpoints.Handle(handlers, replicaId, CacheTargets.Get, json.CacheGetRequest, json.CacheValueResponse, request => request.InstanceId, CacheGetAsync);
+        endpoints.Handle(handlers, replicaId, CacheTargets.GetDelete, json.CacheGetRequest, json.CacheValueResponse, request => request.InstanceId, CacheGetDeleteAsync);
+        endpoints.Handle(handlers, replicaId, CacheTargets.Set, json.CacheSetRequest, empty, request => request.InstanceId, CacheSetAsync);
+        endpoints.Handle(handlers, replicaId, CacheTargets.TrySet, json.CacheSetRequest, json.CacheTrySetResponse, request => request.InstanceId, CacheTrySetAsync);
+        endpoints.Handle(handlers, replicaId, CacheTargets.Remove, json.CacheRemoveRequest, empty, request => request.InstanceId, CacheRemoveAsync);
+        endpoints.Handle(handlers, replicaId, PushTargets.List, json.PushListRequest, json.PushDeviceListResponse, request => request.InstanceId, PushListAsync);
+        endpoints.Handle(handlers, replicaId, PushTargets.Delete, json.PushDeleteRequest, empty, request => request.InstanceId, PushDeleteAsync);
     }
 
     private static async Task<SceneListResponse> ScenesListAsync(PooledBinding binding, InstanceRef request, CancellationToken cancellationToken)
@@ -98,18 +96,6 @@ internal sealed class DataHostEndpoints(HostEndpoints endpoints, PooledBindings 
     {
         var tokens = await HostEndpoints.Facade<IOAuthClientTokenAccess>(binding).GetAsync(request.PluginInstanceId, cancellationToken).ConfigureAwait(false);
         return new OAuthTokensResponse(tokens);
-    }
-
-    private Task<PoolEmpty> RefreshContextSetAsync(PooledBinding binding, OAuthRefreshContextSetRequest request, CancellationToken cancellationToken)
-    {
-        PooledOAuthRefreshContexts.Set(bindings, binding, request.Context);
-        return Task.FromResult(new PoolEmpty());
-    }
-
-    private static Task<PoolEmpty> RefreshContextClearAsync(PooledBinding binding, InstanceRef request, CancellationToken cancellationToken)
-    {
-        PooledOAuthRefreshContexts.Clear(binding);
-        return Task.FromResult(new PoolEmpty());
     }
 
     private static async Task<CacheValueResponse> CacheGetAsync(PooledBinding binding, CacheGetRequest request, CancellationToken cancellationToken)

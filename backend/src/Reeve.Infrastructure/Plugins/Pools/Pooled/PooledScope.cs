@@ -9,21 +9,25 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed partial class PooledScope : IAsyncDisposable
 {
+    internal static readonly TimeSpan ProbeBound = TimeSpan.FromSeconds(5);
+
     private readonly PooledBinding binding;
-    private readonly PoolCalls calls;
+    private readonly IScopeTransport transport;
+    private readonly PoolFailures failures;
     private readonly PooledBindings bindings;
     private readonly PooledWorkPlaces places;
     private readonly ILogger logger;
     private readonly TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int disposed;
 
-    internal PooledScope(PooledBinding binding, string poolId, string assemblySha256, PoolCalls calls, PooledBindings bindings, PooledWorkPlaces places, ILogger logger)
+    internal PooledScope(PooledBinding binding, string poolId, string assemblySha256, IScopeTransport transport, PoolFailures failures, PooledBindings bindings, PooledWorkPlaces places, ILogger logger)
     {
         this.places = places;
         this.binding = binding;
         PoolId = poolId;
         AssemblySha256 = assemblySha256;
-        this.calls = calls;
+        this.transport = transport;
+        this.failures = failures;
         this.bindings = bindings;
         this.logger = logger;
     }
@@ -42,7 +46,24 @@ internal sealed partial class PooledScope : IAsyncDisposable
 
     internal Task Closed => closed.Task;
 
-    public bool IsRunning => !Ended.IsCancellationRequested && calls.IsPublished(ReplicaId);
+    public bool IsRunning => !Ended.IsCancellationRequested && transport.IsRunning;
+
+    public async Task<ScopeState> ProbeAsync(CancellationToken cancellationToken)
+    {
+        if (Ended.IsCancellationRequested)
+        {
+            return ScopeState.Gone;
+        }
+
+        try
+        {
+            return await transport.ProbeAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
+        {
+            return ScopeState.Unreachable;
+        }
+    }
 
     public async Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
@@ -56,7 +77,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
     {
         if (!IsRunning)
         {
-            throw calls.Failures.PoolNotRunning(PoolId);
+            throw failures.PoolNotRunning(PoolId);
         }
 
         var owner = work is null ? PoolOwners.Type(PluginTypeId) : PoolOwners.TypeWork(PluginTypeId, work);
@@ -66,22 +87,21 @@ internal sealed partial class PooledScope : IAsyncDisposable
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Ended);
         try
         {
-            return await calls.CallAsync(
-                ReplicaId,
+            return await transport.CallAsync(
                 target,
                 request,
                 requestInfo,
                 responseInfo,
-                new PoolCallOptions(deadline, Owner: owner, Class: PoolCallClass.Normal, Binding: BindingId, Work: work),
+                new PoolCallOptions(deadline, Owner: owner, Class: PoolCallClass.Normal, Route: new PoolRoute.Binding(BindingId), Work: work),
                 bound.Token).ConfigureAwait(false);
         }
         catch (PoolCallException exception)
         {
-            throw calls.Failures.Map(exception, PoolId);
+            throw failures.Map(exception, PoolId);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && Ended.IsCancellationRequested)
         {
-            throw calls.Failures.PoolNotRunning(PoolId);
+            throw failures.PoolNotRunning(PoolId);
         }
     }
 
@@ -94,9 +114,9 @@ internal sealed partial class PooledScope : IAsyncDisposable
 
         try
         {
-            if (calls.IsPublished(ReplicaId))
+            if (transport.IsRunning)
             {
-                await CloseRemoteAsync(calls, logger, ReplicaId, BindingId, PluginTypeId).ConfigureAwait(false);
+                await CloseRemoteAsync(transport, logger, BindingId, PluginTypeId).ConfigureAwait(false);
             }
         }
         finally
@@ -106,29 +126,22 @@ internal sealed partial class PooledScope : IAsyncDisposable
         }
     }
 
-    internal static async Task CloseRemoteAsync(PoolCalls calls, ILogger logger, PoolReplicaId replicaId, Guid bindingId, string pluginTypeId)
+    internal static async Task CloseRemoteAsync(IScopeTransport transport, ILogger logger, Guid bindingId, string pluginTypeId)
     {
-        if (!calls.IsPublished(replicaId))
+        if (!transport.IsRunning)
         {
             return;
         }
 
         try
         {
-            await calls.CallAsync(
-                replicaId,
-                ScopeTargets.Close,
-                new ScopeRef(bindingId),
-                PoolPluginJson.Default.ScopeRef,
-                PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Normal),
-                CancellationToken.None).ConfigureAwait(false);
+            await transport.CloseAsync().ConfigureAwait(false);
         }
         catch (PoolCallException exception)
         {
             LogCloseFailed(logger, bindingId, pluginTypeId, exception.Code, PoolCallLimits.CutMessage(exception.Message));
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             LogCloseFailed(logger, bindingId, pluginTypeId, exception.GetType().Name, PoolCallLimits.CutMessage(exception.Message));
         }

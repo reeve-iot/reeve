@@ -27,7 +27,6 @@ internal sealed partial class PoolInstance(
     PluginLoadContext context,
     PoolHostServices services,
     PoolInstanceSlot slot,
-    Action<OAuthRefreshContext?> forwardRefreshContext,
     InstanceCapabilities capabilities)
 {
     private const int NotStarted = 0;
@@ -36,12 +35,15 @@ internal sealed partial class PoolInstance(
     private const string StopStep = "the plugin's StopAsync";
     private const string DisposeStep = "the plugin's DisposeAsync";
 
+    private readonly HeldRefreshContext refreshContext = new();
     private readonly Lock healthGate = new();
     private Task<PluginHealthReport>? healthRead;
     private Task<InstanceMenu>? menuRead;
     private int lifecycle;
 
     public InstanceCapabilities Capabilities { get; } = capabilities;
+
+    public OAuthRefreshContext? RefreshContext => IsRunning ? refreshContext.Held : null;
 
     public string PluginTypeId => pluginTypeId;
 
@@ -358,17 +360,17 @@ internal sealed partial class PoolInstance(
         }
     }
 
-    public Task ResyncAsync(bool forwarded, CancellationToken cancellationToken)
+    public Task ResyncAsync(CancellationToken cancellationToken)
     {
         var input = Input(InstanceContracts.Input);
-        return PluginCalls.RunAsync(token => Marked(forwarded, () => input.TriggerResyncAsync(token)), cancellationToken);
+        return PluginCalls.RunAsync(token => input.TriggerResyncAsync(token), cancellationToken);
     }
 
     public Task CommandAsync(RawCommandRequest request, CancellationToken cancellationToken)
     {
         var input = Input(InstanceContracts.Input);
         return PluginCalls.RunCommandAsync(
-            token => Marked(request.Forwarded, () => input.SendDeviceCommandAsync(request.DeviceSourceId, request.CommandName, request.PayloadJson, token)),
+            token => input.SendDeviceCommandAsync(request.DeviceSourceId, request.CommandName, request.PayloadJson, token),
             cancellationToken);
     }
 
@@ -376,7 +378,7 @@ internal sealed partial class PoolInstance(
     {
         var input = Input(InstanceContracts.InputTypedCommands);
         return PluginCalls.RunCommandAsync(
-            token => Marked(request.Forwarded, () => input.SendDeviceCommandAsync(request.DeviceSourceId, request.Command, token)),
+            token => input.SendDeviceCommandAsync(request.DeviceSourceId, request.Command, token),
             cancellationToken);
     }
 
@@ -404,12 +406,9 @@ internal sealed partial class PoolInstance(
         return new TestNotifyResponse(results.ToList());
     }
 
-    private static Task Marked(bool forwarded, Func<Task> call) =>
-        forwarded ? PoolForwardedCall.RunAsync(call) : call();
-
     private Task InOwnerScope(Func<CancellationToken, Task> call, CancellationToken cancellationToken)
     {
-        using (OAuthRefreshContextRegistry.EnterOwnerScope(instanceId, new ForwardingRefreshContextSink(forwardRefreshContext)))
+        using (OAuthRefreshContextRegistry.EnterOwnerScope(instanceId, refreshContext))
         {
             return call(cancellationToken);
         }

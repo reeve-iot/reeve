@@ -17,7 +17,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Files;
-using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -39,28 +38,7 @@ public sealed class PoolRegistrationTests
     private const string WiredTypeId = "wired-type";
 
     [Fact]
-    public void A_heartbeat_whose_grace_does_not_outlast_the_mutex_validity_stops_the_host_and_names_the_three_keys()
-    {
-        using var provider = BuildLeaseProvider(settings: new Dictionary<string, string?> { ["Plugins:Pools:HeartbeatSeconds"] = "4" });
-
-        var read = () => provider.GetRequiredService<IOptions<ClusterMutexOptions>>().Value;
-
-        read.Should().Throw<OptionsValidationException>().Which.Message.Should()
-            .Contain("Plugins:Pools:HeartbeatSeconds").And.Contain("ClusterMutex:TimeToLive").And.Contain("Cluster:SafetyMargin");
-    }
-
-    [Fact]
-    public void The_lease_endpoints_and_the_lease_cleanup_are_built_from_the_real_registration()
-    {
-        using var provider = BuildLeaseProvider();
-
-        provider.GetServices<IPoolHostEndpoints>().Should().ContainSingle(endpoints => endpoints is LeaseHostEndpoints);
-        provider.GetServices<IPooledBindingCleanup>().Should().ContainSingle(cleanup => cleanup is PooledLeases);
-        provider.GetRequiredService<PooledBindings>().Should().NotBeNull();
-    }
-
-    [Fact]
-    public async Task The_file_offers_the_file_lists_and_the_assembly_hashes_are_built_from_the_real_registration_and_share_one_hash_cache()
+    public async Task The_file_lists_the_file_endpoints_and_the_assembly_hashes_are_built_from_the_real_registration_and_share_one_hash_cache()
     {
         var directory = Directory.CreateTempSubdirectory("pool-registration-files-").FullName;
         try
@@ -70,7 +48,6 @@ public sealed class PoolRegistrationTests
             File.WriteAllText(entry, "first");
             var written = File.GetLastWriteTimeUtc(entry);
 
-            provider.GetRequiredService<IPoolFileOffers>().Should().BeSameAs(provider.GetRequiredService<PoolFileOffers>());
             provider.GetServices<IPoolHostEndpoints>().Should().ContainSingle(endpoints => endpoints is PluginFilesHostEndpoints);
             var hashed = await provider.GetRequiredService<PluginAssemblyHashes>().OfAsync(entry, CancellationToken.None);
             File.WriteAllText(entry, "other");
@@ -95,24 +72,6 @@ public sealed class PoolRegistrationTests
     }
 
     [Fact]
-    public async Task The_type_forward_host_the_sender_and_the_relay_handler_are_built_from_the_real_registration()
-    {
-        await using var provider = BuildClusterProvider();
-
-        provider.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardHost>().Should().NotBeNull();
-        provider.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolTypeForward>()
-            .Should().BeOfType<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardSender>();
-        ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardRelayHandler>(provider).Should().NotBeNull();
-        provider.GetServices<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolTypeOperation>().Select(operation => operation.Name)
-            .Should().Contain(Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardOperations.BlockExecute)
-            .And.Contain(Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardOperations.AlertDeliver)
-            .And.Contain(Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardOperations.PoolAssign);
-        provider.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>().Should().BeSameAs(provider.GetRequiredService<SystemAlertBus>());
-        provider.GetRequiredService<IPooledAlertSubscribers>().Should().BeOfType<PooledAlertSubscribers>();
-        provider.GetRequiredService<PooledBlockRuntime>().Forwarding.Should().NotBeNull();
-    }
-
-    [Fact]
     public async Task The_workflow_block_facade_scope_is_built_from_the_real_registration_with_the_pool_runtime()
     {
         await using var provider = BuildLeaseProvider();
@@ -120,7 +79,7 @@ public sealed class PoolRegistrationTests
 
         var facadeScope = run.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Automations.Seams.WorkflowBlockFacadeScope>();
 
-        facadeScope.Runtime.Scopes.Should().BeOfType<PooledScopes>();
+        facadeScope.Runtime.Scopes.Should().BeOfType<GrainTypeScopes>();
         facadeScope.Runtime.Bindings.Should().BeSameAs(provider.GetRequiredService<PooledBindings>());
     }
 
@@ -167,7 +126,6 @@ public sealed class PoolRegistrationTests
 
         _ = provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>();
         var manager = provider.GetRequiredService<PluginInstanceManager>();
-        provider.GetRequiredService<IWaitingInstanceStarts>().Should().BeSameAs(manager);
         _ = provider.GetRequiredService<IPluginVersionPruner>();
         var directoriesInUse = provider.GetRequiredService<PluginDirectoriesInUse>();
         provider.GetRequiredService<IPluginAssemblyHashes>().Should().BeSameAs(provider.GetRequiredService<PluginAssemblyHashes>());
@@ -180,12 +138,10 @@ public sealed class PoolRegistrationTests
         var owner = new PooledPartsOwner(WiredTypeId, wiredAssemblyPath, "1.0.0", PluginManifestPermissions.Empty, declared);
         registrar.CommitMakingCurrent(owner, RegistryCommits.Immediate)(() => { });
         directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(wiredAssemblyPath))!));
-        var describing = new DescribingPool(new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts));
+        var described = new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts);
         var source = new PooledTypeSource(WiredTypeId, "1.0.0", wiredAssemblyPath, "a1b2c3", declared);
-        var replica = describing.Publish();
-        using var publication = provider.GetRequiredService<PoolReplicaDirectory>().Publish(replica, _ => { }, CancellationToken.None);
-        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, source, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(60));
-        refused.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
+        var refusal = provider.GetRequiredService<IPooledTypeJudge>().Judge(PoolIds.Default, source, described);
+        refusal!.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
         await registrar.Withdrawn(WiredTypeId).WaitAsync(TimeSpan.FromSeconds(60));
 
         var outcome = records.Read(WiredTypeId).Blocks!;
@@ -206,20 +162,6 @@ public sealed class PoolRegistrationTests
         public string AssemblyPath { get; }
 
         public void Dispose() => directory.Delete(recursive: true);
-    }
-
-    private sealed class DescribingPool(PluginTypeDescriptor answer) : IPoolCaller
-    {
-        public PoolReplica Publish() => new(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, this, CancellationToken.None);
-
-        public Task<TResponse> CallAsync<TRequest, TResponse>(
-            string target,
-            TRequest request,
-            JsonTypeInfo<TRequest> requestInfo,
-            JsonTypeInfo<TResponse> responseInfo,
-            PoolCallOptions options,
-            CancellationToken cancellationToken) =>
-            Task.FromResult((TResponse)(object)answer);
     }
 
     private static ServiceProvider BuildClusterProvider()
@@ -245,6 +187,36 @@ public sealed class PoolRegistrationTests
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public async Task Every_host_target_the_pool_facade_can_send_has_a_handler_in_the_real_registration()
+    {
+        await using var provider = BuildLeaseProvider();
+        var recorder = new RecordingHandlers();
+
+        foreach (var endpoints in provider.GetServices<IPoolHostEndpoints>())
+        {
+            endpoints.Register(recorder, PoolReplicaId.New());
+        }
+
+        var sent = typeof(WorkloadTargets).Assembly.GetExportedTypes()
+            .Where(type => type is { IsAbstract: true, IsSealed: true })
+            .SelectMany(type => type.GetFields())
+            .Where(field => field is { IsLiteral: true } && field.FieldType == typeof(string))
+            .Select(field => (string)field.GetRawConstantValue()!)
+            .Where(target => target.StartsWith("host.", StringComparison.Ordinal));
+
+        sent.Should().OnlyContain(target => recorder.Targets.Contains(target));
+    }
+
+    private sealed class RecordingHandlers : IPoolHandlers
+    {
+        public HashSet<string> Targets { get; } = [];
+
+        public CancellationToken Ended => CancellationToken.None;
+
+        public void Handle(string target, PoolRequestHandler handler) => Targets.Add(target);
     }
 
     private static ServiceProvider BuildLeaseProvider(Action<IServiceCollection>? configure = null, string? hostPath = null, IReadOnlyDictionary<string, string?>? settings = null)

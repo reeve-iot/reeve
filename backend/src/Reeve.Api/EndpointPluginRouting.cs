@@ -5,10 +5,10 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Api;
 
@@ -74,13 +74,12 @@ public static class EndpointPluginRouting
         string? rest,
         HttpContext httpContext,
         IPluginInstanceManager instanceManager,
-        IPoolHostRefusals poolHostRefusals,
         CancellationToken cancellationToken)
     {
         var plugin = instanceManager.GetRunningEndpointPlugin(pluginTypeId);
         if (plugin is null)
         {
-            return await Missing(pluginTypeId, instanceManager, poolHostRefusals, cancellationToken).ConfigureAwait(false);
+            return Results.NotFound();
         }
 
         var headers = BuildForwardedHeaders(httpContext.Request.Headers);
@@ -108,9 +107,9 @@ public static class EndpointPluginRouting
         {
             response = await plugin.HandleRequestAsync(request, cancellationToken).ConfigureAwait(false);
         }
-        catch (PooledPluginCallException exception) when (PoolForwardCodes.RanNothing(exception.Code))
+        catch (PooledPluginCallException exception) when (string.Equals(exception.Code, PoolCallCodes.RequestTooLarge, StringComparison.Ordinal))
         {
-            return ForwardRefused(exception);
+            return TooLarge(exception);
         }
         catch
         {
@@ -120,34 +119,11 @@ public static class EndpointPluginRouting
         return new EndpointPluginResult(response);
     }
 
-    private static async Task<IResult> Missing(
-        string pluginTypeId, IPluginInstanceManager instanceManager, IPoolHostRefusals poolHostRefusals, CancellationToken cancellationToken)
+    private static IResult TooLarge(PooledPluginCallException exception)
     {
-        if (instanceManager.HasRemoteInstanceOf(pluginTypeId))
-        {
-            return Results.NotFound();
-        }
-
-        return await poolHostRefusals.ForTypeAsync(pluginTypeId, cancellationToken).ConfigureAwait(false) is { } refusal
-            ? NotPoolHost(refusal)
-            : Results.NotFound();
-    }
-
-    private static IResult ForwardRefused(PooledPluginCallException exception)
-    {
-        var status = string.Equals(exception.Code, PoolForwardCodes.TooLarge, StringComparison.Ordinal)
-            ? StatusCodes.Status413PayloadTooLarge
-            : StatusCodes.Status503ServiceUnavailable;
-        var problem = new ProblemDetails { Status = status, Detail = exception.Message };
+        var problem = new ProblemDetails { Status = StatusCodes.Status413PayloadTooLarge, Detail = exception.Message };
         problem.Extensions["errorCode"] = exception.Code;
-        return Results.Json(problem, statusCode: status, contentType: "application/problem+json");
-    }
-
-    private static IResult NotPoolHost(PoolHostRefusal refusal)
-    {
-        var problem = new ProblemDetails { Status = StatusCodes.Status503ServiceUnavailable, Detail = refusal.Message };
-        problem.Extensions["errorCode"] = PoolHostRefusal.Code;
-        return Results.Json(problem, statusCode: StatusCodes.Status503ServiceUnavailable, contentType: "application/problem+json");
+        return Results.Json(problem, statusCode: StatusCodes.Status413PayloadTooLarge, contentType: "application/problem+json");
     }
 
     internal sealed class EndpointPluginResult(HttpEndpointResponse response) : IResult

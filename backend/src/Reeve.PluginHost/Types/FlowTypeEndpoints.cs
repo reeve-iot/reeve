@@ -10,17 +10,17 @@ namespace Reeve.PluginHost.Types;
 
 internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
 {
-    public void Register(PoolSession session, PoolTypeHost types, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolTypeHost types, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
 
-        types.Handle(session, FlowTargets.ConfigStart, empty, json.FlowStepAnswer, async (scope, _, token) =>
+        types.Handle(handlers, FlowTargets.ConfigStart, empty, json.FlowStepAnswer, async (scope, _, token) =>
         {
             var factory = await ConfigFactoryAsync(scope, token).ConfigureAwait(false);
             return new FlowStepAnswer(factory.StartStep is { } step ? FlowAnswers.Step(step) : null);
         });
-        types.Handle(session, FlowTargets.ConfigSubmit, json.ConfigSubmitRequest, json.FlowResultWire, async (scope, request, token) =>
+        types.Handle(handlers, FlowTargets.ConfigSubmit, json.ConfigSubmitRequest, json.FlowResultWire, async (scope, request, token) =>
         {
             var factory = await ConfigFactoryAsync(scope, token).ConfigureAwait(false);
             var context = new ConfigFlowContext
@@ -36,18 +36,18 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
             var result = await factory.SubmitAsync(request.StepId, FlowAnswers.Answers(request.Answers), context, token).ConfigureAwait(false);
             return FlowAnswers.Result(result);
         });
-        types.Handle(session, FlowTargets.ConfigEnded, json.FlowEndedRequest, empty, async (scope, request, token) =>
+        types.Handle(handlers, FlowTargets.ConfigEnded, json.FlowEndedRequest, empty, async (scope, request, token) =>
         {
             var factory = await ConfigFactoryAsync(scope, token).ConfigureAwait(false);
             await factory.OnFlowEndedAsync(request.FlowId, FlowAnswers.EndReason(request.Reason), token).ConfigureAwait(false);
             return new PoolEmpty();
         });
-        types.Handle(session, FlowTargets.RepairStart, json.RepairStartRequest, json.FlowStepAnswer, async (scope, request, token) =>
+        types.Handle(handlers, FlowTargets.RepairStart, json.RepairStartRequest, json.FlowStepAnswer, async (scope, request, token) =>
         {
             var flow = await RepairFlowAsync(instances, scope, request.RepairFlowId, token).ConfigureAwait(false);
             return new FlowStepAnswer(FlowAnswers.Step(flow.StartStep));
         });
-        types.Handle(session, FlowTargets.RepairSubmit, json.RepairSubmitRequest, json.FlowResultWire, async (scope, request, token) =>
+        types.Handle(handlers, FlowTargets.RepairSubmit, json.RepairSubmitRequest, json.FlowResultWire, async (scope, request, token) =>
         {
             if (request.Context.PluginInstanceId != scope.SubjectId)
             {
@@ -68,7 +68,7 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
             var result = await flow.SubmitAsync(request.StepId, FlowAnswers.Answers(request.Answers), context, token).ConfigureAwait(false);
             return FlowAnswers.Result(result);
         });
-        types.Handle(session, FlowTargets.ActionSubmit, json.ActionSubmitRequest, json.FlowResultWire, async (scope, request, token) =>
+        types.Handle(handlers, FlowTargets.ActionSubmit, json.ActionSubmitRequest, json.FlowResultWire, async (scope, request, token) =>
         {
             if (request.InstanceId != scope.SubjectId)
             {

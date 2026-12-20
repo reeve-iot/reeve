@@ -190,6 +190,8 @@ public sealed class PluginsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<PluginInstanceResponse>> UpdateInstance(Guid id, [FromBody] UpdatePluginInstanceRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
@@ -325,6 +327,8 @@ public sealed class PluginsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<PluginInstanceResponse>> SetEnabled(Guid id, [FromBody] SetPluginInstanceEnabledRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
@@ -370,14 +374,6 @@ public sealed class PluginsController(
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, exception.Message));
         }
-        catch (PluginInstanceNotPoolHostException exception)
-        {
-            return BadRequest(CreateNotPoolHostProblem(StatusCodes.Status400BadRequest, exception));
-        }
-        catch (PluginInstanceForwardRefusedException exception)
-        {
-            return BadRequest(CreateProblemWithCode(StatusCodes.Status400BadRequest, exception.ErrorCode, exception.Message));
-        }
         catch (UnauthorizedAccessException exception)
         {
             return ForbiddenFromPermission(exception);
@@ -415,6 +411,8 @@ public sealed class PluginsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<PluginReloadResponse>> ReloadInstance(Guid id, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
@@ -430,14 +428,6 @@ public sealed class PluginsController(
         catch (PluginInstanceNotFoundException)
         {
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
-        }
-        catch (PluginInstanceNotPoolHostException exception)
-        {
-            return StatusCode(StatusCodes.Status409Conflict, CreateNotPoolHostProblem(StatusCodes.Status409Conflict, exception));
-        }
-        catch (PluginInstanceForwardRefusedException exception)
-        {
-            return StatusCode(StatusCodes.Status409Conflict, CreateProblemWithCode(StatusCodes.Status409Conflict, exception.ErrorCode, exception.Message));
         }
         catch (InvalidOperationException exception) when (!DatabaseContention.IsDatabaseFault(exception))
         {

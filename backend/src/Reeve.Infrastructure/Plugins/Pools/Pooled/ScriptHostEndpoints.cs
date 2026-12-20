@@ -14,66 +14,66 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class ScriptHostEndpoints(HostEndpoints endpoints, IScriptHostServicesFactory scripts, ILogger<ScriptHostEndpoints> logger) : IPoolHostEndpoints
 {
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers handlers, PoolReplicaId replicaId)
     {
         var json = PoolScriptJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
 
-        Handle(session, replicaId, ScriptHostTargets.DevicesControl, json.ScriptDeviceCommandRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.DevicesControl, json.ScriptDeviceCommandRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, request, ct) => Value(await call.Host.ControlDeviceAsync(request.DeviceId, PoolContractJson.FromElement<CanonicalDeviceCommandRequest>(request.Command), ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.DevicesRawProperties, json.ScriptRawPropertiesRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.DevicesRawProperties, json.ScriptRawPropertiesRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, request, ct) => Value(await call.Host.SetRawPropertiesAsync(request.DeviceId, request.Properties, ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.DevicesGet, json.ScriptIdRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.DevicesGet, json.ScriptIdRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, request, ct) => Value(await call.Host.GetDeviceAsync(request.Id, ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.DevicesList, json.ScriptSubjectRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.DevicesList, json.ScriptSubjectRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, _, ct) => Value(await call.Host.ListDevicesAsync(ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.DevicesMany, json.ScriptDevicesRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.DevicesMany, json.ScriptDevicesRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, request, ct) => Value(await call.Host.GetDevicesAsync(request.DeviceIds, ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.DevicesHistory, json.ScriptHistoryRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.DevicesHistory, json.ScriptHistoryRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, request, ct) => Value(await call.Host.GetDeviceHistoryAsync(request.DeviceId, PoolContractJson.FromElement<DeviceHistoryFilter>(request.Filter), ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.ScenesActivate, json.ScriptIdRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.ScenesActivate, json.ScriptIdRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, request, ct) => Value(await call.Host.ActivateSceneAsync(request.Id, ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.ScenesList, json.ScriptSubjectRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.ScenesList, json.ScriptSubjectRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, _, ct) => Value(await call.Host.GetScenesAsync(ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.ScenesGet, json.ScriptIdRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.ScenesGet, json.ScriptIdRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, request, ct) => Value(await call.Host.GetSceneAsync(request.Id, ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.WorkflowsList, json.ScriptSubjectRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.WorkflowsList, json.ScriptSubjectRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, _, ct) => Value(await call.Host.ListWorkflowsAsync(ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.WorkflowsGet, json.ScriptIdRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.WorkflowsGet, json.ScriptIdRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, request, ct) => Value(await call.Host.GetWorkflowAsync(request.Id, ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.WorkflowsTrigger, json.ScriptTriggerRequest, json.ScriptTriggerResponse, request => request.SubjectId, TriggerAsync);
-        Handle(session, replicaId, ScriptHostTargets.HelpersGet, json.ScriptIdRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.WorkflowsTrigger, json.ScriptTriggerRequest, json.ScriptTriggerResponse, request => request.SubjectId, TriggerAsync);
+        Handle(handlers, replicaId, ScriptHostTargets.HelpersGet, json.ScriptIdRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, request, ct) => await call.Host.GetHelperValueAsync(request.Id, ct).ConfigureAwait(false) is { } helper
                 ? Value(helper)
                 : new ScriptValueResponse(null));
-        Handle(session, replicaId, ScriptHostTargets.HelpersList, json.ScriptHelpersRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.HelpersList, json.ScriptHelpersRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, request, ct) => Value(await call.Host.ListHelpersAsync(request.AttachedToLogicalDeviceId, ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.HelpersSet, json.ScriptHelperSetRequest, empty, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.HelpersSet, json.ScriptHelperSetRequest, empty, request => request.SubjectId,
             async (call, request, ct) =>
             {
                 await call.Host.SetHelperValueAsync(request.HelperId, request.ValueJson, ct).ConfigureAwait(false);
                 return new PoolEmpty();
             });
-        Handle(session, replicaId, ScriptHostTargets.HelpersIncrement, json.ScriptHelperIncrementRequest, empty, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.HelpersIncrement, json.ScriptHelperIncrementRequest, empty, request => request.SubjectId,
             async (call, request, ct) =>
             {
                 await call.Host.IncrementHelperAsync(request.HelperId, request.Delta, ct).ConfigureAwait(false);
                 return new PoolEmpty();
             });
-        Handle(session, replicaId, ScriptHostTargets.Notify, json.ScriptNotifyRequest, empty, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.Notify, json.ScriptNotifyRequest, empty, request => request.SubjectId,
             async (call, request, ct) =>
             {
                 await call.Host.SendNotificationAsync(request.Title, request.Message, request.Level, request.UserId, ct).ConfigureAwait(false);
                 return new PoolEmpty();
             });
-        Handle(session, replicaId, ScriptHostTargets.RoomsList, json.ScriptSubjectRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.RoomsList, json.ScriptSubjectRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, _, ct) => Value(await call.Host.ListRoomsAsync(ct).ConfigureAwait(false)));
-        Handle(session, replicaId, ScriptHostTargets.HomeGet, json.ScriptSubjectRequest, json.ScriptValueResponse, request => request.SubjectId,
+        Handle(handlers, replicaId, ScriptHostTargets.HomeGet, json.ScriptSubjectRequest, json.ScriptValueResponse, request => request.SubjectId,
             async (call, _, ct) => Value(await call.Host.GetHomeInfoAsync(ct).ConfigureAwait(false)));
     }
 
     private void Handle<TRequest, TResponse>(
-        PoolSession session,
+        IPoolHandlers handlers,
         PoolReplicaId replicaId,
         string target,
         JsonTypeInfo<TRequest> requestInfo,
@@ -81,7 +81,7 @@ internal sealed class ScriptHostEndpoints(HostEndpoints endpoints, IScriptHostSe
         Func<TRequest, Guid> subjectOf,
         Func<ScriptCall, TRequest, CancellationToken, Task<TResponse>> handler) =>
         endpoints.Handle(
-            session,
+            handlers,
             replicaId,
             target,
             requestInfo,

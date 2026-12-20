@@ -28,7 +28,6 @@ public sealed class PluginDataFrameRouterRegistrationTests
         services.AddSingleton(resolver ?? Substitute.For<IWorkloadDeviceIngestionResolver>());
         services.AddSingleton(Substitute.For<IWorkloadDiscoveryCandidateSink>());
 
-        services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>>(() => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>());
         services.AddSingleton<IPluginDataFrameRouter, PluginDataFrameRouter>();
         services.AddSingleton<DevicePipelineWorkloadSessionSink>();
 

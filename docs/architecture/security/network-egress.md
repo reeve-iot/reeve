@@ -159,7 +159,7 @@ the callback refuses it again before dialling. The connect follows the address r
 redirected, and a refusal is recorded in the blocked-egress log against the plugin type, with no instance, because the
 pending instance is no plugin instance. The token refresh that follows runs on the core guard (`core:oauth-refresh`),
 which closes every private address. It runs on the replica that owns the refresh, which reads the plugin's refresh
-context from the replica that hosts the plugin's pool when that is another replica; the client secret crosses the
+context from the plugin's instance in its pool; the client secret crosses the
 cluster's relay only inside its sealed envelope.
 
 ## Egress of a pooled plugin
@@ -192,9 +192,9 @@ with no egress gate is sent no proxy settings. The assignment of such a type to 
 of it are refused with the same code before anything stops ([a move reports](../plugins.md#a-move-reports)). The
 credentials stop authenticating when the binding is unbound: the instance is disposed or its start fails or is
 cancelled, the scope is closed or its open fails or is cancelled, and when the replica's `Lost` is signalled, which on a
-lost session or an abandoned replica is after the grace of the session has ended, and the connections opened with them
+lost connection or an abandoned replica is after the loss has been confirmed, and the connections opened with them
 are closed at that moment. A restart or an open draws a new password. The credentials are valid on the replica that
-holds the pool's session: another replica's proxy knows nothing of them. The password of a binding crosses the pools'
+holds the binding: another replica's proxy knows nothing of them. The password of a binding crosses the pools'
 network in clear, as SOCKS5 username and password authentication does, and so do every destination host name and port
 and the whole request and answer of a plain-HTTP target (TLS on the pool's gateway URL does not cover this port); it protects
 one binding and its allowlist, not the backend, and the port is to be reachable from the pools' network only ([known
@@ -210,7 +210,7 @@ invalid section stops the backend at start with a message that names the key, as
 bind that fails stops the start of the host with one message that names `Plugins:Pools:EgressProxy:ListenAddress`,
 `Plugins:Pools:EgressProxy:Port`, the address and the socket error, and counts as a failed boot toward safe mode. A
 clustered host takes the section on every replica, each advertising its own address: a binding's credentials are valid
-on the replica that holds the pool's session only, so a pool is told the address of the replica that hosts it. A host
+on the replica that holds the binding only, so a pool is told the address of the replica the binding is bound at. A host
 without the section refuses a type whose effective grant includes `http.outbound` in such a pool
 (`egress_proxy_not_configured`). The options are read once, so a change needs a restart.
 
@@ -313,7 +313,7 @@ the backend does not check them, and a plugin process that lies can write any of
 depends on them. A request that completed is written as `Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms
 (reported by the plugin process)` at Information, with the redacted path, and one that failed as `Plugin HTTP {Method}
 {Host}{Path} failed ({Error}) after {DurationMs}ms (reported by the plugin process)` at Warning, where the error is the
-exception's type name. Two more Warning lines of the pool host name the proxy by host and port, and never carry a
+exception's type name. Two more Warning lines of the pool process name the proxy by host and port, and never carry a
 credential: `Plugin HTTP {Method} {Host}{Path} failed (the egress proxy {Proxy} cannot be reached: {Error}) after
 {DurationMs}ms (reported by the plugin process)` when the request failed because the pool could not connect to the proxy
 or resolve its name; and `Plugin HTTP {Method} {Host}{Path} failed (timed out: the egress proxy {Proxy} or the target

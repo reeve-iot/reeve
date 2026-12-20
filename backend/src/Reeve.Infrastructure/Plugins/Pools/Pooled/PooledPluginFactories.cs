@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Files;
@@ -11,17 +12,17 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal sealed class PooledPluginFactories(
     IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
-    IPoolFileOffers offers,
-    IPoolReplicas replicas,
+    IPluginFileLists lists,
     IPoolAssignments assignments,
-    PoolCalls calls,
+    PoolFailures failures,
     PooledBindings bindings,
     TimeProvider timeProvider,
     PoolEgressAccess egress,
     ILoggerFactory loggerFactory,
     IOptions<PluginsOptions> pluginsOptions,
     PooledCallBudgets budgets,
-    PooledHandles handles)
+    PooledHandles handles,
+    ViewerHomes viewerHomes)
 {
     public PooledPluginFactory Create(NativePluginEntry entry) =>
         Create(entry.PluginTypeId, entry.Version, entry.AssemblyPath, entry.Declared);
@@ -34,10 +35,9 @@ internal sealed class PooledPluginFactories(
             declared,
             verification,
             hashes,
-            offers,
-            replicas,
+            lists,
             assignments,
-            calls,
+            failures,
             bindings,
             timeProvider,
             egress,
@@ -45,5 +45,6 @@ internal sealed class PooledPluginFactories(
             TimeSpan.FromSeconds(pluginsOptions.Value.Diagnostics.CollectTimeoutSeconds),
             budgets,
             handles,
-            pluginsOptions.Value.CacheMaxEntries);
+            pluginsOptions.Value.CacheMaxEntries,
+            viewerHomes);
 }

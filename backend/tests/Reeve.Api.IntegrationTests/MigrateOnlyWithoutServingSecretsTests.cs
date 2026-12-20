@@ -53,6 +53,7 @@ public sealed class MigrateOnlyWithoutServingSecretsTests : IAsyncLifetime
         psi.Environment["ASPNETCORE_CONTENTROOT"] = AppContext.BaseDirectory;
         psi.Environment["DOTNET_CONTENTROOT"] = AppContext.BaseDirectory;
         psi.Environment["ConnectionStrings__PrimaryDatabase"] = fixture.PostgresConnectionString;
+        psi.Environment["ConnectionStrings__Orleans"] = OrleansTestDatabase.ConnectionStringFor(fixture.PostgresConnectionString);
         psi.Environment["BootstrapAdmin__InitialPassword"] = "MigrateOnlyJobPassword123!";
         psi.Environment.Remove("Authentication__Jwt__SigningKey");
         psi.Environment.Remove("Authentication__Oidc__StateSigningKey");

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Feeds;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;

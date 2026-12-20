@@ -274,7 +274,7 @@ public sealed class HostCallsTests
 
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, BindingId));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, new PoolRoute.Binding(BindingId)));
     }
 
     [Fact]
@@ -289,7 +289,7 @@ public sealed class HostCallsTests
 
         caller.Options.Take(2).Should().OnlyContain(options =>
             options.Owner == PoolOwners.Instance(InstanceId) && options.Binding == BindingId && options.Lane == PoolOwners.Lane(BindingId) && options.Lane != PoolOwners.Instance(InstanceId));
-        caller.Options[2].Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, BindingId));
+        caller.Options[2].Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, new PoolRoute.Binding(BindingId)));
     }
 
     [Fact]
@@ -302,8 +302,8 @@ public sealed class HostCallsTests
         await calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options[0].Should().Be(new PoolCallOptions(PoolDeadlines.Call, PoolOwners.Lane(BindingId), PoolOwners.Type("Vendor.Thing"), PoolCallClass.Normal, BindingId));
-        caller.Options[1].Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Type("Vendor.Thing"), PoolCallClass.Normal, BindingId));
+        caller.Options[0].Should().Be(new PoolCallOptions(PoolDeadlines.Call, PoolOwners.Lane(BindingId), PoolOwners.Type("Vendor.Thing"), PoolCallClass.Normal, new PoolRoute.Binding(BindingId)));
+        caller.Options[1].Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Type("Vendor.Thing"), PoolCallClass.Normal, new PoolRoute.Binding(BindingId)));
     }
 
     [Fact]
@@ -341,7 +341,7 @@ public sealed class HostCallsTests
         await calls.OrderedAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
         await calls.CallAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
-        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, callClass: PoolCallClass.Reserved);
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, callClass: PoolCallClass.Urgent);
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
 
         caller.Options.Should().HaveCount(6).And.OnlyContain(options => options.Binding == BindingId);
@@ -379,8 +379,6 @@ public sealed class HostCallsTests
             [HostFaultData.MatchCount] = "2",
             [HostFaultData.Resource] = HostLimitResources.Handles,
             [HostFaultData.Limit] = "4",
-            [LeaseFaultData.Reason] = Enum.GetNames<PluginHolderUnavailableReason>()[0],
-            [LeaseFaultData.ReasonCode] = "reason",
         };
         var undecided = new List<string>();
         var codes = FaultCodes().ToList();
@@ -390,7 +388,6 @@ public sealed class HostCallsTests
         {
             var mapped = HostCalls.ToPluginException(new PoolCallException(code, "failed", data), Target);
             mapped = PoolStorageFaults.ToPluginException(mapped);
-            mapped = PoolHolderFaults.ToPluginException(mapped, "resource");
             var deliberate = HostCalls.InternalFailureCodes.Contains(code);
             if (mapped is HostCallFailedException != deliberate)
             {
@@ -413,8 +410,6 @@ public sealed class HostCallsTests
 
     [Theory]
     [InlineData(HostLimitResources.Handles, 64)]
-    [InlineData(HostLimitResources.Subscriptions, 8)]
-    [InlineData(HostLimitResources.Leases, 256)]
     public async Task A_reached_limit_is_an_invalid_operation_naming_the_resource(string resource, int limit)
     {
         var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), new ScriptedCaller(HostLimitRefusal.Reached(resource, limit)));

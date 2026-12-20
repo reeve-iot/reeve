@@ -165,7 +165,7 @@ CONSISTENCY_LOG="$TMP/consistency.log"
 : >"$CONSISTENCY_LOG"
 helm() {
   if [[ "${1:-}" != template ]]; then command helm "$@"; return; fi
-  local out rc=0 a prev="" partial=0 allowed="reeve-db-app" missing capture
+  local out rc=0 a prev="" partial=0 allowed="reeve-db-app,reeve-orleans-role" missing capture
   capture="$(mktemp -p "$TMP")"
   command helm "$@" >"$capture" || rc=$?
   cat "$capture"; out="$(cat "$capture")"; rm -f "$capture"
@@ -511,7 +511,7 @@ if want rm; then
   else
     bad "an optional backend *_FILE path has no mount in its receiving container"
   fi
-  if secret_refs_ok "$source_value" reeve-db-app; then
+  if secret_refs_ok "$source_value" "reeve-db-app,reeve-orleans-role"; then
     ok "every default pod Secret reference is chart-created or the CNPG operator Secret"
   else
     bad "default pod contains a Secret reference with no chart resource or operator source"
@@ -526,7 +526,7 @@ if want rm; then
   source_existing="$(helm template rel "$CHART" "${SETS[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.existingSecret=jwt-secret --set secrets.bootstrapAdminPassword.value= --set secrets.bootstrapAdminPassword.existingSecret=bootstrap-secret 2>&1)"
   if grep -q 'secretName: jwt-secret' <<<"$source_existing" && grep -q 'secretName: bootstrap-secret' <<<"$source_existing" \
     && grep -q 'name: Authentication__Jwt__SigningKey_FILE' <<<"$source_existing" \
-    && secret_refs_ok "$source_existing" "reeve-db-app,jwt-secret,bootstrap-secret"; then
+    && secret_refs_ok "$source_existing" "reeve-db-app,reeve-orleans-role,jwt-secret,bootstrap-secret"; then
     ok "existingSecret sources render mounted files and retain the string form"
   else
     bad "existingSecret sources should render secret volumes and *_FILE variables"
@@ -552,7 +552,7 @@ if want rm; then
   source_external="$(helm template rel "$CHART" "${SETS[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.externalSecret.storeRef.name=vault --set secrets.jwtSigningKey.externalSecret.remoteRef.key=reeve/jwt --set secrets.bootstrapAdminPassword.value=Sup3rStr0ngP@ss-x9 2>&1)"
   if grep -q 'kind: ExternalSecret' <<<"$source_external" && grep -q 'remoteRef:' <<<"$source_external" \
     && grep -q 'name: Authentication__Jwt__SigningKey_FILE' <<<"$source_external" \
-    && secret_refs_ok "$source_external" reeve-db-app; then
+    && secret_refs_ok "$source_external" "reeve-db-app,reeve-orleans-role"; then
     ok "externalSecret creates a remote object and mounts its target file"
   else
     bad "externalSecret should create an ExternalSecret and mount its target"
@@ -562,7 +562,7 @@ if want rm; then
   db_target="$(awk "$K_AWK_TARGET_NAME" <<<"$db_ext_doc")"
   if [[ -n "$db_target" ]] && grep -q "secretName: $db_target" <<<"$source_database" \
     && grep -q 'name: Database__Password_FILE' <<<"$source_database" && env_order_ok "$source_database" \
-    && secret_refs_ok "$source_database" reeve-db-app; then
+    && secret_refs_ok "$source_database" "reeve-db-app,reeve-orleans-role"; then
     ok "database ExternalSecret target matches a mounted secret and connection expansions resolve"
   else
     bad "database password ExternalSecret must match its mounted Secret and CNPG env references"
@@ -577,11 +577,58 @@ if want rm; then
   fi
   source_one_of_three="$(helm template rel "$CHART" "${SETS[@]}" --set secrets.oidcStateSigningKey.value=state-key-value \
     --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.existingSecret=my-secret 2>&1)"
-  if grep -q 'secretName: my-secret' <<<"$source_one_of_three" && secret_refs_ok "$source_one_of_three" "reeve-db-app,my-secret"; then
+  if grep -q 'secretName: my-secret' <<<"$source_one_of_three" && secret_refs_ok "$source_one_of_three" "reeve-db-app,reeve-orleans-role,my-secret"; then
     ok "one setting's existingSecret beside the other settings' values renders and mounts"
   else
     bad "an existingSecret for one setting must render beside values for the others"
   fi
+  orleans_default="$source_value"
+  if grep -q 'name: Orleans__Password_FILE' <<<"$orleans_default" \
+    && ! grep -q 'Password=' <<<"$(grep -A1 'name: ConnectionStrings__Orleans' <<<"$orleans_default")" \
+    && grep -q 'secretName: reeve-orleans-role' <<<"$orleans_default" && env_order_ok "$orleans_default" \
+    && file_env_mounts_ok "$orleans_default"; then
+    ok "(orleans) the default role password is the CNPG managed role Secret, mounted as a file and kept out of the connection string"
+  else
+    bad "(orleans) the default Orleans password must come from the role Secret as a mounted file"
+  fi
+  orleans_value="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.orleans.password.value=Orleans-Value-1 2>&1)"
+  if grep -q 'name: rel-reeve-orleans-password' <<<"$orleans_value" && grep -q 'secretName: rel-reeve-orleans-password' <<<"$orleans_value" \
+    && grep -q 'name: rel-reeve-db-migrate-orleans' <<<"$orleans_value" && grep -q 'secretName: rel-reeve-db-migrate-orleans' <<<"$orleans_value" \
+    && ! grep -q 'Orleans-Value-1.*Orleans__' <<<"$orleans_value"; then
+    ok "(orleans) a password value creates the Secret the backend mounts and a hook copy for the migration Job"
+  else
+    bad "(orleans) a password value must create a Secret for the backend and one for the migration Job"
+  fi
+  orleans_external="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.orleans.password.externalSecret.storeRef.name=vault --set postgresql.orleans.password.externalSecret.remoteRef.key=reeve/orleans 2>&1)"
+  orleans_target="$(awk "$K_AWK_TARGET_NAME" <<<"$(doc "$orleans_external" ExternalSecret 'rel-reeve-orleans-password')")"
+  if [[ -n "$orleans_target" ]] && grep -q "secretName: $orleans_target" <<<"$orleans_external" \
+    && [[ -n "$(doc "$orleans_external" ExternalSecret 'rel-reeve-db-migrate-orleans-source')" ]]; then
+    ok "(orleans) an externalSecret password targets the mounted Secret and has a hook copy for the migration Job"
+  else
+    bad "(orleans) an externalSecret password must match its mounted Secret and have a migration hook copy"
+  fi
+  orleans_ref="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.orleans.password.ref=bao:reeve/orleans#password 2>&1)"
+  if grep -q 'name: Orleans__Password_REF' <<<"$orleans_ref" && ! grep -q 'secret-orleans-password' <<<"$orleans_ref"; then
+    ok "(orleans) a password reference renders Orleans__Password_REF without a Secret mount"
+  else
+    bad "(orleans) a password reference must render only Orleans__Password_REF"
+  fi
+  orleans_file="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.orleans.password.file=/run/csi/orleans 2>&1)"
+  if grep -q '/run/csi/orleans' <<<"$orleans_file" && ! grep -q 'secret-orleans-password' <<<"$orleans_file"; then
+    ok "(orleans) a password file is passed through Orleans__Password_FILE without a Secret mount"
+  else
+    bad "(orleans) a password file must render only Orleans__Password_FILE"
+  fi
+  orleans_existing="$(helm template rel "$CHART" "${SETS[@]}" --set postgresql.orleans.password.existingSecret=my-orleans 2>&1)"
+  if grep -q 'secretName: my-orleans' <<<"$orleans_existing" && secret_refs_ok "$orleans_existing" "reeve-db-app,my-orleans"; then
+    ok "(orleans) an existingSecret password is mounted from the named Secret"
+  else
+    bad "(orleans) an existingSecret password must be mounted from the named Secret"
+  fi
+  refuses "(orleans) a placeholder Orleans password value is refused" "postgresql.orleans.password.value is set to a known placeholder value" "${SETS[@]}" \
+    --set postgresql.orleans.password.value=changeme
+  refuses "(orleans) two sources for the Orleans password are rejected by name" "postgresql.orleans.password has multiple secret sources set" "${SETS[@]}" \
+    --set postgresql.orleans.password.value=a --set postgresql.orleans.password.file=/run/csi/orleans
   refuses "two sources for one setting are rejected by name" "secrets.jwtSigningKey has multiple secret sources set: secrets.jwtSigningKey.value, secrets.jwtSigningKey.existingSecret" "${SETS[@]}" \
     --set secrets.jwtSigningKey.existingSecret=jwt-secret
 fi
@@ -2148,17 +2195,6 @@ refuses "(pool-6) backend.extraEnv with a proxy setting is refused in any letter
   "${SETS[@]}" --set-json "backend.extraEnv=$po_env_proxy"
 refuses "(pool-6) backend.extraEnv with a proxy setting is refused on a clustered backend too" "a setting the chart owns or the backend refuses" \
   "${SETS[@]}" --set replicaCount=2 --set-json "backend.extraEnv=$po_env_proxy"
-
-po_ing="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=true -s templates/ingress.yaml 2>&1)"
-po_long="$(doc "$po_ing" Ingress 'rel-reeve-long$')"
-po_short="$(doc "$po_ing" Ingress 'rel-reeve$')"
-if grep -qx '          - path: /ws/pools' <<<"$po_long" \
-  && grep -q 'name: rel-reeve-backend' <<<"$(awk '/- path: \/ws\/pools$/ { p = 1; next } p && /- path:/ { exit } p' <<<"$po_long")" \
-  && ! grep -q '/ws/pools' <<<"$po_short"; then
-  ok "(pool-7) /ws/pools is in the long Ingress, to the backend, and not in the ordinary one"
-else
-  bad "(pool-7) /ws/pools must be in the long Ingress to the backend and not in the ordinary one"
-fi
 
 if po_pkg="$(sh "$CHART/../package-chart.sh" v0.0.1 "$TMP/pool-package" 2>/dev/null)" && [[ -f "$po_pkg" ]]; then
   ok "(pool-8) package-chart.sh still finds its two empty image tags and packages the chart"

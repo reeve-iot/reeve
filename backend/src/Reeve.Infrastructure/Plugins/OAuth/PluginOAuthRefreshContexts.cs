@@ -10,6 +10,8 @@ internal static class PluginOAuthRefreshContexts
     internal static IDisposable EnterOwnerScope(Guid pluginInstanceId) =>
         OAuthRefreshContextRegistry.EnterOwnerScope(pluginInstanceId, Entries);
 
+    internal static void Forget(Guid pluginInstanceId) => Entries.Remove(pluginInstanceId);
+
     internal static bool TryGet(Guid pluginInstanceId, out OAuthRefreshContext context) =>
         Entries.TryGetEntry(pluginInstanceId, out context);
 

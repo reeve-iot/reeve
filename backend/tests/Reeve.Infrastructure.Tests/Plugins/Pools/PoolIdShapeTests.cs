@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginHost;
+using Reeve.PluginHost.Cluster;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -49,6 +50,8 @@ public sealed class PoolIdShapeTests
             [PoolConnectSettings.UrlVariable] = "ws://backend.example:8080",
             [PoolConnectSettings.TokenVariable] = "a-token",
             [PoolConnectSettings.FilesDirectoryVariable] = Path.GetFullPath(Path.GetTempPath()),
+            [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
+            [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
         };
 
         var read = PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error);

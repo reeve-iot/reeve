@@ -22,7 +22,7 @@ public sealed class ReeveStatusSection(
     IManagedConfigurationErrors configurationErrors,
     IAppliedSnapshotDeclarations snapshotDeclarations,
     PoolAbsenceRule poolAbsence,
-    LocalHostedPools hostedPools) : IStatusSectionSource
+    IPoolClientFaultSource poolClientFaults) : IStatusSectionSource
 {
     public const string SectionName = "reeve";
 
@@ -45,7 +45,7 @@ public sealed class ReeveStatusSection(
     internal ReeveStatusValues Collect()
     {
         var waiting = plugins.WaitingForSecret();
-        var (faults, poolsNotConnected) = Faults(waiting);
+        var faults = Faults(waiting);
         return new ReeveStatusValues
         {
             ProcessId = process.Local.ProcessId,
@@ -54,8 +54,7 @@ public sealed class ReeveStatusSection(
             SafeModeReason = safeMode.IsActive ? Truncate(safeMode.Reason, SingleReasonLength) : null,
             PluginFaultsKnown = pluginStartup.IsSettled,
             FaultedPlugins = faults.Select(fault => fault with { Message = Truncate(fault.Message)! }).ToArray(),
-            PoolsNotConnected = poolsNotConnected,
-            HostedPools = hostedPools.Current(),
+            PoolClientFaults = poolClientFaults.Current().Select(fault => fault with { Reason = Truncate(fault.Reason) }).ToArray(),
             PluginsWaitingForSecret = waiting.Select(wait => wait with { Reason = Truncate(wait.Reason)! }).ToArray(),
             SecretProvidersKnown = providerRegistry.Providers.All(provider => providerHealth.Get(provider.Id) is not null),
             SecretProviders = providerHealth.All()
@@ -73,18 +72,15 @@ public sealed class ReeveStatusSection(
         };
     }
 
-    private (List<FaultedPluginStatus> Faults, PoolNotConnectedStatus[] PoolsNotConnected) Faults(IReadOnlyList<SecretWaitStatus> waiting)
+    private List<FaultedPluginStatus> Faults(IReadOnlyList<SecretWaitStatus> waiting)
     {
         var overdue = pluginStartup.OverdueStarts();
         var standing = plugins.StandingFaults();
         var faults = new List<FaultedPluginStatus>();
-        var awayPools = new Dictionary<string, (PoolPresence Presence, int Waiting)>(StringComparer.Ordinal);
         foreach (var fault in standing)
         {
             if (!poolAbsence.Carries(fault.PluginTypeId, fault))
                 faults.Add(new FaultedPluginStatus(fault.InstanceId, fault.PluginTypeId, fault.Message));
-            else if (poolAbsence.Of(fault.PluginTypeId, fault) is { } absence)
-                awayPools[absence.PoolId] = (absence.Presence, awayPools.GetValueOrDefault(absence.PoolId).Waiting + 1);
         }
 
         foreach (var start in overdue)
@@ -95,10 +91,7 @@ public sealed class ReeveStatusSection(
                 $"The start has not completed after {(int)start.Waited.TotalSeconds} s."));
         }
 
-        var pools = awayPools
-            .Select(pool => new PoolNotConnectedStatus(pool.Key, pool.Value.Presence.EverPublished ? pool.Value.Presence.Since : null, pool.Value.Waiting))
-            .OrderBy(pool => pool.PoolId, StringComparer.Ordinal).ToArray();
-        return (faults.OrderBy(fault => fault.InstanceId).ToList(), pools);
+        return faults.OrderBy(fault => fault.InstanceId).ToList();
     }
 
     private static string? Truncate(string? text, int length = TextLength) =>

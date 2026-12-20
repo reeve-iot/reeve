@@ -4,6 +4,7 @@ using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging;
 
 namespace Reeve.PluginHost.Files;
 
@@ -14,7 +15,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory directory, IPoolCaller c
     private readonly CancellationTokenSource sessionEnd = new();
     private bool disposed;
 
-    public async ValueTask<FetchedBuild> EnsureAsync(string pluginTypeId, string? digest, CancellationToken cancellationToken)
+    public async ValueTask<FetchedBuild> EnsureAsync(string pluginTypeId, string? digest, CancellationToken cancellationToken, string? home = null)
     {
         if (digest is null)
         {
@@ -33,7 +34,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory directory, IPoolCaller c
             if (!builds.TryGetValue(key, out fetch!))
             {
                 Task<FetchedBuild>? started = null;
-                started = InstanceLoops.Unflowed(() => Task.Run(() => FetchAndForgetFailureAsync(key, pluginTypeId, digest, () => started!), CancellationToken.None));
+                started = InstanceLoops.Unflowed(() => Task.Run(() => FetchAndForgetFailureAsync(key, pluginTypeId, digest, home, () => started!), CancellationToken.None));
                 fetch = started;
                 builds[key] = fetch;
             }
@@ -72,11 +73,11 @@ internal sealed class PoolPluginFiles(PoolFileDirectory directory, IPoolCaller c
         }
     }
 
-    private async Task<FetchedBuild> FetchAndForgetFailureAsync(string key, string pluginTypeId, string digest, Func<Task<FetchedBuild>> self)
+    private async Task<FetchedBuild> FetchAndForgetFailureAsync(string key, string pluginTypeId, string digest, string? home, Func<Task<FetchedBuild>> self)
     {
         try
         {
-            return await FetchAsync(pluginTypeId, digest).ConfigureAwait(false);
+            return await FetchAsync(pluginTypeId, digest, home).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -103,12 +104,13 @@ internal sealed class PoolPluginFiles(PoolFileDirectory directory, IPoolCaller c
         }
     }
 
-    private async Task<FetchedBuild> FetchAsync(string pluginTypeId, string digest)
+    private async Task<FetchedBuild> FetchAsync(string pluginTypeId, string digest, string? home)
     {
         var started = timeProvider.GetTimestamp();
         var token = sessionEnd.Token;
-        var list = await CallAsync(pluginTypeId, PluginFilesTargets.List, new PluginFilesListRequest(pluginTypeId, digest), PoolPluginJson.Default.PluginFilesListRequest, PoolPluginJson.Default.PluginFilesListResponse, token).ConfigureAwait(false);
+        var list = await CallAsync(pluginTypeId, PluginFilesTargets.List, new PluginFilesListRequest(pluginTypeId, digest), PoolPluginJson.Default.PluginFilesListRequest, PoolPluginJson.Default.PluginFilesListResponse, home, token).ConfigureAwait(false);
         var files = ValidList(pluginTypeId, directory.Path, list.Files);
+        RequireDigest(pluginTypeId, digest, files);
         var name = Guid.NewGuid().ToString("N");
         var partial = Path.Combine(directory.Path, name + ".partial");
         try
@@ -116,7 +118,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory directory, IPoolCaller c
             Directory.CreateDirectory(partial);
             foreach (var file in files)
             {
-                await FetchFileAsync(pluginTypeId, digest, partial, file, token).ConfigureAwait(false);
+                await FetchFileAsync(pluginTypeId, digest, partial, file, home, token).ConfigureAwait(false);
             }
 
             var final = Path.Combine(directory.Path, name);
@@ -139,7 +141,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory directory, IPoolCaller c
         }
     }
 
-    private async Task FetchFileAsync(string pluginTypeId, string digest, string partial, PluginFileEntry file, CancellationToken cancellationToken)
+    private async Task FetchFileAsync(string pluginTypeId, string digest, string partial, PluginFileEntry file, string? home, CancellationToken cancellationToken)
     {
         var target = Path.Combine(partial, file.Path);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -148,7 +150,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory directory, IPoolCaller c
         long offset = 0;
         while (true)
         {
-            var chunk = await CallAsync(pluginTypeId, PluginFilesTargets.Read, new PluginFileReadRequest(pluginTypeId, digest, file.Path, offset), PoolPluginJson.Default.PluginFileReadRequest, PoolPluginJson.Default.PluginFileChunk, cancellationToken).ConfigureAwait(false);
+            var chunk = await CallAsync(pluginTypeId, PluginFilesTargets.Read, new PluginFileReadRequest(pluginTypeId, digest, file.Path, offset), PoolPluginJson.Default.PluginFileReadRequest, PoolPluginJson.Default.PluginFileChunk, home, cancellationToken).ConfigureAwait(false);
             if ((chunk.Data.Length == 0 && !chunk.End) || offset + chunk.Data.Length > file.Size)
             {
                 throw PoolFileFailures.FetchedFileDiffers(pluginTypeId, file.Path);
@@ -175,11 +177,12 @@ internal sealed class PoolPluginFiles(PoolFileDirectory directory, IPoolCaller c
         TRequest request,
         System.Text.Json.Serialization.Metadata.JsonTypeInfo<TRequest> requestInfo,
         System.Text.Json.Serialization.Metadata.JsonTypeInfo<TResponse> responseInfo,
+        string? home,
         CancellationToken cancellationToken)
     {
         try
         {
-            return await caller.CallAsync(target, request, requestInfo, responseInfo, new PoolCallOptions(Deadline: PoolDeadlines.Call), cancellationToken).ConfigureAwait(false);
+            return await caller.CallAsync(target, request, requestInfo, responseInfo, new PoolCallOptions(Deadline: PoolDeadlines.Call, Route: home is null ? null : new PoolRoute.Replica(home)), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is PoolCallException or OperationCanceledException)
         {
@@ -215,6 +218,24 @@ internal sealed class PoolPluginFiles(PoolFileDirectory directory, IPoolCaller c
         }
 
         return files;
+    }
+
+    private static void RequireDigest(string pluginTypeId, string digest, IReadOnlyList<PluginFileEntry> files)
+    {
+        string listed;
+        try
+        {
+            listed = PluginBuildDigest.DigestOf(files.Select(file => (file.Sha256, file.Path)));
+        }
+        catch (ArgumentException)
+        {
+            throw PoolFileFailures.ListNotABuild(pluginTypeId);
+        }
+
+        if (!string.Equals(listed, digest, StringComparison.Ordinal))
+        {
+            throw PoolFileFailures.ListNotTheNamedBuild(pluginTypeId);
+        }
     }
 
     private static bool IsAcceptedPath(string path, string root) =>

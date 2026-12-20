@@ -13,16 +13,6 @@ internal sealed class FakeAlertSubscriberSlots : IAlertSubscriberSlots
 
     public bool HoldsSlotsOf(string pluginTypeId) => Holding.Contains(pluginTypeId);
 
-    public AlertEnqueueResult Enqueued { get; set; } = AlertEnqueueResult.Queued;
-
-    public List<(string PluginTypeId, string SubscriberName, Reeve.PluginAbstractions.Alerts.RepairsIssueRaisedEvent Alert)> Queued { get; } = [];
-
-    public AlertEnqueueResult TryEnqueue(string pluginTypeId, string subscriberName, Reeve.PluginAbstractions.Alerts.RepairsIssueRaisedEvent alert)
-    {
-        Queued.Add((pluginTypeId, subscriberName, alert));
-        return Enqueued;
-    }
-
     public Task<AlertSubscriberReplacement> ReplaceOwnedAsync(
         string pluginTypeId, IReadOnlyList<PluginAlertSubscriberType> types, RegistryCommit commit,
         CancellationToken cancellationToken)

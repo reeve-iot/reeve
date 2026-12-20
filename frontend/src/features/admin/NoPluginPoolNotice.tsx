@@ -9,7 +9,7 @@ export const NO_PLUGIN_POOL_TEXT =
 export const READING_POOLS_TITLE = 'Reading the plugin pools.'
 
 export const POOLS_UNREADABLE_TEXT =
-  'Plugins cannot be installed or updated because the plugin pools could not be read. Reload the page or check the pool hosts.'
+  'Plugins cannot be installed or updated because the plugin pools could not be read. Reload the page or check the plugin pools.'
 
 export function NoPluginPoolNotice({ sx, failed = false }: { sx?: SxProps<Theme>; failed?: boolean }) {
   return (

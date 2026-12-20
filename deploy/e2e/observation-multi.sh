@@ -156,7 +156,7 @@ TEARDOWN=true
 
 SECRET_DIR="${REPO_ROOT}/deploy/secrets"
 SECRETS_COMPLETE=true
-for name in postgres-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key redis-password cluster-ask-key; do
+for name in postgres-password orleans-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key redis-password cluster-ask-key; do
   [[ -f "${SECRET_DIR}/${name}" ]] || SECRETS_COMPLETE=false
 done
 if [[ "${SECRETS_COMPLETE}" == true ]]; then
@@ -164,7 +164,7 @@ if [[ "${SECRETS_COMPLETE}" == true ]]; then
   echo "    (set E2E_ADMIN_PASSWORD to the content of deploy/secrets/bootstrap-admin-password)"
 else
   step "writing deploy/secrets (missing or incomplete)"
-  for name in postgres-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key redis-password cluster-ask-key; do
+  for name in postgres-password orleans-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key redis-password cluster-ask-key; do
     [[ -e "${SECRET_DIR}/${name}" ]] || GENERATED_SECRETS+=("${SECRET_DIR}/${name}")
   done
   bash "${REPO_ROOT}/deploy/scripts/bootstrap-secrets.sh" >/dev/null
@@ -321,7 +321,8 @@ docker rm -f "${POOL_CONTAINER}" >/dev/null 2>&1 || true
 REEVE_POOL_TOKEN="${POOL_TOKEN}" docker run --detach --init --restart unless-stopped --name "${POOL_CONTAINER}" \
   --network "${COMPOSE_PROJECT_NAME}_default" \
   --env "REEVE_POOL_ID=${POOL_ID}" --env "REEVE_POOL_URL=http://backend:8080" --env REEVE_POOL_TOKEN \
-  --env "REEVE_POOL_FILES_DIR=/var/lib/reeve" --env "XDG_CACHE_HOME=/tmp/.cache" \
+  --env "REEVE_POOL_FILES_DIR=/var/lib/reeve" --env "REEVE_POOL_SILO_PORT=11111" --env "REEVE_POOL_GATEWAY_PORT=30000" \
+  --env "XDG_CACHE_HOME=/tmp/.cache" \
   "${POOL_IMAGE}" >/dev/null || fail "the pool container did not start"
 unset POOL_TOKEN
 deadline=$((SECONDS + 120))

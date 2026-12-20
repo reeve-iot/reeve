@@ -25,25 +25,6 @@ namespace Reeve.Infrastructure.Tests.DependencyInjection;
 public sealed class PoolEgressRegistrationTests
 {
     [Fact]
-    public async Task The_proxy_is_one_singleton_that_starts_before_the_pool_sessions_and_the_plugin_start_up()
-    {
-        var (services, provider) = Build();
-        await using var _ = provider;
-        var registered = services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService)).ToList();
-
-        var proxy = registered.FindIndex(descriptor => Produces<PoolEgressProxy>(descriptor, provider));
-        var sessions = registered.FindIndex(descriptor => Produces<ExternalPoolSessions>(descriptor, provider));
-        var startup = registered.FindIndex(descriptor => Produces<PluginHostedService>(descriptor, provider));
-
-        proxy.Should().BeGreaterThanOrEqualTo(0, "the proxy is a hosted service");
-        sessions.Should().BeGreaterThanOrEqualTo(0, "the pool sessions are a hosted service");
-        startup.Should().BeGreaterThanOrEqualTo(0, "the plugin start-up is a hosted service");
-        proxy.Should().BeLessThan(sessions);
-        proxy.Should().BeLessThan(startup);
-        registered[proxy].ImplementationFactory!(provider).Should().BeSameAs(provider.GetRequiredService<PoolEgressProxy>());
-    }
-
-    [Fact]
     public async Task The_grants_are_one_instance_that_is_also_the_cleanup_of_unbound_instances()
     {
         var (_, provider) = Build();

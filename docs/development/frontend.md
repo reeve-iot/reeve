@@ -471,9 +471,7 @@ Backup codes exist in plaintext only in the response that mints them.
 - A plugin pool's token is never shown: Reeve generates it and hands it to the pool's workload, so no answer of the
   pool API carries one and the Pools tab has no token field. New token on a pool's card asks for confirmation and
   answers no body.
-- A plugin pool's card on a clustered backend says "Hosted by replica X" when the list names a host (`hostReplicaId`)
-  and says nothing about a host when the field is absent or null. The list's `requiredProcesses` has no control on the
-  card.
+- The list's `requiredProcesses` has no control on a plugin pool's card.
 - The low-codes interstitial offers "Later".
 - Setting a first password drops every session including the current one, and unlinking an identity revokes the target's sessions. The UI says so first.
 
@@ -592,6 +590,7 @@ The system status page is a catalogue of boxes in a fixed order. A box with a pr
 - A 409 on replica removal means the replica came back or changed.
 - The safe-mode banner refreshes on every realtime connect, because a replica that engages safe mode drops the socket and the reconnect is the event that matters.
 - Plugin switches that matter in safe mode show on the Cluster tab.
+- A faulted or unhealthy plugin instance shows the pool supervisor's state (`supervisorState`) in a chip beside its health. The state is absent for an instance no supervisor drives, and the labels live in `supervisorStates.ts`. The set is closed and equals the backend's `SupervisorState`; an unknown value shows as sent.
 
 ## Utility meters
 

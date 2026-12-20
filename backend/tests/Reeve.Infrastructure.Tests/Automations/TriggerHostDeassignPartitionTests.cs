@@ -141,7 +141,7 @@ public sealed class TriggerHostDeassignPartitionTests
                 NullLogger<TriggerSyncRunner>.Instance, TestTriggerRunDispatcher.Unstarted(),
                 TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes(), TestTriggerSync.HereStarts());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
 
             return new TriggerHarness
             {

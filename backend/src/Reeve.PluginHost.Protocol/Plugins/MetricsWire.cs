@@ -67,4 +67,5 @@ public sealed record MetricsReport(
     IReadOnlyList<MetricPoint> Points,
     IReadOnlyList<MetricObservation> Observations,
     IReadOnlyList<int> Completed,
-    long Dropped);
+    long Dropped,
+    Guid Incarnation);

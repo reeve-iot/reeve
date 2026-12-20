@@ -112,7 +112,7 @@ internal static class SystemStatusDecisions
     public static SystemPluginHealthIssue[] UnhealthyPlugins(IReadOnlyDictionary<Guid, ComposedPluginHealth> health, IReadOnlySet<Guid> listed) =>
         health.Where(pair => PluginHealthComposition.Rank(pair.Value.Status) >= PluginHealthComposition.Rank(PluginHealthStatus.NotConfigured) && !listed.Contains(pair.Key))
             .OrderBy(pair => pair.Key)
-            .Select(pair => new SystemPluginHealthIssue(pair.Value.ReplicaId, pair.Key, pair.Value.Status.ToString(), pair.Value.Message, pair.Value.Cause.ToString()))
+            .Select(pair => new SystemPluginHealthIssue(pair.Value.ReplicaId, pair.Key, pair.Value.Status.ToString(), pair.Value.Message, pair.Value.Cause.ToString()) { SupervisorState = pair.Value.SupervisorState })
             .ToArray();
 
     public static (TFault[] Faults, SystemPluginHealthIssue[] Unhealthy) PluginLists<TFault>(

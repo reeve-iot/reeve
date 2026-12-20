@@ -2,5 +2,5 @@ namespace Reeve.Infrastructure.Automations;
 
 internal interface ILosableTrigger
 {
-    bool IsLost { get; }
+    Task<bool> IsLostAsync(CancellationToken cancellationToken);
 }

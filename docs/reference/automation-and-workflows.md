@@ -222,15 +222,15 @@ start is never armed and cannot fire an automation. A start that never finishes 
 unarmed until the process restarts, and System status shows `automation.trigger_unarmed` (see [Traps](#traps)).
 
 A trigger of a plugin that runs in a pool is armed again after its pool restarted. The restart ends the trigger's scope
-in the pool, and the next sync after a pool is published again stops the lost trigger and starts a new one in the same
-pass. A start while no pool is published fails at once instead of waiting for one, so a restart that outlasts a pass
-leaves the trigger unarmed until the pass after the pool is back, and System status shows `automation.trigger_unarmed`
-(for a pooled trigger on a clustered backend, `automation.pooled_trigger_unarmed`) only under the same bound as any
-failed start (30 s and two passes). On a clustered backend a trigger of a pooled type is armed at the replica that holds
-the pool's session, not at the trigger host ([the
-lanes](../architecture/automation.md#triggers-lie-in-three-lanes-feed-host-and-leader)). While a pool is not connected,
-the triggers of its types are not armed, the log holds one Information line per trigger for the stretch and no Error,
-and they arm again when the pool connects or runs again ([what "not connected"
+in the pool, and the trigger host asks every pooled trigger's scope on each pass whether it is still open: a trigger whose
+scope is not open, does not answer, or whose type moved to another pool is stopped and started again in the same pass.
+The passes run every 30 s and when an automation changes, when the trigger host registers with a pool and when a type
+moves, so a restarted pool's triggers are armed again at the pass after the pool is back. A start while the pool is not
+connected fails at once instead of waiting for it, and System status shows `automation.trigger_unarmed` only under the
+same bound as any failed start (30 s and two passes). A trigger of a pooled type is armed at the trigger host, as any
+other trigger of the leader lane ([the lanes](../architecture/automation.md#triggers-lie-in-two-lanes-feed-and-leader)).
+While a pool is not connected, the triggers of its types are not armed, the log holds one Information line per trigger
+for the stretch and no Error, and they arm again when the pool connects or runs again ([what "not connected"
 means](../operations/plugin-pools.md#what-not-connected-means)). A pooled trigger whose `StartAsync` never returns is
 retried at every pass instead: each try leaves its hung start in the pool until the pool restarts, and the alert names
 the trigger after 30 s and two passes.
@@ -724,8 +724,7 @@ the panel or by deleting its pod, stops it ([plugin pools](../operations/plugin-
 
 The inputs and outputs of `Host.TriggerWorkflowAsync` cross as JSON values: a whole number arrives as a `long`, any
 other number as a `double`, text, a date or an id as a `string`, a list or an object as a `JsonElement`, so a script
-reads `(long)outputs["Count"]`. In a forwarded block execution the triggered workflow runs within the 5-minute forward
-budget.
+reads `(long)outputs["Count"]`.
 
 A workflow that holds the block, or calls a workflow that does, does not start while no plugin has registered the
 block (the plugin is not installed, or its pool has not described it yet): the start is refused with
@@ -1078,7 +1077,6 @@ dashboards and automations that have a missing reference, replacing the user's e
 | Inside a branch, a reference to an earlier top-level node resolves to nothing | The sub-canvas is seeded only with the branching node's inputs. Carry the value in on the parent node: ticking its name in that node's **passthrough** list gives the parent the input port to wire it into. See [crossing the sub-canvas boundary](#crossing-the-sub-canvas-boundary). |
 | A suspended run never resumes and never times out | For a trigger wait, the referenced trigger belongs to a disabled automation or a broken plugin. For a helper-only expression wait, the named helper does not exist, so the expression stays null. |
 | An automation never fires and System status shows `automation.trigger_unarmed` | The trigger host cannot arm a trigger: its type is not installed, or its start failed or timed out, for at least 30 seconds and two syncs. The message names the type and the reason. |
-| An automation with a trigger of a pooled plugin never fires and System status shows `automation.pooled_trigger_unarmed` | The replica that hosts the plugin's pool cannot arm the trigger, for at least 30 seconds and two syncs: its type is not registered at the pool's host, or its start failed or timed out. The message names the pool, the type and the reason. |
 | A sun-triggered automation never fires | The home has no location. There is no execution record and the debugger shows nothing. System status carries `home.location_missing` and the backend logs one warning per trigger. |
 | `${trigger.<field>}` is empty inside an `IfElse` branch, a `ForLoop`, `IterateOver` or `WhileLoop` body, or a `TryCatch` branch | Sub-canvases start with no trigger and no envelope. Read the field in the outer graph and pass it into the sub-canvas as an input. |
 | A camera media link answers "the camera workload answered unexpectedly" | The plugin's retention has expired the file, and the upstream 404 is restated as a gateway error. The same wording covers a genuinely broken workload, so the age of the link tells them apart. |

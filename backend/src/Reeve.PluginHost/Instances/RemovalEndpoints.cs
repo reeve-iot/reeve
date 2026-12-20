@@ -7,10 +7,10 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class RemovalEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(PoolSession session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
-        session.Handle(
+        handlers.Handle(
             RemovalTargets.Describe,
             json.RemovalDescribeRequest,
             json.RemovalNotice,
@@ -23,7 +23,7 @@ internal sealed class RemovalEndpoints : IPoolInstanceEndpoints
                     cancellationToken).ConfigureAwait(false);
                 return new RemovalNotice(text);
             });
-        session.Handle(
+        handlers.Handle(
             RemovalTargets.Removed,
             json.SourcesRemovedRequest,
             PoolProtocolJson.Default.PoolEmpty,

@@ -15,7 +15,7 @@ These mistakes compile and fail silently or break the protocol.
 | Deriving the sensitive-field set from the static schema | A config-flow plugin's static schema is typically empty, so every secret is written to the settings store in plaintext. | Union the sensitive set from the per-step field declarations. |
 | Keeping device state in plugin memory | The cache goes stale and the plugin acts on wrong data. | Read through the host and hold nothing. |
 | Causing an effect from an observation observer | Where observation replication is on and a copy runs beside the owner's, the observer runs on every replica but the owner, so a device event or reply it emits happens once per replica, on top of the owner's. A native plugin has one copy on a cluster and is never observed there. | Apply state only and leave effects to the ingestor. See [adapter frames and observation](#adapter-frames-and-observation). |
-| Opening a long-lived connection without a lease | A native plugin has one copy, but while a pool is replaced or a type moves to another pool, the instance can run in two processes for up to the grace of the session, and a frozen pool for a moment after it; each opens its own socket to the same device. | Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. |
+| Opening a long-lived connection without a lease | A native plugin has one copy, but an instance of a plugin that also runs outside a pool has a copy on every replica, and a pooled copy can overlap a zombie one (a frozen or partitioned pool process that was replaced) until that process notices it was declared dead; each opens its own socket to the same device. | Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. |
 | Reading a `null` lease as final | The replica is not serving yet or is fenced, or a peer owns the resource. The connection never opens, or opens only at the next discovery scan. | Retry the acquire on a bounded interval and after `Lost` or an eviction. See [connection ownership](#connection-ownership). |
 | Timestamping a broadcast reading with the process's clock | Where more than one process hears one message (an unshared subscription reaches every process that holds it), each passes a different time, so each stores its own telemetry row and a DeltaUsage meter bills it once per process. | Pass the device's clock, or the receipt time only where one process hears each message. Otherwise leave it null. |
 | Returning the `Faulted` health status | Faulted is host-set and means "threw during start". Returning it destroys the only signal that separates a crash from "not started yet". | Return degraded or unhealthy with a message. |
@@ -157,8 +157,8 @@ that connection: like any raw socket it passes neither the host list nor the add
 `mqtt.outbound` is refused as an unknown code.
 
 The client carries what the host does not: a client id unique per replica (build it from `IPluginHostServices.ReplicaId`,
-the instance id and the connection's role; for a native plugin, which has one copy, `ReplicaId` is the id of the backend
-that hosts its pool and changes when the pool moves, and an id derived from it stays unique because there is one copy),
+the instance id and the connection's role; for a native plugin, which has one copy, `ReplicaId` is the id of the replica
+that answered the instance's spec, its binding's home, which changes when the instance reloads, and an id derived from it stays unique because there is one copy),
 reconnects and resubscription, and TLS checked with `IHostTlsTrust`. A connection that publishes a retained status topic
 with a will is opened only by the process that holds the instance's connection-ownership lease, so the dropped link of a
 second process does not mark the topic offline.
@@ -345,10 +345,8 @@ Take a lease from `IPluginConnectionOwnership` before you open a long-lived conn
 
 A `null` lease means "not now", never "never": a peer owns the resource, or this replica is not serving (starting, fenced or draining). An exception from `TryAcquireAsync` is transient as well, because the mutex lets a database error propagate. A plugin retries on a bounded interval, and again after `Lost` fires or its connection is evicted. The host starts your instance only after the replica first serves, but a fence or a drain later on refuses leases again, and `Lost` fires then. Close the connection first, dispose the lease, and go back to acquiring. The connection and the retry loop belong to the plugin, and the host does not call you when a lease becomes free.
 
-A native plugin has one copy, so a command or resync normally reaches the instance that holds the lease: a request that
-lands on another replica is forwarded to the host of the pool. It can reach an instance that does not hold the lease
-while two processes run the plugin at once, as when a pool is replaced or moved. Pass it to the holder instead of
-opening a second connection:
+A command or resync normally reaches the instance that holds the lease. Where a plugin runs in every backend replica,
+it can reach a replica that does not hold the lease. Pass it to the holder instead of opening a second connection:
 
 ```csharp
 public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken ct) =>
@@ -370,27 +368,23 @@ public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command,
 
 **One hop per async flow.** While the holder runs a forwarded call, any holder member called on the same async flow throws `PluginHolderUnavailableException` with `AlreadyForwarded`. The mark flows with the async context, so work your plugin starts during a forwarded call (a `Task.Run`, a timer, a cancellation callback) inherits it. Start such work from your own loops, not from inside the command. Work handed to a loop that was already running does not carry the mark, so a connection worker that forwards a queued command again sends a second hop. Forward only from the method the host called. When your own method calls a holder member after it already acted, an `AlreadyForwarded` refusal does not mean nothing ran.
 
-A pooled plugin, which is every native plugin, takes the same lease and gets the same behaviour: `TryAcquireAsync`,
-`Lost` and `DisposeAsync` work as above, and the holder members run your own method on the replica that holds the lease.
-The differences are these:
+A pooled plugin, which is every native plugin, takes its lease from its pool and gets the same API: `TryAcquireAsync`,
+`Lost` and `DisposeAsync` work as above. A pooled instance is one instance in one pool process, and the backend starts
+it in another pool only after the pool it left has stopped it, so no peer holds its resource. The differences are these:
 
-- A holder call that another replica's pool ran fails with a reason code: your exception does not cross, only its code
-  (`not-supported`, `invalid-argument`, `timeout`, `forwarded-again`, `error`) in `PluginHolderCallFailedException`. A
-  holder call that waits longer than 45 s in your own pool is a `PluginHolderCallUnconfirmedException`.
+- The lease is granted while your instance runs. `TryAcquireAsync` answers `null` only for a resource your own instance
+  already holds, it makes no call, and it throws no exception from the database. Write the retry loop of the
+  paragraphs above once and keep it, so the plugin stays correct where it is not pooled.
+- A holder member for a resource your instance holds runs your own method, and your exception comes back unchanged. For
+  any other resource it throws `PluginHolderUnavailableException` with `NoHolder`: a pooled resource has no holder but
+  your instance. The other exceptions of the table above do not occur.
 - A holder member called inside a call that was forwarded to you throws `PluginHolderUnavailableException` with
-  `AlreadyForwarded`, and your pool refuses it without a call.
-- `TryAcquireAsync` throws `InvalidOperationException` until the instance has been created, so a factory or constructor cannot take a lease; take it from `StartAsync` on, or from a feed handler, which runs only once the instance is live. A lease taken before the instance is published could not be told that it is lost. Subscribing to a state feed in the constructor is allowed.
-- One instance holds at most 256 leases. The acquire after that throws `InvalidOperationException`, as every reached per-instance limit does (see [limits](#limits-of-a-pooled-instance)). Dispose a lease you no longer need.
-- `IsStillOwnedAsync` is a check against a deadline your pool keeps, never a call. It answers false as soon as the loss
-  is known and when the deadline has passed, which is at most the mutex's remaining validity after the last time the
-  backend confirmed the lease. The pool learns of a renewal at its next check, up to 5 s later, and counts its deadline
-  from the moment it asked, so a lease tolerates few missed renewals. With the default mutex timing
-  (`ClusterMutex:TimeToLive` 30 s, `RenewInterval` 10 s, `Cluster:SafetyMargin` 3 s as the Helm chart sets it) the mutex
-  is still valid 17 s after a renewal interval, and the host refuses to start when that validity is
-  under 12 s.
-- Close the connection when `Lost` fires. The pool runtime acknowledges the loss notice by itself, whatever your plugin
-  does with `Lost`. A pool that is stuck or paused and cannot acknowledge it within 2 s is abandoned: the backend ends
-  its session, and every instance in it restarts when the pool connects again.
+  `AlreadyForwarded`.
+- A lease ends when you dispose it, and all of your leases end when your instance stops, reloads or moves to another pool:
+  `Lost` fires and `IsStillOwnedAsync` answers false. A process that is frozen or cut off from its pool cannot learn it,
+  so a zombie copy keeps its connection until the process notices that its silo was declared dead and exits. `IsStillOwnedAsync` is a local check, never a call. The
+  next run of the instance takes its leases from `StartAsync` again.
+- There is no limit on the number of leases an instance holds.
 
 A change of `Views`, `NavigationEntries` or `InstanceActionFlows` shows one page load late: the backend
 answers the last list it read and refreshes it in the background. A getter among them that throws leaves its list out
@@ -447,8 +441,7 @@ await context.HostServices.IssueRegistry.ClearIssueAsync("node_unavailable", nod
 
 ### Replica id, cache and released resources
 
-The replica id names the backend replica that hosts your pool. It is stable for that backend process's lifetime and
-changes when the pool moves to another backend. Set `REPLICA_ID` (typically the pod name) if you want to recognise it in
+The replica id names the backend replica that serves the call. It is stable for that backend process's lifetime. Set `REPLICA_ID` (typically the pod name) if you want to recognise it in
 logs. It is not your plugin instance id, which reaches you as the `instanceId` argument of `Create` and stays the same
 wherever the pool runs. Tell processes apart with the replica id, and use the instance id for anything that must agree
 across moves, such as a shared-subscription group name.
@@ -489,18 +482,15 @@ The framework stamps every write with its own clock, so you do not have to order
 **Session plugins.** A session plugin's devices go Offline when its session is gone. A workload that declares `health.mode: adapter-session` means the host records every device of the instance Offline once the session has been absent for 180 s. Only your driver's reports lift that, or a start of the plugin while the session is up for the devices that session has reported. The snapshot you send on every connect must therefore report each device you know, from a real read, and a device you leave out stays Offline until you report it. Only a discovery or a health write in the current session counts as reported. A state-only report that changes no health does not, so that device stays Offline after a start until its next report. Report a device's health only from the session: a report made while it is absent clears the mark and the host sets it again on its next tick.
 
 **State feed.**
-- Each handler you subscribe to the device-state or typed-state feed of `IDeviceReadAccess` gets its own queue of 256 snapshots and runs off the host's ingest path, one snapshot at a time, each device source's in order. When a handler falls behind and its queue is full, a newer snapshot of a device source replaces the one of that source still queued, so the handler loses only intermediate states, never a source's latest. The host logs a warning about it at most once a minute. The queue is bounded by count, not by size, and past 256 it holds at most one snapshot per device source. The token a handler receives is cancelled when its subscription is released. A plugin subscribed to both feeds gets no ordering between them.
-- On a cluster, the feeds of a plugin that has one copy (a native plugin, see [adapter frames and
-  observation](#adapter-frames-and-observation)) carry the states every backend ingests, not only those of the backend
-  that hosts its pool. The typed feed does not deliver a state older than one it has already delivered for that source,
-  except just after a source moves between backends: a state from another backend can then arrive after a newer local
-  one, and the source's next change corrects it. The plain feed has no version, so a state can arrive more than once and
-  out of order, and the last value your handler got can be older than the stored one until the source's next change:
-  read the current state through `IDeviceReadAccess` when order matters. A state published while Redis was interrupted
-  is lost, and the source's next change corrects it. A new subscription sees the states other backends ingest after one
-  or two status intervals, and the first states of a device that is new to the fleet reach it only once the backend
-  hosting the pool has applied the device. See [the state feed of a plugin with one
-  copy](../operations/running-multiple-replicas.md#the-state-feed-of-a-plugin-with-one-copy).
+- Each handler you subscribe to the device-state or typed-state feed of `IDeviceReadAccess` gets its own queue of 256 snapshots and runs off the host's ingest path, one snapshot at a time, each device source's in order (for the states one backend replica ingests; see below for several). When a handler falls behind and its queue is full, a newer snapshot of a device source replaces the one of that source still queued, so the handler loses only intermediate states, never a source's latest. The host logs a warning about it at most once a minute. The queue is bounded by count, not by size, and past 256 it holds at most one snapshot per device source. The token a handler receives is cancelled when its subscription is released. A plugin subscribed to both feeds gets no ordering between them.
+- On a cluster, the feeds of a native plugin carry the states every backend ingests: each backend sends the states it
+  ingests to your instance in its pool. The queue and your handler run in the pool, so a backend never waits for a slow
+  handler. The states one backend sends for a device source reach your handler in the order it sent them, and one that
+  another state overtook on the way is dropped. The states two backends send for one device have no order between them,
+  and the last value your handler got can be older than the stored one: read the current state through
+  `IDeviceReadAccess` when order matters. A typed state carries the version of its source, and one that is not newer than
+  one your handler has seen for that source is dropped, from whichever backend it comes. A state sent while your instance
+  is not running, or before it subscribed, is dropped and the next one arrives, whenever you subscribe. See [the state feed of a pooled plugin](../operations/running-multiple-replicas.md#the-state-feed-of-a-pooled-plugin).
 - The typed snapshot pushed to consumers of the state feed is a flat camelCase property map whose key names are a frozen contract: `state` for gang index 0 and `state_l{index+1}` beyond it, following the Zigbee2MQTT convention. Nothing type-checks them, so a rename breaks every consumer silently. Unmapped properties fill the gaps, re-typed to their declared JSON value kind and never overwriting a key a typed arm already set.
 
 ### Reporting camera motion
@@ -517,19 +507,20 @@ Motion on a camera is an event, not a state, and the host decides when a stretch
 ## Write as if the plugin ran in its own process
 
 A native plugin runs in a pool process apart from the backend, the workload of a `plugin-pool` application that Reeve
-deploys through its workload provider ([plugin pools](../operations/plugin-pools.md)). The code does not share a process with the host, and it has one copy: the instance runs in the pool
-at the pool's host, the backend replica that holds the pool's session, and nowhere else.
+deploys through its workload provider ([plugin pools](../operations/plugin-pools.md)). The code does not share a process with the host, and it has one copy: the instance runs in the pool, and nowhere else.
 The unit is one package. Every instance of the package and its type-level parts (trigger and workflow-block
 registrations, alert subscribers, config, repair and action flows) share it, and nothing else is guaranteed to share
 it, neither the host nor another package. Do not rely on static state either way: an instance runs in a load context of
 its own, while the type-level parts of one assembly share a type context. Keep shared state behind the host facade or in
 your storage.
 
+Type-level code may run in several pool processes at once, so a type-level part must not assume it is the only copy in its pool; the SDK page [plugin processes](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-processes.md) describes what that means for a plugin.
+
 What a plugin notices in a pool:
 
 - **Static state.** Never shared with the backend. The framework's statics are the pool process's, shared with the other
   plugins of the pool; a static field of your own assembly is per load context.
-- **Working directory.** The working directory is the pool host's, so a relative path resolves there and not where the
+- **Working directory.** The working directory is the pool process's, so a relative path resolves there and not where the
   backend runs. Use a path the host services or your configuration give you.
 - **The assembly's directory.** Write nothing in the directory of your build, in any pool: no cache, no log, no native
   library unpacked at first use. The host offers a plugin no directory to write to. What it would have kept in a file
@@ -551,7 +542,7 @@ What a plugin notices in a pool:
   starts is not exported.
 - **Isolation.** The pool process is the unit of isolation, not the instance. The backend authenticates the pool, so any
   instance in it can name any other instance of the same pool on a `host.*` call, which includes reading its tokens and
-  configuration, using its egress grant, taking its leases and setting its OAuth refresh context, within that instance's
+  configuration, using its egress grant and setting its OAuth refresh context, within that instance's
   grant. Do not rely on another type in the pool being unable to reach your instance: the native types assigned to one
   pool share it, and no configuration separates two pooled types of one pool from each other.
 - The client `IHttpEgress.CreateHttpClient` vends in the pool process reaches the network through the backend's SOCKS5
@@ -571,15 +562,15 @@ What a plugin notices in a pool:
   - The host loads the whole object into memory before the first byte arrives, so opening a read can take a while and
     throws `TimeoutException` after 2 minutes. An object of more than about 2 GiB cannot be read.
   - The host closes a stream, an upload or a key listing that you have not used for 2 minutes, and the next use throws `IOException`, as does one made after the instance was restarted. Every read of a stream fails only with `IOException`, the first failing read included, or with your own cancellation; the synchronous `Read` waits for the next chunk for at most the deadline of a call. The 2 minutes count the time between your calls: the pool makes one call per chunk of at most 256 KiB read or written (a slow upload sends smaller chunks) and one per 500 keys listed. A reader that takes longer than 2 minutes to consume one chunk, or a consumer that takes longer than 2 minutes per page of a listing, finds it closed. An upload sends what it has once a read returns 30 seconds or more after its last chunk, so a slow source is fine as long as no single read of it blocks for more than about 90 seconds (2 minutes less the 30-second interval). A read you cancel leaves its stream unusable: later reads throw `IOException`.
-  - An instance has at most 64 open streams, listings and feed subscriptions in all and at most 4 uploads running at once, and the one beyond the limit throws `IOException` from the storage. The instances of one pool replica together have at most 16 uploads open, and the seventeenth throws `IOException` too; the inner exception names the limit reached (`uploads` for your own count, `replica-uploads` for the pool replica's). An upload that is still open 15 minutes after it was opened is closed however steadily you feed it: the next chunk throws `IOException` and nothing is stored, so split a longer transfer into several objects. `PutStreamAsync` of any size, and `PutBytesAsync` of more than 256 KiB, are uploads and can throw `IOException`. Read a stream to its end or dispose it, finish or cancel an upload, and enumerate a listing to its end or leave the loop.
+  - An instance has at most 64 open streams, listings and WebRTC sessions in all and at most 4 uploads running at once, and the one beyond the limit throws `IOException` from the storage. The instances of one pool replica together have at most 16 uploads open, and the seventeenth throws `IOException` too; the inner exception names the limit reached (`uploads` for your own count, `replica-uploads` for the pool replica's). An upload that is still open 15 minutes after it was opened is closed however steadily you feed it: the next chunk throws `IOException` and nothing is stored, so split a longer transfer into several objects. `PutStreamAsync` of any size, and `PutBytesAsync` of more than 256 KiB, are uploads and can throw `IOException`. Read a stream to its end or dispose it, finish or cancel an upload, and enumerate a listing to its end or leave the loop.
   - An object over the storage's size cap throws `ArgumentException`, at the start of an upload when its size hint
     exceeds the cap and otherwise at a chunk or at the end of the upload.
   - An upload that fails, is cancelled or is cut off (its instance stops, its pool is lost) before its last bytes reached the storage stores nothing. Every backend stores a put only when its source has ended, so a source that is aborted, idle for 2 minutes or open for 15 minutes after its last byte also stores nothing and leaves an object that was there before. On the S3 backend a source that does not match a non-zero size hint fails a put that is not sensitive and stores nothing, while the filesystem and database backends, and a sensitive put on any backend, store the source at its real length, so pass the exact length or none. Once the end of the stream has been handed to the storage, a commit that was cancelled or ran out of its budget may or may not have been stored: read the key before you retry.
   - A migration in progress and an unavailable backend keep `ObjectStorageMigrationInProgressException` and `ObjectStorageUnavailableException`. Any other failure of the storage backend arrives as an exception of a type the SDK does not expose, so catch `Exception` where you need to survive it.
 - The handlers of the device state and typed state feeds have these properties:
   - A handler has 30 seconds per snapshot. Honour its token: when the deadline passes the token is cancelled and that update is dropped. A handler that ignores its token may still be running when the next snapshot arrives, so it must be safe to run concurrently with itself.
-  - An instance has at most 8 feed subscriptions. `Subscribe` blocks on a call to the host and can throw `InvalidOperationException` (the limit, see [limits](#limits-of-a-pooled-instance)) or `TimeoutException`. Unsubscribing one handler and at once subscribing another at the limit can be refused: retry.
-  - A state that does not fit into one frame (1 MiB) after JSON escaping, from about 170 KiB of state, is dropped with a warning.
+  - `Subscribe` and `Unsubscribe` make no call to the host and do not block.
+  - A state that does not fit into one call (1 MiB) after JSON escaping, from about 170 KiB of state, is not sent to your instance, and the host logs a warning.
   - A handler may be subscribed in the constructor, but an update published before the instance has been created is dropped, so the first update it sees can follow `StartAsync`.
 - Values in `object?` bags are JSON-shaped: a string, a boolean, a number, null or a `JsonElement`. That covers flow answers and `ConfigFlowResult.Finish`, trigger fire payloads, audit and issue metadata, diagnostics, discovery metadata and adapter message properties. The host already hands flow answers over as a string or a `JsonElement`, never as the CLR type a step's field suggests.
 - Only the SDK's own subtypes cross. Report `CanonicalDevice` and `TypedDiscoveredDevice` through the records `Reeve.Contracts` and the SDK define, never a subclass of your own. The host drops a state whose `CanonicalDevice` is not a `Reeve.Contracts` type and logs why. A discovered device of an unknown subtype is stored as `Unknown`.
@@ -588,10 +579,10 @@ What a plugin notices in a pool:
 
 ### Limits of a pooled instance
 
-A pooled instance holds at most 64 handles in all (streams, listings, feed subscriptions and WebRTC sessions), 4
-uploads, 8 feed subscriptions, 48 WebRTC sessions and 256 connection leases. The call that would exceed one of them is
+A pooled instance holds at most 64 handles in all (streams, listings and WebRTC sessions), 4
+uploads and 48 WebRTC sessions. The call that would exceed one of them is
 refused with one failure whatever the resource: an `InvalidOperationException` whose message names the resource
-(`handles`, `uploads`, `subscriptions` or `leases`) and the limit. The session you are asked to open beyond the 48, or
+(`handles` or `uploads`) and the limit. The session you are asked to open beyond the 48, or
 beyond the 64 handles, is not a failure of yours: the viewer is told your camera is out of resources, and
 `OpenWebRtcSessionAsync` is not called. The sessions the media plane holds for a host-negotiated camera count among the
 48. An object storage operation reports a reached limit as `IOException` with the `InvalidOperationException` as the
@@ -739,10 +730,9 @@ which plugins share a pool:
   `WorkflowVersionRefusedException` and `WorkflowParkedException` as a host-started run, and refuses a cycle and a chain
   deeper than ten. A block of your type in the started workflow fails with `plugin-block-nested-places-taken` when all
   16 places of your type or all 32 block places the types share are taken.
-- An execution forwarded from another backend to the backend that hosts your pool is served there as the same owner, in
-  the same execution and on the same trigger chain, and a workflow it triggers runs on that backend. The forward's
-  budget of five minutes bounds such an execution, the workflows it triggers included: at its end the scope ends, the
-  triggered run is cancelled and the node fails with `plugin-block-forward-timeout`.
+- The binding of a run's scope is homed at the replica that runs the workflow, so a script host call is served there as the
+  same owner, in the same execution and on the same trigger chain, and a workflow it triggers runs on that replica. If that
+  replica stops, the pool closes the scope and the triggered run ends with it.
 
 ### Triggers of a pooled type
 
@@ -810,17 +800,15 @@ of one adapter session reach your plugin one after the other, in the order the a
 them, while each call honours its token. A call ends after 30 s (see [limits of a pooled
 instance](#limits-of-a-pooled-instance)).
 
-A native plugin has one copy, and no other replica holds one. On a cluster the backend that holds an adapter session may
-not be the one that hosts the pool, and for the plugin observation replication is off: the host replicates no frames and
+A native plugin has one copy, and no other replica holds one. On a cluster any backend may hold an adapter session, and for the plugin observation replication is off: the host replicates no frames and
 never calls `ObserveAsync`, `OnObservationGapAsync` or the checkpoint members. `IWorkloadObservationView` reads `Local`
 while any backend holds the session, and `GetSessionOwnershipAsync` answers `Local` and never `Remote`. The ingestors of
 that plugin receive the telemetry, discovery and data frames of every session of its workloads, whichever backend holds
-the session: a backend that does not host the pool forwards each frame to the host as one call, the frames of one
-session arrive in the order the session sent them, and a frame that cannot be forwarded is dropped and never retried.
+the session: the backend that holds the session sends each frame to your instance as one call, the frames of one
+session arrive in the order the session sent them, and a frame that cannot be delivered is dropped and never retried.
 The frames of two sessions of one workload (the adapter reconnected to another backend) are not ordered against each
 other, and the new session's snapshot re-asserts. When the pool's process is replaced, each backend that holds a session
-of the instance asks it to reconnect once its table shows the new incarnation, so the snapshot reaches the new copy one
-or two status intervals after the start. The rest of this section is the contract of observation replication, which
+of the instance asks it to reconnect once the pool's observation shows the new incarnation, so the snapshot reaches the new copy shortly after the start. The rest of this section is the contract of observation replication, which
 concerns a plugin that has a copy beside the owner's. A native plugin has none on a cluster, and the replay tool below
 checks the contract.
 
@@ -997,8 +985,7 @@ public sealed class MyPlugin : IInputPlugin, IDeviceSourceRemovalHandler
 ```
 
 The host calls it after an operator's removal of a source or of a whole logical device has committed. The replica that
-served the request makes the call, and forwards it to the host of your pool when it does not host it, so the handler
-runs once, in your pool. Reach a connection that another process holds the way your other commands do.
+served the request makes the call to your instance in its pool, so the handler runs once, in your pool. Reach a connection that another process holds the way your other commands do.
 One call per instance carries all of its sources in that removal. `RemainingSourceIds` is every source the instance
 still has, read after the commit.
 
@@ -1197,7 +1184,7 @@ meter, instrument and tag names. What the pool does:
   not on every round, and its measurements of that round are missing. A callback that never returns also holds back
   the pool's exit until the backend stops the pool.
 - **Disposal.** Dispose the meter when your instance is disposed. An undisposed meter keeps its instruments and series
-  until the pool restarts; the backend drops them when the meter is disposed, and all of them when the pool's session
+  until the pool restarts; the backend drops them when the meter is disposed, and all of them when the pool's process
   ends. The 256 meters and 1024 instruments are counted for the whole pool: a plugin that creates a meter per instance
   and never disposes it adds one at every create of an instance (a configuration change, an update, a recovery), and
   once the table is full no plugin of the pool gets a new instrument until a plugin disposes a meter or the pool

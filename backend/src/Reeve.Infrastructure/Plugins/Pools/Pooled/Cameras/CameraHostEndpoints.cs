@@ -6,16 +6,16 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 
 internal sealed class CameraHostEndpoints(HostEndpoints endpoints, PooledHandles handles) : IPoolHostEndpoints
 {
-    public void Register(PoolSession session, PoolReplicaId replicaId) =>
+    public void Register(IPoolHandlers handlers, PoolReplicaId replicaId) =>
         endpoints.Handle(
-            session,
+            handlers,
             replicaId,
             CameraHostTargets.Signal,
             PoolPluginJson.Default.CameraSignalRequest,
             PoolProtocolJson.Default.PoolEmpty,
             request => request.InstanceId,
             SignalAsync,
-            BindingKinds.Instance);
+            BindingKinds.Instance | BindingKinds.Viewer);
 
     private Task<PoolEmpty> SignalAsync(PooledBinding binding, CameraSignalRequest request, CancellationToken cancellationToken)
     {

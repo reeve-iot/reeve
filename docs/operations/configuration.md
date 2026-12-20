@@ -33,7 +33,7 @@ instead of counting toward safe mode.
 These settings accept exactly one operator source: the value itself (`X`), a file (`X_FILE`), or a secret
 reference (`X_REF`):
 
-`Database:Password`, `Redis:Password`, `Authentication:Jwt:SigningKey`, `Authentication:Oidc:StateSigningKey`,
+`Database:Password`, `Orleans:Password`, `Redis:Password`, `Authentication:Jwt:SigningKey`, `Authentication:Oidc:StateSigningKey`,
 `BootstrapAdmin:InitialPassword`, `Metrics:BearerToken`, `Plugins:GitHubToken`,
 `Plugins:Pools:Default:Token` (refused at start while set, [see below](#the-pool-processes)), `DataProtection:Kek`
 and `DataProtection:KekPrevious`, the `Token` of every index in `Managed:Indexes:Indexes`, the `ClientSecret` of every
@@ -220,10 +220,9 @@ administrator password for presence only. No example values ship, so choose all 
 
 **Open requests spend the shutdown budget first.** The budget starts at the stop, and Kestrel waits for
 every open request before any hosted service stops. The unbounded endpoints (the workload gateway
-`/ws/workloads`, the pool gateway `/ws/pools`, the camera sockets, the progressive camera stream and the Matter
+`/ws/workloads`, the camera sockets, the progressive camera stream and the Matter
 bridge's media stream) therefore end the moment the host begins stopping: a WebSocket gets a going-away close (1001)
-and the adapter or viewer reconnects to a peer, and a pool is asked to shut down, ends with
-exit code 0 and starts again with its container. A bounded download (a snapshot, an event clip) runs to its own
+and the adapter or viewer reconnects to a peer. A bounded download (a snapshot, an event clip) runs to its own
 deadline; an event clip's is 60 s, so a slow clip in flight can spend the whole budget before a service stops. Kestrel
 then cuts it, and the connection is aborted rather than closed as complete. Any endpoint that holds a
 request open until its client leaves has to end on the stop too, or every rollout spends the whole budget on
@@ -273,6 +272,8 @@ at render time for this reason; a value passed through `backend.extraEnv` goes a
 | Setting | Default | Effect |
 |---|---|---|
 | `ConnectionStrings:PrimaryDatabase` | `Host=localhost;Port=5432;Database=reeve;Username=reeve;Password=reeve` in `appsettings.json` | The primary database. Read once at start. Combine it with `Database:Password` (any source) rather than writing the password into the string; Compose leaves `Password=` empty and supplies `Database__Password_FILE` |
+| `ConnectionStrings:Orleans` | none; required | The Orleans database: the store of the plugin pools' Orleans clusters (membership and grain state). It is a database of its own with its own role on the same PostgreSQL server, never the application database, and there is no fallback to `ConnectionStrings:PrimaryDatabase`. A missing or empty value, one that names the application's database, or one without a password and without `Orleans:Password` fails the start with a text that tells you what to set. Everything in it is disposable. At boot, under the boot lock, the backend installs Orleans' PostgreSQL scripts into an empty store, leaves a store at the matching version alone, and drops and installs again one at another version (the Orleans package version the scripts come from plus a Reeve store revision, kept in the one-row table `reeve_orleans_store`), but only while no other replica is running: a version change is a full stop, and a build that meets one with other replicas live refuses to start. It also refuses a database that holds a schema, an extension or a table that is not Orleans'; create it with `TEMPLATE template0`. A replica started with `Database:Startup:RunMigrationsOnStartup` set to `false` only checks the version. `--compilation-sweep` only checks that the database is reachable and neither installs nor verifies the store. A refusal to change the store while other replicas run exits 76 and is not counted toward safe mode, and the refusal of a database that holds foreign objects exits 78, as every refusal of the deployment's own configuration does. See [the Orleans database](deployment.md#the-orleans-database) |
+| `Orleans:Password` | unset | The password of the Orleans role, merged into `ConnectionStrings:Orleans` only (never into the application's strings), from any [secret source](#secret-settings-and-their-sources). The Compose stacks give it as `Orleans__Password_FILE`; the chart provides it the way it provides `Database:Password`, as `Orleans__Password_FILE` or `Orleans__Password_REF` |
 | `ConnectionStrings:ReplicaDatabase` | unset | Optional read-replica connection (for a CloudNativePG cluster, its `-ro` Service). Unset or empty, the read context falls back to the primary and shares its pool. The read context stays read-only even when its endpoint is the primary |
 | `Database:Startup:RunMigrationsOnStartup` | `true` | Applies pending migrations at boot, then seeds reference data. Set `false` on serving replicas and run a separate `--migrate-only` job instead |
 | `Database:StartupWaitSeconds` | `90` | How long start-up, the migrate-only job included, keeps retrying a Postgres it cannot reach. 0-600, 0 tries once. Retries run first, 2 s after each failed connect, with a line on standard error per try. Only a transient failure is retried: a refused, reset or timed-out connection, or SQLSTATE class `08`, `57P01`-`57P03` or `53300`. A wrong password, a TLS failure or a missing database ends the wait at once. Expiry exits 75 and does not count toward safe mode. The operator commands (`--cluster-skip`, `--cluster-floor`, `--compilation-sweep`) do not wait. The chart renders it from `backend.postgresStartupWaitSeconds` |
@@ -314,8 +315,8 @@ because a host started with another content root has no `appsettings.json`.
 | `Cluster:LeaseTtl`, `SafetyMargin`, `StopBudget`, `RenewTimeout`, `RenewInterval` | the library's | Leave at the library's defaults. The termination grace period and `Hosting:ShutdownTimeoutSeconds` must cover `StopBudget` + `ProxyReadTimeout` + 2 x `RenewTimeout` plus the member-request drain, 5/16 of `Hosting:ShutdownTimeoutSeconds` |
 | `Cluster:StatusReportInterval` | `RenewInterval` | How often a replica writes its status sections. 3 s to 22.5 s, or the host refuses to start: the replica roster and the plugin roll census count a `reeve` section only while it is at most 45 s old, and the section reads the plugins' health for up to 2 s |
 | `Cluster:CheckSynchronousReplication` | `true` | When the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`, every replica warns in its log and its `replication` status section that an acknowledged write may be lost on a failover. Readiness is never affected; `false` silences the warning |
-| `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken. `TimeToLive` minus the cluster `SafetyMargin` must also be below [the pool grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace), or the host refuses to start: with the default heartbeat and safety margin a time to live of 33 s or more is refused ([why](#plugin-pools)) |
-| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, and `TimeToLive` minus `SafetyMargin` minus `RenewInterval` must be at least 12 s, or the host refuses to start ([why](#plugin-pools)) |
+| `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken. |
+| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, or the host refuses to start |
 
 ### Coordination and replica identity
 
@@ -691,11 +692,10 @@ One setting holds for every pool.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Plugins:Pools:HeartbeatSeconds` | `5` | The heartbeat interval of every pool session: both sides send a heartbeat this often, and the session ends when no whole frame arrives for three intervals. The backend gives the value to the pool in the handshake. A value outside 1 to 30 stops the backend at start with a message that names the key. A pool that has lost its session stays in its grace, 30 s with the default heartbeat; see [one session per pool, the slot and the grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace). The grace must be longer than `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin`, or the host refuses to start; with the default mutex (30 s, margin 3 s) the usable range is 5 to 30 |
 
 ### The pool processes
 
-Every pool is a Reeve application that the workload provider runs and that dials the backend with the token Reeve
+Every pool is a Reeve application that the workload provider runs and that authenticates to the backend with the token Reeve
 generated for it ([where Reeve runs a pool](plugin-pools.md#where-reeve-runs-a-pool)). Its image is the product image
 `plugin-pool` (`Workloads:ProductImages:Components:plugin-pool`, [workloads
 configuration](workloads-configuration.md)), and of the settings below only `Plugins:Pools:EgressProxy` concerns where
@@ -706,7 +706,7 @@ with the backend is in
 The pool process runs in a container of its own, so its memory is bounded by that container, and a pooled plugin that
 leaks memory ends the pool and not the replica ([sizing](requirements.md#sizing)). Every native plugin type placed in a
 pool shares its process, and the process is the unit of isolation: the backend authenticates the pool, not the instance
-or the scope, so one pooled plugin can reach another's tokens, configuration, egress grant and leases, and set its OAuth
+or the scope, so one pooled plugin can reach another's tokens, configuration, egress grant and handles, and set its OAuth
 refresh context ([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
 
 No health check reads the pool process: a replica whose pool is not connected stays ready
@@ -748,30 +748,16 @@ services and the gated facades its grant holds, including object storage, the de
 whatever the grant and, when the grant holds `http.outbound`, the vended HTTP client, whose requests go through the
 backend's proxy ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)). It
 also has `IOutputPluginLocator`, which the pool answers from its own instances, and `IPluginConnectionOwnership`, which
-needs no grant and whose lease the backend holds. The driver, output, notification, peer call, view, navigation,
+needs no grant and which the pool answers itself. The driver, output, notification, peer call, view, navigation,
 diagnostics, source removal, discovery, onboarding, HTTP endpoint, camera media origin, camera plane ingest, WebRTC
 source, adapter telemetry ingest, adapter data frame ingest, adapter observation, observation checkpoint and drain
 capabilities, its flows, and the workflow blocks, workflow triggers and alert subscribers of its manifest are carried. A
 native plugin needs a `reeve-plugin.json` with a `declared` section; the backend registers the type, its blocks, trigger
 types and alert subscribers from that section when it starts, whether or not the pool process is up.
 
-**Connection leases of pooled plugins.** A pooled plugin's connection lease is held by the backend and checked by the
-pool every 5 s and a check can wait its whole 5 s deadline, so the mutex must still be valid for at least 12 s after a
-renewal interval (the check interval, the check deadline and 2 s of margin). The host refuses to start, when
-`ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus `ClusterMutex:RenewInterval` is below that, whether or
-not a plugin is installed, with `ClusterMutex leaves {seconds} s of validity after a renewal interval; pooled plugins
-check their connection leases every 5 s and need at least 12 s.` The defaults leave 17 s. The host also refuses to
-start, with every pool configuration, when `ClusterMutex:TimeToLive`
-minus `SafetyMargin` is not below [the pool grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace): the backend frees the
-leases of a pool at the end of that grace without knowing whether its process has exited, and a pool
-treats a lease as valid for at most that validity. The refusal says `A pool's grace is {seconds} s (3 × Plugins:Pools:HeartbeatSeconds + 15 s)
-and ClusterMutex gives a holder {seconds} s (ClusterMutex:TimeToLive minus Cluster:SafetyMargin); the grace must be the
-longer one. Raise Plugins:Pools:HeartbeatSeconds or lower ClusterMutex:TimeToLive.` With the defaults the grace is 30 s
-and the validity 27 s. A pool that does not
-acknowledge a lost lease within 2 s is abandoned: its session ends and every instance in it restarts. The backend logs
-at Warning `The pool did not acknowledge that a connection lease of the plugin instance <id> is lost; its replica is
-abandoned.` and at Error `Pool <id> replica <id> is abandoned: it did not acknowledge a lost connection lease`. The
-pool's leases are released when no check from the pool has listed them for `ClusterMutex:TimeToLive`.
+**Connection leases of pooled plugins.** A pooled plugin's connection lease is granted by the pool for as long as the
+instance's run lasts and takes no cluster mutex, so no setting governs it ([a pooled plugin's connection
+lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)).
 
 ### Plugin configuration flows
 
@@ -1191,8 +1177,8 @@ default may be left out.
 | `ASSETLINKS_OVERRIDE_FILE` | the repository's `frontend/public/.well-known/assetlinks.json` | the frontend's `/.well-known/assetlinks.json` | Your own Digital Asset Links file for Android passkeys. The file must exist |
 | `FRONTEND_BIND`, `FRONTEND_PORT` | `127.0.0.1`, `5173` | the frontend publish | The one port to publish. Publish the frontend, never the backend: plugin pages embedded in the application need one origin |
 | `SECRET_PROVIDER_ID`, `SECRET_PROVIDER_ADDRESS`, `SECRET_PROVIDER_KV_MOUNT`, `SECRET_PROVIDER_ALLOWED_PREFIX` | none | `SecretProviders__0__*` in the secret-provider overlay | Replace the example address and references before starting Reeve |
-| `SECRET_PROVIDER_DB_PATH`, `SECRET_PROVIDER_DB_KEY` | none | the OpenBao Agent template | Where the agent variant reads the database password |
-| `REEVE_DATABASE_PASSWORD_REF`, `REEVE_JWT_SIGNING_KEY_REF`, `REEVE_OIDC_STATE_KEY_REF`, `REEVE_BOOTSTRAP_PASSWORD_REF` | none | the matching `_REF` settings | References used by the secret-provider overlay |
+| `SECRET_PROVIDER_DB_PATH`, `SECRET_PROVIDER_DB_KEY`, `SECRET_PROVIDER_ORLEANS_KEY` | none (`SECRET_PROVIDER_ORLEANS_KEY` defaults to `orleans-password`) | the OpenBao Agent templates | Where the agent variant reads the database password and, under the same path, the Orleans role's password |
+| `REEVE_DATABASE_PASSWORD_REF`, `REEVE_JWT_SIGNING_KEY_REF`, `REEVE_OIDC_STATE_KEY_REF`, `REEVE_BOOTSTRAP_PASSWORD_REF`, `REEVE_ORLEANS_PASSWORD_REF` | none | the matching `_REF` settings | References used by the secret-provider overlay |
 
 `deploy/.env.test.example` configures the integration-test stack (`docker-compose.test.yml`): database `reeve_test`
 on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.env.example` adds
@@ -1228,6 +1214,7 @@ replaces an existing file.
 | File | Used as |
 |---|---|
 | `secrets/postgres-password` | The database password, for Postgres and `Database__Password_FILE` |
+| `secrets/orleans-password` | The password of the Orleans role, for the database's init script and `Orleans__Password_FILE` |
 | `secrets/jwt-signing-key` | `Authentication__Jwt__SigningKey_FILE` |
 | `secrets/bootstrap-admin-password` | `BootstrapAdmin__InitialPassword_FILE` |
 | `secrets/oidc-state-signing-key` | `Authentication__Oidc__StateSigningKey_FILE` |
@@ -1501,7 +1488,7 @@ own, the backend pods need egress to its port; see [Network policy](deployment.m
 | `ingress.className` | `"nginx"` | Ingress class. |
 | `ingress.annotations` | `{}` | Annotations on both Ingress objects; a key set here wins. A `proxy-read-timeout` below `cluster.proxyReadTimeoutSeconds` fails the render, and so does a rewrite or redirect annotation (it breaks `/api/*` and makes `/.well-known/assetlinks.json` answer as SPA HTML). No session-affinity annotation is needed: every client opens its hub socket without negotiating, so any pod can answer any request. |
 | `ingress.hosts[].host` | `reeve.local` | Public host name. Also the default WebAuthn relying-party id when it is a public domain. |
-| `ingress.hosts[].paths[].path` | `/`, `/api`, `/hubs`, `/ws/workloads`, `/ws/pools` | Paths starting with `/api`, `/hubs` (SignalR hubs), `/ws/workloads` (the raw-WebSocket workload gateway, `wss://<host>/ws/workloads/<instanceId>`) or `/ws/pools` (the gateway of the extra plugin pools) go to the backend Service; everything else goes to the frontend. Without `/hubs`, the hubs go through the frontend and lose the one-hour timeouts of the second Ingress. Without `/ws/pools`, which an install with its own paths adds itself, a pool's connection reaches the backend through the frontend's nginx, one hop more. |
+| `ingress.hosts[].paths[].path` | `/`, `/api`, `/hubs`, `/ws/workloads` | Paths starting with `/api`, `/hubs` (SignalR hubs), `/ws/workloads` (the raw-WebSocket workload gateway, `wss://<host>/ws/workloads/<instanceId>`) go to the backend Service; everything else goes to the frontend. Without `/hubs`, the hubs go through the frontend and lose the one-hour timeouts of the second Ingress. |
 | `ingress.hosts[].paths[].pathType` | `Prefix` | Path type of each path. |
 | `ingress.tls` | `[]` | TLS blocks (`secretName`, `hosts`). Android passkeys need a publicly trusted certificate here. |
 | `forwardedHeaders.enabled` | `true` | `ForwardedHeaders__Enabled`. Behind the ingress every request's peer is the ingress controller; unless its `X-Forwarded-For` is trusted, rate limits and the failed-login lock count every client as that one address, and one attacker's wrong passwords block sign-in for everyone. |
@@ -1518,7 +1505,7 @@ own, the backend pods need egress to its port; see [Network policy](deployment.m
 The first Ingress carries `/` and `/api` with `proxy-next-upstream: error http_503`,
 `proxy-next-upstream-tries: "3"` and `proxy-read-timeout` from `cluster.proxyReadTimeoutSeconds` (the controller
 default would also retry on a timeout, which the cluster library forbids; ingress-nginx never retries `POST` or
-`PATCH`). The second, `<fullname>-long`, carries `/hubs`, `/ws/workloads` and `/ws/pools` with the same retry settings
+`PATCH`). The second, `<fullname>-long`, carries `/hubs` and `/ws/workloads` with the same retry settings
 and a 3600 s read and send timeout; the workload gateway pings about every 25 s.
 
 To check which client address is counted, read the blocked address in the `auth.login.blocked` audit entry or
@@ -1786,7 +1773,7 @@ helm template reeve deploy/helm/reeve \
 
 - `deploy/helm/reeve/values.example.yaml` is a three-replica example: the default CloudNativePG cluster
   `reeve-db`, the built-in Redis with a 2 GiB volume and a 1 GiB observation-replication Redis budget, an ingress
-  for `reeve.example.com` with `/`, `/api`, `/hubs`, `/ws/workloads` and `/ws/pools` and no `rewrite-target` annotation,
+  for `reeve.example.com` with `/`, `/api`, `/hubs` and `/ws/workloads` and no `rewrite-target` annotation,
   `callbackBaseUrl: "https://reeve.example.com"`, and the JWT key, the bootstrap password and the OIDC state signing
   key taken from the `reeve-secrets` Secret. It sets no image tags.
 - `Chart.yaml`'s `appVersion` equals the host version in `backend/Directory.Build.props`.

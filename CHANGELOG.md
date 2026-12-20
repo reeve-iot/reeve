@@ -7,6 +7,69 @@ checked against.
 
 ## [Unreleased]
 
+Upgrading:
+
+- **Plugin pools run on Orleans, and this release is a full stop.** It sets `ReeveRollFrom` to 1.6.0, its own core.
+  Each pool is an Orleans cluster of its own: a pool process is a silo, a plugin instance is a grain, and every backend
+  replica is a client of every pool's cluster, so any replica calls any instance directly and no replica hosts a pool.
+  Stop every replica of the previous release and start the fleet on this one: no build older than this release serves
+  beside it, and a pool of the previous build has no silo, so the clients find no gateway of it ("finds no active
+  gateway of pool") until its workload runs the new image
+  ([the full stop](docs/operations/upgrading.md#the-full-stop),
+  [plugin pools on Orleans](docs/operations/upgrading.md#plugin-pools-are-orleans-clusters)).
+  - **Create the Orleans database before you upgrade.** `ConnectionStrings:Orleans` is a new required setting: an empty
+    database of its own (`TEMPLATE template0`), with its own role and password, on the PostgreSQL server, never the
+    application database and never its password (`Orleans:Password` takes the password from a secret source). The
+    backend refuses to start without it and prints the two statements that create it. The migration job installs
+    Orleans' tables in it, so it needs no backup. A later release that changes the Orleans package or the store
+    revision drops and installs them again and is a full stop: a build that meets the old store while other replicas
+    run refuses to start. The Compose stacks create the database on the first start of an empty data volume and read
+    `secrets/orleans-password` (run `bootstrap-secrets.sh`); an existing volume needs the role and the database created
+    by hand, and the chart builds the string and takes the password from the sources of `postgresql.orleans.password`
+    ([the Orleans database](docs/operations/deployment.md#the-orleans-database)).
+  - **A pool needs two ports.** `Reeve.PluginHost` requires `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT` and
+    ends with exit code 2 without them. The `plugin-pool` workload sets them (11111 and 30000) and exposes both ports,
+    so a pool Reeve deploys needs nothing more. Both ports speak mTLS with certificates the backend issues for the
+    pool's token. The backend has to reach the gateway port of every pool process and the processes of one pool each
+    other's two ports. A Manual pool is applied again from its revealed artifact, and a pool that runs outside the
+    backend's network sets `REEVE_POOL_ADVERTISED_ADDRESS` (and, for a published port,
+    `REEVE_POOL_ADVERTISED_SILO_PORT` and `REEVE_POOL_ADVERTISED_GATEWAY_PORT`)
+    ([the pool's silo and its ports](docs/operations/plugin-pools.md#the-pools-silo-and-its-ports)).
+  - **A pool holds no session with a replica.** `/ws/pools/{pool id}`, its handshake, heartbeat and grace period, the
+    pool host and the forwards between replicas (`plugin.pool-forward`, `plugin.pool-type-forward`,
+    `plugin.pool-callback`) are gone, and so are `Plugins:Pools:HeartbeatSeconds`, the metric
+    `reeve_pool_restarts_total` and the alert `PluginPoolRestarting`. A pool presents its token on every call to
+    `/api/pool-cluster/`. Remove `/ws/pools` from an Ingress of your own and `Plugins:Pools:HeartbeatSeconds` from your
+    settings (the backend refuses to start while it is set), and drop a dashboard or rule that reads
+    `reeve_pool_restarts_total`. The pool list no longer names a replica or a host, and an instance no longer carries a
+    move refusal ([plugin pools](docs/operations/plugin-pools.md)).
+  - **A token rotation and a delete.** The old token is answered 401 at once, every replica refuses the certificate of a
+    silo that still runs on it, and the old process ends with exit code 5 and sends nothing more to the backend. A
+    delete refuses first (a pool that holds types, a busy pool), then revokes the token, marks the pool's membership
+    dead, withdraws the clients on every replica, deletes the membership rows, purges the stored state, tears the
+    workload down and removes the row, so a pool created again under the same id starts empty. The whole delete is
+    bound by `Cluster:ActionTimeBudget` less 2 s; when it does not finish it answers `409 pool_delete_timed_out`, and
+    the silos of a pool that keep changing their rows answer `409 pool_cluster_busy`. Delete the pool again in both
+    cases.
+  - **A pooled plugin's device state feeds are served by the pool.** The queue and the handler of a feed subscription
+    run in the pool, and every backend replica sends the states it ingests straight to the instance's grain, so a slow
+    handler holds no place of the instance's calls from the backend. Each backend sends every state it ingests to each
+    running pooled instance whose type its own grant lets read that device, and the pool drops what no handler wants, so
+    a handler subscribed at any time gets the next state. An instance holds as many handlers as it subscribes, and
+    `Subscribe` makes no call and cannot time out
+    ([the state feed of a pooled plugin](docs/operations/running-multiple-replicas.md#the-state-feed-of-a-pooled-plugin)).
+  - **A pooled plugin's connection lease is granted by the pool.** `TryAcquireAsync` of a pooled instance makes no call:
+    it grants the lease while the instance runs and answers `null` only for a resource the instance already holds, and a
+    holder member runs the plugin's own method when the instance holds the resource and throws
+    `PluginHolderUnavailableException` (`NoHolder`) otherwise. The backend holds no `plugin-conn` mutex for a pooled
+    instance ([a pooled plugin's connection
+    lease](docs/architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)). A type that moves
+    to another pool starts its instances there only after the pool it left reports them stopped, or is lost everywhere
+    ([the move of a type](docs/architecture/plugins.md#a-type-moved-to-another-pool-waits-for-the-copy-it-left)).
+  - **Limits of this model.** A pool runs as one process, a long backend outage freezes a pool's membership, an
+    instance can briefly run twice during a membership change, and a revoked pool ends on its next call
+    ([known limitations](docs/architecture/security/known-limitations.md#operational-limitations)).
+
 ## [1.5.1] - 2026-12-17
 
 Upgrading from 1.5.0:
@@ -118,7 +181,7 @@ Upgrading from 1.4.x:
   `network.externalService` and point `lanHost`, `publicHost`, the router's forward and the firewall at the new
   address; the old plane's Secret and Services can then be deleted
   ([upgrading](docs/operations/upgrading.md#the-media-plane-is-a-reeve-application)).
-- The workloads library is 1.9.0 ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-190)). A workload
+- The workloads library is 1.9.0. A workload
   can publish the ports it marks external, as host ports on Docker or through a second NodePort or LoadBalancer
   Service on Kubernetes, and can ask Kubernetes for a device plugin's resource without running privileged; the media
   plane uses both. Kubernetes now deletes a Service of a workload that its current render no longer names. No
@@ -246,7 +309,7 @@ Upgrading from 1.4.x:
   pooled blocks, blocks of called workflows included, when another replica hosts all of them, so those blocks run
   without a forward per execution. A host that declines or does not take the start leaves the run where it was asked;
   each block call still goes to its pool's host by itself, so a type that moves while a run goes still completes
-  ([the run start](docs/architecture/cluster.md#a-workflow-run-starts-at-the-host-of-its-pools)).
+  (the run start).
 - The media plane's read timeout and hardware encoder are parameters of the deployed plane, which every replica reads,
   instead of backend settings; `Cameras:MediaPlane` keeps only `ViewerStunUrls`, `IngestAddress`, `PathReadyWait`,
   `IngestCandidateGrace` and `IngestCapacity` ([backend settings](docs/reference/media-plane.md#backend-settings)).
@@ -415,7 +478,7 @@ Upgrading from 1.3.0:
   default heartbeat) follows the setting. The old key is ignored, so a value set under it has no effect; see [plugin
   pools](docs/operations/configuration.md#plugin-pools).
 - The host refuses to start when `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` is not below
-  [the pool grace](docs/architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace); with the default
+  the pool grace; with the default
   heartbeat and safety margin that is a time to live of 33 seconds or more. Raise `Plugins:Pools:HeartbeatSeconds` or
   lower `ClusterMutex:TimeToLive`. The refusal holds for every host.
 - **The backend launches no pool process and speaks no pipes.** A pool is a process that dials the backend with a token,
@@ -737,8 +800,8 @@ Upgrading from 1.3.0:
   `trigger-host` kind leaves them armed. A failure to arm one raises the new alert `automation.pooled_trigger_unarmed`,
   one per automation and pool, where `automation.trigger_unarmed` covers the leader-owned and feed-driven triggers. A
   pooled trigger that meets the not-pool-host refusal in a race is logged at Information and no longer waits for a
-  replica of the pool. See [the trigger
-  lanes](docs/architecture/automation.md#triggers-lie-in-three-lanes-feed-host-and-leader).
+  replica of the pool. See the trigger
+  lanes.
 - The start of a configuration, options, repair or action flow of a plugin type whose pool another replica hosts is
   relayed to the replica that hosts the pool, which then owns the flow, where a replica that does not host the pool
   answered `not_pool_host` before. Where no host is known the start answers 503 `not_pool_host`, where the type-keyed
@@ -746,8 +809,8 @@ Upgrading from 1.3.0:
   been started and holds one of the user's active flow slots until it expires (a repair flow ends by itself 15 minutes
   after its last use). A flow is not moved with its pool: its next step ends it with an error that says to start it
   again once another replica hosts the pool. The relay kinds `configflow.start` and `repairflow.start` are new and need
-  no gate; a replica without their handler answers `NotTaken`. See [flows of a pooled
-  type](docs/architecture/cluster.md#flow-starts-of-a-pooled-type-run-at-the-host-of-its-pool).
+  no gate; a replica without their handler answers `NotTaken`. See flows of a pooled
+  type.
 - A workflow block of a plugin type whose pool another replica hosts runs at the host of the pool, where a replica that does
   not host the pool failed the node with `plugin-not-pool-host` before, and an alert for a subscriber of such a type is
   delivered to the subscriber at the host, where it was dropped with a warning. The execution is bounded by five
@@ -755,9 +818,9 @@ Upgrading from 1.3.0:
   when the forward fails; a secret input of the block is revealed by the replica that runs the workflow, over the same
   relay, and the plaintext crosses it only sealed. The relay kind `plugin.pool-type-forward` is new and needs no gate; a
   replica without its handler answers `NotTaken`. An alert that more than one replica publishes is delivered once for each
-  publishing replica, and alerts are not kept in order across replicas. See [a block of a type whose pool another backend
-  hosts](docs/architecture/plugins.md#a-block-of-a-type-whose-pool-another-backend-hosts) and [the type
-  forward](docs/architecture/cluster.md#a-call-for-a-type-of-a-pool-another-backend-hosts).
+  publishing replica, and alerts are not kept in order across replicas. See a block of a type whose pool another backend
+  hosts and the type
+  forward.
 - The assignment of a type to a pool that another replica hosts is made by that host, under the acting user, where the
   replica that received the request answered `not_pool_host`. The forward codes that mean nothing ran answer 503 with
   their own code, and an end the host did not confirm answers 504 `assignment_unconfirmed`: it may have been assigned, so
@@ -1069,7 +1132,7 @@ Upgrading from 1.2.0:
     holder from the pool with a 45 s deadline. `TryAcquireAsync` throws until the instance has been created, and an
     instance holds at most 256 leases. A pool that does not acknowledge a lost lease within 2 s is killed and
     restarted, and the instances of a lost pool restart once its process has exited or after 5 s. See
-    [a pooled plugin's connection lease](docs/architecture/plugins.md#a-pooled-plugin-holds-its-connection-lease-through-the-backend).
+    [a pooled plugin's connection lease](docs/architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool).
   - Configuration, options, repair and action flows, the menu (views and navigation entries), diagnostics and
     diagnostics view, source removal, discovery, onboarding and the HTTP endpoint are carried too. The answers of a flow
     step reach the plugin as text, a step id over 2048 characters is refused, and a submit whose pool ends answers "The
@@ -1158,7 +1221,7 @@ Upgrading from 1.2.0:
   Every native plugin type runs in it, as the breaking changes above describe. The backend refuses to start when
   `Reeve.PluginHost.dll` is missing from its directory or a `Plugins:Pools:Default` setting is out of range; the image
   ships the file and the defaults need no configuration. See
-  [configuration](docs/operations/configuration.md#the-default-pool-process).
+  configuration.
 - The meters a plugin names in `Reeve.Plugins.*` are collected from the pool that runs the plugin and exported by the
   backend under the same meter, instrument and tag names. The pool reports every five seconds, so a value reaches the
   exporters up to five seconds after the plugin records it, and the measurements of the last seconds before a pool

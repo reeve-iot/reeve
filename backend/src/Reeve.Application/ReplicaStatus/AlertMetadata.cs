@@ -19,4 +19,5 @@ internal sealed record RefusedAlertMetadata(
 
 internal sealed record PoolAlertMetadata(
     [property: JsonPropertyName("replicas")] IReadOnlyList<string> Replicas,
-    [property: JsonPropertyName("poolId")] string PoolId);
+    [property: JsonPropertyName("poolId")] string PoolId,
+    [property: JsonPropertyName("lostEverywhere"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool LostEverywhere = false);

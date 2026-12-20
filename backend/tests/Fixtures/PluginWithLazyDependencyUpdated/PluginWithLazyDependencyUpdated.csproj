@@ -13,7 +13,7 @@
   <ItemGroup>
     <Compile Include="../PluginWithLazyDependency/LazyDependencyPlugin.cs" />
     <PackageReference Include="Reeve.PluginAbstractions" />
-    <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="Otp.NET" />
     <PackageReference Include="Cronos" />
   </ItemGroup>
 

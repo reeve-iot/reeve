@@ -8,19 +8,41 @@ internal sealed class PluginInstanceLifecycleCalls(PluginAbandonedCalls abandone
 {
     internal DateTimeOffset Deadline() => timeProvider.GetUtcNow() + PluginInstanceManager.LifecycleCallBudget;
 
-    internal Task CallAsync(
+    internal async Task CallAsync(
         Guid instanceId, string member, DateTimeOffset deadline, Func<CancellationToken, Task> call, CancellationToken cancellationToken)
     {
+        Task running;
         using (PluginOAuthRefreshContexts.EnterOwnerScope(instanceId))
-            return PluginLifecycleCall.RunAsync(call, member, deadline - timeProvider.GetUtcNow(), timeProvider,
+            running = PluginLifecycleCall.RunAsync(call, member, deadline - timeProvider.GetUtcNow(), timeProvider,
                 logger, $"plugin instance {instanceId}", abandoned => abandonedCalls.Track(instanceId, abandoned), cancellationToken);
+        try
+        {
+            await running.ConfigureAwait(false);
+        }
+        finally
+        {
+            if (member is nameof(IReevePlugin.StopAsync) or nameof(IReevePlugin.DisposeAsync))
+                PluginOAuthRefreshContexts.Forget(instanceId);
+        }
     }
 
     internal void DisposeOnceCallEnds(Task abandoned, IReevePlugin plugin, Guid instanceId, bool stopAfterLateStart)
     {
         using (PluginOAuthRefreshContexts.EnterOwnerScope(instanceId))
-            abandonedCalls.Track(instanceId, PluginLifecycleCall.DisposeOnceEnded(abandoned, plugin,
-                stopAfterLateStart ? plugin.StopAsync : null, timeProvider, logger, $"plugin instance {instanceId}"));
+            abandonedCalls.Track(instanceId, ForgetRefreshContextAfter(PluginLifecycleCall.DisposeOnceEnded(abandoned, plugin,
+                stopAfterLateStart ? plugin.StopAsync : null, timeProvider, logger, $"plugin instance {instanceId}"), instanceId));
+    }
+
+    private static async Task ForgetRefreshContextAfter(Task disposal, Guid instanceId)
+    {
+        try
+        {
+            await disposal.ConfigureAwait(false);
+        }
+        finally
+        {
+            PluginOAuthRefreshContexts.Forget(instanceId);
+        }
     }
 
     internal async Task DisposePluginQuietlyAsync(IReevePlugin? plugin, Guid instanceId, DateTimeOffset deadline)

@@ -1,19 +1,15 @@
 using Microsoft.Extensions.Logging;
-using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Feeds;
 
 internal static partial class PoolFeedLog
 {
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A {Kind} state handler of the instance {InstanceId} failed on the subscription {SubscriptionId}.")]
-    public static partial void HandlerFailed(ILogger logger, Exception exception, FeedKind kind, Guid instanceId, Guid subscriptionId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A {Feed} feed handler of the instance {InstanceId} did not finish a snapshot within {Deadline}; its token was cancelled and the snapshot of device {LogicalDeviceId:N} was dropped.")]
+    public static partial void DeadlineExceeded(ILogger logger, string feed, Guid instanceId, TimeSpan deadline, Guid logicalDeviceId);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "A {Kind} state handler of the instance {InstanceId} was cancelled on the subscription {SubscriptionId}.")]
-    public static partial void HandlerCancelled(ILogger logger, FeedKind kind, Guid instanceId, Guid subscriptionId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A {Feed} feed delivery to the instance {InstanceId} could not be read and was dropped.")]
+    public static partial void Malformed(ILogger logger, Exception exception, string feed, Guid instanceId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Cancelling a {Kind} state handler of the instance {InstanceId} failed.")]
-    public static partial void CancelFailed(ILogger logger, Exception exception, FeedKind kind, Guid instanceId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Ending the {Kind} subscription {SubscriptionId} of the instance {InstanceId} in the host failed.")]
-    public static partial void UnsubscribeFailed(ILogger logger, Exception exception, FeedKind kind, Guid subscriptionId, Guid instanceId);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A {Feed} feed handler of the instance {InstanceId} failed after its deadline.")]
+    public static partial void FailedAfterDeadline(ILogger logger, Exception exception, string feed, Guid instanceId);
 }

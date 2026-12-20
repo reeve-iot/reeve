@@ -210,23 +210,6 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         }
     }
 
-    internal string? DeclaredTriggerOwnerOf(string triggerTypeId)
-    {
-        lock (sync)
-        {
-            foreach (var owner in current.Values)
-            {
-                if (owner.Declared.Parts.Triggers.Any(declared =>
-                        declared is not null && string.Equals(declared.TriggerTypeId, triggerTypeId, StringComparison.OrdinalIgnoreCase)))
-                {
-                    return owner.PluginTypeId;
-                }
-            }
-        }
-
-        return null;
-    }
-
     public PooledTriggerSwap? PrepareTriggerRemoval(string pluginTypeId, string? version) =>
         triggerRegistry.OwnedBy(pluginTypeId).Count == 0
             ? null

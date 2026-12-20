@@ -62,7 +62,7 @@ plugins in pool processes, sidecar workloads it deploys and supervises, and the 
 |---|---|---|
 | Clients | the web SPA, the Android companion, and any Matter controller paired with the bridge | presentation and local UI state; nothing another client could disagree about ([clients](clients.md)) |
 | Backend | one ASP.NET Core application, N interchangeable replicas | identity and access, the device model, automations, persistence, real time, the estate's lifecycle |
-| Estate | plugins in pool processes (every pool is a process that dials the backend, the workload of a Reeve application the workload provider runs; a native plugin has one copy, at the host of its pool); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, Redis, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
+| Estate | plugins in pool processes (every pool is a cluster of processes of its own, the workload of a Reeve application the workload provider runs, that every backend replica connects to; a native plugin has one copy, in its pool); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, Redis, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
 
 The backend is layered, with one-way dependencies
 ([layering and dependencies](constraints.md#layering-and-dependencies)):
@@ -106,8 +106,8 @@ A client posts canonical capability assignments for a logical device. The device
 through the single access evaluator ([authorization](security/authorization.md)) before anything else, then validates
 each assignment against the target's availability descriptor; an absent capability, an out-of-range number or a token
 outside the instance's set is refused server-side. The command goes to the logical device's active source, and the
-plugin encodes it onto the vendor wire. When the owning instance runs in a pool another replica hosts, the command is
-forwarded to the host, and when an adapter's session is on another replica it is a durable row and that replica is
+plugin encodes it onto the vendor wire. When the owning instance runs in a pool, the command is
+a call on the instance in its pool, and when an adapter's session is on another replica it is a durable row and that replica is
 nudged to deliver it ([cluster](cluster.md)). The device's new value arrives separately, over the reading path. The only
 other way to write is the untranslated raw-property escape hatch.
 

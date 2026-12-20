@@ -9,25 +9,25 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
 
 internal sealed class StorageHostEndpoints(HostEndpoints endpoints, PooledHandles handles) : IPoolHostEndpoints
 {
-    public void Register(PoolSession session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers handlers, PoolReplicaId replicaId)
     {
         var json = PoolStorageJson.Default;
         var instance = PoolPluginJson.Default.InstanceRef;
         var empty = PoolProtocolJson.Default.PoolEmpty;
 
-        endpoints.Handle(session, replicaId, StorageTargets.Exists, json.StorageKeyRequest, json.StorageFlagResponse, request => request.InstanceId, ExistsAsync);
-        endpoints.Handle(session, replicaId, StorageTargets.Metadata, json.StorageKeyRequest, json.StorageMetadataResponse, request => request.InstanceId, MetadataAsync);
-        endpoints.Handle(session, replicaId, StorageTargets.Delete, json.StorageKeyRequest, json.StorageFlagResponse, request => request.InstanceId, DeleteAsync);
-        endpoints.Handle(session, replicaId, StorageTargets.Limits, instance, json.StorageLimitsResponse, request => request.InstanceId, LimitsAsync);
-        endpoints.Handle(session, replicaId, StorageTargets.Put, json.StoragePutRequest, empty, request => request.InstanceId, PutAsync);
-        endpoints.Handle(session, replicaId, StorageTargets.WriteOpen, json.StorageWriteOpenRequest, json.StorageWriteOpenResponse, request => request.InstanceId, WriteOpenAsync);
-        endpoints.Handle(session, replicaId, StorageTargets.WriteChunk, json.StorageWriteChunkRequest, empty, request => request.InstanceId, WriteChunkAsync);
-        endpoints.Handle(session, replicaId, StorageTargets.WriteCommit, json.StorageHandleRequest, empty, request => request.InstanceId, WriteCommitAsync);
-        endpoints.Handle(session, replicaId, StorageTargets.ReadOpen, json.StorageKeyRequest, json.StorageReadOpenResponse, request => request.InstanceId, ReadOpenAsync);
-        endpoints.Handle(session, replicaId, StorageTargets.ReadNext, json.StorageHandleRequest, json.StorageChunkResponse, request => request.InstanceId, ReadNextAsync);
-        endpoints.Handle(session, replicaId, StorageTargets.ListOpen, json.StorageListOpenRequest, json.StorageListResponse, request => request.InstanceId, ListOpenAsync);
-        endpoints.Handle(session, replicaId, StorageTargets.ListNext, json.StorageHandleRequest, json.StorageListResponse, request => request.InstanceId, ListNextAsync);
-        endpoints.Handle(session, replicaId, StorageTargets.Close, json.StorageHandleRequest, empty, request => request.InstanceId, CloseAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.Exists, json.StorageKeyRequest, json.StorageFlagResponse, request => request.InstanceId, ExistsAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.Metadata, json.StorageKeyRequest, json.StorageMetadataResponse, request => request.InstanceId, MetadataAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.Delete, json.StorageKeyRequest, json.StorageFlagResponse, request => request.InstanceId, DeleteAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.Limits, instance, json.StorageLimitsResponse, request => request.InstanceId, LimitsAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.Put, json.StoragePutRequest, empty, request => request.InstanceId, PutAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.WriteOpen, json.StorageWriteOpenRequest, json.StorageWriteOpenResponse, request => request.InstanceId, WriteOpenAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.WriteChunk, json.StorageWriteChunkRequest, empty, request => request.InstanceId, WriteChunkAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.WriteCommit, json.StorageHandleRequest, empty, request => request.InstanceId, WriteCommitAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.ReadOpen, json.StorageKeyRequest, json.StorageReadOpenResponse, request => request.InstanceId, ReadOpenAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.ReadNext, json.StorageHandleRequest, json.StorageChunkResponse, request => request.InstanceId, ReadNextAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.ListOpen, json.StorageListOpenRequest, json.StorageListResponse, request => request.InstanceId, ListOpenAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.ListNext, json.StorageHandleRequest, json.StorageListResponse, request => request.InstanceId, ListNextAsync);
+        endpoints.Handle(handlers, replicaId, StorageTargets.Close, json.StorageHandleRequest, empty, request => request.InstanceId, CloseAsync);
     }
 
     private static IObjectStorage StorageOf(PooledBinding binding) =>

@@ -6,6 +6,7 @@ using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Tests;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
 using Reeve.PluginHost.Storage;
@@ -373,7 +374,7 @@ public sealed class PoolObjectStorageTests
 
         public PoolObjectStorage Storage { get; }
 
-        public static async Task<PoolStorageRig> StartAsync(long maxObjectSizeBytes = 50L * 1024 * 1024, int maxBytesPerRead = int.MaxValue, Action<SessionPair>? beforeStart = null) =>
+        public static async Task<PoolStorageRig> StartAsync(long maxObjectSizeBytes = 50L * 1024 * 1024, int maxBytesPerRead = int.MaxValue, Action<LoopbackPair>? beforeStart = null) =>
             new(await StorageEndpointRig.StartAsync(maxObjectSizeBytes, maxBytesPerRead, beforeStart));
 
         public Task CloseAnsweredAsync() => closeAnswered.Task.WaitAsync(Guard);

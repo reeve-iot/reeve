@@ -11,6 +11,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Alerts.Delivery;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.PluginAbstractions;
 

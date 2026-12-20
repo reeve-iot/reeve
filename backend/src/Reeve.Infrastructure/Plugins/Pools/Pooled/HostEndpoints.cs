@@ -10,7 +10,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<HostEndpoints> logger)
 {
     public void Handle<TRequest, TResponse>(
-        PoolSession session,
+        IPoolHandlers handlers,
         PoolReplicaId replicaId,
         string target,
         JsonTypeInfo<TRequest> requestInfo,
@@ -19,7 +19,7 @@ internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<Hos
         Func<PooledBinding, TRequest, CancellationToken, Task<TResponse>> handler,
         BindingKinds accepts = BindingKinds.Any,
         Func<Exception, PoolCallException?>? faultOf = null) =>
-        session.Handle(target, requestInfo, responseInfo, async (request, context, cancellationToken) =>
+        handlers.Handle(target, requestInfo, responseInfo, async (request, context, cancellationToken) =>
         {
             var subjectId = subjectOf(request);
             var binding = Resolve(context, replicaId);
@@ -64,8 +64,13 @@ internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<Hos
         }
     }
 
-    private static BindingKinds KindOf(PooledBinding binding) =>
-        binding.Kind == PooledBindingKind.Instance ? BindingKinds.Instance : BindingKinds.Type;
+    private static BindingKinds KindOf(PooledBinding binding) => binding.Kind switch
+    {
+        PooledBindingKind.Instance => BindingKinds.Instance,
+        PooledBindingKind.Type => BindingKinds.Type,
+        PooledBindingKind.Viewer => BindingKinds.Viewer,
+        _ => throw new InvalidOperationException($"The binding kind {binding.Kind} is not a known case."),
+    };
 
     private PooledBinding? Resolve(PoolRequestContext context, PoolReplicaId replicaId) =>
         context.Meta.TryGetValue(PoolRequestMeta.Binding, out var text) && Guid.TryParseExact(text, "N", out var bindingId)

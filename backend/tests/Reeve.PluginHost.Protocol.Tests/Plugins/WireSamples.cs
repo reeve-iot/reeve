@@ -14,7 +14,6 @@ internal static class WireSamples
             EgressWireTests.Entries(),
             StorageWireTests.Entries(),
             FeedWireTests.Entries(),
-            LeaseWireSamples.Entries(),
             FlowWireSamples.Entries(),
             InstanceContractWireSamples.Entries(),
             CameraWireSamples.Entries(),

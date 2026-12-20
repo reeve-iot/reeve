@@ -53,8 +53,6 @@ public static class HostLimitResources
 {
     public const string Handles = "handles";
     public const string Uploads = "uploads";
-    public const string Subscriptions = "subscriptions";
-    public const string Leases = "leases";
     public const string ReplicaUploads = "replica-uploads";
 }
 

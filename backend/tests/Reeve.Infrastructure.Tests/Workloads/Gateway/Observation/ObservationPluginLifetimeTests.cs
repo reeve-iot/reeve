@@ -358,7 +358,7 @@ public sealed class ObservationPluginLifetimeTests : PluginInstanceManagerExitTe
             targets.ResolveTargetAsync(Observed, Arg.Any<CancellationToken>()).Returns(new ValueTask<WorkloadIngestionTarget?>(
                 new WorkloadIngestionTarget(Substitute.For<IDeviceEventSink>(), pluginInstanceId, "acme/adapter", WorkloadId)));
             return new ObservationOptInResolver(ObservationReplicationTestMode.Create(true), targets,
-                new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never()), NullLogger<ObservationOptInResolver>.Instance);
+                new PluginDataFrameRouter(manager), NullLogger<ObservationOptInResolver>.Instance);
         }
 
         private IConnectionMultiplexer Multiplexer()

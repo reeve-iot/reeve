@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json.Serialization.Metadata;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
-using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -49,6 +48,18 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         return await SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal), cancellationToken).ConfigureAwait(false);
     }
 
+    public Task<TResponse> OrderedAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        PoolRoute.Binding route,
+        CancellationToken cancellationToken)
+    {
+        ThrowIfClosed();
+        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal) with { Route = route, Lane = PoolOwners.Lane(route.BindingId) }, cancellationToken);
+    }
+
     public Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
         TRequest request,
@@ -84,7 +95,7 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         CancellationToken cancellationToken)
     {
         ThrowIfClosed();
-        var options = new PoolCallOptions(null, null, PoolOwners.Work(identity.Owner, work), PoolCallClass.Normal, identity.BindingId, work);
+        var options = new PoolCallOptions(null, null, PoolOwners.Work(identity.Owner, work), PoolCallClass.Normal, new PoolRoute.Binding(identity.BindingId), work);
         return SendAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
     }
 
@@ -122,7 +133,7 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
             HostFaultCodes.CryptographyFailed => new System.Security.Cryptography.CryptographicException(exception.Message),
             HostFaultCodes.LimitReached => new HostLimitReachedException(exception.Message),
             PoolCallCodes.DeadlineExceeded => new TimeoutException(exception.Message),
-            PoolCallCodes.RequestTooLarge => new ArgumentException($"The value passed to {target} does not fit into one call of {PoolFrameCodec.MaxFrameBytes} bytes."),
+            PoolCallCodes.RequestTooLarge => new ArgumentException($"The value passed to {target} does not fit into one call of {PoolPayloadLimits.MaxEnvelopeBytes} bytes."),
             _ => new HostCallFailedException(target, exception.Code, exception.Message, data),
         };
     }
@@ -133,7 +144,7 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
             ordered ? PoolOwners.Lane(identity.BindingId) : null,
             identity.Owner,
             callClass,
-            identity.BindingId);
+            new PoolRoute.Binding(identity.BindingId));
 
     private static TRequest Build<TRequest>(string target, Func<TRequest> build)
     {

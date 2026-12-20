@@ -19,12 +19,12 @@ public sealed class PluginDataFrameRouterSingleCopyTests
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.IsSingleCopy(Owner).Returns(singleCopy);
 
-        new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never()).IsSingleCopy(Owner).Should().Be(singleCopy);
+        new PluginDataFrameRouter(manager).IsSingleCopy(Owner).Should().Be(singleCopy);
     }
 
     [Fact]
     public void A_router_over_an_owner_the_manager_does_not_name_answers_false()
     {
-        new PluginDataFrameRouter(Substitute.For<IPluginInstanceManager>(), () => FixedPoolHostRefusals.Never()).IsSingleCopy(Guid.NewGuid()).Should().BeFalse();
+        new PluginDataFrameRouter(Substitute.For<IPluginInstanceManager>()).IsSingleCopy(Guid.NewGuid()).Should().BeFalse();
     }
 }

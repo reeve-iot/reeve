@@ -7,7 +7,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Workflows;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Automations.Placement;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices.MissingReferences;
@@ -20,30 +19,6 @@ namespace Reeve.Tests.Shared;
 internal static class TestTriggerSync
 {
     public static AutomationTriggerReloader Reloader() => new();
-
-    public static TriggerLanes Lanes(
-        IPoolHostRule? rule = null,
-        IPoolAssignments? assignments = null,
-        Func<string, string?>? declaredTriggerOwnerOf = null,
-        bool clustered = false) =>
-        new(new FixedCoordination(clustered), rule ?? FixedPoolHostRule.Never(), assignments ?? new FixedPoolAssignments(),
-            declaredTriggerOwnerOf ?? (_ => null));
-
-    public static FireStartForwarding HereStarts() =>
-        new(new RunsHere(), Substitute.For<IOwnerRouter>(), NullLogger<FireStartForwarding>.Instance);
-
-    private sealed class RunsHere : IWorkflowRunPlacement
-    {
-        public Task<WorkflowRunPlacement> ForWorkflowAsync(Guid workflowId, CancellationToken cancellationToken) =>
-            Task.FromResult(WorkflowRunPlacement.Here);
-
-        public bool HostsAll(IReadOnlyList<string> pools) => false;
-    }
-
-    private sealed class FixedCoordination(bool clustered) : IOwnershipCoordinationMode
-    {
-        public bool IsClustered { get; } = clustered;
-    }
 
     public static AutomationTriggerMatchGate Gate(IServiceScopeFactory scopeFactory, IWorkflowOwnerDeviceView? ownerDeviceView = null) =>
         new(scopeFactory, new TriggerStateConditionRegistry([]), NoRemovedDevices, ownerDeviceView ?? EveryDeviceVisible,

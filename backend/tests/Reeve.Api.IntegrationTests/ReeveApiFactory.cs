@@ -60,6 +60,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly Dictionary<(string Schema, string Table), string> migrationSeededRows = [];
 
     private string? truncateStatement;
+    private string? poolAuthority;
     private readonly string postgresContainerName = $"reeve-it-postgres-{Guid.NewGuid():N}";
     private readonly string redisContainerName = $"reeve-it-redis-{Guid.NewGuid():N}";
     private readonly int postgresPort = GetFreeTcpPort();
@@ -105,6 +106,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         PostgresUser,
         PostgresPassword);
 
+    public string OrleansConnectionString => OrleansTestDatabase.ConnectionStringFor(PostgresConnectionString);
+
     private string PostgresAdminConnectionString => string.Format(
         CultureInfo.InvariantCulture,
         "Host={0};Port={1};Database=postgres;Username={2};Password={3};Include Error Detail=true;Command Timeout=120",
@@ -124,6 +127,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Authentication:Jwt:SigningKey", "SuperSecretSigningKeyForIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("Authentication:Oidc:StateSigningKey", "VerySecretStateSigningKeyForOidcFlowInIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", PostgresConnectionString);
+        builder.UseSetting("ConnectionStrings:Orleans", OrleansConnectionString);
         builder.UseSetting("Redis:ConnectionString", RedisConnectionString);
         builder.UseSetting("Cluster:Redis:AskAuthenticationKey", "IntegrationTestAskAuthenticationKeyAtLeast32BytesLong0123");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-{Guid.NewGuid():N}");
@@ -698,6 +702,11 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 }
                 else
                 {
+                    if (KeepsPoolAuthorityAcrossResets)
+                    {
+                        poolAuthority ??= await ReadPoolAuthorityAsync();
+                    }
+
                     await TruncateAllApplicationTablesAsync();
                 }
 
@@ -712,6 +721,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
                 var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
                 await RemoveBootstrapAdminWithTrackedDeletesTheBulkGuardAllowsAsync(dbContext);
+                await RestorePoolAuthorityAsync(dbContext, poolAuthority);
 
                 scope.ServiceProvider
                     .GetRequiredService<Reeve.Workloads.Core.WorkloadOrchestratorSettingsCache>()
@@ -745,6 +755,35 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             resetLock.Release();
         }
+    }
+
+    protected virtual bool KeepsPoolAuthorityAcrossResets => false;
+
+    private async Task<string?> ReadPoolAuthorityAsync()
+    {
+        using var scope = Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().IntegrationSettings
+            .AsNoTracking()
+            .Where(setting => setting.IntegrationKey == Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey
+                && setting.SettingKey == Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.SettingKey)
+            .Select(setting => setting.ValueJson)
+            .SingleOrDefaultAsync();
+    }
+
+    private static async Task RestorePoolAuthorityAsync(ReeveDbContext dbContext, string? valueJson)
+    {
+        if (valueJson is null)
+        {
+            return;
+        }
+
+        dbContext.IntegrationSettings.Add(new IntegrationSetting(
+            Guid.NewGuid(),
+            Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey,
+            Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.SettingKey,
+            valueJson,
+            DateTimeOffset.UtcNow));
+        await dbContext.SaveChangesAsync();
     }
 
     private async Task DeleteRateLimitCountersAsync()
@@ -804,6 +843,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await TerminateConnectionsAsync(connection, database);
         await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE);", connection);
         await drop.ExecuteNonQueryAsync();
+        await OrleansTestDatabase.DropAsync(connection, database);
     }
 
     private async Task RecreateEmptyDatabaseAsync(string database)
@@ -817,8 +857,12 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             await drop.ExecuteNonQueryAsync();
         }
 
-        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\";", connection);
-        await create.ExecuteNonQueryAsync();
+        await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\";", connection))
+        {
+            await create.ExecuteNonQueryAsync();
+        }
+
+        await OrleansTestDatabase.RecreateAsync(connection, database);
     }
 
     private async Task CaptureMigrationSeededRowsAsync()

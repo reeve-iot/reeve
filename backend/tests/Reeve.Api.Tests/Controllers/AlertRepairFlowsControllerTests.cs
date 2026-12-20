@@ -44,11 +44,10 @@ public sealed class AlertRepairFlowsControllerTests
         claims.AddRange(permissions.Select(code => new Claim(AuthenticationConstants.PermissionsClaim, code)));
         var router = new FlowSubmitRouter(
             Substitute.For<IReplicaRequestRelay>(),
-            Substitute.For<IOwnerRouter>(),
             new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
             Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()),
             NullLogger<FlowSubmitRouter>.Instance);
-        return new AlertRepairFlowsController(query, orchestrator, router, Flows.StartsHere.Instance)
+        return new AlertRepairFlowsController(query, orchestrator, router)
         {
             ControllerContext = new ControllerContext
             {

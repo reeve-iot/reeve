@@ -24,6 +24,10 @@ internal static class PluginGrantValidation
 
         var requestedTypes = new HashSet<string>(
             PluginDeviceTypeScope.FromNames(requested.DeviceTypeNames).ToNames(), StringComparer.Ordinal);
+        foreach (var name in desiredDeviceTypes ?? Array.Empty<string>())
+            if (!PluginDeviceTypeScope.TryParseName(name, out _))
+                throw new ArgumentException($"Device type '{name}' is not a device type and cannot be granted.");
+
         var desiredTypes = PluginDeviceTypeScope.FromNames(desiredDeviceTypes ?? Array.Empty<string>()).ToNames();
         if (requestedTypes.Count > 0)
             foreach (var t in desiredTypes)

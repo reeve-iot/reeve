@@ -19,7 +19,6 @@ internal sealed partial class PoolFacades
     private IReevePlugin? plugin;
     private readonly List<IAsyncDisposable> owned = [];
     private bool disposed;
-    private bool published;
 
     public PoolFacades(HostCallIdentity identity, ScopeGrant grant, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null, IOutputPluginLocator? outputPlugins = null)
     {
@@ -38,7 +37,7 @@ internal sealed partial class PoolFacades
         Add<IWorkloadObservationView>(HostFacades.WorkloadObservation, () => new PoolWorkloadObservationView(identity.SubjectId, calls));
         Add<IWorkloadEndpointResolver>(HostFacades.WorkloadEndpoints, () => new PoolWorkloadEndpointResolver(identity.SubjectId, calls));
         Add<IPeerPluginInvoke>(HostFacades.Peers, () => new PoolPeerInvoke(identity.SubjectId, calls));
-        Add<IPluginConnectionOwnership>(HostFacades.ConnectionOwnership, () => new PoolConnectionOwnership(identity.SubjectId, calls, timeProvider, logger, published));
+        Add<IPluginConnectionOwnership>(HostFacades.ConnectionOwnership, () => new PoolConnectionOwnership(logger));
         if (outputPlugins is not null)
         {
             AddUngranted(outputPlugins);
@@ -48,7 +47,7 @@ internal sealed partial class PoolFacades
         Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(identity.SubjectId, calls, timeProvider)));
         if (identity.ForInstance)
         {
-            Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(identity.SubjectId, calls, pluginLogger ?? logger));
+            Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(identity.SubjectId, timeProvider, pluginLogger ?? logger));
             CameraSessions = new PoolCameraSessions(identity.SubjectId, calls, pluginLogger ?? logger);
         }
     }
@@ -96,20 +95,6 @@ internal sealed partial class PoolFacades
         }
 
         return (T)stub;
-    }
-
-    internal void MarkPublished()
-    {
-        PoolConnectionOwnership? ownership;
-        lock (gate)
-        {
-            published = true;
-            ownership = registrations.TryGetValue(typeof(IPluginConnectionOwnership), out var registration)
-                ? registration.Stub as PoolConnectionOwnership
-                : null;
-        }
-
-        ownership?.MarkReady();
     }
 
     internal void Attach(IReevePlugin created)

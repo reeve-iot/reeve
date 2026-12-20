@@ -42,6 +42,61 @@ public sealed class PluginRequestedPermissionsResolverPostgresTests
         await AssertNarrowedAsync(db, repositoryId);
     }
 
+    [Fact]
+    public async Task A_loaded_type_without_a_record_keeps_its_declared_grant_once_the_catalogue_lists_a_release_of_it()
+    {
+        await using var db = TestDbContextFactory.Create(
+            nameof(A_loaded_type_without_a_record_keeps_its_declared_grant_once_the_catalogue_lists_a_release_of_it));
+        var loaded = new PluginManifestPermissions([PluginPermissions.HttpOutbound], [], [], []);
+        var beforeSync = await EffectiveCodesAsync(db, loaded);
+
+        await SeedReleaseAsync(db, [Read]);
+        var afterSync = await EffectiveCodesAsync(db, loaded);
+
+        beforeSync.Should().BeEquivalentTo([PluginPermissions.HttpOutbound]);
+        afterSync.Should().BeEquivalentTo(beforeSync);
+    }
+
+    [Fact]
+    public async Task An_uninstalled_type_whose_code_is_still_loaded_is_granted_nothing_it_declares()
+    {
+        await using var db = TestDbContextFactory.Create(
+            nameof(An_uninstalled_type_whose_code_is_still_loaded_is_granted_nothing_it_declares));
+        db.PluginUninstallTombstones.Add(new PluginUninstallTombstone(Type));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var codes = await EffectiveCodesAsync(db, new PluginManifestPermissions([PluginPermissions.HttpOutbound], [], [], []));
+
+        codes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_type_nothing_loads_takes_its_identity_from_the_release_that_declares_it()
+    {
+        await using var db = TestDbContextFactory.Create(
+            nameof(A_type_nothing_loads_takes_its_identity_from_the_release_that_declares_it));
+        var repositoryId = await SeedReleaseAsync(db, [Read, Scenes]);
+
+        var (resolvedRepository, requested) = await PluginRequestedPermissionsResolver
+            .ResolveAsync(db, Type, loadedDeclaration: null, CancellationToken.None);
+
+        resolvedRepository.Should().Be(repositoryId);
+        requested.Codes.Should().BeEquivalentTo([Read, Scenes]);
+    }
+
+    private static async Task<IReadOnlyCollection<string>> EffectiveCodesAsync(ReeveDbContext db, PluginManifestPermissions loaded)
+    {
+        var (repositoryId, requested) = await PluginRequestedPermissionsResolver
+            .ResolveAsync(db, Type, loaded, CancellationToken.None);
+        var grant = DeploymentGrantPrecedence.ForSource(
+            await db.PluginGrants.AsNoTracking().Where(g => g.RepositoryId == repositoryId).ToListAsync(),
+            repositoryId, Type);
+        return PluginEffectiveGrant.Resolve(repositoryId, requested,
+                grant is null ? null : (grant.GrantedCodes(), grant.GrantedDeviceTypes(), grant.GrantedHosts()))
+            .Codes;
+    }
+
     private static async Task AssertNarrowedAsync(ReeveDbContext db, Guid repositoryId)
     {
         var (resolvedRepository, requested) = await PluginRequestedPermissionsResolver
@@ -71,20 +126,30 @@ public sealed class PluginRequestedPermissionsResolverPostgresTests
         db.ChangeTracker.Clear();
     }
 
-    private static async Task<Guid> SeedInstalledFromRepositoryAsync(ReeveDbContext db, bool withSnapshot)
+    private static string ManifestDeclaring(string[] permissions) => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        pluginTypeId = Type, version = "1.0.0", displayName = "Acme", dllAssetName = "AcmeFoo.dll", minSdkVersion = DeclaredManifests.MinSdkVersion,
+        sha256 = new string('a', 64), permissions, deviceTypes = Array.Empty<string>(),
+    });
+
+    private static async Task<Guid> SeedReleaseAsync(ReeveDbContext db, string[] permissions)
     {
         var repositoryId = Guid.NewGuid();
-        var manifest = System.Text.Json.JsonSerializer.Serialize(new
-        {
-            pluginTypeId = Type, version = "1.0.0", displayName = "Acme", dllAssetName = "AcmeFoo.dll", minSdkVersion = DeclaredManifests.MinSdkVersion,
-            sha256 = new string('a', 64), permissions = new[] { Read, Scenes }, deviceTypes = Array.Empty<string>(),
-        });
         db.PluginRepositories.Add(new PluginRepository(
             repositoryId, $"acme/plugin-{repositoryId:N}", "Acme Plugin", null, true,
             PluginRepositoryProvider.Oci, Guid.NewGuid(), DateTimeOffset.UtcNow));
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-            Guid.NewGuid(), repositoryId, "1.0.0", DateTimeOffset.UtcNow, manifest,
+            Guid.NewGuid(), repositoryId, "1.0.0", DateTimeOffset.UtcNow, ManifestDeclaring(permissions),
             "registry.example/acme/plugin:1.0.0", new string('a', 64), isYanked: false, DateTimeOffset.UtcNow));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        return repositoryId;
+    }
+
+    private static async Task<Guid> SeedInstalledFromRepositoryAsync(ReeveDbContext db, bool withSnapshot)
+    {
+        var repositoryId = await SeedReleaseAsync(db, [Read, Scenes]);
+        var manifest = ManifestDeclaring([Read, Scenes]);
         var installation = new PluginInstallation(repositoryId, Type, "1.0.0", Guid.Empty, DateTimeOffset.UtcNow);
         if (withSnapshot)
             installation.SetArtifactSnapshot(new string('a', 64), manifest);

@@ -7,10 +7,12 @@ services:
       POSTGRES_DB: reeve_e2e
       POSTGRES_USER: reeve
       POSTGRES_PASSWORD: reeve
+      ORLEANS_PASSWORD: ${ORLEANS_PASSWORD:-reeve-orleans}
     ports:
       - "127.0.0.1:${POSTGRES_PORT-5434}:5432"
     volumes:
       - e2e_db_data:/var/lib/postgresql
+      - ./postgres-init/10-orleans-database.sh:/docker-entrypoint-initdb.d/10-orleans-database.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U reeve -d reeve_e2e"]
       interval: 10s
@@ -80,6 +82,8 @@ services:
       - Hosting__ShutdownTimeoutSeconds=204
       - REPLICA_ID=reeve-e2e-backend
       - ConnectionStrings__PrimaryDatabase=Host=timescaledb;Port=5432;Database=reeve_e2e;Username=reeve;Password=reeve
+      - ConnectionStrings__Orleans=Host=timescaledb;Port=5432;Database=reeve_orleans;Username=reeve_orleans;Password=
+      - Orleans__Password=${ORLEANS_PASSWORD:-reeve-orleans}
       - Authentication__Jwt__SigningKey=ReeveE2EJwtSigningKey-ChangeMe-AtLeast32Bytes
       - Authentication__Oidc__StateSigningKey=ReeveE2EOidcStateSigningKey-ChangeMe-AtLeast32Bytes
       - Authentication__Oidc__CallbackBaseUrl=${E2E_OIDC_CALLBACK_BASE_URL:-http://127.0.0.1:5173}
@@ -121,8 +125,6 @@ services:
         condition: service_healthy
       jaeger:
         condition: service_started
-      default-pool:
-        condition: service_started
 
   default-pool:
     image: ${E2E_BACKEND_IMAGE:-reeve-e2e-backend:local}
@@ -137,6 +139,8 @@ services:
       - REEVE_POOL_URL=http://backend:8080
       - REEVE_POOL_TOKEN=${E2E_POOL_TOKEN:-rpt_e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e}
       - REEVE_POOL_FILES_DIR=/var/lib/reeve
+      - REEVE_POOL_SILO_PORT=11111
+      - REEVE_POOL_GATEWAY_PORT=30000
       - REEVE_POOL_READY_FILE=/tmp/reeve-pool-ready
       - XDG_CACHE_HOME=/tmp/.cache
     read_only: true

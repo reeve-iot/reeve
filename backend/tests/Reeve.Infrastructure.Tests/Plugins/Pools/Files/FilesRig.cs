@@ -4,6 +4,7 @@ using NSubstitute;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Tests;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
 
@@ -15,16 +16,15 @@ internal sealed class FilesRig : IAsyncDisposable
     public const string TypeId = "acme.plugin";
     public const string ExtraPool = "extra";
 
-    private readonly List<SessionPair> pairs = [];
-    private readonly Dictionary<SessionPair, Task> dropped = [];
+    private readonly List<LoopbackPair> pairs = [];
 
     public FilesRig(IPluginFileLists? lists = null, ILogger<PluginFilesHostEndpoints>? endpointLogger = null)
     {
-        Root = System.IO.Directory.CreateTempSubdirectory("pool-file-offers-").FullName;
+        Root = System.IO.Directory.CreateTempSubdirectory("pool-files-").FullName;
         Directory = System.IO.Directory.CreateDirectory(Path.Combine(Root, "build")).FullName;
         Lists = lists ?? new PluginFileLists(NullLogger<PluginFileLists>.Instance, new PluginFileHashCache());
-        Offers = new PoolFileOffers(Lists, NullLogger<PoolFileOffers>.Instance);
-        Endpoints = new PluginFilesHostEndpoints(Offers, endpointLogger ?? NullLogger<PluginFilesHostEndpoints>.Instance);
+        Paths.Add(TypeId, EntryPath);
+        Endpoints = new PluginFilesHostEndpoints(Lists, () => Paths, endpointLogger ?? NullLogger<PluginFilesHostEndpoints>.Instance);
     }
 
     public string Root { get; }
@@ -33,7 +33,7 @@ internal sealed class FilesRig : IAsyncDisposable
 
     public IPluginFileLists Lists { get; }
 
-    public PoolFileOffers Offers { get; }
+    public TypePaths Paths { get; } = new();
 
     public PluginFilesHostEndpoints Endpoints { get; }
 
@@ -49,52 +49,36 @@ internal sealed class FilesRig : IAsyncDisposable
 
     public string Write(string relativePath, string content) => Write(relativePath, System.Text.Encoding.UTF8.GetBytes(content));
 
-    public static PoolReplica ReplicaOf(string poolId) =>
-        new(poolId, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
+    public static PoolReplicaId ReplicaOf(string poolId) => PoolReplicaId.New();
 
-    public async Task<SessionPair> ConnectAsync(PoolReplica replica)
+    public async Task<LoopbackPair> ConnectAsync(PoolReplicaId replica)
     {
-        var (pair, droppedAfterEnd) = await StartSessionAsync(Endpoints, replica);
-        pairs.Add(pair);
-        dropped[pair] = droppedAfterEnd;
-        return pair;
-    }
-
-    public static async Task<(SessionPair Pair, Task DroppedAfterEnd)> StartSessionAsync(
-        PluginFilesHostEndpoints endpoints, PoolReplica replica)
-    {
-        var pair = new SessionPair();
+        var pair = new LoopbackPair();
         try
         {
-            var droppedAfterEnd = DroppedAfterEnd(pair);
-            endpoints.Register(pair.A, replica.ReplicaId);
+            Endpoints.Register(pair.A, replica);
             await pair.StartAsync();
-            return (pair, droppedAfterEnd);
         }
         catch
         {
             await pair.DisposeAsync();
             throw;
         }
+
+        pairs.Add(pair);
+        return pair;
     }
 
-    private static Task DroppedAfterEnd(SessionPair pair)
-    {
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        pair.A.Ended.Register(done.SetResult);
-        return done.Task;
-    }
+    public async Task<string> DigestAsync() => (await Lists.OfAsync(EntryPath, CancellationToken.None)).Digest;
 
-    public Task OffersDroppedAsync(SessionPair pair) => dropped[pair].WaitAsync(Guard);
-
-    public static Task<PluginFilesListResponse> ListAsync(SessionPair pair, string typeId, string digest) =>
+    public static Task<PluginFilesListResponse> ListAsync(LoopbackPair pair, string typeId, string digest) =>
         pair.B.CallAsync(
             PluginFilesTargets.List,
             new PluginFilesListRequest(typeId, digest),
             PoolPluginJson.Default.PluginFilesListRequest,
             PoolPluginJson.Default.PluginFilesListResponse).WaitAsync(Guard);
 
-    public static Task<PluginFileChunk> ReadAsync(SessionPair pair, string typeId, string digest, string path, long offset) =>
+    public static Task<PluginFileChunk> ReadAsync(LoopbackPair pair, string typeId, string digest, string path, long offset) =>
         pair.B.CallAsync(
             PluginFilesTargets.Read,
             new PluginFileReadRequest(typeId, digest, path, offset),

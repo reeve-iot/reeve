@@ -95,9 +95,6 @@ public sealed partial class TriggerRunDispatcher : IHostedService, IDisposable
             new WorkItem(automationId, triggerId, null, null, (_, ct) => run(ct), Activity.Current?.Context, null),
             DomainMetrics.TriggerRunDropReason.QueueFull);
 
-    public bool TryEnqueueOnFreeWorker(Guid automationId, Guid triggerId, Func<CancellationToken, Task> run) =>
-        Volatile.Read(ref _busyRuns) + _runs.Reader.Count < _maxConcurrent && TryEnqueue(automationId, triggerId, run);
-
     public Task StartAsync(CancellationToken cancellationToken)
     {
         var runWorkers = Enumerable.Range(0, _maxConcurrent)

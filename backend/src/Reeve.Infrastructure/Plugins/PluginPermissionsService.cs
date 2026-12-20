@@ -127,12 +127,10 @@ public sealed class PluginPermissionsService(
         var builtInFactory = PluginTypeState.Offers(entry, pluginRegistry.FindRegistered(pluginTypeId))
             ? pluginRegistry.Find(pluginTypeId)
             : null;
-        var builtInFallback = builtInFactory is not null
-            ? PluginRequestedPermissionsResolver.FromFactory(builtInFactory)
-            : PluginManifestPermissions.Empty;
-
         var (repositoryId, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
-            db, pluginTypeId, builtInFallback, cancellationToken);
+            db, pluginTypeId,
+            builtInFactory is null ? null : PluginRequestedPermissionsResolver.FromFactory(builtInFactory),
+            cancellationToken);
 
         if (repositoryId == PluginGrant.BundledRepositoryId
             && builtInFactory is null
@@ -164,7 +162,7 @@ public sealed class PluginPermissionsService(
             .ToList();
 
         var requestedTypes = PluginDeviceTypeScope.FromNames(requested.DeviceTypeNames).ToNames();
-        var effectiveScope = PluginDeviceTypeScope.Clamp(grant?.GrantedDeviceTypes(), requested.DeviceTypeNames);
+        var effectiveScope = PluginEffectiveGrant.Clamped(grant?.GrantedDeviceTypes(), requested.DeviceTypeNames);
         var grantedTypes = effectiveScope.ToNames();
         var allTypes = effectiveScope.IsAllTypes;
 

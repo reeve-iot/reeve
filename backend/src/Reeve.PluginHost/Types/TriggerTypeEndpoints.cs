@@ -18,12 +18,12 @@ internal sealed partial class TriggerTypeEndpoints : IPoolTypeEndpoints
     private readonly ConditionalWeakTable<PoolTypeContext, IReadOnlyList<ITriggerPluginFactory>> factories = new();
     private readonly ConditionalWeakTable<PoolTypeScope, ArmSlot> slots = new();
 
-    public void Register(PoolSession session, PoolTypeHost types, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolTypeHost types, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
-        types.Handle(session, TriggerTargets.Arm, json.TriggerArmRequest, empty, ArmAsync);
-        types.Handle(session, TriggerTargets.Stop, empty, empty, StopAsync);
+        types.Handle(handlers, TriggerTargets.Arm, json.TriggerArmRequest, empty, ArmAsync);
+        types.Handle(handlers, TriggerTargets.Stop, empty, empty, StopAsync);
     }
 
     private static async Task FireAsync(PoolTypeScope scope, string? key, IReadOnlyDictionary<string, object?>? payload, CancellationToken cancellationToken)

@@ -267,13 +267,13 @@ public sealed class PoolInstanceHostTests
             null,
             CancellationToken.None);
 
-    private const string BuildDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private static string BuildDigest => Files.ScriptedPluginFiles.FixtureDigest;
 
     [Fact]
     public async Task A_describe_with_a_digest_describes_the_pools_own_copy()
     {
         await using var rig = await PoolRig.StartAsync();
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         using var loaded = PoolRig.RecordLoadedLocations();
         var descriptor = await Guarded.For(rig.DescribeAsync(new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture", BuildDigest)), "the describe to answer");
 
@@ -287,7 +287,7 @@ public sealed class PoolInstanceHostTests
     {
         var contexts = new List<PluginLoadContext>();
         await using var rig = await PoolRig.StartAsync(contextCreated: contexts.Add);
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         var id = Guid.NewGuid();
 
         await Guarded.For(rig.CreateAsync(PoolRig.WithBuild(rig.CreateRequest(id), BuildDigest)), "the create to answer");
@@ -302,7 +302,7 @@ public sealed class PoolInstanceHostTests
     public async Task A_describe_whose_fetch_fails_answers_files_unavailable_and_leaves_no_context()
     {
         await using var rig = await PoolRig.StartAsync();
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         rig.Files.ReadFailure = new PoolCallException("backend_refused", "the backend refused the read");
         using var loaded = PoolRig.RecordLoadedLocations();
 
@@ -318,7 +318,7 @@ public sealed class PoolInstanceHostTests
     {
         var contexts = 0;
         await using var rig = await PoolRig.StartAsync(contextCreated: _ => Interlocked.Increment(ref contexts));
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         await Guarded.For(rig.PluginFiles.EnsureAsync("pool-fixture", BuildDigest, CancellationToken.None).AsTask(), "the build to be fetched");
         var copy = Directory.EnumerateDirectories(rig.PoolFilesPath).Single();
         await File.AppendAllTextAsync(Path.Combine(copy, "Geralt.dll"), "changed");
@@ -336,7 +336,7 @@ public sealed class PoolInstanceHostTests
     public async Task A_second_create_after_a_file_was_written_beside_the_assembly_is_refused_with_the_text_for_it()
     {
         await using var rig = await PoolRig.StartAsync();
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         await Guarded.For(rig.CreateAsync(PoolRig.WithBuild(rig.CreateRequest(Guid.NewGuid()), BuildDigest)), "the first create to answer");
         var copy = Directory.EnumerateDirectories(rig.PoolFilesPath).Single();
         await File.WriteAllTextAsync(Path.Combine(copy, "cache.bin"), "written by the plugin");
@@ -357,7 +357,7 @@ public sealed class PoolInstanceHostTests
     public async Task A_describe_of_a_copy_with_a_changed_file_answers_files_unavailable()
     {
         await using var rig = await PoolRig.StartAsync();
-        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture");
         await Guarded.For(rig.PluginFiles.EnsureAsync("pool-fixture", BuildDigest, CancellationToken.None).AsTask(), "the build to be fetched");
         var copy = Directory.EnumerateDirectories(rig.PoolFilesPath).Single();
         await File.AppendAllTextAsync(Path.Combine(copy, "Geralt.dll"), "changed");
@@ -1126,39 +1126,35 @@ public sealed class PoolInstanceHostTests
 
     [Theory]
     [MemberData(nameof(InputCalls))]
-    public async Task A_forwarded_call_runs_the_plugin_under_the_mark(InputCall call)
+    public async Task A_holder_call_for_a_resource_the_instance_holds_runs_the_plugin_under_the_mark_and_asks_nobody(InputCall call)
     {
         await using var rig = await PoolRig.StartAsync();
         var id = Guid.NewGuid();
         var probe = rig.NewProbe();
-        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record"), ("hold-lease", "peer-resource")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
+        await rig.StartInstanceAsync(id).WaitAsync(HangGuard);
 
-        await SendAsync(rig, id, call, forwarded: true);
+        await SendAsync(rig, id, call);
 
-        probe.Lines().Should().Contain("holder:PluginHolderUnavailableException:AlreadyForwarded");
-        rig.Recorded<HolderResyncRequest>().Should().BeEmpty();
-        rig.Recorded<HolderRawCommandRequest>().Should().BeEmpty();
-        rig.Recorded<HolderTypedCommandRequest>().Should().BeEmpty();
+        probe.Lines().Should().Contain("lease-held");
+        probe.Lines().Where(line => line.StartsWith("holder:", StringComparison.Ordinal)).Should().Equal(
+            "holder:PluginHolderUnavailableException:AlreadyForwarded",
+            "holder:ok");
     }
 
     [Theory]
     [MemberData(nameof(InputCalls))]
-    public async Task A_call_that_is_not_forwarded_runs_without_the_mark(InputCall call)
+    public async Task A_holder_call_for_a_resource_the_instance_does_not_hold_has_no_holder(InputCall call)
     {
         await using var rig = await PoolRig.StartAsync();
         var id = Guid.NewGuid();
         var probe = rig.NewProbe();
         await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
+        await rig.StartInstanceAsync(id).WaitAsync(HangGuard);
 
-        await SendAsync(rig, id, call, forwarded: false);
-        await SendAsync(rig, id, call, forwarded: true);
-        await SendAsync(rig, id, call, forwarded: false);
+        await SendAsync(rig, id, call);
 
-        probe.Lines().Where(line => line.StartsWith("holder:", StringComparison.Ordinal)).Should().Equal(
-            "holder:ok",
-            "holder:PluginHolderUnavailableException:AlreadyForwarded",
-            "holder:ok");
-        (rig.Recorded<HolderResyncRequest>().Count + rig.Recorded<HolderRawCommandRequest>().Count + rig.Recorded<HolderTypedCommandRequest>().Count).Should().Be(2);
+        probe.Lines().Where(line => line.StartsWith("holder:", StringComparison.Ordinal)).Should().Equal("holder:PluginHolderUnavailableException:NoHolder");
     }
 
     [Fact]
@@ -1168,21 +1164,22 @@ public sealed class PoolInstanceHostTests
         var invalid = Guid.NewGuid();
         var again = Guid.NewGuid();
         await rig.CreateAsync(rig.CreateRequest(invalid, null, ("holder", "rethrow"), ("holder-resource", "")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
-        await rig.CreateAsync(rig.CreateRequest(again, null, ("holder", "rethrow")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
+        await rig.CreateAsync(rig.CreateRequest(again, null, ("holder", "rethrow"), ("hold-lease", "peer-resource")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
+        await rig.StartInstanceAsync(again).WaitAsync(HangGuard);
 
         var argument = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncAsync(invalid).WaitAsync(HangGuard));
-        var secondHop = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncForwardedAsync(again, true).WaitAsync(HangGuard));
+        var secondHop = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncAsync(again).WaitAsync(HangGuard));
 
         argument.Code.Should().Be(PluginCallCodes.PluginArgumentInvalid);
         secondHop.Code.Should().Be(PluginCallCodes.PluginForwardedAgain);
     }
 
-    private static Task SendAsync(PoolRig rig, Guid id, InputCall call, bool forwarded) =>
+    private static Task SendAsync(PoolRig rig, Guid id, InputCall call) =>
         (call switch
         {
-            InputCall.Resync => rig.ResyncForwardedAsync(id, forwarded),
-            InputCall.Raw => rig.CommandForwardedAsync(id, "dev-1", "echo", "{}", forwarded),
-            _ => rig.TypedCommandForwardedAsync(id, "dev-1", DeviceCommand.Single(DeviceType.Switch, DeviceCommandValue.Toggle("power", true)), forwarded),
+            InputCall.Resync => rig.ResyncAsync(id),
+            InputCall.Raw => rig.CommandAsync(id, "dev-1", "echo", "{}"),
+            _ => rig.TypedCommandAsync(id, "dev-1", DeviceCommand.Single(DeviceType.Switch, DeviceCommandValue.Toggle("power", true))),
         }).WaitAsync(HangGuard);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1242,7 +1239,7 @@ public sealed class PoolInstanceHostTests
         var releaseSession = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-session");
         await rig.CreateAsync(rig.CreateRequest(id, probe, ("webrtc", "open"), ("camera-gate", releaseSession)));
         var opened = await Guarded.For(
-            rig.CallAsync(CameraTargets.Open, new WebRtcOpenRequest(id, "dispose-waits", Guid.NewGuid()), PoolPluginJson.Default.WebRtcOpenRequest, PoolPluginJson.Default.WebRtcOpenAnswer, null, CancellationToken.None),
+            rig.CallAsync(CameraTargets.Open, new WebRtcOpenRequest(id, "dispose-waits", Guid.NewGuid(), Guid.NewGuid(), null), PoolPluginJson.Default.WebRtcOpenRequest, PoolPluginJson.Default.WebRtcOpenAnswer, null, CancellationToken.None),
             "the session to open");
         var dispose = rig.DisposeInstanceAsync(id);
         await Guarded.For(probe.WaitForLineAsync("webrtc-disposed:dispose-waits"), "the session's dispose to start");

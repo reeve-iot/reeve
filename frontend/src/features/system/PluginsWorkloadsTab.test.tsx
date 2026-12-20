@@ -166,6 +166,30 @@ describe('Plugins & workloads tab', () => {
     expect(within(unhealthy).getByRole('link', { name: 'Matter hub' })).toHaveAttribute('href', `/app/admin/plugins/${INSTANCE_A}/deployment`)
   })
 
+  const INSTANCE_B = '00000000-0000-4000-8000-0000000000b2'
+  const INSTANCE_C = '00000000-0000-4000-8000-0000000000c3'
+
+  it('shows the supervisor state of a pooled instance beside its health and nothing for an instance without one', async () => {
+    serveRollAlerts([])
+    serveStatus([
+      wireBox('plugins', 'Attention', '0 instances healthy · 2 unhealthy · 1 faulted', {
+        faults: [{ replicaId: 'reeve-0', instanceId: INSTANCE_A, pluginTypeId: 'matter', message: 'The start failed.', supervisorState: 'BackingOff' }],
+        waitingForSecrets: [],
+        unhealthy: [
+          { replicaId: null, instanceId: INSTANCE_B, healthStatus: 'Unhealthy', message: 'Its outcome is unknown.', cause: 'Plugin', supervisorState: 'Unknown' },
+          { replicaId: 'reeve-0', instanceId: INSTANCE_C, healthStatus: 'Degraded', message: 'Connecting.', cause: 'Plugin' },
+        ],
+      }),
+    ])
+
+    await open()
+
+    const faults = await screen.findByRole('list', { name: 'Faulted plugin instances' })
+    expect(within(faults).getByTestId('supervisor-state')).toHaveTextContent('Backing off')
+    const unhealthy = screen.getByRole('list', { name: 'Unhealthy plugin instances' })
+    expect(within(unhealthy).getAllByTestId('supervisor-state').map((chip) => chip.textContent)).toEqual(['Outcome unknown'])
+  })
+
   it('sends a plugin whose own report is degraded to its diagnostics', async () => {
     serveRollAlerts([])
     serveStatus([
@@ -198,7 +222,7 @@ describe('Plugins & workloads tab', () => {
   })
 
   it('sends a plugin whose pool is not connected to the Pools tab', async () => {
-    const message = "The pool 'attic' that runs this plugin is not connected. It has not connected since the backend started."
+    const message = "The pool 'attic' that runs this plugin is not connected."
     serveRollAlerts([])
     serveStatus([
       wireBox('plugins', 'Attention', '0 instances healthy · 1 unhealthy', {

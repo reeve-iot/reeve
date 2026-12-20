@@ -118,7 +118,7 @@ public sealed class PoolEgressAdmissionTests
 
         var call = rig.Backend.Calls.Should().ContainSingle().Subject;
         call.Request.Should().Be(new EgressAdmitRequest(rig.InstanceId, "xn--bcher-kva.test", 443));
-        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(rig.InstanceId)));
+        (call.Options with { Route = null }).Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(rig.InstanceId)));
     }
 
     [Fact]

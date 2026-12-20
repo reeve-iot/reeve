@@ -11,6 +11,7 @@ internal enum PooledBindingKind
 {
     Instance,
     Type,
+    Viewer,
 }
 
 [Flags]
@@ -18,6 +19,7 @@ internal enum BindingKinds
 {
     Instance = 1,
     Type = 2,
+    Viewer = 4,
     Any = Instance | Type,
 }
 
@@ -25,14 +27,7 @@ internal sealed record PooledRunContext(Guid OwnerUserId, Guid ExecutionId, Immu
 
 internal sealed class PooledBinding(PooledBindingKind kind, string pluginTypeId, Guid subjectId, PoolReplicaId replicaId, IPluginHostServices hostServices, PooledRunContext? run = null)
 {
-    private const int Started = 0;
-    private const int Starting = 1;
-    private const int Abandoned = 2;
-
     private readonly CancellationTokenSource ended = new();
-
-    private CancellationToken startToken;
-    private int state;
 
     public PooledBindingKind Kind { get; } = kind;
 
@@ -50,33 +45,7 @@ internal sealed class PooledBinding(PooledBindingKind kind, string pluginTypeId,
 
     public CancellationToken Ended => ended.Token;
 
-    public bool StartAbandoned
-    {
-        get
-        {
-            var current = Volatile.Read(ref state);
-            return current == Abandoned || (current == Starting && startToken.IsCancellationRequested);
-        }
-    }
-
-    public void BeginStart(CancellationToken cancellationToken)
-    {
-        startToken = cancellationToken;
-        Volatile.Write(ref state, Starting);
-    }
-
     public void End() => ended.Cancel();
-
-    public void EndStart()
-    {
-        if (startToken.IsCancellationRequested)
-        {
-            Volatile.Write(ref state, Abandoned);
-            throw new OperationCanceledException(startToken);
-        }
-
-        Interlocked.CompareExchange(ref state, Started, Starting);
-    }
 }
 
 internal sealed partial class PooledBindings
@@ -144,36 +113,25 @@ internal sealed partial class PooledBindings
         }
     }
 
-    public IReadOnlyList<Guid> UnbindReplica(PoolReplicaId replicaId)
+    public void UnbindViewers(PoolReplicaId replicaId)
     {
-        List<PooledBinding> removed = [];
-        lock (gate)
+        foreach (var binding in bindings.Values.Where(binding => binding.Kind == PooledBindingKind.Viewer && binding.ReplicaId == replicaId).ToList())
         {
-            foreach (var binding in bindings.Values.Where(binding => binding.ReplicaId == replicaId))
-            {
-                bindings.TryRemove(binding.BindingId, out _);
-                if (binding.Kind == PooledBindingKind.Instance)
-                {
-                    instanceBindings.TryRemove(KeyValuePair.Create(binding.SubjectId, binding));
-                }
-
-                removed.Add(binding);
-            }
+            Unbind(binding);
         }
-
-        foreach (var binding in removed)
-        {
-            End(binding);
-        }
-
-        return [.. removed.Where(binding => binding.Kind == PooledBindingKind.Instance).Select(binding => binding.SubjectId)];
     }
 
     public PooledBinding? Find(Guid bindingId, PoolReplicaId replicaId) =>
-        bindings.TryGetValue(bindingId, out var binding) && binding.ReplicaId == replicaId && !binding.StartAbandoned ? binding : null;
+        bindings.TryGetValue(bindingId, out var binding) && binding.ReplicaId == replicaId ? binding : null;
+
+    public PooledBinding? Find(Guid bindingId) =>
+        bindings.TryGetValue(bindingId, out var binding) ? binding : null;
 
     public PooledBinding? FindInstance(Guid instanceId, PoolReplicaId replicaId) =>
-        instanceBindings.TryGetValue(instanceId, out var binding) && binding.ReplicaId == replicaId && !binding.StartAbandoned ? binding : null;
+        instanceBindings.TryGetValue(instanceId, out var binding) && binding.ReplicaId == replicaId ? binding : null;
+
+    public PooledBinding? FindInstance(Guid instanceId) =>
+        instanceBindings.TryGetValue(instanceId, out var binding) ? binding : null;
 
     public IReadOnlyList<Guid> InstancesBoundTo(PoolReplicaId replicaId) =>
         instanceBindings.Values.Where(binding => binding.ReplicaId == replicaId).Select(binding => binding.SubjectId).ToList();

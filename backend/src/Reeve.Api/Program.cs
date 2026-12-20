@@ -36,6 +36,8 @@ using Reeve.Infrastructure.Automations;
 using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Bootstrap;
 using Reeve.Infrastructure.Cluster.HostWindow;
+using Reeve.Infrastructure.OrleansStore;
+using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.HealthChecks;
 using Reeve.Infrastructure.Devices;
@@ -370,8 +372,6 @@ builder.Services.AddSignalR().AddReeveRedisBackplane();
 builder.Services.AddHostedService<Reeve.Api.Workloads.WorkloadReauthSweepService>();
 builder.Services.AddSingleton<Reeve.Api.Flows.FlowSubmitRouter>();
 builder.Services.AddHostedService<Reeve.Api.Flows.FlowSubmitRelayHandlers>();
-builder.Services.AddSingleton<Reeve.Api.Automations.WorkflowDebugStartRouter>();
-builder.Services.AddHostedService<Reeve.Api.Automations.WorkflowDebugStartRelayHandler>();
 builder.Services.AddSingleton<IUserIdProvider, NameIdentifierUserIdProvider>();
 builder.Services.AddSingleton<IUserConnectionRegistry, UserConnectionRegistry>();
 builder.Services.AddSingleton<Reeve.Api.Hubs.CredentialConnectionRegistry>();
@@ -399,6 +399,8 @@ ManagedBootRefusal.Guard(
     ManagedBootRefusal.ExitsProcess(bootstrapOptions.WatchdogEnabled),
     Environment.Exit);
 E2ESurface.AddWhenDeclared(builder.Services, builder.Environment, AppContext.BaseDirectory);
+builder.Services.AddOrleansStore();
+builder.Services.AddPoolClusterStore();
 
 var startupWatchdog = new StartupWatchdog(TimeProvider.System);
 builder.Services.AddSingleton(startupWatchdog);
@@ -491,8 +493,10 @@ builder.Services.AddSingleton<IHostedService>(sp => ActivatorUtilities.CreateIns
     sp, bootStateAtStartup.ConsecutiveFailures));
 var app = builder.Build();
 
-static async Task InitializeDatabasesAsync(WebApplication host)
+static async Task InitializeDatabasesAsync(WebApplication host, OrleansStoreMode orleansMode = OrleansStoreMode.Install)
 {
+    var orleansStore = host.Services.GetRequiredService<OrleansStoreInstaller>();
+    await orleansStore.CheckReachableAsync();
     await StartupWindow.RunAsync(
         host.Services.GetRequiredService<IHostWindowCheck>(),
         async () => await host.Services.GetRequiredService<IClusterMigrationRunner>().MigrateAsync(),
@@ -502,6 +506,14 @@ static async Task InitializeDatabasesAsync(WebApplication host)
             var initializer = scope.ServiceProvider.GetRequiredService<ReeveDatabaseInitializer>();
             await initializer.InitializeAsync();
         });
+    Task orleansStep = orleansMode switch
+    {
+        OrleansStoreMode.Install => orleansStore.EnsureAsync(),
+        OrleansStoreMode.Verify => orleansStore.VerifyAsync(),
+        OrleansStoreMode.Skip => Task.CompletedTask,
+        _ => throw new ArgumentOutOfRangeException(nameof(orleansMode), orleansMode, null),
+    };
+    await orleansStep;
 }
 
 if (args.Contains(migrateOnlyFlag))
@@ -549,7 +561,7 @@ if (sweepReport is not null)
 {
     try
     {
-        Environment.Exit(await CompilationSweepCommand.RunAsync(app, InitializeDatabasesAsync, sweepReport));
+        Environment.Exit(await CompilationSweepCommand.RunAsync(app, host => InitializeDatabasesAsync(host, OrleansStoreMode.Skip), sweepReport));
     }
     catch (HostWindowRefusedException ex)
     {
@@ -630,6 +642,7 @@ try
             await StartupWindow.RunAsync(app.Services.GetRequiredService<IHostWindowCheck>(), null, null);
 
             await app.Services.EnsureWorkflowsDatabaseAsync(WorkflowDatabaseMode.VerifyOnly);
+            await app.Services.GetRequiredService<OrleansStoreInstaller>().VerifyAsync();
         }
     });
 }
@@ -768,7 +781,7 @@ app.MapHub<WorkflowExecutionHub>(WorkflowExecutionHub.Route, options => options.
 app.MapHub<AdminUpdatesHub>(AdminUpdatesHub.Route, options => options.Transports = HttpTransportType.WebSockets)
     .DisableRateLimiting();
 app.MapWorkloadGateway();
-app.MapPoolGateway();
+app.MapPoolCluster();
 app.MapMatterBridgeMedia();
 app.MapHub<WorkflowDebugHub>(WorkflowDebugHub.Route, options => options.Transports = HttpTransportType.WebSockets)
     .DisableRateLimiting();

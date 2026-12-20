@@ -30,12 +30,14 @@ public sealed class MetricsWireTests
             [new MetricPoint(1, tags, 7), new MetricPoint(2, [], 0.25)],
             [new MetricObservation(3, [new MetricSample(tags, 1.5), new MetricSample([], -2)]), new MetricObservation(3, [])],
             [2, 3],
-            4);
+            4,
+            Guid.Parse("00000000-0000-0000-0000-000000000009"));
 
         var json = JsonSerializer.Serialize(report, PoolPluginJson.Default.MetricsReport);
         var back = JsonSerializer.Deserialize(json, PoolPluginJson.Default.MetricsReport)!;
 
         back.Dropped.Should().Be(4);
+        back.Incarnation.Should().Be(report.Incarnation);
         back.Completed.Should().Equal(2, 3);
         back.Meters.Should().HaveCount(2);
         back.Meters.Select(meter => (meter.MeterId, meter.Name, meter.Version)).Should().Equal((1, "Reeve.Plugins.Demo", "1.2.3"), (2, "Reeve.Plugins.Other", null));

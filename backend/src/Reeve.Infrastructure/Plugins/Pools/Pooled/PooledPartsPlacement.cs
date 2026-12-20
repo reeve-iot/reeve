@@ -12,15 +12,16 @@ internal sealed class PooledPartsPlacement(
     public IReadOnlyList<PooledPartsType> Types() =>
         [.. registrar.Owners().Select(owner => new PooledPartsType(owner.PluginTypeId, owner.Version))];
 
-    public async Task VerifyInAsync(PoolReplica replica, string pluginTypeId, CancellationToken cancellationToken)
+    public async Task VerifyInAsync(string poolId, string pluginTypeId, CancellationToken cancellationToken)
     {
         var owner = registrar.CurrentOf(pluginTypeId)
             ?? throw new InvalidOperationException($"The plugin type '{pluginTypeId}' declares no parts in this process.");
-        await PooledPlugin.VerifyTypeInAsync(
-            replica, verification, hashes, owner.PluginTypeId, owner.Version, owner.AssemblyPath, owner.Declared, cancellationToken)
+        var assemblySha256 = await hashes.OfAsync(owner.AssemblyPath, cancellationToken).ConfigureAwait(false);
+        await verification.EnsureAsync(
+            poolId, new PooledTypeSource(owner.PluginTypeId, owner.Version, owner.AssemblyPath, assemblySha256, owner.Declared), cancellationToken)
             .ConfigureAwait(false);
     }
 
     public Task<bool> WouldRefuseForMissingProxyAddressAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken) =>
-        egress.WouldRefuseStartAsync(pluginTypeId, new PluginManifestPermissions([], [], [], []), poolId, cancellationToken);
+        egress.WouldRefuseStartAsync(pluginTypeId, registrar.CurrentOf(pluginTypeId)?.RequestedFallback, poolId, cancellationToken);
 }

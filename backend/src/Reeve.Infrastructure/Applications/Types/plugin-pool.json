@@ -22,6 +22,12 @@
           "memory": "1024Mi"
         }
       },
+      "network": {
+        "ports": [
+          { "name": "silo", "port": 11111, "protocol": "tcp" },
+          { "name": "gateway", "port": 30000, "protocol": "tcp" }
+        ]
+      },
       "volumes": [
         {
           "id": "files",
@@ -64,6 +70,8 @@
       "env": [
         { "name": "REEVE_POOL_URL", "from": "bootstrap:backendBaseUrl" },
         { "name": "REEVE_POOL_FILES_DIR", "from": "literal:/var/lib/reeve" },
+        { "name": "REEVE_POOL_SILO_PORT", "from": "literal:11111" },
+        { "name": "REEVE_POOL_GATEWAY_PORT", "from": "literal:30000" },
         { "name": "XDG_CACHE_HOME", "from": "literal:/tmp/.cache" }
       ],
       "extensions": {

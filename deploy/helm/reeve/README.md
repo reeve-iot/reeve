@@ -79,7 +79,31 @@ spec:
         - CREATE EXTENSION IF NOT EXISTS timescaledb
   storage:
     size: 20Gi
+  managed:
+    roles:
+      - name: reeve_orleans
+        ensure: present
+        login: true
+        passwordSecret:
+          name: reeve-orleans-role
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: reeve-orleans
+  namespace: reeve
+spec:
+  name: reeve_orleans
+  owner: reeve_orleans
+  template: template0
+  cluster:
+    name: reeve-db
 ```
+
+The managed role and the `Database` are the store of the plugin pools' Orleans clusters, a database of its own with its
+own role. Create the basic-auth Secret `reeve-orleans-role` (keys `username` and `password`) before you apply them;
+[the Orleans database](../../../docs/operations/helm-values.md#the-orleans-database) shows it and the other password
+sources.
 
 ```bash
 kubectl create namespace reeve
@@ -135,21 +159,16 @@ ingress:
           pathType: Prefix
         - path: /ws/workloads
           pathType: Prefix
-        - path: /ws/pools
-          pathType: Prefix
   tls:
     - secretName: reeve-tls
       hosts:
         - reeve.example.com
 ```
 
-`/hubs` carries the real-time connections, `/ws/workloads` the plugin workloads' gateway and `/ws/pools` the gateway of
-the plugin pools. The chart sends all three to the backend through a second Ingress with one-hour timeouts.
+`/hubs` carries the real-time connections and `/ws/workloads` the plugin workloads' gateway. The chart sends both to the backend through a second Ingress with one-hour timeouts.
 Without `/hubs`, the real-time connections go through the frontend and are cut at the ordinary 120-second Ingress
-timeout. Without `/ws/pools`, a pool's connection reaches the backend through the frontend's nginx, which proxies it
-with the long timeouts, one hop more. The frontend does not proxy `/ws/workloads`, so without that path workloads
-cannot connect. If your values keep their own `hosts[].paths`, add `/ws/pools` yourself so that the Ingress sends it
-straight to the backend.
+timeout. The frontend does not proxy `/ws/workloads`, so without that path workloads
+cannot connect.
 `values.example.yaml` next to the chart is a larger starting point.
 
 The values file sets no image tags. The chart runs the images of its own `appVersion`, so installing a newer chart
@@ -264,7 +283,12 @@ helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.1.0 \
   --set postgresql.external.existingSecret= \
   --set database.password.existingSecret.name=reeve-db-password \
   --set database.password.existingSecret.key=password \
+  --set postgresql.orleans.password.existingSecret=reeve-orleans-password \
   --set redis.builtin.enabled=false \
   --set redis.external.enabled=true \
   --set redis.external.host=redis.example.com
 ```
+
+The external server also needs the Orleans role and database (`CREATE ROLE reeve_orleans …; CREATE DATABASE
+reeve_orleans OWNER reeve_orleans TEMPLATE template0;`); `reeve-orleans-password` is the Secret that holds the role's
+password under the key `password`. See [the Orleans database](../../../docs/operations/helm-values.md#the-orleans-database).

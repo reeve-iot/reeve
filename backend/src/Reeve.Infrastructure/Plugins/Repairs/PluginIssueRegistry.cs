@@ -261,7 +261,7 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
                     auditPayload),
                 cancellationToken);
 
-            if (!folded)
+            if (!folded && alertBus is not null)
             {
                 var raised = new RepairsIssueRaisedEvent(
                     after.Id,
@@ -272,10 +272,7 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
                     after.Payload.FixHint,
                     after.Payload.RepairFlowId,
                     now);
-                if (alertBus is not null)
-                {
-                    await alertBus.PublishAsync(raised, cancellationToken);
-                }
+                await alertBus.PublishAsync(raised, cancellationToken);
             }
         }
         finally

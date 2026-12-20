@@ -4,7 +4,7 @@ public interface IPooledPartsPlacement
 {
     IReadOnlyList<PooledPartsType> Types();
 
-    Task VerifyInAsync(PoolReplica replica, string pluginTypeId, CancellationToken cancellationToken);
+    Task VerifyInAsync(string poolId, string pluginTypeId, CancellationToken cancellationToken);
 
     Task<bool> WouldRefuseForMissingProxyAddressAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken);
 }

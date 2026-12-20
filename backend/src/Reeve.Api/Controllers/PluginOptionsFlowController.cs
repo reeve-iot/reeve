@@ -17,10 +17,7 @@ namespace Reeve.Api.Controllers;
 [Route("api/plugins")]
 [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
 public sealed class PluginOptionsFlowController(
-    IConfigFlowOrchestrator orchestrator,
-    FlowSubmitRouter submitRouter,
-    IFlowStartPlacement startPlacement,
-    IInstalledPluginTypeResolver typeResolver) : ReeveControllerBase
+    IConfigFlowOrchestrator orchestrator) : ReeveControllerBase
 {
     /// <summary>Starts an options flow against an existing plugin instance. Returns the flow id and
     /// the first step to display.</summary>
@@ -38,16 +35,7 @@ public sealed class PluginOptionsFlowController(
         {
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
         }
-        var placement = await startPlacement.ForInstanceTypeAsync(instanceId, cancellationToken);
-        return PluginConfigFlowController.WithRetryAfter(Response, await submitRouter.StartAsync(
-            FlowSubmitRouter.ConfigFlowStart,
-            placement,
-            new FlowStartEnvelope<ConfigFlowStartCall>(userId, ConfigFlowStartCall.Options(instanceId), FlowSubmitRouter.PatTokenIdOf(User)),
-            FlowStartJsonContext.Config,
-            FlowSubmitRouter.TypeStartWait(typeResolver.CatchUpTimeout),
-            FlowSubmitRouter.StartNoAnswerText,
-            ct => StartHereAsync(orchestrator, userId, instanceId, HttpContext, ct),
-            cancellationToken));
+        return PluginConfigFlowController.WithRetryAfter(Response, await StartHereAsync(orchestrator, userId, instanceId, HttpContext, cancellationToken));
     }
 
     internal static async Task<ObjectResult> StartHereAsync(

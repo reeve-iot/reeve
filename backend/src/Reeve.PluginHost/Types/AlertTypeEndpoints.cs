@@ -16,12 +16,12 @@ internal sealed class AlertTypeEndpoints : IPoolTypeEndpoints
 {
     private readonly ConditionalWeakTable<PoolTypeScope, SubscriberSlot> slots = new();
 
-    public void Register(PoolSession session, PoolTypeHost types, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolTypeHost types, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
-        types.Handle(session, AlertTargets.Activate, json.AlertActivateRequest, empty, ActivateAsync);
-        types.Handle(session, AlertTargets.Deliver, json.AlertDeliveryRequest, empty, DeliverAsync);
+        types.Handle(handlers, AlertTargets.Activate, json.AlertActivateRequest, empty, ActivateAsync);
+        types.Handle(handlers, AlertTargets.Deliver, json.AlertDeliveryRequest, empty, DeliverAsync);
     }
 
     private async Task<PoolEmpty> ActivateAsync(PoolTypeScope scope, AlertActivateRequest request, CancellationToken cancellationToken)

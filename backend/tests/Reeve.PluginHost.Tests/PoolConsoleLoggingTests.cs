@@ -36,4 +36,27 @@ public sealed class PoolConsoleLoggingTests
         output.Contains("debug-line-of-the-plugin", StringComparison.Ordinal).Should().Be(written);
         output.Should().Contain("information-line-of-the-plugin");
     }
+
+    [Fact]
+    public void Orleans_is_written_at_warning_and_above_by_default_and_the_pool_at_information()
+    {
+        var captured = new StringWriter();
+        var original = Console.Error;
+        Console.SetError(captured);
+        try
+        {
+            using var factory = PoolConsoleLogging.Create(utcTimestamp: true);
+            factory.CreateLogger("Orleans.Runtime.Silo").LogInformation("orleans-information-line");
+            factory.CreateLogger("Orleans.Runtime.Silo").LogWarning("orleans-warning-line");
+            factory.CreateLogger("Reeve.PluginHost").LogInformation("pool-information-line");
+        }
+        finally
+        {
+            Console.SetError(original);
+        }
+
+        var output = captured.ToString();
+        output.Contains("orleans-information-line", StringComparison.Ordinal).Should().BeFalse();
+        output.Should().Contain("orleans-warning-line").And.Contain("pool-information-line");
+    }
 }

@@ -12,6 +12,8 @@ internal sealed class PluginFlows(
     PluginRegistry registry,
     IPluginInstanceManager instances) : IPluginFlows
 {
+    public bool IsPooled(string pluginTypeId) => PooledFactoryOf(pluginTypeId) is not null;
+
     public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(
         string pluginTypeId, IPluginFactory factory, Guid subjectId, CancellationToken cancellationToken) =>
         PooledFactoryOf(pluginTypeId) is { } type
@@ -58,7 +60,11 @@ internal sealed class PluginFlows(
             : inProcess.RepairSubmitAsync(pluginTypeId, stepId, answers, context, bound, cancellationToken);
 
     public IReadOnlyList<ActionEntry> Actions(Guid instanceId) =>
-        instances.GetLoadedOrRemotePlugin(instanceId) is PooledInstance ? pooled.Actions(instanceId) : inProcess.Actions(instanceId);
+        instances.GetLoadedOrRemotePlugin(instanceId) switch
+        {
+            PooledInstance => pooled.Actions(instanceId),
+            _ => inProcess.Actions(instanceId),
+        };
 
     public Task<FlowAnswer<ConfigFlowStep>> ActionStartAsync(Guid instanceId, string actionId, CancellationToken cancellationToken) =>
         instances.GetPlugin(instanceId) is PooledInstance

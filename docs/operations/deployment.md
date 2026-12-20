@@ -28,6 +28,7 @@ and a length of at least 32 characters, and the initial password for presence on
 | `Authentication:Jwt:SigningKey` | Signs the internal access-token envelope with HMAC-SHA256. At least 32 characters; `openssl rand -base64 64` gives a good one. Identical on every replica |
 | `BootstrapAdmin:InitialPassword` | The first administrator. Flagged must-change, so the first sign-in issues a password-change token rather than a session |
 | The database connection and its password | The only persistent store. PostgreSQL 18 or newer with TimescaleDB, with `transaction_timeout` and `statement_timeout` at 0 for the role, the database and the session (see below) |
+| `ConnectionStrings:Orleans` | A database of its own, with its own role, on the same PostgreSQL server ([the Orleans database](#the-orleans-database)) |
 | `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership, recovery and the workflow store. Required on every start, a single replica and `--migrate-only` included; a host without one exits before it is built. The chart sets it from the pod name and the migration Job uses `reeve-migrate`; Compose sets it already |
 | An MQTT broker, if an integration needs one | Reeve ships none. Run your own (any MQTT 3.1.1 or 5 broker) and name it in each MQTT plugin instance's settings. Sidecar workloads need none and must not be given broker credentials |
 
@@ -54,7 +55,7 @@ secret providers and GitOps annotations are all off.
 
 Leave the frontend's API base address empty so the single-page application calls the API on its own origin.
 
-The frontend container's nginx proxies `/api/`, `/hubs/` and `/ws/pools/` to `REEVE_BACKEND_UPSTREAM` (`host:port`,
+The frontend container's nginx proxies `/api/` and `/hubs/` to `REEVE_BACKEND_UPSTREAM` (`host:port`,
 `backend:8080` by default) and re-resolves that name every 5 seconds through the nameservers in the
 container's own `/etc/resolv.conf`, so a backend recreated on another address is reached again without
 restarting the frontend. The name is looked up through DNS only, never `/etc/hosts`: a backend known only
@@ -118,6 +119,37 @@ builds the backend image, is rendered by CI and started by hand only.
 It uses `deploy/.env`, creating it from `demo.env.example` when missing; `--no-build` skips the image
 build and `--keep` leaves the stack running.
 
+### The Orleans database
+
+The backend keeps the state of its plugin pools' Orleans clusters in a PostgreSQL database of its own, named by the
+required setting `ConnectionStrings:Orleans`. It never shares the application database, and its role has a password of
+its own, never the application's. The backend installs and replaces what the database holds (the tables of Orleans'
+PostgreSQL scripts and one version table) by itself at boot under the boot lock, so the database needs no backup and
+no migration. It refuses a database that holds an extension, a schema or a table that is not Orleans', so you create
+it empty from `template0`:
+
+```sql
+CREATE ROLE reeve_orleans LOGIN PASSWORD '<password>';
+CREATE DATABASE reeve_orleans OWNER reeve_orleans TEMPLATE template0;
+```
+
+Without a password in the connection string, set `Orleans:Password`; it accepts the same sources as the other secret
+settings (`Orleans__Password`, `_FILE` or `_REF`) and is merged into `ConnectionStrings:Orleans` only.
+
+The Compose stacks create the role and the database on the first start of an empty data volume with
+`deploy/postgres-init/10-orleans-database.sh`, which the database container runs from `/docker-entrypoint-initdb.d`
+(only that file is mounted, so TimescaleDB's own init scripts stay). The password is `secrets/orleans-password`, which
+`bootstrap-secrets.sh` writes beside `postgres-password`; the backends read it as `Orleans__Password_FILE`. An existing
+Compose volume is already initialised, so the script does not run: run `./scripts/bootstrap-secrets.sh`, create the role
+and the database once with the two statements above, for example with
+`docker compose exec timescaledb psql -U "$POSTGRES_USER" -d postgres`, using the content of
+`deploy/secrets/orleans-password` as the password, and restart the stack. On Helm the database is a CloudNativePG
+`Database` resource or the two statements on an external server ([database on Helm](helm-values.md#the-orleans-database)).
+
+A change of the Orleans package or of Reeve's store revision changes the store, and the release that carries it is a
+full stop ([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
+replicas are running refuses to change it.
+
 ### Two traps on Compose
 
 - **Point the database data directory at a subdirectory of the mount**, not at the mount root. The
@@ -180,7 +212,7 @@ secrets:
 ```
 
 - The stack reads `deploy/secrets/postgres-password`, `jwt-signing-key`, `bootstrap-admin-password`,
-  `oidc-state-signing-key`, `redis-password` and `cluster-ask-key`. The last one authenticates the requests replicas
+  `oidc-state-signing-key`, `redis-password`, `orleans-password` and `cluster-ask-key`. The last one authenticates the requests replicas
   send each other through Redis; every backend reads the same file, and the upgrade that introduces it on a running
   multi-replica stack is in [upgrading](upgrading.md#introducing-the-cluster-ask-key). The database password file is
   shared by PostgreSQL and the backend; the backend receives a non-secret connection string plus
@@ -440,13 +472,15 @@ either end.
 | Media plane workload pod | Cluster DNS | UDP and TCP 53 | The media plane application is deployed |
 | Viewers and cameras | Media plane workload pod | 8189, UDP and TCP, from any source | The media plane application is deployed and published |
 | Media plane workload pod | Cameras and STUN servers | Addresses and ports your plugins and the plane's `stunUrls` choose; STUN queries are UDP egress and the answers return on 8189 | The media plane application is deployed |
-| Pool workload pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend that holds the pool's session | A pool is deployed |
+| Pool workload pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend replica that holds the binding | A pool is deployed |
+| Backend pods | Pool workload pods | TCP 30000, the pool's Orleans gateway port | A pool is deployed |
+| Pool workload pods | Pool workload pods of the same pool | TCP 11111, the silo port, and TCP 30000, the gateway port | A pool is deployed |
 | Pool workload pods | Cluster DNS | UDP and TCP 53 | A pool is deployed |
 | Pool workload pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | A pool is deployed |
 | Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
 
-Nothing dials the pool pods. The proxy listens on every address of each backend pod and a pool dials the pod address of
-the backend that holds its session, so the pool hop is to a backend pod's address on the proxy port, not to the backend
+The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other's silo and gateway ports; both ports speak mTLS ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports)). The proxy listens on every address of each backend pod and a pool dials the pod address of
+the backend replica that holds the binding, so the pool hop is to a backend pod's address on the proxy port, not to the backend
 Service, which does not carry the port. A host-network pod (the Matter bridge, a host-network adapter) egresses from the
 node's own namespace, and pod-selector rules do not cover it. The chart ships no policy and sets none.
 
@@ -484,7 +518,7 @@ spec:
           port: 6379
 ```
 
-Allow the workload pods to reach only the backend and DNS, and nothing to reach them. It assumes a workloads namespace
+Allow the workload pods to reach only the backend and DNS, and accept no connection, which also blocks the backend's calls to the pools' gateway port: the pool policy below opens that port and the pool rows of the table above add the rest. It assumes a workloads namespace
 of its own, `reeve-workloads` here, with the release in `my-namespace`, and selects every pod in it: the pools, so every native plugin runs under it, and
 the sidecar workloads. It cuts off every socket a plugin or a sidecar opens itself to a device or service on the site
 network, and any name server other than the cluster's: what such a plugin needs has to go through the backend's egress
@@ -528,10 +562,12 @@ spec:
           port: 53
 ```
 
-Select the pool alone and give it the egress it needs. A pool dials the backend pods' port and the backend's egress
-proxy (`backend.poolEgressProxy.port`, 1080 by default) on the pod address of the backend that holds its session, cluster
-DNS, and every device and MQTT broker its plugins talk to directly, so a default-deny installation adds a rule for each
-of them: the example opens the MQTT ports to a broker address and leaves the plugins' device ports to you.
+Select the pool alone and give it the traffic it needs. A pool dials the backend pods' port and the backend's egress
+proxy (`backend.poolEgressProxy.port`, 1080 by default) on the pod address of the backend replica that holds the
+binding, cluster DNS, the silo and gateway ports of the other pool pods, and every device and MQTT broker its plugins
+talk to directly, so a default-deny installation adds a rule for each of them: the example opens the MQTT ports to a
+broker address and leaves the plugins' device ports to you. It accepts the backend pods on the gateway port and the
+other pool pods on both ports; the pool's certificates keep the pods of another pool out.
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -547,7 +583,40 @@ spec:
   policyTypes:
     - Ingress
     - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: my-namespace
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: reeve
+              app.kubernetes.io/instance: my-release
+              app.kubernetes.io/component: backend
+      ports:
+        - protocol: TCP
+          port: 30000
+    - from:
+        - podSelector:
+            matchLabels:
+              reeve-iot.dev/module: plugin-pool
+              reeve-iot.dev/workload: plugin-pool
+      ports:
+        - protocol: TCP
+          port: 11111
+        - protocol: TCP
+          port: 30000
   egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              reeve-iot.dev/module: plugin-pool
+              reeve-iot.dev/workload: plugin-pool
+      ports:
+        - protocol: TCP
+          port: 11111
+        - protocol: TCP
+          port: 30000
     - to:
         - namespaceSelector:
             matchLabels:
@@ -621,8 +690,8 @@ WebSocket session, not a broker topic.
 ### Ingress
 
 The chart renders two Ingress objects, because ingress-nginx reads timeouts per Ingress: one for the
-application and `/api`, one for `/hubs`, `/ws/workloads` and `/ws/pools`, which stay open for hours. A path without a
-`service` sends the backend-owned prefixes (`/api`, `/hubs`, `/ws/workloads`, `/ws/pools`) to the backend and
+application and `/api`, one for `/hubs` and `/ws/workloads`, which stay open for hours. A path without a
+`service` sends the backend-owned prefixes (`/api`, `/hubs`, `/ws/workloads`) to the backend and
 everything else to the frontend. Your `ingress.annotations` win on both.
 
 - **No session affinity is needed, but WebSocket upgrades are.** Clients open the hub WebSocket without a

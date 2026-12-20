@@ -27,7 +27,8 @@ public sealed record ComposedPluginHealth(
     string? ReplicaId,
     PluginHealthCause Cause = PluginHealthCause.Plugin,
     bool SessionLost = false,
-    DateTimeOffset? ReportedAtUtc = null);
+    DateTimeOffset? ReportedAtUtc = null,
+    string? SupervisorState = null);
 
 public interface IPluginHealthView
 {
@@ -45,7 +46,6 @@ public sealed partial class PluginHealthView(
     TimeProvider time,
     PoolAbsenceRule poolAbsence,
     PoolFailures poolFailures,
-    IPoolAlertFacts poolFacts,
     ILogger<PluginHealthView> logger) : IPluginHealthView
 {
     public const string DisabledMessage = "The instance is disabled.";
@@ -68,9 +68,9 @@ public sealed partial class PluginHealthView(
             ? await ReadLiveReportAsync(enabled, cancellationToken).ConfigureAwait(false)
             : PublishedHealthOf(read);
         var reportTimes = read is null ? null : ReportTimesOf(read);
-        var awayPools = read is null ? null : await ReadAwayPoolsAsync(read, cancellationToken).ConfigureAwait(false);
         var rowsByInstance = await ReadRowsAsync(enabled, cancellationToken).ConfigureAwait(false);
         var standingFaults = live ? plugins.StandingFaults().ToDictionary(fault => fault.InstanceId) : null;
+        var poolsLost = read is null ? null : PoolsLostOnEveryReplica(read);
         foreach (var instance in enabled)
         {
             var reports = ReportsOf(published, instance.Id);
@@ -85,38 +85,33 @@ public sealed partial class PluginHealthView(
                 rows.Select(row => new WorkloadHealthFact(row.WorkloadId, row.State, row.StateMessage)).ToArray(),
                 new SessionFact(session.Reading, session.SessionRows.Select(row => row.State).ToArray()),
                 awaitingFirstReport: picked.ReplicaId is null && time.GetUtcNow() - instance.UpdatedAtUtc < FirstReportGrace,
-                poolNotRunningText: PoolNotRunningText(instance, standingFaults, awayPools));
+                poolNotRunningText: PoolNotRunningText(instance, standingFaults, poolsLost));
         }
 
         return result;
     }
 
-    private string? PoolNotRunningText(
-        PluginInstance instance, Dictionary<Guid, StandingPluginFault>? standingFaults, IReadOnlySet<string>? awayPools)
+    private static HashSet<string> PoolsLostOnEveryReplica(ReplicaRoster read)
+    {
+        var serving = read.Reports.Values.Where(report => !report.SafeMode).ToArray();
+        if (serving.Length == 0)
+            return [];
+        return serving
+            .Select(report => (report.PoolClientFaults ?? []).Select(fault => fault.PoolId).ToHashSet(StringComparer.Ordinal))
+            .Aggregate((common, next) => { common.IntersectWith(next); return common; });
+    }
+
+    private string? PoolNotRunningText(PluginInstance instance, Dictionary<Guid, StandingPluginFault>? standingFaults, HashSet<string>? poolsLost)
     {
         if (poolAbsence.IsUnplaced(instance.PluginTypeId))
             return PooledCallFailures.TypeUnplacedText(instance.PluginTypeId);
         if (standingFaults is not null)
             return poolAbsence.Of(instance.PluginTypeId, standingFaults.GetValueOrDefault(instance.Id)) is { } absence
-                ? poolFailures.PoolNotRunningHealth(absence.PoolId, absence.Presence)
+                ? poolFailures.PoolNotRunningHealth(absence.PoolId)
                 : null;
-        return awayPools is not null && poolAbsence.PooledPoolOf(instance.PluginTypeId) is { } poolId && awayPools.Contains(poolId)
-            ? poolFailures.NoReplicaHostsHealth(poolId)
+        return poolsLost is not null && poolAbsence.PooledPoolOf(instance.PluginTypeId) is { } poolId && poolsLost.Contains(poolId)
+            ? poolFailures.PoolNotRunningHealth(poolId)
             : null;
-    }
-
-    private async Task<IReadOnlySet<string>?> ReadAwayPoolsAsync(ReplicaRoster read, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var facts = await poolFacts.ReadAsync(cancellationToken).ConfigureAwait(false);
-            return ClusterPoolAbsence.Of(facts, read, time.GetUtcNow()).Select(away => away.PoolId).ToHashSet(StringComparer.Ordinal);
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "The pools could not be read; no instance reads a pool as its cause.");
-            return null;
-        }
     }
 
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<PluginInstanceHealthStatus>>> ReadLiveReportAsync(
@@ -218,7 +213,7 @@ public sealed record SessionFact(AdapterSessionReading Reading, IReadOnlyList<Wo
 
 public static class PluginHealthComposition
 {
-    public readonly record struct PickedReport(string? ReplicaId, PluginHealthStatus Status, string? Message, DateTimeOffset? ReportedAtUtc = null);
+    public readonly record struct PickedReport(string? ReplicaId, PluginHealthStatus Status, string? Message, DateTimeOffset? ReportedAtUtc = null, string? SupervisorState = null);
 
     public const string NoReportMessage = "No replica reports this instance running yet.";
 
@@ -239,7 +234,8 @@ public static class PluginHealthComposition
         var reports = reportsByReplica
             .Select(pair => new PickedReport(
                 pair.Key, Parse(pair.Value.Status), pair.Value.Message,
-                reportTimes is not null && reportTimes.TryGetValue(pair.Key, out var reportedAt) ? reportedAt : null))
+                reportTimes is not null && reportTimes.TryGetValue(pair.Key, out var reportedAt) ? reportedAt : null,
+                pair.Value.SupervisorState))
             .OrderByDescending(report => Rank(report.Status))
             .ThenBy(report => report.ReplicaId, StringComparer.Ordinal)
             .ToArray();
@@ -280,14 +276,14 @@ public static class PluginHealthComposition
         }
 
         if (poolNotRunningText is not null && report.Status is PluginHealthStatus.Faulted or PluginHealthStatus.Unhealthy or PluginHealthStatus.Unknown)
-            return new ComposedPluginHealth(PluginHealthStatus.Faulted, poolNotRunningText, null, PluginHealthCause.Pool, sessionLost);
+            return new ComposedPluginHealth(PluginHealthStatus.Faulted, poolNotRunningText, null, PluginHealthCause.Pool, sessionLost, SupervisorState: report.SupervisorState);
 
         var replicaId = cause == PluginHealthCause.Plugin ? report.ReplicaId : null;
         var reportedAt = replicaId is null ? null : report.ReportedAtUtc;
         if (reasons.Count == 0)
-            return new ComposedPluginHealth(status, report.Message, replicaId, cause, sessionLost, reportedAt);
+            return new ComposedPluginHealth(status, report.Message, replicaId, cause, sessionLost, reportedAt, report.SupervisorState);
         var own = string.IsNullOrWhiteSpace(report.Message) ? "" : $" Plugin: {report.Message}";
-        return new ComposedPluginHealth(status, string.Join(' ', reasons) + own, replicaId, cause, sessionLost, reportedAt);
+        return new ComposedPluginHealth(status, string.Join(' ', reasons) + own, replicaId, cause, sessionLost, reportedAt, report.SupervisorState);
     }
 
     private static PluginHealthStatus? StatusFromWorkloads(int workloadCount, WorkloadInstanceState? aggregate) =>

@@ -56,15 +56,15 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
         }
     }
 
-    public void Register(PoolSession session, PoolTypeHost types, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolTypeHost types, PoolInstanceHost instances)
     {
         var empty = PoolProtocolJson.Default.PoolEmpty;
         var answer = TypeProbeJson.Default.ProbeAnswer;
-        types.Handle(session, Probe, empty, answer, async (scope, _, token) =>
+        types.Handle(handlers, Probe, empty, answer, async (scope, _, token) =>
             new ProbeAnswer((string)(await scope.Type.RegistrationsAsync<IServiceProvider>(token)).Single().GetService(typeof(string))!));
-        types.Handle(session, Refusing, empty, answer, async (scope, _, token) =>
+        types.Handle(handlers, Refusing, empty, answer, async (scope, _, token) =>
             new ProbeAnswer((await scope.Type.RegistrationsAsync<IComparable>(token)).Count.ToString(CultureInfo.InvariantCulture)));
-        types.Handle(session, ParkingRegistration, empty, answer, async (scope, _, token) =>
+        types.Handle(handlers, ParkingRegistration, empty, answer, async (scope, _, token) =>
         {
             ParkingReadsStarted.Release();
             try
@@ -76,11 +76,11 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
                 ParkingReadEnded.TrySetResult();
             }
         });
-        types.Handle(session, FlakyRegistration, empty, answer, async (scope, _, token) =>
+        types.Handle(handlers, FlakyRegistration, empty, answer, async (scope, _, token) =>
             new ProbeAnswer((await scope.Type.RegistrationsAsync<ICustomFormatter>(token)).Count.ToString(CultureInfo.InvariantCulture)));
-        types.Handle(session, KnowsInstance, PoolPluginJson.Default.InstanceRef, answer, (_, request, _) =>
+        types.Handle(handlers, KnowsInstance, PoolPluginJson.Default.InstanceRef, answer, (_, request, _) =>
             Task.FromResult(new ProbeAnswer(instances.InstanceIds.Contains(request.InstanceId).ToString())));
-        types.Handle(session, Factory, empty, answer, async (scope, _, token) =>
+        types.Handle(handlers, Factory, empty, answer, async (scope, _, token) =>
         {
             var factory = await scope.Type.FactoryAsync(token);
             lock (factories)
@@ -95,14 +95,14 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
                 return new ProbeAnswer(index.ToString(CultureInfo.InvariantCulture));
             }
         });
-        types.Handle(session, Park, empty, empty, async (_, _, _) =>
+        types.Handle(handlers, Park, empty, empty, async (_, _, _) =>
         {
             ParksEntered.Release();
             await Parking!.PassAsync();
             return new PoolEmpty();
         });
         types.Handle(
-            session,
+            handlers,
             Fault,
             empty,
             empty,
@@ -112,12 +112,12 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
                 Interlocked.Increment(ref faultMappings);
                 return exception is InvalidOperationException ? new PoolCallException("mapped_code", "mapped " + exception.Message) : null;
             });
-        types.Handle(session, Own, answer, empty, async (scope, request, _) =>
+        types.Handle(handlers, Own, answer, empty, async (scope, request, _) =>
         {
             await scope.OwnAsync(new OwnedProbe(request.Text, scope.HostServices, disposed, () => OwnDispose));
             return new PoolEmpty();
         });
-        types.Handle(session, OwnLate, empty, answer, async (scope, _, _) =>
+        types.Handle(handlers, OwnLate, empty, answer, async (scope, _, _) =>
         {
             await Parking!.PassAsync();
             try
@@ -130,15 +130,15 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
                 return new ProbeAnswer("refused");
             }
         });
-        session.Handle(ViewContract, PoolPluginJson.Default.InstanceRef, answer, (request, _, _) =>
+        handlers.Handle(ViewContract, PoolPluginJson.Default.InstanceRef, answer, (request, _, _) =>
             Task.FromResult(new ProbeAnswer(instances.ContractOf<IPluginViewProvider>(request.InstanceId).GetType().Name)));
-        types.Handle(session, Types, empty, answer, async (scope, _, token) => TypesAnswer(await scope.Type.TypesAsync<ISystemAlertSubscriber>(token)));
-        types.Handle(session, ParkedTypes, empty, answer, async (scope, _, token) =>
+        types.Handle(handlers, Types, empty, answer, async (scope, _, token) => TypesAnswer(await scope.Type.TypesAsync<ISystemAlertSubscriber>(token)));
+        types.Handle(handlers, ParkedTypes, empty, answer, async (scope, _, token) =>
         {
             await Parking!.PassAsync();
             return TypesAnswer(await scope.Type.TypesAsync<ICustomFormatter>(token));
         });
-        types.Handle(session, ParkedRegistration, empty, answer, async (scope, _, token) =>
+        types.Handle(handlers, ParkedRegistration, empty, answer, async (scope, _, token) =>
         {
             await Parking!.PassAsync();
             return new ProbeAnswer((await scope.Type.RegistrationsAsync<IFormatProvider>(token)).Count.ToString(CultureInfo.InvariantCulture));

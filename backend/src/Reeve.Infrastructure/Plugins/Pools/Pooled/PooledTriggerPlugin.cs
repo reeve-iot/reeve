@@ -1,5 +1,6 @@
 using Reeve.Infrastructure.Automations;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -25,7 +26,31 @@ internal sealed class PooledTriggerPlugin(
     private int lost;
     private int disposalStarted;
 
-    public bool IsLost => Volatile.Read(ref lost) != 0 || (Volatile.Read(ref retired) == 0 && scope is { IsRunning: false });
+    public async Task<bool> IsLostAsync(CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref lost) != 0)
+        {
+            return true;
+        }
+
+        if (Volatile.Read(ref retired) != 0)
+        {
+            return false;
+        }
+
+        if (scope is not { } current)
+        {
+            return false;
+        }
+
+        if (MovedFrom(current) || await current.ProbeAsync(cancellationToken).ConfigureAwait(false) == ScopeState.Gone)
+        {
+            Volatile.Write(ref lost, 1);
+            return true;
+        }
+
+        return false;
+    }
 
     public async Task StartAsync(TriggerContext context, CancellationToken cancellationToken)
     {
@@ -34,43 +59,15 @@ internal sealed class PooledTriggerPlugin(
             throw new InvalidOperationException("The trigger was started already.");
         }
 
-        var poolId = PoolOf() ?? throw PooledCallFailures.TypeUnplaced(owner.PluginTypeId);
-        if (services.Replicas.TryGetLocal(poolId) is null)
-        {
-            if (await services.Refusals.ForPooledTypeAsync(owner.PluginTypeId, poolId, cancellationToken).ConfigureAwait(false) is { } refusal)
-            {
-                throw PooledCallFailures.NotPoolHost(refusal);
-            }
-
-            services.Arms.AwaitReplica(poolId);
-            throw services.Failures.PoolNotRunning(poolId);
-        }
-
         var triggerId = TriggerIdOf(config);
         var logger = services.Loggers.CreateLogger($"WorkflowTrigger.{owner.PluginTypeId}");
-        PooledScope opened;
-        try
-        {
-            opened = await services.Scopes
-                .OpenAsync(owner.ScopeRequest(triggerId, new PooledTriggerHostServices(triggerId, logger)), cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (PooledPluginCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)
-        {
-            AwaitReplica();
-            throw;
-        }
-        catch (PooledPluginCallException exception) when (PooledCallFailures.MetNoPoolAtOpen(exception))
-        {
-            AwaitReplica();
-            throw services.Failures.PoolNotRunning(poolId);
-        }
-
+        var opened = await services.Scopes
+            .OpenAsync(owner.ScopeRequest(triggerId, new PooledTriggerHostServices(triggerId, logger)) with { Kind = ScopeKind.Trigger }, cancellationToken)
+            .ConfigureAwait(false);
         scope = opened;
         var bound = services.Bindings.Find(opened.BindingId, opened.ReplicaId);
         if (bound is null)
         {
-            AwaitReplica();
             ObserveDisposal();
             throw services.Failures.PoolNotRunning(opened.PoolId);
         }
@@ -92,15 +89,10 @@ internal sealed class PooledTriggerPlugin(
                 PoolDeadlines.Call,
                 cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception)
+        catch
         {
             Retire();
             ObserveDisposal();
-            if (exception is PooledPluginCallException { Code: PoolCallCodes.SessionEnded } || !opened.IsRunning)
-            {
-                AwaitReplica();
-            }
-
             throw;
         }
     }
@@ -114,7 +106,7 @@ internal sealed class PooledTriggerPlugin(
         }
 
         held.MarkStopped();
-        if (!current.IsRunning)
+        if (Volatile.Read(ref lost) != 0 || !current.IsRunning)
         {
             return;
         }
@@ -145,15 +137,8 @@ internal sealed class PooledTriggerPlugin(
             ? triggerId
             : throw new InvalidOperationException("The trigger configuration carries no trigger id.");
 
-    private string? PoolOf() => services.Assignments.PoolOf(owner.PluginTypeId);
-
-    private void AwaitReplica()
-    {
-        if (PoolOf() is { } poolId)
-        {
-            services.Arms.AwaitReplica(poolId);
-        }
-    }
+    private bool MovedFrom(PooledScope current) =>
+        services.Assignments.PoolOf(owner.PluginTypeId) is { } placed && !string.Equals(placed, current.PoolId, StringComparison.Ordinal);
 
     private void OnEnded()
     {
@@ -163,7 +148,6 @@ internal sealed class PooledTriggerPlugin(
         }
 
         Volatile.Write(ref lost, 1);
-        AwaitReplica();
     }
 
     private void Retire()

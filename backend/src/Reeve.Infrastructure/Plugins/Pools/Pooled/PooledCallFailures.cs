@@ -1,4 +1,3 @@
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -35,33 +34,12 @@ internal static class PooledCallFailures
         exception is PooledPluginCallException { Code: PoolCallCodes.SessionEnded or PluginCallCodes.PoolNotRunning };
 
     public static bool MetPoolAbsence(Exception exception) =>
-        IsNotPoolHost(exception) || MetNoPoolOrLostIt(exception) || MetForwardTransient(exception);
-
-    private static bool MetForwardTransient(Exception exception) =>
-        exception is PooledPluginCallException
-        {
-            Code: PoolForwardCodes.Gone or PoolForwardCodes.NotHost or PoolForwardCodes.HostFenced or PoolForwardCodes.NotAdmitted
-                or PoolForwardCodes.NotTaken or PoolForwardCodes.BuildMismatch
-        };
+        MetNoPoolOrLostIt(exception);
 
     public static bool MetNoPoolAtOpen(Exception exception) =>
         MetNoPool(exception) && exception is PooledPluginCallException { VerificationProblem: null };
 
-    public static PooledPluginCallException NotPoolHost(PoolHostRefusal refusal) =>
-        PooledPluginCallException.OfNotPoolHost(refusal.Message, refusal.NamesOtherHost);
-
-    public static bool IsNotPoolHost(Exception exception) =>
-        exception is PooledPluginCallException { Code: PoolHostRefusal.Code };
-
     public static PooledPluginCallException Malformed(string message) => new(PoolCallCodes.MalformedResponse, message);
-
-    public static PooledPluginCallException PoolNotConnectedForStart(string pluginTypeId, string poolId) =>
-        new(
-            PluginCallCodes.PoolNotRunning,
-            $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is {PoolFailures.NotConnectedWords} ({PluginCallCodes.PoolNotRunning}).")
-        {
-            AwayPoolId = poolId, Absence = PoolFailures.NotConnectedWords,
-        };
 
     public static PooledPluginCallException ProxyAddressMissing(string pluginTypeId, string poolId) =>
         new(

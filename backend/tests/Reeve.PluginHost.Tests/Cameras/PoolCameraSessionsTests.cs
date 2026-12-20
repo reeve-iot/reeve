@@ -22,8 +22,8 @@ public sealed class PoolCameraSessionsTests
         return instance;
     }
 
-    private static Task<WebRtcOpenAnswer> OpenAsync(PoolRig rig, Guid instance, string source, Guid session, CancellationToken cancellationToken = default) =>
-        rig.CallAsync(CameraTargets.Open, new WebRtcOpenRequest(instance, source, session), PoolPluginJson.Default.WebRtcOpenRequest, PoolPluginJson.Default.WebRtcOpenAnswer, null, cancellationToken);
+    private static Task<WebRtcOpenAnswer> OpenAsync(PoolRig rig, Guid instance, string source, Guid session, CancellationToken cancellationToken = default, string? viewerHome = null) =>
+        rig.CallAsync(CameraTargets.Open, new WebRtcOpenRequest(instance, source, session, Guid.NewGuid(), viewerHome), PoolPluginJson.Default.WebRtcOpenRequest, PoolPluginJson.Default.WebRtcOpenAnswer, null, cancellationToken);
 
     private static Task<PoolEmpty> SendAsync(PoolRig rig, Guid instance, Guid session, SignalWire signal) =>
         rig.CallAsync(CameraTargets.Send, new WebRtcSendRequest(instance, session, signal), PoolPluginJson.Default.WebRtcSendRequest, PoolProtocolJson.Default.PoolEmpty, null, CancellationToken.None);
@@ -244,6 +244,36 @@ public sealed class PoolCameraSessionsTests
         open.Code.Should().Be(PluginCallCodes.SessionUnknown);
         probe.Lines().Count(line => line == "webrtc-disposed:inside").Should().Be(1);
         send.Code.Should().Be(PluginCallCodes.SessionUnknown);
+    }
+
+    [Theory]
+    [InlineData(PluginCallCodes.InstanceUnknown)]
+    [InlineData(PoolCallCodes.SessionEnded)]
+    public async Task A_viewer_binding_or_a_viewer_home_the_backend_lost_ends_the_session_in_the_pool(string refusal)
+    {
+        await using var rig = await PoolRig.StartAsync();
+        rig.SignalRefusal = _ => refusal;
+        var probe = rig.NewProbe();
+        var instance = await CreatedAsync(rig, probe);
+
+        var open = await Assert.ThrowsAsync<PoolCallException>(() => OpenAsync(rig, instance, "inside", Guid.NewGuid(), viewerHome: "backend-b")).WaitAsync(HangGuard);
+        await Guarded.For(probe.WaitForLineAsync("webrtc-disposed:inside"), "the session of the lost viewer to be disposed");
+
+        open.Code.Should().Be(PluginCallCodes.SessionUnknown);
+    }
+
+    [Fact]
+    public async Task A_refusal_that_a_session_without_a_viewer_home_gets_as_instance_unknown_leaves_the_session_open()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        rig.SignalRefusal = _ => PluginCallCodes.InstanceUnknown;
+        var probe = rig.NewProbe();
+        var instance = await CreatedAsync(rig, probe);
+
+        var answer = await OpenedAsync(rig, instance, "inside", Guid.NewGuid());
+
+        answer.Opened.Should().BeTrue();
+        probe.Lines().Should().NotContain("webrtc-disposed:inside");
     }
 
     [Fact]

@@ -95,6 +95,7 @@ public sealed class PluginTypeRequiresConsentTests
             Guid.NewGuid(), publisher, "1.0.0", DateTimeOffset.UnixEpoch,
             ManifestFor("acme.thermostat", "1.0.0"),
             "https://example.invalid/acme-thermostat-1.0.0.zip", Sha256, isYanked: false, DateTimeOffset.UnixEpoch));
+        db.PluginInstallations.Add(new PluginInstallation(publisher, "acme.thermostat", "1.0.0", Guid.Empty, DateTimeOffset.UnixEpoch));
         db.PluginGrants.Add(new PluginGrant(
             publisher, "acme.thermostat", Array.Empty<string>(), Array.Empty<string>(),
             Array.Empty<string>(), DateTimeOffset.UnixEpoch));
@@ -121,43 +122,6 @@ public sealed class PluginTypeRequiresConsentTests
         var types = await CreateService(db, view).GetPluginTypesAsync(Guid.NewGuid(), CancellationToken.None);
 
         types.Should().ContainSingle(t => t.PluginTypeId == "acme.thermostat");
-    }
-
-    [Fact]
-    public async Task A_pooled_type_with_a_start_step_is_listed_as_supporting_the_config_flow() =>
-        (await ListedPooledTypeAsync(supportsConfigFlow: true)).SupportsConfigFlow.Should().BeTrue();
-
-    [Fact]
-    public async Task A_pooled_type_without_a_start_step_is_listed_without_the_config_flow() =>
-        (await ListedPooledTypeAsync(supportsConfigFlow: false)).SupportsConfigFlow.Should().BeFalse();
-
-    [Fact]
-    public async Task A_pooled_type_answers_its_pool_and_another_type_none()
-    {
-        await using var rig = await PooledRig.StartAsync();
-        rig.Assignments.Assign(PooledRig.FixtureTypeId, "edge");
-        await using var db = new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>()
-                .UseInMemoryDatabase($"requires-consent-{Guid.NewGuid():N}").Options);
-
-        var pooled = await CreateService(db, factory: rig.FactoryOf(rig.Descriptor)).GetPluginTypesAsync(Guid.NewGuid(), CancellationToken.None);
-        var native = await CreateService(db).GetPluginTypesAsync(Guid.NewGuid(), CancellationToken.None);
-
-        pooled.Single(type => type.PluginTypeId == PooledRig.FixtureTypeId).PoolId.Should().Be("edge");
-        native.Single(type => type.PluginTypeId == "acme.thermostat").PoolId.Should().BeNull();
-    }
-
-    private static async Task<PluginTypeResponse> ListedPooledTypeAsync(bool supportsConfigFlow)
-    {
-        await using var rig = await PooledRig.StartAsync();
-        var descriptor = rig.Descriptor with { Factory = rig.Descriptor.Factory! with { SupportsConfigFlow = supportsConfigFlow } };
-        await using var db = new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>()
-                .UseInMemoryDatabase($"requires-consent-{Guid.NewGuid():N}").Options);
-
-        var types = await CreateService(db, factory: rig.FactoryOf(descriptor)).GetPluginTypesAsync(Guid.NewGuid(), CancellationToken.None);
-
-        return types.Single(type => type.PluginTypeId == PooledRig.FixtureTypeId);
     }
 
     private static string ManifestFor(string pluginTypeId, string version) =>
@@ -218,8 +182,7 @@ public sealed class PluginTypeRequiresConsentTests
             distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(),
-            poolHostRefusals: FixedPoolHostRefusals.Never());
+            flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>());
     }
 
     private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>

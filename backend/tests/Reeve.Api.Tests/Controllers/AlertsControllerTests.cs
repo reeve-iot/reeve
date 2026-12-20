@@ -28,6 +28,7 @@ public sealed class AlertsControllerTests
     private readonly IAlertQuery query = Substitute.For<IAlertQuery>();
     private readonly IAlertRegistry registry = Substitute.For<IAlertRegistry>();
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
+    private readonly IPluginInstanceManager plugins = Substitute.For<IPluginInstanceManager>();
 
     private AlertsController Controller(params string[] permissions)
     {
@@ -42,7 +43,7 @@ public sealed class AlertsControllerTests
         var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused").Options);
         return new AlertsController(query, new AlertActionService(query, registry, audit, clock), db,
-            Substitute.For<IRuntimeSettingsStore>(), Substitute.For<IPluginInstanceManager>(), audit)
+            Substitute.For<IRuntimeSettingsStore>(), plugins, audit)
         {
             ControllerContext = new ControllerContext
             {
@@ -107,6 +108,26 @@ public sealed class AlertsControllerTests
         ((AlertListResponse)((OkObjectResult)viewOnly.Result!).Value!).Items.Single().CanAct.Should().BeFalse();
         ((AlertListResponse)((OkObjectResult)withAct.Result!).Value!).Items.Single().CanAct.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task An_alert_of_a_supervised_instance_offers_its_repair_flow_as_one_of_another_instance_does()
+    {
+        var supervised = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        plugins.IsSupervised(supervised).Returns(true);
+        query.ListAsync(Arg.Any<AlertViewer>(), Arg.Any<AlertListQuery>(), Arg.Any<CancellationToken>())
+            .Returns(new AlertPage([Repairable(supervised), Repairable(other)], 2, 2, 0));
+
+        var result = await Controller(PermissionCodes.IntegrationsManage).List(null, null, null, null, null, null, null, null, null, CancellationToken.None);
+
+        ((AlertListResponse)((OkObjectResult)result.Result!).Value!).Items.Select(item => (item.PluginInstanceId, item.RepairFlowId))
+            .Should().Equal((supervised, "reauth"), (other, "reauth"));
+    }
+
+    private static AlertListItem Repairable(Guid instanceId) => new(
+        new AlertRecord(Guid.NewGuid(), "fp", "plugin.secret_unreadable", new Dictionary<string, string>(), instanceId, IssueSeverity.Error, AlertLifecycle.Condition,
+            new AlertPayload("msg", null, "reauth", null, null), true, AlertState.Open, 1, 1, Now, Now, null, 1, Now, null, null, null, null),
+        true, false, []);
 
     [Fact]
     public async Task A_subject_id_without_a_subject_type_and_an_out_of_range_page_are_rejected_before_the_store_is_asked()

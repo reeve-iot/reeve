@@ -28,7 +28,7 @@ public sealed class PoolInstanceTests
         context.Unloading += _ => unloaded = true;
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
         var services = NewServices(slot.InstanceId);
-        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new FailingPlugin(), context, services, slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new FailingPlugin(), context, services, slot, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
         slot.Publish(instance);
         var call = slot.ContinueDispose();
 
@@ -45,7 +45,7 @@ public sealed class PoolInstanceTests
     {
         var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-slot-test");
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
-        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, NewServices(slot.InstanceId), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, NewServices(slot.InstanceId), slot, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
         slot.Publish(instance);
         var running = slot.BeginCall(LifecycleKind.Start);
         var presenceBefore = slot.Presence;
@@ -71,7 +71,7 @@ public sealed class PoolInstanceTests
         var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-menu-test");
         var plugin = new HangingViewsPlugin();
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
-        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(slot.InstanceId), slot, _ => { }, new InstanceCapabilities([InstanceContracts.Views], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(slot.InstanceId), slot, new InstanceCapabilities([InstanceContracts.Views], new InstanceFacts(null, null, null, null, null, null)));
         using var first = new CancellationTokenSource();
         using var second = new CancellationTokenSource();
 
@@ -88,53 +88,6 @@ public sealed class PoolInstanceTests
 
         plugin.Entries.Should().Be(1);
         menu.Views.Should().ContainSingle().Which.ViewId.Should().Be("status");
-    }
-
-    [Fact]
-    public async Task A_feed_handler_that_runs_as_soon_as_the_instance_is_live_can_acquire_a_lease()
-    {
-        var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-live-test");
-        var caller = new ScriptedPoolCaller();
-        caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse(null, 0));
-        var refused = 0;
-
-        for (var round = 0; round < 1000; round++)
-        {
-            var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("t", "a.dll", "sha", "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null, 10_000, null));
-            await using var services = TestIdentity.Services(request, caller, TimeProvider.System, NullLoggerFactory.Instance);
-            var ownership = services.Facades.TryGet<IPluginConnectionOwnership>()!;
-            var slot = new PoolInstanceSlot(request.InstanceId, _ => { });
-            var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, services, slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
-            var watching = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var handler = Task.Run(async () =>
-            {
-                watching.SetResult();
-                while (slot.TryLive() is null)
-                {
-                    Thread.SpinWait(1);
-                }
-
-                try
-                {
-                    await ownership.TryAcquireAsync("resource");
-                    return true;
-                }
-                catch (InvalidOperationException)
-                {
-                    return false;
-                }
-            });
-            await watching.Task.WaitAsync(TimeSpan.FromSeconds(60));
-
-            slot.Publish(instance, services);
-
-            if (!await handler.WaitAsync(TimeSpan.FromSeconds(60)))
-            {
-                refused++;
-            }
-        }
-
-        refused.Should().Be(0);
     }
 
     private static PoolHostServices NewServices(Guid instanceId)

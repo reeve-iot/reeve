@@ -22,8 +22,7 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = PermissionCodes.AutomationsManage)]
 public sealed class WorkflowDebugController(
     IWorkflowDebugSessionService debugSessionService,
-    IWorkflowDebugStarts debugStarts,
-    Reeve.Api.Automations.WorkflowDebugStartRouter debugStartRouter) : ReeveControllerBase
+    IWorkflowDebugStarts debugStarts) : ReeveControllerBase
 {
     internal const string DebugSessionNotFoundMessage = "Debug session not found";
 
@@ -65,7 +64,6 @@ public sealed class WorkflowDebugController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
     public async Task<ActionResult<WorkflowDebugSessionResponse>> ExecuteDebugSession(
         Guid sessionId,
         [FromBody] ExecuteDebugSessionRequest? request,
@@ -84,29 +82,17 @@ public sealed class WorkflowDebugController(
         if (!TryReadInputs(request?.InputParametersJson, out var inputs))
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, InputsNotAnObjectText));
 
-        var forwarded = await debugStartRouter.StartAtPoolHostAsync(
-            session.WorkflowId, userId, Reeve.Api.Flows.FlowSubmitRouter.PatTokenIdOf(User), sessionId, request?.InputParametersJson, cancellationToken);
-        return forwarded ?? await ExecuteHereAsync(_debugSessionService, debugStarts, session, inputs, cancellationToken);
-    }
-
-    internal static async Task<ActionResult> ExecuteHereAsync(
-        IWorkflowDebugSessionService sessions,
-        IWorkflowDebugStarts starts,
-        WorkflowDebugSessionResponse session,
-        IReadOnlyDictionary<string, object?>? inputs,
-        CancellationToken cancellationToken)
-    {
-        var admission = await starts.StartAsync(session.Id, session.WorkflowId, inputs, cancellationToken);
+        var admission = await debugStarts.StartAsync(session.Id, session.WorkflowId, inputs, cancellationToken);
         if (admission.Kind is WorkflowAdmissionDecisionKind.Failed or WorkflowAdmissionDecisionKind.Refused)
         {
             if (admission.Exception is { } refusal)
                 ExceptionDispatchInfo.Capture(refusal).Throw();
-            return new ConflictObjectResult(CreateProblem(StatusCodes.Status409Conflict,
+            return Conflict(CreateProblem(StatusCodes.Status409Conflict,
                 $"The run was not started: {admission.Outcome} ({admission.Reason})."));
         }
 
-        var refreshed = await sessions.GetAsync(session.Id, cancellationToken) ?? session;
-        return new AcceptedResult(location: null, refreshed);
+        var refreshed = await _debugSessionService.GetAsync(session.Id, cancellationToken) ?? session;
+        return Accepted(uri: (string?)null, refreshed);
     }
 
     internal static bool TryReadInputs(string? inputParametersJson, out Dictionary<string, object?>? inputs)

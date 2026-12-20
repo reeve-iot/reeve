@@ -45,23 +45,17 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], true),
         new PluginPartsDescriptor([], [], []));
 
-    private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
-    private readonly List<IDisposable> publications = [];
+    private readonly ConnectedPoolClients clients = new();
     private readonly string assemblyPath = Path.GetTempFileName();
 
-    private readonly PooledStartIntegrationTests.StartedEgress startedEgress =
-        PooledStartIntegrationTests.NewStartedEgress(world.Services.GetRequiredService<IServiceScopeFactory>());
+    private readonly StartedEgressRig.StartedEgress startedEgress =
+        StartedEgressRig.NewStartedEgress(world.Services.GetRequiredService<IServiceScopeFactory>());
 
     private PoolEgressAccess Egress => startedEgress.Access;
 
     public async ValueTask DisposeAsync()
     {
         await startedEgress.DisposeAsync();
-        foreach (var publication in publications)
-        {
-            publication.Dispose();
-        }
-
         File.Delete(assemblyPath);
     }
 
@@ -131,7 +125,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
 
         var assignment = AssignAsync(actor, typeId, pool, held);
         await held.Reached.WaitAsync(HangGuard);
-        await DeleteAsync(actor, pool, Substitute.For<IExternalPoolSessions>());
+        await DeleteAsync(actor, pool);
         held.Release();
         var outcome = await assignment.WaitAsync(HangGuard);
 
@@ -149,10 +143,9 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         var pool = await NewPoolAsync();
         PublishPool(pool);
         var actor = Guid.NewGuid();
-        var sessions = Substitute.For<IExternalPoolSessions>();
         using var held = new HoldingClock();
 
-        var deletion = DeleteAsync(actor, pool, sessions, held);
+        var deletion = DeleteAsync(actor, pool, held);
         await held.Reached.WaitAsync(HangGuard);
         (await AssignAsync(actor, typeId, pool, null)).Should().BeNull();
         held.Release();
@@ -163,7 +156,6 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         (await db.PluginPools.AsNoTracking().CountAsync(p => p.Id == pool)).Should().Be(1);
-        await sessions.DidNotReceiveWithAnyArgs().CloseAsync(default!, default!);
     }
 
     [Fact]
@@ -225,11 +217,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         await db.SaveChangesAsync();
     }
 
-    private void PublishPool(string poolId)
-    {
-        var replica = new PoolReplica(poolId, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
-        publications.Add(directory.Publish(replica, _ => { }, CancellationToken.None));
-    }
+    private void PublishPool(string poolId) => clients.Connect(poolId);
 
     private Task<string?> AssignAsync(Guid actor, string typeId, string poolId, ISystemClock? clock) =>
         Task.Run(async () =>
@@ -238,7 +226,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             try
             {
-                await Service(db, typeId, clock, Substitute.For<IExternalPoolSessions>())
+                await Service(db, typeId, clock)
                     .AssignAsync(actor, typeId, poolId);
                 return null;
             }
@@ -249,14 +237,14 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         });
 
     private Task<PluginPoolRefusedException?> DeleteAsync(
-        Guid actor, string poolId, IExternalPoolSessions sessions, ISystemClock? clock = null) =>
+        Guid actor, string poolId, ISystemClock? clock = null) =>
         Task.Run(async () =>
         {
             await using var scope = world.Scope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             try
             {
-                await Service(db, NewTypeId(), clock, sessions).DeleteAsync(actor, poolId);
+                await Service(db, NewTypeId(), clock).DeleteAsync(actor, poolId);
                 return null;
             }
             catch (PluginPoolRefusedException refused)
@@ -265,7 +253,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
             }
         });
 
-    private PluginPoolService Service(ReeveDbContext db, string typeId, ISystemClock? clock, IExternalPoolSessions sessions)
+    private PluginPoolService Service(ReeveDbContext db, string typeId, ISystemClock? clock)
     {
         var fixedClock = Substitute.For<ISystemClock>();
         fixedClock.UtcNow.Returns(Moment);
@@ -274,27 +262,26 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         var factory = new PooledPluginFactories(
                 InertTypeVerification.Instance,
                 new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
-                InertFileOffers.Instance,
-                directory,
+                InertFileLists.Instance,
                 new FixedPoolAssignments(),
-                new PoolCalls(() => directory),
+                new PoolFailures(),
                 new PooledBindings(),
                 TimeProvider.System,
                 Egress,
                 NullLoggerFactory.Instance,
                 Options.Create(new PluginsOptions()),
                 new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions()), Options.Create(new WorkloadObservationReplicationOptions())),
-                new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance))
+                new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
+                new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true))
             .Create(typeId, "1.0.0", assemblyPath, Declaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [typeId] = factory },
             new DiscoveryMatcherIndex([]));
         return new PluginPoolService(
-            db, Substitute.For<IAuthorizationService>(), clock ?? fixedClock, registry, directory, view,
-            DeploymentCapabilities.All, directory, sessions, Substitute.For<IOwnershipCoordinationMode>(),
-            Substitute.For<IPoolPlacements>(), new PoolFailures(),
-            new Reeve.Infrastructure.Cluster.ReplicaIdentity("replica-A"), () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement(),
-                Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), new PoolTokenProtector(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>());
+            db, Substitute.For<IAuthorizationService>(), clock ?? fixedClock, registry, view, DeploymentCapabilities.All,
+            Substitute.For<IPoolPlacements>(), new PoolFailures(), new FixedPartsPlacement(),
+            Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), new PoolTokenProtector(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>(), () => clients,
+            new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System));
     }
 
     private sealed class MeetingClock(Barrier barrier) : ISystemClock

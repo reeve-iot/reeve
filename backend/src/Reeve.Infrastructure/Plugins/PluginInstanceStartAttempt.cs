@@ -74,10 +74,12 @@ internal sealed class PluginInstanceStartAttempt(
             return rowExit;
         if (RefuseUnstartable() is { } unstartable)
             return unstartable;
+        if (LeftToSupervisor() is { } supervised)
+            return supervised;
         if (await ResolveFactoryAsync().ConfigureAwait(false) is { } unresolved)
             return unresolved;
-        if (await SkipNotPoolHostAsync().ConfigureAwait(false) is { } hostedElsewhere)
-            return hostedElsewhere;
+        if (factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory && owner.SupervisorHolds)
+            return LeftToSupervisorExit();
 
         owner.RuntimeRecords.SetStartingVersion(instanceId, pluginTypeId, loadedVersion);
 
@@ -99,6 +101,17 @@ internal sealed class PluginInstanceStartAttempt(
         await HashAssemblyAsync().ConfigureAwait(false);
 
         return new PluginInstanceManager.CallExit(new CallResult.Ok(loadedVersion), null);
+    }
+
+    private PluginInstanceManager.CallExit? LeftToSupervisor() =>
+        owner.SupervisorHolds && owner.Registry.FindRegistered(pluginTypeId)?.Factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory
+            ? LeftToSupervisorExit()
+            : null;
+
+    private PluginInstanceManager.CallExit LeftToSupervisorExit()
+    {
+        owner.EnsurePooledInstances();
+        return new PluginInstanceManager.CallExit(new CallResult.NotApplicable(), null);
     }
 
     private async Task<PluginInstanceManager.CallExit?> ReadRowAsync()
@@ -197,20 +210,6 @@ internal sealed class PluginInstanceStartAttempt(
         PluginInstanceManager.LogSkippedRegistrationOnlyType(Logger, instanceId, pluginTypeId);
         owner.RuntimeRecords.Remove(instanceId);
         return new PluginInstanceManager.CallExit(new CallResult.NotApplicable(), null);
-    }
-
-    private async Task<PluginInstanceManager.CallExit?> SkipNotPoolHostAsync()
-    {
-        if (owner.PoolHostRule.HeldPoolOf(pluginTypeId) is not { } poolId)
-            return null;
-
-        owner.SecretWaits.Clear(instanceId);
-        owner.ClearRemedy(instanceId);
-        owner.RecoveryBackoff.Reset(instanceId);
-        owner.RuntimeRecords.Remove(instanceId);
-        PluginInstanceManager.LogSkippedNotPoolHost(Logger, instanceId, pluginTypeId, poolId);
-        await owner.WorkloadIngestion.TryActivateAsync(instanceId).ConfigureAwait(false);
-        return new PluginInstanceManager.CallExit(new CallResult.NotStarted(NotStartedReason.NotPoolHost), null);
     }
 
     private async Task<PluginInstanceManager.CallExit?> ResolveFactoryAsync()
@@ -356,19 +355,9 @@ internal sealed class PluginInstanceStartAttempt(
 
     private async Task<PluginInstanceManager.CallExit?> RefuseUnreadableSecretsAsync(PluginIssueRegistry issueRegistry)
     {
-        var unreadableSecretFields = startConfig.Read.UnreadableFields;
-        if (unreadableSecretFields.Count == 0)
+        if (await PluginInstanceStartInputs.RefuseUnreadableSecretsAsync(instanceId, startConfig.Read.UnreadableFields, issueRegistry, cancellationToken).ConfigureAwait(false) is not { } reason)
             return null;
 
-        var fields = string.Join(", ", unreadableSecretFields.OrderBy(name => name, StringComparer.OrdinalIgnoreCase));
-        var reason = $"Plugin instance {instanceId} cannot start because secret field(s) {fields} cannot be decrypted. Re-enter them or restore the data-protection key ring.";
-        await issueRegistry.RaiseIssueAsync(
-            "secret_unreadable",
-            Reeve.PluginAbstractions.Repairs.IssueSeverity.Error,
-            reason,
-            fixHint: "Re-enter the named secret fields, or restore the data-protection key ring that encrypted them.",
-            metadata: new Dictionary<string, object?> { ["fields"] = unreadableSecretFields.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray() },
-            cancellationToken: cancellationToken).ConfigureAwait(false);
         owner.FaultedPlugins[instanceId] = new StandingFault(pluginTypeId, reason);
         return owner.Faulted(instanceId, pluginTypeId, recordVersion: loadedVersion, occurrenceVersion: loadedVersion, reason);
     }
@@ -389,24 +378,8 @@ internal sealed class PluginInstanceStartAttempt(
     {
         eventSink = owner.CreateEventSink(instanceId, pluginTypeId, ingestViewCache);
 
-        var pluginLogger = owner.LoggerFactory.CreateLogger($"Plugin.{pluginTypeId}.{instanceId:N}");
-
-        hostServices = createdHostServices = await owner.HostServicesFactory.CreateAsync(
-            new PluginHostServicesContext(
-                PluginHostServicesFlow.SteadyState,
-                InstanceId: instanceId,
-                IdIsPluginInstance: true,
-                RepositoryId: repositoryId,
-                PluginTypeId: pluginTypeId,
-                Requested: requestedPermissions,
-                SystemUserId: systemUserId,
-                Logger: pluginLogger,
-                DeviceEvents: eventSink,
-                IssueRegistry: issueRegistry,
-                BuiltOn: builtOn,
-                Config: config,
-                ConfigSchema: configSchema),
-            cancellationToken).ConfigureAwait(false);
+        hostServices = createdHostServices = await PluginInstanceStartInputs.CreateHostServicesAsync(
+            owner, instanceId, pluginTypeId, repositoryId, requestedPermissions, systemUserId, eventSink, issueRegistry, builtOn, config, configSchema, cancellationToken).ConfigureAwait(false);
 
         inPluginCode = true;
         plugin = factory!.Create(instanceId, config, hostServices);
@@ -418,17 +391,8 @@ internal sealed class PluginInstanceStartAttempt(
         inPluginCode = false;
     }
 
-    private async Task ClearSecretUnreadableIssueAsync(PluginIssueRegistry issueRegistry)
-    {
-        try
-        {
-            await issueRegistry.ClearIssueAsync("secret_unreadable", CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            Logger.LogWarning(ex, "Could not clear the secret_unreadable repair issue of plugin instance {InstanceId}.", instanceId);
-        }
-    }
+    private Task ClearSecretUnreadableIssueAsync(PluginIssueRegistry issueRegistry) =>
+        PluginInstanceStartInputs.ClearUnreadableSecretsIssueAsync(instanceId, issueRegistry, Logger);
 
     private void Publish()
     {
@@ -452,18 +416,7 @@ internal sealed class PluginInstanceStartAttempt(
         createdHostServices = null;
         owner.NoteStarted(instanceId);
         owner.RuntimeRecords.SetFinal(instanceId, pluginTypeId, loadedVersion, InstanceStatus.Running);
-        if (starting is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPlugin { PoolId: { } poolId } pooled)
-        {
-            PluginInstanceManager.LogPluginInstanceStartedInPool(Logger, instanceId, pluginTypeId, poolId);
-            if (pooled.AssignedElsewhere() is { } assignedPoolId)
-            {
-                _ = owner.RequestReloadForPool(instanceId, assignedPoolId);
-            }
-        }
-        else
-        {
-            PluginInstanceManager.LogPluginInstanceStartedInPlace(Logger, instanceId, pluginTypeId);
-        }
+        PluginInstanceManager.LogPluginInstanceStartedInPlace(Logger, instanceId, pluginTypeId);
         _ = owner.RequestSessionResyncAsync(instanceId);
     }
 

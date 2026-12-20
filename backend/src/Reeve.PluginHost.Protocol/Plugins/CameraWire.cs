@@ -93,7 +93,7 @@ public sealed record SignalWire(
 
 public sealed record CanNegotiateAnswer(bool Value);
 
-public sealed record WebRtcOpenRequest(Guid InstanceId, string SourceId, Guid SessionId);
+public sealed record WebRtcOpenRequest(Guid InstanceId, string SourceId, Guid SessionId, Guid ViewerBinding, string? ViewerHome);
 
 public sealed record WebRtcOpenAnswer(bool Opened, CameraEndReasonWire Reason, string? Detail);
 

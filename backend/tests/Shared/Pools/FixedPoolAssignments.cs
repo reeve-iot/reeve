@@ -43,6 +43,8 @@ internal sealed class FixedPoolAssignments : IPoolAssignments
 
     public void Assign(string pluginTypeId, string poolId) => assigned[Fold(pluginTypeId)] = poolId;
 
+    public void Unassign(string pluginTypeId) => assigned.TryRemove(Fold(pluginTypeId), out _);
+
     public ReadHold<T> HoldNextRead<T>(string pluginTypeId, Func<Task<T>> party)
     {
         var folded = Fold(pluginTypeId);

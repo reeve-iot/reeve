@@ -118,8 +118,12 @@ An installed plugin's grant identity and requested set come from its installatio
 with their repository and can be yanked; the record outlives both. A type with a record runs under that record's
 repository, asking for what the installed version's manifest asked for (the record's snapshot, else its own
 version's release row when there is no snapshot; the factory's declared set when neither is readable), so the operator's
-narrowed grant clamps it whatever became of the catalogue. Only a type with no record and no declaring release is treated
-as bundled: it requests what the built-in declares, and a stored bundled grant row, when there is one, still clamps that.
+narrowed grant clamps it whatever became of the catalogue. A type with no record that this host loads (a hand-placed drop
+in the image directory) is bundled: it requests what its loaded build declares, and a stored bundled grant row, when there
+is one, still clamps that. A catalogue release that declares the same type id never takes it over, so a later sync neither
+withdraws its grant nor hands it the grant of another repository. A type with no record that nothing loads, or that was
+uninstalled while its code is still loaded, takes its identity and requested set from the release that declares it, which
+is what the permissions panel shows before an install; with no such release it requests nothing.
 The start-time and reload-time compatibility judgements and the update feasibility gate read the same snapshot.
 
 Approving a parked update for a type with no instance requires `workloads.approve` when the candidate declares a

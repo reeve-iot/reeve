@@ -190,17 +190,6 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
             return;
         }
 
-        if (await UnreachableQuietlyAsync(pluginInstanceId, cancellationToken).ConfigureAwait(false) is { } unreachable)
-        {
-            logger.LogWarning(
-                "Dropping {What} frames from workload session {WorkloadInstanceId}: its owning plugin instance "
-                + "{ModuleInstanceId} cannot be reached from this replica. {Reason} The adapter's snapshot-on-reconnect "
-                + "will re-assert these devices once the pool has a host. Suppressing further warnings for this "
-                + "session and frame type.",
-                what, instanceId, pluginInstanceId, unreachable);
-            return;
-        }
-
         logger.LogWarning(
             "Dropping {What} frames from workload session {WorkloadInstanceId}: its owning plugin instance "
             + "{ModuleInstanceId} is not running, so nothing can interpret them and materializing a device "
@@ -208,19 +197,6 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
             + "snapshot-on-reconnect will re-assert these devices once the instance is running. Suppressing "
             + "further warnings for this session and frame type.",
             what, instanceId, pluginInstanceId);
-    }
-
-    private async ValueTask<string?> UnreachableQuietlyAsync(Guid pluginInstanceId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await router.UnreachableAsync(pluginInstanceId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            LogOwnerReachCheckFailed(logger, ex, pluginInstanceId);
-            return null;
-        }
     }
 
     public async ValueTask OnDataAsync(Guid instanceId, Reeve.Adapters.Protocol.Session.SessionEnvelope envelope, CancellationToken cancellationToken = default)
@@ -288,21 +264,10 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
         }
         if (shouldWarn)
         {
-            if (await UnreachableQuietlyAsync(pluginInstanceId, cancellationToken).ConfigureAwait(false) is { } unreachable)
-            {
-                logger.LogWarning(
-                    "Workload {InstanceId}: DATA frame of plugin-specific kind '{DataKind}' DROPPED: its owning plugin "
-                    + "instance {ModuleInstanceId} cannot be reached from this replica. {Reason} Further frames of this kind are not "
-                    + "logged until one is routed.",
-                    instanceId, dataKind, pluginInstanceId, unreachable);
-            }
-            else
-            {
-                logger.LogWarning(
-                    "Workload {InstanceId}: DATA frame of plugin-specific kind '{DataKind}' has no IAdapterDataFrameIngestor "
-                    + "on this replica — the frame is DROPPED. Further frames of this kind are not logged until one is routed.",
-                    instanceId, dataKind);
-            }
+            logger.LogWarning(
+                "Workload {InstanceId}: DATA frame of plugin-specific kind '{DataKind}' has no IAdapterDataFrameIngestor "
+                + "on this replica — the frame is DROPPED. Further frames of this kind are not logged until one is routed.",
+                instanceId, dataKind);
         }
         else if (shouldSuppress)
         {
@@ -448,9 +413,6 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
     [LoggerMessage(EventId = 8811, EventName = "WorkloadIngestorDispatchError", Level = LogLevel.Trace, Message = "Workload {InstanceId} ingestor dispatch of a {FrameType} frame failed for plugin {ModuleId}/{ModuleInstanceId} (suppressed; an error of this plugin instance was logged at Error less than {Interval} ago).")]
     private static partial void LogIngestorDispatchErrorSuppressed(ILogger logger, Exception exception, Guid instanceId, string frameType, string moduleId, Guid moduleInstanceId, TimeSpan interval);
 #pragma warning restore SYSLIB1025
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not tell whether the pool of plugin instance {ModuleInstanceId} has a host this replica can reach.")]
-    private static partial void LogOwnerReachCheckFailed(ILogger logger, Exception exception, Guid moduleInstanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not tell whether the owner of workload {InstanceId} is stopped.")]
     private static partial void LogOwnerStoppedCheckFailed(ILogger logger, Exception exception, Guid instanceId);

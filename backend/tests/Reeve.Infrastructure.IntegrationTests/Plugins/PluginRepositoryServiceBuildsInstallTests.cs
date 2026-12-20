@@ -222,7 +222,6 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
 
     private static Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories InertFactories()
     {
-        var replicas = Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>();
         var ssrf = Options.Create(new Reeve.Infrastructure.Security.SsrfGuardOptions());
         var grants = new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressGrants(NullLogger<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressGrants>.Instance);
         var guard = new Reeve.Infrastructure.Security.SsrfGuard(
@@ -235,10 +234,9 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         return new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories(
             Reeve.Tests.Shared.InertTypeVerification.Instance,
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance),
-            Reeve.Tests.Shared.InertFileOffers.Instance,
-            replicas,
+            Reeve.Tests.Shared.InertFileLists.Instance,
             new Reeve.Tests.Shared.FixedPoolAssignments(),
-            new Reeve.Infrastructure.Plugins.Pools.PoolCalls(() => replicas),
+            new Reeve.Infrastructure.Plugins.Pools.PoolFailures(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings(),
             TimeProvider.System,
             new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess(grants, proxy, ssrf, NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginGrantStore>(), NSubstitute.Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()),
@@ -247,7 +245,8 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallBudgets(
                 Options.Create(new Reeve.Infrastructure.Onboarding.DeviceOnboardingServiceOptions()),
                 Options.Create(new Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions())),
-            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles(TimeProvider.System, NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>.Instance));
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles(TimeProvider.System, NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>.Instance),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
     }
 
     private PluginsOptions BootOptions(bool requireSignature) =>

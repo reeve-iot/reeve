@@ -87,6 +87,8 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
 
     internal TimeSpan AckTimeout => Services.GetRequiredService<IOptions<ClusterOptions>>().Value.AckTimeout;
 
+    protected override bool KeepsPoolAuthorityAcrossResets => true;
+
     internal async Task<FencedReplica> StartReplicaAsync(
         string name, Action<IServiceCollection>? services = null, IReadOnlyDictionary<string, string>? settings = null,
         bool linkRedis = false, string? replicaId = null)

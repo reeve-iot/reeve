@@ -21,8 +21,6 @@ internal static class PooledFactories
     public static PooledPluginFactory Of(
         PluginTypeDescriptor descriptor,
         string assemblyPath,
-        IPoolReplicas replicas,
-        PoolCalls calls,
         PooledBindings bindings,
         TimeProvider timeProvider,
         PoolEgressAccess egress,
@@ -34,18 +32,19 @@ internal static class PooledFactories
         string? version = null,
         IPoolAssignments? assignments = null,
         IPooledTypeVerification? verification = null,
-        IPoolFileOffers? offers = null) =>
-        new(
+        IPluginFileLists? lists = null)
+    {
+        Files.TypePaths.For(bindings).Add(descriptor.PluginTypeId, assemblyPath);
+        return new(
             descriptor.PluginTypeId,
             version,
             assemblyPath,
             PluginDeclarations.Of(descriptor),
             verification ?? InertTypeVerification.Instance,
             Hashes,
-            offers ?? InertFileOffers.Instance,
-            replicas,
+            lists ?? InertFileLists.Instance,
             assignments ?? FixedPoolAssignments.Placing(descriptor.PluginTypeId),
-            calls,
+            new PoolFailures(),
             bindings,
             timeProvider,
             egress,
@@ -53,30 +52,30 @@ internal static class PooledFactories
             contractBound,
             budgets,
             handles,
-            cacheMaxEntries);
+            cacheMaxEntries,
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
+    }
 
     public static PooledPluginFactories FactoriesOver(
-        IPoolReplicas replicas, PoolCalls calls, PooledBindings bindings, TimeProvider timeProvider, PluginsOptions? options = null,
-        IPoolAssignments? assignments = null, IPooledTypeVerification? verification = null, IPoolFileOffers? offers = null,
+        PooledBindings bindings, TimeProvider timeProvider, PluginsOptions? options = null,
+        IPoolAssignments? assignments = null, IPooledTypeVerification? verification = null, IPluginFileLists? lists = null,
         PoolEgressAccess? egress = null) =>
         new(
             verification ?? InertTypeVerification.Instance,
             Hashes,
-            offers ?? InertFileOffers.Instance,
-            replicas,
+            lists ?? InertFileLists.Instance,
             assignments ?? FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds),
-            calls,
+            new PoolFailures(),
             bindings,
             timeProvider,
             egress ?? PooledEgressParts.WithoutGates,
             NullLoggerFactory.Instance,
             Options.Create(options ?? new PluginsOptions()),
             PooledTestBudgets.Defaults,
-            new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+            new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
 
     public static PooledPluginTypes TypesOver(
-        IPoolReplicas replicas,
-        PoolCalls calls,
         PooledBindings bindings,
         TimeProvider timeProvider,
         PluginRegistry? registry = null,
@@ -84,12 +83,12 @@ internal static class PooledFactories
         Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? installRecords = null,
         IPoolAssignments? assignments = null,
         IPooledTypeVerification? verification = null,
-        IPoolFileOffers? offers = null,
+        IPluginFileLists? lists = null,
         PoolEgressAccess? egress = null) =>
         new(
             registry ?? EmptyRegistry(timeProvider),
             NativeCatalogues.Over(options ?? new PluginsOptions(), installRecords ?? Reeve.Infrastructure.Tests.Plugins.EmptyInstallRecords.Scopes()),
-            FactoriesOver(replicas, calls, bindings, timeProvider, options, assignments, verification, offers, egress));
+            FactoriesOver(bindings, timeProvider, options, assignments, verification, lists, egress));
 
     public static PluginDeclaration MinimalDeclaration { get; } = new(
         PluginDeclarationSchema.Current,

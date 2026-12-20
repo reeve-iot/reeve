@@ -93,6 +93,8 @@ public sealed class StartupWindowTests
             return Task.CompletedTask;
         }
 
+        public Task<bool> OtherMembersLiveAsync(CancellationToken cancellationToken) => Task.FromResult(false);
+
         public Task RaiseFloorAsync(CancellationToken cancellationToken)
         {
             calls.Add("floor");

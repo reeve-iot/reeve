@@ -74,14 +74,6 @@ public sealed class WorkloadClusterBusWireKeyFreezeTests
             ["instanceId"]
         },
         {
-            ClusterChannels.PooledFeedStates,
-            Reeve.Infrastructure.Plugins.Cluster.Feeds.PooledFeedStateMessage.OfTyped(
-                new Reeve.PluginAbstractions.TypedDeviceSnapshot(
-                    Instance, "source-1", "Light", true, new Dictionary<string, JsonElement>(), At),
-                new Reeve.Infrastructure.Plugins.Cluster.Feeds.PooledFeedStamp(Instance, 1)),
-            ["kind", "logicalDeviceId", "sourceId", "capturedAtUtc", "stateJson", "sourceTimestampUtc", "canonicalState", "deviceType", "online", "properties", "stamp"]
-        },
-        {
             ClusterChannels.PluginInstall,
             new Reeve.Infrastructure.Plugins.PluginInstallEvent(
                 "repo", "com.example.sink", "1.4.0", "replica-A", "replica-B", Instance),

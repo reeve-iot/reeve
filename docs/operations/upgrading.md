@@ -17,7 +17,7 @@ Every backend assembly reports one host version, set in `backend/Directory.Build
 
 A build also carries `ReeveRollFrom`, the oldest host build it may serve beside. It is a plain `X.Y.Z` at or below the build's own core, and the build fails to compile otherwise. Empty means the exact build only. A build accepts every build whose version is at least its `ReeveRollFrom`, with build metadata ignored. The window has no upper bound.
 
-A release sets it with a `<ReeveRollFrom>` property in `backend/Directory.Build.props`, or with the `REEVE_ROLL_FROM` build argument of the backend Dockerfile, and states it in its [changelog](../../CHANGELOG.md) entry. Release 1.0.0 has no predecessor, leaves it unset, and runs only beside builds of its own version. Release 1.0.1 sets it to 1.0.0, so an upgrade from 1.0.0 rolls. Because 1.0.0 serves only beside its own build, going back from 1.0.1 to 1.0.0 is a full stop, and a 1.0.0 replica that restarts during that roll refuses until it is replaced. Release 1.1.0 sets it to 1.0.1, so an upgrade from 1.0.1 rolls, and so does going back to 1.0.1 while the floor stays at 1.0.1. Release 1.2.0 sets it to 1.1.0, so an upgrade from 1.1.0 rolls, and so does going back to 1.1.0. Release 1.3.0 sets it to 1.2.0, so an upgrade from 1.2.0 rolls, and so does going back to 1.2.0. The release that takes the plugin SDK as packages from its own repository sets it to its own core, so upgrading to it is a full stop ([the plugin SDK](#the-plugin-sdk-comes-from-its-own-repository)). Release 1.5.0 sets it to its own core too, because the type forward between backends carries the run of a forwarded block, so upgrading to it is a full stop. Release 1.5.1 does the same, because the workloads library 1.11.0 changes the spec hash of every workload and the roll across 1.5.0 and 1.5.1 was not proven.
+A release sets it with a `<ReeveRollFrom>` property in `backend/Directory.Build.props`, or with the `REEVE_ROLL_FROM` build argument of the backend Dockerfile, and states it in its [changelog](../../CHANGELOG.md) entry. Release 1.0.0 has no predecessor, leaves it unset, and runs only beside builds of its own version. Release 1.0.1 sets it to 1.0.0, so an upgrade from 1.0.0 rolls. Because 1.0.0 serves only beside its own build, going back from 1.0.1 to 1.0.0 is a full stop, and a 1.0.0 replica that restarts during that roll refuses until it is replaced. Release 1.1.0 sets it to 1.0.1, so an upgrade from 1.0.1 rolls, and so does going back to 1.0.1 while the floor stays at 1.0.1. Release 1.2.0 sets it to 1.1.0, so an upgrade from 1.1.0 rolls, and so does going back to 1.1.0. Release 1.3.0 sets it to 1.2.0, so an upgrade from 1.2.0 rolls, and so does going back to 1.2.0. The release that takes the plugin SDK as packages from its own repository sets it to its own core, so upgrading to it is a full stop ([the plugin SDK](#the-plugin-sdk-comes-from-its-own-repository)). Release 1.5.0 sets it to its own core too, because the type forward between backends carries the run of a forwarded block, so upgrading to it is a full stop. Release 1.5.1 does the same, because the workloads library 1.11.0 changes the spec hash of every workload and the roll across 1.5.0 and 1.5.1 was not proven. Release 1.6.0 sets it to its own core as well, because the backend reaches every plugin pool as an Orleans cluster of its own ([plugin pools are Orleans clusters](#plugin-pools-are-orleans-clusters)).
 
 A prerelease sorts below its own core, so a window at its own core would exclude the build itself. A prerelease of a full-stop release (1.4.0-rc.1 with `ReeveRollFrom` 1.4.0 in `Directory.Build.props`) is therefore built with an empty window: it starts only beside its own build, and upgrading to it, from it to the next prerelease or to the release is a full stop. It raises no version floor, so an older build started after it is not refused by the floor and would serve beside it: keep every replica of the previous release stopped, scaled to zero, while the prerelease runs. A `ReeveRollFrom` passed explicitly to the build at a prerelease's own core is still refused.
 
@@ -136,15 +136,67 @@ accepts and what it stores:
   The members `BasicTilePreferences` (devices), `Icon` and `Color` (scenes), and `Icon` and `SortOrder` (rooms) do not
   exist on the records. Anything else in a record keeps its name.
 
-### The ingress sends the pool gateway to the backend
+### Plugin pools are Orleans clusters
 
-The chart's Ingress sends `/ws/pools`, the gateway a [plugin pool](plugin-pools.md) connects to, to the backend
-with the one-hour timeouts of `/hubs` and `/ws/workloads`, and its default paths and `values.example.yaml` list it. An
-install whose values carry their own `ingress.hosts[].paths` has a copy of the old list, which does not: add `/ws/pools`
-with the path type `Prefix` beside `/ws/workloads`. Without it the path goes to the frontend Service, so a pool's
-connection still reaches the backend through the frontend's nginx, which proxies `/ws/pools/` with the long timeouts,
-but one hop further and under the ordinary timeouts of the first Ingress object in front of the frontend. An install
-that runs no pool needs nothing.
+Release 1.6.0 changes how the backend reaches a pool, and it is a full stop: no 1.5 build serves beside it, so stop
+every replica and start the fleet on this release ([the full stop](#the-full-stop)). Each pool is an Orleans cluster of
+its own: a pool process is a silo, a plugin instance is a grain, and every backend replica is a client of every pool's
+cluster. No replica hosts a pool, a pool holds no connection to one replica, and nothing is forwarded between replicas.
+The route `/ws/pools/{pool id}`, the pool's handshake, heartbeat and grace period, the pool host and the pool forwards
+are gone. A pool presents its token on every call to `/api/pool-cluster/`, and its silo and gateway ports speak mTLS
+with certificates the backend issues.
+
+Before you stop the old release:
+
+1. **Create the Orleans database.** `ConnectionStrings:Orleans` is required: an empty database of its own
+   (`TEMPLATE template0`) with its own role and password on the PostgreSQL server, never the application database and
+   never the application's password (`Orleans:Password` takes the password from `Orleans__Password`, `_FILE` or `_REF`).
+   The backend refuses to start without it and prints the two statements that create it. Everything in it is
+   disposable and needs no backup; the migration Job, or the first start with `Database:Startup:RunMigrationsOnStartup`
+   on, installs Orleans' tables. A later release that changes the Orleans package or the store revision drops and
+   installs them again and is a full stop as well.
+   - **Compose.** A new data volume creates the role and the database on its first start from
+     `secrets/orleans-password`, which `bootstrap-secrets.sh` writes. An existing volume is already initialised: run
+     `./scripts/bootstrap-secrets.sh`, create the role and the database once by hand, and restart the stack
+     ([the Orleans database](deployment.md#the-orleans-database)).
+   - **Helm.** The chart builds the string from `postgresql.orleans.database` (`reeve_orleans`) and
+     `postgresql.orleans.username` (`reeve_orleans`) on the server of `postgresql.external`, and reads the role's
+     password from `postgresql.orleans.password` or, with none set, from the Secret
+     `postgresql.orleans.existingSecret` ([the Orleans database on Helm](helm-values.md#the-orleans-database)). Create
+     the database and the role, with the CloudNativePG resources shown there or the two statements, and the Secret
+     before you install.
+2. **Open the pool ports.** A pool's workload listens on TCP 11111 (the silo) and 30000 (the gateway) and exposes both,
+   so a pool that Reeve deploys needs nothing set. Every backend replica has to reach the gateway port of every pool
+   process, and the processes of one pool each other's two ports; a firewall or a network policy of your own has to let
+   them through ([network policy](deployment.md#network-policy)). The backend checks nothing in advance: it connects, and
+   when a pool has stayed unreachable for two minutes it raises `plugin.pool_not_connected` with the address it could
+   not reach.
+3. **Set the advertised address of a pool outside the backend's network.** A pool advertises the first IPv4 address of
+   its container that is neither loopback nor link-local. A pool you run yourself, with the Manual provider, on another
+   machine or behind a published port sets `REEVE_POOL_ADVERTISED_ADDRESS` to the address the backend and the other
+   replicas reach it at, and `REEVE_POOL_ADVERTISED_SILO_PORT` and `REEVE_POOL_ADVERTISED_GATEWAY_PORT` when a port is
+   published as another one ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports)).
+4. **Remove what the release no longer reads.** The backend refuses to start while `Plugins:Pools:HeartbeatSeconds`
+   (or `Plugins__Pools__HeartbeatSeconds`) is set. Remove `/ws/pools` from an Ingress or a proxy of your own, and drop a
+   dashboard or a rule of your own that reads `reeve_pool_restarts_total` or the alert `PluginPoolRestarting`: the
+   backend exports neither.
+
+After the start:
+
+- Each pool moves to the image of the new build when the new build applies its workload. A pool of the previous release
+  has no silo and only dials `/ws/pools`, which this release no longer serves, so until the pool runs the new image the
+  clients find no gateway of it, the types in it are unavailable and the alert reads "finds no active gateway of pool"
+  once it has lasted two minutes ([the pools during a roll](#the-pools-during-a-roll)). A
+  pool on the Manual provider connects again once you reveal its artifact again and apply it: the new artifact carries
+  `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT`, and a pool without them ends with exit code 2.
+- The instances of every pool start again once in the new pool process, and the pooled plugins' log lines are in the
+  pool's own log, in the workload's log of the UI, and not in the backend's.
+- A pool that an operator rotates to a new token: the backend answers the old token with 401 and the old process ends
+  with exit code 5; deleting a pool refuses first (a pool that holds types, a pool that is busy), then revokes the token, marks its
+  membership dead, withdraws the clients on every replica, deletes the membership rows, purges the stored state, tears
+  the workload down and removes the row ([plugin pools](plugin-pools.md)).
+- The accepted limits of the pool model, such as one process for each pool and a frozen membership while the backend is
+  away, are in [known limitations](../architecture/security/known-limitations.md#operational-limitations).
 
 ### Plugin pools are Reeve applications
 
@@ -153,8 +205,8 @@ with a token it generates and keeps. Nothing runs a pool by hand any more: `depl
 gone, the chart refuses a `pools` value ([the chart's plugin pools](helm-values.md#plugin-pools)), and the backend
 refuses to start while a `Managed:Pools` section is set. It also refuses to start while `Plugins:Pools:Default:Token`
 (also as `Plugins__Pools__Default__Token_FILE`) or `Plugins:Pools:Default:RequiredProcesses` is set. A pool row that
-Reeve did not deploy keeps its types, but its process can no longer connect: the gateway refuses it, and its card
-says so.
+Reeve did not deploy keeps its types, but its process can no longer connect: the backend refuses its token, and its
+card says so.
 
 A pool's workload has the parameters of the `plugin-pool` manifest and nothing else: the chart's per-pool
 `hostNetwork`, `nodeSelector`, tolerations, affinity, `extraEnv` and resources are gone, and a pool cannot be pinned
@@ -183,20 +235,17 @@ the pool workloads reach the backend and its egress proxy port ([Network policy]
 
 ### A clustered install accepts plugin pools
 
-A clustered install (`Coordination:Clustered`) accepts [plugin pools](plugin-pools.md) from this
-release on: the replica that admits a pool's session hosts it ([a pool on a clustered
-backend](plugin-pools.md#a-pool-on-a-clustered-backend)). Three things follow:
+A clustered install (`Coordination:Clustered`) accepts [plugin pools](plugin-pools.md): every backend replica is a
+client of every pool's Orleans cluster, and no replica hosts a pool ([a pool on a clustered
+backend](plugin-pools.md#a-pool-on-a-clustered-backend)). Two things follow:
 
-- Deploy or assign no pool until every replica runs this build. A replica of an earlier build of this release refuses
-  the dial of every pool and does not start while the database holds a pool row. The roll has no mechanism that tells
-  the builds apart.
-- The alert `plugin.pool_not_connected` is raised while no replica hosts the pool, whether or
-  not an instance waits. A change of host whose gap spans a run of the alert job (30 seconds) raises the alert until the
-  new host reports, one or two status intervals after the pool connected, and it clears itself.
+- The alert `plugin.pool_not_connected` is raised while a replica's client of a required pool has been faulted for two
+  minutes, whether or not an instance waits. It is marked as lost everywhere when every serving replica reports the
+  fault, and it clears at the first check after the clients are connected.
+- The migration adds the column `plugin_pools.required_processes`, 1 for every pool.
 
-The migration adds the column `plugin_pools.required_processes`, 1 for every pool; an earlier build of this release
-ignores it. A clustered install takes [`Plugins:Pools:EgressProxy`](configuration.md) on every replica, each advertising
-its own address, so a type that holds `http.outbound` runs in a pool there.
+A clustered install takes [`Plugins:Pools:EgressProxy`](configuration.md) on every replica, each advertising its own
+address, so a type that holds `http.outbound` runs in a pool there.
 
 ### The Matter bridge is a Reeve application
 
@@ -440,8 +489,8 @@ The PodDisruptionBudget is rendered when `replicaCount` is above 1 (`podDisrupti
 
 A pool's image is tagged with the version of the backend that renders its workload, and the tag is computed again at
 every reconcile, so a pool moves to the new image without an update once a replica of the new build applies its
-workload. Until then it runs its old build and is admitted only by the replicas of that build, and a type that runs in a
-pool is unavailable on the replicas of the other. A release whose built-in `plugin-pool` manifest changed also needs the
+workload. Until then it runs its old build, and a replica of the other build refuses its client with `build_mismatch`, so a type
+that runs in the pool is unavailable on that replica. A release whose built-in `plugin-pool` manifest changed also needs the
 pools' update: Reeve starts it within a minute once every replica runs the new build when it widens no consent, and
 otherwise after you review it in the Pools tab ([updating the pools](plugin-pools.md#updating-the-pools)). The roll
 waits on backend readiness only, so no pool holds it.
@@ -504,7 +553,7 @@ Anything a replica derives from what it received, rather than reads from a share
 
 **Plugin outcomes.** A replica of a release before 1.3 loads the assembly of a native plugin to register its workflow blocks, triggers and alert subscribers, and may report a part as loading after a restart: the block outcome *After restart* (`blocks after restart: <reason>`) and the replica state "loaded at V, needs a restart". A replica of this release reports *After restart* only for alert subscribers, and the state "loaded at V, needs a restart" when alert subscribers answered after restart or a block swap left the blocks at the earlier version. The roll counts a replica that needs a restart as done, and the reports converge when the last replica of the earlier release is gone.
 
-**Plugin metrics.** The backend exports no `reeve_plugin_alc_*` instrument, so remove a dashboard or an alert built on `reeve_plugin_alc_unloading` or `reeve_plugin_alc_retained_total`. A native plugin runs in the pool, whose restarts are counted by `reeve_pool_restarts_total`.
+**Plugin metrics.** The backend exports no `reeve_plugin_alc_*` instrument, so remove a dashboard or an alert built on `reeve_plugin_alc_unloading` or `reeve_plugin_alc_retained_total`. A native plugin runs in the pool; the backend exports no metric of the pool's restarts, so read them from the pool's workload.
 A native plugin's HTTP calls export no trace span and have no entry in the plugin call log, and the runtime metrics the
 backend exports do not cover plugin code ([traces](observability.md#traces)).
 
@@ -573,9 +622,9 @@ On a mutable image tag with `imagePullPolicy: Always`, any backend pod re-create
 
 **Helm Deployment.** Set `cluster.fullStopUpgrade: true`, and the chart renders `strategy: Recreate`. On an unchanged tag an upgrade changes no pod template, so run `kubectl rollout restart deploy/<fullname>-backend`, which honours `Recreate`.
 
-**Pools.** The pools keep running through the stop and dial again until a backend serves. The first reconcile of the
-new build applies each pool's workload with the image of that build, and the pool connects then; until then the
-backend refuses it with `build_mismatch` ([updating the pools](plugin-pools.md#updating-the-pools)).
+**Pools.** A pool of the previous release exits when the stop ends its session with the backend, and its image has no silo
+for the clients to reach. The first reconcile of the new build applies each pool's workload with the image of that build,
+and the clients connect to its silo once that image runs ([updating the pools](plugin-pools.md#updating-the-pools)).
 
 **Helm StatefulSet (`persistence.plugins.mode: perReplica`).** With `cluster.fullStopUpgrade: true` the chart renders `updateStrategy: OnDelete`. A new chart or image then changes no pod by itself, and neither does `kubectl rollout restart`. A pod takes the new template whenever it is re-created, one that crashed or was evicted included. The full stop is:
 
@@ -609,7 +658,7 @@ A GitOps application that ignores `.spec.updateStrategy` hides the StatefulSet's
 
 **Compose.** Pass every command the `-f` files the stack runs with.
 1. Build and pull the release's images (`docker compose -f … build`, then `docker compose -f … pull --ignore-buildable`). The multi-replica peers run the image `backend` builds and are never pulled.
-2. Stop only the backends, leaving the database and Redis running: `docker compose -f … stop backend`, adding `backend2 backend3` with the multi-replica overlay. The pools are workloads, not Compose services: they lose their sessions and dial again.
+2. Stop only the backends, leaving the database and Redis running: `docker compose -f … stop backend`, adding `backend2 backend3` with the multi-replica overlay. The pools are workloads, not Compose services: they keep running and wait for a backend.
 3. Run `docker compose -f … up -d`, which recreates every service whose image changed. The first reconcile of the new build moves the pools to its image; with the Manual provider apply each pool's artifact again ([with the Manual provider](plugin-pools.md#with-the-manual-provider)).
 
 ### Shutdown windows

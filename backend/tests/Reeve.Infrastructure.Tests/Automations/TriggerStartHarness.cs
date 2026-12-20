@@ -63,7 +63,7 @@ internal sealed class TriggerStartHarness : IAsyncDisposable
             _engine, TestTriggerSync.Reloader(), new SafeModeState(false, null),
             runnerLogger, Dispatcher, TestWakeSource.Over(),
             TestTriggerSync.Gate(_scopes), TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider, new ReplicaEligibility(), TestTriggerSync.DatabaseSource(_scopes), TestTriggerSync.Serving(), TestTriggerSync.Lanes(), TestTriggerSync.HereStarts());
+            Options.Create(new WorkflowOptions()), TimeProvider, new ReplicaEligibility(), TestTriggerSync.DatabaseSource(_scopes), TestTriggerSync.Serving());
     }
 
     private TriggerArmAlerts Reconciler()
@@ -188,6 +188,8 @@ internal sealed class TimerSignalingTimeProvider(FakeTimeProvider inner) : TimeP
 internal sealed class ParkedTriggerPlugin : ITriggerPlugin, ILosableTrigger
 {
     public bool IsLost { get; set; }
+
+    public Task<bool> IsLostAsync(CancellationToken cancellationToken) => Task.FromResult(IsLost);
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource Disposed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

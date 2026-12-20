@@ -1,12 +1,12 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Feeds;
-using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Protocol.Feeds;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Session;
-using Reeve.PluginHost.Tests.Storage;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Feeds;
@@ -14,715 +14,590 @@ namespace Reeve.PluginHost.Tests.Feeds;
 public sealed class PoolStateFeedsTests
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
-
-    private static DeviceStateSnapshot StateSnapshot() =>
-        new(Guid.NewGuid(), "source-1", "{\"secret\":\"confidential-state\"}", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddMinutes(1))
-        {
-            CanonicalState = new Dictionary<string, string?> { ["power"] = "on" },
-        };
-
-    private static TypedDeviceSnapshot TypedSnapshot() =>
-        new(Guid.NewGuid(), "source-1", "light", true, new Dictionary<string, System.Text.Json.JsonElement>(), DateTimeOffset.UnixEpoch);
-
-    private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static readonly Guid DeviceA = Guid.Parse("00000000-0000-0000-0000-0000000000d1");
+    private static readonly Guid DeviceB = Guid.Parse("00000000-0000-0000-0000-0000000000d2");
 
     private sealed class Fixture : IAsyncDisposable
     {
         public Fixture()
         {
-            Feeds = new PoolStateFeeds(InstanceId, new HostCalls(TestIdentity.Of(InstanceId, Guid.NewGuid()), Caller), Logs.CreateLogger("feeds"));
+            Feeds = new PoolStateFeeds(InstanceId, Clock, Logs.CreateLogger("feeds"));
         }
 
         public Guid InstanceId { get; } = Guid.NewGuid();
 
-        public ScriptedStorageCaller Caller { get; } = new();
+        public FakeTimeProvider Clock { get; } = new(DateTimeOffset.UnixEpoch);
 
         public RecordingLoggerFactory Logs { get; } = new();
 
         public PoolStateFeeds Feeds { get; }
 
-        public Guid SubscriptionId(int index = 0) =>
-            Caller.RequestsOf<FeedSubscribeRequest>(FeedTargets.Subscribe)[index].SubscriptionId;
+        public void Deliver(Guid device, int sequence) => Feeds.Deliver(StateDelivery(device, sequence));
 
-        public Guid Subscribe(Func<DeviceStateSnapshot, CancellationToken, Task> handler)
-        {
-            Caller.Script(FeedTargets.Subscribe, new PoolEmpty());
-            Feeds.State.Subscribe(handler);
-            return SubscriptionId(Caller.RequestsOf<FeedSubscribeRequest>(FeedTargets.Subscribe).Count - 1);
-        }
+        public void DeliverFrom(Guid sender, long order, Guid device, int sequence) => Feeds.Deliver(StateDelivery(device, sequence, sender, order));
 
         public ValueTask DisposeAsync() => Feeds.DisposeAsync();
     }
 
-    [Fact]
-    public async Task Subscribing_tells_the_backend_before_it_returns()
+    private static readonly Guid StampSource = Guid.Parse("00000000-0000-0000-0000-0000000000c5");
+    private static readonly Guid Sender = Guid.Parse("00000000-0000-0000-0000-00000000005e");
+
+    private static FeedDelivery StateDelivery(Guid device, int sequence, Guid? sender = null, long? order = null) =>
+        new(FeedChannel.State, JsonSerializer.SerializeToUtf8Bytes(
+            new StateSnapshotWire(device, "source-" + device.ToString("N")[^2..], $$"""{"n":{{sequence}}}""", DateTimeOffset.UnixEpoch.AddSeconds(sequence), null, new Dictionary<string, string?> { ["power"] = "on", ["mode"] = null }),
+            PoolFeedJson.Default.StateSnapshotWire), sender ?? Sender, order ?? sequence);
+
+    private static int SequenceOf(DeviceStateSnapshot snapshot) => JsonDocument.Parse(snapshot.StateJson!).RootElement.GetProperty("n").GetInt32();
+
+    private static string Label(DeviceStateSnapshot snapshot) => $"{(snapshot.LogicalDeviceId == DeviceA ? "A" : "B")}{SequenceOf(snapshot)}";
+
+    private sealed class Recorder
     {
-        await using var fixture = new Fixture();
+        private readonly Lock gate = new();
+        private readonly List<string> labels = [];
+        private readonly List<(Func<List<string>, bool> Condition, TaskCompletionSource Signal)> waiting = [];
+        private int running;
+        private int overlapped;
 
-        var id = fixture.Subscribe((_, _) => Task.CompletedTask);
+        public IReadOnlyList<string> Labels
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return [.. labels];
+                }
+            }
+        }
 
-        fixture.Caller.Targets.Should().Equal(FeedTargets.Subscribe);
-        fixture.Caller.RequestsOf<FeedSubscribeRequest>(FeedTargets.Subscribe).Should().ContainSingle()
-            .Which.Should().Be(new FeedSubscribeRequest(fixture.InstanceId, id, FeedKind.State));
-        id.Should().NotBe(Guid.Empty);
+        public bool Overlapped => Volatile.Read(ref overlapped) > 0;
+
+        public Task Handle(DeviceStateSnapshot snapshot, CancellationToken cancellationToken) => Record(snapshot, null);
+
+        public Task WhenCount(int count) => When(held => held.Count >= count);
+
+        public Task WhenLabel(string label) => When(held => held.Contains(label));
+
+        private Task When(Func<List<string>, bool> condition)
+        {
+            lock (gate)
+            {
+                if (condition(labels))
+                {
+                    return Task.CompletedTask;
+                }
+
+                var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                waiting.Add((condition, signal));
+                return signal.Task.WaitAsync(Guard);
+            }
+        }
+
+        public async Task Record(DeviceStateSnapshot snapshot, Task? hold)
+        {
+            if (Interlocked.Increment(ref running) > 1)
+            {
+                Interlocked.Increment(ref overlapped);
+            }
+
+            try
+            {
+                if (hold is not null)
+                {
+                    await hold;
+                }
+
+                lock (gate)
+                {
+                    labels.Add(Label(snapshot));
+                    foreach (var (condition, signal) in waiting.ToList())
+                    {
+                        if (condition(labels))
+                        {
+                            waiting.Remove((condition, signal));
+                            signal.TrySetResult();
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref running);
+            }
+        }
     }
 
     [Fact]
-    public async Task The_typed_feed_subscribes_with_the_typed_kind()
+    public async Task A_state_delivery_reaches_the_handler_with_every_member()
     {
         await using var fixture = new Fixture();
-        fixture.Caller.Script(FeedTargets.Subscribe, new PoolEmpty());
+        var received = new TaskCompletionSource<DeviceStateSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Feeds.State.Subscribe((snapshot, _) =>
+        {
+            received.TrySetResult(snapshot);
+            return Task.CompletedTask;
+        });
 
-        fixture.Feeds.Typed.Subscribe((_, _) => Task.CompletedTask);
+        fixture.Deliver(DeviceA, 7);
 
-        fixture.Caller.RequestsOf<FeedSubscribeRequest>(FeedTargets.Subscribe).Should().ContainSingle().Which.Kind.Should().Be(FeedKind.Typed);
+        var snapshot = await received.Task.WaitAsync(Guard);
+        snapshot.LogicalDeviceId.Should().Be(DeviceA);
+        snapshot.StateJson.Should().Be("""{"n":7}""");
+        snapshot.CapturedAtUtc.Should().Be(DateTimeOffset.UnixEpoch.AddSeconds(7));
+        snapshot.CanonicalState.Should().BeEquivalentTo(new Dictionary<string, string?> { ["power"] = "on", ["mode"] = null });
+    }
+
+    [Fact]
+    public async Task A_typed_delivery_keeps_its_property_values()
+    {
+        await using var fixture = new Fixture();
+        var received = new TaskCompletionSource<TypedDeviceSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Feeds.Typed.Subscribe((snapshot, _) =>
+        {
+            received.TrySetResult(snapshot);
+            return Task.CompletedTask;
+        });
+        var properties = new Dictionary<string, JsonElement>
+        {
+            ["level"] = JsonElement.Parse("42"),
+            ["name"] = JsonElement.Parse("\"lamp\""),
+            ["nested"] = JsonElement.Parse("{\"a\":[1,2]}"),
+        };
+
+        fixture.Feeds.Deliver(new FeedDelivery(FeedChannel.Typed, JsonSerializer.SerializeToUtf8Bytes(
+            new TypedSnapshotWire(DeviceB, "source-2", "light", true, properties, DateTimeOffset.UnixEpoch.AddHours(3), StampSource, 1), PoolFeedJson.Default.TypedSnapshotWire), Sender, 1));
+
+        var snapshot = await received.Task.WaitAsync(Guard);
+        snapshot.LogicalDeviceId.Should().Be(DeviceB);
+        snapshot.DeviceType.Should().Be("light");
+        snapshot.Online.Should().BeTrue();
+        snapshot.Properties["level"].GetInt32().Should().Be(42);
+        snapshot.Properties["name"].GetString().Should().Be("lamp");
+        snapshot.Properties["nested"].GetRawText().Should().Be("""{"a":[1,2]}""");
+    }
+
+    [Fact]
+    public async Task A_state_delivery_reaches_no_typed_handler_and_a_typed_one_reaches_no_state_handler()
+    {
+        await using var fixture = new Fixture();
+        var recorder = new Recorder();
+        var typed = 0;
+        fixture.Feeds.State.Subscribe(recorder.Handle);
+        fixture.Feeds.Typed.Subscribe((_, _) =>
+        {
+            Interlocked.Increment(ref typed);
+            return Task.CompletedTask;
+        });
+
+        fixture.Deliver(DeviceA, 1);
+        fixture.Deliver(DeviceA, 2);
+        await recorder.WhenCount(2);
+
+        typed.Should().Be(0);
     }
 
     [Fact]
     public async Task Subscribing_the_same_handler_twice_delivers_once()
     {
         await using var fixture = new Fixture();
-        var calls = 0;
-        Func<DeviceStateSnapshot, CancellationToken, Task> handler = (_, _) =>
-        {
-            Interlocked.Increment(ref calls);
-            return Task.CompletedTask;
-        };
-        var id = fixture.Subscribe(handler);
+        var recorder = new Recorder();
 
-        fixture.Feeds.State.Subscribe(handler);
-        var known = await fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None);
+        fixture.Feeds.State.Subscribe(recorder.Handle);
+        fixture.Feeds.State.Subscribe(recorder.Handle);
+        fixture.Deliver(DeviceA, 1);
+        await recorder.WhenCount(1);
+        fixture.Deliver(DeviceA, 2);
+        await recorder.WhenCount(2);
 
-        known.Should().BeTrue();
-        calls.Should().Be(1);
-        fixture.Caller.CountOf(FeedTargets.Subscribe).Should().Be(1);
+        recorder.Labels.Should().Equal("A1", "A2");
     }
 
     [Fact]
-    public async Task Two_threads_subscribing_the_same_handler_end_with_one_subscription_and_one_host_call()
+    public async Task Two_handlers_each_get_every_snapshot()
     {
         await using var fixture = new Fixture();
-        var held = new TaskCompletionSource<PoolEmpty>(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Caller.Script(FeedTargets.Subscribe, held);
-        var calls = 0;
-        Func<DeviceStateSnapshot, CancellationToken, Task> handler = (_, _) =>
-        {
-            Interlocked.Increment(ref calls);
-            return Task.CompletedTask;
-        };
-        Task first;
-        Task second;
+        var first = new Recorder();
+        var second = new Recorder();
+        fixture.Feeds.State.Subscribe(first.Handle);
+        fixture.Feeds.State.Subscribe(second.Handle);
 
-        try
+        fixture.Deliver(DeviceA, 1);
+        fixture.Deliver(DeviceB, 1);
+        await first.WhenCount(2);
+        await second.WhenCount(2);
+
+        first.Labels.Should().BeEquivalentTo(["A1", "B1"]);
+        second.Labels.Should().BeEquivalentTo(["A1", "B1"]);
+    }
+
+    [Fact]
+    public async Task A_handler_gets_one_snapshot_at_a_time_and_each_devices_snapshots_in_order()
+    {
+        await using var fixture = new Fixture();
+        var recorder = new Recorder();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Feeds.State.Subscribe(async (snapshot, _) =>
         {
-            first = Task.Run(() => fixture.Feeds.State.Subscribe(handler));
-            await fixture.Caller.WaitForCallAsync(FeedTargets.Subscribe);
-            second = Task.Run(() => fixture.Feeds.State.Subscribe(handler));
+            entered.TrySetResult();
+            await recorder.Record(snapshot, release.Task);
+        });
+
+        fixture.Deliver(DeviceA, 1);
+        await entered.Task.WaitAsync(Guard);
+        for (var sequence = 2; sequence <= 20; sequence++)
+        {
+            fixture.Deliver(sequence % 2 == 0 ? DeviceA : DeviceB, sequence);
         }
-        finally
+
+        release.SetResult();
+        await recorder.WhenCount(20);
+
+        recorder.Overlapped.Should().BeFalse();
+        recorder.Labels.Where(label => label[0] == 'A').Select(label => int.Parse(label[1..])).Should().BeInAscendingOrder();
+        recorder.Labels.Where(label => label[0] == 'B').Select(label => int.Parse(label[1..])).Should().BeInAscendingOrder();
+    }
+
+    [Fact]
+    public async Task A_handler_that_falls_behind_loses_the_intermediate_states_of_a_device_and_never_its_latest()
+    {
+        await using var fixture = new Fixture();
+        var recorder = new Recorder();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Feeds.State.Subscribe(async (snapshot, _) =>
         {
-            held.TrySetResult(new PoolEmpty());
+            entered.TrySetResult();
+            await recorder.Record(snapshot, release.Task);
+        });
+        var total = PluginFeedSubscriberQueue<DeviceStateSnapshot>.Capacity * 2;
+
+        fixture.Deliver(DeviceA, 0);
+        await entered.Task.WaitAsync(Guard);
+        for (var sequence = 1; sequence <= total; sequence++)
+        {
+            fixture.Deliver(DeviceA, sequence);
         }
 
-        await Task.WhenAll(first, second).WaitAsync(Guard);
-        await fixture.Feeds.DeliverAsync(fixture.SubscriptionId(), StateSnapshot(), CancellationToken.None);
+        release.SetResult();
+        await recorder.WhenLabel($"A{total}");
 
-        fixture.Caller.CountOf(FeedTargets.Subscribe).Should().Be(1);
-        calls.Should().Be(1);
+        recorder.Labels.Count.Should().BeLessThan(total + 1);
+        recorder.Labels.Select(label => int.Parse(label[1..])).Should().BeInAscendingOrder();
+        recorder.Labels[^1].Should().Be($"A{total}");
     }
 
     [Fact]
-    public async Task A_subscribe_the_backend_refuses_throws_and_keeps_no_handler()
+    public async Task A_snapshot_that_arrives_after_a_newer_one_of_the_same_device_from_the_same_sender_is_dropped()
     {
         await using var fixture = new Fixture();
-        fixture.Caller.Script(FeedTargets.Subscribe, new PoolCallException(HostFaultCodes.FacadeNotGranted, "The facade is not granted."));
-        var invoked = false;
+        var recorder = new Recorder();
+        fixture.Feeds.State.Subscribe(recorder.Handle);
 
-        var failure = Assert.Throws<HostCallFailedException>(() => fixture.Feeds.State.Subscribe((_, _) =>
-        {
-            invoked = true;
-            return Task.CompletedTask;
-        }));
+        fixture.DeliverFrom(Sender, 5, DeviceA, 105);
+        fixture.DeliverFrom(Sender, 3, DeviceA, 103);
+        fixture.DeliverFrom(Sender, 5, DeviceA, 205);
+        fixture.DeliverFrom(Sender, 6, DeviceA, 106);
+        await recorder.WhenLabel("A106");
 
-        failure.Code.Should().Be(HostFaultCodes.FacadeNotGranted);
-        (await fixture.Feeds.DeliverAsync(fixture.SubscriptionId(), StateSnapshot(), CancellationToken.None)).Should().BeFalse();
-        invoked.Should().BeFalse();
-        fixture.Caller.CountOf(FeedTargets.Unsubscribe).Should().Be(0);
+        recorder.Labels.Should().Equal("A105", "A106");
     }
 
     [Fact]
-    public async Task A_subscribe_refused_by_the_handle_table_and_one_refused_by_the_subscription_table_look_alike_to_the_plugin()
+    public async Task The_order_of_one_device_does_not_hold_back_another_device_or_a_snapshot_of_another_sender()
     {
         await using var fixture = new Fixture();
-        fixture.Caller.Script(FeedTargets.Subscribe, HostLimitRefusal.Reached(HostLimitResources.Handles, 64));
-        fixture.Caller.Script(FeedTargets.Subscribe, HostLimitRefusal.Reached(HostLimitResources.Subscriptions, 8));
+        var recorder = new Recorder();
+        var other = Guid.Parse("00000000-0000-0000-0000-0000000000f0");
+        fixture.Feeds.State.Subscribe(recorder.Handle);
 
-        var byHandles = Assert.ThrowsAny<Exception>(() => fixture.Feeds.State.Subscribe((_, _) => Task.CompletedTask));
-        var bySubscriptions = Assert.ThrowsAny<Exception>(() => fixture.Feeds.Typed.Subscribe((_, _) => Task.CompletedTask));
+        fixture.DeliverFrom(Sender, 9, DeviceA, 1);
+        fixture.DeliverFrom(Sender, 1, DeviceB, 2);
+        fixture.DeliverFrom(other, 2, DeviceA, 3);
+        await recorder.WhenCount(3);
 
-        byHandles.Should().BeAssignableTo<InvalidOperationException>();
-        bySubscriptions.GetType().Should().Be(byHandles.GetType());
-        byHandles.Message.Should().Contain(HostLimitResources.Handles).And.Contain("64");
-        bySubscriptions.Message.Should().Contain(HostLimitResources.Subscriptions).And.Contain("8");
-        byHandles.Should().NotBeAssignableTo<PoolCallException>();
+        recorder.Labels.Should().BeEquivalentTo(["A1", "B2", "A3"]);
     }
 
     [Fact]
-    public async Task A_delivery_invokes_the_handler_with_the_snapshot_and_answers_known()
+    public async Task A_typed_snapshot_is_ordered_apart_from_a_state_snapshot_of_the_same_device()
     {
         await using var fixture = new Fixture();
-        DeviceStateSnapshot? received = null;
-        var id = fixture.Subscribe((snapshot, _) =>
-        {
-            received = snapshot;
-            return Task.CompletedTask;
-        });
-        var sent = StateSnapshot();
-
-        var known = await fixture.Feeds.DeliverAsync(id, sent, CancellationToken.None);
-
-        known.Should().BeTrue();
-        received.Should().BeSameAs(sent);
-    }
-
-    [Fact]
-    public async Task A_delivery_for_an_unknown_subscription_answers_not_known()
-    {
-        await using var fixture = new Fixture();
-
-        (await fixture.Feeds.DeliverAsync(Guid.NewGuid(), StateSnapshot(), CancellationToken.None)).Should().BeFalse();
-        (await fixture.Feeds.DeliverAsync(Guid.NewGuid(), TypedSnapshot(), CancellationToken.None)).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_delivery_after_unsubscribe_invokes_nothing_and_ends_the_backend_subscription()
-    {
-        await using var fixture = new Fixture();
-        var invoked = false;
-        Func<DeviceStateSnapshot, CancellationToken, Task> handler = (_, _) =>
-        {
-            invoked = true;
-            return Task.CompletedTask;
-        };
-        var id = fixture.Subscribe(handler);
-        fixture.Caller.Script(FeedTargets.Unsubscribe, new PoolEmpty());
-
-        fixture.Feeds.State.Unsubscribe(handler);
-        var known = await fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None);
-        await fixture.Caller.WaitForCallAsync(FeedTargets.Unsubscribe);
-
-        known.Should().BeFalse();
-        invoked.Should().BeFalse();
-        fixture.Caller.RequestsOf<FeedUnsubscribeRequest>(FeedTargets.Unsubscribe).Should().ContainSingle()
-            .Which.Should().Be(new FeedUnsubscribeRequest(fixture.InstanceId, id));
-    }
-
-    [Fact]
-    public async Task Unsubscribing_a_handler_that_is_not_subscribed_does_nothing()
-    {
-        await using var fixture = new Fixture();
-
-        fixture.Feeds.State.Unsubscribe((_, _) => Task.CompletedTask);
-        fixture.Feeds.Typed.Unsubscribe((_, _) => Task.CompletedTask);
-
-        fixture.Caller.Targets.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_failing_unsubscribe_call_is_logged_at_debug_and_does_not_reach_the_plugin()
-    {
-        await using var fixture = new Fixture();
-        Func<DeviceStateSnapshot, CancellationToken, Task> handler = (_, _) => Task.CompletedTask;
-        fixture.Subscribe(handler);
-        fixture.Caller.Script(FeedTargets.Unsubscribe, new PoolCallException(PluginCallCodes.InstanceUnknown, "gone"));
-
-        fixture.Feeds.State.Unsubscribe(handler);
-
-        await fixture.Logs.WaitForAsync(entry => entry.Level == LogLevel.Debug && entry.Exception is not null);
-    }
-
-    [Fact]
-    public async Task Unsubscribing_cancels_the_token_of_a_running_handler()
-    {
-        await using var fixture = new Fixture();
-        var entered = Signal();
-        var cancelled = Signal();
-        Func<DeviceStateSnapshot, CancellationToken, Task> handler = async (_, token) =>
-        {
-            entered.TrySetResult();
-            try
-            {
-                await Task.Delay(Timeout.Infinite, token);
-            }
-            catch (OperationCanceledException)
-            {
-                cancelled.TrySetResult();
-            }
-        };
-        var id = fixture.Subscribe(handler);
-        fixture.Caller.Script(FeedTargets.Unsubscribe, new PoolEmpty());
-        var delivery = fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None);
-        await entered.Task.WaitAsync(Guard);
-
-        fixture.Feeds.State.Unsubscribe(handler);
-
-        await cancelled.Task.WaitAsync(Guard);
-        (await delivery.WaitAsync(Guard)).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task The_call_of_a_delivery_being_cancelled_cancels_the_token_of_the_handler()
-    {
-        await using var fixture = new Fixture();
-        var entered = Signal();
-        var cancelled = Signal();
-        var id = fixture.Subscribe(async (_, token) =>
-        {
-            entered.TrySetResult();
-            try
-            {
-                await Task.Delay(Timeout.Infinite, token);
-            }
-            catch (OperationCanceledException)
-            {
-                cancelled.TrySetResult();
-            }
-        });
-        using var call = new CancellationTokenSource();
-        var delivery = fixture.Feeds.DeliverAsync(id, StateSnapshot(), call.Token);
-        await entered.Task.WaitAsync(Guard);
-
-        await call.CancelAsync();
-
-        await cancelled.Task.WaitAsync(Guard);
-        (await delivery.WaitAsync(Guard)).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task A_handler_that_throws_is_logged_without_the_snapshot_and_the_delivery_is_still_known()
-    {
-        await using var fixture = new Fixture();
-        var id = fixture.Subscribe((_, _) => throw new InvalidOperationException("handler broke"));
-
-        var known = await fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None);
-
-        known.Should().BeTrue();
-        var warning = fixture.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Subject;
-        warning.Exception.Should().BeOfType<InvalidOperationException>();
-        fixture.Logs.Entries.Should().OnlyContain(entry => !entry.Message.Contains("confidential-state"));
-    }
-
-    [Fact]
-    public async Task A_handler_that_faults_asynchronously_is_logged_and_the_delivery_is_still_known()
-    {
-        await using var fixture = new Fixture();
-        var id = fixture.Subscribe(async (_, _) =>
-        {
-            await Task.Yield();
-            throw new InvalidOperationException("late");
-        });
-
-        (await fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None)).Should().BeTrue();
-
-        fixture.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning);
-    }
-
-    [Fact]
-    public async Task A_handler_cancelled_because_its_subscription_ended_is_not_logged_as_a_warning()
-    {
-        await using var fixture = new Fixture();
-        var entered = Signal();
-        Func<DeviceStateSnapshot, CancellationToken, Task> handler = async (_, token) =>
-        {
-            entered.TrySetResult();
-            await Task.Delay(Timeout.Infinite, token);
-        };
-        var id = fixture.Subscribe(handler);
-        fixture.Caller.Script(FeedTargets.Unsubscribe, new PoolEmpty());
-        var delivery = fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None);
-        await entered.Task.WaitAsync(Guard);
-
-        fixture.Feeds.State.Unsubscribe(handler);
-
-        (await delivery.WaitAsync(Guard)).Should().BeTrue();
-        fixture.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
-    }
-
-    [Fact]
-    public async Task The_state_feed_and_the_typed_feed_keep_separate_subscriptions()
-    {
-        await using var fixture = new Fixture();
-        var stateCalls = 0;
-        var typedCalls = 0;
-        var stateId = fixture.Subscribe((_, _) =>
-        {
-            Interlocked.Increment(ref stateCalls);
-            return Task.CompletedTask;
-        });
-        fixture.Caller.Script(FeedTargets.Subscribe, new PoolEmpty());
+        var typed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var received = 0;
+        fixture.Feeds.State.Subscribe((_, _) => Task.CompletedTask);
         fixture.Feeds.Typed.Subscribe((_, _) =>
         {
-            Interlocked.Increment(ref typedCalls);
+            if (Interlocked.Increment(ref received) == 1)
+            {
+                typed.TrySetResult();
+            }
+
             return Task.CompletedTask;
         });
-        var typedId = fixture.SubscriptionId(1);
 
-        (await fixture.Feeds.DeliverAsync(stateId, TypedSnapshot(), CancellationToken.None)).Should().BeFalse();
-        (await fixture.Feeds.DeliverAsync(typedId, StateSnapshot(), CancellationToken.None)).Should().BeFalse();
-        (await fixture.Feeds.DeliverAsync(stateId, StateSnapshot(), CancellationToken.None)).Should().BeTrue();
-        (await fixture.Feeds.DeliverAsync(typedId, TypedSnapshot(), CancellationToken.None)).Should().BeTrue();
+        fixture.DeliverFrom(Sender, 50, DeviceA, 1);
+        fixture.Feeds.Deliver(new FeedDelivery(FeedChannel.Typed, JsonSerializer.SerializeToUtf8Bytes(
+            new TypedSnapshotWire(DeviceA, "source-" + DeviceA.ToString("N")[^2..], "light", true, new Dictionary<string, JsonElement>(), DateTimeOffset.UnixEpoch, StampSource, 1), PoolFeedJson.Default.TypedSnapshotWire), Sender, 1));
 
-        stateCalls.Should().Be(1);
-        typedCalls.Should().Be(1);
+        await typed.Task.WaitAsync(Guard);
     }
 
     [Fact]
-    public async Task A_delivery_arriving_while_the_subscribe_call_is_open_reaches_the_handler()
+    public async Task A_slow_handler_holds_back_only_its_own_subscription()
     {
         await using var fixture = new Fixture();
-        var held = new TaskCompletionSource<PoolEmpty>(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Caller.Script(FeedTargets.Subscribe, held);
-        var invoked = Signal();
-        Task subscribing;
-
-        try
-        {
-            subscribing = Task.Run(() => fixture.Feeds.State.Subscribe((_, _) =>
-            {
-                invoked.TrySetResult();
-                return Task.CompletedTask;
-            }));
-            await fixture.Caller.WaitForCallAsync(FeedTargets.Subscribe);
-
-            (await Task.Run(() => fixture.Feeds.DeliverAsync(fixture.SubscriptionId(), StateSnapshot(), CancellationToken.None)).WaitAsync(Guard)).Should().BeTrue();
-        }
-        finally
-        {
-            held.TrySetResult(new PoolEmpty());
-        }
-
-        await subscribing.WaitAsync(Guard);
-        invoked.Task.IsCompleted.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Unsubscribing_while_the_subscribe_call_is_open_leaves_nothing_in_the_pool_and_ends_the_backend_subscription_after_it()
-    {
-        await using var fixture = new Fixture();
-        var held = new TaskCompletionSource<PoolEmpty>(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Caller.Script(FeedTargets.Subscribe, held);
-        fixture.Caller.Script(FeedTargets.Unsubscribe, new PoolEmpty());
-        Func<DeviceStateSnapshot, CancellationToken, Task> handler = (_, _) => Task.CompletedTask;
-        Task subscribing;
-        Guid id;
-
-        try
-        {
-            subscribing = Task.Run(() => fixture.Feeds.State.Subscribe(handler));
-            await fixture.Caller.WaitForCallAsync(FeedTargets.Subscribe);
-            id = fixture.SubscriptionId();
-
-            fixture.Feeds.State.Unsubscribe(handler);
-
-            fixture.Caller.CountOf(FeedTargets.Unsubscribe).Should().Be(0);
-            subscribing.IsCompleted.Should().BeFalse();
-            (await Task.Run(() => fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None)).WaitAsync(Guard)).Should().BeFalse();
-        }
-        finally
-        {
-            held.TrySetResult(new PoolEmpty());
-        }
-
-        await subscribing.WaitAsync(Guard);
-        await fixture.Caller.WaitForCallAsync(FeedTargets.Unsubscribe);
-        fixture.Caller.Targets.Should().Equal(FeedTargets.Subscribe, FeedTargets.Unsubscribe);
-        fixture.Caller.RequestsOf<FeedUnsubscribeRequest>(FeedTargets.Unsubscribe).Should().ContainSingle().Which.SubscriptionId.Should().Be(id);
-    }
-
-    [Fact]
-    public async Task Unsubscribing_from_inside_the_handler_itself_works()
-    {
-        await using var fixture = new Fixture();
-        Func<DeviceStateSnapshot, CancellationToken, Task> handler = null!;
-        handler = (_, _) =>
-        {
-            fixture.Feeds.State.Unsubscribe(handler);
-            return Task.CompletedTask;
-        };
-        var id = fixture.Subscribe(handler);
-        fixture.Caller.Script(FeedTargets.Unsubscribe, new PoolEmpty());
-
-        (await fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None).WaitAsync(Guard)).Should().BeTrue();
-
-        (await fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None)).Should().BeFalse();
-        await fixture.Caller.WaitForCallAsync(FeedTargets.Unsubscribe);
-    }
-
-    [Fact]
-    public async Task Disposing_cancels_running_handlers_and_calls_nothing()
-    {
-        var fixture = new Fixture();
-        var entered = Signal();
-        var cancelled = Signal();
-        var id = fixture.Subscribe(async (_, token) =>
+        var slow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var quick = new Recorder();
+        fixture.Feeds.State.Subscribe(async (_, _) =>
         {
             entered.TrySetResult();
-            try
-            {
-                await Task.Delay(Timeout.Infinite, token);
-            }
-            catch (OperationCanceledException)
-            {
-                cancelled.TrySetResult();
-            }
+            await slow.Task;
         });
-        var delivery = fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None);
-        await entered.Task.WaitAsync(Guard);
+        fixture.Feeds.State.Subscribe(quick.Handle);
 
-        await fixture.Feeds.DisposeAsync();
+        fixture.Deliver(DeviceA, 1);
+        await entered.Task.WaitAsync(Guard);
+        fixture.Deliver(DeviceA, 2);
+        await quick.WhenCount(2);
+
+        quick.Labels.Should().Equal("A1", "A2");
+        slow.SetResult();
+    }
+
+    [Fact]
+    public async Task A_handler_that_does_not_finish_in_thirty_seconds_has_its_token_cancelled_and_the_next_snapshot_is_delivered()
+    {
+        await using var fixture = new Fixture();
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var next = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Feeds.State.Subscribe(async (snapshot, token) =>
+        {
+            if (SequenceOf(snapshot) == 1)
+            {
+                entered.TrySetResult();
+                await Task.Delay(Timeout.Infinite, token).ContinueWith(_ => cancelled.TrySetResult());
+                return;
+            }
+
+            next.TrySetResult(SequenceOf(snapshot));
+        });
+        fixture.Deliver(DeviceA, 1);
+        await entered.Task.WaitAsync(Guard);
+        fixture.Deliver(DeviceA, 2);
+
+        fixture.Clock.Advance(TimeSpan.FromSeconds(29));
+        cancelled.Task.IsCompleted.Should().BeFalse();
+        fixture.Clock.Advance(TimeSpan.FromSeconds(1));
 
         await cancelled.Task.WaitAsync(Guard);
-        (await delivery.WaitAsync(Guard)).Should().BeTrue();
-        fixture.Caller.Targets.Should().Equal(FeedTargets.Subscribe);
-        (await fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None)).Should().BeFalse();
+        (await next.Task.WaitAsync(Guard)).Should().Be(2);
+        await fixture.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("did not finish", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task A_handler_that_ignores_its_token_does_not_block_dispose()
+    public async Task A_handler_that_returns_the_moment_its_token_is_cancelled_still_has_the_missed_deadline_logged()
     {
-        var fixture = new Fixture();
-        var entered = Signal();
-        var gate = Signal();
-        var id = fixture.Subscribe(async (_, _) =>
+        await using var fixture = new Fixture();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Feeds.State.Subscribe((_, token) =>
         {
+            var finished = new TaskCompletionSource();
+            token.Register(() => finished.TrySetResult());
             entered.TrySetResult();
-            await gate.Task;
+            return finished.Task;
         });
-        var delivery = fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None);
-
-        try
-        {
-            await entered.Task.WaitAsync(Guard);
-
-            await fixture.Feeds.DisposeAsync().AsTask().WaitAsync(Guard);
-
-            delivery.IsCompleted.Should().BeFalse();
-        }
-        finally
-        {
-            gate.TrySetResult();
-        }
-
-        (await delivery.WaitAsync(Guard)).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task After_dispose_subscribing_throws_and_unsubscribing_does_nothing()
-    {
-        var fixture = new Fixture();
-        Func<DeviceStateSnapshot, CancellationToken, Task> handler = (_, _) => Task.CompletedTask;
-        fixture.Subscribe(handler);
-        await fixture.Feeds.DisposeAsync();
-
-        Assert.Throws<ObjectDisposedException>(() => fixture.Feeds.State.Subscribe((_, _) => Task.CompletedTask));
-        Assert.Throws<ObjectDisposedException>(() => fixture.Feeds.Typed.Subscribe((_, _) => Task.CompletedTask));
-        fixture.Feeds.State.Unsubscribe(handler);
-
-        fixture.Caller.Targets.Should().Equal(FeedTargets.Subscribe);
-    }
-
-    [Fact]
-    public async Task Null_handlers_are_refused()
-    {
-        await using var fixture = new Fixture();
-
-        Assert.Throws<ArgumentNullException>(() => fixture.Feeds.State.Subscribe(null!));
-        Assert.Throws<ArgumentNullException>(() => fixture.Feeds.Typed.Unsubscribe(null!));
-    }
-
-    private sealed class BlockingCallback : IDisposable
-    {
-        private readonly ManualResetEventSlim gate = new();
-        private readonly TaskCompletionSource started = Signal();
-        private readonly TaskCompletionSource entered = Signal();
-
-        public Task Started => started.Task;
-
-        public Task Entered => entered.Task;
-
-        public Func<DeviceStateSnapshot, CancellationToken, Task> Handler =>
-            async (_, token) =>
-            {
-                token.Register(() =>
-                {
-                    started.TrySetResult();
-                    gate.Wait(Guard + Guard);
-                });
-                entered.TrySetResult();
-                try
-                {
-                    await Task.Delay(Timeout.Infinite, token);
-                }
-                catch (OperationCanceledException)
-                {
-                }
-            };
-
-        public void Release() => gate.Set();
-
-        public void Dispose()
-        {
-            gate.Set();
-            gate.Dispose();
-        }
-    }
-
-    [Fact]
-    public async Task Unsubscribing_never_runs_token_callbacks_on_the_caller()
-    {
-        await using var fixture = new Fixture();
-        using var blocking = new BlockingCallback();
-        var id = fixture.Subscribe(blocking.Handler);
-        fixture.Caller.Script(FeedTargets.Unsubscribe, new PoolEmpty());
-        var delivery = fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None);
-        await blocking.Entered.WaitAsync(Guard);
-
-        try
-        {
-            await Task.Run(() => fixture.Feeds.State.Unsubscribe(blocking.Handler)).WaitAsync(Guard);
-            await Task.Run(() => fixture.Feeds.State.Unsubscribe(blocking.Handler)).WaitAsync(Guard);
-            await blocking.Started.WaitAsync(Guard);
-        }
-        finally
-        {
-            blocking.Release();
-        }
-
-        (await delivery.WaitAsync(Guard)).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Disposing_never_runs_token_callbacks_on_the_caller()
-    {
-        var fixture = new Fixture();
-        using var blocking = new BlockingCallback();
-        var id = fixture.Subscribe(blocking.Handler);
-        var delivery = fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None);
-        await blocking.Entered.WaitAsync(Guard);
-
-        try
-        {
-            await Task.Run(() => fixture.Feeds.DisposeAsync().AsTask()).WaitAsync(Guard);
-            await blocking.Started.WaitAsync(Guard);
-        }
-        finally
-        {
-            blocking.Release();
-        }
-
-        (await delivery.WaitAsync(Guard)).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task The_cancellation_of_a_delivery_call_never_runs_token_callbacks_on_its_canceller()
-    {
-        await using var fixture = new Fixture();
-        using var blocking = new BlockingCallback();
-        var id = fixture.Subscribe(blocking.Handler);
-        using var call = new CancellationTokenSource();
-        var delivery = fixture.Feeds.DeliverAsync(id, StateSnapshot(), call.Token);
-        await blocking.Entered.WaitAsync(Guard);
-
-        try
-        {
-            await Task.Run(() => call.CancelAsync()).WaitAsync(Guard);
-            await blocking.Started.WaitAsync(Guard);
-        }
-        finally
-        {
-            blocking.Release();
-        }
-
-        (await delivery.WaitAsync(Guard)).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task A_token_callback_that_throws_is_logged_at_warning_and_the_delivery_still_ends()
-    {
-        await using var fixture = new Fixture();
-        var entered = Signal();
-        Func<DeviceStateSnapshot, CancellationToken, Task> handler = async (_, token) =>
-        {
-            token.Register(() => throw new InvalidOperationException("callback broke"));
-            entered.TrySetResult();
-            try
-            {
-                await Task.Delay(Timeout.Infinite, token);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-        };
-        var id = fixture.Subscribe(handler);
-        fixture.Caller.Script(FeedTargets.Unsubscribe, new PoolEmpty());
-        var delivery = fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None);
+        fixture.Deliver(DeviceA, 1);
         await entered.Task.WaitAsync(Guard);
 
+        fixture.Clock.Advance(TimeSpan.FromSeconds(30));
+
+        await fixture.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("did not finish", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_handler_that_ignores_its_token_does_not_hold_the_next_snapshot_past_the_deadline()
+    {
+        await using var fixture = new Fixture();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Feeds.State.Subscribe(async (snapshot, _) =>
+        {
+            if (SequenceOf(snapshot) == 1)
+            {
+                entered.TrySetResult();
+                await gate.Task;
+                return;
+            }
+
+            next.TrySetResult();
+        });
+        fixture.Deliver(DeviceA, 1);
+        await entered.Task.WaitAsync(Guard);
+        fixture.Deliver(DeviceA, 2);
+
+        fixture.Clock.Advance(TimeSpan.FromSeconds(30));
+
+        await next.Task.WaitAsync(Guard);
+        gate.SetResult();
+    }
+
+    [Fact]
+    public async Task A_handler_that_throws_does_not_stop_the_deliveries_after_it()
+    {
+        await using var fixture = new Fixture();
+        var recorder = new Recorder();
+        fixture.Feeds.State.Subscribe((snapshot, token) => SequenceOf(snapshot) == 1 ? throw new InvalidOperationException("boom") : recorder.Handle(snapshot, token));
+
+        fixture.Deliver(DeviceA, 1);
+        fixture.Deliver(DeviceA, 2);
+
+        await recorder.WhenCount(1);
+        recorder.Labels.Should().Equal("A2");
+    }
+
+    [Fact]
+    public async Task Unsubscribing_cancels_the_running_handlers_token_and_later_snapshots_reach_nobody()
+    {
+        await using var fixture = new Fixture();
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        Func<DeviceStateSnapshot, CancellationToken, Task> handler = async (_, token) =>
+        {
+            Interlocked.Increment(ref calls);
+            entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, token).ContinueWith(_ => cancelled.TrySetResult());
+        };
+        fixture.Feeds.State.Subscribe(handler);
+        fixture.Deliver(DeviceA, 1);
+        await entered.Task.WaitAsync(Guard);
+        fixture.Deliver(DeviceA, 2);
+
         fixture.Feeds.State.Unsubscribe(handler);
+        fixture.Deliver(DeviceA, 3);
 
-        (await delivery.WaitAsync(Guard)).Should().BeTrue();
-        await fixture.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Exception is InvalidOperationException { Message: "callback broke" });
+        await cancelled.Task.WaitAsync(Guard);
+        Volatile.Read(ref calls).Should().Be(1);
     }
 
     [Fact]
-    public async Task A_subscribe_that_fails_without_a_refusal_ends_the_possible_backend_subscription()
+    public async Task Subscribing_again_after_an_unsubscribe_delivers_the_next_snapshot()
     {
         await using var fixture = new Fixture();
-        fixture.Caller.Script(FeedTargets.Subscribe, new PoolCallException(PoolCallCodes.DeadlineExceeded, "too slow"));
-        fixture.Caller.Script(FeedTargets.Unsubscribe, new PoolEmpty());
+        var recorder = new Recorder();
+        fixture.Feeds.State.Subscribe(recorder.Handle);
+        fixture.Feeds.State.Unsubscribe(recorder.Handle);
 
-        Assert.Throws<TimeoutException>(() => fixture.Feeds.State.Subscribe((_, _) => Task.CompletedTask));
+        fixture.Feeds.State.Subscribe(recorder.Handle);
+        fixture.Deliver(DeviceA, 5);
 
-        await fixture.Caller.WaitForCallAsync(FeedTargets.Unsubscribe);
-        fixture.Caller.RequestsOf<FeedUnsubscribeRequest>(FeedTargets.Unsubscribe).Should().ContainSingle()
-            .Which.Should().Be(new FeedUnsubscribeRequest(fixture.InstanceId, fixture.SubscriptionId()));
+        await recorder.WhenCount(1);
+        recorder.Labels.Should().Equal("A5");
     }
 
     [Fact]
-    public async Task A_failing_best_effort_unsubscribe_after_a_failed_subscribe_is_logged_at_debug()
+    public async Task A_delivery_nobody_subscribed_to_is_dropped_without_a_failure()
     {
         await using var fixture = new Fixture();
-        fixture.Caller.Script(FeedTargets.Subscribe, new PoolCallException(PoolCallCodes.DeadlineExceeded, "too slow"));
-        fixture.Caller.Script(FeedTargets.Unsubscribe, new PoolCallException(PluginCallCodes.InstanceUnknown, "gone"));
 
-        Assert.Throws<TimeoutException>(() => fixture.Feeds.State.Subscribe((_, _) => Task.CompletedTask));
+        var deliver = () => fixture.Deliver(DeviceA, 1);
 
-        await fixture.Logs.WaitForAsync(entry => entry.Level == LogLevel.Debug && entry.Exception is not null);
-    }
-
-    [Theory]
-    [InlineData(HostFaultCodes.LimitReached)]
-    [InlineData(HostFaultCodes.ArgumentInvalid)]
-    [InlineData(HostFaultCodes.FacadeNotGranted)]
-    [InlineData(PluginCallCodes.InstanceUnknown)]
-    public async Task A_subscribe_the_backend_refused_sends_no_unsubscribe(string code)
-    {
-        await using var fixture = new Fixture();
-        fixture.Caller.Script(FeedTargets.Subscribe, new PoolCallException(code, "refused"));
-
-        Assert.ThrowsAny<Exception>(() => fixture.Feeds.State.Subscribe((_, _) => Task.CompletedTask));
-
-        fixture.Caller.Targets.Should().Equal(FeedTargets.Subscribe);
+        deliver.Should().NotThrow();
     }
 
     [Fact]
-    public async Task A_handler_that_returns_no_task_counts_as_completed_and_logs_nothing()
+    public async Task A_delivery_that_cannot_be_read_is_dropped_with_a_warning_and_later_ones_still_arrive()
     {
         await using var fixture = new Fixture();
-        var id = fixture.Subscribe((_, _) => null!);
+        var recorder = new Recorder();
+        fixture.Feeds.State.Subscribe(recorder.Handle);
 
-        (await fixture.Feeds.DeliverAsync(id, StateSnapshot(), CancellationToken.None)).Should().BeTrue();
+        fixture.Feeds.Deliver(new FeedDelivery(FeedChannel.State, "not json"u8.ToArray(), Sender, 1));
+        fixture.Deliver(DeviceA, 1);
 
-        fixture.Logs.Entries.Should().BeEmpty();
+        await recorder.WhenCount(1);
+        fixture.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("could not be read", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Subscribing_after_the_feeds_were_disposed_throws_and_a_delivery_reaches_nobody()
+    {
+        var fixture = new Fixture();
+        var recorder = new Recorder();
+        fixture.Feeds.State.Subscribe(recorder.Handle);
+        await fixture.DisposeAsync();
+
+        var subscribe = () => fixture.Feeds.State.Subscribe(new Recorder().Handle);
+        fixture.Deliver(DeviceA, 1);
+
+        subscribe.Should().Throw<ObjectDisposedException>();
+        recorder.Labels.Should().BeEmpty();
+    }
+
+    private static FeedDelivery TypedDelivery(Guid sender, long order, Guid stampSource, long version, string deviceType) =>
+        new(FeedChannel.Typed, JsonSerializer.SerializeToUtf8Bytes(
+            new TypedSnapshotWire(DeviceA, "source-a", deviceType, true, new Dictionary<string, JsonElement>(), DateTimeOffset.UnixEpoch, stampSource, version), PoolFeedJson.Default.TypedSnapshotWire), sender, order);
+
+    private static async Task<List<string>> TypedSeenAsync(Fixture fixture, params FeedDelivery[] deliveries)
+    {
+        var seen = new List<string>();
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Feeds.Typed.Subscribe((snapshot, _) =>
+        {
+            lock (seen)
+            {
+                seen.Add(snapshot.DeviceType);
+                if (snapshot.DeviceType == "last")
+                {
+                    done.TrySetResult();
+                }
+            }
+
+            return Task.CompletedTask;
+        });
+        foreach (var delivery in deliveries)
+        {
+            fixture.Feeds.Deliver(delivery);
+        }
+
+        fixture.Feeds.Deliver(TypedDelivery(Guid.NewGuid(), 1, Guid.NewGuid(), 1, "last"));
+        await done.Task.WaitAsync(Guard);
+        lock (seen)
+        {
+            return [.. seen];
+        }
+    }
+
+    [Fact]
+    public async Task A_typed_snapshot_whose_version_is_not_newer_than_one_already_accepted_is_dropped_whichever_replica_sent_it()
+    {
+        await using var fixture = new Fixture();
+        var other = Guid.Parse("00000000-0000-0000-0000-0000000000f1");
+
+        var seen = await TypedSeenAsync(
+            fixture,
+            TypedDelivery(Sender, 1, StampSource, 5, "v5"),
+            TypedDelivery(other, 1, StampSource, 3, "v3"),
+            TypedDelivery(other, 2, StampSource, 5, "v5-again"),
+            TypedDelivery(other, 3, StampSource, 6, "v6"));
+
+        seen.Should().Equal("v5", "v6", "last");
+    }
+
+    [Fact]
+    public async Task The_version_order_of_one_source_does_not_hold_back_another_source()
+    {
+        await using var fixture = new Fixture();
+
+        var seen = await TypedSeenAsync(
+            fixture,
+            TypedDelivery(Sender, 1, StampSource, 9, "first-source"),
+            TypedDelivery(Sender, 2, Guid.Parse("00000000-0000-0000-0000-0000000000c6"), 1, "second-source"));
+
+        seen.Should().Equal("first-source", "second-source", "last");
     }
 }

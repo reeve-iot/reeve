@@ -59,6 +59,9 @@ public sealed partial class HostWindowCheck(
         }
     }
 
+    public async Task<bool> OtherMembersLiveAsync(CancellationToken cancellationToken) =>
+        (await ReadLeasedMembersAsync(cancellationToken).ConfigureAwait(false)).Count > 0;
+
     private async Task<IReadOnlyList<WindowMember>> ReadLeasedMembersAsync(CancellationToken cancellationToken)
     {
         var connectionString = configuration.GetConnectionString("PrimaryDatabase")

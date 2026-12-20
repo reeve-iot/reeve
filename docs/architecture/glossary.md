@@ -346,8 +346,7 @@ member's version; any difference, a read fault or this replica's absence is a sp
 Reeve's flow steps and ends, redescribe, replica logs and the recovery restart travel on it. **Keyed ask** — the library's
 request to whichever replica owns a unit kind's key, answered by the handler registered for that kind; the Matter
 bridge's commissioning verbs, its resync and its holder question travel on it to `matter-bridge-link`. **Keyed
-resource** — a unit kind whose keys the application creates and ends instead of the placer; `plugin-pool-host` is one,
-keyed by the pool id and owned by the backend that hosts the pool.
+resource** — a unit kind whose keys the application creates and ends instead of the placer.
 
 **Unit kind** — a named piece of exclusive background work that the cluster library places on one serving replica
 and moves when that replica drains, fences or dies. **Held kinds** — the Reeve unit kinds a replica holds right now, published
@@ -423,7 +422,7 @@ own permission.
 sign-in. "Dismiss for now" hides one from this user's bubble only; "dismiss forever" silences it for everyone.
 
 **Replica status report** — what each replica reports about itself every 3 seconds as the `reeve` section of the cluster status registry (no report once 45 seconds old): its
-safe mode, faulted plugin instances, secret health, held kinds, process id and hosted pools; its build is its member row's version. The owner of the `replica-status-alert` kind turns the reports into alerts and
+safe mode, faulted plugin instances, secret health, held kinds, process id and faulted pool clients; its build is its member row's version. The owner of the `replica-status-alert` kind turns the reports into alerts and
 clears them only on positive evidence that a condition is gone. **Status registry** — the cluster library's per-member status
 sections on PostgreSQL, read through `IClusterStatus` and at `/api/admin/cluster/status`. **Silent replica** — one the status
 page expects that has no fresh report; its boxes read incomplete.

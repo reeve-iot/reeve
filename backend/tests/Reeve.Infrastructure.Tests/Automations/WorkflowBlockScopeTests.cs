@@ -35,12 +35,11 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     private readonly ReeveDbContext _db;
 
     private static Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBlockRuntime NoPoolRuntime() => new(
-        Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledScopes>(),
+        Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.ITypeScopes>(),
         new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings([], Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings>.Instance),
         new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles(
             new Microsoft.Extensions.Time.Testing.FakeTimeProvider(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>.Instance),
-        Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.BlockForwardingDoubles.Never(),
         new TestClock(DateTimeOffset.UnixEpoch));
 
     private static WorkflowBlockFacadeScope NewFacadeScope() =>
@@ -364,22 +363,6 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         var own = () => scope.Own(AsyncOnlyFacade());
 
         own.Should().Throw<ObjectDisposedException>();
-    }
-
-    [Fact]
-    public async Task A_pooled_block_gets_host_services_that_carry_its_owner()
-    {
-        await using var rig = await Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledBlockRig.StartAsync();
-        var pooled = rig.Factory();
-        await using var run = rig.NewRun();
-
-        var sandbox = await rig.SandboxAsync(pooled, run);
-
-        var host = sandbox!.HostServices.Should().BeOfType<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBlockHostServices>().Subject;
-        host.Owner.Should().Be(rig.Owner);
-        host.Facade.Should().BeSameAs(rig.Facades.Single());
-        host.GrantedPermissions.Should().BeEquivalentTo(rig.Facades.Single().GrantedPermissions);
-        sandbox.BlockServices.Should().BeSameAs(DenyAllBlockServiceProvider.Instance);
     }
 
     [Fact]

@@ -80,9 +80,12 @@ internal sealed class MeterReportBuilder
 
     public MeterReportBuilder(int lastMeterId = 0, int lastInstrumentId = 0)
     {
+        Incarnation = Guid.NewGuid();
         nextMeterId = lastMeterId;
         nextInstrumentId = lastInstrumentId;
     }
+
+    public Guid Incarnation { get; }
 
     public long PendingDropped => Interlocked.Read(ref dropped);
 
@@ -206,6 +209,26 @@ internal sealed class MeterReportBuilder
             {
                 meters.Remove(state.Meter.Source);
             }
+        }
+    }
+
+    public IReadOnlyList<int> ResetDeclarations()
+    {
+        lock (gate)
+        {
+            var declared = new List<int>();
+            foreach (var state in live.Concat(completing))
+            {
+                if (state.Declared)
+                {
+                    declared.Add(state.Id);
+                }
+
+                state.Declared = false;
+                state.BackendHoldsSamples = false;
+            }
+
+            return declared;
         }
     }
 
@@ -673,7 +696,7 @@ internal sealed class MeterFlush
             return null;
         }
 
-        return assembly.Seal(builder.TakeDropped());
+        return assembly.Seal(builder.TakeDropped(), builder.Incarnation);
     }
 
     public static void Answered(PendingReport report)
@@ -848,7 +871,7 @@ internal sealed class MeterFlush
             Bytes += MeterReportBuilder.CompletedIdBytes;
         }
 
-        public PendingReport Seal(long dropped) =>
-            new(new MetricsReport(meters, instruments, points, observations, completedIds, dropped), meterStates, instrumentStates, completedStates, observed, lost);
+        public PendingReport Seal(long dropped, Guid incarnation) =>
+            new(new MetricsReport(meters, instruments, points, observations, completedIds, dropped, incarnation), meterStates, instrumentStates, completedStates, observed, lost);
     }
 }

@@ -10,6 +10,7 @@ import { workloadVolumeStatusSchema } from '../../contracts/generated/workloads'
 import type { Alert } from '../../contracts/alertContracts'
 import { alertsOfFault, alertsOfSecretWait, alertsOfVolumesAwaitingDecision, firstComeMarks } from './alertClaims'
 import { NativeAlertMarks } from './NativeAlertMarks'
+import { supervisorStateLabel } from './supervisorStates'
 import { usePluginInstances } from './usePluginNames'
 import { Timestamp } from '../../lib/Timestamp'
 
@@ -32,6 +33,7 @@ export function PluginsBody({ detail, alerts = [] }: { detail: PluginsDetail; al
             <Stack key={`${fault.replicaId}-${fault.instanceId}`} component="li" direction="row" sx={ITEM_SX}>
               <Link component={RouterLink} variant="body2" to={`/app/admin/plugins/${fault.instanceId}/diagnostics`} sx={{ fontWeight: 600 }}>{nameOf(fault.instanceId)}</Link>
               <Chip size="small" color="error" variant="outlined" label="Faulted" />
+              <SupervisorStateChip state={fault.supervisorState} />
               <Typography variant="body2" color="textSecondary">on {fault.replicaId}</Typography>
               <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{fault.message}</Typography>
               <NativeAlertMarks alerts={fresh(alertsOfFault(alerts, fault.instanceId))} boxId="plugins" />
@@ -45,6 +47,7 @@ export function PluginsBody({ detail, alerts = [] }: { detail: PluginsDetail; al
             <Stack key={issue.instanceId} component="li" direction="row" sx={ITEM_SX}>
               <Link component={RouterLink} variant="body2" to={unhealthyLink(issue)} sx={{ fontWeight: 600 }}>{nameOf(issue.instanceId)}</Link>
               <Chip size="small" color={issue.healthStatus === 'Degraded' || issue.healthStatus === 'NotConfigured' ? 'warning' : 'error'} variant="outlined" label={issue.healthStatus} />
+              <SupervisorStateChip state={issue.supervisorState} />
               {issue.message ? <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{issue.message}</Typography> : null}
             </Stack>
           ))}
@@ -65,6 +68,10 @@ export function PluginsBody({ detail, alerts = [] }: { detail: PluginsDetail; al
       ) : null}
     </Stack>
   )
+}
+
+function SupervisorStateChip({ state }: { state?: string | null }) {
+  return state ? <Chip size="small" variant="outlined" label={supervisorStateLabel(state)} data-testid="supervisor-state" /> : null
 }
 
 function unhealthyLink(issue: { cause: string; instanceId: string }): string {

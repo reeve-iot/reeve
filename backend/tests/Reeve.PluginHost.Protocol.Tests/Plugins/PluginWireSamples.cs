@@ -88,12 +88,16 @@ internal static class PluginWireSamples
         Add("populated", new ActionFlowEntry("pair", "Pair", "camera"), json.ActionFlowEntry);
         Add("populated", new MenuFailure(MenuFailure.Views, "TimeoutException"), json.MenuFailure);
         Add("populated", new InstanceRef(InstanceId), json.InstanceRef);
+        Add("populated", new InstanceSpecRequest(InstanceId, "reeve.demo", 4, "ab12", null, null), json.InstanceSpecRequest);
+        Add("not-exported", new InstanceSpecRequest(InstanceId, "reeve.demo", 4, "ab12", null, new DescribeRefusal("type_not_found", "The assembly exports no plugin type 'reeve.demo'.")), json.InstanceSpecRequest);
+        Add("populated", new InstanceSpecResponse(new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null)), "replica-a"), json.InstanceSpecResponse);
+        Add("populated", new InstanceReleaseRequest(InstanceId, Guid.NewGuid()), json.InstanceReleaseRequest);
         Add("populated", new OpenScopeRequest(InstanceId, Guid.NewGuid(), new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null)), json.OpenScopeRequest);
         Add("populated", new ScopeRef(InstanceId), json.ScopeRef);
         Add("populated", new TypeReleaseRequest("reeve.demo"), json.TypeReleaseRequest);
-        Add("populated", new ResyncRequest(InstanceId, true), json.ResyncRequest);
-        Add("populated", new RawCommandRequest(InstanceId, "src", "toggle", "{}", true), json.RawCommandRequest);
-        Add("populated", new TypedCommandRequest(InstanceId, "src", command, true), json.TypedCommandRequest);
+        Add("populated", new ResyncRequest(InstanceId), json.ResyncRequest);
+        Add("populated", new RawCommandRequest(InstanceId, "src", "toggle", "{}"), json.RawCommandRequest);
+        Add("populated", new TypedCommandRequest(InstanceId, "src", command), json.TypedCommandRequest);
         Add("populated", new RedescribeRequest(InstanceId, "src", new RedescribeOptions(true, false)), json.RedescribeRequest);
         Add("described", new RedescribeAnswer(RedescribeAnswer.Described, [], [], [], null), json.RedescribeAnswer);
         Add("refused", new RedescribeAnswer(RedescribeAnswer.Unreachable, null, null, null, "offline"), json.RedescribeAnswer);
@@ -136,8 +140,8 @@ internal static class PluginWireSamples
         Add("populated", new MetricSample(metricTags, 3), json.MetricSample);
         Add("populated", new MetricObservation(2, [new MetricSample(metricTags, 3)]), json.MetricObservation);
         Add("empty", new MetricObservation(2, []), json.MetricObservation);
-        Add("populated", new MetricsReport([new MetricMeter(1, "Reeve.Plugins.Demo", null, metricTags)], [new MetricInstrument(1, 1, "demo.count", MetricInstrumentKind.Counter, true, null, null, [], null)], [new MetricPoint(1, metricTags, 2)], [new MetricObservation(2, [])], [3], 1), json.MetricsReport);
-        Add("empty", new MetricsReport([], [], [], [], [], 0), json.MetricsReport);
+        Add("populated", new MetricsReport([new MetricMeter(1, "Reeve.Plugins.Demo", null, metricTags)], [new MetricInstrument(1, 1, "demo.count", MetricInstrumentKind.Counter, true, null, null, [], null)], [new MetricPoint(1, metricTags, 2)], [new MetricObservation(2, [])], [3], 1, Guid.Parse("00000000-0000-0000-0000-000000000007")), json.MetricsReport);
+        Add("empty", new MetricsReport([], [], [], [], [], 0, Guid.Empty), json.MetricsReport);
         return entries;
     }
 }

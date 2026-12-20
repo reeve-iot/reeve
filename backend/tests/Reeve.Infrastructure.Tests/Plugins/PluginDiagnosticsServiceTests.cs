@@ -47,8 +47,7 @@ public sealed class PluginDiagnosticsServiceTests
             Substitute.For<IAuthorizationService>(),
             Options.Create(new PluginsOptions()),
             identity,
-            NullLogger<PluginDiagnosticsService>.Instance, Substitute.For<Reeve.Infrastructure.Plugins.IPluginHealthView>(),
-            Reeve.Tests.Shared.FixedPoolHostRule.Never());
+            NullLogger<PluginDiagnosticsService>.Instance);
 
         var response = await service.BuildAsync(Guid.NewGuid(), instanceId, CancellationToken.None);
 
@@ -84,8 +83,7 @@ public sealed class PluginDiagnosticsServiceTests
             .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, null, null));
         var service = new PluginDiagnosticsService(
             db, registry, manager, settings, Substitute.For<IAuthorizationService>(), Options.Create(new PluginsOptions()),
-            Substitute.For<IReplicaIdentity>(), NullLogger<PluginDiagnosticsService>.Instance, Substitute.For<Reeve.Infrastructure.Plugins.IPluginHealthView>(),
-            Reeve.Tests.Shared.FixedPoolHostRule.Never());
+            Substitute.For<IReplicaIdentity>(), NullLogger<PluginDiagnosticsService>.Instance);
 
         var response = await service.BuildAsync(Guid.NewGuid(), instanceId, CancellationToken.None);
 

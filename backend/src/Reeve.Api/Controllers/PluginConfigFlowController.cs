@@ -18,9 +18,7 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
 public sealed class PluginConfigFlowController(
     IConfigFlowOrchestrator orchestrator,
-    FlowSubmitRouter submitRouter,
-    IFlowStartPlacement startPlacement,
-    IInstalledPluginTypeResolver typeResolver) : ReeveControllerBase
+    FlowSubmitRouter submitRouter) : ReeveControllerBase
 {
     /// <summary>Starts a config flow for the plugin type, returning the flow id and first step.</summary>
     [HttpPost("start")]
@@ -39,16 +37,7 @@ public sealed class PluginConfigFlowController(
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
         }
 
-        var placement = await startPlacement.ForTypeAsync(request.PluginTypeId, cancellationToken);
-        return WithRetryAfter(Response, await submitRouter.StartAsync(
-            FlowSubmitRouter.ConfigFlowStart,
-            placement,
-            new FlowStartEnvelope<ConfigFlowStartCall>(userId, ConfigFlowStartCall.Configuration(request.PluginTypeId), FlowSubmitRouter.PatTokenIdOf(User)),
-            FlowStartJsonContext.Config,
-            FlowSubmitRouter.TypeStartWait(typeResolver.CatchUpTimeout),
-            FlowSubmitRouter.StartNoAnswerText,
-            ct => StartHereAsync(orchestrator, userId, request.PluginTypeId, ct),
-            cancellationToken));
+        return WithRetryAfter(Response, await StartHereAsync(orchestrator, userId, request.PluginTypeId, cancellationToken));
     }
 
     internal static async Task<ObjectResult> StartHereAsync(

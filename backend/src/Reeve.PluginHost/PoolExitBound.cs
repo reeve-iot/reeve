@@ -8,6 +8,7 @@ internal sealed class PoolExitBound(TimeProvider timeProvider, Action<int> exit,
     private readonly Lock gate = new();
     private ITimer? timer;
     private bool armed;
+    private int pendingCode;
     private bool disposed;
 
     public void Arm(int exitCode)
@@ -20,16 +21,36 @@ internal sealed class PoolExitBound(TimeProvider timeProvider, Action<int> exit,
             }
 
             armed = true;
+            pendingCode = exitCode;
             timer = timeProvider.CreateTimer(
                 static state =>
                 {
                     var fired = (Armed)state!;
-                    fired.Bound.Fire(fired.ExitCode);
+                    fired.Bound.Fire();
                 },
-                new Armed(this, exitCode),
-                PoolDeadlines.SessionEndExit,
+                new Armed(this),
+                PoolDeadlines.ExitBound,
                 Timeout.InfiniteTimeSpan);
         }
+    }
+
+    public void Replace(int exitCode)
+    {
+        lock (gate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            if (armed)
+            {
+                pendingCode = exitCode;
+                return;
+            }
+        }
+
+        Arm(exitCode);
     }
 
     public void Dispose()
@@ -45,22 +66,25 @@ internal sealed class PoolExitBound(TimeProvider timeProvider, Action<int> exit,
         stopped?.Dispose();
     }
 
-    private void Fire(int exitCode)
+    private void Fire()
     {
+        int exitCode;
         lock (gate)
         {
             if (disposed)
             {
                 return;
             }
+
+            exitCode = pendingCode;
         }
 
         error.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"The pool did not finish its teardown within {(int)PoolDeadlines.SessionEndExit.TotalSeconds} s after its session ended; the process ends."));
+            $"The pool did not finish its teardown within {(int)PoolDeadlines.ExitBound.TotalSeconds} s after it was asked to stop; the process ends."));
         error.Flush();
         exit(exitCode);
     }
 
-    private sealed record Armed(PoolExitBound Bound, int ExitCode);
+    private sealed record Armed(PoolExitBound Bound);
 }

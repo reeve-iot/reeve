@@ -1,7 +1,10 @@
 using Microsoft.Extensions.Logging;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Files;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.PluginHost.Grains;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -17,10 +20,9 @@ internal sealed class PooledPluginFactory(
     PluginDeclaration declared,
     IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
-    IPoolFileOffers offers,
-    IPoolReplicas replicas,
+    IPluginFileLists lists,
     IPoolAssignments assignments,
-    PoolCalls calls,
+    PoolFailures failures,
     PooledBindings bindings,
     TimeProvider timeProvider,
     PoolEgressAccess egress,
@@ -28,7 +30,8 @@ internal sealed class PooledPluginFactory(
     TimeSpan contractBound,
     PooledCallBudgets budgets,
     PooledHandles handles,
-    int cacheMaxEntries) : IPluginFactory, IPluginCapabilitySource
+    int cacheMaxEntries,
+    ViewerHomes viewerHomes) : IPluginFactory, IPluginCapabilitySource
 {
     private readonly PluginFactoryDescriptor factory = declared.Factory
         ?? throw new ArgumentException("A pooled plugin factory needs a declared factory.", nameof(declared));
@@ -59,7 +62,7 @@ internal sealed class PooledPluginFactory(
 
     public bool SupportsConfigFlow => factory.SupportsConfigFlow;
 
-    internal PoolFailures Failures => calls.Failures;
+    internal PoolFailures Failures => failures;
 
     internal string? AssignedPool => assignments.PoolOf(pluginTypeId);
 
@@ -70,20 +73,43 @@ internal sealed class PooledPluginFactory(
         new(pluginTypeId, assemblyPath, subjectId, hostServices, declared, version);
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, offers, config, host, replicas, assignments, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
+        throw new InvalidOperationException($"The plugin type '{pluginTypeId}' runs in a pool: its instances start through the supervisor of the pool, not in this process.");
 
-    internal PooledRemotePlugin CreateRemote(
-        RemoteEntry entry, IPoolForward forward, Action<RemoteKey> forget, TimeSpan menuInterval, PoolCallbackSessions callbacks) =>
-        new(entry, forward, forget, menuInterval, assignments, calls, timeProvider, loggerFactory, contractBound, budgets, callbacks);
+    internal async Task<AssembledSpec> AssembleSpecAsync(
+        Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host, PoolReplicaId replicaId, string assemblySha256, CancellationToken cancellationToken)
+    {
+        var poolId = assignments.PoolOf(pluginTypeId) ?? throw PooledCallFailures.TypeUnplaced(pluginTypeId);
+        var list = await lists.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
+        var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, instanceId, replicaId, host);
+        var settings = PooledSpecs.Bind(egress, bindings, bound, poolId, static () => { });
+        return new AssembledSpec(bound, PooledSpecs.Request(instanceId, bound, config, pluginTypeId, list, assemblySha256, host, settings, cacheMaxEntries));
+    }
 
-    internal async Task VerifyAsync(CancellationToken cancellationToken) =>
-        await PooledPlugin.VerifyTypeAsync(
-            replicas, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+    internal async Task<PooledTypeSource> SourceAsync(CancellationToken cancellationToken) =>
+        new(pluginTypeId, version, assemblyPath, await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false), declared);
 
-    internal async Task VerifyInAsync(PoolReplica replica, CancellationToken cancellationToken) =>
-        await PooledPlugin.VerifyTypeInAsync(
-            replica, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+    internal GrainPooledInstance CreateProxy(
+        string poolId, Guid instanceId, InstanceState.Running running, GrainPoolCaller caller, TimeSpan menuInterval)
+    {
+        var seats = new GrainViewerSeats(bindings, pluginTypeId, instanceId, poolId, viewerHomes, PooledWebRtcSource.MaxSessionsPerInstance);
+        return new(
+            instanceId, pluginTypeId, poolId, assignments, failures, timeProvider, loggerFactory, contractBound, budgets, menuInterval, running, caller,
+            owner => new PooledWebRtcSource(owner, seats, handles, loggerFactory),
+            seats);
+    }
+
+    internal Task VerifyAsync(CancellationToken cancellationToken) =>
+        VerifyInAsync(assignments.PoolOf(pluginTypeId) ?? throw PooledCallFailures.TypeUnplaced(pluginTypeId), cancellationToken);
+
+    internal async Task VerifyInAsync(string poolId, CancellationToken cancellationToken)
+    {
+        var assemblySha256 = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
+        await verification.EnsureAsync(
+            poolId, new PooledTypeSource(pluginTypeId, version, assemblyPath, assemblySha256, declared), cancellationToken).ConfigureAwait(false);
+    }
 
     public T? TryGetCapability<T>()
         where T : class => null;
 }
+
+internal readonly record struct AssembledSpec(PooledBinding Binding, Reeve.PluginHost.Protocol.Plugins.CreateInstanceRequest Request);

@@ -540,9 +540,11 @@ public sealed class SystemStatusController(
         var enabledInstances = 0;
         SystemPluginHealthIssue[] unhealthy = [];
         var healthUnavailable = false;
+        IReadOnlyDictionary<Guid, ComposedPluginHealth> supervised = new Dictionary<Guid, ComposedPluginHealth>();
         try
         {
             var fleet = await ReadEnabledPluginHealthAsync(cancellationToken);
+            supervised = fleet.Health;
             enabledInstances = fleet.Health.Count;
             (faults, unhealthy) = SystemStatusDecisions.PluginLists(faults, waiting.Select(item => item.InstanceId).ToArray(), fleet.Health, fault => fault.InstanceId);
         }
@@ -564,7 +566,7 @@ public sealed class SystemStatusController(
         if (unhealthy.Length > 0)
             fact += $" · {unhealthy.Length} unhealthy";
         return new SystemStatusBox("plugins", state, fact,
-            new SystemPluginsDetail(faults.Select(fault => new SystemPluginFault(fault.ReplicaId, fault.InstanceId, fault.PluginTypeId, fault.Message)).ToArray(),
+            new SystemPluginsDetail(faults.Select(fault => new SystemPluginFault(fault.ReplicaId, fault.InstanceId, fault.PluginTypeId, fault.Message) { SupervisorState = supervised.GetValueOrDefault(fault.InstanceId)?.SupervisorState }).ToArray(),
                 waiting.Select(item => new SystemPluginSecretWait(item.ReplicaId, item.InstanceId, item.Reason)).ToArray()) { Unhealthy = unhealthy.Length == 0 ? null : unhealthy });
     }
 
@@ -644,7 +646,7 @@ public sealed class SystemStatusController(
         return new SystemStatusBox(id, "Attention", SystemStatusDecisions.AttentionPhrase(count)) { Alerts = AlertsOf(page.Items, viewer) };
     }
 
-    private static AlertDto[] AlertsOf(IReadOnlyList<AlertListItem> items, AlertViewer viewer) =>
+    private AlertDto[] AlertsOf(IReadOnlyList<AlertListItem> items, AlertViewer viewer) =>
         items.Select(item => AlertMapper.ToDto(item, viewer)).ToArray();
 
     private async Task<SystemStatusBox> ReadDevicesBoxAsync(AlertViewer viewer, IReadOnlyDictionary<string, int>? attentionByKind, CancellationToken cancellationToken)

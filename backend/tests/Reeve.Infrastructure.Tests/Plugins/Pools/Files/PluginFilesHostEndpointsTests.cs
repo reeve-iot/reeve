@@ -13,9 +13,6 @@ public sealed class PluginFilesHostEndpointsTests
     private const string Entry = "Acme.dll";
     private const string Other = "lib/Dep.dll";
 
-    private static async Task<string> OfferAsync(FilesRig rig, PoolReplica replica) =>
-        (await rig.Offers.ForAsync(replica, FilesRig.TypeId, rig.EntryPath, CancellationToken.None)).FilesDigest!;
-
     private static async Task<PoolCallException> RefusalOf(Func<Task> call)
     {
         var refused = await call.Should().ThrowAsync<PoolCallException>();
@@ -23,14 +20,13 @@ public sealed class PluginFilesHostEndpointsTests
     }
 
     [Fact]
-    public async Task An_offered_list_is_served_without_a_binding()
+    public async Task The_list_of_the_build_a_pool_names_by_digest_is_served_with_no_offer_and_no_binding()
     {
         await using var rig = new FilesRig();
         rig.Write(Entry, "entry");
         rig.Write(Other, "dependency");
-        var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
-        var pair = await rig.ConnectAsync(replica);
-        var digest = await OfferAsync(rig, replica);
+        var digest = await rig.DigestAsync();
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
 
         var response = await FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
 
@@ -39,31 +35,79 @@ public sealed class PluginFilesHostEndpointsTests
     }
 
     [Fact]
-    public async Task A_digest_offered_to_another_replica_is_not_served()
+    public async Task Every_replica_of_the_pool_serves_the_same_digest_whichever_session_asked_before()
     {
         await using var rig = new FilesRig();
         rig.Write(Entry, "entry");
-        var offeredTo = FilesRig.ReplicaOf(FilesRig.ExtraPool);
-        var asking = FilesRig.ReplicaOf(FilesRig.ExtraPool);
-        await rig.ConnectAsync(offeredTo);
-        var pair = await rig.ConnectAsync(asking);
-        var digest = await OfferAsync(rig, offeredTo);
+        var digest = await rig.DigestAsync();
+        var first = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+        var second = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
 
-        var list = () => FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
-        var read = () => FilesRig.ReadAsync(pair, FilesRig.TypeId, digest, Entry, 0);
+        var fromFirst = await FilesRig.ListAsync(first, FilesRig.TypeId, digest);
+        var fromSecond = await FilesRig.ReadAsync(second, FilesRig.TypeId, digest, Entry, 0);
 
-        (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered);
-        (await RefusalOf(read)).Code.Should().Be(PluginFilesCodes.NotOffered);
+        fromFirst.Files.Should().ContainSingle().Which.Path.Should().Be(Entry);
+        fromSecond.Data.Should().Equal("entry"u8.ToArray());
     }
 
     [Fact]
-    public async Task A_digest_offered_for_another_type_is_not_served()
+    public async Task A_digest_that_is_not_the_build_the_replica_holds_of_the_type_is_not_served()
     {
         await using var rig = new FilesRig();
         rig.Write(Entry, "entry");
-        var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
-        var pair = await rig.ConnectAsync(replica);
-        var digest = await OfferAsync(rig, replica);
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+
+        var list = () => FilesRig.ListAsync(pair, FilesRig.TypeId, new string('a', 64));
+        var read = () => FilesRig.ReadAsync(pair, FilesRig.TypeId, new string('a', 64), Entry, 0);
+        var unloaded = () => FilesRig.ListAsync(pair, "unloaded.plugin", new string('a', 64));
+
+        (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered);
+        (await RefusalOf(read)).Code.Should().Be(PluginFilesCodes.NotOffered);
+        (await RefusalOf(unloaded)).Code.Should().Be(PluginFilesCodes.NotOffered);
+    }
+
+    [Fact]
+    public async Task A_changed_build_is_served_under_its_new_digest_and_the_old_digest_is_refused()
+    {
+        await using var rig = new FilesRig();
+        rig.Write(Entry, "entry");
+        rig.Write(Other, "dependency");
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+        var before = await rig.DigestAsync();
+        (await FilesRig.ListAsync(pair, FilesRig.TypeId, before)).Files.Should().HaveCount(2);
+
+        rig.Write(Other, "dependency, rebuilt");
+        var after = await rig.DigestAsync();
+        var served = await FilesRig.ListAsync(pair, FilesRig.TypeId, after);
+        var stale = () => FilesRig.ListAsync(pair, FilesRig.TypeId, before);
+
+        after.Should().NotBe(before);
+        served.Files.Single(file => file.Path == Other).Size.Should().Be("dependency, rebuilt".Length);
+        (await RefusalOf(stale)).Code.Should().Be(PluginFilesCodes.NotOffered);
+    }
+
+    [Fact]
+    public async Task A_digest_is_not_served_to_a_pool_the_type_is_not_assigned_to()
+    {
+        await using var rig = new FilesRig();
+        rig.Write(Entry, "entry");
+        var digest = await rig.DigestAsync();
+        var other = FilesRig.ReplicaOf("another-pool");
+        rig.Paths.Barred.Add(other);
+        var pair = await rig.ConnectAsync(other);
+
+        var list = () => FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
+
+        (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered);
+    }
+
+    [Fact]
+    public async Task A_digest_of_one_type_is_not_served_under_another_type()
+    {
+        await using var rig = new FilesRig();
+        rig.Write(Entry, "entry");
+        var digest = await rig.DigestAsync();
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
 
         var list = () => FilesRig.ListAsync(pair, "other.plugin", digest);
         var read = () => FilesRig.ReadAsync(pair, "other.plugin", digest, Entry, 0);
@@ -74,6 +118,63 @@ public sealed class PluginFilesHostEndpointsTests
     }
 
     [Fact]
+    public async Task The_digest_of_the_second_build_a_type_has_is_served_from_the_lists_kept_and_the_reads_list_nothing_again()
+    {
+        var counting = new CountingLists(new PluginFileLists(Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginFileLists>.Instance, new PluginFileHashCache()));
+        await using var rig = new FilesRig(lists: counting);
+        rig.Write(Entry, "entry");
+        var secondEntry = Path.Combine(rig.Root, "second", Entry);
+        Directory.CreateDirectory(Path.GetDirectoryName(secondEntry)!);
+        File.WriteAllText(secondEntry, "second entry");
+        rig.Paths.Add(FilesRig.TypeId, secondEntry);
+        var second = (await counting.OfAsync(secondEntry, CancellationToken.None)).Digest;
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+        await FilesRig.ListAsync(pair, FilesRig.TypeId, second);
+        var listed = counting.Calls;
+
+        await FilesRig.ReadAsync(pair, FilesRig.TypeId, second, Entry, 0);
+        await FilesRig.ReadAsync(pair, FilesRig.TypeId, second, Entry, 0);
+
+        counting.Calls.Should().Be(listed);
+    }
+
+    [Fact]
+    public async Task A_build_the_type_no_longer_has_is_not_served_though_its_list_was_kept()
+    {
+        await using var rig = new FilesRig();
+        rig.Write(Entry, "entry");
+        var digest = await rig.DigestAsync();
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+        (await FilesRig.ListAsync(pair, FilesRig.TypeId, digest)).Files.Should().ContainSingle();
+        var other = Path.Combine(rig.Root, "other", Entry);
+        Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+        File.WriteAllText(other, "other entry");
+        rig.Paths.Of[FilesRig.TypeId].Clear();
+        rig.Paths.Add(FilesRig.TypeId, other);
+
+        var list = () => FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
+
+        (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered);
+    }
+
+    [Fact]
+    public async Task A_served_list_is_logged_once_at_information_with_the_type_the_files_and_the_digest()
+    {
+        var logger = new RecordingLogger();
+        await using var rig = new FilesRig(endpointLogger: logger);
+        rig.Write(Entry, "entry");
+        rig.Write(Other, "dependency");
+        var digest = await rig.DigestAsync();
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+
+        await FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
+        await FilesRig.ReadAsync(pair, FilesRig.TypeId, digest, Entry, 0);
+
+        var line = logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Information).Subject;
+        line.Message.Should().Contain($"'{FilesRig.TypeId}'").And.Contain("2 files").And.Contain("15 bytes").And.Contain(digest).And.NotContain(rig.Directory);
+    }
+
+    [Fact]
     public async Task A_file_is_read_in_chunks_until_its_end()
     {
         await using var rig = new FilesRig();
@@ -81,9 +182,8 @@ public sealed class PluginFilesHostEndpointsTests
         Random.Shared.NextBytes(content);
         rig.Write(Entry, "entry");
         rig.Write("big.bin", content);
-        var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
-        var pair = await rig.ConnectAsync(replica);
-        var digest = await OfferAsync(rig, replica);
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+        var digest = await rig.DigestAsync();
 
         var received = new List<byte>();
         var chunks = new List<PluginFileChunk>();
@@ -107,9 +207,8 @@ public sealed class PluginFilesHostEndpointsTests
         rig.Write(Entry, "entry");
         rig.Write("reeve-plugin.json", "host-written");
         File.WriteAllText(Path.Combine(rig.Root, "outside.txt"), "outside");
-        var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
-        var pair = await rig.ConnectAsync(replica);
-        var digest = await OfferAsync(rig, replica);
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+        var digest = await rig.DigestAsync();
         var absolute = Path.Combine(rig.Directory, Entry);
 
         foreach (var path in new[] { "../outside.txt", "../x", absolute, "reeve-plugin.json", "acme.dll", "./Acme.dll", "Acme.dll/", "missing.dll" })
@@ -128,10 +227,10 @@ public sealed class PluginFilesHostEndpointsTests
         await using var rig = new FilesRig(endpointLogger: logger);
         rig.Write(Entry, "entry");
         rig.Write(Other, "dependency");
-        var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
-        var pair = await rig.ConnectAsync(replica);
-        var digest = await OfferAsync(rig, replica);
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+        var digest = await rig.DigestAsync();
         var full = Path.Combine(rig.Directory, "lib", "Dep.dll");
+        await FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
         File.Delete(full);
 
         await RefusalOf(() => FilesRig.ReadAsync(pair, FilesRig.TypeId, digest, Other, 0));
@@ -144,9 +243,8 @@ public sealed class PluginFilesHostEndpointsTests
     {
         await using var rig = new FilesRig();
         rig.Write(Entry, "entry");
-        var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
-        var pair = await rig.ConnectAsync(replica);
-        var digest = await OfferAsync(rig, replica);
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+        var digest = await rig.DigestAsync();
 
         foreach (var offset in new long[] { -1, 6, long.MaxValue })
         {
@@ -160,14 +258,14 @@ public sealed class PluginFilesHostEndpointsTests
     }
 
     [Fact]
-    public async Task A_file_removed_after_the_offer_is_unreadable_and_the_text_holds_no_directory()
+    public async Task A_file_removed_after_the_digest_was_computed_is_unreadable_and_the_text_holds_no_directory()
     {
         await using var rig = new FilesRig();
         rig.Write(Entry, "entry");
         rig.Write(Other, "dependency");
-        var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
-        var pair = await rig.ConnectAsync(replica);
-        var digest = await OfferAsync(rig, replica);
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+        var digest = await rig.DigestAsync();
+        await FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
         File.Delete(Path.Combine(rig.Directory, "lib", "Dep.dll"));
 
         var read = () => FilesRig.ReadAsync(pair, FilesRig.TypeId, digest, Other, 0);
@@ -178,34 +276,15 @@ public sealed class PluginFilesHostEndpointsTests
     }
 
     [Fact]
-    public async Task The_offers_of_a_replica_are_gone_when_its_session_ended()
+    public async Task An_upper_case_digest_or_an_oversized_type_id_is_not_served_though_the_type_is_loaded_under_it()
     {
         await using var rig = new FilesRig();
         rig.Write(Entry, "entry");
-        var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
-        var first = await rig.ConnectAsync(replica);
-        var digest = await OfferAsync(rig, replica);
-        (await FilesRig.ListAsync(first, FilesRig.TypeId, digest)).Files.Should().ContainSingle();
-
-        await first.StopAAsync();
-        await rig.OffersDroppedAsync(first);
-
-        rig.Offers.KeptFor(replica.ReplicaId).Should().Be(0);
-        rig.Offers.Find(replica.ReplicaId, FilesRig.TypeId, digest).Should().BeNull();
-    }
-
-    [Fact]
-    public async Task An_upper_case_digest_or_an_oversized_type_id_is_not_served_though_the_build_is_offered_under_it()
-    {
-        await using var rig = new FilesRig();
-        rig.Write(Entry, "entry");
-        var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
-        var pair = await rig.ConnectAsync(replica);
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
         var oversized = new string('t', 513);
-        var digest = await OfferAsync(rig, replica);
-        await rig.Offers.ForAsync(replica, oversized, rig.EntryPath, CancellationToken.None);
+        var digest = await rig.DigestAsync();
+        rig.Paths.Add(oversized, rig.EntryPath);
         (await FilesRig.ListAsync(pair, FilesRig.TypeId, digest)).Files.Should().ContainSingle();
-        rig.Offers.Find(replica.ReplicaId, oversized, digest).Should().NotBeNull();
 
         var cases = new (string TypeId, string Digest)[]
         {
@@ -219,6 +298,19 @@ public sealed class PluginFilesHostEndpointsTests
             var read = () => FilesRig.ReadAsync(pair, typeId, asked, Entry, 0);
             (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered, $"{typeId.Length}/{asked}");
             (await RefusalOf(read)).Code.Should().Be(PluginFilesCodes.NotOffered, $"{typeId.Length}/{asked}");
+        }
+    }
+
+    private sealed class CountingLists(IPluginFileLists inner) : IPluginFileLists
+    {
+        private int calls;
+
+        public int Calls => Volatile.Read(ref calls);
+
+        public ValueTask<PluginFileList> OfAsync(string assemblyPath, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref calls);
+            return inner.OfAsync(assemblyPath, cancellationToken);
         }
     }
 

@@ -29,7 +29,7 @@ public sealed class PluginFlowsRoutingTests
 
     private static readonly IReadOnlyDictionary<string, object?> NoAnswers = new Dictionary<string, object?>();
 
-    private readonly IPooledScopes scopes = Substitute.For<IPooledScopes>();
+    private readonly ITypeScopes scopes = Substitute.For<ITypeScopes>();
     private readonly PluginRegistry registry = PooledFactories.EmptyRegistry(TimeProvider.System);
     private readonly IPluginInstanceManager instances = Substitute.For<IPluginInstanceManager>();
 
@@ -47,12 +47,11 @@ public sealed class PluginFlowsRoutingTests
 
     private PooledPluginFactory RegisterPooled(string? version = "2.1.0")
     {
-        var replicas = Substitute.For<IPoolReplicas>();
         var declared = new PluginDeclaration(
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Routed", "A routed type", PluginCategory.InputOutput, [], [], [], [], [], true),
             new PluginPartsDescriptor([], [], []));
-        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System)
+        var factory = PooledFactories.FactoriesOver(new PooledBindings(), TimeProvider.System)
             .Create(TypeId, version, InstalledPath, declared);
         registry.Register(factory, version);
         return factory;
@@ -86,30 +85,6 @@ public sealed class PluginFlowsRoutingTests
 
         answer.Value!.Id.Should().Be("in-process");
         await scopes.DidNotReceiveWithAnyArgs().OpenAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task An_instance_served_by_a_pooled_plugin_goes_to_the_pool()
-    {
-        var replica = new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, new ActionsCaller(), CancellationToken.None);
-        var replicas = Substitute.For<IPoolReplicas>();
-        replicas.TryGetLocal(PoolIds.Default).Returns(replica);
-        replicas.Find(replica.ReplicaId).Returns(replica);
-        var instanceId = Guid.NewGuid();
-        var plugin = PooledPluginOf(instanceId, replicas);
-        await plugin.StartAsync(CancellationToken.None);
-        instances.GetPlugin(instanceId).Returns(plugin);
-        instances.GetLoadedOrRemotePlugin(instanceId).Returns(plugin);
-        var flows = Build();
-
-        var submit = () => flows.ActionSubmitAsync(TypeId, "step", NoAnswers, ActionContext(instanceId), TimeSpan.FromSeconds(30), CancellationToken.None);
-        var started = await flows.ActionStartAsync(instanceId, "action", CancellationToken.None);
-        await flows.ActionEndedAsync(instanceId, "action", "flow", ConfigFlowEndReason.Aborted, CancellationToken.None);
-
-        (await submit.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain(TypeId);
-        flows.Actions(instanceId).Should().ContainSingle().Which.ActionId.Should().Be("action");
-        started.Value!.Id.Should().Be("first");
-        ActionsCaller.Targets.Should().Contain([FlowTargets.ActionStart, FlowTargets.ActionEnded]);
     }
 
     [Fact]
@@ -147,33 +122,6 @@ public sealed class PluginFlowsRoutingTests
         await scopes.Received(2).OpenAsync(
             Arg.Is<PooledScopeRequest>(request => request.AssemblyPath == InstalledPath && request.SubjectId == instanceId),
             Arg.Any<CancellationToken>());
-    }
-
-    private static PooledPlugin PooledPluginOf(Guid instanceId, IPoolReplicas? served = null)
-    {
-        var replicas = served ?? Substitute.For<IPoolReplicas>();
-        return new PooledPlugin(
-            instanceId,
-            TypeId,
-            PoolFixtureAssemblies.PathOf("PluginForPool"),
-            null,
-            PooledFactories.MinimalDeclaration,
-            InertTypeVerification.Instance,
-            PooledFactories.Hashes,
-            InertFileOffers.Instance,
-            new Dictionary<string, string>(),
-            PoolHostFakes.Create().Host,
-            replicas,
-            FixedPoolAssignments.Placing(TypeId),
-            new PoolCalls(() => replicas),
-            new PooledBindings(),
-            TimeProvider.System,
-            PooledEgressParts.WithoutGates,
-            NullLoggerFactory.Instance,
-            TimeSpan.FromSeconds(3),
-            PooledTestBudgets.Defaults,
-            new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
-                10_000);
     }
 
     private static InstanceActionContext ActionContext(Guid instanceId) => new()

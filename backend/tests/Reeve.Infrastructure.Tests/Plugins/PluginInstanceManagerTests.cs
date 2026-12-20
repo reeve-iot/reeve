@@ -149,6 +149,7 @@ public sealed class PluginInstanceManagerTests
         InitField(manager, "_timeProvider", TimeProvider.System);
         InitField(manager, "lastStartedAtUtc", new ConcurrentDictionary<Guid, DateTimeOffset>());
         InitField(manager, "restartCounts", new ConcurrentDictionary<Guid, int>());
+        InitField(manager, "supervisorStates", new ConcurrentDictionary<Guid, Reeve.Infrastructure.Plugins.Pools.Supervision.SupervisorState>());
         InitField(manager, "lanes",
             new ConcurrentDictionary<Guid, PluginInstanceManager.InstanceLane>());
         InitField(manager, "instanceGrantedCodes",
@@ -165,7 +166,7 @@ public sealed class PluginInstanceManagerTests
         InitPrimaryCtorField(manager, "pluginRegistry", CreateRegistry(instancelessPluginTypeIds));
         InitPrimaryCtorField(manager, "generationGuard", Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance);
         InitPrimaryCtorField(manager, "runtimeRecords", Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(CreateRegistry(instancelessPluginTypeIds)));
-        InitPrimaryCtorField(manager, "poolHostRule", Reeve.Tests.Shared.FixedPoolHostRule.Never());
+        InitPrimaryCtorField(manager, "poolHostRule", Reeve.Tests.Shared.FixedPooledCopyRule.Never());
 
         return manager;
     }
@@ -369,6 +370,28 @@ public sealed class PluginInstanceManagerTests
         });
         manager.GetHealth(throwingId).Status.Should().Be(PluginHealthStatus.Unhealthy);
         manager.GetHealthSnapshot(throwingId).CurrentHealth.Should().Be(PluginHealthStatus.Unhealthy);
+    }
+
+    [Fact]
+    public async Task The_health_of_an_instance_a_pool_supervisor_drives_carries_the_state_the_supervisor_holds()
+    {
+        var manager = CreateMinimalManager();
+        var backingOff = Guid.NewGuid();
+        var starting = Guid.NewGuid();
+        var plain = Guid.NewGuid();
+        manager.FaultedPlugins[backingOff] = new StandingFault("pooled.plugin", "The start failed.");
+        manager.SupervisorStates[backingOff] = Reeve.Infrastructure.Plugins.Pools.Supervision.SupervisorState.BackingOff;
+        manager.SupervisorStates[starting] = Reeve.Infrastructure.Plugins.Pools.Supervision.SupervisorState.Starting;
+        manager.FaultedPlugins[plain] = new StandingFault("native.plugin", "The start failed.");
+
+        var listed = await ((IPluginFaultSnapshot)manager).HealthAsync(CancellationToken.None);
+
+        listed.ToDictionary(status => status.InstanceId, status => status.SupervisorState).Should().Equal(new Dictionary<Guid, string?>
+        {
+            [backingOff] = "BackingOff",
+            [starting] = "Starting",
+            [plain] = null,
+        });
     }
 
     [Fact]

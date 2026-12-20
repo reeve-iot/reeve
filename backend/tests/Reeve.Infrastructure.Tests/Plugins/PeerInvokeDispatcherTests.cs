@@ -1,7 +1,7 @@
+using Reeve.PluginHost.Protocol.Plugins;
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Xunit;
@@ -208,14 +208,8 @@ public sealed class PeerInvokeDispatcherTests
         System.Text.Json.JsonSerializer.SerializeToElement(audit.ReceivedCalls().Single().GetArguments()[4]).GetProperty("outcome").GetString()!;
 
     [Theory]
-    [InlineData(PoolForwardCodes.Gone)]
-    [InlineData(PoolForwardCodes.NotHost)]
-    [InlineData(PoolForwardCodes.HostFenced)]
-    [InlineData(PoolForwardCodes.NotAdmitted)]
-    [InlineData(PoolForwardCodes.BuildMismatch)]
-    [InlineData(PoolForwardCodes.NotTaken)]
-    [InlineData(PoolForwardCodes.TooLarge)]
-    public async Task a_peer_call_that_a_forward_never_ran_is_not_available_and_audited_unavailable(string code)
+    [InlineData(PluginCallCodes.PoolNotRunning)]
+    public async Task a_peer_call_into_a_pool_that_is_not_running_is_not_available_and_audited_unavailable(string code)
     {
         var peer = (Guid.NewGuid(), "spotify", (IPeerCallHandler)new FuncPeer((_, _) => throw new PooledPluginCallException(code, "nothing ran")));
         var (sut, _, audit, _) = Build(peer);
@@ -227,9 +221,8 @@ public sealed class PeerInvokeDispatcherTests
     }
 
     [Theory]
-    [InlineData(PoolForwardCodes.Failed)]
     [InlineData("plugin_failed")]
-    public async Task a_peer_call_a_forward_may_have_run_is_a_failed_call_and_audited_failed(string code)
+    public async Task a_peer_call_that_may_have_run_is_a_failed_call_and_audited_failed(string code)
     {
         var peer = (Guid.NewGuid(), "spotify", (IPeerCallHandler)new FuncPeer((_, _) => throw new PooledPluginCallException(code, "SECRET detail")));
         var (sut, _, audit, _) = Build(peer);

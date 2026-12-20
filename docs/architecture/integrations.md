@@ -97,7 +97,7 @@ checks the same before the build is installed.
 A plugin that talks to a broker follows these rules, because a pool that is replaced or moved can run two processes of
 it for a while:
 
-- Every client id is replica-unique, built from `IPluginHostServices.ReplicaId` (for a plugin that has one copy, the id of the backend that hosts its pool, which changes when the pool moves). The broker disconnects the older of
+- Every client id is replica-unique, built from `IPluginHostServices.ReplicaId` (for a plugin that has one copy, the id of the replica that answered the instance's spec (its binding's home), which changes when the instance reloads). The broker disconnects the older of
   two connections sharing an id, so a fixed id across replicas is a permanent reconnect storm
   ([Transport identity is per replica](constraints.md#transport-identity-is-per-replica-and-nothing-may-depend-on-affinity)).
 - A connection that publishes a retained status topic with a will is opened only by the replica holding the
@@ -136,7 +136,7 @@ it for a while:
   skewed timestamp.
 - State built from adapter frames is observable; effects stay in the ingestor. The replica
   holding an adapter's session receives its frames. A pooled plugin on a cluster has one copy: the
-  replica that holds the session forwards each telemetry, discovery and data frame to the host of the pool, so that copy receives
+  replica that holds the session sends each telemetry, discovery and data frame to the instance in its pool, so that copy receives
   the frames of every session, one call per frame and in order within a session. With observation replication on, a plugin that
   opts in also receives, on every other replica, the frame kinds it lists, through an observer that
   applies state and nothing else. That one copy replicates nothing. The ingestor on the owner keeps every effect (device events,

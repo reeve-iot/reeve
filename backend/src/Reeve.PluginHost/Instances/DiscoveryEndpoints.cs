@@ -6,10 +6,10 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class DiscoveryEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(PoolSession session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
-        session.Handle(
+        handlers.Handle(
             DiscoveryTargets.Discover,
             json.InstanceRef,
             json.Candidates,
