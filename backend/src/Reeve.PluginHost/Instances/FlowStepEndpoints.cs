@@ -67,7 +67,6 @@ internal sealed class FlowStepEndpoints : IPoolInstanceEndpoints
                     return new InstanceRepairSubmitAnswer(null);
                 }
 
-                RequireGrantOf(instances, request.InstanceId, request.Scope);
                 await using var step = instances.OpenStepServices(request.InstanceId, request.Scope);
                 var context = new RepairFlowContext
                 {

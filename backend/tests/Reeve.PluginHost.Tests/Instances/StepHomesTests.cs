@@ -111,6 +111,32 @@ public sealed class StepHomesTests
     }
 
     [Fact]
+    public void The_newest_loan_of_a_binding_names_its_home()
+    {
+        var homes = new BindingHomes();
+        var binding = Guid.NewGuid();
+
+        using var first = homes.Lend(binding, "r1", "i1");
+        using var second = homes.Lend(binding, "r2", "i2");
+
+        homes.HomeKeyOf(binding).Should().Be(("r2", "i2"));
+    }
+
+    [Fact]
+    public void A_lent_home_that_is_no_longer_live_is_lost_when_membership_settles()
+    {
+        var homes = new BindingHomes();
+        var binding = Guid.NewGuid();
+        using var loan = homes.Lend(binding, "r1", "i1");
+        var lost = homes.LostOfBinding(binding);
+
+        homes.Settle(new Dictionary<string, string> { ["r2"] = "i2" });
+
+        lost.IsCancellationRequested.Should().BeTrue();
+        homes.LostOfBinding(binding).IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_step_of_a_scope_with_a_home_knows_the_home_only_while_its_services_are_open()
     {
         var homes = new BindingHomes();

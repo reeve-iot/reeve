@@ -26,6 +26,7 @@ internal sealed class BindingHomes
             if (lent.TryGetValue(bindingId, out var existing))
             {
                 existing.Loans++;
+                existing.Key = key;
             }
             else
             {
@@ -142,7 +143,7 @@ internal sealed class BindingHomes
 
     private sealed class Lent(HomeKey key)
     {
-        public HomeKey Key { get; } = key;
+        public HomeKey Key { get; set; } = key;
 
         public int Loans { get; set; } = 1;
     }

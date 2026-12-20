@@ -1001,8 +1001,8 @@ against that instance's provider. That call is sent as every envelope call is: a
 `session_ended`, and a call that was sent and not answered answers `deadline_exceeded`, whose message says that whether
 it took effect is not known. The instance-side submit carries the scope's grant and its home, so the silo of the
 instance builds the step's host services from the grant, for the length of the step, knows the home of the binding for
-as long as any step of it runs, and closes both after the step. It refuses a grant of another plugin type than the
-instance's, `instance_unknown`. A step answers a `FlowResultWire` of the kind `Next`, `Finish`, `Retry`, `Error` or
+as long as any step of it runs, and closes both after the step. An action submit refuses a grant of another plugin type
+than the instance's, `instance_unknown`. A step answers a `FlowResultWire` of the kind `Next`, `Finish`, `Retry`, `Error` or
 `Poll`, and a start answers a `FlowStepAnswer`, whose step is null only from `plugin.config.start` for a factory whose
 `StartStep` is null; the two ended targets answer `PoolEmpty`. The pool mirrors the SDK enums `ConfigFlowStepMode` and
 `ConfigFlowEndReason` as the protocol enums `FlowStepMode` and `FlowEndReason`, written as names, and refuses an SDK
@@ -1017,8 +1017,9 @@ flow is read from it, so a flow that reads state its `Create` set sees it on eve
 scope in its answer, before any plugin code runs, that it has no repair flows to offer, and only that answer sends the
 scope to the type's factory, which shares no in-memory state with an instance. An error of a step that ran on the
 instance, including a refusal of a host call it made, reaches the caller as it is and the step is not run again.
-Host services of an action or repair step are made for that step: its cache and the facades handed out in it end when
-the step returns, so state that lasts across the steps of a flow belongs in the flow's own state. A repair submit whose
+A repair step that runs on the instance's own factory, and an action step, get host services made for that step: their
+cache and the facades handed out in the step end when it returns. A repair that falls back to the type factory runs with
+the host services of the type's scope. State that lasts across the steps of a flow belongs in the flow's own state. A repair submit whose
 context names another instance than the subject of its scope is refused `instance_unknown`. The backend opens every flow scope with the installed assembly of the type,
 whether or not an instance runs ([flows of a pooled type](#flows-of-a-pooled-type)), so the context is the one loaded
 from that assembly. A factory that is not an `IConfigFlowFactory` answers every config target `capability_missing`; a
