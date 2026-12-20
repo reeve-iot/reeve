@@ -108,7 +108,7 @@ timescaledb_version="$(docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" "$TIMESCAL
 dump() {
   printf -- '-- timescaledb_version: %s\n' "$timescaledb_version"
   docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" "$TIMESCALEDB_CONTAINER" \
-    pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --create --no-owner --no-privileges
+    pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --create --no-owner --no-privileges --exclude-schema=cluster
 }
 
 PARTIAL_PATH="${OUTPUT_PATH}.partial"

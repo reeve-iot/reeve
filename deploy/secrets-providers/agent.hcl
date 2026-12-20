@@ -17,8 +17,3 @@ template {
   destination = "/run/reeve-secrets/postgres-password"
   perms       = "0444"
 }
-template {
-  source      = "/etc/openbao/orleans-password.ctmpl"
-  destination = "/run/reeve-secrets/orleans-password"
-  perms       = "0444"
-}

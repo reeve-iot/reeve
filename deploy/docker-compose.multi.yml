@@ -1,10 +1,9 @@
 services:
   backend:
-    secrets: [postgres_password, orleans_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     environment:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
-      ConnectionStrings__Orleans: Host=timescaledb;Port=5432;Database=reeve_orleans;Username=reeve_orleans;Password=
       Redis__ConnectionString: redis:6379,abortConnect=false
       Redis__Password_FILE: /run/secrets/redis_password
       Cluster__Redis__AskAuthenticationKey_FILE: /run/secrets/cluster_ask_key
@@ -62,7 +61,7 @@ services:
       backend3:
         condition: service_started
   backend2:
-    secrets: [postgres_password, orleans_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     restart: unless-stopped
     stop_grace_period: 214s
     deploy:
@@ -75,8 +74,6 @@ services:
       Hosting__ShutdownTimeoutSeconds: "204"
       Database__Password_FILE: /run/secrets/postgres_password
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
-      ConnectionStrings__Orleans: Host=timescaledb;Port=5432;Database=reeve_orleans;Username=reeve_orleans;Password=
-      Orleans__Password_FILE: /run/secrets/orleans_password
       Redis__ConnectionString: redis:6379,abortConnect=false
       Redis__Password_FILE: /run/secrets/redis_password
       Cluster__Redis__AskAuthenticationKey_FILE: /run/secrets/cluster_ask_key
@@ -131,7 +128,7 @@ services:
     image: ${COMPOSE_PROJECT_NAME}-backend
     pull_policy: never
   backend3:
-    secrets: [postgres_password, orleans_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     restart: unless-stopped
     stop_grace_period: 214s
     deploy:
@@ -144,8 +141,6 @@ services:
       Hosting__ShutdownTimeoutSeconds: "204"
       Database__Password_FILE: /run/secrets/postgres_password
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
-      ConnectionStrings__Orleans: Host=timescaledb;Port=5432;Database=reeve_orleans;Username=reeve_orleans;Password=
-      Orleans__Password_FILE: /run/secrets/orleans_password
       Redis__ConnectionString: redis:6379,abortConnect=false
       Redis__Password_FILE: /run/secrets/redis_password
       Cluster__Redis__AskAuthenticationKey_FILE: /run/secrets/cluster_ask_key

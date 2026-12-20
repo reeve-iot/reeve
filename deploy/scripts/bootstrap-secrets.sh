@@ -29,7 +29,6 @@ write_secret() {
 }
 
 write_secret postgres-password 32
-write_secret orleans-password 32
 write_secret jwt-signing-key 64
 write_secret bootstrap-admin-password 32
 write_secret oidc-state-signing-key 48

@@ -8,7 +8,7 @@ three-replica observation run. The end-to-end guide in
 
 ## The device source
 
-`deploy/docker-compose.e2e.yml` gives the suite a real backend, database, broker and the virtual-devices simulator.
+`deploy/docker-compose.e2e.yml` gives the suite a real backend, database, broker and the virtual-devices simulator. The backend keeps the plugin pools' cluster store in the schema `cluster` of that database, so the stack needs no second database and no setting for it.
 The backend still has to discover the simulator's devices. Without that, the stack boots healthy, with every container
 green and `/health/ready` returning 200, while `GET /api/plugins/types` returns `[]` and every spec that calls
 `ensureVirtualDevicesPlugin()` fails before its first assertion.
