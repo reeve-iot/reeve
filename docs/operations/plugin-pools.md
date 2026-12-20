@@ -193,10 +193,11 @@ Reeve gives the workload its environment; none of it is a parameter.
 | `REEVE_POOL_FILES_DIR` | `/var/lib/reeve`, the files volume |
 | `REEVE_POOL_SILO_PORT` | `11111`, the port of the pool's Orleans silo. The workload exposes it |
 | `REEVE_POOL_GATEWAY_PORT` | `30000`, the port of the silo's gateway. The workload exposes it |
+| `REEVE_POOL_HEALTH_PORT` | `8081`, the port of the pool's health endpoint, which answers `GET /healthz` with 200 while the silo is active and 503 otherwise ([the health endpoint](#the-pools-health-endpoint)). The workload exposes it |
 | `XDG_CACHE_HOME` | `/tmp/.cache` |
 
 The pool process also reads the optional `REEVE_POOL_ADVERTISED_ADDRESS`, with `REEVE_POOL_ADVERTISED_SILO_PORT` and
-`REEVE_POOL_ADVERTISED_GATEWAY_PORT`, and `REEVE_POOL_READY_FILE`; no workload sets them. The pool process reads them once
+`REEVE_POOL_ADVERTISED_GATEWAY_PORT`; no workload sets them. The pool process reads them once
 at start. A setting that is wrong or missing ends the process with exit code 2 and a text on its standard error that
 names the variable and never the token. Every log line the pool writes starts with a UTC time. A call to the backend that is not
 answered within its deadline is a failed attempt and is retried ([the
@@ -222,8 +223,8 @@ Reeve does not check reachability in advance. Make sure that:
   The listen ports stay the two variables above.
 
 A host with no usable address and no `REEVE_POOL_ADVERTISED_ADDRESS` ends the pool at start with exit code 2 and a text
-that names the variable. A pool whose silo cannot start for another reason (the backend does not answer) logs a Warning with the reason and tries again with a growing delay; the container's ready file is not
-written meanwhile. A silo that the cluster declares dead is replaced by a new one in the same process. A pool whose
+that names the variable. A pool whose silo cannot start for another reason (the backend does not answer) logs a Warning with the reason and tries again with a growing delay; the health endpoint answers 503
+meanwhile. A silo that the cluster declares dead is replaced by a new one in the same process. A pool whose
 token was revoked ends with exit code 5 once, whichever call found out, and logs one Error line that says so.
 
 ### What the backend does with a pool's gateways
@@ -585,6 +586,37 @@ Every replica of the backend holds a client connection to every pool, and no rep
 - **A pool's outage and its devices.** When a pool is lost everywhere, the instances of its types stop there, and the
   replicas record an outage for their devices (the sources go Offline); the next start of an instance lifts it
   ([devices](../architecture/device-model.md#a-down-plugin-instance-holds-its-sources-offline)).
+
+## The pool's health endpoint
+
+Every pool process serves a small HTTP endpoint on `REEVE_POOL_HEALTH_PORT`, on every interface. `GET /healthz` answers
+200 while the pool's Orleans silo is active and 503 while it is not: before the silo has joined, after it has stopped on
+its own and while it is started again, and from the moment the pool is told to stop. Any other path answers 404. The
+endpoint carries no data and needs no token. A workload provider that probes it, or an operator's own check on a pool
+run by hand, learns that the pool can serve; a pool that is not probed runs the same.
+
+The port is a port of its own and must differ from `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT`; a pool that is
+started with the same port for two of them, or without one, ends with exit code 2 and names the variable. The Compose
+stack of the end-to-end suite asks the endpoint in its healthcheck.
+
+## A pool's replicas
+
+A pool row has a replica count from 1 to 20, 1 by default, and every pool has one, the default included. It is the number
+of processes of the pool the workload provider runs, each a silo of the pool's cluster. The count is set when a pool is
+deployed (`replicas` in the request) and changed with `PATCH api/plugins/pools/{id}` and the body `{ "replicas": 3 }`; the
+body may carry `requiredProcesses` as well, and a field left out stays as it is. The count is passed to the pool's
+workload as the parameter `workload.replicas`, which the workload provider renders as that many replicas (a count of 1
+passes no parameter). The change is an audited write of the pool's row (`plugin.pool.replicas-changed`), and it is
+refused while an update of the pool is running.
+
+- **A count outside 1 to 20** is refused with `pool_replicas_invalid` (400).
+- **A count above 1 on a provider that runs one replica of a workload** is refused with `pool_replicas_unsupported` (409),
+  at deploy and at the change, and the text names the effective provider. The Docker provider is such a provider.
+- **The pool list** answers `replicas` and `activeReplicas`, the number of silos of the pool's cluster whose membership
+  row is Active now. It is absent when the membership could not be read. While a pool starts, restarts or loses a
+  replica, `activeReplicas` is below `replicas`.
+- **`requiredProcesses`** keeps its meaning and is not the replica count: it only decides whether the pool's absence
+  raises an alert.
 
 ## A pool's required process count
 

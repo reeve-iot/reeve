@@ -337,6 +337,25 @@ After the upgrade, delete what the chart left behind that Reeve no longer reads,
 Secret with its password and ingest secret, and any PersistentVolumeClaim or Service named for the old `media-plane`
 component.
 
+### Plugin pools have a replica count and a health port
+
+Every existing pool gets a replica count of 1 by a migration, so a pool runs as before. A count above 1 is set when a
+pool is deployed or on its card ([a pool's replicas](plugin-pools.md#a-pools-replicas)) and is refused on a provider that
+runs one replica of a workload, the Docker provider among them.
+
+The `plugin-pool` workload now sets `REEVE_POOL_HEALTH_PORT` (8081) and exposes the port, and the pool process requires
+it: the health endpoint answers 200 while the silo is active ([the health endpoint](plugin-pools.md#the-pools-health-endpoint)).
+Every pool is updated to the new manifest as a cohort. A pool on the Manual provider is applied again from its revealed
+artifact, which carries the variable; a pool without it ends with exit code 2.
+
+`REEVE_POOL_READY_FILE` is gone. A pool no longer writes the file, and a variable of that name is ignored. A healthcheck
+that tests for the file asks the health endpoint instead.
+
+### The workloads library is 1.12.0
+
+The library adds a soft spread over hostnames to a Kubernetes workload with more than one replica, and a disk-backed
+scratch directory. A single-replica workload keeps its spec hash, so no pool restarts for the library alone.
+
 ### The workloads library is 1.11.0
 
 Release 1.5.1 carries it and is [a full stop](#the-full-stop): `ReeveRollFrom` is 1.5.1, because the library changes the spec

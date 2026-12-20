@@ -9,6 +9,14 @@ checked against.
 
 Upgrading:
 
+- **A pool has a replica count and a health port.** `PATCH api/plugins/pools/{id}` and the deploy request take
+  `replicas` from 1 to 20 (1 for every existing pool), passed to the pool's workload as `workload.replicas`; a count
+  above 1 is refused with `pool_replicas_unsupported` on a provider that runs one replica of a workload, such as Docker.
+  The pool list answers `replicas` and `activeReplicas`. The pool process requires `REEVE_POOL_HEALTH_PORT` and serves
+  `GET /healthz` there (200 while its silo is active, 503 otherwise), which the `plugin-pool` workload sets, so every
+  pool is updated to the new manifest. `REEVE_POOL_READY_FILE` is removed
+  ([upgrading](docs/operations/upgrading.md#plugin-pools-have-a-replica-count-and-a-health-port)).
+
 - **Plugin pools run on Orleans, and this release is a full stop.** It sets `ReeveRollFrom` to 1.6.0, its own core.
   Each pool is an Orleans cluster of its own: a pool process is a silo, a plugin instance is a grain, and every backend
   replica is a client of every pool's cluster, so any replica calls any instance directly and no replica hosts a pool.
