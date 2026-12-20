@@ -5,8 +5,8 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class OAuthRefreshContextEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(IPoolHandlers session, PoolInstanceHost instances) =>
-        session.Handle(
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances) =>
+        handlers.Handle(
             OAuthTargets.RefreshContextRead,
             PoolPluginJson.Default.InstanceRef,
             PoolPluginJson.Default.OAuthRefreshContextAnswer,

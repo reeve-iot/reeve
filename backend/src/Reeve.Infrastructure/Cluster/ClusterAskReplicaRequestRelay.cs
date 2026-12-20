@@ -65,15 +65,6 @@ public sealed class ClusterAskReplicaRequestRelay(
             ?? await AskAsync(target.ReplicaId, kind, target.ProcessId, payload, answerBudget, takeBudget, cancellationToken).ConfigureAwait(false);
     }
 
-    public Task<ReplicaRelayOutcome> SendWithoutRosterAsync(
-        ReplicaProcess target, string kind, string payload, TimeSpan answerBudget, TimeSpan takeBudget, CancellationToken cancellationToken)
-    {
-        RejectLocal(target);
-        return ReplicaRelayOutcomes.BeforeRoster(Local, target) is { } outcome
-            ? Task.FromResult(outcome)
-            : AskAsync(target.ReplicaId, kind, target.ProcessId, payload, answerBudget, takeBudget, cancellationToken);
-    }
-
     private void RejectLocal(ReplicaProcess target)
     {
         if (target == Local)

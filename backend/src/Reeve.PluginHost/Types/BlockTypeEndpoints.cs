@@ -14,9 +14,9 @@ internal sealed class BlockTypeEndpoints : IPoolTypeEndpoints
     private readonly object gate = new();
     private readonly ConditionalWeakTable<PoolTypeContext, IReadOnlyList<IWorkflowBlockFactory>> factories = new();
 
-    public void Register(IPoolHandlers session, PoolTypeHost types, PoolInstanceHost instances) =>
+    public void Register(IPoolHandlers handlers, PoolTypeHost types, PoolInstanceHost instances) =>
         types.Handle(
-            session,
+            handlers,
             BlockTargets.Execute,
             PoolPluginJson.Default.BlockExecuteRequest,
             PoolPluginJson.Default.BlockExecuteResponse,

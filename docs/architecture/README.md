@@ -62,7 +62,7 @@ plugins in pool processes, sidecar workloads it deploys and supervises, and the 
 |---|---|---|
 | Clients | the web SPA, the Android companion, and any Matter controller paired with the bridge | presentation and local UI state; nothing another client could disagree about ([clients](clients.md)) |
 | Backend | one ASP.NET Core application, N interchangeable replicas | identity and access, the device model, automations, persistence, real time, the estate's lifecycle |
-| Estate | plugins in pool processes (every pool is a process that dials the backend, the workload of a Reeve application the workload provider runs; a native plugin has one copy, at the host of its pool); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, Redis, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
+| Estate | plugins in pool processes (every pool is a cluster of processes of its own, the workload of a Reeve application the workload provider runs, that every backend replica connects to; a native plugin has one copy, in its pool); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, Redis, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
 
 The backend is layered, with one-way dependencies
 ([layering and dependencies](constraints.md#layering-and-dependencies)):

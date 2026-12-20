@@ -6,10 +6,10 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class OnboardingEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(IPoolHandlers session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
-        session.Handle(
+        handlers.Handle(
             OnboardingTargets.Context,
             json.InstanceRef,
             json.OnboardingContextWire,
@@ -21,7 +21,7 @@ internal sealed class OnboardingEndpoints : IPoolInstanceEndpoints
                     async token => OnboardingWireMapping.ToWire(await provider.GetContextAsync(token).ConfigureAwait(false)),
                     cancellationToken).ConfigureAwait(false);
             });
-        session.Handle(
+        handlers.Handle(
             OnboardingTargets.Complete,
             json.OnboardingCompleteRequest,
             json.CommissionResultWire,

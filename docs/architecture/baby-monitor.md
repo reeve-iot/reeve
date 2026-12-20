@@ -166,7 +166,7 @@ falsely whenever the plugin cannot negotiate for a camera that is healthy.
 
 ### A plugin not running on the owner's replica is a fault after a warm-up
 
-A replica holds every enabled instance, running or as a remote object of the host of its pool, so an enabled plugin that
+A replica holds every enabled instance, running or as a remote object of the instance in its pool, so an enabled plugin that
 is not running is still starting or broken. The probe gives
 no verdict for it until `PictureProbeWarmupSeconds` (180) have passed since the probe loop started or the plugin was last
 re-enabled, and `Failing` after that; in safe mode it never gives one. The warm-up keeps a rollout from posting a notice

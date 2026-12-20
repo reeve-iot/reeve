@@ -96,11 +96,11 @@ internal sealed class ScriptedPluginFiles
         return grant with { AssemblyPath = entry, FilesDigest = digest };
     }
 
-    public void Register(IPoolHandlers session)
+    public void Register(IPoolHandlers handlers)
     {
         var json = PoolPluginJson.Default;
-        session.Handle(PluginFilesTargets.List, json.PluginFilesListRequest, json.PluginFilesListResponse, (request, _, _) => ListAsync(request));
-        session.Handle(PluginFilesTargets.Read, json.PluginFileReadRequest, json.PluginFileChunk, ReadAsync);
+        handlers.Handle(PluginFilesTargets.List, json.PluginFilesListRequest, json.PluginFilesListResponse, (request, _, _) => ListAsync(request));
+        handlers.Handle(PluginFilesTargets.Read, json.PluginFileReadRequest, json.PluginFileChunk, ReadAsync);
     }
 
     private Task<PluginFilesListResponse> ListAsync(PluginFilesListRequest request)

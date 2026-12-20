@@ -6,10 +6,10 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class HttpEndpointEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(IPoolHandlers session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
-        session.Handle(
+        handlers.Handle(
             EndpointTargets.Handle,
             json.HttpHandleRequest,
             json.HttpResponseWire,

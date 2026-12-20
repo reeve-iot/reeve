@@ -333,36 +333,11 @@ ask ([constraint](constraints.md#a-request-to-another-replica-goes-through-the-r
 | Call | Addresses | Used for |
 |---|---|---|
 | `SendAsync` | A process | Flow submits, the flow end hook |
-| `SendWithoutRosterAsync` | A process, no roster read | Callbacks to the process that forwarded a pool call |
 | `SendToReplicaAsync` | A replica id, no process check | Replica logs, the recovery restart, the redescribe walk, a plugin's holder call |
 | `ListLivePeersAsync` | The running peers | Peer lookups |
 
 A request for a unit kind's holder (the Matter link's verbs and its holder question) goes over the library's keyed ask to
 the `matter-bridge-link` unit instead.
-
-A request for whoever owns a keyed resource's key goes through `IOwnerRouter` and not the relay. The router seals the request as the relay does, with no process, refuses one that
-does not fit before it sends it, and asks the library's keyed ask with three bounds: the answer budget plus its 2 s
-ask share, a take bound and an owner wait. The owner's member dispatcher answers it: the dispatcher is registered as the
-ask handler of every keyed kind the router sends to. The library resolves the owner from its owned row in PostgreSQL,
-not from status reports, and asks again once when the owner it asked declines because its tenure ended. The owner wait
-counts the polls for an owner, so a key no replica holds ends after it and not at the failover bound.
-
-The router answers one of three results, and every caller maps them in one place:
-
-| Result | Meaning | From |
-|---|---|---|
-| `Ran` | The owner ran the request; the answer is its reply | An answer that opened with `ok` |
-| `NotRun` | Nothing ran, safe to send again: `NoOwner` (no replica owns the key within the owner wait), `NotTaken` (nobody took it within the take bound, or the owner was stopping or had no handler for the kind) or `TooLarge` (the sealed request does not fit) | The library's `NoOwner` and `NotTaken`, a `busy` or `gone` answer, the size check |
-| `Unconfirmed` | It may have run: `NoAnswer` (taken and not answered in time, or the owner lost the key after it took it) or `Fault` (an answer that carries a transport error, does not open or names another status) | The library's `TakenUnanswered` and `OwnerLost`, a faulted answer |
-
-The router retries nothing. A forward that cannot read the owner's row because PostgreSQL is unreachable ends as the
-library ends it, never from a report.
-
-A request the router delivered runs under the owner's tenure of the key. When that tenure stops while the request runs,
-because the owner is fenced, the handler's token is cancelled, which cancels the pool call it makes, and the sender gets
-`Unconfirmed`: the call may have run. A fenced owner takes no new request for the key; the request finds no other owner
-and ends `NotRun`. A graceful stop does not cut a request this way: the member-ask dispatcher stops before the library
-releases the tenures and lets the requests it took finish ([shutdown order](#start-up-and-shutdown)).
 
 **Sealed.** Every request and answer is a format byte followed by JSON sealed with ASP.NET Data Protection (purpose
 `Reeve.ReplicaRequestRelay`, one sub-purpose per direction) on the key ring the replicas share. The library keeps both

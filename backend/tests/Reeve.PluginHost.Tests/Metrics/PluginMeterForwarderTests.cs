@@ -912,7 +912,7 @@ public sealed class PluginMeterForwarderTests
             using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
             var time = new ObservedTimeProvider();
             var logs = new RecordingLoggerFactory();
-            var forwarder = new PluginMeterForwarder(caller, time, logs.CreateLogger("test"));
+            var forwarder = new PluginMeterForwarder(caller, new ScriptedObservers(("backend-a", "1")), time, logs.CreateLogger("test"));
             try
             {
                 forwarder.Start();
@@ -961,16 +961,163 @@ public sealed class PluginMeterForwarderTests
     }
 
     [Fact]
-    public async Task The_session_ending_stops_the_loop()
+    public async Task A_report_that_cannot_reach_its_home_is_counted_dropped_and_the_loop_keeps_reporting()
     {
         await using var rig = new Rig();
-        rig.Caller.Script(MetricsTargets.Report, _ => throw new PoolCallException(PoolCallCodes.SessionEnded, "ended"));
+        var attempts = 0;
+        rig.Caller.Script(MetricsTargets.Report, _ => Interlocked.Increment(ref attempts) == 1
+            ? throw new PoolCallException(PoolCallCodes.SessionEnded, "unreachable")
+            : new PoolEmpty());
+        var meter = rig.Meter();
+        var counter = meter.CreateCounter<int>("c");
+        counter.Add(1);
+
+        await rig.TickAsync();
+        counter.Add(1);
+        var second = await rig.TickAsync(2);
+
+        rig.Forwarder.Stopped.IsCompleted.Should().BeFalse();
+        second.Dropped.Should().Be(1);
+        second.Of(meter, rig.Caller.CallsTo(MetricsTargets.Report).Select(call => call.RequestAs<MetricsReport>()).ToList()).Points.Single().Value.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Reports_go_to_the_replica_the_registry_names_as_home()
+    {
+        await using var rig = new Rig();
         var meter = rig.Meter();
         meter.CreateCounter<int>("c").Add(1);
 
         await rig.TickAsync();
 
-        await rig.Forwarder.Stopped.WaitAsync(HangGuard);
+        rig.Caller.CallsTo(MetricsTargets.Report).Single().Options.Route.Should().Be(new PoolRoute.Replica("backend-a"));
+    }
+
+    [Fact]
+    public async Task A_newer_replica_registering_does_not_move_the_home()
+    {
+        await using var rig = new Rig();
+        var meter = rig.Meter();
+        var counter = meter.CreateCounter<int>("c");
+        counter.Add(1);
+        await rig.TickAsync();
+
+        rig.Observers.Register(("backend-0", "1"), ("backend-a", "1"), ("backend-b", "1"));
+        counter.Add(1);
+        var second = await rig.TickAsync(2);
+
+        rig.Caller.CallsTo(MetricsTargets.Report).Select(call => call.Options.Route).Should().OnlyContain(route => route == new PoolRoute.Replica("backend-a"));
+        second.Instruments.Should().BeEmpty();
+        second.Meters.Should().BeEmpty();
+        second.Points.Single().Value.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task The_home_leaving_the_registry_moves_the_home_and_every_declaration_is_sent_again()
+    {
+        await using var rig = new Rig();
+        var meter = rig.Meter();
+        var counter = meter.CreateCounter<int>("c");
+        var gauge = meter.CreateGauge<double>("g");
+        counter.Add(1);
+        gauge.Record(2);
+        var first = await rig.TickAsync();
+
+        rig.Observers.Register(("backend-b", "1"));
+        counter.Add(5);
+        var second = await rig.TickAsync(2);
+
+        var calls = rig.Caller.CallsTo(MetricsTargets.Report);
+        calls[0].Options.Route.Should().Be(new PoolRoute.Replica("backend-a"));
+        calls[1].Options.Route.Should().Be(new PoolRoute.Replica("backend-b"));
+        second.Of(meter).Instruments.Select(instrument => instrument.InstrumentId)
+            .Should().BeEquivalentTo(first.Of(meter).Instruments.Select(instrument => instrument.InstrumentId));
+        second.Of(meter).Meter.Should().NotBeNull();
+        second.Of(meter).Points.Select(point => point.Value).Should().Equal(5);
+    }
+
+    [Fact]
+    public async Task A_restarted_home_with_a_new_incarnation_is_a_new_home()
+    {
+        await using var rig = new Rig();
+        var meter = rig.Meter();
+        var counter = meter.CreateCounter<int>("c");
+        counter.Add(1);
+        await rig.TickAsync();
+
+        rig.Observers.Register(("backend-a", "2"));
+        counter.Add(1);
+        var second = await rig.TickAsync(2);
+
+        second.Of(meter).Instruments.Should().ContainSingle();
+        second.Of(meter).Meter.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Without_a_readable_home_nothing_is_sent_and_the_measurements_wait()
+    {
+        await using var rig = new Rig();
+        var meter = rig.Meter();
+        meter.CreateCounter<int>("c").Add(3);
+        rig.Observers.Register();
+        await rig.AdvanceAsync();
+        await rig.Observers.ReadAsync(1);
+        rig.Observers.Unreadable = true;
+        await rig.AdvanceAsync();
+        await rig.Observers.ReadAsync(2);
+
+        rig.Observers.Unreadable = false;
+        rig.Observers.Register(("backend-a", "1"));
+        var report = await rig.TickAsync();
+
+        rig.Caller.CallsTo(MetricsTargets.Report).Should().ContainSingle();
+        report.Of(meter).Points.Single().Value.Should().Be(3);
+        rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_home_that_keeps_failing_is_logged_once_until_a_report_is_delivered_again()
+    {
+        await using var rig = new Rig();
+        var failing = true;
+        rig.Caller.Script(MetricsTargets.Report, _ => failing
+            ? throw new PoolCallException(PoolCallCodes.SessionEnded, "unreachable")
+            : new PoolEmpty());
+        var meter = rig.Meter();
+        var counter = meter.CreateCounter<int>("c");
+        counter.Add(1);
+        await rig.TickAsync();
+        counter.Add(1);
+        await rig.TickAsync(2);
+        counter.Add(1);
+        await rig.TickAsync(3);
+        rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("not delivered", StringComparison.Ordinal)).Should().ContainSingle();
+
+        failing = false;
+        counter.Add(1);
+        await rig.TickAsync(4);
+        await rig.AdvanceAsync();
+
+        rig.Logs.Entries.Where(entry => entry.Message.Contains("delivered again", StringComparison.Ordinal)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Every_report_names_the_incarnation_of_the_process_that_sent_it()
+    {
+        await using var first = new Rig();
+        await using var second = new Rig();
+        var one = first.Meter();
+        one.CreateCounter<int>("c").Add(1);
+        var two = second.Meter();
+        two.CreateCounter<int>("c").Add(1);
+
+        var a = await first.TickAsync();
+        var b = await second.TickAsync();
+        first.Meter().CreateCounter<int>("d").Add(1);
+        var again = await first.TickAsync(2);
+
+        a.Incarnation.Should().NotBe(Guid.Empty).And.NotBe(b.Incarnation);
+        again.Incarnation.Should().Be(a.Incarnation);
     }
 
     [Fact]
@@ -1010,17 +1157,20 @@ public sealed class PluginMeterForwarderTests
     {
         private readonly List<Meter> meters = [];
 
-        public Rig(MeterReportBuilder? builder = null, bool answer = true)
+        public Rig(MeterReportBuilder? builder = null, bool answer = true, ScriptedObservers? observers = null)
         {
+            Observers = observers ?? new ScriptedObservers(("backend-a", "1"));
             Caller = new ScriptedPoolCaller();
             if (answer)
             {
                 Caller.Script(MetricsTargets.Report, _ => new PoolEmpty());
             }
 
-            Forwarder = new PluginMeterForwarder(Caller, Time, Logs.CreateLogger("metrics"), builder);
+            Forwarder = new PluginMeterForwarder(Caller, Observers, Time, Logs.CreateLogger("metrics"), builder);
             Forwarder.Start();
         }
+
+        public ScriptedObservers Observers { get; }
 
         public ObservedTimeProvider Time { get; } = new();
 

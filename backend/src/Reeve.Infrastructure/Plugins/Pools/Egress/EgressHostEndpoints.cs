@@ -22,14 +22,14 @@ internal sealed class EgressHostEndpoints(
 
     private readonly Lazy<string> rootsPem = new(() => ListedRootsPem(tlsOptions.Value));
 
-    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers handlers, PoolReplicaId replicaId)
     {
         var json = PoolEgressJson.Default;
 
-        endpoints.Handle(session, replicaId, EgressTargets.Admit, json.EgressAdmitRequest, json.EgressAdmitResponse, request => request.InstanceId, AdmitAsync);
-        endpoints.Handle(session, replicaId, EgressTargets.TlsRoots, PoolPluginJson.Default.InstanceRef, json.TlsRootsResponse, request => request.InstanceId, RootsAsync);
-        endpoints.Handle(session, replicaId, EgressTargets.TlsRejected, json.TlsRejectedRequest, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, RejectedAsync);
-        endpoints.Handle(session, replicaId, EgressTargets.TlsAccepted, json.TlsAcceptedRequest, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, AcceptedAsync);
+        endpoints.Handle(handlers, replicaId, EgressTargets.Admit, json.EgressAdmitRequest, json.EgressAdmitResponse, request => request.InstanceId, AdmitAsync);
+        endpoints.Handle(handlers, replicaId, EgressTargets.TlsRoots, PoolPluginJson.Default.InstanceRef, json.TlsRootsResponse, request => request.InstanceId, RootsAsync);
+        endpoints.Handle(handlers, replicaId, EgressTargets.TlsRejected, json.TlsRejectedRequest, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, RejectedAsync);
+        endpoints.Handle(handlers, replicaId, EgressTargets.TlsAccepted, json.TlsAcceptedRequest, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, AcceptedAsync);
     }
 
     private static Task<EgressAdmitResponse> AdmitAsync(PooledBinding binding, EgressAdmitRequest request, CancellationToken cancellationToken)

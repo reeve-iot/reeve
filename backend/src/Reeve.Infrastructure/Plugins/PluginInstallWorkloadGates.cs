@@ -231,9 +231,7 @@ internal sealed class PluginInstallWorkloadGates(
                 continue;
             }
 
-            var names = Reeve.Workloads.Domain.Network.WorkloadNetworkAttachmentGrammar.SplitNames(
-                resolved.GetValueOrDefault(
-                    Reeve.Workloads.Domain.Network.WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter));
+            var names = Reeve.Infrastructure.Workloads.Consent.ConsentedAttachmentNames.Applied(workload, resolved);
 
             enumeration ??= await networkAttachmentEnumeration.ListAsync(cancellationToken);
 

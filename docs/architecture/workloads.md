@@ -414,18 +414,7 @@ The fence is per process, not in Redis, so a replica that dies holding one wedge
 raised before evacuation and lifted only after the swap, because a session registered in between would
 bind to the instance about to be replaced. A wedged socket does not stop the reload. After an instance
 starts, session resync sends a CLOSE frame to each session this replica holds so each sidecar reconnects
-with a full snapshot. For a pooled plugin the host sends it for the sessions it holds, and every other replica sends it for
-its own sessions when its host table first shows a new incarnation of the instance, one or two status intervals after the start;
-the host cannot ask, because its message would arrive before the other replica's table knows the new incarnation, and the
-re-asserted snapshot would be answered `gone`. The frames that reach a host while a plugin is reloading or restarting there end
-`gone` and are dropped with the sink's rate-limited error, and the resync that follows the start re-asserts them. A replica
-that stopped a pooled instance because its pool was lost keeps that instance's workload frames blocked until it is told
-otherwise: its own start that ends not hosting the pool lifts the block on this replica, and so does the status table
-showing another host's new incarnation, which lifts the block before it asks the sessions to reconnect. The restart
-that follows the lost pool is a reload, so it evacuates the sessions this replica holds first: when the pool moves to
-another replica, a session the former host holds is asked to reconnect at that restart, and again when the table shows
-the new incarnation if it is connected by then. The lift
-asks no session to reconnect when it comes from a local start, because the table decides when another host's copy runs. How the swap is placed across replicas is on [cluster](cluster.md).
+with a full snapshot. For a pooled plugin every replica sends it for the sessions it holds when the pool's observation first lists the instance as running, or in another incarnation than before ([the supervisor's observation](plugins.md#the-pool-supervisor-and-the-instance-lifecycle)). A frame that reaches the instance while it is reloading or restarting fails its call and is dropped with the sink's rate-limited log line, and the resync that follows the start re-asserts it. How the swap is placed across replicas is on [cluster](cluster.md).
 
 ### Presence is shared; the socket is local
 
@@ -493,15 +482,16 @@ never mis-attributed.
   reconnect sends the snapshot again. A failed call drops its frame, logs one error per
   plugin instance every 10 minutes, and again after the instance's lifecycle changes on this replica (a local start or
   stop, or a new incarnation in the pool), and leaves the session open. A call that failed because the pool is not
-  connected (a pool restarting) logs at Warning instead, under its own 10-minute mute per plugin instance, so that
-  it does not hide an Error of the same instance: the start of the instance after the pool returns resyncs the sessions
-  and re-asserts the dropped frame. A plugin's observation delivery, checkpoint and restore calls that fail for the same
-  reason log at Warning as well, and the observation gap that follows recovers them.
+  connected, could not be reached or runs another build than this replica (a pool restarting, or a pool that does not
+  run the new image yet during an upgrade) logs at Warning instead, under its own 10-minute mute per plugin instance, so
+  that it does not hide an Error of the same instance: the start of the instance after the pool returns resyncs the
+  sessions and re-asserts the dropped frame. A plugin's observation delivery, checkpoint creation and restore calls
+  follow the same Warning rule, and the observation gap that follows recovers them.
 - A frame for an instance that is not running is dropped with a warning that names the instance and says nothing can
   interpret the frame.
-- When a pooled instance is deleted, a replica that neither served the delete nor runs a copy keeps its cached owner and
-  sink for the instance until it restarts. No frames arrive for them, because the workloads are torn down before the row
-  is deleted.
+- When a pooled instance is deleted, a replica that neither served the delete nor answered the instance's spec keeps its
+  cached owner and sink for the instance until it restarts. No frames arrive for them, because the workloads are torn
+  down before the row is deleted.
 - An undeliverable frame warns once per (session, reason), then logs at Debug. Logs never carry the
   device id or payload, because the adapter controls the device id.
 

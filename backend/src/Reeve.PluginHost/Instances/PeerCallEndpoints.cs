@@ -7,8 +7,8 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class PeerCallEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(IPoolHandlers session, PoolInstanceHost instances) =>
-        session.Handle(
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances) =>
+        handlers.Handle(
             PeerTargets.Call,
             PoolPluginJson.Default.PeerCallRequest,
             PoolPluginJson.Default.PeerCallResponse,

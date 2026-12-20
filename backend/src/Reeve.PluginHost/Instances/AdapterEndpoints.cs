@@ -10,11 +10,11 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class AdapterEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(IPoolHandlers session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
-        session.Handle(
+        handlers.Handle(
             AdapterTargets.Discovered,
             json.AdapterMessageRequest,
             empty,
@@ -25,7 +25,7 @@ internal sealed class AdapterEndpoints : IPoolInstanceEndpoints
                 await instances.InvokePluginAsync(request.InstanceId, token => ingestor.IngestDiscoveredDeviceAsync(message, token), cancellationToken).ConfigureAwait(false);
                 return new PoolEmpty();
             });
-        session.Handle(
+        handlers.Handle(
             AdapterTargets.State,
             json.AdapterMessageRequest,
             empty,
@@ -36,7 +36,7 @@ internal sealed class AdapterEndpoints : IPoolInstanceEndpoints
                 await instances.InvokePluginAsync(request.InstanceId, token => ingestor.IngestDeviceStateAsync(message, token), cancellationToken).ConfigureAwait(false);
                 return new PoolEmpty();
             });
-        session.Handle(
+        handlers.Handle(
             AdapterTargets.DataFrame,
             json.AdapterDataFrameRequest,
             empty,

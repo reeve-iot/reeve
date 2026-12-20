@@ -61,8 +61,7 @@ internal sealed class PooledExposure
         IPooledInstance owner,
         InstanceCapabilities capabilities,
         HashSet<string> contracts,
-        Func<ICameraWebRtcSource> webRtc,
-        bool remote = false)
+        Func<ICameraWebRtcSource> webRtc)
     {
         var facts = new InstanceFacts(
             PoolCallLimits.CutMessage(capabilities.Facts.DiscoveryProviderType),
@@ -89,7 +88,7 @@ internal sealed class PooledExposure
             Onboarding = When(contracts, InstanceContracts.Onboarding, owner, static self => new PooledOnboardingProvider(self)),
             HttpEndpoint = When(contracts, InstanceContracts.HttpEndpoint, owner, static self => new PooledHttpEndpoint(self)),
             WebRtc = contracts.Contains(InstanceContracts.CameraWebRtc) ? webRtc() : null,
-            CameraMedia = contracts.Contains(InstanceContracts.CameraMedia) ? new PooledCameraMediaSource(owner, remote) : null,
+            CameraMedia = contracts.Contains(InstanceContracts.CameraMedia) ? new PooledCameraMediaSource(owner) : null,
             PlaneIngest = When(contracts, InstanceContracts.CameraPlaneIngest, owner, static self => new PooledPlaneIngestSource(self)),
             Telemetry = When(contracts, InstanceContracts.AdapterTelemetry, owner, static self => new PooledTelemetryIngestor(self)),
             DataFrames = When(contracts, InstanceContracts.AdapterDataFrames, owner, static self => new PooledDataFrameIngestor(self)),

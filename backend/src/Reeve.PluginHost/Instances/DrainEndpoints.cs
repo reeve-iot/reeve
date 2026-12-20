@@ -7,10 +7,10 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class DrainEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(IPoolHandlers session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
-        session.Handle(
+        handlers.Handle(
             DrainTargets.Capture,
             json.InstanceRef,
             json.DrainState,
@@ -20,7 +20,7 @@ internal sealed class DrainEndpoints : IPoolInstanceEndpoints
                 var state = await instances.InvokePluginAsync(request.InstanceId, async token => await drainable.CaptureStateAsync(token).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
                 return new DrainState(state);
             });
-        session.Handle(
+        handlers.Handle(
             DrainTargets.Restore,
             json.DrainRestoreRequest,
             PoolProtocolJson.Default.PoolEmpty,

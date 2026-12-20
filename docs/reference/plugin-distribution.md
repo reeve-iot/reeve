@@ -542,7 +542,12 @@ install count, the auto-update bookkeeping) runs to the end, also while the back
 budget (`Hosting:ShutdownTimeoutSeconds`) and the orchestrator's kill deadline bound it, because nothing would redo it. A rolling deploy abandons the
 passes of the draining replica this way.
 A release that fails manifest validation is skipped and logged — one poisoned release must never abort a whole sync or a
-whole index materialization. That holds for a manifest over one megabyte and for a `declared` section the install
+whole index materialization. A release signed before the SDK split
+(`signature_retired`) is logged at Warning only when it is installed, is the target of a pending update or is the
+newest release the repository offers (the newest stable release, or the newest prerelease when none is stable; on an OCI
+repository only the tags its owning index offers count); the other such tags are logged at Debug, because updating the
+installed plugin leaves nothing to act on. The signing-key revalidation applies the same rule to the version
+directories it skips. That holds for a manifest over one megabyte and for a `declared` section the install
 refuses as `invalid_declaration`: the sync checks the size before it parses, logs the release and records nothing about
 it on the repository, so the repository's last sync error does not name it. An OCI tag whose manifest was rejected is
 remembered in process memory by its manifest digest; later syncs skip it, without a pull or a warning, until the tag is

@@ -313,7 +313,7 @@ the backend does not check them, and a plugin process that lies can write any of
 depends on them. A request that completed is written as `Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms
 (reported by the plugin process)` at Information, with the redacted path, and one that failed as `Plugin HTTP {Method}
 {Host}{Path} failed ({Error}) after {DurationMs}ms (reported by the plugin process)` at Warning, where the error is the
-exception's type name. Two more Warning lines of the pool host name the proxy by host and port, and never carry a
+exception's type name. Two more Warning lines of the pool process name the proxy by host and port, and never carry a
 credential: `Plugin HTTP {Method} {Host}{Path} failed (the egress proxy {Proxy} cannot be reached: {Error}) after
 {DurationMs}ms (reported by the plugin process)` when the request failed because the pool could not connect to the proxy
 or resolve its name; and `Plugin HTTP {Method} {Host}{Path} failed (timed out: the egress proxy {Proxy} or the target

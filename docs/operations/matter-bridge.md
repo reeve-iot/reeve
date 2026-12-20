@@ -77,7 +77,7 @@ parameters are:
 |---|---|---|
 | `security.runAsUser`, `security.fsGroup` | `2000` | The user the bridge runs as and the group that owns its fabric volume. Required, and yours to choose |
 | `security.readOnlyRootFilesystem` | `true` | Keeps the root filesystem read-only; `/tmp` is a 64 MiB in-memory scratch directory |
-| `lanNetwork` | unset | An operator network to attach the bridge to instead of the host network |
+| `lanNetwork` | unset | An operator network to attach the bridge to instead of the host network. Set `network.mode` to `operatorNetwork` and pick the network here; filled under any other network mode it is not applied, and the workload panel and the preflight report the degradation |
 | `networkInterface` | unset | The LAN interface to advertise on, on a multi-homed host. Unset, the bridge picks one, which is wrong on a multi-homed host |
 | `deviceName` | `Reeve Bridge` | The name controllers show |
 | `vendorId`, `productId` | `0xFFF1`, `0x8001` | The attestation identity; see [production attestation](#production-attestation) |

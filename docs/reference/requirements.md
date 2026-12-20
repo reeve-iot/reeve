@@ -838,7 +838,7 @@ Several backend replicas can run behind a load balancer with no session affinity
   while a replica outside its build window holds a lease. The migration job does the same.
 - Admin hub membership is rechecked when an access change is applied and every 5 seconds, so a revoked user
   leaves the broadcast group within one interval.
-- Any replica serves a request for an installed plugin type. An instance runs at the host of its pool.
+- Any replica serves a request for an installed plugin type. An instance runs in its pool.
   Enabling, disabling, editing or deleting an instance, or changing its grant, takes effect on every replica once
   the write is acknowledged. For a moment the instance can read "not running", and the plugins page refetches
   while an enabled instance starts. A disabled instance's workloads run only after it is enabled and consent

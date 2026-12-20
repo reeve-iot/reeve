@@ -2,7 +2,7 @@
 
 FROM bluenviron/mediamtx:1.22.1@sha256:6f34ff2cb70de9822abf090b51e9a99cebf90f763b764e2364931df9cc27219a AS mediamtx
 
-FROM alexxit/go2rtc:1.10.0@sha256:1908d097d1747e52abc5d17b337869d8bc7c3929938b7d26606550b23287752f AS runtime
+FROM alexxit/go2rtc:1.11.0@sha256:9d36e11da12b098efae2342c50f11e4531874762f4b275151ddb23fe8f3e2a81 AS runtime
 ARG VERSION=0.0.0-dev
 LABEL org.opencontainers.image.licenses="MIT"
 ENV REEVE_APP_VERSION=$VERSION

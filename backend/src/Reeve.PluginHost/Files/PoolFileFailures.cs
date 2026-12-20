@@ -46,7 +46,7 @@ internal static class PoolFileFailures
     public static string Reason(Exception exception) => exception switch
     {
         PoolCallException call => $"{call.Code}: {PoolCallLimits.CutMessage(call.Message)}",
-        OperationCanceledException => "the session ended",
+        OperationCanceledException => "the fetch was cancelled",
         _ => $"the fetch failed ({exception.GetType().Name})",
     };
 

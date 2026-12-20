@@ -6,15 +6,15 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class InstanceSpecHostEndpoints(IInstanceSpecSource specs) : IPoolHostEndpoints
 {
-    public void Register(IPoolHandlers session, PoolReplicaId replicaId)
+    public void Register(IPoolHandlers handlers, PoolReplicaId replicaId)
     {
         var json = PoolPluginJson.Default;
-        session.Handle(
+        handlers.Handle(
             HostInstanceTargets.Spec,
             json.InstanceSpecRequest,
             json.InstanceSpecResponse,
             (request, _, cancellationToken) => specs.AssembleAsync(request, replicaId, cancellationToken));
-        session.Handle(
+        handlers.Handle(
             HostInstanceTargets.Release,
             json.InstanceReleaseRequest,
             PoolProtocolJson.Default.PoolEmpty,

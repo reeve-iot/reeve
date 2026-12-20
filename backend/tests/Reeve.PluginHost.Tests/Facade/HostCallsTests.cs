@@ -341,7 +341,7 @@ public sealed class HostCallsTests
         await calls.OrderedAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
         await calls.CallAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
-        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, callClass: PoolCallClass.Reserved);
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, callClass: PoolCallClass.Urgent);
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
 
         caller.Options.Should().HaveCount(6).And.OnlyContain(options => options.Binding == BindingId);

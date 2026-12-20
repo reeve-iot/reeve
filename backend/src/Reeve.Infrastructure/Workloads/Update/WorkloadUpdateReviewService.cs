@@ -299,7 +299,7 @@ public sealed class WorkloadUpdateReviewService(
                 resolved = stored;
             }
 
-            result[workload.Id] = ConsentPrivilegeCatalog.Project(required, resolved);
+            result[workload.Id] = ConsentPrivilegeCatalog.Project(required, ConsentedAttachmentNames.Applied(workload, resolved));
         }
 
         return result;

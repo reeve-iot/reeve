@@ -321,6 +321,7 @@ public sealed class DevicePassthroughConsentUpgradeTests : IDisposable
             consent,
             engine.GetRequiredService<IWorkloadRequirementsService>(),
             rows,
+            inputs,
             Enforcer(),
             authorization,
             capabilities,

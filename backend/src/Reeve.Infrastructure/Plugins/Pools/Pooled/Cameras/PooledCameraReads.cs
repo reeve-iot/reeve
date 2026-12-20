@@ -26,7 +26,7 @@ internal static class PooledCameraReads
         IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any) || address.IsIPv6LinkLocal || IsIPv4LinkLocal(address);
 
     public static PooledPluginCallException OriginLocal() =>
-        new(OriginLocalCode, "The plugin returned a media address that only the replica that hosts its pool can reach (a loopback or link-local address). A camera plugin has to return the camera's own address, one that every replica can reach.");
+        new(OriginLocalCode, "The plugin returned a media address that only the pool can reach (a loopback or link-local address). A camera plugin has to return the camera's own address, one that every replica can reach.");
 
     private static bool IsIPv4LinkLocal(IPAddress address) =>
         address.AddressFamily == AddressFamily.InterNetwork && address.GetAddressBytes() is [169, 254, _, _];

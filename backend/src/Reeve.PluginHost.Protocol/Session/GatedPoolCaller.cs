@@ -13,7 +13,6 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
     private readonly int maxOutstanding;
     private readonly object sync = new();
     private readonly ClassLane urgent = new(PoolCallLimits.MaxUrgentOutstanding);
-    private readonly ClassLane reserved = new(PoolCallLimits.MaxReservedOutstanding);
     private readonly ClassLane[] lanes;
     private readonly LinkedList<OwnerQueue> ready = new();
     private readonly Dictionary<string, OwnerQueue> owners = [];
@@ -27,15 +26,15 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
 
     public GatedPoolCaller(IPoolCaller inner, TimeProvider timeProvider, int maxOutstanding = PoolCallLimits.MaxOutstanding)
     {
-        if (maxOutstanding < 1 || maxOutstanding + PoolCallLimits.MaxUrgentOutstanding + PoolCallLimits.MaxReservedOutstanding >= PoolCallLimits.MaxConcurrentInbound)
+        if (maxOutstanding < 1 || maxOutstanding + PoolCallLimits.MaxUrgentOutstanding >= PoolCallLimits.MaxConcurrentInbound)
         {
-            throw new ArgumentOutOfRangeException(nameof(maxOutstanding), "The limit plus the urgent and reserved limits must stay below the default inbound limit of the peer.");
+            throw new ArgumentOutOfRangeException(nameof(maxOutstanding), "The limit plus the urgent limit must stay below the default inbound limit of the peer.");
         }
 
         this.inner = inner;
         this.timeProvider = timeProvider;
         this.maxOutstanding = maxOutstanding;
-        lanes = [urgent, reserved];
+        lanes = [urgent];
     }
 
     public int Queued
@@ -81,7 +80,6 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             options.Class switch
             {
                 PoolCallClass.Urgent => urgent,
-                PoolCallClass.Reserved => reserved,
                 _ => null,
             },
             options.Deadline,
@@ -186,9 +184,8 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         lock (sync)
         {
             closed = true;
-            abandoned = [.. urgent.Calls, .. reserved.Calls];
+            abandoned = [.. urgent.Calls];
             urgent.Calls.Clear();
-            reserved.Calls.Clear();
             foreach (var queue in owners.Values.Append(ownerless))
             {
                 abandoned.AddRange(queue.Calls);

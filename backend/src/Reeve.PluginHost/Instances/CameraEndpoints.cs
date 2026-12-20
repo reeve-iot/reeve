@@ -8,10 +8,10 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class CameraEndpoints : IPoolInstanceEndpoints
 {
-    public void Register(IPoolHandlers session, PoolInstanceHost instances)
+    public void Register(IPoolHandlers handlers, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
-        session.Handle(
+        handlers.Handle(
             CameraTargets.MediaOrigin,
             json.CameraSourceRequest,
             json.MediaOriginAnswer,
@@ -27,7 +27,7 @@ internal sealed class CameraEndpoints : IPoolInstanceEndpoints
                     },
                     cancellationToken).ConfigureAwait(false);
             });
-        session.Handle(
+        handlers.Handle(
             CameraTargets.PlaneIngest,
             json.CameraSourceRequest,
             json.PlaneIngestAnswer,
@@ -43,7 +43,7 @@ internal sealed class CameraEndpoints : IPoolInstanceEndpoints
                     },
                     cancellationToken).ConfigureAwait(false);
             });
-        session.Handle(
+        handlers.Handle(
             CameraTargets.CanNegotiate,
             json.CameraSourceRequest,
             json.CanNegotiateAnswer,
@@ -55,7 +55,7 @@ internal sealed class CameraEndpoints : IPoolInstanceEndpoints
                     async token => new CanNegotiateAnswer(await source.CanNegotiateAsync(request.SourceId, token).ConfigureAwait(false)),
                     cancellationToken).ConfigureAwait(false);
             });
-        session.Handle(
+        handlers.Handle(
             CameraTargets.Open,
             json.WebRtcOpenRequest,
             json.WebRtcOpenAnswer,
@@ -68,7 +68,7 @@ internal sealed class CameraEndpoints : IPoolInstanceEndpoints
                     token => sessions.OpenAsync(source, request.SourceId, request.SessionId, new PoolRoute.Binding(request.ViewerBinding, request.ViewerHome), token),
                     cancellationToken).ConfigureAwait(false);
             });
-        session.Handle(
+        handlers.Handle(
             CameraTargets.Send,
             json.WebRtcSendRequest,
             PoolProtocolJson.Default.PoolEmpty,
@@ -82,7 +82,7 @@ internal sealed class CameraEndpoints : IPoolInstanceEndpoints
                     cancellationToken).ConfigureAwait(false);
                 return new PoolEmpty();
             });
-        session.Handle(
+        handlers.Handle(
             CameraTargets.Close,
             json.WebRtcSessionRef,
             PoolProtocolJson.Default.PoolEmpty,

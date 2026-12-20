@@ -433,6 +433,15 @@ instance is the release name), and a label selector matches any superset of the 
 plugin pool, the media plane and the Matter bridge are not pods of the chart: the Kubernetes workload provider runs it, like
 every workload, in the workloads namespace (`workloads.kubernetes.namespace`, the release namespace by default).
 
+Every Kubernetes resource of a Reeve workload (its pods, Service and the rest) wears two labels of its own:
+`reeve-iot.dev/module`, the id of the module the workload belongs to, and `reeve-iot.dev/workload`, the workload's id
+in that module's manifest. An application's module id is its application type (`plugin-pool`, `media-plane`,
+`matter-bridge`) and a plugin's is its plugin type id. A workload id is unique only within its module, so select with
+both labels. The pool of the native plugins is `reeve-iot.dev/module: plugin-pool` with `reeve-iot.dev/workload:
+plugin-pool`, the media plane `media-plane` with `media-plane`, and the Matter bridge `matter-bridge` with
+`matter-bridge`. An installation upgraded to a release that sets these labels applies every workload again once, so each
+restarts once.
+
 #### Who dials whom
 
 The ports follow the chart's values; the defaults are shown. A policy that selects a pod for ingress or egress
@@ -464,18 +473,20 @@ either end.
 | Viewers and cameras | Media plane workload pod | 8189, UDP and TCP, from any source | The media plane application is deployed and published |
 | Media plane workload pod | Cameras and STUN servers | Addresses and ports your plugins and the plane's `stunUrls` choose; STUN queries are UDP egress and the answers return on 8189 | The media plane application is deployed |
 | Pool workload pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend replica that holds the binding | A pool is deployed |
+| Backend pods | Pool workload pods | TCP 30000, the pool's Orleans gateway port | A pool is deployed |
+| Pool workload pods | Pool workload pods of the same pool | TCP 11111, the silo port, and TCP 30000, the gateway port | A pool is deployed |
 | Pool workload pods | Cluster DNS | UDP and TCP 53 | A pool is deployed |
 | Pool workload pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | A pool is deployed |
 | Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
 
-Nothing dials the pool pods. The proxy listens on every address of each backend pod and a pool dials the pod address of
-the backend that holds its session, so the pool hop is to a backend pod's address on the proxy port, not to the backend
+The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other's silo and gateway ports; both ports speak mTLS ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports)). The proxy listens on every address of each backend pod and a pool dials the pod address of
+the backend replica that holds the binding, so the pool hop is to a backend pod's address on the proxy port, not to the backend
 Service, which does not carry the port. A host-network pod (the Matter bridge, a host-network adapter) egresses from the
 node's own namespace, and pod-selector rules do not cover it. The chart ships no policy and sets none.
 
 #### Examples to adapt
 
-The three policies below are examples, not a recommended configuration. Each one cuts off traffic that your
+The policies below are examples, not a recommended configuration. Each one cuts off traffic that your
 installation may need, as stated with it. Replace `my-release` with your release name and check the namespace.
 
 Reach the built-in Redis from the backend pods only. This cuts off an exporter or debugging pod and plugin
@@ -507,7 +518,7 @@ spec:
           port: 6379
 ```
 
-Allow the workload pods to reach only the backend and DNS, and nothing to reach them. It assumes a workloads namespace
+Allow the workload pods to reach only the backend and DNS, and accept no connection, which also blocks the backend's calls to the pools' gateway port: the pool policy below opens that port and the pool rows of the table above add the rest. It assumes a workloads namespace
 of its own, `reeve-workloads` here, with the release in `my-namespace`, and selects every pod in it: the pools, so every native plugin runs under it, and
 the sidecar workloads. It cuts off every socket a plugin or a sidecar opens itself to a device or service on the site
 network, and any name server other than the cluster's: what such a plugin needs has to go through the backend's egress
@@ -549,6 +560,94 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+```
+
+Select the pool alone and give it the traffic it needs. A pool dials the backend pods' port and the backend's egress
+proxy (`backend.poolEgressProxy.port`, 1080 by default) on the pod address of the backend replica that holds the
+binding, cluster DNS, the silo and gateway ports of the other pool pods, and every device and MQTT broker its plugins
+talk to directly, so a default-deny installation adds a rule for each of them: the example opens the MQTT ports to a
+broker address and leaves the plugins' device ports to you. It accepts the backend pods on the gateway port and the
+other pool pods on both ports; the pool's certificates keep the pods of another pool out.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: my-release-plugin-pool
+  namespace: reeve-workloads
+spec:
+  podSelector:
+    matchLabels:
+      reeve-iot.dev/module: plugin-pool
+      reeve-iot.dev/workload: plugin-pool
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: my-namespace
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: reeve
+              app.kubernetes.io/instance: my-release
+              app.kubernetes.io/component: backend
+      ports:
+        - protocol: TCP
+          port: 30000
+    - from:
+        - podSelector:
+            matchLabels:
+              reeve-iot.dev/module: plugin-pool
+              reeve-iot.dev/workload: plugin-pool
+      ports:
+        - protocol: TCP
+          port: 11111
+        - protocol: TCP
+          port: 30000
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              reeve-iot.dev/module: plugin-pool
+              reeve-iot.dev/workload: plugin-pool
+      ports:
+        - protocol: TCP
+          port: 11111
+        - protocol: TCP
+          port: 30000
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: my-namespace
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: reeve
+              app.kubernetes.io/instance: my-release
+              app.kubernetes.io/component: backend
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 1080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 192.0.2.10/32
+      ports:
+        - protocol: TCP
+          port: 1883
+        - protocol: TCP
+          port: 8883
 ```
 
 Accept traffic to the backend pods from the ingress controller only. This cuts off everything else that dials the
@@ -844,7 +943,9 @@ a settings-level action, and force-adopt needs `workloads.approve`.
 
 `network.mode` is `cluster`, `hostNetwork` or `operatorNetwork`, with optional attachments. These are
 reserved parameters rather than manifest fields, so any published plugin is attachable without a new
-release.
+release. Under `operatorNetwork` the attachments are the reserved `network.attachments` list plus the networks
+named in the manifest's attachment slots (such as `camerasNetwork` and `lanNetwork`); both appear on the consent
+screen. A slot filled under another mode is not applied.
 
 Reeve never creates or deletes a network. Under an attachment the provider's own network stays beside it,
 never replaced, because replacing it would cut the workload off from a backend on the same host. Reeve

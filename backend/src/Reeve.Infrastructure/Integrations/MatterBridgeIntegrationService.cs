@@ -746,7 +746,7 @@ public sealed partial class MatterBridgeIntegrationService(
             "The bridge sidecar checks this on the host it runs on (not the backend) and refuses to start without it. Matter needs IPv6 for mDNS/DNS-SD."));
 
         items.Add(Deployment("lan-reachable-host", "The bridge runs on one host that shares the LAN with your controllers",
-            "The bridge must run on a single host on the same LAN/L2 segment as your controllers (IPv6 + mDNS). Reeve deploys it as one workload: with the Docker provider on the backend's Docker host, on Kubernetes on the node the scheduler picks, so that node must reach the LAN, or give the bridge an operator network in its lanNetwork parameter; with the Manual provider it runs wherever you start it."));
+            "The bridge must run on a single host on the same LAN/L2 segment as your controllers (IPv6 + mDNS). Reeve deploys it as one workload: with the Docker provider on the backend's Docker host, on Kubernetes on the node the scheduler picks, so that node must reach the LAN, or set the bridge's network mode to operatorNetwork and pick the network in its lanNetwork parameter; with the Manual provider it runs wherever you start it."));
         items.Add(Deployment("network-interface", "Multi-NIC hosts pin the LAN advertise interface",
             "If the bridge host has more than one NIC, set the bridge's networkInterface parameter to the LAN NIC name, or to an address that host holds, so mDNS advertises on the right one. The bridge refuses to start if the value matches no interface."));
         items.Add(Deployment("l2-segment", "The bridge shares an L2 segment with every controller hub",

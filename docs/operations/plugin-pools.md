@@ -45,6 +45,9 @@ pool](../architecture/plugins.md#the-connection-of-a-pool).
   does not write there.
 - **No pool is a security boundary between its types.** All the types of one pool share its process
   ([plugin trust](../architecture/security/plugin-trust.md)).
+- **One process for each pool.** A pool runs as one process, and what follows from that (the freeze of its membership
+  during a long backend outage, an instance that can briefly run twice while a silo is replaced, a revoked pool that
+  ends on its next call) is listed in [known limitations](../architecture/security/known-limitations.md#operational-limitations).
 
 ## Deploy a pool in the panel
 
@@ -192,12 +195,12 @@ Reeve gives the workload its environment; none of it is a parameter.
 | `REEVE_POOL_GATEWAY_PORT` | `30000`, the port of the silo's gateway. The workload exposes it |
 | `XDG_CACHE_HOME` | `/tmp/.cache` |
 
-The pool host also reads the optional `REEVE_POOL_ADVERTISED_ADDRESS`, with `REEVE_POOL_ADVERTISED_SILO_PORT` and
-`REEVE_POOL_ADVERTISED_GATEWAY_PORT`, and `REEVE_POOL_READY_FILE`; no workload sets them. The pool host reads them once
+The pool process also reads the optional `REEVE_POOL_ADVERTISED_ADDRESS`, with `REEVE_POOL_ADVERTISED_SILO_PORT` and
+`REEVE_POOL_ADVERTISED_GATEWAY_PORT`, and `REEVE_POOL_READY_FILE`; no workload sets them. The pool process reads them once
 at start. A setting that is wrong or missing ends the process with exit code 2 and a text on its standard error that
 names the variable and never the token. Every log line the pool writes starts with a UTC time. A call to the backend that is not
 answered within its deadline is a failed attempt and is retried ([the
-start](../architecture/plugins.md#what-the-pool-host-does-at-start)). The pool's own output is in its workload's log, not
+start](../architecture/plugins.md#what-the-pool-process-does-at-start)). The pool's own output is in its workload's log, not
 in the backend's.
 
 ## The pool's silo and its ports
@@ -408,8 +411,8 @@ During a move a block and a flow call in flight in the old pool are not cut: the
 block or flow call goes to the new one. An alert delivery in flight finishes in the old pool,
 and the subscriber's next ensure or alert opens its scope in the new one. A trigger of the type is armed again in the new
 pool by the trigger host's next pass. A flow is not moved with its
-type: when the host of its pool is no longer the process that owns the flow, the flow's next step ends it with an error
-that says to start it again, and where no host is known the step answers `Retry` with the text of the refusal.
+type: the flow's next step finds no scope of it in the new pool and ends the flow with an error
+that says to start it again, and a step for a pool this replica has no client for answers `Retry` with the text of the refusal.
 
 **How the build is verified.** The replica that serves the request asks the pool's supervisor to describe the type, and the
 pool fetches the build's files from that replica, which is the one the verdict is about. A replica that is not registered
@@ -447,7 +450,7 @@ pool is told the proxy's address by the backend, so the backend needs the sectio
   backend. Pools that need the proxy have to share one address all of them can reach.
 - **Where the proxy's two Warnings are read.** A request that failed because the pool could not reach the proxy ("the
   egress proxy <host>:<port> cannot be reached") and a connect that timed out ("timed out: the egress proxy ... or the
-  target did not answer") are written by the pool host to its own output under the binding's
+  target did not answer") are written by the pool process to its own output under the binding's
   category, at the level the instance's minimum log level admits. Read them in the pool's log, not in the backend's;
   a plugin whose own request timeout is not longer than the connect timeout leaves no timeout line
   ([what the log holds][egress-log]).

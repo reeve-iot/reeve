@@ -222,7 +222,7 @@ describe('Plugins & workloads tab', () => {
   })
 
   it('sends a plugin whose pool is not connected to the Pools tab', async () => {
-    const message = "The pool 'attic' that runs this plugin is not connected. It has not connected since the backend started."
+    const message = "The pool 'attic' that runs this plugin is not connected."
     serveRollAlerts([])
     serveStatus([
       wireBox('plugins', 'Attention', '0 instances healthy · 1 unhealthy', {
