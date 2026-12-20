@@ -15,6 +15,7 @@ using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol;
@@ -40,7 +41,9 @@ public sealed class PluginPoolService(
     IWorkloadInstanceRepository workloadInstances,
     IWorkloadOperationsService workloadOperations,
     IActiveWorkloadIntentProvider activeIntents,
-    Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster> clients) : IPluginPoolService
+    Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster> clients,
+    IPoolClusterErasure erasure,
+    PoolDeleteLimit deleteLimit) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -213,16 +216,24 @@ public sealed class PluginPoolService(
             throw PoolRequestRefusals.PoolHasTypes(row.Id, held);
         }
 
-        if (row.ApplicationId is { } applicationId)
+        using var bound = deleteLimit.Start(cancellationToken);
+        try
         {
-            await applications.RemovePluginPoolAsync(
-                actorUserId, applicationId, token => RemoveRowAsync(actorUserId, row, assigned.Left, token), cancellationToken);
+            await erasure.EraseAsync(row.Id, bound.Token);
+            await RemoveWorkloadAndRowAsync(actorUserId, row, assigned.Left, bound.Token);
         }
-        else
+        catch (OperationCanceledException) when (bound.Expired)
         {
-            await RemoveRowAsync(actorUserId, row, assigned.Left, cancellationToken);
+            throw PoolRequestRefusals.PoolDeleteTimedOut(row.Id, deleteLimit.Span);
         }
     }
+
+    private Task RemoveWorkloadAndRowAsync(
+        Guid actorUserId, PluginPool row, List<PluginPoolAssignment> left, CancellationToken cancellationToken) =>
+        row.ApplicationId is { } applicationId
+            ? applications.RemovePluginPoolAsync(
+                actorUserId, applicationId, token => RemoveRowAsync(actorUserId, row, left, token), cancellationToken)
+            : RemoveRowAsync(actorUserId, row, left, cancellationToken);
 
     private async Task RemoveRowAsync(
         Guid actorUserId, PluginPool row, List<PluginPoolAssignment> left, CancellationToken cancellationToken)

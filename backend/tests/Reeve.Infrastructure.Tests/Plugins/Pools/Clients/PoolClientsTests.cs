@@ -50,6 +50,27 @@ public sealed class PoolClientsTests
     }
 
     [Fact]
+    public async Task A_withdrawn_client_is_disposed_with_its_removal_handlers_run_and_is_built_again_by_the_next_apply_while_its_pool_is_still_wanted()
+    {
+        var removed = new List<string>();
+        clients.BeforeRemoval((poolId, _) =>
+        {
+            removed.Add(poolId);
+            return Task.CompletedTask;
+        });
+        await clients.ApplyAsync(Wanted(("garage", "f1"), ("edge", "e1")), CancellationToken.None);
+
+        await clients.WithdrawAsync("garage", CancellationToken.None);
+
+        factory.Created.Single(client => client.PoolId == "garage").Disposed.Should().BeTrue();
+        factory.Created.Single(client => client.PoolId == "edge").Disposed.Should().BeFalse();
+        clients.For("garage").Should().BeOfType<PoolClientResult.Unknown>();
+        removed.Should().Equal("garage");
+        await clients.ApplyAsync(Wanted(("garage", "f1"), ("edge", "e1")), CancellationToken.None);
+        factory.Created.Count(client => client.PoolId == "garage").Should().Be(2);
+    }
+
+    [Fact]
     public async Task A_pool_that_leaves_runs_the_removal_handlers_with_its_client_before_the_client_is_disposed_and_a_rotated_token_runs_none()
     {
         var seen = new List<(string Pool, bool DisposedThen)>();

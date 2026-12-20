@@ -88,7 +88,11 @@ the marketplace and repository pages show the reason and offer no install or upd
 read they do the same. Uninstalling, the instances and the Pools tab keep working. With pools and no default, a native
 install must name its pool and is refused with `install_pool_required` otherwise. A pool that still holds an installed plugin type cannot be deleted: move the types to another pool or
 uninstall them first (`pool_has_types`). The default pool can be deleted, and then no pool is the default. Deleting a
-pool tears down its workload, its files volume included, and then removes the row.
+pool erases its Orleans cluster and then tears down its workload, its files volume included, and removes the row: the
+backend marks the membership rows of the pool dead, drops its clients, deletes the rows and the grain state the pool
+stored in the Orleans database (a pool created again under the same id starts empty), and every other replica drops its
+client and cached tables when it reads that the pool is gone. The whole delete has `Cluster:ActionTimeBudget` less 2 s;
+when it does not finish, it answers `pool_delete_timed_out` and a second delete carries on from where the first stopped.
 
 A request the backend refuses (a repeated id, an id or name that does not fit, a pool that still holds types when you
 delete it) shows the backend's text inside the dialog, which stays open.
@@ -313,7 +317,7 @@ it that way is cleared by a new token. The copy is readable only with the backen
 key ring up with the database ([backup and restore](backup-and-restore.md)). When the keys cannot read a pool's copy,
 the workload's credential is refused with a text that says to give the pool a new token in Settings > Plugins > Pools.
 
-Choosing New token in the panel rotates it. The backend stores the new hash and copy, and the old token stops working at once: the pool's next call to the cluster store is refused with 401 and the pool exits with code 5. Reeve then
+Choosing New token in the panel rotates it. The backend stores the new hash and copy, and the old token stops working at once: the pool's next call to the cluster store is refused with 401 and the pool exits with code 5, and every backend replica refuses the certificate of a silo that still runs on the old token. Reeve then
 restarts the pool's workload, so the provider creates it again with the new token, and the pool starts with it. A
 stopped pool gets the new token when it is started. A pool on the Manual provider connects again once you apply its
 artifact again ([with the Manual provider](#with-the-manual-provider)). While the pools are being updated a new token

@@ -45,7 +45,8 @@ internal static class PoolServiceRig
             applications ?? Substitute.For<IWorkloadApplicationService>(),
             Tokens,
             workloads ?? Substitute.For<IWorkloadInstanceRepository>(),
-            workloadOperations, Substitute.For<IActiveWorkloadIntentProvider>(), () => clients ?? Reeve.Tests.Shared.NoPoolClients.Instance);
+            workloadOperations, Substitute.For<IActiveWorkloadIntentProvider>(), () => clients ?? Reeve.Tests.Shared.NoPoolClients.Instance,
+            new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System));
     }
 
     public static PluginRegistry EmptyRegistry() =>

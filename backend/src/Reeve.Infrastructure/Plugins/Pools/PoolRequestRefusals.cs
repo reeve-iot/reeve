@@ -14,6 +14,8 @@ public static class PoolRequestRefusals
     public const string PoolUnknownCode = "pool_unknown";
     public const string PoolHasTypesCode = "pool_has_types";
     public const string PoolDefaultChangedCode = "pool_default_changed";
+    public const string PoolClusterBusyCode = "pool_cluster_busy";
+    public const string PoolDeleteTimedOutCode = "pool_delete_timed_out";
 
     public const int NameMaxLength = 100;
 
@@ -51,6 +53,12 @@ public static class PoolRequestRefusals
         var assigned = sortedTypeIds.Count == 0 ? "a plugin type" : $"the plugin types {NamedTypes(sortedTypeIds)}";
         return new(PoolHasTypesCode, $"The pool '{poolId}' was assigned {assigned} while it was being deleted. Delete it again, or move the types to another pool in Settings > Plugins > Pools first.");
     }
+
+    public static PluginPoolRefusedException PoolClusterBusy(string poolId) =>
+        new(PoolClusterBusyCode, $"The silos of the pool '{poolId}' kept changing their membership rows, so the pool was not deleted. Delete it again.");
+
+    public static PluginPoolRefusedException PoolDeleteTimedOut(string poolId, TimeSpan limit) =>
+        new(PoolDeleteTimedOutCode, $"The pool '{poolId}' was not deleted within {limit.TotalSeconds:0} seconds. Delete it again: what was removed stays removed.");
 
     private static string NamedTypes(IReadOnlyList<string> sortedTypeIds)
     {

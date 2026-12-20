@@ -4,7 +4,7 @@ using Reeve.Application.ReplicaStatus;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
-public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSettings settings, TimeProvider clock, ILogger<PoolClients> logger) : IPoolClients, IPoolClientRoster, IPoolClientRemovals, IPoolClientFaultSource, IAsyncDisposable
+public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSettings settings, TimeProvider clock, ILogger<PoolClients> logger) : IPoolClients, IPoolClientRoster, IPoolClientRemovals, IPoolClientWithdrawal, IPoolClientFaultSource, IAsyncDisposable
 {
     private abstract record Held(string Fingerprint)
     {
@@ -56,6 +56,19 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
 
     public Task ApplyAsync(IReadOnlyDictionary<string, string> wanted, CancellationToken cancellationToken) =>
         HoldAsync(wanted, closing: false, cancellationToken);
+
+    public async Task WithdrawAsync(string poolId, CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await RemoveAsync(poolId).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 
     public Task CloseAsync() => HoldAsync(None, closing: true, CancellationToken.None);
 
