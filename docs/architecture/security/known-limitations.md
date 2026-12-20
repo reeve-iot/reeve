@@ -137,8 +137,16 @@ The backend mirrors the meters a pool declares and caps them at 256 meters and 1
 that the pool completed as gone. A completed instrument keeps its .NET instrument in a meter that holds another one, so
 a pool that completes and recreates instruments grows the meters of the backend replica that mirrors them until the pool leaves that replica's roster. It is accepted
 because a plugin in any pool can do the same, the token of a pool admits only a process the operator started from the
-backend's image, and the mirror is released when the pool leaves the roster. Mitigation: restart the pool that does it. See [what the
+backend's image, and the mirror is replaced when the pool process restarts and released when the pool leaves the roster. Mitigation: restart the pool that does it. See [what the
 backend takes on trust from a pool](plugin-trust.md#what-the-backend-takes-on-trust-from-a-pool).
+
+### A replica that drops out of a pool's registry keeps exporting its last mirrored values
+
+The pool sends its plugin metrics to one backend replica and keeps it while that replica stays registered. A backend
+replica that drops out of the pool's registry while it keeps running, for instance after a long stall, is replaced by
+another replica, and the mirror it holds is not told. It keeps exporting its last mirrored values, observable
+instruments and gauges included, until it restarts or the pool leaves its roster. It is accepted because a replica
+that stops registering is rare and the values are only an export. Mitigation: restart that replica.
 
 ### Two pool processes of one version can be different builds
 
