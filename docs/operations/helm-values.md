@@ -79,29 +79,29 @@ A superuser must create the TimescaleDB extension before the first start.
 
 The plugin pools' clusters keep their state (membership and grain state) in the PostgreSQL schema `cluster`. By default
 that schema is in the application database: the backend creates it there with the application's role, which owns the
-database, installs the store into it and needs no setting from the chart. The `postgresql.cluster` block stays empty,
+database, installs the store into it and needs no setting from the chart. The `postgresql.clusterStore` block stays empty,
 and with CloudNativePG nothing is added beside the `Cluster` resource.
 
-Set `postgresql.cluster.database` to keep the store in another database on the server of `postgresql.external`. The
-schema is still `cluster`. The backend and the migration Job then get `ConnectionStrings__Cluster`, which the chart
-builds without a password from that server, `postgresql.cluster.database` and `postgresql.cluster.username`, and the
+Set `postgresql.clusterStore.database` to keep the store in another database on the server of `postgresql.external`. The
+schema is still `cluster`. The backend and the migration Job then get `ConnectionStrings__ClusterStore`, which the chart
+builds without a password from that server, `postgresql.clusterStore.database` and `postgresql.clusterStore.username`, and the
 chart hands the backend the role's password the way it hands it the application's: mounted as a file and set as
-`Cluster__Password_FILE`, or as `Cluster__Password_REF`, so it never travels in an environment variable and the backend
-merges it into the string whatever characters it holds. The role must be able to create the schema `cluster` in that
-database (the owner of the database can); the database needs no extension and no particular template.
+`ClusterStore__Password_FILE`, or as `ClusterStore__Password_REF`, so it never travels in an environment variable and the backend
+merges it into the string whatever characters it holds. The role needs `CREATE` on that
+database (the owner of the database has it); the database needs no extension and no particular template.
 
-`postgresql.cluster.password` takes the same sources as `database.password`, exactly one of `value`, `existingSecret`,
+`postgresql.clusterStore.password` takes the same sources as `database.password`, exactly one of `value`, `existingSecret`,
 `externalSecret`, `file` or `ref` (a `value` or an `externalSecret` also creates the copy the migration Job reads
 before the release's own Secrets exist). With none of them set, the password comes from the Secret
-`postgresql.cluster.existingSecret` under `postgresql.cluster.existingSecretPasswordKey`, which is the basic-auth Secret
+`postgresql.clusterStore.existingSecret` under `postgresql.clusterStore.existingSecretPasswordKey`, which is the basic-auth Secret
 of the CloudNativePG managed role below, the counterpart of `reeve-db-app` for the application role:
 
 ```yaml
 postgresql:
-  cluster:
-    database: reeve_cluster
-    username: reeve_cluster
-    existingSecret: "reeve-cluster-role"
+  clusterStore:
+    database: reeve_cluster_store
+    username: reeve_cluster_store
+    existingSecret: "reeve-cluster-store-role"
     existingSecretPasswordKey: password
 ```
 
@@ -116,8 +116,8 @@ kind: Database
 metadata:
   name: reeve-cluster
 spec:
-  name: reeve_cluster
-  owner: reeve_cluster
+  name: reeve_cluster_store
+  owner: reeve_cluster_store
   template: template0
   cluster:
     name: reeve-db
@@ -125,10 +125,10 @@ spec:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: reeve-cluster-role
+  name: reeve-cluster-store-role
 type: kubernetes.io/basic-auth
 stringData:
-  username: reeve_cluster
+  username: reeve_cluster_store
   password: "<password>"
 ```
 
@@ -138,25 +138,25 @@ and in the `Cluster`:
 spec:
   managed:
     roles:
-      - name: reeve_cluster
+      - name: reeve_cluster_store
         ensure: present
         login: true
         passwordSecret:
-          name: reeve-cluster-role
+          name: reeve-cluster-store-role
 ```
 
-On an external server, an operator runs two statements and puts the role's password in a Secret that the chart reads, or sets another source of `postgresql.cluster.password`:
+On an external server, an operator runs two statements and puts the role's password in a Secret that the chart reads, or sets another source of `postgresql.clusterStore.password`:
 
 ```sql
-CREATE ROLE reeve_cluster LOGIN PASSWORD '<password>';
-CREATE DATABASE reeve_cluster OWNER reeve_cluster TEMPLATE template0;
+CREATE ROLE reeve_cluster_store LOGIN PASSWORD '<password>';
+CREATE DATABASE reeve_cluster_store OWNER reeve_cluster_store TEMPLATE template0;
 ```
 
 The migration Job installs the store. With `databaseMigration.runMigrationsOnStartup: false`, which is the default,
 the serving pods only check it, so a backend that the Job did not prepare refuses to start. Everything in the schema is
-disposable, so it needs no backup. When the cluster library's package or the Reeve store revision changes, the release is
+disposable, so it needs no backup. When the Microsoft.Orleans package or the Reeve store revision changes, the release is
 a full stop: the backend refuses to change the store while other replicas are running, and the first start after the
-stop drops the schema `cluster` and installs it again, and touches nothing else in the database. After a restore of the
+stop drops the schema `cluster` and installs it again; whatever was made to depend on the schema (views, foreign keys) goes with it, and nothing else in the database is touched. After a restore of the
 application database the schema has to be dropped ([backup and restore](backup-and-restore.md#restoring)).
 
 ### Read-replica routing
@@ -523,7 +523,7 @@ The chart validates secrets at render time (`helm template`, `helm install`, `he
 required secret is missing, empty or a known placeholder, so a release cannot go out with an insecure default.
 
 The JWT signing key, the bootstrap administrator password, the OIDC state signing key, the database password and the
-cluster database role password (`postgresql.cluster.password`) each take exactly one source:
+cluster database role password (`postgresql.clusterStore.password`) each take exactly one source:
 
 | Source | Meaning |
 |---|---|
@@ -560,7 +560,7 @@ An inline `secrets.jwtSigningKey.value` is rejected when it is one of `changeme`
 `your-jwt-signing-key`, `your-jwt-signing-key-min-32-chars`, `your-secure-password`, `placeholder`, `replace-me`,
 `todo`, `<changeme>` or `<placeholder>`, compared case-insensitively. An inline `secrets.bootstrapAdminPassword.value`
 is rejected for the same strings except the two `your-jwt-signing-key` ones, and also for `admin`, `admin123`,
-`admin123!`, `password`, `devpassword` and `devpassword123`. An inline `database.password.value` and an inline `postgresql.cluster.password.value` are rejected for `changeme`,
+`admin123!`, `password`, `devpassword` and `devpassword123`. An inline `database.password.value` and an inline `postgresql.clusterStore.password.value` are rejected for `changeme`,
 `your-secret-here`, `your-secure-password`, `placeholder`, `replace-me`, `todo`, `<changeme>` and `<placeholder>`. The
 other secrets are not compared with these lists, so generate every value.
 
@@ -594,7 +594,7 @@ older versions until no key-ring row refers to them.
 
 ### Secrets from a provider
 
-The database password, the cluster database role password (`postgresql.cluster.password`), the JWT signing key, the bootstrap
+The database password, the cluster database role password (`postgresql.clusterStore.password`), the JWT signing key, the bootstrap
 administrator password, the OIDC state signing key and the optional plugin index token accept provider references. Configure the providers with `secretProviders`. The chart
 mounts authentication material as files and passes the index token through `backend.extraEnv`:
 
@@ -790,7 +790,7 @@ values. The pool runs the image `ghcr.io/reeve-iot/reeve-plugin-pool` at the run
 configuration](workloads-configuration.md)) names another, for instance through `backend.extraEnv`. [Plugin
 pools](plugin-pools.md) describes the pool's settings, its token and its updates.
 
-A pool runs one cluster silo and listens on two ports of its workload, 11111 for the silo and 30000 for the gateway, which the `plugin-pool` application sets and exposes. Neither is a chart value, and the chart renders no Service and no NetworkPolicy for them. Every backend pod has to reach the gateway port of each pool pod, and the pods of one pool each other's two ports ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports), [network policy](deployment.md#network-policy)). The pools' clusters are stored in the schema `cluster` of the application database, or of the database that `postgresql.cluster.database` names ([the cluster store](#the-cluster-store)).
+A pool runs one cluster silo and listens on two ports of its workload, 11111 for the silo and 30000 for the gateway, which the `plugin-pool` application sets and exposes. Neither is a chart value, and the chart renders no Service and no NetworkPolicy for them. Every backend pod has to reach the gateway port of each pool pod, and the pods of one pool each other's two ports ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports), [network policy](deployment.md#network-policy)). The pools' clusters are stored in the schema `cluster` of the application database, or of the database that `postgresql.clusterStore.database` names ([the cluster store](#the-cluster-store)).
 
 The chart refuses to render when:
 
@@ -849,7 +849,7 @@ databaseMigration:
 | `backoffLimit` | Retries of the Job |
 | `runMigrationsOnStartup` | Also migrate during pod start. With `false`, only the Job migrates. With `enabled: false`, set it to `true`, or nothing migrates and the serving replica exits with code 75 |
 
-The Job runs `--migrate-only`, which reads the database password, the cluster database role password (when `postgresql.cluster.database` is set), the bootstrap administrator password and the Data
+The Job runs `--migrate-only`, which reads the database password, the cluster database role password (when `postgresql.clusterStore.database` is set), the bootstrap administrator password and the Data
 Protection key-encryption keys when they are set. It mounts neither the JWT, the
 OIDC state key nor the cluster Ask key (`cluster.ask.keySource`), but the render still requires `secrets.oidcStateSigningKey` to have a source. The backend keeps its
 regular release ServiceAccount, and the Job uses the separate hook account. For Vault Kubernetes auth, bind the role to

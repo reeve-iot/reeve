@@ -3558,7 +3558,7 @@ filter by the cluster id and its storage statements by the service id, and the p
 the id of another Orleans service in the same database.
 
 **The store is the schema `cluster`.** Every table and function Orleans' ADO.NET providers use sits in the PostgreSQL schema
-`cluster`, in the application database unless `ConnectionStrings:Cluster` names another one. The connection the store opens
+`cluster`, in the application database unless `ConnectionStrings:ClusterStore` names another one. The connection the store opens
 carries `Search Path=cluster`, so the providers' unqualified statements, the installer and the purge of a pool's grain state
 resolve there and nowhere else; a pool's request never names a schema. A request cannot name another pool's rows or state, because the
 only value that selects them is not in the request.

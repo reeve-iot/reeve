@@ -101,9 +101,9 @@ and its retention; see [History and retention](configuration.md#history-and-rete
 - TimescaleDB Community edition. Reeve is MIT-licensed, but it uses compression, retention policies and continuous
   aggregates, which are Timescale License features, so the Apache-2.0-only `-oss` edition is not enough. Self-hosting
   under the Timescale License is free, including commercially.
-- The application's role must be able to create a schema: the backend keeps the plugin pools' cluster store in the
+- The application's role needs `CREATE` on its database: the backend keeps the plugin pools' cluster store in the
   schema `cluster` of the application database, installs and replaces its tables itself, and needs no backup for it. It
-  can live in another database instead (`ConnectionStrings:Cluster`), which needs no TimescaleDB. See
+  can live in another database instead (`ConnectionStrings:ClusterStore`), which needs no TimescaleDB. See
   [the cluster store](deployment.md#the-cluster-store).
 - `transaction_timeout` and `statement_timeout` at 0 for the application role, the database and the server;
   the backend refuses a connection that has either.

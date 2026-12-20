@@ -19,14 +19,15 @@ Upgrading:
   [plugin pools on Orleans](docs/operations/upgrading.md#plugin-pools-are-orleans-clusters)).
   - **The pools' cluster store is the schema `cluster`.** The backend creates the schema in the application database
     and installs the store into it when it starts (the migration job does it too), so a default install sets nothing and
-    needs no second database; the application's role has to be able to create a schema, which the owner of the database
-    can. `ConnectionStrings:Cluster` is an optional setting that names another database for the store (the schema is
-    still `cluster`), with a password of its own that `Cluster:Password` takes from a secret source. The store needs no
+    needs no second database; the application's role needs `CREATE` on the database, which its owner
+    has. `ConnectionStrings:ClusterStore` is an optional setting that names another database for the store (the schema is
+    still `cluster`), with a password of its own that `ClusterStore:Password` takes from a secret source. The store needs no
     backup: the backup script leaves the schema out, and after a restore the schema `cluster` has to be dropped when a
-    dump or another database brings an old one back. A later release that changes the cluster library's package or the
-    store revision drops the schema and installs it again, touching nothing else in the database, and is a full stop: a
+    dump or another database brings an old one back. A later release that changes the Microsoft.Orleans package or the
+    store revision drops the schema, with whatever was made to depend on it (views, foreign keys), and installs it again, and is a full stop: a
     build that meets the old store while other replicas run refuses to start. The Compose stacks and the chart need no
-    setting for the default; `postgresql.cluster.database` selects a database of its own on Helm
+    setting for the default. The table `plugin_roll_turns` moves from the schema `cluster` to `integration` by a migration, so the
+    application keeps nothing in `cluster`; `postgresql.clusterStore.database` selects a database of its own on Helm
     ([the cluster store](docs/operations/deployment.md#the-cluster-store)).
   - **A pool needs two ports.** `Reeve.PluginHost` requires `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT` and
     ends with exit code 2 without them. The `plugin-pool` workload sets them (11111 and 30000) and exposes both ports,

@@ -28,7 +28,7 @@ and a length of at least 32 characters, and the initial password for presence on
 | `Authentication:Jwt:SigningKey` | Signs the internal access-token envelope with HMAC-SHA256. At least 32 characters; `openssl rand -base64 64` gives a good one. Identical on every replica |
 | `BootstrapAdmin:InitialPassword` | The first administrator. Flagged must-change, so the first sign-in issues a password-change token rather than a session |
 | The database connection and its password | The only persistent store. PostgreSQL 18 or newer with TimescaleDB, with `transaction_timeout` and `statement_timeout` at 0 for the role, the database and the session (see below) |
-| `ConnectionStrings:Cluster` (optional) | Another database for the plugin pools' cluster store; without it the store is the schema `cluster` of the application database ([the cluster store](#the-cluster-store)) |
+| `ConnectionStrings:ClusterStore` (optional) | Another database for the plugin pools' cluster store; without it the store is the schema `cluster` of the application database ([the cluster store](#the-cluster-store)) |
 | `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership, recovery and the workflow store. Required on every start, a single replica and `--migrate-only` included; a host without one exits before it is built. The chart sets it from the pod name and the migration Job uses `reeve-migrate`; Compose sets it already |
 | An MQTT broker, if an integration needs one | Reeve ships none. Run your own (any MQTT 3.1.1 or 5 broker) and name it in each MQTT plugin instance's settings. Sidecar workloads need none and must not be given broker credentials |
 
@@ -123,22 +123,22 @@ build and `--keep` leaves the stack running.
 
 The backend keeps the state of its plugin pools' clusters (each pool's membership and grain state) in the PostgreSQL
 schema `cluster`. By default that schema is in the application database, beside the application's own tables, and
-`ConnectionStrings:Cluster` is not set. The backend creates the schema if it is missing and installs everything the store
-needs into it (the tables and functions of the cluster library's PostgreSQL scripts and one version table) by itself at
-boot under the boot lock, so the store needs no migration. The application's role must be able to create the schema; in
+`ConnectionStrings:ClusterStore` is not set. The backend creates the schema if it is missing and installs everything the store
+needs into it (the tables and functions of Microsoft.Orleans' PostgreSQL scripts and one version table) by itself at
+boot under the boot lock, so the store needs no migration. The application's role needs `CREATE` on the database; in
 the default layout it owns the database, which is enough.
 
-Set `ConnectionStrings:Cluster` to keep the store in another database, on this server or another one. The schema is
-still `cluster`. The role in that string must be able to create the schema in that database, and it has a password of
+Set `ConnectionStrings:ClusterStore` to keep the store in another database, on this server or another one. The schema is
+still `cluster`. The role in that string needs `CREATE` on that database, and it has a password of
 its own, never the application's:
 
 ```sql
-CREATE ROLE reeve_cluster LOGIN PASSWORD '<password>';
-CREATE DATABASE reeve_cluster OWNER reeve_cluster TEMPLATE template0;
+CREATE ROLE reeve_cluster_store LOGIN PASSWORD '<password>';
+CREATE DATABASE reeve_cluster_store OWNER reeve_cluster_store TEMPLATE template0;
 ```
 
-Without a password in the connection string, set `Cluster:Password`; it accepts the same sources as the other secret
-settings (`Cluster__Password`, `_FILE` or `_REF`) and is merged into `ConnectionStrings:Cluster` only.
+Without a password in the connection string, set `ClusterStore:Password`; it accepts the same sources as the other secret
+settings (`ClusterStore__Password`, `_FILE` or `_REF`) and is merged into `ConnectionStrings:ClusterStore` only.
 
 Whatever is in the schema `cluster` belongs to the store: when the store changes, the backend drops the schema with
 `CASCADE` and creates it again. Nothing outside that schema is ever dropped, and the backend checks nothing else in the
@@ -148,9 +148,9 @@ The store is disposable, so it needs no backup. The backup script leaves the sch
 backend installs it again at its start ([after a restore](backup-and-restore.md#restoring)).
 
 The Compose stacks use the default layout and set nothing for the store. On Helm the default is the same; a database of
-its own is `postgresql.cluster.database` ([the cluster store on Helm](helm-values.md#the-cluster-store)).
+its own is `postgresql.clusterStore.database` ([the cluster store on Helm](helm-values.md#the-cluster-store)).
 
-A change of the cluster library's package or of Reeve's store revision changes the store, and the release that carries it is a
+A change of the Microsoft.Orleans package or of Reeve's store revision changes the store, and the release that carries it is a
 full stop ([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
 replicas are running refuses to change it.
 

@@ -170,7 +170,7 @@ Analyzer severities come from the root `.editorconfig`, which does not set `Trea
 ## The Orleans store
 
 `backend/src/Reeve.Infrastructure/OrleansStore/` installs the store of the plugin pools' clusters and has no migration
-chain. Operators know it as the cluster store: its setting is `ConnectionStrings:Cluster`, optional, falling back to
+chain. Operators know it as the cluster store: its setting is `ConnectionStrings:ClusterStore`, optional, falling back to
 `ConnectionStrings:PrimaryDatabase`. Every object of the store is in the PostgreSQL schema `cluster`.
 `OrleansDatabaseOptions.InSchema` sets `Search Path=cluster` on the connection string the store resolves, so the unqualified
 names in Orleans' own scripts and statements, the data source `PoolClusterStores` hands to Orleans' ADO.NET providers and
@@ -181,8 +181,9 @@ assembly and never edited. `OrleansStoreDecision.Decide` turns the version found
 `cluster.reeve_cluster_store`), the version this build expects and whether another replica is leased into `Install`,
 `Keep`, `Recreate` or `Refuse`, and `OrleansStoreInstaller` carries it out in one transaction behind an advisory lock of
 the database, so concurrent replicas install once. `Install` creates the schema when it is missing; `Recreate` drops the
-schema `cluster` with `CASCADE` and installs again, and never touches another schema. The installer checks nothing else
-in the database. The expected version is the tag the scripts come from (`OrleansStoreScripts.Tag`) plus
+schema `cluster` with `CASCADE` and installs again, which also drops whatever was made to depend on it. The installer
+refuses a connection whose `search_path` does not start with `cluster` (a pooler dropped the startup parameter) and checks
+nothing else in the database. The model puts no table in `cluster`, and a test proves that the application's tables survive a reinstall. The expected version is the tag the scripts come from (`OrleansStoreScripts.Tag`) plus
 `StoreVersion.Revision`. A test fails when the Orleans assembly of the build is not that tag, so a package bump stays red
 until the scripts are replaced, and Renovate leaves `Microsoft.Orleans.*` to a manual pull request. The installer
 recreates only while the startup window check finds no other leased member. Changing the Orleans package or

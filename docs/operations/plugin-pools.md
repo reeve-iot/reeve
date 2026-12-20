@@ -531,7 +531,7 @@ log (not the backend's, because the supervisor runs in the pool) holds a Warning
 set of generation ... was ignored").
 
 After restoring the application database, empty the cluster store as well: drop the schema `cluster` (`DROP SCHEMA IF
-EXISTS cluster CASCADE;`, in the application database or in the database `ConnectionStrings:Cluster` names), restart the
+EXISTS cluster CASCADE;`, in the application database or in the database `ConnectionStrings:ClusterStore` names), restart the
 backend, which creates the schema again and installs the store into it at its start, and restart every pool. With the
 default layout and a restore by the restore script there is nothing to drop: the dump leaves the schema out and the restore
 creates the database anew ([backup and restore](backup-and-restore.md#restoring)). The pools need the restart because a running supervisor keeps its generation in memory, and a silo's membership

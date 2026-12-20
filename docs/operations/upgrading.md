@@ -148,22 +148,22 @@ with certificates the backend issues.
 
 Before you stop the old release:
 
-1. **Decide where the cluster store lives, and make sure the role can create the schema.** The store of the pools'
+1. **Decide where the cluster store lives, and make sure the role has `CREATE` on the database.** The store of the pools'
    clusters is the schema `cluster`. By default the backend creates it in the application database
    (`ConnectionStrings:PrimaryDatabase`) and installs into it, next to the application's tables, so a default install sets
-   nothing: the application's role owns the database and can create the schema. To keep the store in another database
-   instead, set `ConnectionStrings:Cluster` to a string for that database, with a role that can create the schema `cluster`
-   there and a password of its own (`Cluster:Password` takes the password from `Cluster__Password`, `_FILE` or `_REF`);
+   nothing: the application's role owns the database and has `CREATE`. To keep the store in another database
+   instead, set `ConnectionStrings:ClusterStore` to a string for that database, with a role that has `CREATE`
+   there and a password of its own (`ClusterStore:Password` takes the password from `ClusterStore__Password`, `_FILE` or `_REF`);
    the schema is still `cluster`. Everything in the schema is disposable and needs no backup; the migration Job, or the
    first start with `Database:Startup:RunMigrationsOnStartup` on, installs the tables. A later release that changes the
-   cluster library's package or the store revision drops the schema `cluster` and installs it again, touching nothing
-   else, and is a full stop as well ([the cluster store](deployment.md#the-cluster-store)). A restore of the application
+   cluster library's package or the store revision drops the schema `cluster` and installs it again, with whatever was
+   made to depend on it (views, foreign keys), and is a full stop as well ([the cluster store](deployment.md#the-cluster-store)). A restore of the application
    database needs the store emptied ([backup and restore](backup-and-restore.md#restoring)).
    - **Compose.** Nothing to do: the stacks use the application database, whose role is the PostgreSQL superuser of the
      container.
    - **Helm.** Nothing to do: the default is the application database, which its role owns (with CloudNativePG, the
-     `owner` of the `initdb` database). A database of its own is `postgresql.cluster.database`, with
-     `postgresql.cluster.username` and the password sources of `postgresql.cluster.password`
+     `owner` of the `initdb` database). A database of its own is `postgresql.clusterStore.database`, with
+     `postgresql.clusterStore.username` and the password sources of `postgresql.clusterStore.password`
      ([the cluster store on Helm](helm-values.md#the-cluster-store)).
 2. **Open the pool ports.** A pool's workload listens on TCP 11111 (the silo) and 30000 (the gateway) and exposes both,
    so a pool that Reeve deploys needs nothing set. Every backend replica has to reach the gateway port of every pool

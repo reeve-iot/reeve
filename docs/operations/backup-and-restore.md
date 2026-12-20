@@ -106,7 +106,7 @@ how it comes out empty depends on where it lives:
   restored database has no schema `cluster`; the backend installs an empty one when it starts. A backup taken by another
   tool may hold the schema: after restoring one, run `DROP SCHEMA IF EXISTS cluster CASCADE;` in the application database
   before the backend starts.
-- **In another database (`ConnectionStrings:Cluster`).** The restore does not touch it, and it still holds the state of
+- **In another database (`ConnectionStrings:ClusterStore`).** The restore does not touch it, and it still holds the state of
   before the restore. Run `DROP SCHEMA IF EXISTS cluster CASCADE;` in that database. The backend creates the schema again
   when it starts.
 
