@@ -2597,7 +2597,8 @@ value. `ScriptHostEndpoints` serves them on the backend:
   `InvalidOperationException`.
 - The run is pinned to the binding. The proxy of a block captures the run's owner, its execution id and the script
   trigger chain from its context before it opens the run's scope, and the scope open passes them to the binding; nothing
-  is read from the pool, so the pool cannot name another user. The binding's home is the replica that runs the
+  is read from the pool, so the pool cannot name another user. The chain is the context's start chain when the run
+  carries one, newest workflow on top, and otherwise the chain of the 1.x run that is executing the block. The binding's home is the replica that runs the
   workflow, so a script host call is served there as the run's owner and in its execution, and a workflow the script
   triggers starts there. A
   scope of a trigger, an alert subscriber or a flow carries no run.
