@@ -91,9 +91,9 @@ the marketplace and repository pages show the reason and offer no install or upd
 read they do the same. Uninstalling, the instances and the Pools tab keep working. With pools and no default, a native
 install must name its pool and is refused with `install_pool_required` otherwise. A pool that still holds an installed plugin type cannot be deleted: move the types to another pool or
 uninstall them first (`pool_has_types`). The default pool can be deleted, and then no pool is the default. Deleting a
-pool revokes its token, erases its Orleans cluster and then tears down its workload, its files volume included, and
+pool revokes its token, erases its cluster and then tears down its workload, its files volume included, and
 removes the row: the backend marks the membership rows of the pool dead, drops its clients, deletes the rows and the
-grain state the pool stored in the Orleans database (a pool created again under the same id starts empty), and every
+grain state the pool stored in the cluster store (a pool created again under the same id starts empty), and every
 other replica drops its client and cached tables when it reads that the pool is gone. A delete refused as busy (another
 change or an update of the pool is running) touches nothing. The whole delete has `Cluster:ActionTimeBudget` less 2 s;
 when it does not finish, it answers `pool_delete_timed_out`, the pool stays without a usable token, and a second delete
@@ -262,7 +262,7 @@ updated raises nothing. The text is written by the replica that sees the fault, 
 - "Replica reeve-0 finds no active gateway of pool 'garage'." No silo of the pool is registered as active.
 - "Replica reeve-0 refuses pool 'garage': build_mismatch. The pool is build X, this backend is build Y." A silo of the
   pool runs another build than the replica ([updating the pools](#updating-the-pools)).
-- "Replica reeve-0 cannot read the membership of pool 'garage': ..." The Orleans database does not answer.
+- "Replica reeve-0 cannot read the membership of pool 'garage': ..." The cluster database does not answer.
 - "Replica reeve-0 could not create the client of pool 'garage': ..." The certificate authority could not issue the
   backend's certificate; the replica tries again every 30 seconds.
 
@@ -524,17 +524,19 @@ that release recorded.
 
 ## After a restore of the application database
 
-A pool's supervisor keeps the generation of the last desired set it took, in the Orleans database and in memory. A restore
-of the application database that keeps the Orleans database sets the backend's generation back below it, and the
+A pool's supervisor keeps the generation of the last desired set it took, in the cluster store and in memory. A restore
+of the application database that keeps the cluster store sets the backend's generation back below it, and the
 supervisor then ignores every set the backend sends: no instance of the pool starts, stops or reloads, and the pool's
 log (not the backend's, because the supervisor runs in the pool) holds a Warning that names both generations ("A desired
 set of generation ... was ignored").
 
-After restoring the application database, empty the Orleans database as well: drop it and create it again as at the
-first deployment, restart the backend, which installs the Orleans scripts into an empty database at its start, and restart
-every pool. The pools need the restart because a running supervisor keeps its generation in memory, and a silo's membership
+After restoring the application database, empty the cluster store as well: drop the schema `cluster` of a database already at 1.6.0 or later (`DROP SCHEMA IF
+EXISTS cluster CASCADE;`, in the application database or in the database `ConnectionStrings:ClusterStore` names), restart the
+backend, which creates the schema again and installs the store into it at its start, and restart every pool. With the
+default layout and a restore by the restore script there is nothing to drop: the dump leaves the schema out and the restore
+creates the database anew ([backup and restore](backup-and-restore.md#restoring)). The pools need the restart because a running supervisor keeps its generation in memory, and a silo's membership
 row is gone with the table: nothing in the pool re-registers it, and the pool's only recovery is the new silo it starts on a
-fatal condition, which a restart makes certain. Nothing in the Orleans database needs a backup: the pools' memberships,
+fatal condition, which a restart makes certain. Nothing in the cluster store needs a backup: the pools' memberships,
 the supervisors' sets and the instances' drain states are rebuilt or lost at the cost of one drain.
 
 ## Reverse proxies

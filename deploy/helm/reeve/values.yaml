@@ -244,15 +244,17 @@ postgresql:
     readReplica:
       enabled: false
       host: "reeve-db-ro"
-  # The Orleans database holds the clusters of the plugin pools. It is a database of its own with its own role on the
-  # same server, never the application database. The chart builds the connection string from the server of
-  # postgresql.external, this database and this user; the role's password has the sources of database.password.
-  # With none of them set it comes from the Secret existingSecret (the CloudNativePG managed role's basic-auth Secret)
-  # under existingSecretPasswordKey (docs/operations/helm-values.md).
-  orleans:
-    database: reeve_orleans
-    username: reeve_orleans
-    existingSecret: "reeve-orleans-role"
+  # The cluster store holds the state of the plugin pools' clusters (membership and grain state). By default it lives in
+  # the schema "cluster" of the application database, installed by the backend with the application role, and this block
+  # stays as it is. Set database to keep the store in another database on the server of postgresql.external instead
+  # (the schema is still "cluster"): the chart then builds the connection string from this database and user, and the
+  # role's password has the sources of database.password. With none of them set it comes from the Secret existingSecret
+  # (the CloudNativePG managed role's basic-auth Secret) under existingSecretPasswordKey (docs/operations/helm-values.md).
+  # The role needs CREATE on that database.
+  clusterStore:
+    database: ""
+    username: reeve_cluster_store
+    existingSecret: "reeve-cluster-store-role"
     existingSecretPasswordKey: password
     password:
       ref: ""

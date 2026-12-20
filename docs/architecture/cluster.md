@@ -650,7 +650,7 @@ A plugin update reloads one replica at a time, so a reconnecting adapter refused
 another one.
 
 **Turns are leases on the database clock.** The roll's leader sends one replica at a time its turn. The replica claims the
-turn itself in one row per plugin type, `cluster.plugin_roll_turns`, written by single autocommitted statements that use
+turn itself in one row per plugin type, `integration.plugin_roll_turns`, written by single autocommitted statements that use
 `now()`, so every age, expiry and fence bound is on the database clock. The holder renews the lease while the turn runs, up
 to a turn budget, checks the claim immediately before raising each registration fence
 ([constraint](constraints.md#the-plugin-roll)) and releases the row with the turn's outcome.

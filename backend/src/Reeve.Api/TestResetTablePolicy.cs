@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.OrleansStore;
+
 namespace Reeve.Api;
 
 internal static class TestResetTablePolicy
@@ -12,6 +14,6 @@ internal static class TestResetTablePolicy
     private static string BuildExclusionPredicate()
     {
         var qualifiedNames = PreservedTables.Select(table => $"'{table.Schema}.{table.Table}'");
-        return $"format('%I.%I', schemaname, tablename) NOT IN ({string.Join(", ", qualifiedNames)}) AND schemaname <> 'reeve_cluster'";
+        return $"format('%I.%I', schemaname, tablename) NOT IN ({string.Join(", ", qualifiedNames)}) AND schemaname NOT IN ('reeve_cluster', '{OrleansDatabaseOptions.SchemaName}')";
     }
 }

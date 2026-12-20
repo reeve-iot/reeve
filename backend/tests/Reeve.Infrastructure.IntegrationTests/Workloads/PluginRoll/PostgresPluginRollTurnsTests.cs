@@ -39,7 +39,7 @@ public sealed class PostgresPluginRollTurnsTests : PluginRollTurnsContract, IAsy
     protected override Task AgeAsync(string type, TimeSpan by) =>
         _db.Database.ExecuteSqlRawAsync(
             """
-            UPDATE cluster.plugin_roll_turns
+            UPDATE integration.plugin_roll_turns
                SET claimed_at_utc = claimed_at_utc - @by, expires_at_utc = expires_at_utc - @by,
                    released_at_utc = released_at_utc - @by
              WHERE plugin_type_id = @type
@@ -50,7 +50,7 @@ public sealed class PostgresPluginRollTurnsTests : PluginRollTurnsContract, IAsy
     protected override Task PlantFaultWithoutSequenceAsync(string type, string key) =>
         _db.Database.ExecuteSqlRawAsync(
             """
-            UPDATE cluster.plugin_roll_turns
+            UPDATE integration.plugin_roll_turns
                SET halted_faults = COALESCE(halted_faults, '{{}}'::jsonb)
                    || jsonb_build_object(@key, jsonb_build_object('count', 1, 'reason', 'corrupt', 'replicaId', 'r9'))
              WHERE plugin_type_id = @type
@@ -195,7 +195,7 @@ public sealed class PostgresPluginRollTurnsTests : PluginRollTurnsContract, IAsy
         await gate.OpenAsync();
         await using var transaction = await gate.BeginTransactionAsync();
         await using (var lockRow = new NpgsqlCommand(
-                         "SELECT 1 FROM cluster.plugin_roll_turns WHERE plugin_type_id = @type FOR UPDATE", gate, transaction))
+                         "SELECT 1 FROM integration.plugin_roll_turns WHERE plugin_type_id = @type FOR UPDATE", gate, transaction))
         {
             lockRow.Parameters.AddWithValue("type", type);
             await lockRow.ExecuteScalarAsync();

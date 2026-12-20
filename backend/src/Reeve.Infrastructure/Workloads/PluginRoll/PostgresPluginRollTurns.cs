@@ -16,7 +16,7 @@ public sealed class PostgresPluginRollTurns(
     IOptions<WorkloadGatewayOptions> gateway) : IPluginRollTurns
 {
     private const string AdoptSql = """
-        INSERT INTO cluster.plugin_roll_turns AS t (plugin_type_id, intent_id, turn_id, target_version, released_at_utc)
+        INSERT INTO integration.plugin_roll_turns AS t (plugin_type_id, intent_id, turn_id, target_version, released_at_utc)
         VALUES (@type, @intent, @fresh_turn, @target, now())
         ON CONFLICT (plugin_type_id) DO UPDATE
            SET intent_id = excluded.intent_id, turn_id = excluded.turn_id, target_version = excluded.target_version,
@@ -30,7 +30,7 @@ public sealed class PostgresPluginRollTurns(
         """;
 
     private const string RecordFaultsSql = """
-        UPDATE cluster.plugin_roll_turns AS t
+        UPDATE integration.plugin_roll_turns AS t
            SET halted_faults = (SELECT jsonb_object_agg(k, v)
                                   FROM (SELECT DISTINCT ON (k) k, v
                                           FROM (SELECT e.key AS k, e.value AS v
@@ -52,7 +52,7 @@ public sealed class PostgresPluginRollTurns(
         """;
 
     private const string RetrySql = """
-        UPDATE cluster.plugin_roll_turns AS t
+        UPDATE integration.plugin_roll_turns AS t
            SET acknowledged = (SELECT COALESCE(jsonb_object_agg(k, s), jsonb_build_object())
                                  FROM (SELECT k, max(s) AS s
                                          FROM (SELECT a.key AS k, a.value::bigint AS s

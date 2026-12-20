@@ -79,31 +79,11 @@ spec:
         - CREATE EXTENSION IF NOT EXISTS timescaledb
   storage:
     size: 20Gi
-  managed:
-    roles:
-      - name: reeve_orleans
-        ensure: present
-        login: true
-        passwordSecret:
-          name: reeve-orleans-role
----
-apiVersion: postgresql.cnpg.io/v1
-kind: Database
-metadata:
-  name: reeve-orleans
-  namespace: reeve
-spec:
-  name: reeve_orleans
-  owner: reeve_orleans
-  template: template0
-  cluster:
-    name: reeve-db
 ```
 
-The managed role and the `Database` are the store of the plugin pools' Orleans clusters, a database of its own with its
-own role. Create the basic-auth Secret `reeve-orleans-role` (keys `username` and `password`) before you apply them;
-[the Orleans database](../../../docs/operations/helm-values.md#the-orleans-database) shows it and the other password
-sources.
+The plugin pools' cluster store needs nothing more here: the backend creates the schema `cluster` in the `reeve`
+database with the application role, which owns it. To keep the store in a database of its own instead, see
+[the cluster store](../../../docs/operations/helm-values.md#the-cluster-store).
 
 ```bash
 kubectl create namespace reeve
@@ -283,12 +263,10 @@ helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.1.0 \
   --set postgresql.external.existingSecret= \
   --set database.password.existingSecret.name=reeve-db-password \
   --set database.password.existingSecret.key=password \
-  --set postgresql.orleans.password.existingSecret=reeve-orleans-password \
   --set redis.builtin.enabled=false \
   --set redis.external.enabled=true \
   --set redis.external.host=redis.example.com
 ```
 
-The external server also needs the Orleans role and database (`CREATE ROLE reeve_orleans …; CREATE DATABASE
-reeve_orleans OWNER reeve_orleans TEMPLATE template0;`); `reeve-orleans-password` is the Secret that holds the role's
-password under the key `password`. See [the Orleans database](../../../docs/operations/helm-values.md#the-orleans-database).
+The cluster store lives in the schema `cluster` of the application database unless `postgresql.clusterStore.database` names
+another one ([the cluster store](../../../docs/operations/helm-values.md#the-cluster-store)).

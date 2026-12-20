@@ -50,7 +50,7 @@ public sealed class PoolClusterStores(IOptions<OrleansDatabaseOptions> database,
 
     public async Task PurgeStorageAsync(PoolScope scope, CancellationToken cancellationToken)
     {
-        await using var command = dataSource.Value.CreateCommand("DELETE FROM OrleansStorage WHERE ServiceId = $1");
+        await using var command = dataSource.Value.CreateCommand($"DELETE FROM {OrleansDatabaseOptions.SchemaName}.OrleansStorage WHERE ServiceId = $1");
         command.Parameters.AddWithValue(scope.ServiceId);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }

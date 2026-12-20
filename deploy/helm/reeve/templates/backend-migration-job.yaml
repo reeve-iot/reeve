@@ -61,7 +61,7 @@ spec:
             {{- include "reeve.backend.hostSecretEnv" (dict "root" . "serving" false) | trim | nindent 12 }}
             - name: ConnectionStrings__PrimaryDatabase
               value: "{{ include "reeve.postgresql.connectionString" . | trim }}"
-            {{- include "reeve.postgresql.orleansEnv" . | nindent 12 }}
+            {{- include "reeve.postgresql.clusterStoreEnv" . | nindent 12 }}
             - name: REPLICA_ID
               value: reeve-migrate
             - name: BootstrapAdmin__UserName

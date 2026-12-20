@@ -105,10 +105,17 @@ echo "Creating backup: ${OUTPUT_PATH}"
 timescaledb_version="$(docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" "$TIMESCALEDB_CONTAINER" \
   psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'")"
 
+legacy_roll_table="$(docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" "$TIMESCALEDB_CONTAINER" \
+  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "SELECT to_regclass('cluster.plugin_roll_turns') IS NOT NULL")"
+if [[ "$legacy_roll_table" == "t" ]]; then
+  echo "Error: this database still holds cluster.plugin_roll_turns, which this backup would leave out with the schema cluster. Take this backup with the release the database is on, or finish the upgrade to 1.6.0 first." >&2
+  exit 1
+fi
+
 dump() {
   printf -- '-- timescaledb_version: %s\n' "$timescaledb_version"
   docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" "$TIMESCALEDB_CONTAINER" \
-    pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --create --no-owner --no-privileges
+    pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --create --no-owner --no-privileges --exclude-schema=cluster
 }
 
 PARTIAL_PATH="${OUTPUT_PATH}.partial"

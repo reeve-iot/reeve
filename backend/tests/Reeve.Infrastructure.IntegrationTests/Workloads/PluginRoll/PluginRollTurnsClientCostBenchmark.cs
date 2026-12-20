@@ -23,7 +23,7 @@ public sealed class PluginRollTurnsClientCostBenchmark
     private static readonly TimeSpan Budget = TimeSpan.FromMinutes(10);
 
     private const string OldClaim = """
-        UPDATE cluster.plugin_roll_turns
+        UPDATE integration.plugin_roll_turns
            SET turn_id = @turn, replica_id = @me, claimed_at_utc = now(), expires_at_utc = now() + @lease,
                released_at_utc = NULL, outcome = NULL, outcome_reason = NULL
          WHERE plugin_type_id = @type AND intent_id = @intent AND target_version = @target
@@ -32,7 +32,7 @@ public sealed class PluginRollTurnsClientCostBenchmark
         """;
 
     private const string OldRenew = """
-        UPDATE cluster.plugin_roll_turns SET expires_at_utc = now() + @lease
+        UPDATE integration.plugin_roll_turns SET expires_at_utc = now() + @lease
          WHERE plugin_type_id = @type AND intent_id = @intent AND turn_id = @turn
            AND released_at_utc IS NULL AND expires_at_utc > now() AND now() < claimed_at_utc + @budget
         RETURNING turn_id
@@ -62,7 +62,7 @@ public sealed class PluginRollTurnsClientCostBenchmark
         var (intent, turn) = (Guid.NewGuid(), Guid.NewGuid());
 
         Task ResetAsync(bool released) => admin.Database.ExecuteSqlAsync($"""
-            INSERT INTO cluster.plugin_roll_turns (plugin_type_id, intent_id, turn_id, target_version, replica_id, claimed_at_utc, expires_at_utc, released_at_utc)
+            INSERT INTO integration.plugin_roll_turns (plugin_type_id, intent_id, turn_id, target_version, replica_id, claimed_at_utc, expires_at_utc, released_at_utc)
             VALUES ({Type}, {intent}, {turn}, 'v1', 'r1', now(), now() + interval '5 minutes', CASE WHEN {released} THEN now() END)
             ON CONFLICT (plugin_type_id) DO UPDATE SET claimed_at_utc = now(), expires_at_utc = now() + interval '5 minutes',
                 released_at_utc = CASE WHEN {released} THEN now() END, outcome = NULL, halted_at_utc = NULL, halt_id = NULL, halted_reason = NULL,
@@ -99,7 +99,7 @@ public sealed class PluginRollTurnsClientCostBenchmark
                 () => RawAsync(OldClaim, P("type", NpgsqlDbType.Text, Type), P("intent", NpgsqlDbType.Uuid, intent), P("target", NpgsqlDbType.Text, "v1"),
                     P("me", NpgsqlDbType.Text, "r2"), P("turn", NpgsqlDbType.Uuid, turn), P("lease", NpgsqlDbType.Interval, Lease)),
                 () => SqlAsync(db => db.Database.ExecuteSqlAsync($"""
-                    UPDATE cluster.plugin_roll_turns
+                    UPDATE integration.plugin_roll_turns
                        SET turn_id = {turn}, replica_id = 'r2', claimed_at_utc = now(), expires_at_utc = now() + {Lease},
                            released_at_utc = NULL, outcome = NULL, outcome_reason = NULL
                      WHERE plugin_type_id = {Type} AND intent_id = {intent} AND target_version = 'v1'
@@ -110,7 +110,7 @@ public sealed class PluginRollTurnsClientCostBenchmark
                 () => RawAsync(OldRenew, P("type", NpgsqlDbType.Text, Type), P("intent", NpgsqlDbType.Uuid, intent), P("turn", NpgsqlDbType.Uuid, turn),
                     P("lease", NpgsqlDbType.Interval, Lease), P("budget", NpgsqlDbType.Interval, Budget)),
                 () => SqlAsync(db => db.Database.ExecuteSqlAsync($"""
-                    UPDATE cluster.plugin_roll_turns SET expires_at_utc = now() + {Lease}
+                    UPDATE integration.plugin_roll_turns SET expires_at_utc = now() + {Lease}
                      WHERE plugin_type_id = {Type} AND intent_id = {intent} AND turn_id = {turn}
                        AND released_at_utc IS NULL AND expires_at_utc > now() AND now() < claimed_at_utc + {Budget}
                     """)),

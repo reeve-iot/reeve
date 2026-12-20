@@ -106,7 +106,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         PostgresUser,
         PostgresPassword);
 
-    public string OrleansConnectionString => OrleansTestDatabase.ConnectionStringFor(PostgresConnectionString);
+    public string ClusterStoreConnectionString => Reeve.Infrastructure.OrleansStore.OrleansDatabaseOptions.InSchema(PostgresConnectionString);
 
     private string PostgresAdminConnectionString => string.Format(
         CultureInfo.InvariantCulture,
@@ -127,7 +127,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Authentication:Jwt:SigningKey", "SuperSecretSigningKeyForIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("Authentication:Oidc:StateSigningKey", "VerySecretStateSigningKeyForOidcFlowInIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", PostgresConnectionString);
-        builder.UseSetting("ConnectionStrings:Orleans", OrleansConnectionString);
         builder.UseSetting("Redis:ConnectionString", RedisConnectionString);
         builder.UseSetting("Cluster:Redis:AskAuthenticationKey", "IntegrationTestAskAuthenticationKeyAtLeast32BytesLong0123");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-{Guid.NewGuid():N}");
@@ -843,7 +842,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await TerminateConnectionsAsync(connection, database);
         await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE);", connection);
         await drop.ExecuteNonQueryAsync();
-        await OrleansTestDatabase.DropAsync(connection, database);
     }
 
     private async Task RecreateEmptyDatabaseAsync(string database)
@@ -862,7 +860,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             await create.ExecuteNonQueryAsync();
         }
 
-        await OrleansTestDatabase.RecreateAsync(connection, database);
     }
 
     private async Task CaptureMigrationSeededRowsAsync()

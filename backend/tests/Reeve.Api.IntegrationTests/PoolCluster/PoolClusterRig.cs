@@ -43,7 +43,7 @@ internal sealed class PoolClusterRig(ReeveApiFactory factory, Func<WebApplicatio
 
     public WebApplicationFactory<Program> Host => hostOf();
 
-    public string OrleansConnectionString => factory.OrleansConnectionString;
+    public string ClusterStoreConnectionString => factory.ClusterStoreConnectionString;
 
     public WebApplicationFactory<Program> WithPermits(int permits) => WithPermits(factory, permits);
 

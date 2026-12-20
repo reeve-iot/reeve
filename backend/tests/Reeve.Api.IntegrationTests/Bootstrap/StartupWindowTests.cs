@@ -40,7 +40,6 @@ public sealed class StartupWindowTests(MultiReplicaTotpTestFixture fixture, ITes
         {
             await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)", connection);
             await drop.ExecuteNonQueryAsync();
-            await OrleansTestDatabase.DropAsync(connection, name);
         }
     }
 
@@ -364,7 +363,6 @@ public sealed class StartupWindowTests(MultiReplicaTotpTestFixture fixture, ITes
             await connection.OpenAsync();
             await using var create = new NpgsqlCommand($"CREATE DATABASE \"{name}\"", connection);
             await create.ExecuteNonQueryAsync();
-            await OrleansTestDatabase.RecreateAsync(connection, name);
             createdDatabases.Add(name);
         }
 

@@ -37,8 +37,6 @@ public sealed class DatabaseUnreachableBootTests
             psi.Environment["DOTNET_CONTENTROOT"] = contentRoot;
             psi.Environment["ConnectionStrings__PrimaryDatabase"] =
                 "Host=127.0.0.1;Port=1;Database=unreachable_boot_dummy;Username=postgres;Password=UnreachableBootTestPassword";
-            psi.Environment["ConnectionStrings__Orleans"] =
-                "Host=127.0.0.1;Port=1;Database=unreachable_boot_dummy_orleans;Username=postgres;Password=UnreachableBootTestPassword";
             psi.Environment["Redis__ConnectionString"] = "127.0.0.1:6379";
             psi.Environment["Cluster__Redis__AskAuthenticationKey"] = "UnreachableBootAskAuthenticationKeyAtLeast32BytesLong0123";
             psi.Environment["BootstrapAdmin__InitialPassword"] = "UnreachableBootAdminPassword123!";
