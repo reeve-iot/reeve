@@ -7,46 +7,41 @@ namespace Reeve.Infrastructure.OrleansStore;
 
 public sealed class OrleansDatabaseOptions
 {
-    public const string ConnectionStringName = "Orleans";
+    public const string ConnectionStringName = "Cluster";
+
+    public const string PrimaryConnectionStringName = "PrimaryDatabase";
+
+    public const string SchemaName = "cluster";
 
     public string? ConnectionString { get; set; }
+
+    public static string InSchema(string connectionString) =>
+        new NpgsqlConnectionStringBuilder(connectionString) { SearchPath = SchemaName }.ConnectionString;
 }
 
 public sealed class OrleansDatabaseOptionsValidator(IConfiguration configuration) : IValidateOptions<OrleansDatabaseOptions>
 {
     public const string MissingText =
-        "ConnectionStrings:Orleans is required. Reeve keeps its plugin pools' Orleans clusters in a database of its own, "
-        + "never in the application database. On the same PostgreSQL server create a role and a database for it: "
-        + "CREATE ROLE reeve_orleans LOGIN PASSWORD '<password>'; CREATE DATABASE reeve_orleans OWNER reeve_orleans TEMPLATE template0; "
-        + "then set ConnectionStrings:Orleans (the environment variable ConnectionStrings__Orleans) to a connection "
-        + "string for that role and database.";
+        "Neither ConnectionStrings:Cluster nor ConnectionStrings:PrimaryDatabase is set. Reeve keeps the state of its plugin pools' "
+        + "clusters in the schema 'cluster' of a PostgreSQL database: set ConnectionStrings:PrimaryDatabase, which the cluster store "
+        + "uses unless ConnectionStrings:Cluster names another database.";
 
     public const string PasswordText =
-        "ConnectionStrings:Orleans has no password and Orleans:Password is not set. The Orleans role has credentials of its own "
-        + "and never borrows the application database's: put the password in the connection string, or set Orleans:Password "
-        + "(the environment variable Orleans__Password, or Orleans__Password_FILE or Orleans__Password_REF).";
+        "ConnectionStrings:Cluster has no password and Cluster:Password is not set. The cluster database has credentials of its own "
+        + "and never borrows the application database's: put the password in the connection string, or set Cluster:Password "
+        + "(the environment variable Cluster__Password, or Cluster__Password_FILE or Cluster__Password_REF).";
 
-    public const string SharedText =
-        "ConnectionStrings:Orleans names the application database. The Orleans store is dropped and recreated when "
-        + "Reeve or Orleans is upgraded, so it needs a database of its own: create another database with its own role "
-        + "on the same PostgreSQL server and point ConnectionStrings:Orleans at it.";
-
-    public ValidateOptionsResult Validate(string? name, OrleansDatabaseOptions options) => options.ConnectionString switch
+    public ValidateOptionsResult Validate(string? name, OrleansDatabaseOptions options)
     {
-        var text when string.IsNullOrWhiteSpace(text) => ValidateOptionsResult.Fail(MissingText),
-        { } text when string.IsNullOrEmpty(new NpgsqlConnectionStringBuilder(text).Password) => ValidateOptionsResult.Fail(PasswordText),
-        { } text when IsApplicationDatabase(text) => ValidateOptionsResult.Fail(SharedText),
-        _ => ValidateOptionsResult.Success,
-    };
+        if (string.IsNullOrWhiteSpace(options.ConnectionString))
+        {
+            return ValidateOptionsResult.Fail(MissingText);
+        }
 
-    private bool IsApplicationDatabase(string text) =>
-        configuration.GetConnectionString("PrimaryDatabase") is { Length: > 0 } primary
-        && Identify(primary) == Identify(text);
-
-    private static (string Host, int Port, string Database) Identify(string connectionString)
-    {
-        var builder = new NpgsqlConnectionStringBuilder(connectionString);
-        return (builder.Host?.ToUpperInvariant() ?? string.Empty, builder.Port, builder.Database?.ToUpperInvariant() ?? string.Empty);
+        var separate = !string.IsNullOrWhiteSpace(configuration.GetConnectionString(OrleansDatabaseOptions.ConnectionStringName));
+        return separate && string.IsNullOrEmpty(new NpgsqlConnectionStringBuilder(options.ConnectionString).Password)
+            ? ValidateOptionsResult.Fail(PasswordText)
+            : ValidateOptionsResult.Success;
     }
 }
 
@@ -57,7 +52,13 @@ public static class OrleansStoreServiceCollectionExtensions
         services.AddSingleton<IValidateOptions<OrleansDatabaseOptions>, OrleansDatabaseOptionsValidator>();
         services.AddOptions<OrleansDatabaseOptions>()
             .Configure<IConfiguration>((options, configuration) =>
-                options.ConnectionString = configuration.GetConnectionString(OrleansDatabaseOptions.ConnectionStringName))
+            {
+                var text = configuration.GetConnectionString(OrleansDatabaseOptions.ConnectionStringName) is { } own
+                    && !string.IsNullOrWhiteSpace(own)
+                    ? own
+                    : configuration.GetConnectionString(OrleansDatabaseOptions.PrimaryConnectionStringName);
+                options.ConnectionString = string.IsNullOrWhiteSpace(text) ? null : OrleansDatabaseOptions.InSchema(text);
+            })
             .ValidateOnStart();
         services.AddSingleton<OrleansStoreInstaller>();
         return services;

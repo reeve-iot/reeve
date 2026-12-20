@@ -255,7 +255,6 @@ public sealed class DataProtectionColdBootApiTests : IAsyncLifetime
         psi.Environment["ASPNETCORE_CONTENTROOT"] = AppContext.BaseDirectory;
         psi.Environment["DOTNET_CONTENTROOT"] = AppContext.BaseDirectory;
         psi.Environment["ConnectionStrings__PrimaryDatabase"] = fixture.PostgresConnectionString;
-        psi.Environment["ConnectionStrings__Orleans"] = OrleansTestDatabase.ConnectionStringFor(fixture.PostgresConnectionString);
         psi.Environment["Redis__ConnectionString"] = fixture.RedisConnectionString;
         psi.Environment["BootstrapAdmin__InitialPassword"] = "MigrateOnlyJobPassword123!";
         psi.Environment["Authentication__Jwt__SigningKey"] = "MigrateOnlyJobJwtSigningKeyMustBeAtLeast32CharsLong0123";

@@ -305,7 +305,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A desired set of generation {Generation} was ignored; the supervisor holds generation {Held}. If the application database was restored while the Orleans database was kept, clear the Orleans database.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A desired set of generation {Generation} was ignored; the supervisor holds generation {Held}. If the application database was restored while the cluster store was kept, drop the schema 'cluster' (or empty the cluster database).")]
     private static partial void LogStaleSet(ILogger logger, long generation, long held);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A lifecycle call ({Effect}) of the instance {InstanceId} failed.")]

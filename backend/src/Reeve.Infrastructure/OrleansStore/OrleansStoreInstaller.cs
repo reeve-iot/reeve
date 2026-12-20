@@ -11,19 +11,9 @@ public sealed partial class OrleansStoreInstaller(
     IHostWindowCheck window,
     ILogger<OrleansStoreInstaller> logger)
 {
-    private const string VersionTable = "reeve_orleans_store";
+    private const string VersionTable = $"{OrleansDatabaseOptions.SchemaName}.reeve_cluster_store";
 
-    private const string ForeignObjects = $"""
-        SELECT 'table ' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE @relations AND n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND c.relname <> '{VersionTable}'
-        UNION ALL
-        SELECT 'schema ' || nspname FROM pg_namespace
-        WHERE nspname NOT IN ('public', 'information_schema') AND nspname NOT LIKE 'pg\_%'
-        UNION ALL
-        SELECT 'extension ' || extname FROM pg_extension WHERE extname <> 'plpgsql'
-        """;
-
-    private static readonly AdvisoryLockKey InstallLock = AdvisoryLockKey.FromHashedText("reeve.orleans-store.install");
+    private static readonly AdvisoryLockKey InstallLock = AdvisoryLockKey.FromHashedText("reeve.cluster-store.install");
 
     public async Task CheckReachableAsync(CancellationToken cancellationToken = default)
     {
@@ -59,7 +49,7 @@ public sealed partial class OrleansStoreInstaller(
         if (OrleansStoreDecision.Decide(found, expected, otherMembersLive: false) is not OrleansStoreAction.Keep)
         {
             throw new InvalidOperationException(
-                $"The Orleans store is at version '{found?.Value ?? "none"}' but this build needs '{expected.Value}'. "
+                $"The cluster store is at version '{found?.Value ?? "none"}' but this build needs '{expected.Value}'. "
                 + "Run the migration job (--migrate-only) or start one replica with Database:Startup:RunMigrationsOnStartup "
                 + "enabled so that it installs the store.");
         }
@@ -97,17 +87,42 @@ public sealed partial class OrleansStoreInstaller(
     private static async Task RecreateAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, StoreVersion expected, CancellationToken cancellationToken)
     {
-        await RequireOnlyOrleansAsync(connection, transaction, includeRelations: false, cancellationToken).ConfigureAwait(false);
-        await ExecuteAsync(connection, transaction, "DROP SCHEMA public CASCADE; CREATE SCHEMA public;", cancellationToken)
+        await ExecuteAsync(connection, transaction, $"DROP SCHEMA IF EXISTS {OrleansDatabaseOptions.SchemaName} CASCADE", cancellationToken)
             .ConfigureAwait(false);
-        await WriteAsync(connection, transaction, expected, cancellationToken).ConfigureAwait(false);
+        await InstallAsync(connection, transaction, expected, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task InstallAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, StoreVersion expected, CancellationToken cancellationToken)
     {
-        await RequireOnlyOrleansAsync(connection, transaction, includeRelations: true, cancellationToken).ConfigureAwait(false);
+        await EnsureSchemaAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
         await WriteAsync(connection, transaction, expected, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureSchemaAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken cancellationToken)
+    {
+        var exists = await ScalarAsync(
+            connection, transaction, $"SELECT to_regnamespace('{OrleansDatabaseOptions.SchemaName}') IS NOT NULL", cancellationToken)
+            .ConfigureAwait(false) is true;
+        if (exists)
+        {
+            return;
+        }
+
+        try
+        {
+            await ExecuteAsync(connection, transaction, $"CREATE SCHEMA {OrleansDatabaseOptions.SchemaName}", cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+        {
+            throw new InvalidOperationException(
+                $"The role of the cluster database cannot create the schema '{OrleansDatabaseOptions.SchemaName}'. "
+                + $"Grant it CREATE on the database (GRANT CREATE ON DATABASE <database> TO <role>) or create the schema "
+                + $"yourself with that role as its owner (CREATE SCHEMA {OrleansDatabaseOptions.SchemaName} AUTHORIZATION <role>).",
+                ex);
+        }
     }
 
     private static async Task WriteAsync(
@@ -121,33 +136,11 @@ public sealed partial class OrleansStoreInstaller(
         await ExecuteAsync(
             connection,
             transaction,
-            $"CREATE TABLE IF NOT EXISTS {VersionTable} (version text NOT NULL); DELETE FROM {VersionTable};",
+            $"CREATE TABLE {VersionTable} (version text NOT NULL)",
             cancellationToken).ConfigureAwait(false);
         await using var insert = new NpgsqlCommand($"INSERT INTO {VersionTable} (version) VALUES (@version)", connection, transaction);
         insert.Parameters.AddWithValue("version", expected.Value);
         await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    private static async Task RequireOnlyOrleansAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, bool includeRelations, CancellationToken cancellationToken)
-    {
-        await using var command = new NpgsqlCommand(ForeignObjects, connection, transaction);
-        command.Parameters.AddWithValue("relations", includeRelations);
-        var foreign = new List<string>();
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-        {
-            foreign.Add(reader.GetString(0));
-        }
-
-        if (foreign.Count > 0)
-        {
-            throw new OrleansStoreForeignObjectsException(
-                $"The Orleans database holds objects that are not Orleans' ({string.Join(", ", foreign.Take(5))}). "
-                + "Reeve installs into, and drops and installs again, a database of its own that holds nothing else: "
-                + "point ConnectionStrings:Orleans at a new, empty database (CREATE DATABASE … TEMPLATE template0), "
-                + "never at a database that holds other data or extensions.");
-        }
     }
 
     private static async Task<StoreVersion?> ReadVersionAsync(
@@ -178,6 +171,6 @@ public sealed partial class OrleansStoreInstaller(
 
     [LoggerMessage(
         Level = LogLevel.Information,
-        Message = "Orleans store: {Action} (found version {Found}, expected {Expected}).")]
+        Message = "Cluster store: {Action} (found version {Found}, expected {Expected}).")]
     private static partial void LogDecision(ILogger logger, string action, string found, string expected);
 }

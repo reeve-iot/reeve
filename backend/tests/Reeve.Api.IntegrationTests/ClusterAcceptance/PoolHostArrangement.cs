@@ -265,7 +265,7 @@ internal sealed class PoolHostArrangement
 
     private async Task<long> OrleansCountAsync(string sql, HostedPool pool)
     {
-        await using var connection = new Npgsql.NpgsqlConnection(factory.OrleansConnectionString);
+        await using var connection = new Npgsql.NpgsqlConnection(factory.ClusterStoreConnectionString);
         await connection.OpenAsync();
         await using var command = new Npgsql.NpgsqlCommand(sql, connection);
         command.Parameters.AddWithValue("id", Reeve.PluginHost.Grains.PoolCluster.PoolClusterIds.ClusterIdOf(pool.Id));

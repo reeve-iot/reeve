@@ -163,7 +163,7 @@ public sealed class PoolClusterMembershipTests : IClassFixture<PoolClusterHost>
 
     private async Task RemoveClusterRowsAsync(string poolId)
     {
-        await using var connection = new Npgsql.NpgsqlConnection(rig.OrleansConnectionString);
+        await using var connection = new Npgsql.NpgsqlConnection(rig.ClusterStoreConnectionString);
         await connection.OpenAsync();
         await using var command = new Npgsql.NpgsqlCommand(
             "DELETE FROM orleansmembershiptable WHERE deploymentid = @cluster; DELETE FROM orleansmembershipversiontable WHERE deploymentid = @cluster;",
