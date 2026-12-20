@@ -40,12 +40,12 @@ internal sealed class FlowStepSilo : IAsyncDisposable
 
     public SiloAddress Address => host.Services.GetRequiredService<ILocalSiloDetails>().SiloAddress;
 
-    public static async Task<(FlowStepSilo Scope, FlowStepSilo Instance)> StartPairAsync()
+    public static async Task<(FlowStepSilo Scope, FlowStepSilo Instance)> StartPairAsync(Action<PoolRig>? beforeInstanceRigStarts = null)
     {
         var ports = FreePorts(4);
         var calls = new DeferredInstanceCalls();
         var scope = await StartAsync(ports[0], ports[1], null, calls);
-        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), null);
+        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), null, beforeInstanceRigStarts);
         await scope.WaitUntilSeesAsync(instance.Address);
         calls.Use(new PlacedInstanceCalls(new GrainInstanceCalls(scope.Grains), instance.Address));
         return (scope, instance);
@@ -67,10 +67,10 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         await Rig.DisposeAsync();
     }
 
-    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls)
+    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig>? beforeRigStarts = null)
     {
         var homes = new BindingHomes();
-        var rig = await PoolRig.StartAsync(instanceCalls: calls, homes: homes);
+        var rig = await PoolRig.StartAsync(beforeStart: beforeRigStarts, instanceCalls: calls, homes: homes);
         var instances = new PoolHandlerRegistry();
         foreach (var endpoints in PoolEndpointSets.All)
         {

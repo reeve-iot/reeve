@@ -15,7 +15,35 @@ public sealed class FlowStepSilos : IAsyncLifetime
 
     internal FlowStepSilo Instance { get; private set; } = null!;
 
-    public async ValueTask InitializeAsync() => (Scope, Instance) = await FlowStepSilo.StartPairAsync();
+    private readonly List<Guid> scenesAsked = [];
+
+    public IReadOnlyList<Guid> ScenesAsked
+    {
+        get
+        {
+            lock (scenesAsked)
+            {
+                return [.. scenesAsked];
+            }
+        }
+    }
+
+    public async ValueTask InitializeAsync() => (Scope, Instance) = await FlowStepSilo.StartPairAsync(RegisterSceneProbe);
+
+    private void RegisterSceneProbe(PoolRig rig) =>
+        rig.Pair.A.Handle(
+            SceneTargets.List,
+            PoolPluginJson.Default.InstanceRef,
+            PoolPluginJson.Default.SceneListResponse,
+            (request, _, _) =>
+            {
+                lock (scenesAsked)
+                {
+                    scenesAsked.Add(request.InstanceId);
+                }
+
+                return Task.FromResult(new SceneListResponse(JsonElement.Parse("[]")));
+            });
 
     public async ValueTask DisposeAsync()
     {
@@ -49,20 +77,6 @@ public sealed class FlowStepsAcrossSilosTests(FlowStepSilos silos) : IClassFixtu
     [Fact]
     public async Task An_action_step_on_the_instance_silo_carries_the_grant_of_the_scope_and_lends_its_home_only_for_the_step()
     {
-        var asked = new List<Guid>();
-        silos.Instance.Rig.Pair.A.Handle(
-            SceneTargets.List,
-            PoolPluginJson.Default.InstanceRef,
-            PoolPluginJson.Default.SceneListResponse,
-            (request, _, _) =>
-            {
-                lock (asked)
-                {
-                    asked.Add(request.InstanceId);
-                }
-
-                return Task.FromResult(new SceneListResponse(JsonElement.Parse("[]")));
-            });
         var instance = await CreatedOnInstanceSiloAsync(Fixture);
         var granted = await OpenedOnScopeSiloAsync(Fixture, instance, ["scenes"]);
         var denied = await OpenedOnScopeSiloAsync(Fixture, instance);
@@ -73,10 +87,7 @@ public sealed class FlowStepsAcrossSilosTests(FlowStepSilos silos) : IClassFixtu
 
         allowed.Message.Should().Be("facade-result:[]");
         refused.Message.Should().StartWith("facade-error:");
-        lock (asked)
-        {
-            asked.Should().Equal(instance);
-        }
+        silos.ScenesAsked.Should().Equal(instance);
 
         silos.Instance.Homes.HomeKeyOf(granted).Should().BeNull();
         silos.Instance.Homes.HomeKeyOf(denied).Should().BeNull();
