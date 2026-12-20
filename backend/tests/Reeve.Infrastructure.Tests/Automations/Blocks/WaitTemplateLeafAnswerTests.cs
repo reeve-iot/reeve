@@ -83,13 +83,15 @@ public sealed class WaitTemplateLeafAnswerTests
     }
 
     [Fact]
-    public async Task Both_paths_agree_on_the_instant_the_wait_times_out()
+    public async Task Each_path_reads_the_clock_once_and_agrees_on_the_instant_the_wait_times_out()
     {
+        time.AutoAdvanceAmount = TimeSpan.FromSeconds(1);
         var wait = await AnswerAsync(Inputs());
         var parked = await Assert.ThrowsAsync<WorkflowSuspendException>(
             () => new WaitTemplateBlock(time).ExecuteAsync(Inputs(), Context(), CancellationToken.None));
 
-        (parked.SuspendResult.TimeoutAtUtc - time.GetUtcNow()).Should().Be(wait.Timeout!.Value);
+        wait.Timeout.Should().Be(TimeSpan.FromSeconds(60));
+        parked.SuspendResult.TimeoutAtUtc.Should().Be(Now.AddSeconds(1 + 60));
     }
 
     [Fact]

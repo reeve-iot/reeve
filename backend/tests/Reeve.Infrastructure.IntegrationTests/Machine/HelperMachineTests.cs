@@ -19,7 +19,7 @@ public sealed class HelperMachineTests
         var owner = ReeveMachinePostgresWorlds.SeedOwner(name);
         var helperId = ReeveMachinePostgresWorlds.SeedHelper(owner.DatabaseName, type, initial, owner.UserId);
         var helpers = new ReeveMachineHelpers(owner.DatabaseName, helperId, initial);
-        var graph = MachineGraphs.Chain(step(helperId), new GraphStep("after", "recording"));
+        var graph = MachineGraphs.Chain(step(helperId));
         var scenario = new MachineScenario(name, () =>
         {
             helpers.BeginWorld();
@@ -71,6 +71,8 @@ public sealed class HelperMachineTests
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         reference.Should().Be("3");
         cut.CrashCuts.Should().BeGreaterThan(0);
-        values.Should().OnlyContain(value => value == "0" || value == "3");
+        var untouched = ReeveMachineChecks.WorldsWithoutEffect(cut);
+        values.Count(value => value == "0").Should().Be(untouched);
+        values.Count(value => value == "3").Should().Be(values.Count - untouched);
     }
 }

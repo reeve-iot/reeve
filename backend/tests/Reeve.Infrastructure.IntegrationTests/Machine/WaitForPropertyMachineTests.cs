@@ -61,6 +61,7 @@ public sealed class WaitForPropertyMachineTests
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
+        ReeveMachineChecks.ResumesInsideAWait(cut).Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("satisfied");
         ReeveMachineChecks.OutputOf(run, "w", "Value").GetDouble().Should().Be(30d);
@@ -78,6 +79,7 @@ public sealed class WaitForPropertyMachineTests
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
+        ReeveMachineChecks.ResumesInsideAWait(cut).Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("timed_out");
         run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At
@@ -90,10 +92,15 @@ public sealed class WaitForPropertyMachineTests
         var owner = ReeveMachinePostgresWorlds.SeedOwner(nameof(A_device_hidden_from_the_owner_fails_the_node), memberOfTheHousehold: false);
         var device = ReeveMachinePostgresWorlds.SeedLight(owner.DatabaseName, brightness: 50);
 
-        var run = await new MachineReferenceDriver(
-            ReeveMachinePostgresWorlds.Build(owner, Graph(device), new ReeveMachineEffects())).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var scenario = new MachineScenario("device hidden from the owner",
+            () => ReeveMachinePostgresWorlds.Build(owner, Graph(device), new ReeveMachineEffects()));
 
-        run.Outcome.Should().BeOfType<MachineOutcome.Failed>();
+        var cut = await MachineHarness.CutAnywhereAsync(scenario);
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        cut.Cuts.Should().BeGreaterThan(0);
+        run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Should().Match<MachineFailure>(
+            failure => failure.Code == "device.not-found" && failure.Message.Contains($"Device '{device:D}' was not found."));
         run.Events.OfType<NodeWaiting>().Should().BeEmpty();
     }
 }

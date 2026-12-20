@@ -35,11 +35,12 @@ public sealed class WaitForTriggerMachineTests
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
+        ReeveMachineChecks.ResumesInsideAWait(cut).Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("satisfied");
         run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At
             .Should().Be(ReeveMachineWorlds.T0.AddSeconds(10));
-        ReeveMachineChecks.OutputOf(run, "w", "TriggerData").ToString().Should().Contain("open");
+        ReeveMachineChecks.OutputOf(run, "w", "TriggerData").GetProperty("door").GetString().Should().Be("open");
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -55,6 +56,7 @@ public sealed class WaitForTriggerMachineTests
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
+        ReeveMachineChecks.ResumesInsideAWait(cut).Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("timed_out");
         run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At
@@ -70,10 +72,15 @@ public sealed class WaitForTriggerMachineTests
         var foreign = await ReeveMachinePostgresWorlds.SeedTriggerAsync(owner.DatabaseName, otherUser);
         var graph = MachineGraphs.Chain(Wait(foreign), new GraphStep("after", "recording"));
 
-        var run = await new MachineReferenceDriver(
-            ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects())).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var scenario = new MachineScenario("trigger of another owner",
+            () => ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects()));
 
-        run.Outcome.Should().BeOfType<MachineOutcome.Failed>();
+        var cut = await MachineHarness.CutAnywhereAsync(scenario);
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        cut.Cuts.Should().BeGreaterThan(0);
+        run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message
+            .Should().Contain($"Trigger '{foreign:D}' is not a trigger of this workflow owner's automations.");
         run.Events.OfType<NodeWaiting>().Should().BeEmpty();
     }
 }

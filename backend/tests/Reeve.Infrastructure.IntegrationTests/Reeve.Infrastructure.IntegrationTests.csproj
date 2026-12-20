@@ -66,6 +66,7 @@
     <Compile Include="..\Shared\TestWorkflowEngine.cs" Link="Shared\TestWorkflowEngine.cs" />
     <Compile Include="..\Shared\TestTypeRegistry.cs" Link="Shared\TestTypeRegistry.cs" />
     <Compile Include="..\Shared\MachineGraphs.cs" Link="Shared\MachineGraphs.cs" />
+    <Compile Include="..\Shared\ReeveMachineChecks.cs" Link="Shared\ReeveMachineChecks.cs" />
     <Compile Include="..\Shared\ReeveMachineWorlds.cs" Link="Shared\ReeveMachineWorlds.cs" />
     <Compile Include="..\Shared\InProcessAlertSubscribers.cs" Link="Shared\InProcessAlertSubscribers.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Spin.cs" Link="Shared\Spin.cs" />

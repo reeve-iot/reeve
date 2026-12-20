@@ -206,7 +206,7 @@ internal static class ReeveMachineWorlds
     {
         var services = new ServiceCollection();
         services.AddSingleton<ISystemClock>(new ClockOver(clock));
-        services.AddSingleton<TimeProvider>(clock);
+        services.AddSingleton<TimeProvider>(new FakeTimeProvider(T0));
         services.AddSingleton(effects.Notifications);
         services.AddSingleton(effects.Scenes);
         services.AddSingleton(effects.Workflows);

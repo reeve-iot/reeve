@@ -89,16 +89,17 @@ public sealed class WaitForTriggerLeafAnswerTests
     }
 
     [Fact]
-    public async Task Both_paths_agree_on_the_instant_the_wait_times_out()
+    public async Task Each_path_reads_the_clock_once_and_agrees_on_the_instant_the_wait_times_out()
     {
-        var seeded = await SeedAsync(nameof(Both_paths_agree_on_the_instant_the_wait_times_out));
-        var time = new FakeTimeProvider(Now);
+        var seeded = await SeedAsync(nameof(Each_path_reads_the_clock_once_and_agrees_on_the_instant_the_wait_times_out));
+        var time = new FakeTimeProvider(Now) { AutoAdvanceAmount = TimeSpan.FromSeconds(1) };
         var wait = await AnswerAsync(seeded, seeded.OwnTriggerId.ToString(), time);
 
         var parked = await Assert.ThrowsAsync<WorkflowSuspendException>(
             () => new WaitForTriggerBlock(time).ExecuteAsync(Inputs(seeded.OwnTriggerId.ToString()), seeded.Context, CancellationToken.None));
 
-        (parked.SuspendResult.TimeoutAtUtc - time.GetUtcNow()).Should().Be(wait.Timeout!.Value);
+        wait.Timeout.Should().Be(TimeSpan.FromSeconds(90));
+        parked.SuspendResult.TimeoutAtUtc.Should().Be(Now.AddSeconds(1 + 90));
     }
 
     [Fact]

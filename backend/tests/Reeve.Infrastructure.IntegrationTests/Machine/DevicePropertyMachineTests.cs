@@ -61,9 +61,9 @@ public sealed class DevicePropertyMachineTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_property_write_sends_its_command_once_in_an_uninterrupted_run_and_at_least_once_in_every_world()
+    public async Task A_property_write_sends_its_command_once_in_an_uninterrupted_run_and_in_every_world()
     {
-        var owner = ReeveMachinePostgresWorlds.SeedOwner(nameof(A_property_write_sends_its_command_once_in_an_uninterrupted_run_and_at_least_once_in_every_world));
+        var owner = ReeveMachinePostgresWorlds.SeedOwner(nameof(A_property_write_sends_its_command_once_in_an_uninterrupted_run_and_in_every_world));
         var device = ReeveMachinePostgresWorlds.SeedLight(owner.DatabaseName, brightness: 50);
         var literals = Target(device);
         literals["Value"] = 80d;
@@ -84,6 +84,6 @@ public sealed class DevicePropertyMachineTests
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         reference.CanonicalCommandCount.Should().Be(1);
         ReeveMachineChecks.OutputOf(run, "set", "Status").GetString().Should().Be("Completed");
-        worlds.Should().OnlyContain(effects => effects.CanonicalCommandCount >= 1);
+        worlds.Should().OnlyContain(effects => effects.CanonicalCommandCount == 1);
     }
 }

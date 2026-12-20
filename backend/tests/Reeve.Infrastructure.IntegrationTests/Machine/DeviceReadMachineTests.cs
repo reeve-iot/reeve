@@ -19,7 +19,7 @@ public sealed class DeviceReadMachineTests
         var room = Guid.NewGuid();
         var db = TestDbContextFactory.Create(owner.DatabaseName, ensureFresh: false, ensureCreated: false);
         db.SeedRoom(room, Guid.NewGuid());
-        ReeveMachinePostgresWorlds.SeedLight(owner.DatabaseName, brightness: 50, roomId: room);
+        var lamp = ReeveMachinePostgresWorlds.SeedLight(owner.DatabaseName, brightness: 50, roomId: room);
         var graph = MachineGraphs.Chain(new GraphStep("rooms", "GetRooms"), new GraphStep("devices", "GetDevices"));
         var scenario = new MachineScenario("device reads",
             () => ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects()));
@@ -29,5 +29,7 @@ public sealed class DeviceReadMachineTests
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        ReeveMachineChecks.OutputOf(run, "rooms", "Rooms").GetRawText().Should().Contain(room.ToString("D"));
+        ReeveMachineChecks.OutputOf(run, "devices", "Devices").GetRawText().Should().Contain(lamp.ToString("D"));
     }
 }

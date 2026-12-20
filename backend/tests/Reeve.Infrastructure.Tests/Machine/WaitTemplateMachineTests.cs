@@ -35,6 +35,7 @@ public sealed class WaitTemplateMachineTests
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
+        ReeveMachineChecks.ResumesInsideAWait(cut).Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("satisfied");
         run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At
@@ -50,6 +51,7 @@ public sealed class WaitTemplateMachineTests
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
+        ReeveMachineChecks.ResumesInsideAWait(cut).Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("timed_out");
         run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At

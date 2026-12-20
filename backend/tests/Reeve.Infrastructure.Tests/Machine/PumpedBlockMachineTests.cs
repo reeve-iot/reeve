@@ -48,7 +48,7 @@ public sealed class PumpedBlockMachineTests
     private static async Task<(MachineCutReport Cut, IReadOnlyList<ReeveMachineEffects> Worlds, ReeveMachineEffects Reference, MachineDriveResult Run)> RunAsync(
         string name, GraphStep step, CancellationToken cancellationToken)
     {
-        var graph = MachineGraphs.Chain(step, new GraphStep("after", "recording"));
+        var graph = MachineGraphs.Chain(step);
         var worlds = new List<ReeveMachineEffects>();
         var scenario = new MachineScenario(name, () =>
         {
@@ -62,6 +62,13 @@ public sealed class PumpedBlockMachineTests
         return (cut, worlds, reference, run);
     }
 
+    private static void AssertOneEffectUnlessCrashed(MachineCutReport cut, IEnumerable<int> effectsPerWorld)
+    {
+        var counts = effectsPerWorld.ToList();
+        counts.Count(count => count == 0).Should().Be(ReeveMachineChecks.WorldsWithoutEffect(cut));
+        counts.Count(count => count == 1).Should().Be(counts.Count - ReeveMachineChecks.WorldsWithoutEffect(cut));
+    }
+
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_notification_is_sent_once_by_an_uninterrupted_run_and_never_twice_by_a_world_the_harness_cut()
     {
@@ -70,7 +77,7 @@ public sealed class PumpedBlockMachineTests
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         reference.NotificationCount.Should().Be(1);
         cut.CrashCuts.Should().BeGreaterThan(0);
-        worlds.Should().OnlyContain(effects => effects.NotificationCount <= 1);
+        AssertOneEffectUnlessCrashed(cut, worlds.Select(effects => effects.NotificationCount));
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -81,7 +88,7 @@ public sealed class PumpedBlockMachineTests
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         reference.SceneCount.Should().Be(1);
         cut.Cuts.Should().BeGreaterThan(0);
-        worlds.Should().OnlyContain(effects => effects.SceneCount >= 1);
+        worlds.Should().OnlyContain(effects => effects.SceneCount == 1);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -94,7 +101,7 @@ public sealed class PumpedBlockMachineTests
         reference.RawCommands.Single().Should().ContainKey("vendor.mode").WhoseValue.GetString().Should().Be("eco");
         ReeveMachineChecks.OutputOf(run, "raw", "Status").GetString().Should().Be("Completed");
         cut.CrashCuts.Should().BeGreaterThan(0);
-        worlds.Should().OnlyContain(effects => effects.RawCommandCount <= 1);
+        AssertOneEffectUnlessCrashed(cut, worlds.Select(effects => effects.RawCommandCount));
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -106,7 +113,7 @@ public sealed class PumpedBlockMachineTests
         reference.NotificationCount.Should().Be(1);
         reference.NotifiedMedia.Single().Should().Be(new CameraNotificationMedia(Camera, Detection, CameraNotificationMediaKind.Clip));
         cut.CrashCuts.Should().BeGreaterThan(0);
-        worlds.Should().OnlyContain(effects => effects.NotificationCount <= 1);
+        AssertOneEffectUnlessCrashed(cut, worlds.Select(effects => effects.NotificationCount));
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]

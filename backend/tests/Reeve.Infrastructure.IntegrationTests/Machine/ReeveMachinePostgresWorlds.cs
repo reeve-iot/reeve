@@ -61,7 +61,7 @@ internal static class ReeveMachinePostgresWorlds
     }
 
     public static Guid SeedLight(
-        string databaseName, int brightness, Guid? roomId = null, IReadOnlyList<CanonicalUnmappedProperty>? unmapped = null)
+        string databaseName, int brightness, Guid? roomId = null, bool isOn = true, IReadOnlyList<CanonicalUnmappedProperty>? unmapped = null)
     {
         var db = TestDbContextFactory.Create(databaseName, ensureFresh: false, ensureCreated: false);
         var now = DateTimeOffset.UtcNow;
@@ -72,7 +72,7 @@ internal static class ReeveMachinePostgresWorlds
         db.LogicalDevices.Add(new LogicalDevice(deviceId, nameof(DeviceType.Light), "Lamp", roomId: roomId, source, now));
         db.SaveChanges();
 
-        var state = new LightDevice(deviceId, source.ExternalId, "Lamp", Online: true, LastUpdateUtc: now, IsOn: true, Brightness: brightness, UnmappedProperties: unmapped);
+        var state = new LightDevice(deviceId, source.ExternalId, "Lamp", Online: true, LastUpdateUtc: now, IsOn: isOn, Brightness: brightness, UnmappedProperties: unmapped);
         var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Light,
         [
             new CapabilityAvailability("light.isOn", CapabilityKind.Toggle, true, "light.isOn"),
@@ -123,20 +123,23 @@ internal static class ReeveMachinePostgresWorlds
 internal sealed class ReeveMachineHelpers(string databaseName, Guid helperId, string initialValueJson)
 {
     private ConcurrentQueue<HelperService> built = new();
+    private bool begun;
 
     public List<string> Finished { get; } = [];
 
     public void BeginWorld()
     {
         CloseWorld();
+        begun = true;
         using var db = TestDbContextFactory.Create(databaseName, ensureFresh: false, ensureCreated: false);
         db.Helpers.Where(helper => helper.Id == helperId).ExecuteUpdate(set => set.SetProperty(helper => helper.ValueJson, initialValueJson));
     }
 
     public void CloseWorld()
     {
-        if (built.IsEmpty)
+        if (!begun)
             return;
+        begun = false;
         foreach (var service in built)
             service.FlushCoalescerAsync().GetAwaiter().GetResult();
         built = new();
