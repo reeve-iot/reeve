@@ -1379,7 +1379,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<PluginRollTurn>(builder =>
         {
-            builder.ToTable("plugin_roll_turns", "cluster");
+            builder.ToTable("plugin_roll_turns", IntegrationSchema);
             builder.HasKey(entity => entity.PluginTypeId);
             builder.Property(entity => entity.PluginTypeId).HasColumnName("plugin_type_id").HasMaxLength(100);
             builder.Property(entity => entity.IntentId).HasColumnName("intent_id").IsRequired();

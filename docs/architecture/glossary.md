@@ -367,7 +367,7 @@ extended, and a readmitted replica takes a new one.
 **Turn** — one replica's reload of a plugin type during an update's plugin roll. The leader sends it; the
 replica runs it, claims it, and releases it with an outcome: succeeded, failed, interrupted, or did not run.
 
-**Claim** — a replica's lease on its turn, held in the plugin type's row of `cluster.plugin_roll_turns` on the
+**Claim** — a replica's lease on its turn, held in the plugin type's row of `integration.plugin_roll_turns` on the
 database clock. It is renewed while the turn runs, checked before each fence the turn raises, and released when
 the turn ends. A claim succeeds only on a released row of its own update that is neither halted nor given up.
 
