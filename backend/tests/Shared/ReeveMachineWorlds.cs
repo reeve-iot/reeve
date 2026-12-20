@@ -3,9 +3,17 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using Microsoft.Extensions.Options;
+using Reeve.Contracts;
+using Reeve.Contracts.Automations;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
+using Reeve.Application.Devices;
 using Reeve.Application.Scenes;
+using Reeve.Infrastructure.Cameras;
+using Reeve.Infrastructure.Configuration;
+using Reeve.PluginAbstractions.Cameras;
+using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
 using ReeveWorkflow.Abstractions;
@@ -27,6 +35,12 @@ internal sealed class ReeveMachineEffects
 
     public IWorkflowService Workflows { get; } = Substitute.For<IWorkflowService>();
 
+    public IDeviceService Devices { get; } = NewDevices();
+
+    public ICameraMediaAccess CameraAccess { get; } = NewCameraAccess();
+
+    public ICameraMediaOriginResolver CameraOrigins { get; } = NewCameraOrigins();
+
     public RecordingGate Gate { get; } = new();
 
     public ConcurrentQueue<string> HttpRequests { get; } = new();
@@ -34,6 +48,54 @@ internal sealed class ReeveMachineEffects
     public int NotificationCount => Notifications.ReceivedCalls().Count();
 
     public int SceneCount => Scenes.ReceivedCalls().Count();
+
+    public int CanonicalCommandCount => Devices.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IDeviceService.SendCanonicalCommandAsync));
+
+    public int RawCommandCount => Devices.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IDeviceService.SetRawPropertiesAsync));
+
+    public IReadOnlyList<IReadOnlyDictionary<string, System.Text.Json.JsonElement>> RawCommands => Devices.ReceivedCalls()
+        .Where(call => call.GetMethodInfo().Name == nameof(IDeviceService.SetRawPropertiesAsync))
+        .Select(call => (IReadOnlyDictionary<string, System.Text.Json.JsonElement>)call.GetArguments()[2]!)
+        .ToList();
+
+    public IReadOnlyList<CameraNotificationMedia?> NotifiedMedia => Notifications.ReceivedCalls()
+        .Where(call => call.GetMethodInfo().Name == nameof(IAutomationNotificationService.SendNotificationAsync))
+        .Select(call => (CameraNotificationMedia?)call.GetArguments()[4])
+        .ToList();
+
+    public string? BaseUrl { get; init; } = "https://home.test";
+
+    private static IDeviceService NewDevices()
+    {
+        var devices = Substitute.For<IDeviceService>();
+        var response = new DeviceCommandResponse(
+            Guid.Parse("88888888-8888-8888-8888-888888888888"), Guid.Empty, "set", "Completed", null, ReeveMachineWorlds.T0, ReeveMachineWorlds.T0);
+        devices.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Reeve.Contracts.Devices.Canonical.CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+            .Returns(response);
+        devices.SetRawPropertiesAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, System.Text.Json.JsonElement>>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+            .Returns(response);
+        return devices;
+    }
+
+    private static ICameraMediaAccess NewCameraAccess()
+    {
+        var access = Substitute.For<ICameraMediaAccess>();
+        access.ResolveAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new CameraMediaRoute(Guid.Parse("99999999-9999-9999-9999-999999999999"), "camera-1", DeviceType.Camera));
+        return access;
+    }
+
+    private static ICameraMediaOriginResolver NewCameraOrigins()
+    {
+        var origins = Substitute.For<ICameraMediaOriginResolver>();
+        origins.ResolveAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new CameraMediaOrigin(new Uri("http://wl:1984"), "/api/frame.jpeg", "/api/stream.mp4")
+            {
+                EventSnapshotPathTemplate = "/api/events/{eventId}/snapshot.jpg",
+                EventClipPathTemplate = "/api/events/{eventId}/clip.mp4",
+            });
+        return origins;
+    }
 
     private static ISceneService NewScenes()
     {
@@ -148,6 +210,10 @@ internal static class ReeveMachineWorlds
         services.AddSingleton(effects.Notifications);
         services.AddSingleton(effects.Scenes);
         services.AddSingleton(effects.Workflows);
+        services.AddSingleton(effects.Devices);
+        services.AddSingleton(effects.CameraAccess);
+        services.AddSingleton(effects.CameraOrigins);
+        services.AddSingleton<IOptions<ApplicationOptions>>(Options.Create(new ApplicationOptions { BaseUrl = effects.BaseUrl }));
         options.Configure?.Invoke(services, effects);
         return services.BuildServiceProvider();
     }

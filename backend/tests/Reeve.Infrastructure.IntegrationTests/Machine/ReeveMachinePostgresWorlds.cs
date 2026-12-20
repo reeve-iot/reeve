@@ -1,7 +1,16 @@
 #pragma warning disable RWMACHINE001
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using ReeveWorkflow.Core.Expressions;
+using Reeve.Application.Helpers;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Helpers;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Contracts;
@@ -51,7 +60,8 @@ internal static class ReeveMachinePostgresWorlds
         return triggerId;
     }
 
-    public static Guid SeedLight(string databaseName, int brightness, Guid? roomId = null)
+    public static Guid SeedLight(
+        string databaseName, int brightness, Guid? roomId = null, IReadOnlyList<CanonicalUnmappedProperty>? unmapped = null)
     {
         var db = TestDbContextFactory.Create(databaseName, ensureFresh: false, ensureCreated: false);
         var now = DateTimeOffset.UtcNow;
@@ -62,7 +72,7 @@ internal static class ReeveMachinePostgresWorlds
         db.LogicalDevices.Add(new LogicalDevice(deviceId, nameof(DeviceType.Light), "Lamp", roomId: roomId, source, now));
         db.SaveChanges();
 
-        var state = new LightDevice(deviceId, source.ExternalId, "Lamp", Online: true, LastUpdateUtc: now, IsOn: true, Brightness: brightness);
+        var state = new LightDevice(deviceId, source.ExternalId, "Lamp", Online: true, LastUpdateUtc: now, IsOn: true, Brightness: brightness, UnmappedProperties: unmapped);
         var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Light,
         [
             new CapabilityAvailability("light.isOn", CapabilityKind.Toggle, true, "light.isOn"),
@@ -77,6 +87,15 @@ internal static class ReeveMachinePostgresWorlds
             capabilityDescriptorJson: JsonSerializer.SerializeToDocument(descriptor, CapabilityDescriptorSerialization.Options)));
         db.SaveChanges();
         return deviceId;
+    }
+
+    public static Guid SeedHelper(string databaseName, HelperType type, string valueJson, Guid ownerId)
+    {
+        var db = TestDbContextFactory.Create(databaseName, ensureFresh: false, ensureCreated: false);
+        var id = Guid.NewGuid();
+        db.Helpers.Add(new Helper(id, type, $"h{id:N}", "Helper", valueJson, "{}", null, ownerId, DateTimeOffset.UtcNow));
+        db.SaveChanges();
+        return id;
     }
 
     public static MachineWorld Build(
@@ -98,5 +117,63 @@ internal static class ReeveMachinePostgresWorlds
                 options.Configure?.Invoke(services, built);
             },
         });
+    }
+}
+
+internal sealed class ReeveMachineHelpers(string databaseName, Guid helperId, string initialValueJson)
+{
+    private ConcurrentQueue<HelperService> built = new();
+
+    public List<string> Finished { get; } = [];
+
+    public void BeginWorld()
+    {
+        CloseWorld();
+        using var db = TestDbContextFactory.Create(databaseName, ensureFresh: false, ensureCreated: false);
+        db.Helpers.Where(helper => helper.Id == helperId).ExecuteUpdate(set => set.SetProperty(helper => helper.ValueJson, initialValueJson));
+    }
+
+    public void CloseWorld()
+    {
+        if (built.IsEmpty)
+            return;
+        foreach (var service in built)
+            service.FlushCoalescerAsync().GetAwaiter().GetResult();
+        built = new();
+        using var db = TestDbContextFactory.Create(databaseName, ensureFresh: false, ensureCreated: false);
+        Finished.Add(db.Helpers.AsNoTracking().Single(helper => helper.Id == helperId).ValueJson);
+    }
+
+    public void Register(IServiceCollection services, ReeveMachineEffects effects) =>
+        services.AddSingleton<IHelperService>(provider =>
+        {
+            var service = new HelperService(
+                new FreshContextScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName)),
+                new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
+                provider.GetRequiredService<Reeve.Application.Abstractions.ISystemClock>(),
+                Options.Create(new HelpersOptions { MaxHelpers = 500 }),
+                NullLogger<HelperService>.Instance,
+                NullLogger<HelperCoalescer>.Instance,
+                ExpressionDependencyWalker.Instance,
+                new NoOpHelperEvaluationQueue(),
+                new HelperTypedTreeCache(),
+                HomeConfigs.Default);
+            built.Enqueue(service);
+            return service;
+        });
+
+    private sealed class FreshContextScopeFactory(string connectionString) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() =>
+            new ContextScope(new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options));
+    }
+
+    private sealed class ContextScope(ReeveDbContext context) : IServiceScope, IServiceProvider
+    {
+        public IServiceProvider ServiceProvider => this;
+
+        public object? GetService(Type serviceType) => serviceType == typeof(ReeveDbContext) ? context : null;
+
+        public void Dispose() => context.Dispose();
     }
 }
