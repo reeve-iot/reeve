@@ -12,7 +12,8 @@ public interface IPluginPoolService
     Task<PluginPoolView> DeployAsync(
         Guid actorUserId, PluginPoolDeployRequest request, CancellationToken cancellationToken = default);
 
-    Task UpdateAsync(Guid actorUserId, string poolId, int? requiredProcesses, CancellationToken cancellationToken = default);
+    Task UpdateAsync(
+        Guid actorUserId, string poolId, int? requiredProcesses, int? replicas = null, CancellationToken cancellationToken = default);
 
     Task RotateTokenAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default);
 
@@ -30,7 +31,7 @@ public interface IPluginPoolService
 public sealed record PluginPoolView(
     string Id, string Name, bool Connected, DateTimeOffset? Since,
     string? Build, IReadOnlyList<PluginPoolTypeView> Types, int RequiredProcesses = 1, bool IsDefault = false,
-    Guid? ApplicationId = null);
+    Guid? ApplicationId = null, int Replicas = 1, int? ActiveReplicas = null);
 
 public sealed record PluginPoolTypeView(string PluginTypeId, string? DisplayName, IReadOnlyList<PluginPoolInstanceView> Instances);
 

@@ -107,7 +107,33 @@ public sealed class PluginPoolsControllerTests
         var result = await CreateController(service).Update("garage", new PluginPoolUpdateRequest(0), CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
-        await service.Received(1).UpdateAsync(ActorId, "garage", 0, Arg.Any<CancellationToken>());
+        await service.Received(1).UpdateAsync(ActorId, "garage", 0, null, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Update_passes_the_replica_count_beside_the_required_count()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+
+        var result = await CreateController(service).Update("garage", new PluginPoolUpdateRequest(Replicas: 3), CancellationToken.None);
+
+        result.Should().BeOfType<NoContentResult>();
+        await service.Received(1).UpdateAsync(ActorId, "garage", null, 3, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_list_answers_the_replicas_and_the_active_replicas_of_each_pool()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+        service.ListAsync(default, default).ReturnsForAnyArgs(new[]
+        {
+            new PluginPoolView("garage", "Garage", true, null, null, [], Replicas: 3, ActiveReplicas: 2),
+        });
+
+        var result = await CreateController(service).List(CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<IReadOnlyList<PluginPoolResponse>>()
+            .Which.Select(pool => (pool.Replicas, pool.ActiveReplicas)).Should().Equal((3, (int?)2));
     }
 
     [Fact]
@@ -154,6 +180,8 @@ public sealed class PluginPoolsControllerTests
         { PoolRequestRefusals.PoolIdInvalidCode, 400 },
         { PoolRequestRefusals.PoolNameInvalidCode, 400 },
         { PoolRequestRefusals.RequiredProcessesInvalidCode, 400 },
+        { PoolRequestRefusals.ReplicasInvalidCode, 400 },
+        { PoolRequestRefusals.ReplicasUnsupportedCode, 409 },
         { PoolRequestRefusals.PoolExistsCode, 409 },
         { PoolRequestRefusals.PoolHasTypesCode, 409 },
         { PoolRequestRefusals.PoolDefaultChangedCode, 409 },
@@ -170,7 +198,7 @@ public sealed class PluginPoolsControllerTests
         service.DeployAsync(default, null!, default).ReturnsForAnyArgs(Task.FromException<PluginPoolView>(refusal));
         service.RotateTokenAsync(default, default!, default).ReturnsForAnyArgs(Task.FromException(refusal));
         service.DeleteAsync(default, default!, default).ReturnsForAnyArgs(Task.FromException(refusal));
-        service.UpdateAsync(default, default!, default, default).ReturnsForAnyArgs(Task.FromException(refusal));
+        service.UpdateAsync(default, default!, default, default, default).ReturnsForAnyArgs(Task.FromException(refusal));
         var controller = CreateController(service);
 
         var answers = new[]

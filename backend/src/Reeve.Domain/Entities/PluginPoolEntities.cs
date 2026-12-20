@@ -41,6 +41,8 @@ public sealed partial class PluginPool
 
     public int RequiredProcesses { get; private set; } = DefaultRequiredProcesses;
 
+    public int Replicas { get; private set; } = DefaultReplicas;
+
     public bool IsDefault { get; private set; }
 
     public Guid? ApplicationId { get; private set; }
@@ -68,6 +70,19 @@ public sealed partial class PluginPool
 
     public void SetRequiredProcesses(int requiredProcesses) =>
         RequiredProcesses = RequireProcesses(requiredProcesses, nameof(requiredProcesses));
+
+    public const int DefaultReplicas = 1;
+
+    public const int MaxReplicas = 20;
+
+    public const string ReplicasRuleText = "A pool's replica count is a whole number from 1 to 20.";
+
+    public static bool IsReplicas(int count) => count is >= DefaultReplicas and <= MaxReplicas;
+
+    public void SetReplicas(int replicas) =>
+        Replicas = IsReplicas(replicas)
+            ? replicas
+            : throw new ArgumentOutOfRangeException(nameof(replicas), replicas, ReplicasRuleText);
 
     public const int DefaultRequiredProcesses = 1;
 

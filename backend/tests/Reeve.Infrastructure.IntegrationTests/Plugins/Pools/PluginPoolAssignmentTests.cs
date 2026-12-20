@@ -188,7 +188,8 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
                 db, Substitute.For<IAuthorizationService>(), clock, registry, view, DeploymentCapabilities.All,
                 Substitute.For<IPoolPlacements>(), new PoolFailures(), new FixedPartsPlacement(),
                 Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), new PoolTokenProtector(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>(), () => owner.clients,
-                new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System));
+                new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System),
+            () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>());
         }
     }
 }

@@ -1,4 +1,5 @@
 using Reeve.Infrastructure.Workloads;
+using Reeve.Workloads.Domain.DesiredSpec;
 
 namespace Reeve.Infrastructure.Applications;
 
@@ -11,7 +12,8 @@ public static class ApplicationParameterRules
         ArgumentNullException.ThrowIfNull(values);
         var notOffered = values
             .Where(pair => pair.Value is { Length: > 0 } and not SingleCopy
-                && NotOfferedWorkloadSurface.NotOffered.Contains(pair.Key))
+                && NotOfferedWorkloadSurface.NotOffered.Contains(pair.Key)
+                && !IsPoolReplicas(typeId, pair.Key))
             .Select(pair => pair.Key)
             .Order(StringComparer.Ordinal)
             .FirstOrDefault();
@@ -24,4 +26,8 @@ public static class ApplicationParameterRules
             ? MediaPlaneParameterRules.Refusal(values)
             : null;
     }
+
+    private static bool IsPoolReplicas(string? typeId, string name)
+        => string.Equals(typeId, PluginPoolApplication.TypeId, StringComparison.Ordinal)
+            && string.Equals(name, WorkloadParameterResolver.ReplicasParameterName, StringComparison.Ordinal);
 }

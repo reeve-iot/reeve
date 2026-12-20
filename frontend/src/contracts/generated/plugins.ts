@@ -683,6 +683,7 @@ export const pluginPoolDeployRequestSchema = z.object({
   id: z.string().max(256).nullable().optional(),
   name: z.string().max(200).nullable().optional(),
   requiredProcesses: z.number().int().nullable().optional(),
+  replicas: z.number().int().nullable().optional(),
   parameters: z.record(z.string(), z.string().nullable()).nullable().optional(),
   requirementsFingerprint: z.string().max(256).nullable().optional(),
 })
@@ -713,11 +714,14 @@ export const pluginPoolResponseSchema = z.object({
   requiredProcesses: z.number().int().default(1),
   isDefault: z.boolean().default(false),
   applicationId: guidSchema.nullable().default(null),
+  replicas: z.number().int().default(1),
+  activeReplicas: z.number().int().nullable().default(null),
 })
 export type PluginPoolResponse = z.infer<typeof pluginPoolResponseSchema>
 
 export const pluginPoolUpdateRequestSchema = z.object({
   requiredProcesses: z.number().int().nullable().optional(),
+  replicas: z.number().int().nullable().optional(),
 })
 export type PluginPoolUpdateRequest = z.infer<typeof pluginPoolUpdateRequestSchema>
 

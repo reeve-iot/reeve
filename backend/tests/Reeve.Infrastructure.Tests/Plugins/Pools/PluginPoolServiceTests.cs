@@ -42,6 +42,7 @@ using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using Reeve.Workloads.Abstractions;
+using Reeve.Workloads.Domain.DesiredSpec;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -65,6 +66,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly Reeve.Cluster.ClusterOptions deleteOptions = new();
     private Reeve.Tests.Shared.RecordingPoolClusterErasure erasure = new();
     private readonly FakeClientRoster clientRoster = new();
+    private readonly Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership membership = Substitute.For<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>();
     private readonly PluginPoolsOptions poolsOptions = new();
     private readonly ServiceProvider auditServices = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
     private readonly string assemblyPath = Path.GetTempFileName();
@@ -496,7 +498,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, stateView, DeploymentCapabilities.All, placements, new PoolFailures(), new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance, new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System));
+        var service = new PluginPoolService(unusable, authz, clock, registry, stateView, DeploymentCapabilities.All, placements, new PoolFailures(), new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance, new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System), () => membership);
 
         var act = () => AssignAsync(poolId, service);
 
@@ -836,6 +838,221 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         list.Select(view => (view.Id, view.RequiredProcesses)).Should().Equal(("edge", 1), ("quiet", 0));
     }
+
+    [Fact]
+    public async Task A_pool_created_without_replicas_runs_one_and_asks_the_workload_for_no_replica_parameter()
+    {
+        var created = await DeployAsync(Sut(), "garage", "Garage").WaitAsync(HangGuard);
+
+        created.Replicas.Should().Be(1);
+        (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "garage")).Replicas.Should().Be(1);
+        await applications.DidNotReceiveWithAnyArgs().PluginPoolReplicaSupportAsync(default, default);
+        await applications.Received(1).DeployPluginPoolAsync(
+            actor, Arg.Any<Guid>(),
+            Arg.Is<ApplicationDeployRequest>(request => !request.Parameters!.ContainsKey(WorkloadParameterResolver.ReplicasParameterName)),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_pool_created_with_replicas_stores_them_passes_them_to_the_workload_and_audits_them()
+    {
+        OfferReplicas();
+
+        var created = await DeployAsync(Sut(), "garage", "Garage", replicas: 3).WaitAsync(HangGuard);
+
+        created.Replicas.Should().Be(3);
+        (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "garage")).Replicas.Should().Be(3);
+        await applications.Received(1).DeployPluginPoolAsync(
+            actor, Arg.Any<Guid>(),
+            Arg.Is<ApplicationDeployRequest>(request =>
+                request.Parameters![WorkloadParameterResolver.ReplicasParameterName] == "3"
+                && request.Parameters.Count == DeployParameters.Count + 1),
+            Arg.Any<CancellationToken>());
+        (await db.AuditEntries.AsNoTracking().SingleAsync()).MetadataJson.Should().Contain("\"replicas\":3");
+    }
+
+    [Fact]
+    public async Task A_replica_parameter_the_request_carries_is_replaced_by_the_replica_count()
+    {
+        OfferReplicas();
+        var request = new PluginPoolDeployRequest
+        {
+            Id = "garage",
+            Name = "Garage",
+            Replicas = 2,
+            Parameters = new Dictionary<string, string?>(DeployParameters) { [WorkloadParameterResolver.ReplicasParameterName] = "9" },
+            RequirementsFingerprint = "fingerprint",
+        };
+
+        await Sut().DeployAsync(actor, request).WaitAsync(HangGuard);
+
+        await applications.Received(1).DeployPluginPoolAsync(
+            actor, Arg.Any<Guid>(),
+            Arg.Is<ApplicationDeployRequest>(deployed => deployed.Parameters![WorkloadParameterResolver.ReplicasParameterName] == "2"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(21)]
+    public async Task Creating_a_pool_with_replicas_beyond_one_to_twenty_is_refused_and_writes_nothing(int replicas)
+    {
+        OfferReplicas();
+
+        var refused = await RefusedAsync(() => DeployAsync(Sut(), "garage", "Garage", replicas: replicas));
+
+        refused.Code.Should().Be(PoolRequestRefusals.ReplicasInvalidCode);
+        refused.Message.Should().Be("A pool's replica count is a whole number from 1 to 20.");
+        await AssertNoPoolRowAsync("garage");
+        (await db.AuditEntries.CountAsync()).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public async Task Creating_a_pool_with_the_lowest_or_highest_replica_count_is_accepted(int replicas)
+    {
+        OfferReplicas();
+
+        var created = await DeployAsync(Sut(), "garage", "Garage", replicas: replicas).WaitAsync(HangGuard);
+
+        created.Replicas.Should().Be(replicas);
+    }
+
+    [Fact]
+    public async Task Creating_a_pool_with_several_replicas_on_a_provider_without_replicas_is_refused_naming_the_provider()
+    {
+        applications.PluginPoolReplicaSupportAsync(null, Arg.Any<CancellationToken>())
+            .Returns(new PoolReplicaSupport.NotOffered("Docker"));
+
+        var refused = await RefusedAsync(() => DeployAsync(Sut(), "garage", "Garage", replicas: 2));
+
+        refused.Code.Should().Be(PoolRequestRefusals.ReplicasUnsupportedCode);
+        refused.Code.Should().Be("pool_replicas_unsupported");
+        refused.Message.Should().Contain("'Docker'");
+        await AssertNoPoolRowAsync("garage");
+        await applications.DidNotReceiveWithAnyArgs().DeployPluginPoolAsync(default, default, default!, default);
+    }
+
+    [Fact]
+    public async Task A_replica_update_passes_the_count_to_the_workload_stores_it_and_writes_one_audit_entry()
+    {
+        OfferReplicas();
+
+        await Sut().UpdateAsync(actor, "edge", null, 3).WaitAsync(HangGuard);
+
+        await applications.Received(1).SetPluginPoolReplicasAsync(EdgeApplication, 3, Arg.Any<CancellationToken>());
+        (await db.PluginPools.AsNoTracking().SingleAsync()).Replicas.Should().Be(3);
+        var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
+        entry.EventType.Should().Be(PluginPoolService.ReplicasChangedAuditEvent);
+        entry.UserId.Should().Be(actor);
+        entry.MetadataJson.Should().Contain("\"fromReplicas\":1").And.Contain("\"toReplicas\":3");
+    }
+
+    [Fact]
+    public async Task A_replica_update_to_the_count_a_pool_has_touches_neither_the_workload_nor_the_audit()
+    {
+        await Sut().UpdateAsync(actor, "edge", null, 1).WaitAsync(HangGuard);
+
+        await applications.DidNotReceiveWithAnyArgs().SetPluginPoolReplicasAsync(default, default, default);
+        (await db.AuditEntries.CountAsync()).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(21)]
+    public async Task A_replica_update_beyond_one_to_twenty_is_refused_and_changes_nothing(int replicas)
+    {
+        var refused = await RefusedAsync(() => Sut().UpdateAsync(actor, "edge", null, replicas));
+
+        refused.Code.Should().Be(PoolRequestRefusals.ReplicasInvalidCode);
+        (await db.PluginPools.AsNoTracking().SingleAsync()).Replicas.Should().Be(1);
+        await applications.DidNotReceiveWithAnyArgs().SetPluginPoolReplicasAsync(default, default, default);
+        (await db.AuditEntries.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_replica_update_above_one_on_a_provider_without_replicas_is_refused_and_changes_nothing()
+    {
+        applications.PluginPoolReplicaSupportAsync(EdgeApplication, Arg.Any<CancellationToken>())
+            .Returns(new PoolReplicaSupport.NotOffered("Docker"));
+
+        var refused = await RefusedAsync(() => Sut().UpdateAsync(actor, "edge", null, 2));
+
+        refused.Code.Should().Be(PoolRequestRefusals.ReplicasUnsupportedCode);
+        refused.Message.Should().Contain("'Docker'");
+        (await db.PluginPools.AsNoTracking().SingleAsync()).Replicas.Should().Be(1);
+        await applications.DidNotReceiveWithAnyArgs().SetPluginPoolReplicasAsync(default, default, default);
+        (await db.AuditEntries.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_replica_update_leaves_the_count_alone_when_the_workload_refuses_it()
+    {
+        OfferReplicas();
+        applications.SetPluginPoolReplicasAsync(EdgeApplication, 2, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new ApplicationRefusedException(ApplicationRefusedException.Busy, "The pool is being updated.")));
+
+        var act = () => Sut().UpdateAsync(actor, "edge", null, 2);
+
+        await act.Should().ThrowAsync<ApplicationRefusedException>();
+        (await db.PluginPools.AsNoTracking().SingleAsync()).Replicas.Should().Be(1);
+        (await db.AuditEntries.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task One_update_may_change_the_required_count_and_the_replicas_each_with_its_own_audit_entry()
+    {
+        OfferReplicas();
+
+        await Sut().UpdateAsync(actor, "edge", 0, 2).WaitAsync(HangGuard);
+
+        var row = await db.PluginPools.AsNoTracking().SingleAsync();
+        (row.RequiredProcesses, row.Replicas).Should().Be((0, 2));
+        (await db.AuditEntries.AsNoTracking().Select(entry => entry.EventType).ToListAsync())
+            .Should().BeEquivalentTo(PluginPoolService.RequiredProcessesChangedAuditEvent, PluginPoolService.ReplicasChangedAuditEvent);
+    }
+
+    [Fact]
+    public async Task The_list_answers_the_replicas_of_each_pool_row_and_the_active_silos_of_its_cluster()
+    {
+        db.PluginPools.Single().SetReplicas(3);
+        await db.SaveChangesAsync();
+        membership.ReadAllAsync("edge", Arg.Any<CancellationToken>()).Returns(Table(
+            Silo("10.0.0.7", Orleans.Runtime.SiloStatus.Active),
+            Silo("10.0.0.8", Orleans.Runtime.SiloStatus.Active),
+            Silo("10.0.0.9", Orleans.Runtime.SiloStatus.Dead),
+            Silo("10.0.0.10", Orleans.Runtime.SiloStatus.Joining)));
+
+        var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
+
+        list.Single().Should().Match<PluginPoolView>(view => view.Replicas == 3 && view.ActiveReplicas == 2);
+    }
+
+    [Fact]
+    public async Task The_list_does_not_fail_and_names_no_active_count_when_the_membership_cannot_be_read()
+    {
+        membership.ReadAllAsync("edge", Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<Orleans.MembershipTableData>(new InvalidOperationException("no table")));
+
+        var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
+
+        list.Single().ActiveReplicas.Should().BeNull();
+    }
+
+    private void OfferReplicas() =>
+        applications.PluginPoolReplicaSupportAsync(Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns(new PoolReplicaSupport.Offered("Kubernetes"));
+
+    private static Orleans.MembershipTableData Table(params Orleans.MembershipEntry[] entries) =>
+        new([.. entries.Select(entry => Tuple.Create(entry, "etag"))], new Orleans.TableVersion(1, "v"));
+
+    private static Orleans.MembershipEntry Silo(string address, Orleans.Runtime.SiloStatus status) => new()
+    {
+        SiloAddress = Orleans.Runtime.SiloAddress.New(new System.Net.IPEndPoint(System.Net.IPAddress.Parse(address), 11111), 1),
+        Status = status,
+    };
 
     [Fact]
     public async Task Rotating_an_unknown_pool_is_refused_with_its_code_and_text()
@@ -1389,7 +1606,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-request-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, stateView, DeploymentCapabilities.All, placements, new PoolFailures(), new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance, new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System));
+        var service = new PluginPoolService(unusable, authz, clock, registry, stateView, DeploymentCapabilities.All, placements, new PoolFailures(), new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance, new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System), () => membership);
 
         await ((Func<Task>)(() => DeployAsync(service, "garage", "Garage"))).Should().ThrowAsync<UnauthorizedAccessException>();
         await ((Func<Task>)(() => service.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
@@ -1590,7 +1807,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         }.ToFrozenDictionary()));
 
     private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null, ReeveDbContext? context = null) =>
-        new(context ?? db, authz, clock, registryOverride ?? registry, stateView, capabilities ?? DeploymentCapabilities.All, placements, new PoolFailures(), partsPlacement, applications, tokens, workloads, workloadOperations, activeIntents, () => clientRoster, erasure, new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(deleteOptions), time));
+        new(context ?? db, authz, clock, registryOverride ?? registry, stateView, capabilities ?? DeploymentCapabilities.All, placements, new PoolFailures(), partsPlacement, applications, tokens, workloads, workloadOperations, activeIntents, () => clientRoster, erasure, new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(deleteOptions), time), () => membership);
 
     private sealed class FakeClientRoster : Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster
     {
@@ -1623,7 +1840,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private static readonly IReadOnlyDictionary<string, string?> DeployParameters =
         new Dictionary<string, string?> { ["security.runAsUser"] = "1654" };
 
-    private Task<PluginPoolView> DeployAsync(PluginPoolService service, string? poolId, string? name, int? requiredProcesses = null) =>
+    private Task<PluginPoolView> DeployAsync(PluginPoolService service, string? poolId, string? name, int? requiredProcesses = null, int? replicas = null) =>
         service.DeployAsync(
             actor,
             new PluginPoolDeployRequest
@@ -1631,6 +1848,7 @@ public sealed class PluginPoolServiceTests : IDisposable
                 Id = poolId,
                 Name = name,
                 RequiredProcesses = requiredProcesses,
+                Replicas = replicas,
                 Parameters = DeployParameters,
                 RequirementsFingerprint = "fingerprint",
             });

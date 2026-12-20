@@ -74,6 +74,10 @@ public interface IWorkloadApplicationService
         Guid actorUserId, Guid applicationId, Func<CancellationToken, Task> removeThePool, CancellationToken cancellationToken,
         Func<CancellationToken, Task>? beforeTeardown = null);
 
+    Task<PoolReplicaSupport> PluginPoolReplicaSupportAsync(Guid? applicationId, CancellationToken cancellationToken);
+
+    Task SetPluginPoolReplicasAsync(Guid applicationId, int replicas, CancellationToken cancellationToken);
+
     Task<PluginPoolsUpdatePreviewResponse?> PreviewPluginPoolsUpdateAsync(CancellationToken cancellationToken);
 
     Task<Guid?> UpdatePluginPoolsAsync(
@@ -442,6 +446,39 @@ public sealed partial class WorkloadApplicationService(
             cancellationToken).ConfigureAwait(false);
         LogUpdateStarted(logger, id, target.Type.TypeId, target.FromVersion, target.Type.Version);
         return await ToDtoAsync(target.Application, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<PoolReplicaSupport> PluginPoolReplicaSupportAsync(Guid? applicationId, CancellationToken cancellationToken)
+    {
+        var bound = applicationId is { } id
+            ? (await workloadInstances.ListByPluginInstanceAsync(id, cancellationToken).ConfigureAwait(false))
+                .Select(row => row.Provider)
+                .FirstOrDefault(provider => provider is not null)
+            : null;
+        var effective = bound ?? (await orchestratorSettings.GetAsync(cancellationToken).ConfigureAwait(false)).EffectiveProvider;
+        var descriptor = providers.Describe(effective);
+        var name = descriptor.DisplayName ?? descriptor.Id.ToString();
+        return descriptor.Offers(WorkloadFeature.Replicas)
+            ? new PoolReplicaSupport.Offered(name)
+            : new PoolReplicaSupport.NotOffered(name);
+    }
+
+    public async Task SetPluginPoolReplicasAsync(Guid applicationId, int replicas, CancellationToken cancellationToken)
+    {
+        await using var admission = await AdmitChangeAsync(applicationId, cancellationToken).ConfigureAwait(false);
+        if (await activeIntents.GetActiveIntentIdAsync(applicationId, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Busy,
+                "The pool is being updated. Change its replica count once the update ends.");
+        }
+
+        foreach (var row in await workloadInstances.ListByPluginInstanceAsync(applicationId, cancellationToken).ConfigureAwait(false))
+        {
+            await lifecycle.SetParametersAsync(
+                    row.Id, PluginPoolApplication.WithReplicas(row.GetResolvedParameters(), replicas)!, cancellationToken)
+                .ConfigureAwait(false);
+        }
     }
 
     public async Task<PluginPoolsUpdatePreviewResponse?> PreviewPluginPoolsUpdateAsync(CancellationToken cancellationToken)
