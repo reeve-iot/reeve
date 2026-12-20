@@ -166,7 +166,7 @@ vendor vocabulary onto that set and cannot invent a capability or a token. Addin
 
 `Switch`, `Light`, `Outlet`, `Sensor`, `Climate`, `Cover`, `Lock`, `Fan`, `SmokeCoDetector`, `GasDetector`, `Valve`,
 `Coordinator`, `Siren`, `Humidifier`, `WaterHeater`, `Vacuum`, `SceneController`, `MediaPlayer`, `AlarmControlPanel`,
-`Unknown`, `Camera`, `Chime`, `Appliance`, in ordinal order.
+`Unknown`, `Camera`, `Chime`, `Appliance`, `AirPurifier`, in ordinal order.
 
 - `SceneController` is stateless. `Unknown` is the absence of a classification.
 - Smoke and carbon monoxide share one record.
@@ -178,6 +178,13 @@ vendor vocabulary onto that set and cannot invent a capability or a token. Addin
   set, so a scene never captures it and a state-change trigger refuses it, and `appliance.mode` is the programme.
   `phase`, `remainingTime` (seconds, at most three days), `error` and the `isOn` power switch complete it.
 - A water heater reports its tank, not the room, so it starts excluded from room and home temperature averages.
+- An `AirPurifier` is a fan with air readings and filters. It carries the fan members of a `Fan` (`isOn`, `fanMode`,
+  `percent`, `oscillating`, `direction`, `presetMode`), the readings of a `Sensor` (`temperature`, `humidity`, `co2`,
+  `voc`, `pm1`, `pm25`, `pm10`, `formaldehyde`, `airQualityIndex`) and a read-only `airQuality` (`good`, `fair`,
+  `moderate`, `poor`, `very_poor`, `extremely_poor`). The HEPA and activated carbon filters are separate:
+  `hepaFilterLife` and `carbonFilterLife` are the percentage left, `hepaFilterChange` and `carbonFilterChange` the change
+  indication (`ok`, `warning`, `critical`). `airpurifier.command` (`reset_hepa_filter`, `reset_carbon_filter`) is a
+  write-only verb set, so a scene never captures it and a state-change trigger refuses it.
 
 `Sensor` is deliberately wide: one record with the curated set of home-relevant measurements plus one named typed toggle
 per binary meaning (`contactOpen`, `leakDetected`, `rainDetected`, `freezeDetected`, `occupancyDetected`, `presenceDetected`, `motionDetected`,

@@ -205,6 +205,7 @@ State line (without "as of"):
 | Vacuum | State and battery ("Docked · 100 %") |
 | Camera | "Live" or "Offline", never pan, tilt, zoom or frame rate. The last still shows only after **Show preview** on the tile is tapped, or for every camera with Auto-preview cameras on. **Hide preview** puts the placeholder back. The request is kept per camera until sign-out. |
 | Chime | "Ready", or "Disabled" when its enabled switch is off; never "Off" |
+| Air purifier | "On" with its air quality ("On · Good"), or "Off" |
 | Appliance | Its programme state and the time left ("Running · 31 min left"), or "On" or "Off" from its power switch when it reports no state |
 | Sensor | Its most important reading (temperature before humidity), then the next one ("Humidity 24 %"). It speaks its battery only when nothing else can. A battery is never the hero. |
 
