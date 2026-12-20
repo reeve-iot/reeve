@@ -251,6 +251,62 @@ public sealed partial class PluginInstanceManager(
         }
     }
 
+    internal static readonly TimeSpan SupervisedRunWait =
+        Reeve.Infrastructure.Plugins.Pools.Supervision.PoolInstanceReconciler.EnsureDeadline + (2 * Reeve.PluginHost.Grains.Supervision.SupervisorTimings.StepBudget);
+
+    public async Task<CallResult> WhenSupervisedRunsAsync(Guid instanceId, string version, CancellationToken cancellationToken)
+    {
+        if (runtimeRecords.Get(instanceId) is not { Status: InstanceStatus.Running })
+        {
+            return new CallResult.NotApplicable();
+        }
+
+        if (RunsAt(instanceId, version))
+        {
+            return new CallResult.Ok(version);
+        }
+
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnChanged(string _)
+        {
+            if (RunsAt(instanceId, version))
+            {
+                reached.TrySetResult();
+            }
+        }
+
+        runtimeRecords.Changed += OnChanged;
+        try
+        {
+            EnsurePooledInstances();
+            OnChanged(string.Empty);
+            using var deadline = new CancellationTokenSource(SupervisedRunWait, _timeProvider);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+            try
+            {
+                await reached.Task.WaitAsync(linked.Token).ConfigureAwait(false);
+                return new CallResult.Ok(version);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return new CallResult.Cancelled();
+            }
+            catch (OperationCanceledException)
+            {
+                return new CallResult.Failed(
+                    $"Plugin instance {instanceId} did not run {version} in its pool within {SupervisedRunWait.TotalSeconds:0} seconds; its pool supervisor carries on.", null);
+            }
+        }
+        finally
+        {
+            runtimeRecords.Changed -= OnChanged;
+        }
+    }
+
+    private bool RunsAt(Guid instanceId, string version) =>
+        runtimeRecords.Get(instanceId) is { Status: InstanceStatus.Running } record
+        && string.Equals(record.Version, version, StringComparison.Ordinal);
+
     internal bool SupervisorHolds => pooledInstances is not null;
 
     public bool IsSupervised(Guid instanceId) => OwnedBySupervisor(instanceId);
