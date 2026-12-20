@@ -418,11 +418,12 @@ are registered in the backend from the pool's description, under the rule that t
 own (see [Triggers](../reference/automation-and-workflows.md#triggers)), and its triggers (see [triggers of a pooled
 type](#triggers-of-a-pooled-type)), workflow blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)),
 configuration flows, repair flows and instance action flows run in the pool. A flow step sees the host
-services of the plugin except the ones that belong to an instance (see "Multi-step configuration"); an action step's
-audit sink, logger, issue registry, data protector and own-device event sink are its instance's. The host services of an
-action or repair step are guaranteed for that step only: their cache and the facades handed out in the step may be
-released when `SubmitAsync` returns, so keep state that lasts across steps in the flow's own state. Keep long-lived connections in the
-instance.
+services of the plugin except the ones that belong to an instance (see "Multi-step configuration"). An action step's
+audit sink, logger, issue registry, data protector and own-device event sink are its instance's, and its cache and the
+facades handed out in the step are made for that step. A repair step has all of its host services made for that step.
+The cache and the facades of an action or repair step are guaranteed for that step only: they may be released when
+`SubmitAsync` returns, so keep state that lasts across steps in the flow's own state. Keep long-lived connections in
+the instance.
 
 ### Reporting plugin issues
 
@@ -458,9 +459,9 @@ subscriptions when the instance stops and when a config-flow or action-flow step
 of those past that call, including from a background task you start. The audit sink, logger, issue registry, data
 protector and own-device event sink hold nothing to release and stay usable, so a background run may keep writing audit
 rows through `context.HostServices.AuditSink`. In a [plugin pool](../operations/plugin-pools.md) these five come from
-the running instance for an action-flow step, so they last as long as the instance. A config-flow step there has no
-instance behind it, so all of its host services end when its `SubmitAsync` returns: write the audit rows and logs of a
-config flow before the step returns. A client you were vended also stops working once its facade is released, for
+the running instance for an action-flow step, so they last as long as the instance, while its cache and facades end
+with the step. A repair step and a config-flow step there have no instance behind their host services, so all of them
+end when its `SubmitAsync` returns: write the audit rows and logs of such a flow before the step returns. A client you were vended also stops working once its facade is released, for
 instance after a grant change rebuilds it.
 
 The facade has no service provider, scope factory, raw data-protection provider, raw HTTP client factory or raw distributed-cache connection. Outbound HTTP goes through the vended, allowlisted client. The distributed cache is a narrow surface with a per-instance key namespace, string values and bounded expiry, and no compare-and-swap, so do not build a leader election on it.
