@@ -256,7 +256,14 @@ export class SensorMapper implements DeviceMapper {
 
     if (hasAirQuality) {
       baseDevice = AirQualitySensorDevice;
-      composed.push(AirQualityServer);
+      composed.push(
+        AirQualityServer.with(
+          AirQuality.Feature.Fair,
+          AirQuality.Feature.Moderate,
+          AirQuality.Feature.VeryPoor,
+          AirQuality.Feature.ExtremelyPoor,
+        ),
+      );
       defaults["airQuality"] = { airQuality: AirQuality.AirQualityEnum.Unknown };
     } else if (hasOccupancy) {
       baseDevice = OccupancySensorDevice;

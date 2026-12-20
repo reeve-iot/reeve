@@ -40,7 +40,6 @@ import { sensorMapper } from "./sensorMapper.js";
 const FAN_KEYS = fanKeysFor("airpurifier");
 const KEY_COMMAND = "airpurifier.command";
 const KEY_AIR_QUALITY = "airpurifier.airQuality";
-const KEY_AIR_QUALITY_INDEX = "airpurifier.airQualityIndex";
 const TOKEN_RESET_HEPA = "reset_hepa_filter";
 const TOKEN_RESET_CARBON = "reset_carbon_filter";
 
@@ -55,6 +54,15 @@ const READING_KEYS = [
   "formaldehyde",
   "airQualityIndex",
 ] as const;
+
+const CONCENTRATION_KEYS: readonly string[] = [
+  "sensor.co2",
+  "sensor.voc",
+  "sensor.pm1",
+  "sensor.pm25",
+  "sensor.pm10",
+  "sensor.formaldehyde",
+];
 
 interface FilterKeys {
   readonly life: string;
@@ -141,7 +149,11 @@ function hepaServer(descriptor: CapabilityAvailabilityDescriptor): typeof HepaFi
     HepaFilterMonitoring.Feature.Condition,
     HepaFilterMonitoring.Feature.Warning,
   );
-  class ReeveHepaFilterServer extends HepaFilterMonitoringServer.with(...(features as never[])) {
+  const plain = HepaFilterMonitoringServer.with(...(features as never[]));
+  if (!declaresReset(descriptor, TOKEN_RESET_HEPA)) {
+    return plain as unknown as typeof HepaFilterMonitoringServer;
+  }
+  class ReeveHepaFilterServer extends plain {
     override async resetCondition(): Promise<void> {
       await publishFilterReset(this.endpoint.id, TOKEN_RESET_HEPA);
     }
@@ -156,7 +168,11 @@ function carbonServer(descriptor: CapabilityAvailabilityDescriptor): typeof Acti
     ActivatedCarbonFilterMonitoring.Feature.Condition,
     ActivatedCarbonFilterMonitoring.Feature.Warning,
   );
-  class ReeveCarbonFilterServer extends ActivatedCarbonFilterMonitoringServer.with(...(features as never[])) {
+  const plain = ActivatedCarbonFilterMonitoringServer.with(...(features as never[]));
+  if (!declaresReset(descriptor, TOKEN_RESET_CARBON)) {
+    return plain as unknown as typeof ActivatedCarbonFilterMonitoringServer;
+  }
+  class ReeveCarbonFilterServer extends plain {
     override async resetCondition(): Promise<void> {
       await publishFilterReset(this.endpoint.id, TOKEN_RESET_CARBON);
     }
@@ -190,6 +206,15 @@ function projectFilter(
     if (indication !== undefined) {
       b.cluster(filter.cluster, "changeIndication", indication);
     }
+  } else if (hasCapability(descriptor, filter.life)) {
+    const life = readNumber(canonicalState, filter.life);
+    if (life !== undefined) {
+      b.cluster(
+        filter.cluster,
+        "changeIndication",
+        life <= 0 ? ResourceMonitoring.ChangeIndication.Critical : ResourceMonitoring.ChangeIndication.Ok,
+      );
+    }
   }
 }
 
@@ -198,8 +223,10 @@ function readingsDescriptor(descriptor: CapabilityAvailabilityDescriptor): Capab
     .filter((c) => READING_KEYS.some((r) => c.key === `airpurifier.${r}`))
     .map((c) => ({ ...c, key: c.key.replace("airpurifier.", "sensor.") }));
   const airQuality = descriptor.capabilities.find((c) => c.key === KEY_AIR_QUALITY);
-  if (airQuality !== undefined && !capabilities.some((c) => c.key === "sensor.airQualityIndex")) {
-    capabilities.push({ ...airQuality, key: "sensor.airQualityIndex" });
+  const concentration = capabilities.find((c) => CONCENTRATION_KEYS.includes(c.key));
+  const airQualityBase = airQuality ?? concentration;
+  if (airQualityBase !== undefined && !capabilities.some((c) => c.key === "sensor.airQualityIndex")) {
+    capabilities.push({ ...airQualityBase, key: "sensor.airQualityIndex" });
   }
   return { deviceType: "Sensor", capabilities };
 }
@@ -251,7 +278,7 @@ export class AirPurifierMapper implements DeviceMapper {
       plans.push({
         type: measurement.type,
         member: channelRef(device.logicalDeviceId, 0),
-        label: `${device.friendlyName} ${hasCapability(d, KEY_AIR_QUALITY) || hasCapability(d, KEY_AIR_QUALITY_INDEX) ? "Air quality" : "Readings"}`,
+        label: `${device.friendlyName} ${hasCapability(readings, "sensor.airQualityIndex") ? "Air quality" : "Readings"}`,
         defaults: measurement.defaults,
       });
     }

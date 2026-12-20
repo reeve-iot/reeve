@@ -282,6 +282,14 @@ describe("AirPurifier", () => {
     expect(behaviorsOf(withReadings[0]!)).not.toContain("temperatureMeasurement");
   });
 
+  it("concentration readings without a temperature ride an air quality sensor, never a temperature sensor", () => {
+    const plans = airPurifierMapper.matterEndpoints(
+      device("AirPurifier", [...fanCaps, cap("airpurifier.pm25", "Number", false)]),
+    );
+    expect(behaviorsOf(plans[1]!)).toEqual(expect.arrayContaining(["airQuality", "pm25ConcentrationMeasurement"]));
+    expect(behaviorsOf(plans[1]!)).not.toContain("temperatureMeasurement");
+  });
+
   it("filter monitoring clusters are declared only for the filters the descriptor describes", () => {
     const none = airPurifierMapper.matterEndpoints(device("AirPurifier", fanCaps))[0]!;
     expect(behaviorsOf(none)).not.toContain("hepaFilterMonitoring");
