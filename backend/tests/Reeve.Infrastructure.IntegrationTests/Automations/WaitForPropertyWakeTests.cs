@@ -48,19 +48,7 @@ public sealed class WaitForPropertyWakeTests
     private static async Task<Wired> WireAsync(string dbName)
     {
         var db = TestDbContextFactory.Create(dbName);
-        var services = new ServiceCollection();
-        services.AddScoped<ReeveDbContext>(_ => TestDbContextFactory.Create(dbName, ensureFresh: false, ensureCreated: false));
-        services.AddWorkflowContextOver(db.Database.GetConnectionString()!);
-        services.AddScoped<IAuditWriter>(_ => Substitute.For<IAuditWriter>());
-        services.AddLogging();
-        services.AddScoped<IWorkflowAuditSink, ReeveWorkflowAuditSink>();
-        services.AddScoped(_ => TestWorkflowEngine.NoCapabilities);
-        services.AddScoped<IAuthorizationService>(provider =>
-        {
-            var scoped = provider.GetRequiredService<ReeveDbContext>();
-            return new AuthorizationService(scoped, HomeConfigs.Over(scoped), new TestClock(DateTimeOffset.UtcNow));
-        });
-        var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var scopeFactory = OneXWakeRig.ScopesOver(dbName, db, withAuthorization: true);
 
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
@@ -114,37 +102,11 @@ public sealed class WaitForPropertyWakeTests
             """[{"name":"outcome","type":"String"},{"name":"value","type":"Number?"}]""", true, userId, now);
         await db.SeedWorkflowAsync(workflow);
 
-        var options = Options.Create(new WorkflowOptions
-        {
-            Engine = new WorkflowEngineOptions { ReplicaId = "replica-property-wake" }
-        });
-        var states = new WorkflowExecutionStateStore(scopeFactory, Substitute.For<ILogger<WorkflowExecutionStateStore>>());
-        var suspensions = new WorkflowSuspensionService(
-            scopeFactory, TestDomainMetrics.Create());
-        var registry = new WorkflowBlockRegistry([new WaitForPropertyBlockFactory(TimeProvider.System)], [], true);
-        var notifier = Substitute.For<Reeve.Application.Automations.IWorkflowExecutionNotifier>();
-
-        var engine = TestWorkflowEngine.Create(
-            scopeFactory, registry, NullLoggerFactory.Instance, TestDomainMetrics.Create(), notifier, options,
-            runState: states, suspensionService: suspensions);
-        var resumer = TestWorkflowEngine.Resumer(
-            scopeFactory, registry, NullLoggerFactory.Instance, TestDomainMetrics.Create(), notifier, options,
-            runState: states, suspensionService: suspensions, coordinators: engine.Coordinators);
-
-        var store = new ReeveWorkflow.EntityFrameworkCore.EfWorkflowSuspensionResumeStore(scopeFactory, ReeveExpressionNamespaces.All);
-
-        var wakeOptions = new WorkflowSuspensionWakeOptions
-        {
-            Kinds = [WorkflowSuspensionKind.Predicate],
-            PollInterval = TimeSpan.FromMinutes(5),
-            ExpressionNamespaces = [ReeveExpressionNamespaces.Trigger],
-            NamespaceScopeFactory = scopeFactory,
-        };
-        var waker = new WorkflowSuspensionWaker(
-            store, resumer, NullLogger.Instance, TestWorkflowEngine.Compiler(scopeFactory, registry), wakeOptions, helperResolver: null,
-            scopes: new ReeveWorkflow.EntityFrameworkCore.EfWorkflowRunScopeFactory(scopeFactory));
-
-        var source = new ReeveWorkflowWakeSource(store, NullLogger<ReeveWorkflowWakeSource>.Instance);
+        var rig = OneXWakeRig.Wire(
+            scopeFactory, new WaitForPropertyBlockFactory(TimeProvider.System), WorkflowSuspensionKind.Predicate, "replica-property-wake");
+        var engine = rig.Engine;
+        var waker = rig.Waker;
+        var source = rig.Source;
         var wakes = new List<WorkflowSuspensionWake>();
         source.Subscribe((wake, _) =>
         {

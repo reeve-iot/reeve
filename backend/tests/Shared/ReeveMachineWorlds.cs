@@ -305,6 +305,9 @@ internal static class ReeveMachineWorlds
         return options.Deliveries is null ? world : world = world.WithDeliveries(options.Deliveries);
     }
 
+    public static IWorkflowBlocks BlocksFor(MachineWorld world, ReeveMachineWorldOptions options) =>
+        Registry(world.Time, world.Ledger!, options.ExtraBlocks);
+
     private static WorkflowBlockRegistry Registry(TimeProvider time, RecordingLedger ledger, IReadOnlyList<IWorkflowBlockFactory> extra)
     {
         var standard = new ServiceCollection();
