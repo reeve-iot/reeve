@@ -40,11 +40,11 @@ internal sealed class FlowStepSilo : IAsyncDisposable
 
     public SiloAddress Address => host.Services.GetRequiredService<ILocalSiloDetails>().SiloAddress;
 
-    public static async Task<(FlowStepSilo Scope, FlowStepSilo Instance)> StartPairAsync(Action<PoolRig, BindingHomes>? beforeInstanceRigStarts = null)
+    public static async Task<(FlowStepSilo Scope, FlowStepSilo Instance)> StartPairAsync(Action<PoolRig, BindingHomes>? beforeInstanceRigStarts = null, IPoolObservations? scopeObservations = null)
     {
         var ports = FreePorts(4);
         var calls = new DeferredInstanceCalls();
-        var scope = await StartAsync(ports[0], ports[1], null, calls);
+        var scope = await StartAsync(ports[0], ports[1], null, calls, observations: scopeObservations);
         var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), null, beforeInstanceRigStarts);
         await scope.WaitUntilSeesAsync(instance.Address);
         calls.Use(new PlacedInstanceCalls(new GrainInstanceCalls(scope.Grains, TimeProvider.System), instance.Address));
@@ -67,20 +67,16 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         await Rig.DisposeAsync();
     }
 
-    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig, BindingHomes>? beforeRigStarts = null)
+    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig, BindingHomes>? beforeRigStarts = null, IPoolObservations? observations = null)
     {
         var homes = new BindingHomes();
-        var rig = await PoolRig.StartAsync(beforeStart: started => beforeRigStarts?.Invoke(started, homes), instanceCalls: calls, homes: homes);
+        var rig = await PoolRig.StartAsync(beforeStart: started => beforeRigStarts?.Invoke(started, homes), instanceCalls: calls, homes: homes, observations: observations);
         var instances = new PoolHandlerRegistry();
-        foreach (var endpoints in PoolEndpointSets.All)
-        {
-            endpoints.Register(instances, rig.Host);
-        }
-
+        var lifecycle = new PoolHandlerRegistry();
+        PoolHandlerComposition.RegisterInstanceSide(new RoutedHandlers(instances, lifecycle, EnvelopeTargets.InstanceLifecycle), rig.Host, PoolEndpointSets.All);
         instances.Seal();
         var scopes = new PoolHandlerRegistry();
         scopes.Seal();
-        var lifecycle = new PoolHandlerRegistry();
         lifecycle.Seal();
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);

@@ -16,6 +16,7 @@ internal static class PoolEnvelopeRegistration
             options.WaitForCancellationAcknowledgement = true;
             options.MaxMessageBodySize = PoolPayloadLimits.MaxEnvelopeMessageBytes;
         });
+        silo.Services.AddPlacementDirector<SiloKeyPlacement, SiloKeyPlacementDirector>();
         silo.Services.TryAddSingleton(TimeProvider.System);
         silo.Services.AddSingleton(runtime);
         return silo;
