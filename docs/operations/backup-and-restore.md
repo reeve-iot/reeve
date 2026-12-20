@@ -32,7 +32,7 @@ default) and the password from `deploy/secrets/postgres-password` (or the file `
 timestamped `.sql.gz` (or the path you give, `.sql` or `.sql.gz`). Its first line records the database's
 TimescaleDB extension version (`-- timescaledb_version: <version>`), which the restore and verification scripts
 read. It writes to a `.partial` file and renames it only when the dump finished, so a failed backup never leaves a
-file that looks complete. Expect tens to hundreds of megabytes compressed, dominated by telemetry history.
+file that looks complete. The dump leaves out the schema `cluster`, the plugin pools' disposable cluster store ([the cluster store](deployment.md#the-cluster-store)). Expect tens to hundreds of megabytes compressed, dominated by telemetry history.
 
 The three scripts find the database container of the Compose project named by `COMPOSE_PROJECT_NAME` (from the
 environment or the environment file, `deploy` by default), so a stack started with `-p <name>` needs
@@ -97,8 +97,18 @@ after them. Without that restoring mode TimescaleDB refuses the hypertable chunk
 restore stops at the first one. Before it changes anything, the script reads the whole archive and refuses a
 corrupt or truncated one, and checks that the target server offers the recorded TimescaleDB version.
 
-After a restore, empty the Orleans database too (it is not backed up) and restart the backend and the plugin pools,
-as [plugin pools](plugin-pools.md#after-a-restore-of-the-application-database) describes.
+After a restore, the cluster store has to be empty, and the backend and the plugin pools have to be restarted, as
+[plugin pools](plugin-pools.md#after-a-restore-of-the-application-database) describes. The store is not backed up, and
+how it comes out empty depends on where it lives:
+
+- **In the application database (the default).** The store is the schema `cluster`. The backup script leaves that
+  schema out (`pg_dump --exclude-schema=cluster`), and the restore script drops and creates the database, so the
+  restored database has no schema `cluster`; the backend installs an empty one when it starts. A backup taken by another
+  tool may hold the schema: after restoring one, run `DROP SCHEMA IF EXISTS cluster CASCADE;` in the application database
+  before the backend starts.
+- **In another database (`ConnectionStrings:Cluster`).** The restore does not touch it, and it still holds the state of
+  before the restore. Run `DROP SCHEMA IF EXISTS cluster CASCADE;` in that database. The backend creates the schema again
+  when it starts.
 
 **The target server needs the backup's TimescaleDB version.** The Compose file pins the image, so a restore onto
 the same release works. When a release moves the pin to a newer TimescaleDB, the newer image usually still

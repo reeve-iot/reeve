@@ -3542,8 +3542,8 @@ number, a grain id that is not one) answers 400.
 
 | Group | Routes | Backed by |
 |---|---|---|
-| Membership | `membership/initialize`, `read-row`, `read-all`, `insert`, `update`, `i-am-alive`, `cleanup` | Orleans' `AdoNetClusteringTable` on the Orleans database |
-| Grain state | `storage/read`, `write`, `clear` | Orleans' `AdoNetGrainStorage` on the Orleans database; the state is opaque bytes plus an ETag, and a stale ETag answers 409 |
+| Membership | `membership/initialize`, `read-row`, `read-all`, `insert`, `update`, `i-am-alive`, `cleanup` | Orleans' `AdoNetClusteringTable` on the cluster store |
+| Grain state | `storage/read`, `write`, `clear` | Orleans' `AdoNetGrainStorage` on the cluster store; the state is opaque bytes plus an ETag, and a stale ETag answers 409 |
 | Certificate | `certificate` | The pool certificate authority |
 
 `initialize` runs Orleans' own initialisation for the pool's table every time, which is idempotent and creates the
@@ -3555,7 +3555,12 @@ removes the rows of its cluster.
 service id or a pool id, and a field a request adds is ignored. `PoolClusterStores` builds one membership table and one
 grain storage per pool id, both with `pool:{pool id}` as `ClusterId` and `ServiceId`: Orleans' membership statements
 filter by the cluster id and its storage statements by the service id, and the prefix means a pool id can never equal
-the id of another Orleans service in the same database. A request cannot name another pool's rows or state, because the
+the id of another Orleans service in the same database.
+
+**The store is the schema `cluster`.** Every table and function Orleans' ADO.NET providers use sits in the PostgreSQL schema
+`cluster`, in the application database unless `ConnectionStrings:Cluster` names another one. The connection the store opens
+carries `Search Path=cluster`, so the providers' unqualified statements, the installer and the purge of a pool's grain state
+resolve there and nowhere else; a pool's request never names a schema. A request cannot name another pool's rows or state, because the
 only value that selects them is not in the request.
 
 **The membership wire** is the records of `MembershipWire` serialized by the source-generated `PoolClusterJson`: a
@@ -3678,7 +3683,7 @@ change or an update runs, or when this replica lost its hold) before anything is
 3. It disposes this replica's client of the pool (`IPoolClientWithdrawal`) with its removal handlers.
 4. It deletes the membership rows of the cluster. A table whose version row is gone reads as an empty one
    (`ReadAllOrEmptyAsync`), so a second delete on a replica that still holds the table finishes.
-5. It deletes the rows of `OrleansStorage` whose `ServiceId` is `pool:{id}`, so a pool created again under the same id
+5. It deletes the rows of `cluster.OrleansStorage` whose `ServiceId` is `pool:{id}`, so a pool created again under the same id
    inherits no supervisor state and no drain bytes.
 6. The application's workload is torn down and the pool row is removed.
 

@@ -148,23 +148,23 @@ with certificates the backend issues.
 
 Before you stop the old release:
 
-1. **Create the Orleans database.** `ConnectionStrings:Orleans` is required: an empty database of its own
-   (`TEMPLATE template0`) with its own role and password on the PostgreSQL server, never the application database and
-   never the application's password (`Orleans:Password` takes the password from `Orleans__Password`, `_FILE` or `_REF`).
-   The backend refuses to start without it and prints the two statements that create it. Everything in it is
-   disposable and needs no backup; the migration Job, or the first start with `Database:Startup:RunMigrationsOnStartup`
-   on, installs Orleans' tables. A later release that changes the Orleans package or the store revision drops and
-   installs them again and is a full stop as well.
-   - **Compose.** A new data volume creates the role and the database on its first start from
-     `secrets/orleans-password`, which `bootstrap-secrets.sh` writes. An existing volume is already initialised: run
-     `./scripts/bootstrap-secrets.sh`, create the role and the database once by hand, and restart the stack
-     ([the Orleans database](deployment.md#the-orleans-database)).
-   - **Helm.** The chart builds the string from `postgresql.orleans.database` (`reeve_orleans`) and
-     `postgresql.orleans.username` (`reeve_orleans`) on the server of `postgresql.external`, and reads the role's
-     password from `postgresql.orleans.password` or, with none set, from the Secret
-     `postgresql.orleans.existingSecret` ([the Orleans database on Helm](helm-values.md#the-orleans-database)). Create
-     the database and the role, with the CloudNativePG resources shown there or the two statements, and the Secret
-     before you install.
+1. **Decide where the cluster store lives, and make sure the role can create the schema.** The store of the pools'
+   clusters is the schema `cluster`. By default the backend creates it in the application database
+   (`ConnectionStrings:PrimaryDatabase`) and installs into it, next to the application's tables, so a default install sets
+   nothing: the application's role owns the database and can create the schema. To keep the store in another database
+   instead, set `ConnectionStrings:Cluster` to a string for that database, with a role that can create the schema `cluster`
+   there and a password of its own (`Cluster:Password` takes the password from `Cluster__Password`, `_FILE` or `_REF`);
+   the schema is still `cluster`. Everything in the schema is disposable and needs no backup; the migration Job, or the
+   first start with `Database:Startup:RunMigrationsOnStartup` on, installs the tables. A later release that changes the
+   cluster library's package or the store revision drops the schema `cluster` and installs it again, touching nothing
+   else, and is a full stop as well ([the cluster store](deployment.md#the-cluster-store)). A restore of the application
+   database needs the store emptied ([backup and restore](backup-and-restore.md#restoring)).
+   - **Compose.** Nothing to do: the stacks use the application database, whose role is the PostgreSQL superuser of the
+     container.
+   - **Helm.** Nothing to do: the default is the application database, which its role owns (with CloudNativePG, the
+     `owner` of the `initdb` database). A database of its own is `postgresql.cluster.database`, with
+     `postgresql.cluster.username` and the password sources of `postgresql.cluster.password`
+     ([the cluster store on Helm](helm-values.md#the-cluster-store)).
 2. **Open the pool ports.** A pool's workload listens on TCP 11111 (the silo) and 30000 (the gateway) and exposes both,
    so a pool that Reeve deploys needs nothing set. Every backend replica has to reach the gateway port of every pool
    process, and the processes of one pool each other's two ports; a firewall or a network policy of your own has to let
@@ -236,7 +236,7 @@ the pool workloads reach the backend and its egress proxy port ([Network policy]
 ### A clustered install accepts plugin pools
 
 A clustered install (`Coordination:Clustered`) accepts [plugin pools](plugin-pools.md): every backend replica is a
-client of every pool's Orleans cluster, and no replica hosts a pool ([a pool on a clustered
+client of every pool's cluster, and no replica hosts a pool ([a pool on a clustered
 backend](plugin-pools.md#a-pool-on-a-clustered-backend)). Two things follow:
 
 - The alert `plugin.pool_not_connected` is raised while a replica's client of a required pool has been faulted for two

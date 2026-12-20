@@ -28,7 +28,7 @@ and a length of at least 32 characters, and the initial password for presence on
 | `Authentication:Jwt:SigningKey` | Signs the internal access-token envelope with HMAC-SHA256. At least 32 characters; `openssl rand -base64 64` gives a good one. Identical on every replica |
 | `BootstrapAdmin:InitialPassword` | The first administrator. Flagged must-change, so the first sign-in issues a password-change token rather than a session |
 | The database connection and its password | The only persistent store. PostgreSQL 18 or newer with TimescaleDB, with `transaction_timeout` and `statement_timeout` at 0 for the role, the database and the session (see below) |
-| `ConnectionStrings:Orleans` | A database of its own, with its own role, on the same PostgreSQL server ([the Orleans database](#the-orleans-database)) |
+| `ConnectionStrings:Cluster` (optional) | Another database for the plugin pools' cluster store; without it the store is the schema `cluster` of the application database ([the cluster store](#the-cluster-store)) |
 | `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership, recovery and the workflow store. Required on every start, a single replica and `--migrate-only` included; a host without one exits before it is built. The chart sets it from the pod name and the migration Job uses `reeve-migrate`; Compose sets it already |
 | An MQTT broker, if an integration needs one | Reeve ships none. Run your own (any MQTT 3.1.1 or 5 broker) and name it in each MQTT plugin instance's settings. Sidecar workloads need none and must not be given broker credentials |
 
@@ -119,34 +119,38 @@ builds the backend image, is rendered by CI and started by hand only.
 It uses `deploy/.env`, creating it from `demo.env.example` when missing; `--no-build` skips the image
 build and `--keep` leaves the stack running.
 
-### The Orleans database
+### The cluster store
 
-The backend keeps the state of its plugin pools' Orleans clusters in a PostgreSQL database of its own, named by the
-required setting `ConnectionStrings:Orleans`. It never shares the application database, and its role has a password of
-its own, never the application's. The backend installs and replaces what the database holds (the tables of Orleans'
-PostgreSQL scripts and one version table) by itself at boot under the boot lock, so the database needs no backup and
-no migration. It refuses a database that holds an extension, a schema or a table that is not Orleans', so you create
-it empty from `template0`:
+The backend keeps the state of its plugin pools' clusters (each pool's membership and grain state) in the PostgreSQL
+schema `cluster`. By default that schema is in the application database, beside the application's own tables, and
+`ConnectionStrings:Cluster` is not set. The backend creates the schema if it is missing and installs everything the store
+needs into it (the tables and functions of the cluster library's PostgreSQL scripts and one version table) by itself at
+boot under the boot lock, so the store needs no migration. The application's role must be able to create the schema; in
+the default layout it owns the database, which is enough.
+
+Set `ConnectionStrings:Cluster` to keep the store in another database, on this server or another one. The schema is
+still `cluster`. The role in that string must be able to create the schema in that database, and it has a password of
+its own, never the application's:
 
 ```sql
-CREATE ROLE reeve_orleans LOGIN PASSWORD '<password>';
-CREATE DATABASE reeve_orleans OWNER reeve_orleans TEMPLATE template0;
+CREATE ROLE reeve_cluster LOGIN PASSWORD '<password>';
+CREATE DATABASE reeve_cluster OWNER reeve_cluster TEMPLATE template0;
 ```
 
-Without a password in the connection string, set `Orleans:Password`; it accepts the same sources as the other secret
-settings (`Orleans__Password`, `_FILE` or `_REF`) and is merged into `ConnectionStrings:Orleans` only.
+Without a password in the connection string, set `Cluster:Password`; it accepts the same sources as the other secret
+settings (`Cluster__Password`, `_FILE` or `_REF`) and is merged into `ConnectionStrings:Cluster` only.
 
-The Compose stacks create the role and the database on the first start of an empty data volume with
-`deploy/postgres-init/10-orleans-database.sh`, which the database container runs from `/docker-entrypoint-initdb.d`
-(only that file is mounted, so TimescaleDB's own init scripts stay). The password is `secrets/orleans-password`, which
-`bootstrap-secrets.sh` writes beside `postgres-password`; the backends read it as `Orleans__Password_FILE`. An existing
-Compose volume is already initialised, so the script does not run: run `./scripts/bootstrap-secrets.sh`, create the role
-and the database once with the two statements above, for example with
-`docker compose exec timescaledb psql -U "$POSTGRES_USER" -d postgres`, using the content of
-`deploy/secrets/orleans-password` as the password, and restart the stack. On Helm the database is a CloudNativePG
-`Database` resource or the two statements on an external server ([database on Helm](helm-values.md#the-orleans-database)).
+Whatever is in the schema `cluster` belongs to the store: when the store changes, the backend drops the schema with
+`CASCADE` and creates it again. Nothing outside that schema is ever dropped, and the backend checks nothing else in the
+database: what else the database holds is yours to decide.
 
-A change of the Orleans package or of Reeve's store revision changes the store, and the release that carries it is a
+The store is disposable, so it needs no backup. The backup script leaves the schema out, and after a restore the
+backend installs it again at its start ([after a restore](backup-and-restore.md#restoring)).
+
+The Compose stacks use the default layout and set nothing for the store. On Helm the default is the same; a database of
+its own is `postgresql.cluster.database` ([the cluster store on Helm](helm-values.md#the-cluster-store)).
+
+A change of the cluster library's package or of Reeve's store revision changes the store, and the release that carries it is a
 full stop ([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
 replicas are running refuses to change it.
 
@@ -212,7 +216,7 @@ secrets:
 ```
 
 - The stack reads `deploy/secrets/postgres-password`, `jwt-signing-key`, `bootstrap-admin-password`,
-  `oidc-state-signing-key`, `redis-password`, `orleans-password` and `cluster-ask-key`. The last one authenticates the requests replicas
+  `oidc-state-signing-key`, `redis-password` and `cluster-ask-key`. The last one authenticates the requests replicas
   send each other through Redis; every backend reads the same file, and the upgrade that introduces it on a running
   multi-replica stack is in [upgrading](upgrading.md#introducing-the-cluster-ask-key). The database password file is
   shared by PostgreSQL and the backend; the backend receives a non-secret connection string plus

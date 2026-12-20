@@ -169,19 +169,25 @@ Analyzer severities come from the root `.editorconfig`, which does not set `Trea
 
 ## The Orleans store
 
-`backend/src/Reeve.Infrastructure/OrleansStore/` installs the database of the plugin pools' Orleans clusters
-(`ConnectionStrings:Orleans`) and has no migration chain. `Scripts/` holds Orleans' own PostgreSQL scripts
-(`PostgreSQL-Main.sql`, `PostgreSQL-Clustering.sql` and `PostgreSQL-Persistence.sql`) as the upstream repository ships
-them at a tag, because the NuGet packages do not carry them; they are embedded in the assembly and never edited.
-`OrleansStoreDecision.Decide` turns the version found in the store (the one-row table `reeve_orleans_store`), the
-version this build expects and whether another replica is leased into `Install`, `Keep`, `Recreate` or `Refuse`, and
-`OrleansStoreInstaller` carries it out in one transaction behind an advisory lock of the Orleans database, so
-concurrent replicas install once. The expected version is the tag the scripts come from (`OrleansStoreScripts.Tag`)
-plus `StoreVersion.Revision`. A test fails when the Orleans assembly of the build is not that tag, so a package bump
-stays red until the scripts are replaced, and Renovate leaves `Microsoft.Orleans.*` to a manual pull request. The
-installer refuses a database that holds a table, schema or extension that is not Orleans', and it recreates only while
-the startup window check finds no other leased member. Changing the Orleans package or `StoreVersion.Revision`
-therefore makes the release a full stop.
+`backend/src/Reeve.Infrastructure/OrleansStore/` installs the store of the plugin pools' clusters and has no migration
+chain. Operators know it as the cluster store: its setting is `ConnectionStrings:Cluster`, optional, falling back to
+`ConnectionStrings:PrimaryDatabase`. Every object of the store is in the PostgreSQL schema `cluster`.
+`OrleansDatabaseOptions.InSchema` sets `Search Path=cluster` on the connection string the store resolves, so the unqualified
+names in Orleans' own scripts and statements, the data source `PoolClusterStores` hands to Orleans' ADO.NET providers and
+the raw SQL that purges a pool's grain state all land in that schema, and nothing else is on the path. `Scripts/` holds
+Orleans' own PostgreSQL scripts (`PostgreSQL-Main.sql`, `PostgreSQL-Clustering.sql` and `PostgreSQL-Persistence.sql`) as
+the upstream repository ships them at a tag, because the NuGet packages do not carry them; they are embedded in the
+assembly and never edited. `OrleansStoreDecision.Decide` turns the version found in the store (the one-row table
+`cluster.reeve_cluster_store`), the version this build expects and whether another replica is leased into `Install`,
+`Keep`, `Recreate` or `Refuse`, and `OrleansStoreInstaller` carries it out in one transaction behind an advisory lock of
+the database, so concurrent replicas install once. `Install` creates the schema when it is missing; `Recreate` drops the
+schema `cluster` with `CASCADE` and installs again, and never touches another schema. The installer checks nothing else
+in the database. The expected version is the tag the scripts come from (`OrleansStoreScripts.Tag`) plus
+`StoreVersion.Revision`. A test fails when the Orleans assembly of the build is not that tag, so a package bump stays red
+until the scripts are replaced, and Renovate leaves `Microsoft.Orleans.*` to a manual pull request. The installer
+recreates only while the startup window check finds no other leased member. Changing the Orleans package or
+`StoreVersion.Revision` therefore makes the release a full stop. The test reset of the integration suites leaves the
+schema `cluster` out of its truncation (`TestResetTablePolicy`).
 
 ## Database migrations
 

@@ -75,14 +75,9 @@ Rebuild and push the pool image whenever you rebuild the backend: a pool of anot
 
 ## Running the backend from source
 
-The backend needs two databases on the same PostgreSQL server: the application database and an Orleans database of its
-own with its own role. `appsettings.Development.json` points `ConnectionStrings:Orleans` at `reeve_orleans` with the
-role `reeve_orleans` (password `reeve_orleans`); create them once:
-
-```sql
-CREATE ROLE reeve_orleans LOGIN PASSWORD 'reeve_orleans';
-CREATE DATABASE reeve_orleans OWNER reeve_orleans TEMPLATE template0;
-```
+The backend needs the application database only. It keeps the plugin pools' cluster store in the schema `cluster` of that
+database and creates the schema itself, so the role of `ConnectionStrings:PrimaryDatabase` must be able to create a
+schema (the owner of the database can). Set `ConnectionStrings:Cluster` to put the store in another database.
 
 ```bash
 dotnet run --project backend/src/Reeve.Api
