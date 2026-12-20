@@ -175,9 +175,21 @@ internal sealed partial class PluginInstallActivator(
         }
 
         var reloadedOntoTarget = 0;
-        foreach (var instanceId in notRunning)
+        var supervisedStarts = notRunning
+            .Select(instanceId => pluginInstanceManager.IsSupervised(instanceId)
+                ? StartAtTargetAsync(pluginTypeId, instanceId, target, cancellationToken)
+                : null)
+            .ToList();
+        var answers = new List<ActivationStartAnswer>(notRunning.Count);
+        for (var index = 0; index < notRunning.Count; index++)
         {
-            var answer = await StartAtTargetAsync(pluginTypeId, instanceId, target, cancellationToken).ConfigureAwait(false);
+            answers.Add(supervisedStarts[index] is { } supervised
+                ? await supervised.ConfigureAwait(false)
+                : await StartAtTargetAsync(pluginTypeId, notRunning[index], target, cancellationToken).ConfigureAwait(false));
+        }
+
+        foreach (var answer in answers)
+        {
             calls.Add(answer.Call);
             if (answer.ReloadedOntoTarget)
                 reloadedOntoTarget++;

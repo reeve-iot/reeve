@@ -28,6 +28,7 @@ public sealed class PooledRollTurnTests : IDisposable
 
     private readonly Guid _intent = Guid.NewGuid();
     private readonly Guid _instance = Guid.NewGuid();
+    private readonly List<Guid> _others = [];
     private readonly InMemoryPluginRollTurns _db = new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(300), TimeSpan.FromSeconds(120));
     private readonly FakeTimeProvider _managerTime = new();
     private readonly FakeTimeProvider _runnerTime = new();
@@ -65,7 +66,7 @@ public sealed class PooledRollTurnTests : IDisposable
             _ensured.TrySetResult();
         });
 
-        await Broadcaster().ProcessMessageAsync(TurnFor(Me), default);
+        await Broadcaster().ProcessMessageAsync(TurnFor(Me), default).WaitAsync(TimeSpan.FromSeconds(10));
 
         var row = await _db.ReadAsync(Type, default);
         row!.Outcome.Should().Be("succeeded");
@@ -80,12 +81,46 @@ public sealed class PooledRollTurnTests : IDisposable
 
         var turn = Broadcaster().ProcessMessageAsync(TurnFor(Me), default);
         await _ensured.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        _managerTime.Advance(TimeSpan.FromHours(1));
+        _managerTime.Advance(PluginInstanceManager.SupervisedRunWait);
         await turn.WaitAsync(TimeSpan.FromSeconds(10));
 
         var row = await _db.ReadAsync(Type, default);
         row!.Outcome.Should().Be("failed");
-        row.OutcomeReason.Should().Contain($"did not run {Target} in its pool");
+        row.OutcomeReason.Should().Contain($"runs {Previous} in its pool, not {Target}");
+    }
+
+    [Fact]
+    public async Task Pooled_instances_the_pool_never_brings_to_the_new_build_share_one_deadline()
+    {
+        var other = AddPooledInstance();
+        var ensures = 0;
+        var bothAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pool.When(pool => pool.Ensure()).Do(_ =>
+        {
+            if (Interlocked.Increment(ref ensures) == 2)
+            {
+                bothAsked.TrySetResult();
+            }
+        });
+
+        var turn = Broadcaster().ProcessMessageAsync(TurnFor(Me), default);
+        await bothAsked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        _managerTime.Advance(PluginInstanceManager.SupervisedRunWait);
+        await turn.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var row = await _db.ReadAsync(Type, default);
+        row!.Outcome.Should().Be("failed");
+        row.OutcomeReason.Should().Contain("in its pool");
+        _records.Get(other)!.Version.Should().Be(Previous);
+    }
+
+    private Guid AddPooledInstance()
+    {
+        var id = Guid.NewGuid();
+        _records.SetFinal(id, Type, Previous, InstanceStatus.Running);
+        _pool.Owns(id).Returns(true);
+        _others.Add(id);
+        return id;
     }
 
     private void RegisterFactory(string version)
@@ -112,6 +147,10 @@ public sealed class PooledRollTurnTests : IDisposable
             });
         var enabled = new Reeve.Tests.Shared.Fakes.FakeEnabledPluginInstanceIds();
         enabled.Enable(Type, _instance);
+        foreach (var other in _others)
+        {
+            enabled.Enable(Type, other);
+        }
         var activator = new PluginInstallActivator(
             manager, enabled, rePull, registrar, _registry, Substitute.For<IServiceScopeFactory>(),
             NullLogger<PluginInstallActivator>.Instance, _records);

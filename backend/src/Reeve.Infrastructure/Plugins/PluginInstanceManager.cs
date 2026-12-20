@@ -256,7 +256,7 @@ public sealed partial class PluginInstanceManager(
 
     public async Task<CallResult> WhenSupervisedRunsAsync(Guid instanceId, string version, CancellationToken cancellationToken)
     {
-        if (runtimeRecords.Get(instanceId) is not { Status: InstanceStatus.Running })
+        if (runtimeRecords.Get(instanceId) is not { Status: InstanceStatus.Running or InstanceStatus.Starting })
         {
             return new CallResult.NotApplicable();
         }
@@ -275,13 +275,13 @@ public sealed partial class PluginInstanceManager(
             }
         }
 
+        using var deadline = new CancellationTokenSource(SupervisedRunWait, _timeProvider);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         runtimeRecords.Changed += OnChanged;
         try
         {
             EnsurePooledInstances();
             OnChanged(string.Empty);
-            using var deadline = new CancellationTokenSource(SupervisedRunWait, _timeProvider);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
             try
             {
                 await reached.Task.WaitAsync(linked.Token).ConfigureAwait(false);
@@ -293,14 +293,26 @@ public sealed partial class PluginInstanceManager(
             }
             catch (OperationCanceledException)
             {
-                return new CallResult.Failed(
-                    $"Plugin instance {instanceId} did not run {version} in its pool within {SupervisedRunWait.TotalSeconds:0} seconds; its pool supervisor carries on.", null);
+                return new CallResult.Failed(SupervisedRunTimeoutReason(instanceId, version), null)
+                {
+                    UnsettledPoolId = pooledInstances?.PoolOf(instanceId),
+                };
             }
         }
         finally
         {
             runtimeRecords.Changed -= OnChanged;
         }
+    }
+
+    private string SupervisedRunTimeoutReason(Guid instanceId, string version)
+    {
+        var observed = runtimeRecords.Get(instanceId) is { Status: InstanceStatus.Running, Version: { Length: > 0 } running } ? running : null;
+        var runs = observed is null
+            ? $"does not run {version} in its pool,"
+            : $"runs {observed} in its pool, not {version},";
+        var reason = $"Plugin instance {instanceId} {runs} {SupervisedRunWait.TotalSeconds:0} seconds after the pool was asked for it; its pool supervisor carries on.";
+        return FaultedPlugins.TryGetValue(instanceId, out var fault) ? $"{reason} The pool reports: {fault.ErrorMessage}" : reason;
     }
 
     private bool RunsAt(Guid instanceId, string version) =>

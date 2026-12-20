@@ -11,6 +11,8 @@ public interface IPooledInstances
 
     bool IsRunning(Guid instanceId);
 
+    string? PoolOf(Guid instanceId);
+
     bool ServesLiveType(string pluginTypeId);
 
     void Ensure();
@@ -34,6 +36,8 @@ internal sealed class PooledInstances(IClusterGenerations generations, PluginReg
         && IsPooledType(generation, row.PluginTypeId);
 
     public bool IsRunning(Guid instanceId) => proxies.IsRunning(instanceId);
+
+    public string? PoolOf(Guid instanceId) => proxies.PoolOf(instanceId);
 
     public bool ServesLiveType(string pluginTypeId) =>
         generations.Current is { } generation
