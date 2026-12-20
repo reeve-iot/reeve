@@ -20,6 +20,7 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
     private readonly CancellationTokenSource stopping = new();
     private readonly PeriodicTimer timer;
     private readonly Task sweeping;
+    private int disposed;
 
     [SingleNodeState("The mirrors of the meters of the pool processes that report to this backend replica, one set per backend replica and pool and one mirror per pool process in it, dropped when the process leaves the pool's membership. A peer replica mirrors the meters of its own pool, and a restarted process starts with none.")]
     private readonly ConcurrentDictionary<PoolReplicaId, ProcessMirrors> replicas = new();
@@ -97,6 +98,11 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+        {
+            return;
+        }
+
         stopping.Cancel();
         timer.Dispose();
         sweeping.GetAwaiter().GetResult();

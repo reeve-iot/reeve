@@ -260,7 +260,7 @@ backend records it on meters of the same names, instruments and tags, which the 
 reaches the exporters up to five seconds after the plugin records it.
 
 - **Every series carries the label `pool_process`.** It names the pool process that reported the series, the silo's
-  address with its generation (`S10.1.2.3:11111:123456789`), so a pool with several processes gives one series per
+  address with its generation (`S192.0.2.10:11111:123456789`), so a pool with several processes gives one series per
   process and a plugin's total is a `sum without (pool_process)`. A plugin tag of that name is refused. A pool process
   that restarts has a new generation, so its series are new and a counter starts from zero. The series of a process
   stop within 15 s after its silo leaves the pool's membership, and those of a pool that has ended stop with its

@@ -238,9 +238,39 @@ public sealed class PooledPluginMetersTests : IDisposable
         meters.Register(other, PoolHostObservers.IdOf("backend", "other"));
         await SendAsync(first, Report(Guid.NewGuid(), "C", 1, 1), other);
 
-        meters.Dispose();
+        await ended.CancelAsync();
 
         Held(completed).Select(entry => entry.Meter).Should().Contain(prefix + "C");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ending_the_handlers_and_disposing_in_either_order_releases_the_mirror_and_stops_the_sweep_without_throwing(bool disposeFirst)
+    {
+        using var ended = new CancellationTokenSource();
+        var other = new PoolHandlerRegistry(ended.Token);
+        meters.Register(other, PoolHostObservers.IdOf("backend", "other"));
+        await SendAsync(first, Report(Guid.NewGuid(), "D", 1, 1), other);
+
+        var ending = async () =>
+        {
+            if (disposeFirst)
+            {
+                meters.Dispose();
+                await ended.CancelAsync();
+            }
+            else
+            {
+                await ended.CancelAsync();
+                meters.Dispose();
+            }
+
+            meters.Dispose();
+        };
+
+        await ending.Should().NotThrowAsync();
+        Held(completed).Select(entry => entry.Meter).Should().Contain(prefix + "D");
     }
 
     private static string? ProcessOf(Instrument instrument) =>
