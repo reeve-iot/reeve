@@ -1,6 +1,9 @@
 #pragma warning disable RWMACHINE001
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Net;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Microsoft.Extensions.Options;
@@ -12,10 +15,13 @@ using Reeve.Application.Devices;
 using Reeve.Application.Scenes;
 using Reeve.Infrastructure.Cameras;
 using Reeve.Infrastructure.Configuration;
+using Microsoft.Extensions.Http;
 using Reeve.PluginAbstractions.Cameras;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
+using Reeve.Infrastructure.Automations.Scripting;
+using Reeve.Infrastructure.Automations.Seams;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Core.Compilation;
@@ -44,6 +50,8 @@ internal sealed class ReeveMachineEffects
     public RecordingGate Gate { get; } = new();
 
     public ConcurrentQueue<string> HttpRequests { get; } = new();
+
+    public RecordingStarter Starter { get; } = new();
 
     public int NotificationCount => Notifications.ReceivedCalls().Count();
 
@@ -119,6 +127,49 @@ internal sealed class ReeveMachineEffects
     }
 }
 
+internal sealed record ScriptStartRecord(Guid WorkflowId, Guid? ParentExecutionId, IReadOnlyList<Guid> Chain);
+
+internal enum ScriptStartAnswerKind
+{
+    Returns,
+    Refuses,
+    Parks,
+}
+
+internal sealed class RecordingStarter : IWorkflowEngine
+{
+    private readonly ConcurrentQueue<ScriptStartRecord> starts = new();
+
+    public IReadOnlyCollection<ScriptStartRecord> Starts => starts;
+
+    public ScriptStartAnswerKind Answer { get; set; } = ScriptStartAnswerKind.Returns;
+
+    public IReadOnlyDictionary<string, object?> Outputs { get; set; } = new Dictionary<string, object?>();
+
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+        Guid workflowId, WorkflowFire? fire, IReadOnlyDictionary<string, object?>? inputParameters, Guid? parentExecutionId = null,
+        int? iterationIndex = null, string? callStackJson = null, CancellationToken cancellationToken = default)
+    {
+        starts.Enqueue(new ScriptStartRecord(workflowId, parentExecutionId, [.. ScriptHostServices.CurrentTriggerChain]));
+        switch (Answer)
+        {
+            case ScriptStartAnswerKind.Refuses:
+                WorkflowSubRunOutcomeScope.Current!.ReportRefused("the starter refused the run");
+                break;
+            case ScriptStartAnswerKind.Parks:
+                WorkflowSubRunOutcomeScope.Current!.Report(parked: true, Guid.Parse("12121212-1212-1212-1212-121212121212"));
+                break;
+        }
+
+        return Task.FromResult(Outputs);
+    }
+
+    public Task ResumeAsync(Guid executionId, Guid workflowId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task<bool> IsBlockIdempotentAsync(Guid workflowId, string blockPath, Guid? versionId = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+}
+
 internal sealed record ReeveMachineCallee(Guid WorkflowId, Guid VersionId, ReeveWorkflow.Core.Model.WorkflowDefinition Graph);
 
 internal sealed record ReeveMachineWorldOptions
@@ -138,6 +189,20 @@ internal sealed record ReeveMachineWorldOptions
     public IReadOnlyList<IWorkflowBlockFactory> ExtraBlocks { get; init; } = [];
 
     public Action<IServiceCollection, ReeveMachineEffects>? Configure { get; init; }
+
+    public Func<TimeProvider, IHelperResolver>? Helpers { get; init; }
+
+    public IReadOnlyDictionary<string, object?>? Parameters { get; init; }
+
+    public CanvasSignature? Signature { get; init; }
+
+    public Guid? TriggerId { get; init; }
+
+    public TriggerEnvelope? Envelope { get; init; }
+
+    public ReeveWorkflow.Core.Model.WorkflowRetryPolicy? RunRetryPolicy { get; init; }
+
+    public Guid? UserId { get; init; }
 }
 
 internal static class ReeveMachineWorlds
@@ -154,22 +219,64 @@ internal static class ReeveMachineWorlds
         options ??= new();
         var clock = new FakeTimeProvider(T0);
         var ledger = new RecordingLedger();
-        MachineWorld? world = null;
         var shapes = new CatalogueBlockShapeSource(Registry(clock, ledger, options.ExtraBlocks));
-        var compilation = new CompilationOptions
-        {
-            TypeRegistry = TestTypeRegistry.Create(),
-            NamespaceRegistrations = options.Namespaces?.Invoke(clock) ?? [],
-        };
+        var compilation = CompilationOf(clock, options);
+        var signature = options.Signature ?? CanvasSignature.Empty;
         var callees = options.Callees
             .Select(callee => MachineCompiledWorkflow.Compile(
                 callee.Graph, shapes, CanvasSignature.Empty, compilation, workflowId: callee.WorkflowId, versionId: callee.VersionId) with { OwnerId = options.Owner })
             .ToList();
         var compiled = callees.Count == 0
-            ? MachineCompiledWorkflow.Compile(graph, shapes, CanvasSignature.Empty, compilation)
-            : MachineCompiledWorkflow.CompileCalling(graph, shapes, CanvasSignature.Empty, callees, compilation);
-        compiled = compiled with { OwnerId = options.Owner };
-        var start = new MachineRunStart(ExecutionId, options.Owner, new Dictionary<string, object?>(), null, null, options.StartChain ?? [], null, null);
+            ? MachineCompiledWorkflow.Compile(graph, shapes, signature, compilation)
+            : MachineCompiledWorkflow.CompileCalling(graph, shapes, signature, callees, compilation);
+        return Assemble(compiled with { OwnerId = options.Owner }, clock, ledger, effects, options);
+    }
+
+    public static async Task<MachineCompiledWorkflow> CompileAsync(
+        ReeveWorkflow.Core.Model.WorkflowDefinition graph, ReeveMachineWorldOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        options ??= new();
+        var clock = new FakeTimeProvider(T0);
+        var shapes = new CatalogueBlockShapeSource(Registry(clock, new RecordingLedger(), options.ExtraBlocks));
+        var compilation = CompilationOf(clock, options);
+        var signature = options.Signature ?? CanvasSignature.Empty;
+        var callees = new List<MachineCompiledWorkflow>();
+        foreach (var callee in options.Callees)
+        {
+            var compiledCallee = await MachineCompiledWorkflow.CompileAsync(
+                callee.Graph, shapes, CanvasSignature.Empty, compilation, workflowId: callee.WorkflowId, versionId: callee.VersionId, cancellationToken: cancellationToken).ConfigureAwait(false);
+            callees.Add(compiledCallee with { OwnerId = options.Owner });
+        }
+
+        var compiled = callees.Count == 0
+            ? await MachineCompiledWorkflow.CompileAsync(graph, shapes, signature, compilation, cancellationToken: cancellationToken).ConfigureAwait(false)
+            : await MachineCompiledWorkflow.CompileCallingAsync(graph, shapes, signature, callees, compilation, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return compiled with { OwnerId = options.Owner };
+    }
+
+    public static MachineWorld Build(MachineCompiledWorkflow compiled, ReeveMachineEffects effects, ReeveMachineWorldOptions? options = null)
+    {
+        options ??= new();
+        return Assemble(compiled, new FakeTimeProvider(T0), new RecordingLedger(), effects, options);
+    }
+
+    private static CompilationOptions CompilationOf(FakeTimeProvider clock, ReeveMachineWorldOptions options) => new()
+    {
+        TypeRegistry = TestTypeRegistry.Create(),
+        NamespaceRegistrations = Namespaces(clock, options),
+        HelperResolver = options.Helpers?.Invoke(clock) ?? NullHelperResolver.Instance,
+    };
+
+    private static IReadOnlyList<WorkflowExpressionNamespace> Namespaces(FakeTimeProvider clock, ReeveMachineWorldOptions options) =>
+        [.. ReeveExpressionNamespaces.All, .. options.Namespaces?.Invoke(clock) ?? []];
+
+    private static MachineWorld Assemble(
+        MachineCompiledWorkflow compiled, FakeTimeProvider clock, RecordingLedger ledger, ReeveMachineEffects effects, ReeveMachineWorldOptions options)
+    {
+        MachineWorld? world = null;
+        var start = new MachineRunStart(
+            ExecutionId, options.UserId ?? options.Owner, options.Parameters ?? new Dictionary<string, object?>(), options.TriggerId, options.Envelope,
+            options.StartChain ?? [], null, options.RunRetryPolicy);
         world = new MachineWorld(
             compiled,
             () => Registry(world!.Time, ledger, options.ExtraBlocks),
@@ -178,13 +285,17 @@ internal static class ReeveMachineWorlds
             options: time => new WorkflowGraphExecutorOptions
             {
                 TimeProvider = time,
-                ExpressionNamespaces = options.Namespaces?.Invoke(clock) ?? [],
+                ExpressionNamespaces = Namespaces(clock, options),
+                DurableSleepBlockTypeIds = ["WaitForDuration"],
             },
+            helpers: () => options.Helpers?.Invoke(world!.Time) ?? NullHelperResolver.Instance,
             services: () => Services(clock, effects, options),
             ledger: ledger,
+            sandbox: new ReeveWorkflowBlockSandbox(NullLoggerFactory.Instance),
             leafMode: options.Mode)
         {
             Gate = effects.Gate,
+            RecheckInterval = TimeSpan.FromSeconds(new WorkflowOptions().WaitPollIntervalSeconds),
         };
         return options.Deliveries is null ? world : world = world.WithDeliveries(options.Deliveries);
     }
@@ -214,8 +325,21 @@ internal static class ReeveMachineWorlds
         services.AddSingleton(effects.CameraAccess);
         services.AddSingleton(effects.CameraOrigins);
         services.AddSingleton<IOptions<ApplicationOptions>>(Options.Create(new ApplicationOptions { BaseUrl = effects.BaseUrl }));
+        services.AddHttpClient("workflow-http-request").ConfigurePrimaryHttpMessageHandler(_ => new StubHandler(effects));
+        services.AddSingleton<IWorkflowEngine>(effects.Starter);
+        services.AddSingleton<IScriptHostServicesFactory>(provider => new ScriptHostServicesFactory(
+            provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<IHttpClientFactory>()));
         options.Configure?.Invoke(services, effects);
         return services.BuildServiceProvider();
+    }
+
+    private sealed class StubHandler(ReeveMachineEffects effects) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            effects.HttpRequests.Enqueue(request.RequestUri!.ToString());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("stubbed") });
+        }
     }
 
     private sealed class ClockOver(TimeProvider time) : ISystemClock
