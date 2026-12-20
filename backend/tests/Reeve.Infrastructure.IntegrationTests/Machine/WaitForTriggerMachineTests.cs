@@ -32,7 +32,7 @@ public sealed class WaitForTriggerMachineTests
             () => ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects(), Delivered(trigger)));
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
@@ -52,7 +52,7 @@ public sealed class WaitForTriggerMachineTests
             () => ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects()));
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
@@ -71,7 +71,7 @@ public sealed class WaitForTriggerMachineTests
         var graph = MachineGraphs.Chain(Wait(foreign), new GraphStep("after", "recording"));
 
         var run = await new MachineReferenceDriver(
-            ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects())).RunAsync();
+            ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects())).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         run.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         run.Events.OfType<NodeWaiting>().Should().BeEmpty();

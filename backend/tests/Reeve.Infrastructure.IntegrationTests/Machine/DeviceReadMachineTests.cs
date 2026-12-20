@@ -25,7 +25,7 @@ public sealed class DeviceReadMachineTests
             () => ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects()));
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();

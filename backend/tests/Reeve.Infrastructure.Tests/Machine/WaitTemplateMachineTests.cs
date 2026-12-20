@@ -32,7 +32,7 @@ public sealed class WaitTemplateMachineTests
         var scenario = Scenario("template satisfied", TimeSpan.FromSeconds(12), 20);
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
@@ -47,7 +47,7 @@ public sealed class WaitTemplateMachineTests
         var scenario = Scenario("template timed out", TimeSpan.FromDays(1), 20);
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();

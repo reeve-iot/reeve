@@ -36,7 +36,7 @@ public sealed class StartChainMachineTests
         var scenario = new MachineScenario("start chain survives a park", World);
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var run = await new MachineReferenceDriver(World()).RunAsync();
+        var run = await new MachineReferenceDriver(World()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();

@@ -65,7 +65,7 @@ public sealed class HttpRequestMachineTests
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
         var effects = new ReeveMachineEffects();
 
-        var run = await new MachineReferenceDriver(ReeveMachineWorlds.Build(graph, effects, Options(blocked))).RunAsync();
+        var run = await new MachineReferenceDriver(ReeveMachineWorlds.Build(graph, effects, Options(blocked))).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
@@ -84,7 +84,7 @@ public sealed class HttpRequestMachineTests
         blocked.Signals.Clear();
         var effects = new ReeveMachineEffects();
 
-        var run = await new MachineReferenceDriver(ReeveMachineWorlds.Build(graph, effects, Options(blocked))).RunAsync();
+        var run = await new MachineReferenceDriver(ReeveMachineWorlds.Build(graph, effects, Options(blocked))).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         effects.HttpRequests.Should().BeEmpty();

@@ -32,7 +32,7 @@ public sealed class DevicePropertyMachineTests
             () => ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects()));
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
@@ -53,7 +53,7 @@ public sealed class DevicePropertyMachineTests
             () => ReeveMachinePostgresWorlds.Build(owner, graph, new ReeveMachineEffects()));
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
@@ -78,7 +78,7 @@ public sealed class DevicePropertyMachineTests
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
         var reference = new ReeveMachineEffects();
-        var run = await new MachineReferenceDriver(ReeveMachinePostgresWorlds.Build(owner, graph, reference)).RunAsync();
+        var run = await new MachineReferenceDriver(ReeveMachinePostgresWorlds.Build(owner, graph, reference)).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();

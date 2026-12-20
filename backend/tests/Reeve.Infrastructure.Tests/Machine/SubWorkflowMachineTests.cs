@@ -33,7 +33,7 @@ public sealed class SubWorkflowMachineTests
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
         var effects = new ReeveMachineEffects();
 
-        var run = await new MachineReferenceDriver(World(effects)).RunAsync();
+        var run = await new MachineReferenceDriver(World(effects)).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();

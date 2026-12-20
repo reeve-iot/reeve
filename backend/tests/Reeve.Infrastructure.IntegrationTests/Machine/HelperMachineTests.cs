@@ -14,7 +14,7 @@ public sealed class HelperMachineTests
     private const int HangGuardMilliseconds = 240_000;
 
     private static async Task<(MachineCutReport Cut, IReadOnlyList<string> Values, string Reference, MachineDriveResult Run)> RunAsync(
-        string name, HelperType type, string initial, Func<Guid, GraphStep> step)
+        string name, HelperType type, string initial, Func<Guid, GraphStep> step, CancellationToken cancellationToken)
     {
         var owner = ReeveMachinePostgresWorlds.SeedOwner(name);
         var helperId = ReeveMachinePostgresWorlds.SeedHelper(owner.DatabaseName, type, initial, owner.UserId);
@@ -27,7 +27,7 @@ public sealed class HelperMachineTests
         });
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: cancellationToken);
         helpers.CloseWorld();
         return (cut, helpers.Finished[..^1], helpers.Finished[^1], run);
     }
@@ -44,7 +44,8 @@ public sealed class HelperMachineTests
                 Config = new Dictionary<string, object?> { ["HelperId"] = helperId.ToString("D") },
                 Literals = new Dictionary<string, object?> { ["Value"] = true },
                 TypeArguments = new Dictionary<string, string> { ["T"] = "Boolean" },
-            });
+            },
+            TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
@@ -64,7 +65,8 @@ public sealed class HelperMachineTests
             {
                 Config = new Dictionary<string, object?> { ["HelperId"] = helperId.ToString("D") },
                 Literals = new Dictionary<string, object?> { ["Delta"] = 3 },
-            });
+            },
+            TestContext.Current.CancellationToken);
 
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         reference.Should().Be("3");

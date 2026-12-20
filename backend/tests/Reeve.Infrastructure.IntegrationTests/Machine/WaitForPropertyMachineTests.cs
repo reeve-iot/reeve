@@ -33,7 +33,7 @@ public sealed class WaitForPropertyMachineTests
             () => ReeveMachinePostgresWorlds.Build(owner, Graph(device), new ReeveMachineEffects()));
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
@@ -58,7 +58,7 @@ public sealed class WaitForPropertyMachineTests
             () => ReeveMachinePostgresWorlds.Build(owner, Graph(device), new ReeveMachineEffects(), options));
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
@@ -75,7 +75,7 @@ public sealed class WaitForPropertyMachineTests
             () => ReeveMachinePostgresWorlds.Build(owner, Graph(device), new ReeveMachineEffects()));
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         cut.Cuts.Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
@@ -91,7 +91,7 @@ public sealed class WaitForPropertyMachineTests
         var device = ReeveMachinePostgresWorlds.SeedLight(owner.DatabaseName, brightness: 50);
 
         var run = await new MachineReferenceDriver(
-            ReeveMachinePostgresWorlds.Build(owner, Graph(device), new ReeveMachineEffects())).RunAsync();
+            ReeveMachinePostgresWorlds.Build(owner, Graph(device), new ReeveMachineEffects())).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         run.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         run.Events.OfType<NodeWaiting>().Should().BeEmpty();

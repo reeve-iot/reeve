@@ -46,7 +46,7 @@ public sealed class PumpedBlockMachineTests
     };
 
     private static async Task<(MachineCutReport Cut, IReadOnlyList<ReeveMachineEffects> Worlds, ReeveMachineEffects Reference, MachineDriveResult Run)> RunAsync(
-        string name, GraphStep step)
+        string name, GraphStep step, CancellationToken cancellationToken)
     {
         var graph = MachineGraphs.Chain(step, new GraphStep("after", "recording"));
         var worlds = new List<ReeveMachineEffects>();
@@ -58,14 +58,14 @@ public sealed class PumpedBlockMachineTests
         });
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
         var reference = new ReeveMachineEffects();
-        var run = await new MachineReferenceDriver(ReeveMachineWorlds.Build(graph, reference)).RunAsync();
+        var run = await new MachineReferenceDriver(ReeveMachineWorlds.Build(graph, reference)).RunAsync(cancellationToken: cancellationToken);
         return (cut, worlds, reference, run);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_notification_is_sent_once_by_an_uninterrupted_run_and_never_twice_by_a_world_the_harness_cut()
     {
-        var (cut, worlds, reference, run) = await RunAsync("send notification", Notify);
+        var (cut, worlds, reference, run) = await RunAsync("send notification", Notify, TestContext.Current.CancellationToken);
 
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         reference.NotificationCount.Should().Be(1);
@@ -76,7 +76,7 @@ public sealed class PumpedBlockMachineTests
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_scene_is_activated_once_by_an_uninterrupted_run_and_by_every_world_that_finishes()
     {
-        var (cut, worlds, reference, run) = await RunAsync("activate scene", Activate);
+        var (cut, worlds, reference, run) = await RunAsync("activate scene", Activate, TestContext.Current.CancellationToken);
 
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         reference.SceneCount.Should().Be(1);
@@ -87,7 +87,7 @@ public sealed class PumpedBlockMachineTests
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_raw_property_is_written_once_by_an_uninterrupted_run_and_never_twice_by_a_world_the_harness_cut()
     {
-        var (cut, worlds, reference, run) = await RunAsync("set raw property", SetRaw);
+        var (cut, worlds, reference, run) = await RunAsync("set raw property", SetRaw, TestContext.Current.CancellationToken);
 
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         reference.RawCommandCount.Should().Be(1);
@@ -100,7 +100,7 @@ public sealed class PumpedBlockMachineTests
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_camera_notification_is_sent_once_with_its_media_by_an_uninterrupted_run_and_never_twice_by_a_world_the_harness_cut()
     {
-        var (cut, worlds, reference, run) = await RunAsync("send camera notification", NotifyCamera);
+        var (cut, worlds, reference, run) = await RunAsync("send camera notification", NotifyCamera, TestContext.Current.CancellationToken);
 
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         reference.NotificationCount.Should().Be(1);
@@ -112,7 +112,7 @@ public sealed class PumpedBlockMachineTests
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task The_camera_media_links_are_the_same_in_every_world_the_harness_cut()
     {
-        var (cut, _, _, run) = await RunAsync("get camera media url", MediaUrl);
+        var (cut, _, _, run) = await RunAsync("get camera media url", MediaUrl, TestContext.Current.CancellationToken);
 
         var prefix = $"https://home.test/api/devices/{Camera:D}/camera/events/{Detection}";
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
