@@ -2,6 +2,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Tests.Egress;
@@ -507,6 +508,29 @@ public sealed class FlowTypeEndpointsTests
         var submit = () => FlowCalls.RepairSubmitAsync(rig, binding, "type-repair", "any", context: FlowCalls.RepairContext(Guid.NewGuid()));
 
         (await submit.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+    }
+
+    [Fact]
+    public async Task A_host_call_refused_inside_a_repair_step_of_the_instance_reaches_the_caller_and_the_step_is_not_run_again()
+    {
+        var asked = 0;
+        await using var rig = await PoolRig.StartAsync(beforeStart: started => started.Pair.A.Handle(
+            SceneTargets.List,
+            PoolPluginJson.Default.InstanceRef,
+            PoolPluginJson.Default.SceneListResponse,
+            (_, _, _) =>
+            {
+                Interlocked.Increment(ref asked);
+                throw new PoolCallException(PluginCallCodes.InstanceUnknown, "The binding of the call is not open at its home.");
+            }));
+        var instance = await CreateRepairInstanceAsync(rig, "alpha");
+        var binding = Guid.NewGuid();
+        await rig.OpenScopeAsync(binding, pluginTypeId: Created, subjectId: instance, facades: ["scenes"]);
+
+        var submit = () => FlowCalls.RepairSubmitAsync(rig, binding, "created-repair", "host-call", context: FlowCalls.RepairContext(instance));
+
+        (await submit.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        Volatile.Read(ref asked).Should().Be(1);
     }
 
     private static async Task<Guid> CreateRepairInstanceAsync(PoolRig rig, string value, params (string Key, string Value)[] more)

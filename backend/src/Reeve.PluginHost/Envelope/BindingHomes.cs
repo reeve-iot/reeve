@@ -7,26 +7,33 @@ internal sealed class BindingHomes
     private readonly ConcurrentDictionary<Guid, HomeKey> homes = new();
     private readonly ConcurrentDictionary<HomeKey, CancellationTokenSource> losses = new();
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> refusals = new();
+    private readonly Dictionary<Guid, Lent> lent = [];
+    private readonly object lentGate = new();
 
     public void Remember(Guid bindingId, string homeReplicaId, string? incarnation = null)
     {
         var key = new HomeKey(homeReplicaId, incarnation);
         homes[bindingId] = key;
         refusals.TryAdd(bindingId, new CancellationTokenSource());
-        if (losses.TryGetValue(key, out var source) && source.IsCancellationRequested)
-        {
-            losses.TryUpdate(key, new CancellationTokenSource(), source);
-        }
+        Revive(key);
     }
 
     public IDisposable Lend(Guid bindingId, string homeReplicaId, string? incarnation)
     {
-        if (homes.ContainsKey(bindingId))
+        var key = new HomeKey(homeReplicaId, incarnation);
+        lock (lentGate)
         {
-            return NoLoan.Instance;
+            if (lent.TryGetValue(bindingId, out var existing))
+            {
+                existing.Loans++;
+            }
+            else
+            {
+                lent[bindingId] = new Lent(key);
+            }
         }
 
-        Remember(bindingId, homeReplicaId, incarnation);
+        Revive(key);
         return new Loan(this, bindingId);
     }
 
@@ -48,19 +55,19 @@ internal sealed class BindingHomes
         refusals.TryGetValue(bindingId, out var source) ? source.Token : CancellationToken.None;
 
     public (string ReplicaId, string? Incarnation)? HomeKeyOf(Guid bindingId) =>
-        homes.TryGetValue(bindingId, out var key) ? (key.ReplicaId, key.Incarnation) : null;
+        KeyOf(bindingId) is { } key ? (key.ReplicaId, key.Incarnation) : null;
 
-    public string? HomeOf(Guid bindingId) => homes.GetValueOrDefault(bindingId)?.ReplicaId;
+    public string? HomeOf(Guid bindingId) => KeyOf(bindingId)?.ReplicaId;
 
     public CancellationToken LostOf(string home, string? incarnation = null) =>
         losses.GetOrAdd(new HomeKey(home, incarnation), _ => new CancellationTokenSource()).Token;
 
     public CancellationToken LostOfBinding(Guid bindingId) =>
-        homes.TryGetValue(bindingId, out var key) ? LostOf(key.ReplicaId, key.Incarnation) : CancellationToken.None;
+        KeyOf(bindingId) is { } key ? LostOf(key.ReplicaId, key.Incarnation) : CancellationToken.None;
 
     public void Settle(IReadOnlyDictionary<string, string> live)
     {
-        foreach (var key in homes.Values.Distinct())
+        foreach (var key in homes.Values.Concat(LentKeys()).Distinct())
         {
             losses.GetOrAdd(key, _ => new CancellationTokenSource());
         }
@@ -80,18 +87,64 @@ internal sealed class BindingHomes
         }
     }
 
-    private sealed class NoLoan : IDisposable
+    private HomeKey? KeyOf(Guid bindingId)
     {
-        public static readonly NoLoan Instance = new();
-
-        public void Dispose()
+        if (homes.TryGetValue(bindingId, out var key))
         {
+            return key;
+        }
+
+        lock (lentGate)
+        {
+            return lent.TryGetValue(bindingId, out var loaned) ? loaned.Key : null;
+        }
+    }
+
+    private HomeKey[] LentKeys()
+    {
+        lock (lentGate)
+        {
+            return [.. lent.Values.Select(loaned => loaned.Key)];
+        }
+    }
+
+    private void Revive(HomeKey key)
+    {
+        if (losses.TryGetValue(key, out var source) && source.IsCancellationRequested)
+        {
+            losses.TryUpdate(key, new CancellationTokenSource(), source);
+        }
+    }
+
+    private void Return(Guid bindingId)
+    {
+        lock (lentGate)
+        {
+            if (lent.TryGetValue(bindingId, out var loaned) && --loaned.Loans == 0)
+            {
+                lent.Remove(bindingId);
+            }
         }
     }
 
     private sealed class Loan(BindingHomes owner, Guid bindingId) : IDisposable
     {
-        public void Dispose() => owner.Forget(bindingId);
+        private int returned;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref returned, 1) == 0)
+            {
+                owner.Return(bindingId);
+            }
+        }
+    }
+
+    private sealed class Lent(HomeKey key)
+    {
+        public HomeKey Key { get; } = key;
+
+        public int Loans { get; set; } = 1;
     }
 
     private sealed record HomeKey(string ReplicaId, string? Incarnation);

@@ -231,6 +231,10 @@ public sealed record InstanceRepairSubmitRequest(Guid InstanceId, string PluginT
 
 public sealed record InstanceActionSubmitRequest(Guid InstanceId, ActionSubmitRequest Submit, StepScope Scope);
 
+public sealed record InstanceRepairStartAnswer(FlowStepAnswer? Answer);
+
+public sealed record InstanceRepairSubmitAnswer(FlowResultWire? Result);
+
 public sealed record ActionStartRequest(Guid InstanceId, string ActionId);
 
 public sealed record ActionSubmitRequest(Guid InstanceId, string ActionId, string StepId, IReadOnlyDictionary<string, JsonElement> Answers, ActionContextWire Context)

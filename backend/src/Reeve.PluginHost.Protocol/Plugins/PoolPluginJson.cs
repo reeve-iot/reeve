@@ -155,6 +155,8 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(InstanceRepairStartRequest))]
 [JsonSerializable(typeof(InstanceRepairSubmitRequest))]
 [JsonSerializable(typeof(InstanceActionSubmitRequest))]
+[JsonSerializable(typeof(InstanceRepairStartAnswer))]
+[JsonSerializable(typeof(InstanceRepairSubmitAnswer))]
 [JsonSerializable(typeof(ActionEndedRequest))]
 [JsonSerializable(typeof(ViewBuildRequest))]
 [JsonSerializable(typeof(ViewAnswer))]

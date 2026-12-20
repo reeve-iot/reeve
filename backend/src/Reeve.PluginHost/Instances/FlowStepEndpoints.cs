@@ -23,6 +23,7 @@ internal sealed class FlowStepEndpoints : IPoolInstanceEndpoints
                 RequireNamed(request.InstanceId, submit.InstanceId);
                 var flow = ActionFlowEndpoints.Find(ProviderOf(instances, request.InstanceId), submit.ActionId)
                     ?? throw new PoolCallException(PluginCallCodes.FlowUnknown, $"The instance {request.InstanceId:N} has no action flow '{submit.ActionId}'.");
+                RequireGrantOf(instances, request.InstanceId, request.Scope);
                 var own = instances.HostServicesOf(request.InstanceId)
                     ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {request.InstanceId:N} is not running in this pool.");
                 await using var step = instances.OpenStepServices(request.InstanceId, request.Scope);
@@ -44,21 +45,28 @@ internal sealed class FlowStepEndpoints : IPoolInstanceEndpoints
         handlers.Handle(
             FlowTargets.InstanceRepairStart,
             json.InstanceRepairStartRequest,
-            json.FlowStepAnswer,
+            json.InstanceRepairStartAnswer,
             (request, _, _) =>
             {
-                var flow = RepairFlowOf(instances, request.InstanceId, request.PluginTypeId, request.Start.RepairFlowId);
-                return Task.FromResult(new FlowStepAnswer(FlowAnswers.Step(flow.StartStep)));
+                var answer = RepairFlowOf(instances, request.InstanceId, request.PluginTypeId, request.Start.RepairFlowId) is { } flow
+                    ? new FlowStepAnswer(FlowAnswers.Step(flow.StartStep))
+                    : null;
+                return Task.FromResult(new InstanceRepairStartAnswer(answer));
             });
         handlers.Handle(
             FlowTargets.InstanceRepairSubmit,
             json.InstanceRepairSubmitRequest,
-            json.FlowResultWire,
+            json.InstanceRepairSubmitAnswer,
             async (request, _, cancellationToken) =>
             {
                 var submit = request.Submit;
                 RequireNamed(request.InstanceId, submit.Context.PluginInstanceId);
-                var flow = RepairFlowOf(instances, request.InstanceId, request.PluginTypeId, submit.RepairFlowId);
+                if (RepairFlowOf(instances, request.InstanceId, request.PluginTypeId, submit.RepairFlowId) is not { } flow)
+                {
+                    return new InstanceRepairSubmitAnswer(null);
+                }
+
+                RequireGrantOf(instances, request.InstanceId, request.Scope);
                 await using var step = instances.OpenStepServices(request.InstanceId, request.Scope);
                 var context = new RepairFlowContext
                 {
@@ -74,7 +82,7 @@ internal sealed class FlowStepEndpoints : IPoolInstanceEndpoints
                     request.InstanceId,
                     token => flow.SubmitAsync(submit.StepId, FlowAnswers.Answers(submit.Answers), context, token),
                     cancellationToken).ConfigureAwait(false);
-                return FlowAnswers.Result(result);
+                return new InstanceRepairSubmitAnswer(FlowAnswers.Result(result));
             });
     }
 
@@ -86,12 +94,25 @@ internal sealed class FlowStepEndpoints : IPoolInstanceEndpoints
         }
     }
 
-    private static IRepairFlow RepairFlowOf(PoolInstanceHost instances, Guid instanceId, string pluginTypeId, string repairFlowId)
+    private static void RequireGrantOf(PoolInstanceHost instances, Guid instanceId, StepScope scope)
+    {
+        if (instances.PluginTypeIdOf(instanceId) is not { } pluginTypeId)
+        {
+            throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {instanceId:N} is not running in this pool.");
+        }
+
+        if (!string.Equals(pluginTypeId, scope.Grant.PluginTypeId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {instanceId:N} is of the plugin type {pluginTypeId}, not {scope.Grant.PluginTypeId}.");
+        }
+    }
+
+    private static IRepairFlow? RepairFlowOf(PoolInstanceHost instances, Guid instanceId, string pluginTypeId, string repairFlowId)
     {
         var flows = instances.RepairFactoryOf(instanceId, pluginTypeId)?.RepairFlows;
         if (flows is null or { Count: 0 })
         {
-            throw new PoolCallException(PluginCallCodes.CapabilityMissing, $"The instance {instanceId:N} publishes no repair flows.");
+            return null;
         }
 
         return flows.FirstOrDefault(flow => string.Equals(flow.RepairFlowId, repairFlowId, StringComparison.Ordinal))

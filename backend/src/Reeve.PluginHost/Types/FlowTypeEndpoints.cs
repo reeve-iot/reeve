@@ -44,22 +44,21 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
         });
         types.Handle(handlers, FlowTargets.RepairStart, json.RepairStartRequest, json.FlowStepAnswer, async (scope, request, token) =>
         {
-            try
+            var answer = await InstanceCalls(types).CallAsync(
+                scope.SubjectId,
+                FlowTargets.InstanceRepairStart,
+                new InstanceRepairStartRequest(scope.SubjectId, scope.Type.PluginTypeId, request),
+                json.InstanceRepairStartRequest,
+                json.InstanceRepairStartAnswer,
+                null,
+                token).ConfigureAwait(false);
+            if (answer.Answer is { } started)
             {
-                return await InstanceCalls(types).CallAsync(
-                    scope.SubjectId,
-                    FlowTargets.InstanceRepairStart,
-                    new InstanceRepairStartRequest(scope.SubjectId, scope.Type.PluginTypeId, request),
-                    json.InstanceRepairStartRequest,
-                    json.FlowStepAnswer,
-                    null,
-                    token).ConfigureAwait(false);
+                return started;
             }
-            catch (PoolCallException exception) when (RunsOnTypeFactory(exception))
-            {
-                var flow = await TypeRepairFlowAsync(scope, request.RepairFlowId, token).ConfigureAwait(false);
-                return new FlowStepAnswer(FlowAnswers.Step(flow.StartStep));
-            }
+
+            var flow = await TypeRepairFlowAsync(scope, request.RepairFlowId, token).ConfigureAwait(false);
+            return new FlowStepAnswer(FlowAnswers.Step(flow.StartStep));
         });
         types.Handle(handlers, FlowTargets.RepairSubmit, json.RepairSubmitRequest, json.FlowResultWire, async (scope, request, token) =>
         {
@@ -68,33 +67,32 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
                 throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding subject {scope.SubjectId:N} is not the instance {request.Context.PluginInstanceId:N}");
             }
 
-            try
+            var answer = await InstanceCalls(types).CallAsync(
+                scope.SubjectId,
+                FlowTargets.InstanceRepairSubmit,
+                new InstanceRepairSubmitRequest(scope.SubjectId, scope.Type.PluginTypeId, request, types.StepScopeOf(scope)),
+                json.InstanceRepairSubmitRequest,
+                json.InstanceRepairSubmitAnswer,
+                null,
+                token).ConfigureAwait(false);
+            if (answer.Result is { } ran)
             {
-                return await InstanceCalls(types).CallAsync(
-                    scope.SubjectId,
-                    FlowTargets.InstanceRepairSubmit,
-                    new InstanceRepairSubmitRequest(scope.SubjectId, scope.Type.PluginTypeId, request, types.StepScopeOf(scope)),
-                    json.InstanceRepairSubmitRequest,
-                    json.FlowResultWire,
-                    null,
-                    token).ConfigureAwait(false);
+                return ran;
             }
-            catch (PoolCallException exception) when (RunsOnTypeFactory(exception))
+
+            var flow = await TypeRepairFlowAsync(scope, request.RepairFlowId, token).ConfigureAwait(false);
+            var context = new RepairFlowContext
             {
-                var flow = await TypeRepairFlowAsync(scope, request.RepairFlowId, token).ConfigureAwait(false);
-                var context = new RepairFlowContext
-                {
-                    FlowId = request.Context.FlowId,
-                    UserId = request.Context.UserId,
-                    PluginInstanceId = request.Context.PluginInstanceId,
-                    RepairFlowId = request.RepairFlowId,
-                    IssueId = request.Context.IssueId,
-                    PriorStepAnswers = FlowAnswers.Prior(request.Context.PriorStepAnswers),
-                    HostServices = scope.HostServices,
-                };
-                var result = await flow.SubmitAsync(request.StepId, FlowAnswers.Answers(request.Answers), context, token).ConfigureAwait(false);
-                return FlowAnswers.Result(result);
-            }
+                FlowId = request.Context.FlowId,
+                UserId = request.Context.UserId,
+                PluginInstanceId = request.Context.PluginInstanceId,
+                RepairFlowId = request.RepairFlowId,
+                IssueId = request.Context.IssueId,
+                PriorStepAnswers = FlowAnswers.Prior(request.Context.PriorStepAnswers),
+                HostServices = scope.HostServices,
+            };
+            var result = await flow.SubmitAsync(request.StepId, FlowAnswers.Answers(request.Answers), context, token).ConfigureAwait(false);
+            return FlowAnswers.Result(result);
         });
         types.Handle(handlers, FlowTargets.ActionSubmit, json.ActionSubmitRequest, json.FlowResultWire, async (scope, request, token) =>
         {
@@ -120,9 +118,6 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
 
     private static IInstanceCalls InstanceCalls(PoolTypeHost types) =>
         types.InstanceCalls ?? throw new InvalidOperationException("The type host has no route to the instance grains.");
-
-    private static bool RunsOnTypeFactory(PoolCallException exception) =>
-        exception.Code is PluginCallCodes.InstanceUnknown or PluginCallCodes.CapabilityMissing;
 
     private static async Task<IRepairFlow> TypeRepairFlowAsync(PoolTypeScope scope, string repairFlowId, CancellationToken cancellationToken)
     {
