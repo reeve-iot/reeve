@@ -116,6 +116,19 @@ public sealed class ObserverHostCallerTests
     }
 
     [Fact]
+    public async Task Every_host_call_names_the_pool_process_that_sends_it()
+    {
+        var observer = new ScriptedObserver((_, _) => Task.FromResult<CallResult>(new CallResult.Ok(EmptyAnswer)));
+        var caller = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System, "silo-a");
+        var anonymous = new ObserverHostCaller(new FixedObservers(observer), new BindingHomes(), TimeProvider.System);
+
+        await Ping(caller, new PoolCallOptions());
+        await Ping(anonymous, new PoolCallOptions());
+
+        observer.Calls.Select(call => call.Caller).Should().Equal("silo-a", null);
+    }
+
+    [Fact]
     public async Task The_host_call_carries_the_binding_the_target_and_the_request_as_json()
     {
         var bound = Guid.NewGuid();

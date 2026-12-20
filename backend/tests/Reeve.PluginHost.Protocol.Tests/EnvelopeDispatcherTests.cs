@@ -198,5 +198,64 @@ public sealed class EnvelopeDispatcherTests
         third.Should().BeOfType<EnvelopeOutcome.Ok>();
     }
 
+    [Fact]
+    public async Task Every_calling_process_has_a_concurrency_budget_of_its_own_and_a_process_that_is_done_leaves_no_entry()
+    {
+        var release = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new SemaphoreSlim(0);
+        handlers.Handle("a.target", (_, _, _) =>
+        {
+            entered.Release();
+            return release.Task;
+        });
+        var dispatcher = new EnvelopeDispatcher(handlers, clock, NullLogger.Instance, 2);
+        var first = dispatcher.RunAsync(From("silo-a"), Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None);
+        var second = dispatcher.RunAsync(From("silo-a"), Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None);
+        var elsewhere = dispatcher.RunAsync(From("silo-b"), Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None);
+        for (var index = 0; index < 3; index++)
+        {
+            await entered.WaitAsync(TimeSpan.FromSeconds(60));
+        }
+
+        var over = await dispatcher.RunAsync(From("silo-a"), Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None);
+        dispatcher.InFlightOf("silo-a").Should().Be(2);
+        dispatcher.InFlightOf("silo-b").Should().Be(1);
+        release.SetResult(JsonSerializer.SerializeToElement(1));
+        await Task.WhenAll(first, second, elsewhere);
+
+        over.Should().BeOfType<EnvelopeOutcome.Failed>().Which.Code.Should().Be(PoolCallCodes.Busy);
+        dispatcher.TrackedCallers.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_slot_is_freed_when_the_handler_fails_is_cancelled_or_runs_out_of_time()
+    {
+        handlers.Handle("fails", (_, _, _) => throw new InvalidOperationException("boom"));
+        handlers.Handle("waits", async (_, _, token) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return default;
+        });
+        var dispatcher = new EnvelopeDispatcher(handlers, clock, NullLogger.Instance, 1);
+        using var cancel = new CancellationTokenSource();
+
+        var failed = await dispatcher.RunAsync(new PoolRequestContext("fails", Meta("silo-a")), Encoding.UTF8.GetBytes("{}"), null, CancellationToken.None);
+        var cancelled = dispatcher.RunAsync(new PoolRequestContext("waits", Meta("silo-a")), Encoding.UTF8.GetBytes("{}"), null, cancel.Token);
+        await cancel.CancelAsync();
+        await ((Func<Task>)(() => cancelled)).Should().ThrowAsync<OperationCanceledException>();
+        var timed = dispatcher.RunAsync(new PoolRequestContext("waits", Meta("silo-a")), Encoding.UTF8.GetBytes("{}"), TimeSpan.FromSeconds(5), CancellationToken.None);
+        clock.Advance(TimeSpan.FromSeconds(6));
+        var expired = await timed;
+
+        failed.Should().BeOfType<EnvelopeOutcome.Failed>().Which.Code.Should().Be(PoolCallCodes.HandlerFailed);
+        expired.Should().BeOfType<EnvelopeOutcome.Failed>().Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        dispatcher.InFlightOf("silo-a").Should().Be(0);
+        dispatcher.TrackedCallers.Should().Be(0);
+    }
+
+    private static PoolRequestContext From(string caller) => new("a.target", Meta(caller));
+
+    private static Dictionary<string, string> Meta(string caller) => new() { [PoolRequestMeta.Caller] = caller };
+
     private EnvelopeDispatcher Dispatcher() => new(handlers, clock, NullLogger.Instance);
 }

@@ -149,6 +149,61 @@ public sealed class PoolHostObserverTests
     }
 
     [Fact]
+    public async Task Every_calling_pool_process_has_the_inbound_limit_to_itself_and_a_process_beyond_its_limit_is_the_only_one_answered_busy()
+    {
+        var limit = PoolCallLimits.MaxConcurrentInbound;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new SemaphoreSlim(0);
+        var observer = Observer(async (_, _) =>
+        {
+            entered.Release();
+            await release.Task;
+        });
+        var binding = Bind(PooledBindingKind.Instance, Guid.NewGuid());
+        HostCall From(string? process) => new(binding.BindingId, Probe, Payload(binding.SubjectId), null, null, process);
+        var pending = new[] { "silo-a", "silo-b", "silo-c" }
+            .SelectMany(process => Enumerable.Range(0, limit).Select(_ => observer.HostCall(From(process))))
+            .ToList();
+        for (var index = 0; index < 3 * limit; index++)
+        {
+            await entered.WaitAsync(TimeSpan.FromSeconds(60));
+        }
+
+        var over = await observer.HostCall(From("silo-b"));
+        var unnamed = observer.HostCall(From(null));
+        await entered.WaitAsync(TimeSpan.FromSeconds(60));
+        release.SetResult();
+        await Task.WhenAll(pending);
+        await unnamed;
+
+        over.Should().BeOfType<CallResult.Failed>().Which.Fault.Code.Should().Be(PoolCallCodes.Busy);
+        pending.Select(task => task.Result).Should().AllBeOfType<CallResult.Ok>();
+        observer.TrackedCallers.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_calling_process_that_is_gone_leaves_no_entry_once_its_calls_have_ended_cancelled_or_failed()
+    {
+        var observer = Observer(async (_, token) => await Task.Delay(Timeout.InfiniteTimeSpan, token));
+        var binding = Bind(PooledBindingKind.Instance, Guid.NewGuid());
+        using var gone = new CancellationTokenSource();
+        var pending = Enumerable.Range(0, 5)
+            .Select(_ => observer.HostCall(new HostCall(binding.BindingId, Probe, Payload(binding.SubjectId), null, null, "silo-gone"), gone.Token))
+            .ToList();
+        await Task.Yield();
+        observer.InFlightOf("silo-gone").Should().BeGreaterThan(0);
+
+        await gone.CancelAsync();
+        foreach (var call in pending)
+        {
+            await ((Func<Task>)(() => call)).Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        observer.InFlightOf("silo-gone").Should().Be(0);
+        observer.TrackedCallers.Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_host_call_whose_payload_is_larger_than_one_call_is_refused_before_any_endpoint_runs()
     {
         var observer = Observer();

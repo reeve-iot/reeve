@@ -86,7 +86,7 @@ admitted:
 | The type id, digest, path and offset of a plugin file call | A type id of at most 512 characters, a digest of 64 lowercase hexadecimal characters, a path of at most 512 characters that is one of the list's, an offset within the listed size; a read returns at most 256 KiB; the digest must be the one of the build this replica holds of the type, asked by the pool the type is assigned to, else `plugin_files_not_offered`; the pool itself refuses a list whose digest is not the one its spec names; neither call names or answers a directory of the host | `PluginFilesHostEndpoints`, `PoolPluginFiles`, `PluginFilesLimits` |
 | The meters a pool declares | At most 256 meters net of the emptied ones and at most 1024 instruments net of the completed ones, names, units, descriptions, tags, series and buckets within the limits of `MetricsWireLimits`; a mirror lives until its pool replica leaves the registry | `MirroredMeters`, `PooledPluginMeters` |
 | The size of a call | At most 1 MiB, else `request_too_large` or `response_too_large` | `PoolPayloadLimits` |
-| The host calls it makes at once | At most 64 are handled, the next is answered `busy` | `PoolCallLimits.MaxConcurrentInbound` |
+| The host calls it makes at once | At most 64 are handled for each pool process (silo), the next from that process is answered `busy`; a call that names no process, as an older pool sends it, shares one count of 64 | `PoolCallLimits.MaxConcurrentInbound` |
 | The shape of a payload | A record that does not match its type is answered `malformed_request` and no handler runs | `EnvelopeDispatcher`, the serializer contexts of the protocol library |
 
 Four things the backend takes on trust without a bound:

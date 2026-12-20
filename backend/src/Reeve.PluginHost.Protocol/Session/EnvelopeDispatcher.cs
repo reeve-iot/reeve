@@ -7,7 +7,11 @@ public sealed partial class EnvelopeDispatcher(PoolHandlerRegistry handlers, Tim
 {
     private const string HandlerFailedMessage = "The handler failed.";
 
-    private int running;
+    private readonly InboundSlots slots = new(maxConcurrent);
+
+    public int TrackedCallers => slots.Tracked;
+
+    public int InFlightOf(string? caller) => slots.InFlight(caller);
 
     public async Task<EnvelopeOutcome> RunAsync(PoolRequestContext context, ReadOnlyMemory<byte> payload, TimeSpan? deadline, CancellationToken cancellationToken)
     {
@@ -21,19 +25,19 @@ public sealed partial class EnvelopeDispatcher(PoolHandlerRegistry handlers, Tim
             return EnvelopeOutcome.Failed.Of(PoolCallCodes.TargetUnknown, $"No handler is registered for '{context.Target}'.");
         }
 
-        if (Interlocked.Increment(ref running) > maxConcurrent)
+        switch (slots.Enter(context.Meta.GetValueOrDefault(PoolRequestMeta.Caller)))
         {
-            Interlocked.Decrement(ref running);
-            return EnvelopeOutcome.Failed.Of(PoolCallCodes.Busy, busyMessage);
-        }
+            case InboundSlots.InboundAdmission.Taken taken:
+                using (taken)
+                {
+                    return await RunLimitedAsync(handler, context, payload, deadline, cancellationToken).ConfigureAwait(false);
+                }
 
-        try
-        {
-            return await RunLimitedAsync(handler, context, payload, deadline, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            Interlocked.Decrement(ref running);
+            case InboundSlots.InboundAdmission.Full:
+                return EnvelopeOutcome.Failed.Of(PoolCallCodes.Busy, busyMessage);
+
+            default:
+                throw new InvalidOperationException("The inbound admission is not a known case.");
         }
     }
 
