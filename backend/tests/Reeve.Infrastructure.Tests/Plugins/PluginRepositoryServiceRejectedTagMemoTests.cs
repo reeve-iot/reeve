@@ -443,6 +443,177 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
         ManifestInvalidWarnings.Should().Be(2);
     }
 
+    private static readonly string RetiredManifest = UndeclaredManifest.Replace(
+        "\"displayName\"", $"\"signature\": \"{Convert.ToBase64String(new byte[64])}\", \"displayName\"", StringComparison.Ordinal);
+
+    private void RegistryOffers(string newestManifest, params string[] retiredTags) =>
+        RegistryTags([("2.1.0", newestManifest), .. retiredTags.Select(tag => (tag, RetiredManifest))]);
+
+    private void RegistryTags(params (string Tag, string Manifest)[] tags)
+    {
+        ociClient.ListTagsAsync(Slug, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(tags.Select(t => t.Tag).ToArray());
+        foreach (var (tag, manifest) in tags)
+            ociClient.GetPluginDescriptorAsync($"{Slug}:{tag}", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+                .Returns(Descriptor(manifest, manifest == RetiredManifest ? DigestB : DigestA));
+    }
+
+    private IEnumerable<(LogLevel Level, string Message)> RetiredWarnings => logger.Entries.Where(e =>
+        e.Level == LogLevel.Warning && e.Message.Contains("signature_retired", StringComparison.Ordinal));
+
+    [Fact]
+    public async Task Old_tags_signed_before_the_sdk_split_do_not_warn_while_the_installed_and_newest_releases_are_valid()
+    {
+        RegistryOffers(ValidManifest, "2.0.0", "1.1.0");
+        db.PluginInstallations.Add(new PluginInstallation(repoId, "matter", "2.1.0", actorId, Now));
+        await db.SaveChangesAsync();
+
+        await SyncAsync();
+
+        RetiredWarnings.Should().BeEmpty();
+        logger.Entries.Should().Contain(e => e.Level == LogLevel.Debug && e.Message.Contains("2.0.0, 1.1.0", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_installed_release_signed_before_the_sdk_split_is_named_in_a_warning_apart_from_the_old_tags()
+    {
+        RegistryOffers(ValidManifest, "2.0.0", "1.1.0");
+        db.PluginInstallations.Add(new PluginInstallation(repoId, "matter", "2.0.0", actorId, Now));
+        await db.SaveChangesAsync();
+
+        await SyncAsync();
+
+        var warning = RetiredWarnings.Should().ContainSingle().Subject.Message;
+        warning.Should().Contain("1 tag(s)").And.Contain("2.0.0").And.NotContain("1.1.0");
+    }
+
+    [Fact]
+    public async Task A_newest_release_signed_before_the_sdk_split_warns_even_when_nothing_is_installed()
+    {
+        RegistryOffers(RetiredManifest, "2.0.0");
+
+        await SyncAsync();
+
+        var warning = RetiredWarnings.Should().ContainSingle().Subject.Message;
+        warning.Should().Contain("2.1.0").And.NotContain("2.0.0");
+    }
+
+    [Fact]
+    public async Task A_version_a_grant_holds_as_installed_warns_when_it_is_signed_before_the_sdk_split()
+    {
+        RegistryOffers(ValidManifest, "2.0.0", "1.1.0");
+        db.PluginGrants.Add(new PluginGrant(repoId, "matter", [], [], [], Now, installedVersion: "2.0.0"));
+        await db.SaveChangesAsync();
+
+        await SyncAsync();
+
+        RetiredWarnings.Should().ContainSingle().Which.Message.Should().Contain("2.0.0").And.NotContain("1.1.0");
+    }
+
+    [Fact]
+    public async Task The_target_of_a_pending_update_warns_when_it_is_signed_before_the_sdk_split()
+    {
+        RegistryOffers(ValidManifest, "2.0.0", "1.1.0");
+        var grant = new PluginGrant(repoId, "matter", [], [], [], Now, installedVersion: "2.1.0");
+        grant.SetGrantsForUpdate([], [], [], "2.0.0", Now);
+        db.PluginGrants.Add(grant);
+        await db.SaveChangesAsync();
+
+        await SyncAsync();
+
+        RetiredWarnings.Should().ContainSingle().Which.Message.Should().Contain("2.0.0").And.NotContain("1.1.0");
+    }
+
+    [Fact]
+    public async Task A_v_prefixed_tag_matches_the_installed_version_written_without_the_prefix()
+    {
+        RegistryTags(("v2.1.0", ValidManifest), ("v2.0.0", RetiredManifest), ("v1.1.0", RetiredManifest));
+        db.PluginInstallations.Add(new PluginInstallation(repoId, "matter", "2.0.0", actorId, Now));
+        await db.SaveChangesAsync();
+
+        await SyncAsync();
+
+        RetiredWarnings.Should().ContainSingle().Which.Message.Should().Contain("v2.0.0").And.NotContain("v1.1.0");
+    }
+
+    [Fact]
+    public async Task A_retired_prerelease_is_not_the_newest_release_while_a_stable_release_exists()
+    {
+        RegistryTags(("2.1.0", ValidManifest), ("3.0.0-rc.1", RetiredManifest));
+
+        await SyncAsync();
+
+        RetiredWarnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_retired_prerelease_is_the_newest_release_when_the_repository_offers_no_stable_one()
+    {
+        RegistryTags(("3.0.0-rc.1", RetiredManifest), ("3.0.0-beta.1", RetiredManifest));
+
+        await SyncAsync();
+
+        var warning = RetiredWarnings.Should().ContainSingle().Which.Message;
+        warning.Should().Contain("3.0.0-rc.1").And.NotContain("3.0.0-beta.1");
+    }
+
+    [Fact]
+    public async Task The_newest_release_is_taken_from_the_tags_the_owning_index_offers()
+    {
+        RegistryTags(("2.1.0", ValidManifest), ("2.0.0", RetiredManifest));
+        await OwnByIndexAsync(($"{Slug}:2.0.0", "2.0.0", false));
+
+        await SyncAsync();
+
+        RetiredWarnings.Should().ContainSingle().Which.Message.Should().Contain("2.0.0");
+    }
+
+    private const string GitHubSlug = "owner/matter";
+
+    private sealed class GitHubStub(Dictionary<string, string> manifests) : System.Net.Http.HttpMessageHandler
+    {
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var url = request.RequestUri!.ToString();
+            var body = url.Contains("/releases", StringComparison.Ordinal)
+                ? "[" + string.Join(",", manifests.Keys.Select(version =>
+                    $"{{\"tag_name\":\"v{version}\",\"assets\":[{{\"name\":\"reeve-plugin.json\",\"url\":\"https://api.github.com/assets/{version}/manifest\"}},{{\"name\":\"Matter.dll\",\"url\":\"https://api.github.com/assets/{version}/dll\"}}]}}")) + "]"
+                : manifests.First(entry => url.Contains($"/assets/{entry.Key}/", StringComparison.Ordinal)).Value;
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage { Content = new System.Net.Http.StringContent(body) });
+        }
+    }
+
+    private async Task<List<(LogLevel Level, string Message)>> SyncGitHubAsync(Dictionary<string, string> manifests, string? installedVersion)
+    {
+        var githubRepoId = Guid.NewGuid();
+        db.PluginRepositories.Add(new PluginRepository(
+            githubRepoId, GitHubSlug, "Matter", null, true, PluginRepositoryProvider.GitHub, actorId, DateTimeOffset.UnixEpoch));
+        if (installedVersion is not null)
+            db.PluginInstallations.Add(new PluginInstallation(githubRepoId, "matter", installedVersion, actorId, Now));
+        await db.SaveChangesAsync();
+        var factory = Substitute.For<System.Net.Http.IHttpClientFactory>();
+        factory.CreateClient("github").Returns(_ => new System.Net.Http.HttpClient(new GitHubStub(manifests)) { BaseAddress = new Uri("https://api.github.com") });
+
+        await CreateService(factory).SyncInternalAsync(githubRepoId, actorId, CancellationToken.None);
+
+        return logger.Entries.Where(e => e.Message.Contains("manifest invalid", StringComparison.Ordinal)).ToList();
+    }
+
+    [Fact]
+    public async Task A_provider_release_signed_before_the_sdk_split_logs_at_Debug_when_it_is_neither_installed_nor_the_newest()
+    {
+        var invalid = await SyncGitHubAsync(new() { ["2.1.0"] = ValidManifest, ["1.1.0"] = RetiredManifest }, installedVersion: "2.1.0");
+
+        invalid.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Debug);
+    }
+
+    [Fact]
+    public async Task A_provider_release_signed_before_the_sdk_split_warns_when_it_is_installed()
+    {
+        var invalid = await SyncGitHubAsync(new() { ["2.1.0"] = ValidManifest, ["1.1.0"] = RetiredManifest }, installedVersion: "1.1.0");
+
+        invalid.Should().ContainSingle().Which.Should().Match<(LogLevel Level, string Message)>(e => e.Level == LogLevel.Warning && e.Message.Contains("1.1.0"));
+    }
+
     private static string WithDeclaration(string manifestJson, string section) =>
         manifestJson.Replace("\"displayName\"", $"\"declared\": {section}, \"displayName\"", StringComparison.Ordinal);
 
@@ -518,14 +689,14 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
             => Entries.Add((logLevel, formatter(state, exception)));
     }
 
-    private PluginRepositoryService CreateService()
+    private PluginRepositoryService CreateService(System.Net.Http.IHttpClientFactory? httpClientFactory = null)
     {
         var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
         {
             AllowedHosts = [OciHost],
         }));
-        var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
+        var httpFactory = httpClientFactory ?? Substitute.For<System.Net.Http.IHttpClientFactory>();
 
         return new PluginRepositoryService(
             db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),

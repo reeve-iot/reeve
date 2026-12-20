@@ -50,13 +50,6 @@ Upgrading:
     bound by `Cluster:ActionTimeBudget` less 2 s; when it does not finish it answers `409 pool_delete_timed_out`, and
     the silos of a pool that keep changing their rows answer `409 pool_cluster_busy`. Delete the pool again in both
     cases.
-  - **A pooled plugin's log lines are in the pool's own log.** The pool writes them to its output under the plugin's
-    category (`Plugin.<plugin type id>.<subject id>`) instead of sending them to the backend, so read them in the log of
-    the pool's workload, shown in the UI's workload logs (for a Manual pool, in the output of the container where you
-    run it), and not in the backend's log. The lines of a trigger and of a block moved from
-    `WorkflowTrigger.<plugin type id>` and `WorkflowBlock.<plugin type id>` to that category. The pool drops a line when
-    its console queue is full. The backend's secret masking does not apply to them: a plugin that logs a secret has a
-    bug ([observability](docs/operations/observability.md#secret-masking)).
   - **A pooled plugin's device state feeds are served by the pool.** The queue and the handler of a feed subscription
     run in the pool, and every backend replica sends the states it ingests straight to the instance's grain, so a slow
     handler holds no place of the instance's calls from the backend. Each backend sends every state it ingests to each
@@ -75,13 +68,67 @@ Upgrading:
   - **Limits of this model.** A pool runs as one process, a long backend outage freezes a pool's membership, an
     instance can briefly run twice during a membership change, and a revoked pool ends on its next call
     ([known limitations](docs/architecture/security/known-limitations.md#operational-limitations)).
-  - A workload frame dropped while its plugin pool is not connected is logged at Warning, not Error, and the resync
-    after the pool returns recovers it; every other failure still logs at Error.
+
+## [1.5.1] - 2026-12-17
+
+Upgrading from 1.5.0:
+
+- **A full stop.** `ReeveRollFrom` is 1.5.1, this release's own core, because the workloads library 1.11.0 changes the
+  spec hash of every workload and the roll across 1.5.0 and 1.5.1 was not proven: stop every replica and start the fleet
+  on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). With Helm, set
+  `cluster.fullStopUpgrade: true` for this upgrade.
+- Every workload (the plugin pools, the Matter bridge, the media plane and the adapters) restarts once on upgrade to gain
+  the identity labels `reeve-iot.dev/workload` and `reeve-iot.dev/module`.
+- A workload attached through a slot of `operatorNetwork` and an instance parked on 1.5.0 are covered in the
+  [upgrading notes](docs/operations/upgrading.md#the-workloads-library-is-1110) (the slot and `operatorNetwork`, and the
+  recovery of parked instances).
+
+### Fixed
+
+- **A workload attached through a network slot no longer parks.** With `network.mode` set to `operatorNetwork`, a
+  deploy that fills only an attachment slot (the media plane's `camerasNetwork`, the Matter bridge's `lanNetwork`) is
+  accepted, its network is pinned and consented under that name, and the parameter edit gate judges the same names. A
+  slot filled under another network mode is still not applied and shows a degradation.
+- A workload frame dropped because its pooled call was refused while the cluster changes is logged at Warning, not
+  Error: the plugin instance no longer runs in the pool or the replica no longer hosts it (a plugin roll or an
+  instance restart, recovered by the resync that follows), the replicas run different builds or did not take the call
+  (a backend rolling upgrade, until the upgrade finishes; System status flags mixed builds), or the host replica is
+  fenced (until it is readmitted). Observation delivery, checkpoint creation and restore follow the same rule, and
+  every other failure still logs at Error.
+- A plugin repository sync, and the signing-key revalidation, warn about a release signed before the SDK split
+  (`signature_retired`) only when that release is installed, is the target of a pending update or is the newest the
+  repository offers (the newest stable release, or the newest prerelease when there is no stable one). The other tags
+  and version directories are logged at Debug, because there is nothing to act on.
+
+### Changed
+
+- **The workloads library is 1.11.0.** Every Kubernetes resource of a workload carries the labels
+  `reeve-iot.dev/workload` and `reeve-iot.dev/module`, so a network policy can select a workload
+  ([network policy](docs/operations/deployment.md#network-policy)). Every workload is applied again once on upgrade to
+  gain them, so each restarts once.
+
+## [1.5.0] - 2026-12-17
+
+Upgrading from 1.4.x:
+
+- **A full stop.** `ReeveRollFrom` is 1.5.0, this release's own core, so no 1.4 build serves beside it: stop every
+  replica and start the fleet on this release ([the full stop](docs/operations/upgrading.md#the-full-stop)). Coming from
+  a 1.5.0 prerelease is a full stop as well. The request of `plugin.pool-type-forward` changed: a forwarded block
+  execution carries the run's owner, its execution and the script trigger chain, so that the backend that hosts a pool
+  serves the script host to the run there.
+- The images carry the tags `1.5.0`, `1.5` and `1`, and `latest` moves to 1.5.0.
 - **Remove `Managed:WorkloadOrchestrator:AllowUnpinnedImages`.** The setting no longer exists. A declaration that
   still names it is refused with "AllowUnpinnedImages was removed in 1.5.0 and has no effect; delete the key", and the
   version already applied keeps serving until the key is deleted. The selection endpoint ignores an
   `allowUnpinnedImages` field, so dropping it from a script is optional
   ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1100)).
+- **A pooled plugin's log lines are in the pool's own log.** The pool writes them to its output under the plugin's
+  category (`Plugin.<plugin type id>.<subject id>`) instead of sending them to the backend, so read them in the log of
+  the pool's workload, shown in the UI's workload logs (for a Manual pool, in the output of the container where you run
+  it), and not in the backend's log. The lines of a trigger and of a block moved from `WorkflowTrigger.<plugin type id>`
+  and `WorkflowBlock.<plugin type id>` to that category. The pool drops a line when its console queue is full. The backend's secret masking no
+  longer applies to them: a plugin that logs a secret has a bug
+  ([observability](docs/operations/observability.md#secret-masking)).
 - **Install the C# Script plugin before you rely on scripts.** The backend no longer ships the C# Script block; a
   workflow that holds it does not start until the plugin `csharp-script` is installed from the plugin catalogue
   ([breaking changes for scripts](#breaking-changes-for-scripts),
@@ -183,6 +230,8 @@ Upgrading:
 - **Breaking:** HTTP goes through the plugin's outbound egress: `CreateHttpClient` needs the plugin's `http.outbound`
   grant, `GuardEgress` has no effect, and the operator's egress configuration decides what a script reaches.
 - **Breaking:** the `Reeve.Api.Contracts` types are not available to a script.
+- **Breaking:** in a forwarded block execution, a workflow the script triggers is bounded by the forward's budget of
+  five minutes.
 
 ### Added
 
@@ -192,10 +241,12 @@ Upgrading:
 - **C# scripts in a plugin pool.** A native plugin of type `csharp-script` may register the block `CSharpScript` when
   its block is privileged and C# scripting is on. Its scripts get the script host when the plugin holds
   `workflows.script-host`: every call acts as the workflow owner in the run's execution, `Time` reads the backend's
-  clock, `TriggerWorkflowAsync` waits without a deadline of its own, and a block of the type in a workflow a script started fails
+  clock, `TriggerWorkflowAsync` waits without a deadline of its own (an execution forwarded to the backend that hosts
+  the pool ends with the forward's five-minute budget), and a block of the type in a workflow a script started fails
   with `plugin-block-nested-places-taken` when all 16 places of the type, or all 32 block places the types share, are
-  taken. The script host serves a block execution in the pool as the same owner, and a workflow it
-  triggers starts on the replica that took the run ([plugins](docs/architecture/plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)).
+  taken. An execution forwarded to the
+  backend that hosts the pool carries its run, so the script host serves it there as the same owner, and a workflow it
+  triggers starts there ([plugins](docs/architecture/plugins.md#a-script-block-of-a-pooled-type-reaches-the-host-as-the-runs-owner)).
 - **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
   and stop, removal that keeps the data by default, and boot-time enforcement. A type may be single per installation,
   and a plugin with an application type's id gets no instance ([applications](docs/architecture/applications.md)).
@@ -248,6 +299,16 @@ Upgrading:
   (`Reeve.PluginAbstractions.CSharpScriptEnvironment`). A `Device` or `Room` port value is the SDK's `DeviceRef` or
   `RoomRef`, which a script can name; its JSON form is still the id string, and an id that is not in the canonical `D`
   form is refused.
+- On a clustered host, a call for a pool another replica hosts (a device command, a block, an alert, an assignment, a
+  flow start) finds the host by the pool's host key in PostgreSQL instead of the status reports, so it reaches a pool
+  that moved within the 2 to 4 s its key takes to follow, not one or two status intervals later, and a pool without a
+  host answers `not_pool_host` after a 2 s wait instead of waiting for the reports to go stale. While PostgreSQL cannot be read
+  such a call ends without running ([requests between replicas](docs/architecture/cluster.md#requests-between-replicas)).
+- On a clustered host, the run of a trigger fire and a debug run start at the replica that hosts the pools of their
+  pooled blocks, blocks of called workflows included, when another replica hosts all of them, so those blocks run
+  without a forward per execution. A host that declines or does not take the start leaves the run where it was asked;
+  each block call still goes to its pool's host by itself, so a type that moves while a run goes still completes
+  ([the run start](docs/architecture/cluster.md#a-workflow-run-starts-at-the-host-of-its-pools)).
 - The media plane's read timeout and hardware encoder are parameters of the deployed plane, which every replica reads,
   instead of backend settings; `Cameras:MediaPlane` keeps only `ViewerStunUrls`, `IngestAddress`, `PathReadyWait`,
   `IngestCandidateGrace` and `IngestCapacity` ([backend settings](docs/reference/media-plane.md#backend-settings)).
@@ -276,6 +337,9 @@ Upgrading:
 
 ### Fixed
 
+- A workload frame dropped while its plugin pool restarts is logged at Warning, not Error: a dispatch or an observation
+  call that failed because no replica hosts the pool or the pool is not connected is recovered by the resync after the
+  pool returns, and every other failure still logs at Error.
 - `POST /api/workflows/{id}/execute` answered 500, and the host logged an error, for a run cancelled while a block ran
   and for a run its own timeout stopped. A cancelled run now stops within one heartbeat and answers 499 while the
   request is open, a timed-out run answers 200 with an empty body like a failed run, and a trigger run that ended either
@@ -285,6 +349,9 @@ Upgrading:
 - A workflow expression's `${now}` and its fields read the backend's clock, in a run and in the expression preview,
   through ReeveWorkflow 1.4.0 (`@reeve-iot/workflow-*` 1.4.0 in the web app). They read the system clock, so the
   end-to-end test clock did not reach them.
+- After the host of a plugin pool moved on a clustered backend, a workload session held by the former host had its
+  device frames dropped and its devices stayed Offline. The former host now resolves the frames of the instance again
+  when its own start ends not hosting the pool, and asks its sessions to reconnect when the new host starts the instance.
 - A script that catches the failure of a `Host` call no longer leaves an error entry on the backend for it: the
   facades logged every caller's error as `host_failed` at Error. A device adapter that does not answer in time is
   logged at Warning, and an unexpected failure still at Error.
@@ -292,6 +359,40 @@ Upgrading:
   `block-output-type-mismatch` when the value does not read as that type, and says that a script which ignores its
   `CancellationToken` keeps running in the pool after a timeout or a cancel until the pool restarts.
 - **Publishing an application's ports.** The workloads library is 1.9.1. A workload's reserved parameters (`network.externalService`, `network.loadBalancerIP`, `network.externalTrafficPolicy`, `network.serviceAnnotations`, `nodeSelector`, the resource overrides and host ports) were dropped before they were stored, so a media plane deployed with `network.externalService` got no external Service. They are stored and applied now.
+- `--cluster-skip list` no longer reads the skips of a draining member: it lists them from the freshest running member only.
+
+## [1.5.0-rc.3] - 2026-12-17
+
+The third prerelease of 1.5.0, for testing. It is not meant for production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.5.0-rc.3/CHANGELOG.md#unreleased)
+  lists.
+- A pooled plugin's log lines are written in the pool's own log, not the backend's, and the backend's secret masking no
+  longer applies to them.
+- The "Allow unpinned images" switch is gone: Reeve's application images follow the backend's version tag. A
+  `Managed:WorkloadOrchestrator:AllowUnpinnedImages` key left in the configuration is refused; delete it.
+- Against 1.5.0-rc.2 it removes the allow-unpinned-images switch (workloads library 1.10.0), writes a pooled plugin's
+  log in the pool, logs a workload frame dropped while its plugin pool has no host at Warning instead of Error, and
+  lists cluster skips only from running members.
+- Everything the 1.5.0-rc.1 section below says holds for this build. Moving from 1.5.0-rc.2 to it is a full stop:
+  `ReeveRollFrom` is 1.5.0 and a prerelease is built with an empty window, so a 1.5.0-rc.2 replica never runs beside
+  this build. Stop every replica, then start them on this build.
+- The images carry only the tag `1.5.0-rc.3`, and `latest` stays on 1.4.2.
+
+## [1.5.0-rc.2] - 2026-12-17
+
+The second prerelease of 1.5.0, for testing. It is not meant for production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.5.0-rc.2/CHANGELOG.md#unreleased)
+  lists.
+- Against 1.5.0-rc.1 it stores and applies a workload's port publishing parameters (workloads library 1.9.1), turns
+  `AllowUnpinnedImages` on when nothing is configured, raises a script's `Host` caller errors without an error log,
+  keeps a workload session's devices online after a plugin pool's host moves on a clustered backend, and answers a
+  cancelled or timed-out workflow execute with 499 or 200 instead of 500 (ReeveWorkflow 1.5.0).
+- Everything the 1.5.0-rc.1 section below says holds for this build. Moving from 1.5.0-rc.1 to it is a full stop:
+  `ReeveRollFrom` is 1.5.0 and a prerelease is built with an empty window, so a 1.5.0-rc.1 replica never runs beside
+  this build. Stop every replica, then start them on this build.
+- The images carry only the tag `1.5.0-rc.2`, and `latest` stays on 1.4.2.
 
 ## [1.5.0-rc.1] - 2026-12-16
 

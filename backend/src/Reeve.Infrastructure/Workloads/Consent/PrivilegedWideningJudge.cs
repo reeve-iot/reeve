@@ -22,8 +22,7 @@ public static class PrivilegedWideningJudge
         ConsentPrivilegeCodes.NetworkUnfiltered,
     };
 
-    private static readonly IReadOnlyDictionary<string, string?> NoParameters =
-        new Dictionary<string, string?>(StringComparer.Ordinal);
+    private static readonly IReadOnlyList<string> NoAttachmentNames = [];
 
     public static bool IsPrivilegedWidening(string? code)
         => code is not null
@@ -32,7 +31,7 @@ public static class PrivilegedWideningJudge
     public static bool Widens(WorkloadPrivilegeRequirements requirements)
     {
         ArgumentNullException.ThrowIfNull(requirements);
-        return ConsentPrivilegeCatalog.Project(requirements, NoParameters)
+        return ConsentPrivilegeCatalog.Project(requirements, NoAttachmentNames)
             .Any(item => IsPrivilegedWidening(item.Code));
     }
 

@@ -29,7 +29,7 @@ An empty value is not checked and leaves the default.
 |---|---|---|---|
 | `security.runAsUser` | `1000` | | Required. The numeric user the plane runs as |
 | `security.readOnlyRootFilesystem` | `true` | | Keeps the root filesystem read-only |
-| `camerasNetwork` | unset | | An operator network attached beside the provider's own, on which cameras and viewers reach the plane |
+| `camerasNetwork` | unset | | An operator network attached beside the provider's own, on which cameras and viewers reach the plane. Applied only when `network.mode` is `operatorNetwork`; the slot alone names the attachment |
 | `lanHost` | unset | `MEDIA_PLANE_LAN_HOST` | A bare host name or IP address on the local network, announced to viewers. No scheme, port or path |
 | `publicHost` | unset | `MEDIA_PLANE_PUBLIC_HOST` | A bare host name or IP address outside the local network, announced to viewers, under the same rule |
 | `stunUrls` | unset | `MEDIA_PLANE_STUN_URLS` | Comma-separated, no spaces, each `stun:<host or IP>[:<port>]`. The STUN servers the plane learns its public address from |

@@ -169,7 +169,7 @@ public sealed partial class WorkloadParameterEditGate(
         if (needsApproval && consent is not null)
         {
             await RecordProfileAsync(
-                    instance, consent, after, ConsentedAttachmentNames.Of(after, posture.NewResolved), cancellationToken)
+                    instance, consent, after, ConsentedAttachmentNames.Of(inputs.WorkloadManifest, after, posture.NewResolved), cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -696,8 +696,8 @@ public sealed partial class WorkloadParameterEditGate(
             return new(
                 ModeOf(manifest, oldResolved),
                 ModeOf(manifest, newResolved),
-                AttachmentsOf(oldResolved),
-                AttachmentsOf(newResolved),
+                AttachmentsOf(manifest, oldResolved),
+                AttachmentsOf(manifest, newResolved),
                 newResolved);
         }
 
@@ -725,9 +725,8 @@ public sealed partial class WorkloadParameterEditGate(
                 resolved.Where(entry => entry.Value is not null).ToDictionary(entry => entry.Key, entry => entry.Value!, StringComparer.Ordinal))
                 .NetworkMode;
 
-        private static IReadOnlyList<string> AttachmentsOf(IReadOnlyDictionary<string, string?> resolved)
-            => WorkloadNetworkAttachmentGrammar.SplitNames(
-                resolved.GetValueOrDefault(WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter));
+        private static IReadOnlyList<string> AttachmentsOf(WorkloadManifest manifest, IReadOnlyDictionary<string, string?> resolved)
+            => ConsentedAttachmentNames.Applied(manifest, resolved);
     }
 
     private sealed record NetworkGateOutcome(string? Refusal, string? CheckId)
