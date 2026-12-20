@@ -1400,19 +1400,19 @@ A plugin's own metrics travel the other way. The pool process holds one listener
 it hears every instrument of every meter named `Reeve.Plugins.*` that the pool's plugins create, folds the measurements
 of five seconds (counters and up-down counters summed per tag set, a gauge's last value, every histogram value) and
 calls every observable instrument once in the same round, on its metrics loop. It then reports the round with
-`host.metrics.report`, owner `pool:metrics`, a 30 s deadline and one call in flight at a time; a round that does not
+`host.metrics.report`, owner `pool:metrics`, a 30 s deadline and one call in flight at a time, to one backend replica that the pool chooses for its metrics (see below); a round that does not
 fit into one report of 768 KiB is sent as several, one after the other; the samples of an observable instrument are
 never split, and those that do not fit into the current report are dropped and counted. The report declares the
-instruments the backend has not been told about, each with its meter, carries the measurements, and lists the
+instruments the backend replica it goes to has not been told about, each with its meter, carries the measurements, and lists the
 instruments whose meter was disposed. The pool does not track which meters the backend holds: every report that
 declares an instrument declares its meter too, and the backend takes a declaration it already holds with the same
 content as no change, so a meter the backend disposed with its last instrument is created again by the next report that
-declares one of its instruments. A round that is split reports the completions first, so that the backend's mirror never
+declares one of its instruments. The pool chooses the replica once and keeps it while that replica and its incarnation stay among the live registrations of the pool's registry: it takes the first of the live replica ids in ordinal order, and a replica that registers later does not take the metrics away. A report carries no binding, so the choice is the pool's and not the registry's newest registration. When the choice changes, because the replica left the registry or restarted, the pool declares every instrument it holds again in the next report, so the new replica's mirror is complete before any measurement reaches it; a round with no readable live replica sends nothing and its measurements wait for the next round. The pool remembers the replicas it left (at most 8) and, when one of them is live again with the incarnation it left, sends it one report that completes every instrument it mirrored, so a replica that lapsed from the registry and returned does not keep reporting values the pool no longer sends it. A report that cannot reach its replica counts as a report that failed. A round that is split reports the completions first, so that the backend's mirror never
 holds the disposed and the new instruments together beyond its limits. The stream belongs to the process, not to an
 instance: an instance's disposal ends nothing of it, and a meter is completed when the plugin disposes it or when the
 process ends. The backend keeps a mirror per pool replica, a set of `Meter` objects of the same names, versions, tags,
-instruments, units and descriptions, so the exporters read them like any other meter; the mirror is disposed with the
-session. It validates a whole report before it applies any of it: an identifier
+instruments, units and descriptions, so the exporters read them like any other meter; the mirror is disposed when the
+pool leaves the replica's roster or when the pool process is replaced. It validates a whole report before it applies any of it: an identifier
 that is not positive or is declared twice, a meter outside the namespace, a name, tag or instrument over a limit, a
 point on an observable instrument or an observation on another, a negative counter value, a value that is not finite or,
 for a whole-number instrument, not a whole number within 2^53, a bucket boundary that is not finite, boundaries that are

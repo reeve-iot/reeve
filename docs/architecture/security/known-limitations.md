@@ -131,13 +131,13 @@ over a device connection of the plugin's own, the backend does not see. It is ac
 container cannot be ended from the backend, and a frozen process that thaws finds its silo declared dead and exits within its
 bound. Mitigation: do not pause a pool container, and give it a restart policy.
 
-### The mirrored meters of a pool grow until its replica leaves the registry
+### The mirrored meters of a pool grow until the pool leaves the roster
 
 The backend mirrors the meters a pool declares and caps them at 256 meters and 1024 instruments, counting an instrument
 that the pool completed as gone. A completed instrument keeps its .NET instrument in a meter that holds another one, so
-a pool that completes and recreates instruments grows the backend's meters until the pool's replica leaves the registry. It is accepted
+a pool that completes and recreates instruments grows the meters of the backend replica that mirrors them until the pool leaves that replica's roster. It is accepted
 because a plugin in any pool can do the same, the token of a pool admits only a process the operator started from the
-backend's image, and the mirror is released when the replica leaves the registry. Mitigation: restart the pool that does it. See [what the
+backend's image, and the mirror is released when the pool leaves the roster. Mitigation: restart the pool that does it. See [what the
 backend takes on trust from a pool](plugin-trust.md#what-the-backend-takes-on-trust-from-a-pool).
 
 ### Two pool processes of one version can be different builds
