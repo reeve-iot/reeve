@@ -23,7 +23,8 @@
     "Unknown",
     "Camera",
     "Chime",
-    "Appliance"
+    "Appliance",
+    "AirPurifier"
   ],
   "capabilityKinds": [
     "Toggle",
@@ -1209,9 +1210,128 @@
         "key": "appliance.isOn",
         "kind": "Toggle"
       }
+    ],
+    "AirPurifier": [
+      {
+        "key": "airpurifier.isOn",
+        "kind": "Toggle"
+      },
+      {
+        "key": "airpurifier.fanMode",
+        "kind": "Enum",
+        "allowedTokens": [
+          "stopped",
+          "low",
+          "medium",
+          "high",
+          "auto"
+        ]
+      },
+      {
+        "key": "airpurifier.oscillating",
+        "kind": "Toggle"
+      },
+      {
+        "key": "airpurifier.percent",
+        "kind": "Number"
+      },
+      {
+        "key": "airpurifier.presetMode",
+        "kind": "OpenEnum"
+      },
+      {
+        "key": "airpurifier.direction",
+        "kind": "Enum",
+        "allowedTokens": [
+          "forward",
+          "reverse"
+        ]
+      },
+      {
+        "key": "airpurifier.temperature",
+        "kind": "Number"
+      },
+      {
+        "key": "airpurifier.humidity",
+        "kind": "Number"
+      },
+      {
+        "key": "airpurifier.co2",
+        "kind": "Number"
+      },
+      {
+        "key": "airpurifier.voc",
+        "kind": "Number"
+      },
+      {
+        "key": "airpurifier.pm1",
+        "kind": "Number"
+      },
+      {
+        "key": "airpurifier.pm25",
+        "kind": "Number"
+      },
+      {
+        "key": "airpurifier.pm10",
+        "kind": "Number"
+      },
+      {
+        "key": "airpurifier.formaldehyde",
+        "kind": "Number"
+      },
+      {
+        "key": "airpurifier.airQualityIndex",
+        "kind": "Number"
+      },
+      {
+        "key": "airpurifier.airQuality",
+        "kind": "Enum",
+        "allowedTokens": [
+          "good",
+          "fair",
+          "moderate",
+          "poor",
+          "very_poor",
+          "extremely_poor"
+        ]
+      },
+      {
+        "key": "airpurifier.hepaFilterLife",
+        "kind": "Number"
+      },
+      {
+        "key": "airpurifier.carbonFilterLife",
+        "kind": "Number"
+      },
+      {
+        "key": "airpurifier.hepaFilterChange",
+        "kind": "Enum",
+        "allowedTokens": [
+          "ok",
+          "warning",
+          "critical"
+        ]
+      },
+      {
+        "key": "airpurifier.carbonFilterChange",
+        "kind": "Enum",
+        "allowedTokens": [
+          "ok",
+          "warning",
+          "critical"
+        ]
+      },
+      {
+        "key": "airpurifier.command",
+        "kind": "Enum",
+        "allowedTokens": [
+          "reset_hepa_filter",
+          "reset_carbon_filter"
+        ]
+      }
     ]
   },
-  "distinctKeyCount": 219,
+  "distinctKeyCount": 240,
   "optionSemantics": {
     "vacuum.fanSpeed": [
       "vacuum",

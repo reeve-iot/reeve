@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { FanControl } from "@matter/main/clusters/fan-control";
 import { PowerSource } from "@matter/main/clusters/power-source";
 import { RvcCleanMode } from "@matter/main/clusters/rvc-clean-mode";
 
@@ -11,13 +12,14 @@ import type {
 } from "../src/protocol/index.js";
 import { DEFAULT_MAPPER_CONFIG } from "../src/matter/DeviceMapper.js";
 import type { AppliedAttribute, StateProjection } from "../src/matter/DeviceMapper.js";
-import { singleRef, type MemberRef } from "../src/matter/identifiers.js";
+import { channelRef, singleRef, type MemberRef } from "../src/matter/identifiers.js";
 
 import { smokeCoMapper } from "../src/matter/clusters/smokeCoMapper.js";
 import { gasMapper } from "../src/matter/clusters/gasMapper.js";
 import { valveMapper } from "../src/matter/clusters/valveMapper.js";
 import { coordinatorMapper, COORDINATOR_DEFAULT_ELIGIBLE } from "../src/matter/clusters/coordinatorMapper.js";
 import { sirenMapper } from "../src/matter/clusters/sirenMapper.js";
+import { airPurifierMapper } from "../src/matter/clusters/airPurifierMapper.js";
 import { chimeMapper } from "../src/matter/clusters/chimeMapper.js";
 import { humidifierMapper } from "../src/matter/clusters/humidifierMapper.js";
 import { waterHeaterMapper } from "../src/matter/clusters/waterHeaterMapper.js";
@@ -245,6 +247,129 @@ describe("Chime", () => {
   it("the play command has no state to project", () => {
     const proj = chimeMapper.stateToAttributes(M_SINGLE, { "chime.command": { kind: "Enum", text: "play" } }, d);
     expect(proj.applied).toHaveLength(0);
+  });
+});
+
+
+describe("AirPurifier", () => {
+  const fanCaps = [
+    cap("airpurifier.isOn", "Toggle"),
+    cap("airpurifier.fanMode", "Enum", true, ["stopped", "low", "medium", "high", "auto"]),
+    cap("airpurifier.percent", "Number"),
+  ];
+  const filterCaps = [
+    cap("airpurifier.hepaFilterLife", "Number", false),
+    cap("airpurifier.hepaFilterChange", "Enum", false, ["ok", "warning", "critical"]),
+    cap("airpurifier.carbonFilterLife", "Number", false),
+  ];
+  const readingCaps = [cap("airpurifier.temperature", "Number", false), cap("airpurifier.pm25", "Number", false)];
+  const M_READINGS = channelRef("11110000-2222-3333-4444-555566667777", 0);
+
+  function behaviorsOf(plan: { type: unknown }): string[] {
+    return Object.keys((plan.type as { behaviors: Record<string, unknown> }).behaviors);
+  }
+
+  it("a purifier without readings is one endpoint; readings add one measurement endpoint after it", () => {
+    const bare = airPurifierMapper.matterEndpoints(device("AirPurifier", fanCaps));
+    expect(bare.map((p) => p.member.kind)).toEqual(["single"]);
+
+    const withReadings = airPurifierMapper.matterEndpoints(device("AirPurifier", [...fanCaps, ...readingCaps]));
+    expect(withReadings.map((p) => [p.member.kind, p.member.index])).toEqual([
+      ["single", undefined],
+      ["channel", 0],
+    ]);
+    expect(behaviorsOf(withReadings[1]!)).toEqual(expect.arrayContaining(["temperatureMeasurement", "pm25ConcentrationMeasurement"]));
+    expect(behaviorsOf(withReadings[0]!)).not.toContain("temperatureMeasurement");
+  });
+
+  it("filter monitoring clusters are declared only for the filters the descriptor describes", () => {
+    const none = airPurifierMapper.matterEndpoints(device("AirPurifier", fanCaps))[0]!;
+    expect(behaviorsOf(none)).not.toContain("hepaFilterMonitoring");
+    expect(behaviorsOf(none)).not.toContain("activatedCarbonFilterMonitoring");
+
+    const hepaOnly = airPurifierMapper.matterEndpoints(device("AirPurifier", [...fanCaps, filterCaps[0]!]))[0]!;
+    expect(behaviorsOf(hepaOnly)).toContain("hepaFilterMonitoring");
+    expect(behaviorsOf(hepaOnly)).not.toContain("activatedCarbonFilterMonitoring");
+
+    const resetOnly = airPurifierMapper.matterEndpoints(
+      device("AirPurifier", [...fanCaps, cap("airpurifier.command", "Enum", true, ["reset_carbon_filter"])]),
+    )[0]!;
+    expect(behaviorsOf(resetOnly)).toContain("activatedCarbonFilterMonitoring");
+    expect(behaviorsOf(resetOnly)).not.toContain("hepaFilterMonitoring");
+  });
+
+  it("fan state projects like a fan: mode, percent, and an off purifier reports fan mode Off", () => {
+    const d = descriptor("AirPurifier", fanCaps);
+    const running = airPurifierMapper.stateToAttributes(
+      M_SINGLE,
+      {
+        "airpurifier.isOn": { kind: "Toggle", toggle: true },
+        "airpurifier.fanMode": { kind: "Enum", text: "high" },
+        "airpurifier.percent": { kind: "Number", number: 80 },
+      },
+      d,
+    );
+    expect(applied(running, "onOff", "onOff")).toBe(true);
+    expect(applied(running, "fanControl", "fanMode")).toBe(FanControl.FanMode.High);
+    expect(applied(running, "fanControl", "percentSetting")).toBe(80);
+
+    const off = airPurifierMapper.stateToAttributes(
+      M_SINGLE,
+      { "airpurifier.isOn": { kind: "Toggle", toggle: false }, "airpurifier.fanMode": { kind: "Enum", text: "high" } },
+      d,
+    );
+    expect(applied(off, "fanControl", "fanMode")).toBe(FanControl.FanMode.Off);
+  });
+
+  it("filter life projects as condition percent and change tokens as change indication", () => {
+    const d = descriptor("AirPurifier", [...fanCaps, ...filterCaps]);
+    const proj = airPurifierMapper.stateToAttributes(
+      M_SINGLE,
+      {
+        "airpurifier.hepaFilterLife": { kind: "Number", number: 140 },
+        "airpurifier.hepaFilterChange": { kind: "Enum", text: "critical" },
+        "airpurifier.carbonFilterLife": { kind: "Number", number: 42.4 },
+      },
+      d,
+    );
+    expect(applied(proj, "hepaFilterMonitoring", "condition")).toBe(100);
+    expect(applied(proj, "hepaFilterMonitoring", "changeIndication")).toBe(2);
+    expect(applied(proj, "activatedCarbonFilterMonitoring", "condition")).toBe(42);
+  });
+
+  it("readings project onto the measurement endpoint and never onto the purifier endpoint", () => {
+    const d = descriptor("AirPurifier", [...fanCaps, ...readingCaps]);
+    const state = {
+      "airpurifier.temperature": { kind: "Number" as const, number: 21.5 },
+      "airpurifier.pm25": { kind: "Number" as const, number: 12 },
+    };
+    const readings = airPurifierMapper.stateToAttributes(M_READINGS, state, d);
+    expect(applied(readings, "temperatureMeasurement", "measuredValue")).toBe(2150);
+    expect(applied(readings, "pm25ConcentrationMeasurement", "measuredValue")).toBe(12);
+
+    const purifier = airPurifierMapper.stateToAttributes(M_SINGLE, state, d);
+    expect(purifier.applied).toHaveLength(0);
+  });
+
+  it("the air quality enum wins over the index bucket, and either alone yields an air quality endpoint", () => {
+    const both = descriptor("AirPurifier", [
+      ...fanCaps,
+      cap("airpurifier.airQuality", "Enum", false, ["good", "fair", "moderate", "poor", "very_poor", "extremely_poor"]),
+      cap("airpurifier.airQualityIndex", "Number", false),
+    ]);
+    const proj = airPurifierMapper.stateToAttributes(
+      M_READINGS,
+      { "airpurifier.airQuality": { kind: "Enum", text: "poor" }, "airpurifier.airQualityIndex": { kind: "Number", number: 10 } },
+      both,
+    );
+    expect(applied(proj, "airQuality", "airQuality")).toBe(4);
+    expect(rawValue(proj, "airQualityIndex")).toBe("10");
+
+    const enumOnly = airPurifierMapper.matterEndpoints(
+      device("AirPurifier", [...fanCaps, cap("airpurifier.airQuality", "Enum", false, ["good"])]),
+    );
+    expect(enumOnly.map((p) => p.member.kind)).toEqual(["single", "channel"]);
+    expect(behaviorsOf(enumOnly[1]!)).toContain("airQuality");
   });
 });
 

@@ -21,7 +21,8 @@ export type DeviceType =
   | "Unknown"
   | "Camera"
   | "Chime"
-  | "Appliance";
+  | "Appliance"
+  | "AirPurifier";
 
 export type CapabilityKind =
   | "Toggle"
