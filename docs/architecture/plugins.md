@@ -2375,9 +2375,14 @@ reaches every active silo of the pool: it reads the active silos from the cluste
 release grain keyed by that silo's address (`ISiloTypeReleaseGrain`), which a placement director puts on the silo its key
 names and which runs the release of the silo's own type host. A silo that has left the membership by the time it answers
 holds nothing to release and is logged as departed; a silo that is still active and does not confirm the release within
-`PoolDeadlines.Teardown`, or refuses it, makes the call fail naming how many silos were not released, and the supervisor
-logs each of them. An older silo that has no release grain is such a silo, so during a rolling update of a pool the
-call fails and that silo keeps the type until it is replaced. The pool
+`PoolDeadlines.Health` (2 s, asked of every silo at once, so the whole release stays well under the 10 s the backend's
+pool client waits), or refuses it, makes the call fail naming how many silos were not released, and the supervisor
+logs each of them with the reason: no answer in time, no connection, a refusal, or a silo that holds no release grain. A
+silo's own release is synchronous and short, so a silo that does not answer within that bound is not working. During a
+rolling update of a pool the two builds meet in both directions. A new supervisor meets an older silo that has no
+release grain: the silo is named as one that holds no release grain, the call fails, and that silo keeps the type until
+it is replaced. An older supervisor releases the type only on its own silo, so a newer silo keeps the type until the
+pool restarts. The pool
 retires a released context when its last scope closes, so an execution still running ends on it.
 
 A run that is still going when its plugin is uninstalled keeps the scope it already holds for the type: its blocks of
@@ -2987,13 +2992,15 @@ name is among them and `null` when it is not, so a facade the grant does not hol
 backend. The pool creates a stub at the first call, answers the same object afterwards and disposes it with the host
 services. The interface `IOutputPluginLocator` needs no grant and is answered by the pool itself. For an instance and for
 a step it reads the pool's instance table at each call and returns the plugin objects of the running instances of the
-caller's own plugin type that run in the same silo, an instance pinned to another version of the type included. For a type
-scope it lists the running output instances of the caller's own plugin type on every silo of the pool: the instances of
-its own silo as the plugin objects, and each instance that the pool supervisor observes running on another silo as an
-object that forwards `INotificationSink` calls to it through the instance's grain, after a health call to that grain has
-shown it running. An instance whose call fails (a silo that has just left, an instance that stopped since the
-observation) is left out, as an instance that does not run is, and a pool whose supervisor cannot be asked fails the whole
-call with `session_ended` or `deadline_exceeded`, because a partial list would pass for the whole one. The forwarding
+caller's own plugin type that run in the same silo, an instance pinned to another version of the type included. For a
+step and for an instance's own host services, as for a type scope, it lists the running output instances of the caller's
+own plugin type on every silo of the pool, built by one factory that all three share: the instances of its own silo as the
+plugin objects, and each instance that the pool supervisor observes running on another silo as an object that forwards
+`INotificationSink` calls to it through the instance's grain. The object reports the health the supervisor observed with
+the instance, and the instance is not asked at listing time; one that has stopped or whose silo has left since the
+observation fails at the first call made to it. A call to it that fails reaches the plugin as the same exceptions as any
+other host call (`TimeoutException` for a deadline, otherwise `HostCallFailedException`), and a pool whose supervisor cannot be
+asked fails the whole listing the same way, because a partial list would pass for the whole one. The forwarding
 object refuses `StartAsync` and `StopAsync`, which belong to the pool. Unlike the backend's locator
 it asks neither whether the replica is eligible nor whether an instance is admitted to dispatch, so on a fenced replica
 it still returns the instances that run in its pool. `IHostTlsTrust` (facade `tls.trust`) is carried whatever the grant,

@@ -329,8 +329,8 @@ parts of an assembly installed without a manifest belong to its file name, so th
 another plugin type, use `IPeerPluginInvoke`, which the `plugins.invoke` grant gates.
 
 The locator returns the running instances themselves when they live in the same pool process as your
-subscriber, but in another load context, and an object that forwards the calls of the SDK interfaces to the instance when
-it runs on another replica of the pool (an instance that cannot be reached is left out): use them inside the delivery that located them and do not keep them, and
+subscriber, but in another load context, and an object that forwards only the calls of `INotificationSink` to the instance when
+it runs on another silo of the pool (an instance that has stopped since the pool last saw it fails at the call): use them inside the delivery that located them and do not keep them, and
 cross to them only through SDK interfaces such as `INotificationSink`, never by casting to a type of your own assembly.
 An instance pinned to another version of the type is returned too; to pick instances by class, compare
 `GetType().FullName`. The locator does not check whether the replica is eligible, so on
