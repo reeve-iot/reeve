@@ -117,7 +117,7 @@ test.describe.serial('Workloads install wizard', () => {
   const noProviderSkipReason =
     'No workload provider exists in the e2e stack, so no workload can reach a status. ' +
     '`InMemoryWorkloadProvider` is DELIBERATELY not registered in a normal backend ' +
-    '(ServiceCollectionExtensions.cs), `deploy/docker-compose.e2e.yml` configures no workload provider, ' +
+    '(WorkloadsRegistration.cs), `deploy/docker-compose.e2e.yml` configures no workload provider, ' +
     'and the real Kubernetes/Docker providers need a live cluster / socket. This test runs once a ' +
     'provider is available to the e2e stack; the deployment-bearing release it needs is now seeded here.'
 

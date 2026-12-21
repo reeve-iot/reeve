@@ -70,6 +70,11 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 - Api's `Controllers/` is grouped by feature, not versioned by folder. Device routes live under `api/devices/*`.
   A shared `ReeveControllerBase` carries the common pieces, and unmatched or bodiless error responses are
   normalised to `application/problem+json` with a trace id.
+- A service of `Reeve.Infrastructure` is registered in the file of its area,
+  `DependencyInjection/Areas/<Area>Registration.cs`, each a part of the same partial class. `AddInfrastructure` holds
+  only the ordered list of calls into the areas, and that order decides which registration wins and in which order the
+  hosted services start. A registration that belongs to the HTTP and realtime entry point goes into
+  `backend/src/Reeve.Api/Registration/`, and `Program.cs` keeps only the visible order of the start.
 - The test-support controller under `api/test` lives in `Reeve.Api.E2E`, which only the E2E image carries. See
   [e2e-testing.md](e2e-testing.md#running-the-end-to-end-suite).
 

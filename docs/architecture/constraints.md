@@ -1185,7 +1185,7 @@ Whether a workload update escalates anything is computed server-side by comparin
 
 Every type reachable from a published route takes its OpenAPI schema id from its short name alone. Two published types with the same short name must not coexist: rename the one this repository owns. One collision aborts generation of the whole document, so `/swagger/reeve/swagger.json` answers 500 for every endpoint.
 
-Request contracts are positional records with their DataAnnotations bounds on the constructor parameter, which MVC reads and Swashbuckle does not. `RecordParameterValidationSchemaFilter` copies them onto the schemas. `SwaggerCliStartup` registers what `Program.cs` registers for the document and must not drift from it. An endpoint moved to a minimal-API route keeps its URL and gets its refusals reattached by the host, because minimal APIs run no DataAnnotations.
+Request contracts are positional records with their DataAnnotations bounds on the constructor parameter, which MVC reads and Swashbuckle does not. `RecordParameterValidationSchemaFilter` copies them onto the schemas. `SwaggerCliStartup` registers what `ApiRegistration` registers for the document and must not drift from it. An endpoint moved to a minimal-API route keeps its URL and gets its refusals reattached by the host, because minimal APIs run no DataAnnotations.
 
 ### Frontend contract mirrors are generated
 
