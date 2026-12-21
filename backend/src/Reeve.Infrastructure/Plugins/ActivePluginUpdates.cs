@@ -19,6 +19,8 @@ public interface IActivePluginUpdates
 
     Task<ActivePluginUpdate?> ForTypeAsync(string pluginTypeId, CancellationToken cancellationToken);
 
+    Task<TimeSpan> PhaseBudgetAsync(CancellationToken cancellationToken);
+
     Task<PluginUpdateOutcome?> RolloutOutcomeAsync(
         string pluginTypeId, string version, DateTimeOffset since, CancellationToken cancellationToken);
 
@@ -43,10 +45,9 @@ public sealed record PluginIntentTarget(string PluginTypeId, string ToVersion);
 
 public sealed record PluginUpdateOutcome(PluginUpdateOutcomeState State, string? FromVersion, string ToVersion, string? Detail);
 
-public sealed record ActivePluginUpdate(
-    Guid IntentId, string ToVersion, DateTimeOffset LastProgressUtc, TimeSpan PhaseBudget)
+public sealed record ActivePluginUpdate(Guid IntentId, string ToVersion, DateTimeOffset LastProgressUtc)
 {
-    public bool IsProgressing(DateTimeOffset now) => now - LastProgressUtc <= PhaseBudget;
+    public bool IsProgressing(DateTimeOffset now, TimeSpan phaseBudget) => now - LastProgressUtc <= phaseBudget;
 }
 
 public sealed class ActivePluginUpdates(
@@ -190,11 +191,13 @@ public sealed class ActivePluginUpdates(
         }
 
         var newest = open.OrderByDescending(i => i.PhaseEnteredAtUtc).ThenBy(i => i.Id).First();
-        var budget = PhaseBudget(
+        return new ActivePluginUpdate(newest.Id, newest.ToVersion, newest.PhaseEnteredAtUtc);
+    }
+
+    public async Task<TimeSpan> PhaseBudgetAsync(CancellationToken cancellationToken)
+        => PhaseBudget(
             roll?.Value ?? new PluginRollOptions(), orchestrator ?? new WorkloadUpdateOrchestratorOptions(),
             await silos.CountActiveAsync(cancellationToken).ConfigureAwait(false));
-        return new ActivePluginUpdate(newest.Id, newest.ToVersion, newest.PhaseEnteredAtUtc, budget);
-    }
 
     public async Task<Guid?> ForRepositoryAsync(Guid repositoryId, CancellationToken cancellationToken)
     {

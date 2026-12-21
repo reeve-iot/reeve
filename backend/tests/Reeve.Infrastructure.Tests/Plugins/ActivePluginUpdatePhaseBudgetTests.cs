@@ -62,16 +62,17 @@ public sealed class ActivePluginUpdatePhaseBudgetTests
             new PluginRollOptions { TurnBudgetSeconds = int.MaxValue }, Timeouts, activeSilos: int.MaxValue);
 
         budget.Should().Be(TimeSpan.MaxValue);
-        new ActivePluginUpdate(Guid.NewGuid(), "1.0.0", Now.AddYears(-1), budget).IsProgressing(Now).Should().BeTrue();
+        new ActivePluginUpdate(Guid.NewGuid(), "1.0.0", Now.AddYears(-1)).IsProgressing(Now, budget).Should().BeTrue();
     }
 
     [Fact]
     public void A_phase_is_progressing_up_to_the_budget_and_stalled_past_it()
     {
-        var update = new ActivePluginUpdate(Guid.NewGuid(), "1.0.0", Now - TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
+        var update = new ActivePluginUpdate(Guid.NewGuid(), "1.0.0", Now - TimeSpan.FromMinutes(5));
+        var budget = TimeSpan.FromMinutes(5);
 
-        update.IsProgressing(Now).Should().BeTrue();
-        update.IsProgressing(Now.AddSeconds(1)).Should().BeFalse();
+        update.IsProgressing(Now, budget).Should().BeTrue();
+        update.IsProgressing(Now.AddSeconds(1), budget).Should().BeFalse();
     }
 
     [Theory]
@@ -83,9 +84,9 @@ public sealed class ActivePluginUpdatePhaseBudgetTests
         var silos = Substitute.For<IBackendSilos>();
         silos.CountActiveAsync(Arg.Any<CancellationToken>()).Returns(activeSilos);
 
-        var update = await Reader(host, silos).ForTypeAsync("my-plugin", CancellationToken.None);
+        var budget = await Reader(host, silos).PhaseBudgetAsync(CancellationToken.None);
 
-        update!.PhaseBudget.Should().Be(TimeSpan.FromMinutes(expectedMinutes));
+        budget.Should().Be(TimeSpan.FromMinutes(expectedMinutes));
     }
 
     [Fact]
@@ -95,9 +96,21 @@ public sealed class ActivePluginUpdatePhaseBudgetTests
         var silos = Substitute.For<IBackendSilos>();
         silos.CountActiveAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new Reeve.Application.Workflows.WorkflowHostStartingException("starting"));
 
-        var read = () => Reader(host, silos).ForTypeAsync("my-plugin", CancellationToken.None);
+        var read = () => Reader(host, silos).PhaseBudgetAsync(CancellationToken.None);
 
         await read.Should().ThrowAsync<Reeve.Application.Workflows.WorkflowHostStartingException>();
+    }
+
+    [Fact]
+    public async Task Reading_the_open_update_of_a_type_does_not_read_the_backend_cluster()
+    {
+        using var host = await HostWithOpenUpdateAsync();
+        var silos = Substitute.For<IBackendSilos>();
+
+        var update = await Reader(host, silos).ForTypeAsync("my-plugin", CancellationToken.None);
+
+        update!.ToVersion.Should().Be("1.1.0");
+        await silos.DidNotReceiveWithAnyArgs().CountActiveAsync(default);
     }
 
     private static async Task<ReeveDbContext> HostWithOpenUpdateAsync()

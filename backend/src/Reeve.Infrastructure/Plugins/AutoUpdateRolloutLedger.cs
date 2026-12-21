@@ -41,9 +41,17 @@ internal sealed partial class AutoUpdateRolloutLedger(
         switch (outcome.State)
         {
             case PluginUpdateOutcomeState.InProgress:
-                if (await updates.ForTypeAsync(sub.PluginTypeId, cancellationToken) is { } rolling && !rolling.IsProgressing(clock.UtcNow))
+                if (await updates.ForTypeAsync(sub.PluginTypeId, cancellationToken) is { } rolling)
                 {
-                    await ReportStalledAsync(sub, outcome.ToVersion, rolling, cancellationToken);
+                    if (await ReadPhaseBudgetAsync(sub.Id, cancellationToken) is not { } phaseBudget)
+                    {
+                        return false;
+                    }
+
+                    if (!rolling.IsProgressing(clock.UtcNow, phaseBudget))
+                    {
+                        await ReportStalledAsync(sub, outcome.ToVersion, rolling, cancellationToken);
+                    }
                 }
 
                 return false;
@@ -68,6 +76,22 @@ internal sealed partial class AutoUpdateRolloutLedger(
                 return false;
         }
     }
+
+    public async Task<TimeSpan?> ReadPhaseBudgetAsync(Guid subscriptionId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await updates.PhaseBudgetAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogPhaseBudgetUnreadable(logger, subscriptionId, exception);
+            return null;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin auto-update: subscription {SubscriptionId} skips its stall check because the backend cluster cannot be read.")]
+    private static partial void LogPhaseBudgetUnreadable(ILogger logger, Guid subscriptionId, Exception exception);
 
     public async Task ReportStalledAsync(
         PluginAutoUpdateSubscription sub, string attemptedVersion, ActivePluginUpdate rolling, CancellationToken cancellationToken)

@@ -79,6 +79,18 @@ public sealed class ReplicaRosterTests
     }
 
     [Fact]
+    public void A_replica_that_departed_cleanly_is_history_however_recently_it_was_seen()
+    {
+        var roster = ReplicaRoster.Compose(Self, [Row(Self), Row("reeve-1", silentFor: TimeSpan.FromMinutes(1))], [Member(Self)],
+            new Dictionary<string, ReplicaStatusReport> { [Self] = ReportOf(Self) }, Now, Window,
+            departed: new HashSet<string> { "reeve-1" });
+
+        roster.IsExpected("reeve-1").Should().BeFalse();
+        roster.History.Should().Equal("reeve-1");
+        roster.Silent.Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_replica_last_seen_live_twenty_five_hours_ago_is_history_not_missing()
     {
         var roster = Roster([Row(Self), Row("reeve-1", silentFor: TimeSpan.FromHours(25))], members: [Self]);

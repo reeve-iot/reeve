@@ -54,6 +54,8 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         builder.UseSetting("Redis:ConnectionString", FleetRedisLink.ConnectionString);
         builder.ConfigureServices(services =>
         {
+            services.AddSingleton<Reeve.Infrastructure.BackendCluster.IBackendSilos>(
+                provider => new ClusterStatusSilos(provider.GetRequiredService<Reeve.Cluster.IClusterStatus>()));
             ReconcilerFaults.Install(services);
             Mutexes.Install(services);
             ArmedTriggers.Install(services);

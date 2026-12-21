@@ -792,6 +792,11 @@ public sealed class PluginRollStageTests : IDisposable
         await UpAsync(NewStage());
         HintOf().Should().Contain("active silos").And.Contain("Give up");
 
+        _census.Members = [new(Self, SelfInc), new(Peer, PeerInc)];
+        _silos.Throws = new InvalidOperationException("no silos");
+        await UpAsync(NewStage());
+        HintOf().Should().Contain("backend-silo health check").And.Contain("Give up");
+
         string HintOf() => _diagnostics.Diagnostics.Last().FixHint!;
     }
 
@@ -927,7 +932,6 @@ public sealed class PluginRollStageTests : IDisposable
         { "pin", true, true },
         { "consensus", true, true },
         { "census", false, true },
-        { "silos", true, true },
         { "empty census", false, true },
         { "reports", false, true },
         { "own", false, true },
@@ -947,7 +951,6 @@ public sealed class PluginRollStageTests : IDisposable
             case "pin": _coordinator.CommitThrows = injected; break;
             case "consensus": _hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).ThrowsAsync(injected); break;
             case "census": _census.Throws = injected; break;
-            case "silos": _silos.Throws = injected; break;
             case "empty census": _census.Members = []; break;
             case "reports": _coordinator.ReadThrows = injected; break;
             case "own": _ownThrows = injected; break;

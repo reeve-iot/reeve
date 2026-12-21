@@ -510,6 +510,9 @@ public sealed class PluginRollStage(
         RollFixHint.WaitingFleet =>
             "The walk waits until as many replicas are live as the backend cluster has active silos. Let the missing "
             + "replicas come up, or Give up to end the update where it stands.",
+        RollFixHint.WaitingBackendCluster =>
+            "The leader cannot count the active silos of the backend cluster. Check the backend-silo health check of "
+            + "the replica that leads the update, or Give up to end the update where it stands.",
         _ => "The fleet reloads one replica at a time and goes on by itself. If it stays here, check the named "
             + "replica's plugin host logs.",
     };

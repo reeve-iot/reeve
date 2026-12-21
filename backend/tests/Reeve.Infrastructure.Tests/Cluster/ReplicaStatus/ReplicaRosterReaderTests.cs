@@ -75,6 +75,45 @@ public sealed class ReplicaRosterReaderTests
     private static ClusterMemberStatus Fenced(string id, TimeSpan leaseEndedAgo) =>
         Member(id, "fenced", false) with { LeaseExpiresAt = Now - leaseEndedAgo };
 
+    private static ReplicaBootStateRow SeenMinutesAgo(string id, int minutes) =>
+        new(id, 0, Now.AddDays(-99), null, null, Now.AddMinutes(-minutes));
+
+    [Fact]
+    public async Task A_replaced_replica_that_drained_is_history_and_not_missing()
+    {
+        Rows(new ReplicaBootStateRow("reeve-0", 0, Now.AddMinutes(-5), null, null, Now), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Member("reeve-old", "draining", leaseValid: true));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-old").Should().BeFalse();
+        roster.History.Should().Contain("reeve-old");
+        roster.Silent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_replica_that_crashed_with_an_expired_lease_is_still_missing()
+    {
+        Rows(new ReplicaBootStateRow("reeve-0", 0, Now.AddMinutes(-5), null, null, Now), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Member("reeve-old", "active", leaseValid: false));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-old").Should().BeTrue();
+        roster.Silent.Should().Equal("reeve-old");
+    }
+
+    [Fact]
+    public async Task A_fenced_replica_is_still_missing()
+    {
+        Rows(new ReplicaBootStateRow("reeve-0", 0, Now.AddMinutes(-5), null, null, Now), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Fenced("reeve-old", TimeSpan.FromSeconds(30)));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-old").Should().BeTrue();
+    }
+
     [Fact]
     public async Task An_old_fenced_row_is_running_and_a_member_but_does_not_agree()
     {

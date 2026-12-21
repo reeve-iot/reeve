@@ -93,6 +93,7 @@ public enum RollFixHint
     WaitingDidNotRun,
     WaitingHostRollout,
     WaitingFleet,
+    WaitingBackendCluster,
     Halted,
     HaltedDidNotFinish,
     HaltedRepeatingFault,
@@ -160,8 +161,15 @@ public static class RollTable
             return new RollStep.Working($"{row.ReplicaId}'s turn, {age}", Waiting(row.ReplicaId), AlertDetail: $"{row.ReplicaId}'s turn is running");
         }
 
+        if (facts.SilosFault is not null || facts.ActiveSilos is null)
+        {
+            return Wait(
+                $"the backend cluster is not readable: {facts.SilosFault ?? "its active silos were not counted"}",
+                hint: RollFixHint.WaitingBackendCluster);
+        }
+
         var census = facts.Census!;
-        if (census.Count < facts.ActiveSilos!.Value)
+        if (census.Count < facts.ActiveSilos.Value)
         {
             return Wait($"waiting for the fleet: {census.Count} of {facts.ActiveSilos} replicas live; restore the missing replica or Give up",
                 hint: RollFixHint.WaitingFleet);
@@ -227,11 +235,6 @@ public static class RollTable
         if (facts.Census.Count == 0)
         {
             return "the census is empty";
-        }
-
-        if (facts.SilosFault is not null || facts.ActiveSilos is null)
-        {
-            return $"the backend cluster is not readable: {facts.SilosFault ?? "its active silos were not counted"}";
         }
 
         if (facts.OwnFault is not null || facts.Own is null)

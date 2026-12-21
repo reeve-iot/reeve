@@ -25,6 +25,7 @@ public sealed class ReplicaRosterReader(
         var members = new List<ReplicaMember>();
         var leaseLive = new HashSet<string>(StringComparer.Ordinal);
         var agreeing = new HashSet<string>(StringComparer.Ordinal);
+        var departed = new HashSet<string>(StringComparer.Ordinal);
         var reports = new Dictionary<string, ReplicaStatusReport>(StringComparer.Ordinal);
         foreach (var member in read.Members)
         {
@@ -35,11 +36,13 @@ public sealed class ReplicaRosterReader(
                 leaseLive.Add(member.ReplicaId);
             if (ReplicaRunning.CountsForAgreement(member, read.ReadAt))
                 agreeing.Add(member.ReplicaId);
+            if (member.State == "draining")
+                departed.Add(member.ReplicaId);
             if (ReplicaRunning.IsRunning(member))
                 members.Add(new ReplicaMember(member.ReplicaId, member.Version, report?.ReportedAtUtc ?? (member.LeaseValid ? read.ReadAt : null)));
         }
 
-        return ReplicaRoster.Compose(identity.ReplicaId, rows, members, reports, clock.UtcNow, options.Value.MissingReplicaWindow, leaseLive, agreeing);
+        return ReplicaRoster.Compose(identity.ReplicaId, rows, members, reports, clock.UtcNow, options.Value.MissingReplicaWindow, leaseLive, agreeing, departed);
     }
 
     private ReplicaStatusReport? FreshReport(ClusterMemberStatus member, DateTimeOffset readAt)

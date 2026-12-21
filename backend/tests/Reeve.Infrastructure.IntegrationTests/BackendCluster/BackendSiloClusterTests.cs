@@ -45,7 +45,7 @@ public sealed class BackendSiloClusterTests : IAsyncLifetime
         var survivor = cluster.Silos[0];
         var backend = Substitute.For<IBackendCluster>();
         backend.Grains.Returns(survivor.Grains);
-        var silos = new BackendSilos(backend);
+        var silos = new BackendSilos(backend, TimeProvider.System);
 
         (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(3);
 

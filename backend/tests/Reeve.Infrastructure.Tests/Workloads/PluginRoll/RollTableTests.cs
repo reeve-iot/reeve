@@ -291,6 +291,30 @@ public sealed class RollTableTests
     }
 
     [Fact]
+    public void A_halt_still_shows_while_the_backend_cluster_cannot_be_read()
+    {
+        var working = SendsNothing(Decide(AtTarget with { Row = HaltedRow(), ActiveSilos = null, SilosFault = "silos-err" }));
+
+        working.Detail.Should().Contain("halted").And.NotContain("backend cluster");
+    }
+
+    [Fact]
+    public void A_running_turn_still_shows_while_the_backend_cluster_cannot_be_read()
+    {
+        var working = Decide(Walk with { Row = Walk.Row! with { Live = true, Age = TimeSpan.FromSeconds(3), SinceRelease = null }, ActiveSilos = null, SilosFault = "silos-err" });
+
+        working.Should().BeOfType<RollStep.Working>().Which.Detail.Should().Contain("turn").And.NotContain("backend cluster");
+    }
+
+    [Fact]
+    public void A_backend_cluster_that_cannot_be_read_waits_with_its_own_hint()
+    {
+        var working = SendsNothing(Decide(AtTarget with { ActiveSilos = null, SilosFault = "silos-err" }));
+
+        working.Lag.Hint.Should().Be(RollFixHint.WaitingBackendCluster);
+    }
+
+    [Fact]
     public void A_split_read_fault_is_a_fault_not_a_split()
     {
         var working = SendsNothing(Decide(Walk with { Split = new HostBuildSplit("builds-unreadable", IsReadFault: true) }));

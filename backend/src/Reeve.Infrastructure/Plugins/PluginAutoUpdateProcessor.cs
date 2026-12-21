@@ -187,7 +187,10 @@ internal sealed partial class PluginAutoUpdateProcessor(
             || string.Equals(rolling.ToVersion, candidate, StringComparison.Ordinal))
             return false;
 
-        if (rolling.IsProgressing(clock.UtcNow))
+        if (await pass.Rollouts.ReadPhaseBudgetAsync(sub.Id, cancellationToken) is not { } phaseBudget)
+            return true;
+
+        if (rolling.IsProgressing(clock.UtcNow, phaseBudget))
         {
             LogPluginAutoUpdateSubscriptionWaitingForRollingUpdate(logger, sub.Id, rolling.ToVersion, candidate);
         }

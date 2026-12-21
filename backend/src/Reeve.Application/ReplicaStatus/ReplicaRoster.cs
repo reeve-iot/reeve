@@ -14,7 +14,8 @@ public sealed class ReplicaRoster
 {
     private ReplicaRoster(string self, IReadOnlyList<ReplicaBootStateRow> bootRows,
         IReadOnlyList<ReplicaMember> members, IReadOnlyDictionary<string, ReplicaStatusReport> reports,
-        DateTimeOffset now, TimeSpan window, IReadOnlySet<string>? leaseLive, IReadOnlySet<string>? agreeing)
+        DateTimeOffset now, TimeSpan window, IReadOnlySet<string>? leaseLive, IReadOnlySet<string>? agreeing,
+        IReadOnlySet<string>? departed)
     {
         Self = self;
         LeaseLive = leaseLive ?? new HashSet<string>(StringComparer.Ordinal);
@@ -25,7 +26,10 @@ public sealed class ReplicaRoster
         var liveNow = new HashSet<string>(Running, StringComparer.Ordinal) { self };
         LiveNow = liveNow;
         var expected = new HashSet<string>(liveNow, StringComparer.Ordinal);
-        expected.UnionWith(bootRows.Where(row => LastSeenLive(row) is { } seen && seen >= now - window).Select(row => row.ReplicaId));
+        Departed = departed ?? new HashSet<string>(StringComparer.Ordinal);
+        expected.UnionWith(bootRows
+            .Where(row => !Departed.Contains(row.ReplicaId) && LastSeenLive(row) is { } seen && seen >= now - window)
+            .Select(row => row.ReplicaId));
         Expected = expected;
         Candidates = LookupIds(self, bootRows).Union(Running, StringComparer.Ordinal).ToArray();
         Reports = reports.Where(pair => Candidates.Contains(pair.Key, StringComparer.Ordinal))
@@ -47,6 +51,8 @@ public sealed class ReplicaRoster
     public IReadOnlySet<string> LiveNow { get; }
 
     public IReadOnlySet<string> LeaseLive { get; }
+
+    public IReadOnlySet<string> Departed { get; }
 
     public IReadOnlySet<string> Expected { get; }
 
@@ -80,6 +86,6 @@ public sealed class ReplicaRoster
     public static ReplicaRoster Compose(string self, IReadOnlyList<ReplicaBootStateRow> bootRows,
         IReadOnlyList<ReplicaMember> members, IReadOnlyDictionary<string, ReplicaStatusReport> reports,
         DateTimeOffset now, TimeSpan window, IReadOnlySet<string>? leaseLive = null,
-        IReadOnlySet<string>? agreeing = null)
-        => new(self, bootRows, members, reports, now, window, leaseLive, agreeing);
+        IReadOnlySet<string>? agreeing = null, IReadOnlySet<string>? departed = null)
+        => new(self, bootRows, members, reports, now, window, leaseLive, agreeing, departed);
 }
