@@ -21,7 +21,7 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
 public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, IClusterTestServices
 {
-    internal const int FleetSize = 4;
+    internal const int ReplicaCount = 4;
 
     private static readonly TimeSpan FleetServing = TimeSpan.FromMinutes(3);
 

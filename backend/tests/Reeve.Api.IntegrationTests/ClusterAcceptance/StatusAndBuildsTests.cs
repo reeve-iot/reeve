@@ -319,7 +319,7 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
         Exception? failure = null;
         try
         {
-            const int fleet = ClusterAcceptanceFactory.FleetSize;
+            const int fleet = ClusterAcceptanceFactory.ReplicaCount;
             var id = $"aaa-roll-{Guid.NewGuid():N}";
             var first = new RecordingActivator();
             restarted = await factory.StartReplicaAsync("st-roll", first.Install, replicaId: id);
