@@ -228,7 +228,9 @@ The images are built from the checkout (the backend's `e2e` target and the `plug
 the Actions cache). The plugin artifacts and the pool image go to the same local mirror as the compose stack, which is
 attached to the `kind` network; each node's containerd reads it over plain HTTP, and the backend takes the pool image's
 digest from `Workloads:ProductImages:Components:plugin-pool` as it does on compose. The backend runs under the `E2E`
-environment through `backend.environment`.
+environment through `backend.environment`. Installed plugins go to a scratch directory of each backend replica
+(`persistence.plugins` in `ephemeral` mode), since the chart's root filesystem is read-only; a replica that did not take
+the install, or that restarted, fills its own from the copy in the database's object storage.
 
 No pool container is written by hand. The support code (`frontend/e2e/support/pools.ts`) configures the Kubernetes
 provider through the API, deploys the pool `replicas` with three replicas the way an operator does (the `plugin-pool`
