@@ -324,12 +324,11 @@ because a host started with another content root has no `appsettings.json`.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `REPLICA_ID` (environment variable), then `Workflow:Engine:ReplicaId` | none, required | The replica id. Every host, clustered or not, requires one; the same precedence selects it for recovery, the cluster library, workflow state and the plugins' `ReplicaId`. Every live replica needs a unique id: duplicates overwrite membership and can place a unit on two replicas, and raise `cluster.replica_id_conflict`. On Kubernetes set it from the pod name, at most 100 characters |
-| `Coordination:Clustered` | unset (off) | Enables the coordination only a fleet needs: the Matter bridge's live-state relay and the plugin roll's census; observation replication follows it by default. The host-build comparison, unit kinds, held mutexes, plugin connection leases, MQTT availability leadership and requests between replicas run at every replica count regardless. Set it to `true` on every replica of a cluster. A clustered backend refuses the Docker workload provider: it will not start while the stored provider is Docker or a live workload is managed on it, and Automatic never selects Docker. |
-| `Coordination:HeartbeatInterval` | `00:00:10` | How often a clustered replica refreshes its replica-id claim; an unclustered replica checks for live peers every six intervals. Positive |
-| `Coordination:PeerGrace` | `00:03:00` | How long another replica's cluster lease must keep being renewed before an unclustered node reports it as a peer, and how long a foreign replica-id claim must keep progressing before it raises `cluster.replica_id_conflict`. Must exceed `HeartbeatInterval`; a brief rolling-update overlap is not reported |
+| `REPLICA_ID` (environment variable), then `Workflow:Engine:ReplicaId` | none, required | The replica id. Every host requires one; the same precedence selects it for recovery, the cluster library, workflow state and the plugins' `ReplicaId`. Every live replica needs a unique id: duplicates overwrite membership and can place a unit on two replicas, and raise `cluster.replica_id_conflict`. On Kubernetes set it from the pod name, at most 100 characters |
+| `Coordination:HeartbeatInterval` | `00:00:10` | How often a replica refreshes its replica-id claim. Positive |
+| `Coordination:PeerGrace` | `00:03:00` | How long a foreign replica-id claim must keep progressing before it raises `cluster.replica_id_conflict`. Must exceed `HeartbeatInterval`; a brief rolling-update overlap is not reported |
 | `Coordination:MissingReplicaWindow` | `1.00:00:00` | How long after it was last seen live a replica still counts as expected to report, so a replica that is restarting or has just stopped shows as missing and holds alert clears. After it, the replica is history on the Cluster tab (`N stopped`) and alarms nothing. Between 5 minutes and `BootStateRetention` |
-| `Coordination:BootStateRetention` | `7.00:00:00` | How long a replica that has stopped running keeps its boot-state row (the Cluster tab's history list), counted from the later of its last sign of life and its last boot attempt. Without `Coordination:Clustered` a replica stamps and expects only itself, yet the maintenance pass still ages every row, so a live peer of a misconfigured multi-replica setup can lose its row; set it. 1-3650 days |
+| `Coordination:BootStateRetention` | `7.00:00:00` | How long a replica that has stopped running keeps its boot-state row (the Cluster tab's history list), counted from the later of its last sign of life and its last boot attempt. 1-3650 days |
 
 ### Authenticating requests between replicas
 
@@ -737,7 +736,7 @@ pool gets no proxy: a plugin of a pool that holds `http.outbound` fails its star
 the backend's log and the instance's health show the text, which names the section, and not the code ([what to
 do](troubleshooting.md#a-pool-or-assignment-refusal)); the request that assigns such a type to the pool is refused with
 the same code before anything changes. In
-safe mode the listener is not started. A clustered host takes the section on every replica, each advertising its own
+safe mode the listener is not started. A multi-replica host takes the section on every replica, each advertising its own
 address. The listener has no authentication of its own beyond the per-binding password, so the port must be reachable
 from the pools' network only. The hop is not encrypted: the binding's credentials, every destination host name and port
 and the whole request and answer of a plain-HTTP target cross it in clear, and TLS on the pool's gateway URL does not
@@ -1159,7 +1158,6 @@ default may be left out.
 | `TRUST_SUBNETS` | empty (the backend's default list) | `ForwardedHeaders__TrustedNetworks` | Narrow it to the frontend's network; see [forwarded headers](#forwarded-headers-and-the-counted-client-address) |
 | `FORWARDEDHEADERS__FORWARDLIMIT` | `1` | `ForwardedHeaders__ForwardLimit` | `2` behind your TLS proxy; the multi-replica overlay defaults it to `2`, `3` behind a proxy |
 | `FORWARDEDHEADERS__FORWARDEDFORHEADERNAME` | `X-Forwarded-For` | `ForwardedHeaders__ForwardedForHeaderName` | A CDN's own client header |
-| `COORDINATION_CLUSTERED` | `false` | `Coordination__Clustered` | Set `true` and restart the existing backend before starting the multi-replica overlay. The Docker workload provider runs on a single backend only: first move workloads off Docker and set the provider to Automatic |
 | `REPLICA_ID` | `reeve-backend` | `REPLICA_ID` | Stable identity of the base backend. The multi-replica overlay gives each service its own |
 | `BOOTSTRAP__DEMOMODE__ENABLED` | `false` | `Bootstrap__DemoMode__Enabled` | Seeds demo content; `deploy/demo.env.example` turns it on |
 | `CAMERAS_VIEWER_STUN_URL_0`, `_1` | empty | `Cameras__MediaPlane__ViewerStunUrls__0`, `__1` | STUN servers handed to viewers' browsers, for viewers outside the LAN with the media plane; set `stunUrls` on the plane too ([viewers outside the home](media-plane.md#viewers-outside-the-home)) |
@@ -1200,8 +1198,7 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | `docker-compose.e2e.yml`, `docker-compose.roll.yml` | End-to-end and rolling-update test harnesses. `docker-compose.e2e.yml` shows a working example of a plain-HTTP registry (`host:port` in both `Repositories:AllowedHosts` and `Repositories:PlainHttpRegistries`) |
 | `docker-compose.observation.yml` | The registry of the three-replica observation run on the project network, with `registry` and `registry:5000` in `Repositories:AllowedHosts` and `registry:5000` in `Repositories:PlainHttpRegistries` on the three replicas of the multi-replica overlay |
 
-The multi-replica overlay sets `Coordination__Clustered=true`, `Workloads__PluginRoll__FleetSize`
-(`WORKLOADS_PLUGINROLL_FLEETSIZE`, default 3) and observation replication on, and unwinds two forwarded hops. No
+The multi-replica overlay sets observation replication on (`WORKLOADS_OBSERVATION_ENABLED`), and unwinds two forwarded hops. No
 replica has the Docker socket; do not add the Docker workloads overlay to it. Its `backend2` and `backend3` use their
 own replica ids, plugin volumes and ports (8081, 8082) and the Manual workload provider, and read observations in
 `Polling` mode. The overlay's
@@ -1314,7 +1311,7 @@ list item.
 
 | Key | Default | Effect |
 |---|---|---|
-| `replicaCount` | `1` | Number of backend replicas. Also the frontend default, the cluster switch (clustered above one) and the plugin-roll fleet size unless those are set. There is no autoscaler; scale by changing this value. |
+| `replicaCount` | `1` | Number of backend replicas. Also the frontend default. There is no autoscaler; scale by changing this value. |
 | `nameOverride` | `""` | Replaces the chart name in resource names. |
 | `fullnameOverride` | `""` | Replaces the full resource-name prefix. The backend Service is `<fullname>-backend`, and the chart passes that name to the backend so adapter pods find it under any release name. |
 | `image.backend.repository` | `ghcr.io/reeve-iot/reeve-backend` | Backend image. Point it at your own registry to run a mirror. |
@@ -1554,8 +1551,7 @@ one.
 
 | Key | Default | Effect |
 |---|---|---|
-| `coordination.clustered` | `null` | `Coordination__Clustered`. `null` derives it from `replicaCount` (clustered above one); `true` or `false` overrides. |
-| `cluster.fullStopUpgrade` | `false` | `false` rolls a clustered backend replica by replica: the Deployment renders `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1` (a single replica always renders `Recreate`), the StatefulSet `RollingUpdate`. `true` is the full stop, for a full-stop release or a jump from below the new build's window: the Deployment renders `Recreate`, the StatefulSet `OnDelete`. See [upgrading](upgrading.md#upgrading-a-release-rolls-replica-by-replica) and [the full stop](upgrading.md#the-full-stop). |
+| `cluster.fullStopUpgrade` | `false` | `false` rolls the backend replica by replica: the Deployment renders `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1` at every replica count, the StatefulSet `RollingUpdate`. `true` is the full stop, for a full-stop release or a jump from below the new build's window: the Deployment renders `Recreate`, the StatefulSet `OnDelete`. See [upgrading](upgrading.md#upgrading-a-release-rolls-replica-by-replica) and [the full stop](upgrading.md#the-full-stop). |
 | `cluster.rollingUpdate.partition` | `0` | The StatefulSet's `updateStrategy.rollingUpdate.partition`, read only while `fullStopUpgrade` is off: pods with an ordinal at or above it take the new template. `0` rolls every pod. |
 | `cluster.leaseTtlSeconds` | `30` | `Cluster__LeaseTtl`: lifetime of an ownership lease. |
 | `cluster.safetyMarginSeconds` | `3` | `Cluster__SafetyMargin`. |
@@ -1586,15 +1582,14 @@ see [the full stop](upgrading.md#full-stop-per-deployment).
 | Key | Default | Effect |
 |---|---|---|
 | `persistence.plugins.enabled` | `false` | Storage for installed (marketplace) plugins only; built-in plugins ship in the image at `/app/plugins`. Each replica owns its plugin root, so with `true` set `mode`. |
-| `persistence.plugins.mode` | `""` | `perReplica`: a StatefulSet gives each replica its own ReadWriteOnce PVC and installed plugins survive a restart (more than one replica needs `coordination.clustered`). `ephemeral`: each replica gets an `emptyDir` and the backend restores the installed plugin set on boot from the cluster's copy in object storage, and from each plugin's source for anything that copy cannot supply; a source that is unreachable at start never blocks the boot, the plugin returns on the next install broadcast or restart. |
+| `persistence.plugins.mode` | `""` | `perReplica`: a StatefulSet gives each replica its own ReadWriteOnce PVC and installed plugins survive a restart. `ephemeral`: each replica gets an `emptyDir` and the backend restores the installed plugin set on boot from the cluster's copy in object storage, and from each plugin's source for anything that copy cannot supply; a source that is unreachable at start never blocks the boot, the plugin returns on the next install broadcast or restart. |
 | `persistence.plugins.{size,storageClassName}` | `1Gi`, `""` | Size and class of each per-replica PVC. |
 | `persistence.plugins.mountPath` | `/var/lib/reeve/plugins` | `Plugins__CustomPluginsDirectory`: the install and write root, and a load root beside `/app/plugins`. |
 | `workloads.kubernetes.enabled` | `false` | The workloads orchestrator: the backend deploys, updates and removes plugin adapter workloads through the Kubernetes API with its own ServiceAccount. Off by default because it widens cluster access. Renders the workloads Role and RoleBinding and an always-on `-workloads-nodes` ClusterRole with `nodes` get/list. |
 | `workloads.kubernetes.namespace` | `""` | Namespace the Role and RoleBinding are created in; empty is the release namespace. This grants access only: the namespace the backend orchestrates in is the one in Integrations, Workloads, which no chart value sets. Set both to the same namespace, or every call answers 403. |
 | `workloads.kubernetes.clusterRole.enabled` | `false` | Adds a read-only ClusterRole (nodes, storageclasses, namespaces get for Pod Security Admission labels, persistentvolumes get for relocation) for the test-connection probe and preflights; without it those checks report "inconclusive", the workload settings' Test provider says the storage classes cannot be listed, and demo content cannot check that the cluster has a default StorageClass. |
 | `workloads.defaultStorageClassName` | `""` | `Workloads__DefaultStorageClassName`: a StorageClass for workload volumes on a cluster with no default class (otherwise such volumes stay `Pending`). Written into the workload settings once, only while they have never been saved; from the first save the settings page owns it and this value has no effect. |
-| `workloads.pluginRoll.fleetSize` | `null` | `Workloads__PluginRoll__FleetSize`: the fixed number of replicas a clustered plugin update waits for; `null` follows `replicaCount`. Membership below the target delays the roll; every current member is processed. |
-| `workloads.observationReplication.enabled` | `null` | Adapter observations replicated through Redis so any replica can serve them (`Workloads__ObservationReplication__*`). `null` follows `Coordination__Clustered`; `true` or `false` forces it on every replica, including a single one. See [observation replication](running-multiple-replicas.md#observation-replication). |
+| `workloads.observationReplication.enabled` | `null` | Adapter observations replicated through Redis so any replica can serve them (`Workloads__ObservationReplication__*`). `null` leaves it on; `false` turns it off on every replica. See [observation replication](running-multiple-replicas.md#observation-replication). |
 | `workloads.observationReplication.perStreamBudgetBytes` | `8388608` (8 MiB) | Most history one adapter stream keeps (1024 to 17179869184). Raising it keeps a longer history for late readers at up to that much Redis memory per instance, still capped by the total. |
 | `workloads.observationReplication.totalBudgetBytes` | `null` | All streams together, in bytes. `null` derives it: `totalBudgetPercentOfMaxmemory` of Redis maxmemory, less one reply per replica, capped at 64 MiB. A number replaces the derivation; raising it takes that memory from the cache, rate limits and the SignalR backplane. |
 | `workloads.observationReplication.totalBudgetPercentOfMaxmemory` | `20` | Share of Redis maxmemory the derived total may use (1-100). With `maxmemory-policy noeviction`, a higher share means writes are refused sooner. |
@@ -1743,7 +1738,7 @@ when:
 - an observation-replication knob is outside its range, `readerMode` is not `Polling`, `Interrupt` or
   `Adaptive`, or an explicit non-Polling mode has `idlePollIntervalMilliseconds` below `pollIntervalMilliseconds`;
 - `persistence.plugins` is enabled without a mode, has an unknown mode, uses
-  `perReplica` with the volume off, or uses `perReplica` above one replica without `coordination.clustered`;
+  `perReplica` with the volume off;
 - an image digest is not `sha256:<64 hex>`;
 - `errorReporting.<side>.enabled` has no `dsn`;
 - `forwardedHeaders.forwardedForHeader` is not a header name, or is `X-Original-For`;

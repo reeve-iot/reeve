@@ -279,7 +279,7 @@ An alert is raised on known-present evidence from any live report. It is cleared
 - A replica that exited while fenced keeps a running-looking member row. It stays expected until its id joins again, and removing it from the list is refused meanwhile.
 - A boot-state row of a replica last seen longer ago is history and holds nothing.
 
-Every process requires an explicit `REPLICA_ID` or `Workflow:Engine:ReplicaId`. Without `Coordination:Clustered`, only the replica's own report is read. A replica whose boot-state row could not be written is not read until it restarts.
+Every process requires an explicit `REPLICA_ID` or `Workflow:Engine:ReplicaId`. A replica whose boot-state row could not be written is not read until it restarts.
 
 ### The reconcile pass
 
@@ -303,7 +303,7 @@ The same kind, keyed by feature and replica, also reports a declaration that a r
 
 ## Replica id conflicts
 
-Each clustered replica writes a nonce to Redis every `Coordination:HeartbeatInterval` under `cluster:replica-id-claim:{replicaId}`. A foreign nonce counts as progressing only while its `lastSeen` value keeps changing.
+Each replica writes a nonce to Redis every `Coordination:HeartbeatInterval` under `cluster:replica-id-claim:{replicaId}`. A foreign nonce counts as progressing only while its `lastSeen` value keeps changing.
 
 - An observer raises `cluster.replica_id_conflict` after more than `Coordination:PeerGrace` of sustained progress, measured on its own monotonic clock. A short overlap during a rolling restart does not raise it.
 - A graceful stop removes the process's nonce.

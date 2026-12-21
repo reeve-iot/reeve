@@ -90,7 +90,7 @@ interval, degraded when it is older or no scan has run.
 
 | Symptom | Cause and fix |
 |---|---|
-| Discovery finds nothing on a clustered deployment | Multicast does not traverse pod network overlays. Use the per-node discovery component, put the backend on the host network on a single-node install, or disable the multicast service types and configure instances by hand. |
+| Discovery finds nothing on a Kubernetes deployment | Multicast does not traverse pod network overlays. Use the per-node discovery component, put the backend on the host network on a single-node install, or disable the multicast service types and configure instances by hand. |
 | Discovery finds devices but the list looks empty | The list defaults to claimed candidates only. Switch to the unfiltered view. |
 | The same phone or wearable reappears endlessly as a new candidate | Most modern devices rotate their Bluetooth address every few minutes and cannot be resolved without the bonding key. Dismiss them, or bond the device through the plugin's pairing flow. |
 | A matcher never fires despite an obviously matching value | Comparison is equality only. A substring, prefix or pattern will never match. |

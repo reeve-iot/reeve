@@ -697,7 +697,7 @@ A plugin may declare container workloads. The platform reconciles them onto a pr
 | Provider | What it is |
 | --- | --- |
 | Kubernetes | The platform applies the workloads to a cluster |
-| Docker | One backend instance on one host. A clustered host refuses it |
+| Docker | The one daemon the backend reaches; no replicas |
 | Manual | The platform renders artifacts and the operator runs them |
 
 A feature that only one provider supports fails at that provider's preflight with a named error.
@@ -806,8 +806,7 @@ roll. The replicas not yet reached keep serving the old version. A halt stands u
 **Retry** or **Give up**, which ends the update where it stands and undoes nothing. Deleting an instance that is
 being updated, or the repository its update loads from, is refused until the update ends.
 
-A clustered roll needs `Workloads:PluginRoll:FleetSize`. Without it, a clustered host refuses to start a plugin
-update before anything changes. On an unclustered host the fleet is one. The health gate requires provider
+A roll's fleet is the active silos of the backend cluster, counted on every call. The health gate requires provider
 readiness and a gateway session established after the apply whose handshake echoes the applied spec hash.
 Parameters and the consented profile commit only on success.
 

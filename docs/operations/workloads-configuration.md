@@ -226,7 +226,7 @@ that would also hold the version, because removing them cannot help while the co
 | Code | The version waits because |
 |---|---|
 | `declaration_invalid` | A declared value fails the provider's own content check, for example a kubeconfig that does not parse or has no usable context |
-| `target_not_configured` | The selection names a provider the served list does not configure, or Docker while the backend is clustered |
+| `target_not_configured` | The selection names a provider the served list does not configure |
 | `provider_switch_blocked` | The selection moves to another provider while instances still run on the current one |
 | `provider_in_use` | A provider is dropped while it is the active provider, or dropped or relocated while instances or retained volumes are bound to it. A provider counts as configured whether or not it has an entry, so leaving out the active provider is held even when it never had settings |
 
@@ -302,7 +302,7 @@ The workload libraries read these keys. Each is a number of seconds, and the env
 `Workloads:PluginRoll` paces and bounds the turns in which an update reloads the fleet one replica at a time. See
 [how it works](running-multiple-replicas.md#a-plugin-update-reloads-one-replica-at-a-time) and
 [when it halts](upgrading.md#a-plugin-update-that-halts). All values are checked at start. These stop the start: a turn
-that could not outlive its lease, a drain that would use up the shutdown budget, and a fleet of no replicas.
+that could not outlive its lease and a drain that would use up the shutdown budget.
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -311,18 +311,16 @@ that could not outlive its lease, a drain that would use up the shutdown budget,
 | `NudgeRetrySeconds` | `30` | How often a replica that has not started its turn is sent it again, and how often the fleet is asked for fresh reports before the roll finishes |
 | `ReplicaLivenessSeconds` | `30` | How often the roll drops the reports of replicas that left its census, and how long such reports are kept |
 | `TurnDrainSeconds` | `10` | How long a stopping replica waits for its turns in flight to release their rows. At most half of `Hosting:ShutdownTimeoutSeconds` |
-| `FleetSize` | unset | Fixed rollout target on a clustered host. At least 1. Required there. An unclustered host always uses 1 |
 
 The time values are positive whole seconds.
 
-**Set `FleetSize` to the number of replicas that take part in each roll.** The Helm chart renders it from `replicaCount`
-on a clustered host and supports no autoscaling. `workloads.pluginRoll.fleetSize` or `backend.extraEnv` can override it.
+**The fleet is the active silos of the backend cluster.** The roll counts them on every call, so no setting says how many
+replicas take part, and the chart supports no autoscaling. A leftover `Workloads:PluginRoll:FleetSize` is no longer read.
 
-- On a clustered host without a value, starting a plugin update is refused with `409 fleet_size_unset`, naming `Workloads:PluginRoll:FleetSize`. This happens before anything is installed, pinned or adopted, and the update can be retried once the value is set. The host also warns at start and the `plugin-roll-fleet` health check reports degraded.
-- If fewer replicas than the target are live, the roll waits for the fleet. A member stops counting when its lease runs out (`Cluster:LeaseTtl`). There is no overall timeout: the roll stays at "waiting for the fleet" until enough members return, or Give up ends it.
+- If the silos cannot be counted, the roll waits with "the backend cluster is not readable" and never finishes on a count it could not read.
+- If fewer replicas than active silos are live, the roll waits for the fleet. A member stops counting when its lease runs out (`Cluster:LeaseTtl`). There is no overall timeout: the roll stays at "waiting for the fleet" until enough members return, or Give up ends it.
 - If more replicas are live, the target does not grow. The roll still processes each member of its current census.
-- A target above the pods that can run therefore waits until Give up.
-- With `FleetSize` 1, a turn may fence the only replica serving.
+- With one replica, a turn may fence the only replica serving.
 
 The fence bound also reads `Workloads:Gateway:InstallFenceMaxHoldSeconds` (120 s). Keep it the same on every replica.
 
@@ -332,8 +330,8 @@ The fence bound also reads `Workloads:Gateway:InstallFenceMaxHoldSeconds` (120 s
 budgets and reader timing. What it costs and how to size it is in
 [running multiple replicas](running-multiple-replicas.md#observation-replication).
 
-`Enabled` decides whether streams are read. When unset it follows the resolved `Coordination:Clustered` setting. An explicit
-`true` or `false` overrides that, on a single replica too. A clustered host still writes session markers when `Enabled` is
+`Enabled` decides whether streams are read. When unset it is on. An explicit
+`false` turns it off, on any replica count. A host still writes session markers when `Enabled` is
 `false`, so peers can record a gap instead of treating the session as missing.
 
 Every value is an operator default. A budget that is too small shortens history and shows up as gaps. It does not cause wrong behaviour.
@@ -397,4 +395,4 @@ The chart exposes `enabled`, the three budget values, `handoverGraceMilliseconds
 `readerMode`, `idlePollIntervalMilliseconds`, `checkpointIntervalSeconds`, `dormantAfterHours` and
 `redisMaxmemoryBytes` under `workloads.observationReplication` (see [Helm chart values](configuration.md#helm-chart-values)).
 Set the others as `Workloads__ObservationReplication__<Setting>` environment variables through `backend.extraEnv`.
-The chart leaves `enabled` null, so it follows the rendered `Coordination__Clustered` setting.
+The chart leaves `enabled` null, so the backend's default applies: on.

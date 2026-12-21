@@ -379,8 +379,8 @@ crash or a leader failover leaves it standing, and an operator's Retry or Give u
 sequence acknowledged. A fault in it does not halt again unless it recurs with a higher sequence. It belongs to
 one update and starts empty for the next.
 
-**Fleet size** — `Workloads:PluginRoll:FleetSize`, the number of live replicas the plugin roll waits for before
-it sends a turn or answers done. It comes from configuration alone (one on an unclustered host). The chart supports no autoscaling, so the count is fixed by `replicaCount`.
+**Fleet size** — the number of active silos of the backend cluster, which is the number of live replicas the plugin roll waits for before
+it sends a turn or answers done. The chart supports no autoscaling, so the count follows `replicaCount`.
 
 ## Alerts and system status
 
