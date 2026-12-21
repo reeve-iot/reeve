@@ -743,14 +743,14 @@ echo "$WL_RBAC" | grep -q "^kind: Role" && ok "workloads Role renders" || bad "w
 echo "$WL_RBAC" | grep -q "^kind: RoleBinding" && ok "workloads RoleBinding renders" || bad "workloads RoleBinding should render when enabled"
 echo "$WL_RBAC" | awk '/resources: \["secrets"\]/{getline; print}' | grep -q '"delete"' && ok "secrets rule includes delete (blast-radius honest)" || bad "secrets rule should include delete"
 echo "$WL_RBAC" | awk '/resources: \["configmaps"\]/{getline; print}' | grep -q '^ *verbs: \["get"\]$' && ok "configmaps is get-only" || bad "configmaps should be get-only"
-echo "$WL_RBAC" | grep -q 'resources: \["resourcequotas"\]' && ok "namespaced Role grants resourcequotas" || bad "namespaced Role should grant resourcequotas"
-echo "$WL_RBAC" | awk '/resources: \["resourcequotas"\]/{getline; print}' | grep -Eq '"get".*"list"|"list".*"get"' && ok "resourcequotas is get+list read-only" || bad "resourcequotas should be get+list"
+echo "$WL_RBAC" | grep -q 'resources: \["resourcequotas", "limitranges"\]' && ok "namespaced Role grants resourcequotas and limitranges" || bad "namespaced Role should grant resourcequotas and limitranges"
+echo "$WL_RBAC" | awk '/resources: \["resourcequotas", "limitranges"\]/{getline; print}' | grep -Eq '"get".*"list"|"list".*"get"' && ok "resourcequotas is get+list read-only" || bad "resourcequotas should be get+list"
 
 echo "$WL_RBAC" | grep -Eq 'resources: \["deployments", ?"daemonsets"\]' && ok "apps rule names deployments+daemonsets (no statefulsets)" || bad "apps rule should name exactly deployments+daemonsets"
 echo "$WL_RBAC" | awk '/resources: \["deployments", ?"daemonsets"\]/{getline; print}' | grep -Eq '"get".*"list".*"create".*"patch".*"delete"' && ok "apps rule verbs = get/list/create/patch/delete" || bad "apps rule verbs should be get/list/create/patch/delete"
 echo "$WL_RBAC" | grep -E '^ *(- )?resources:' | grep -q 'statefulsets' && bad "statefulsets grant should be TRIMMED (unused)" || ok "no statefulsets grant (trimmed — unused)"
 for res in services secrets persistentvolumeclaims events configmaps resourcequotas nodes; do
-  echo "$WL_RBAC" | awk "/resources: \[\"$res\"\]/{getline; print}" | grep -q '"watch"' \
+  echo "$WL_RBAC" | awk "/resources: \[.*\"$res\"/{getline; print}" | grep -q '"watch"' \
     && bad "$res rule should NOT grant watch (watch is scoped to deployments/daemonsets/pods/jobs)" \
     || ok "$res rule has no watch (correctly scoped)"
 done
@@ -759,7 +759,7 @@ echo "$WL_RBAC" | awk '/resources: \["pods\/log"\]/{getline; print}' | grep -q '
 echo "$WL_RBAC" | grep -E '^ *(- )?verbs:' | grep -q '"update"' && bad "update verb should be TRIMMED (SSA=patch, no Replace)" || ok "no update verb anywhere (trimmed — SSA is patch)"
 echo "$WL_RBAC" | grep -E '^ *(- )?resources:' | grep -q 'deployments/scale' && bad "deployments/scale subresource should be TRIMMED (the orchestrator scales through a deployments patch)" || ok "no deployments/scale subresource (the orchestrator scales through a deployments patch)"
 for res in services secrets persistentvolumeclaims; do
-  echo "$WL_RBAC" | awk "/resources: \[\"$res\"\]/{getline; print}" | grep -Eq '"get".*"list".*"create".*"patch".*"delete"' \
+  echo "$WL_RBAC" | awk "/resources: \[.*\"$res\"/{getline; print}" | grep -Eq '"get".*"list".*"create".*"patch".*"delete"' \
     && ok "$res verbs = get/list/create/patch/delete" || bad "$res verbs should be get/list/create/patch/delete"
 done
 echo "$WL_RBAC" | grep -q 'resources: \["jobs"\]' && ok "Role grants batch jobs (scan-per-node)" || bad "Role should grant batch jobs"

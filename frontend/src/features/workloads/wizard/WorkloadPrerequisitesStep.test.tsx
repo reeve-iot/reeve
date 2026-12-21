@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
@@ -131,6 +131,24 @@ function preflightWarningsOnlyResponse() {
             fixSnippet: 'kubectl label namespace reeve pod-security.kubernetes.io/enforce=restricted',
           },
         ],
+      },
+    ],
+  }
+}
+
+function preflightWithChecks(checks: Array<{ id: string; severity: string; passed: boolean; message: string }>) {
+  return {
+    ok: true,
+    error: null,
+    provider: 'kubernetes',
+    allPassed: checks.every((check) => check.passed),
+    hasBlockingError: checks.some((check) => !check.passed && check.severity === 'error'),
+    workloads: [
+      {
+        workloadId: 'zwave-controller',
+        allPassed: checks.every((check) => check.passed),
+        hasBlockingError: checks.some((check) => !check.passed && check.severity === 'error'),
+        checks: checks.map((check) => ({ ...check, fixSnippet: null })),
       },
     ],
   }
@@ -332,6 +350,97 @@ describe('WorkloadPrerequisitesStep', () => {
 
     await waitFor(() => {
       expect(call).toBe(2)
+    })
+  })
+})
+
+describe('WorkloadPrerequisitesStep — degradation notes', () => {
+  const calmLine = 'Reeve adjusted this automatically; you do not need to do anything.'
+
+  it('shows a passed degradation as a calm note without Re-run and keeps the card green', async () => {
+    server.use(
+      http.post('/api/workloads/install-preview/preflight', () =>
+        HttpResponse.json(
+          preflightWithChecks([
+            { id: 'k8s.enabled', severity: 'info', passed: true, message: 'Kubernetes is enabled' },
+            { id: 'feature-degraded:health.http', severity: 'info', passed: true, message: 'Health checks are not run.' },
+          ]),
+        ),
+      ),
+    )
+
+    const { onValidityChange } = renderStep({ provider: 'kubernetes' })
+
+    const row = await screen.findByTestId('preflight-check-feature-degraded:health.http')
+    expect(row).toHaveTextContent('Health checks are not run.')
+    expect(row).toHaveTextContent(calmLine)
+    expect(within(row).queryByRole('button', { name: /re-run/i })).not.toBeInTheDocument()
+    expect(within(row).getByTestId('InfoIcon')).toBeInTheDocument()
+
+    const card = screen.getByTestId('preflight-workload-zwave-controller')
+    expect(within(card).queryByTestId('WarningAmberIcon')).not.toBeInTheDocument()
+    expect(within(card).getAllByTestId('CheckCircleIcon').length).toBeGreaterThan(0)
+    await waitFor(() => {
+      expect(onValidityChange).toHaveBeenLastCalledWith(expect.objectContaining({ canAdvance: true }))
+    })
+  })
+
+  it('shows a failed degradation warning as amber without Re-run, and does not block', async () => {
+    server.use(
+      http.post('/api/workloads/install-preview/preflight', () =>
+        HttpResponse.json(
+          preflightWithChecks([
+            { id: 'feature-degraded:escape.podPatch', severity: 'warning', passed: false, message: 'The pod patch is skipped.' },
+          ]),
+        ),
+      ),
+    )
+
+    const { onValidityChange } = renderStep({ provider: 'kubernetes' })
+
+    const row = await screen.findByTestId('preflight-check-feature-degraded:escape.podPatch')
+    expect(row).toHaveTextContent('The pod patch is skipped.')
+    expect(row).not.toHaveTextContent(calmLine)
+    expect(within(row).queryByRole('button', { name: /re-run/i })).not.toBeInTheDocument()
+    expect(within(row).getByTestId('WarningAmberIcon')).toBeInTheDocument()
+
+    const card = screen.getByTestId('preflight-workload-zwave-controller')
+    expect(within(card).getAllByTestId('WarningAmberIcon').length).toBe(2)
+    await waitFor(() => {
+      expect(onValidityChange).toHaveBeenLastCalledWith(expect.objectContaining({ canAdvance: true }))
+    })
+  })
+
+  it('still offers Re-run for an ordinary failed warning', async () => {
+    server.use(
+      http.post('/api/workloads/install-preview/preflight', () =>
+        HttpResponse.json(preflightWarningsOnlyResponse()),
+      ),
+    )
+
+    renderStep({ provider: 'kubernetes' })
+
+    const row = await screen.findByTestId('preflight-check-psa.warn')
+    expect(within(row).getByRole('button', { name: /re-run/i })).toBeInTheDocument()
+  })
+
+  it('still blocks on an error check next to a degradation note', async () => {
+    server.use(
+      http.post('/api/workloads/install-preview/preflight', () =>
+        HttpResponse.json(
+          preflightWithChecks([
+            { id: 'node.label', severity: 'error', passed: false, message: 'No node carries the label' },
+            { id: 'feature-degraded:health.http', severity: 'info', passed: true, message: 'Health checks are not run.' },
+          ]),
+        ),
+      ),
+    )
+
+    const { onValidityChange } = renderStep({ provider: 'kubernetes' })
+
+    await screen.findByText(/No node carries the label/)
+    await waitFor(() => {
+      expect(onValidityChange).toHaveBeenLastCalledWith(expect.objectContaining({ canAdvance: false }))
     })
   })
 })

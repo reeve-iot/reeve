@@ -22,12 +22,27 @@ extension, the `adapter-session` health mode, consent, and the plugin swap at th
 One active provider per installation, overridable per instance. All three consume the same typed
 manifest. Each provider declares, per feature of the workloads library's catalog, whether it supports it, supports it
 where the installation has what it needs, or does not. A workload that asks for a feature its provider lacks still
-deploys: it runs with the feature's fallback (a per-node workload runs once on Docker, a pod patch or a config-map
-mount is skipped, `http` health follows the container's state), and the fallback is reported, never silent. The
-instance carries its degradations, each with the feature, the reason, what it costs (`security`, `functional`,
-`performance` or `none`) and an operator-facing message, and the workload panel shows them. The preflight carries a
-`feature-degraded:<feature>` check per degradation: a warning when the workload loses function or isolation, a passing
-note otherwise, never a blocking error. The orchestrator settings list each provider's feature support. A settings
+deploys: it runs with the feature's fallback, and the fallback is reported, never silent. The fallbacks:
+
+- A per-node workload runs once on Docker, and `http` health follows the container's state.
+- A config-map mount is skipped on Docker.
+- A scratch directory of `medium: disk` mounts an anonymous volume on Docker, without the size bound.
+- A `scan-per-node` workload runs on Docker as one run-once container per triggered scan.
+- A pod patch is skipped on Docker, and on Kubernetes when the installation does not allow unsupported overrides or
+  when the patch would grant more than the resolved spec.
+- A workload without CPU or memory requests runs on Kubernetes with small defaults when a namespace `ResourceQuota`
+  requires them (a `LimitRange`'s defaults win).
+
+The instance carries its degradations, each with the feature, the reason, what it costs and an operator-facing message.
+The cost is a weight: `security` and `functional` mean the workload loses isolation or function; `performance` and
+`none` mean it runs differently with nothing lost that matters (`health.http` and `storage.diskScratch` are `none`,
+`workload.replicas` and `resources.unbounded` are `performance`). A degradation is decided from the spec and again when
+the provider applies, and the instance shows both. The workload panel shows a `none` or `performance` degradation as a
+blue note, "Reeve adjusted this automatically; you do not need to do anything", and a `functional` or `security` one as
+an amber warning. The preflight carries a `feature-degraded:<feature>` check per degradation: a passing note for
+`none` and `performance`, a warning for the others, never a blocking error. The install wizard shows the passing ones
+in blue and the warnings in amber, and neither offers a re-run, since re-running cannot change a degradation. The
+orchestrator settings list each provider's feature support. A settings
 write naming a provider that is not compiled in is refused.
 
 A saved remote kubeconfig must carry embedded certificate and token data. File references, exec or

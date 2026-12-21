@@ -24,6 +24,7 @@ import type {
 } from '../../../contracts/workloadContracts'
 import type { WorkloadWizardStepProps } from './wizardTypes'
 import { CopyableSnippet } from './CopyableSnippet'
+import { adjustedAutomaticallyNote, isDegradationCheckId } from '../deployment/degradationText'
 
 function isBlockingCheck(check: WorkloadPreflightCheck): boolean {
   return !check.passed && check.severity === 'error'
@@ -34,6 +35,7 @@ function workloadHasBlockingError(workload: WorkloadPreflightPreviewResponse['wo
 }
 
 function CheckIcon({ check }: { check: WorkloadPreflightCheck }) {
+  if (check.passed && isDegradationCheckId(check.id)) return <InfoIcon fontSize="small" color="info" />
   if (check.passed) return <CheckCircleIcon fontSize="small" color="success" />
   if (check.severity === 'error') return <ErrorIcon fontSize="small" color="error" />
   if (check.severity === 'warning') return <WarningAmberIcon fontSize="small" color="warning" />
@@ -50,6 +52,7 @@ function CheckRow({
   rerunning: boolean
 }) {
   const isBlocking = isBlockingCheck(check)
+  const isDegradation = isDegradationCheckId(check.id)
   return (
     <Box data-testid={`preflight-check-${check.id}`} sx={{ py: 1 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
@@ -58,9 +61,14 @@ function CheckRow({
         </Box>
         <Box sx={{ flexGrow: 1 }}>
           <Typography variant="body2">{check.message}</Typography>
+          {isDegradation && check.passed && (
+            <Typography variant="body2" color="textSecondary">
+              {adjustedAutomaticallyNote}
+            </Typography>
+          )}
           {check.fixSnippet && <CopyableSnippet text={check.fixSnippet} />}
         </Box>
-        {!check.passed && (
+        {!check.passed && !isDegradation && (
           <Button
             size="small"
             variant={isBlocking ? 'outlined' : 'text'}
@@ -111,7 +119,7 @@ function PreflightChecklist({
               <Typography variant="subtitle1">{wl.workloadId}</Typography>
               {workloadHasBlockingError(wl) ? (
                 <ErrorIcon fontSize="small" color="error" />
-              ) : wl.allPassed ? (
+              ) : wl.checks.every((check) => check.passed) ? (
                 <CheckCircleIcon fontSize="small" color="success" />
               ) : (
                 <WarningAmberIcon fontSize="small" color="warning" />

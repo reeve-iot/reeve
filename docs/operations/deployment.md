@@ -371,7 +371,8 @@ The Role grants exactly what the provider uses:
 | PersistentVolumeClaims | get, create, patch, delete | Existence, hand-over, online resize (grow only) and ownership metadata |
 | Events | list | Shown in the workload detail pane |
 | ConfigMaps | get | Reading an operator-created ConfigMap for a curated mount |
-| ResourceQuotas | list | Deciding whether a workload must declare requests and limits |
+| ResourceQuotas | get, list | Deciding whether a workload needs default requests and limits, and how much room the quota leaves |
+| LimitRanges | get, list | Honouring the namespace's default requests and limits when a quota requires them; without it a LimitRange is assumed absent |
 | NetworkAttachmentDefinitions | get, list | The network-attachment picker reads every one in the namespace |
 
 A ClusterRole that grants `get` and `list` on nodes always renders with the provider, because per-node
