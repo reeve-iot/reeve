@@ -24,7 +24,7 @@ import { PageHeader } from '../../components/PageHeader'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import type { PluginPoolResponse, PluginPoolTypeResponse } from '../../contracts/generated/plugins'
-import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { PageTabs } from '../layout/PageTabs'
 import { PLUGIN_TABS } from '../layout/pageTabsConfig'
 import { DeployPoolDialog, PoolApplicationSection, PoolReplicasDialog, PoolsUpdateSection } from './PluginPoolDeployment'
@@ -204,11 +204,14 @@ function PoolTypes({
   )
 }
 
+const APPROVE_REQUIRED_TITLE = 'Changing the replica count needs the workloads.approve permission.'
+
 export function PluginPoolsPage() {
   const permissions = usePermissions()
   const canManage = permissions.includes('integrations.manage')
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const canChange = pluginInstallOn
+  const canApprove = hasPermission('workloads.approve', permissions)
   const queryClient = useQueryClient()
 
   const [deployOpen, setDeployOpen] = useState(false)
@@ -406,8 +409,8 @@ export function PluginPoolsPage() {
                 <Button
                   size="small"
                   variant="outlined"
-                  disabled={!canChange || pool.applicationId === null}
-                  title={writeTitle}
+                  disabled={!canChange || !canApprove || pool.applicationId === null}
+                  title={writeTitle ?? (canApprove ? undefined : APPROVE_REQUIRED_TITLE)}
                   aria-label={`Change replicas of ${pool.name}`}
                   onClick={() => setReplicasTarget(pool)}
                 >

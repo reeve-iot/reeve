@@ -8,6 +8,7 @@ public static class PoolRequestRefusals
     public const string PoolIdInvalidCode = "pool_id_invalid";
     public const string PoolNameInvalidCode = "pool_name_invalid";
     public const string RequiredProcessesInvalidCode = "pool_required_processes_invalid";
+    public const string UpdateEmptyCode = "pool_update_empty";
     public const string ReplicasInvalidCode = "pool_replicas_invalid";
     public const string ReplicasUnsupportedCode = "pool_replicas_unsupported";
     public const string PoolExistsCode = "pool_exists";
@@ -32,6 +33,9 @@ public static class PoolRequestRefusals
 
     public static PluginPoolRefusedException RequiredProcessesInvalid() =>
         new(RequiredProcessesInvalidCode, PluginPool.RequiredProcessesRuleText);
+
+    public static PluginPoolRefusedException UpdateEmpty() =>
+        new(UpdateEmptyCode, "Send requiredProcesses, replicas, or both. Nothing was changed.");
 
     public static PluginPoolRefusedException ReplicasInvalid() =>
         new(ReplicasInvalidCode, PluginPool.ReplicasRuleText);

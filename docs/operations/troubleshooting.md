@@ -360,8 +360,10 @@ dialog that sent the request, which stays open.
 | Code | Status | Meaning | What to do |
 |---|---|---|---|
 | `pool_required_processes_invalid` | 400 | The required process count is not 0 or 1 | Send 0 or 1 |
+| `pool_update_empty` | 400 | A change of a pool named neither `requiredProcesses` nor `replicas` | Send either field, or both |
 | `pool_replicas_invalid` | 400 | The replica count is not a whole number from 1 to 20 | Send a count from 1 to 20 |
 | `pool_replicas_unsupported` | 409 | The replica count is above 1 and the effective workload provider (named in the text) runs one replica of a workload | Leave the count at 1, or use a provider that runs several replicas |
+| `busy` | 409 | An update of the pool runs, or another change to its application is in progress, so its replica count was not changed | Change the count again once the update has ended |
 | `pool_id_invalid` | 400 | The id is not 1 to 63 characters of lowercase letters, digits and hyphens that begins and ends with a letter or digit | Choose another id |
 | `pool_name_invalid` | 400 | The name is blank, over 100 characters or holds a control or invisible formatting character | Choose another name |
 | `pool_exists` | 409 | A pool has this id | Choose another id, or use the pool that exists |

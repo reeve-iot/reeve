@@ -245,7 +245,8 @@ public sealed partial class PluginPoolsController(
         {
             PoolRequestRefusals.PoolUnknownCode => StatusCodes.Status404NotFound,
             PoolRequestRefusals.PoolIdInvalidCode or PoolRequestRefusals.PoolNameInvalidCode
-                or PoolRequestRefusals.RequiredProcessesInvalidCode or PoolRequestRefusals.ReplicasInvalidCode => StatusCodes.Status400BadRequest,
+                or PoolRequestRefusals.RequiredProcessesInvalidCode or PoolRequestRefusals.ReplicasInvalidCode
+                or PoolRequestRefusals.UpdateEmptyCode => StatusCodes.Status400BadRequest,
             PoolRequestRefusals.PoolExistsCode or PoolRequestRefusals.PoolHasTypesCode
                 or PoolRequestRefusals.PoolDefaultChangedCode or PoolRequestRefusals.PoolNotDeployedCode
                 or PoolRequestRefusals.PoolClusterBusyCode or PoolRequestRefusals.PoolDeleteTimedOutCode

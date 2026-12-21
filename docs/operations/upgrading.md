@@ -340,13 +340,22 @@ component.
 ### Plugin pools have a replica count and a health port
 
 Every existing pool gets a replica count of 1 by a migration, so a pool runs as before. A count above 1 is set when a
-pool is deployed or on its card ([a pool's replicas](plugin-pools.md#a-pools-replicas)) and is refused on a provider that
-runs one replica of a workload, the Docker provider among them.
+pool is deployed or on its card ([a pool's replicas](plugin-pools.md#a-pools-replicas)); Docker refuses it, and on
+Kubernetes and in the Manual provider's artifacts the pool's `files` volume holds the workload at one replica, so no
+provider runs a pool at more than one replica yet.
 
 The `plugin-pool` workload now sets `REEVE_POOL_HEALTH_PORT` (8081) and exposes the port, and the pool process requires
 it: the health endpoint answers 200 while the silo is active ([the health endpoint](plugin-pools.md#the-pools-health-endpoint)).
-Every pool is updated to the new manifest as a cohort. A pool on the Manual provider is applied again from its revealed
-artifact, which carries the variable; a pool without it ends with exit code 2.
+No provider probes it. The variable comes with the new manifest, which every pool is updated to as a cohort.
+
+Between the upgrade and that update a pool does not run. The image tag follows the backend and is computed again at every
+reconcile, so each pool's workload moves to the new image while it still carries the old manifest's environment; the new
+process finds no `REEVE_POOL_HEALTH_PORT`, ends with exit code 2 and is started again by the provider, over and over, and
+its instances stay faulted with the alert `plugin.pool_not_connected` open until then. The `plugin-pool-follower` starts
+the update within about a minute when every pool is started, its consent is in order and nothing widens it. It waits for
+a review in the Pools tab when a pool is stopped or an earlier update of the pools did not complete: start or delete the
+stopped pool, or press "Update the pools" once you have read the review. A pool on the Manual provider is applied again
+from its revealed artifact, which carries the variable.
 
 `REEVE_POOL_READY_FILE` is gone. A pool no longer writes the file, and a variable of that name is ignored. A healthcheck
 that tests for the file asks the health endpoint instead.

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -18,6 +19,7 @@ using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -26,7 +28,7 @@ using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
 
-public sealed class PluginPoolService(
+public sealed partial class PluginPoolService(
     ReeveDbContext db,
     IAuthorizationService authorizationService,
     ISystemClock clock,
@@ -44,7 +46,9 @@ public sealed class PluginPoolService(
     Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster> clients,
     IPoolClusterErasure erasure,
     PoolDeleteLimit deleteLimit,
-    Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership> membership) : IPluginPoolService
+    Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership> membership,
+    TimeProvider timeProvider,
+    ILogger<PluginPoolService> logger) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -166,7 +170,7 @@ public sealed class PluginPoolService(
         var row = await FindRowAsync(poolId, cancellationToken);
         if (requiredProcesses is null && replicas is null)
         {
-            throw PoolRequestRefusals.RequiredProcessesInvalid();
+            throw PoolRequestRefusals.UpdateEmpty();
         }
 
         if (requiredProcesses is { } processes && !PluginPool.IsRequiredProcesses(processes))
@@ -189,10 +193,10 @@ public sealed class PluginPoolService(
             changed = true;
         }
 
-        if (replicas is { } target && row.Replicas != target)
+        if (replicas is { } target)
         {
             await ChangeReplicasAsync(actorUserId, row, target, cancellationToken);
-            changed = true;
+            changed = false;
         }
 
         if (changed)
@@ -209,11 +213,25 @@ public sealed class PluginPoolService(
         }
 
         await RefuseUnsupportedReplicasAsync(applicationId, replicas, cancellationToken);
-        await applications.SetPluginPoolReplicasAsync(applicationId, replicas, cancellationToken);
+        await applications.SetPluginPoolReplicasAsync(
+            actorUserId, applicationId, replicas, token => RecordReplicasAsync(actorUserId, row, replicas, token), cancellationToken);
+    }
+
+    private async Task RecordReplicasAsync(Guid actorUserId, PluginPool row, int replicas, CancellationToken cancellationToken)
+    {
         var from = row.Replicas;
         row.SetReplicas(replicas);
         db.AuditEntries.Add(AuditEntryOf(
             actorUserId, ReplicasChangedAuditEvent, new { poolId = row.Id, fromReplicas = from, toReplicas = replicas }));
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            throw PoolRequestRefusals.PoolUnknown(row.Id);
+        }
     }
 
     private async Task RefuseUnsupportedReplicasAsync(Guid? applicationId, int replicas, CancellationToken cancellationToken)
@@ -588,13 +606,18 @@ public sealed class PluginPoolService(
         try
         {
             var table = await membership().ReadAllAsync(poolId, cancellationToken);
-            return table.Members.Count(member => member.Item1.Status == Orleans.Runtime.SiloStatus.Active);
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            return table.Members.Count(member => PoolSiloLiveness.IsAlive(member.Item1, now));
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
+            LogMembershipUnreadable(logger, poolId, exception);
             return null;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The silo membership of the pool '{PoolId}' cannot be read, so its active replica count is not shown.")]
+    private static partial void LogMembershipUnreadable(ILogger logger, string poolId, Exception exception);
 
     private PluginPoolView ViewOf(
         string poolId, string name, bool isDefault, IReadOnlyList<PluginPoolTypeView> types, int requiredProcesses,

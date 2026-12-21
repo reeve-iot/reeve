@@ -19,13 +19,16 @@ internal sealed class PoolSiloLiveness(Func<IPoolMembership> membership, TimePro
         {
             var table = await membership().ReadAllAsync(poolId, cancellationToken).ConfigureAwait(false);
             var now = clock.GetUtcNow().UtcDateTime;
-            return table.Members.Any(member => member.Item1.Status == SiloStatus.Active && now - Latest(member.Item1) <= FreshnessBound);
+            return table.Members.Any(member => IsAlive(member.Item1, now));
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             return true;
         }
     }
+
+    public static bool IsAlive(MembershipEntry entry, DateTime now) =>
+        entry.Status == SiloStatus.Active && now - Latest(entry) <= FreshnessBound;
 
     private static DateTime Latest(MembershipEntry entry) => entry.IAmAliveTime > entry.StartTime ? entry.IAmAliveTime : entry.StartTime;
 }

@@ -530,12 +530,13 @@ These are not security boundaries, but an operator reading the figures they affe
   without calling the plugin's end hook, and nobody is told.
 - **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
   those devices only when the optional fallback exposure is enabled.
-- **A pool runs as one process.** Reeve starts one process for each pool, and a pool's required process count is 0 or
-  1 ([plugin pools](../../operations/plugin-pools.md#a-pools-required-process-count)). Nothing places, spreads or moves
-  instances over several processes of one pool or shares a type's statics between processes. A pool's replica count is
-  1 to 20 and a provider that runs one replica of a workload refuses a count above 1
-  ([a pool's replicas](../../operations/plugin-pools.md#a-pools-replicas)). A plugin that needs exactly one process of
-  its code gets a pool of its own.
+- **A pool runs as one process.** A pool's required process count is 0 or 1 ([plugin
+  pools](../../operations/plugin-pools.md#a-pools-required-process-count)) and its replica count is 1 to 20, but no
+  provider runs more than one replica of a pool today: Docker refuses a count above 1, and on Kubernetes and in the
+  Manual provider's artifacts the pool's `files` volume holds the workload at one replica
+  ([a pool's replicas](../../operations/plugin-pools.md#a-pools-replicas)). Nothing places, spreads or moves instances
+  over several processes of one pool or shares a type's statics between processes. A plugin that needs exactly one
+  process of its code gets a pool of its own.
 - **A long backend outage freezes a pool's membership.** The silos of a pool join and leave through the backend, so
   while no backend answers, no dead silo is removed and no new silo joins. Silos that run keep serving the backend
   replicas that are connected to them, and a pool process that restarts during the outage rejoins once a backend

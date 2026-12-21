@@ -181,6 +181,7 @@ public sealed class PluginPoolsControllerTests
         { PoolRequestRefusals.PoolNameInvalidCode, 400 },
         { PoolRequestRefusals.RequiredProcessesInvalidCode, 400 },
         { PoolRequestRefusals.ReplicasInvalidCode, 400 },
+        { PoolRequestRefusals.UpdateEmptyCode, 400 },
         { PoolRequestRefusals.ReplicasUnsupportedCode, 409 },
         { PoolRequestRefusals.PoolExistsCode, 409 },
         { PoolRequestRefusals.PoolHasTypesCode, 409 },

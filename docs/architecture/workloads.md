@@ -118,9 +118,10 @@ update is active. An update keeps every override except for workloads named in
 it. The value is stored and validated on every provider; elsewhere the workload runs without one and reports it as a
 degradation.
 
-`workload.replicas` is reserved by the workloads library for a `service` workload, but Reeve does not offer it: the
-install and edit forms do not show it and the provider feature list leaves it out, so every workload runs one
-replica.
+`workload.replicas` is reserved by the workloads library for a `service` workload. Reeve offers it for the plugin pool
+alone, through the pool's replica count ([a pool's replicas](../operations/plugin-pools.md#a-pools-replicas)); for every
+other workload the install and edit forms do not show it and the provider feature list leaves it out, so every workload
+runs one replica.
 
 `security.runAsUser`, `security.runAsGroup` and `security.fsGroup` set the user, the primary group and the volume
 group a workload's container runs with, on every provider. They are the operator's choice: a manifest may suggest

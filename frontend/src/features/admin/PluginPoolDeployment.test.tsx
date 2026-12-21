@@ -774,6 +774,14 @@ describe('Replicas of a plugin pool', () => {
     expect(line).toHaveTextContent(/^3 replicas$/)
   })
 
+  it('does not offer a replica change without the workloads.approve permission', async () => {
+    servePools([{ ...GARAGE_POOL, replicas: 2, activeReplicas: 2 }])
+    signIn(['integrations.manage'])
+    render(<PluginPoolsPage />)
+
+    expect(await screen.findByRole('button', { name: 'Change replicas of Garage pool' })).toBeDisabled()
+  })
+
   it('sends the new count in a PATCH and closes the dialog', async () => {
     const user = setupUser()
     servePools([{ ...GARAGE_POOL, replicas: 2, activeReplicas: 2 }])

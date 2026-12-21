@@ -76,7 +76,8 @@ public interface IWorkloadApplicationService
 
     Task<PoolReplicaSupport> PluginPoolReplicaSupportAsync(Guid? applicationId, CancellationToken cancellationToken);
 
-    Task SetPluginPoolReplicasAsync(Guid applicationId, int replicas, CancellationToken cancellationToken);
+    Task SetPluginPoolReplicasAsync(
+        Guid actorUserId, Guid applicationId, int replicas, Func<CancellationToken, Task> recordTheChange, CancellationToken cancellationToken);
 
     Task<PluginPoolsUpdatePreviewResponse?> PreviewPluginPoolsUpdateAsync(CancellationToken cancellationToken);
 
@@ -463,8 +464,12 @@ public sealed partial class WorkloadApplicationService(
             : new PoolReplicaSupport.NotOffered(name);
     }
 
-    public async Task SetPluginPoolReplicasAsync(Guid applicationId, int replicas, CancellationToken cancellationToken)
+    public async Task SetPluginPoolReplicasAsync(
+        Guid actorUserId, Guid applicationId, int replicas, Func<CancellationToken, Task> recordTheChange, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(recordTheChange);
+        await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
+            .ConfigureAwait(false);
         await using var admission = await AdmitChangeAsync(applicationId, cancellationToken).ConfigureAwait(false);
         if (await activeIntents.GetActiveIntentIdAsync(applicationId, cancellationToken).ConfigureAwait(false) is not null)
         {
@@ -475,10 +480,14 @@ public sealed partial class WorkloadApplicationService(
 
         foreach (var row in await workloadInstances.ListByPluginInstanceAsync(applicationId, cancellationToken).ConfigureAwait(false))
         {
+            RefuseIfLost(admission);
             await lifecycle.SetParametersAsync(
                     row.Id, PluginPoolApplication.WithReplicas(row.GetResolvedParameters(), replicas)!, cancellationToken)
                 .ConfigureAwait(false);
         }
+
+        RefuseIfLost(admission);
+        await recordTheChange(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<PluginPoolsUpdatePreviewResponse?> PreviewPluginPoolsUpdateAsync(CancellationToken cancellationToken)

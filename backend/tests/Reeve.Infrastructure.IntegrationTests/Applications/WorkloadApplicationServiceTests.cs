@@ -30,6 +30,8 @@ using Reeve.Workloads.Abstractions.Update;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.Domain;
 using Reeve.Workloads.Providers.Docker;
+using Reeve.Workloads.Providers.Kubernetes;
+using Reeve.Domain.Permissions;
 
 namespace Reeve.Infrastructure.IntegrationTests.Applications;
 
@@ -1517,6 +1519,160 @@ public sealed class WorkloadApplicationServiceTests
     private WorkloadInstance Row(Guid id, Guid applicationId)
         => WorkloadInstance.Create(id, applicationId, TypeId, "matter-bridge", clock.UtcNow);
 
+    [Fact]
+    public async Task A_pool_replica_change_without_workloads_approve_is_refused_and_writes_no_parameters()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pool_replica_change_without_workloads_approve_is_refused_and_writes_no_parameters));
+        var application = await SeedPoolAsync(db, "garage", Version);
+        PoolRows(application.Id, new Dictionary<string, string?>());
+        var authorization = Substitute.For<IAuthorizationService>();
+        authorization.EnsurePermissionAsync(ActorId, PermissionCodes.WorkloadsApprove, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new UnauthorizedAccessException()));
+        var recorded = false;
+
+        var change = () => Service(db, authorization).SetPluginPoolReplicasAsync(
+            ActorId, application.Id, 3, _ => { recorded = true; return Task.CompletedTask; }, CancellationToken.None);
+
+        await change.Should().ThrowAsync<UnauthorizedAccessException>();
+        await lifecycle.DidNotReceiveWithAnyArgs().SetParametersAsync(default, default!, default);
+        recorded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_pool_replica_change_while_the_pool_is_updated_is_busy_and_writes_no_parameters()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pool_replica_change_while_the_pool_is_updated_is_busy_and_writes_no_parameters));
+        var application = await SeedPoolAsync(db, "garage", Version);
+        PoolRows(application.Id, new Dictionary<string, string?>());
+        activeIntents.GetActiveIntentIdAsync(application.Id, Arg.Any<CancellationToken>()).Returns(Guid.NewGuid());
+        var recorded = false;
+
+        var change = () => Service(db).SetPluginPoolReplicasAsync(
+            ActorId, application.Id, 3, _ => { recorded = true; return Task.CompletedTask; }, CancellationToken.None);
+
+        (await change.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        await lifecycle.DidNotReceiveWithAnyArgs().SetParametersAsync(default, default!, default);
+        recorded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_pool_replica_change_gives_each_workload_its_parameters_with_the_count_and_then_records_it()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pool_replica_change_gives_each_workload_its_parameters_with_the_count_and_then_records_it));
+        var application = await SeedPoolAsync(db, "garage", Version);
+        var rows = PoolRows(
+            application.Id,
+            new Dictionary<string, string?> { ["security.runAsUser"] = "1654" },
+            new Dictionary<string, string?> { ["security.runAsUser"] = "1655", ["workload.replicas"] = "5" });
+        var recordedAfterParameters = false;
+
+        await Service(db).SetPluginPoolReplicasAsync(
+            ActorId, application.Id, 3,
+            _ =>
+            {
+                recordedAfterParameters = lifecycle.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IWorkloadLifecycleService.SetParametersAsync)) == 2;
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+
+        await lifecycle.Received(1).SetParametersAsync(
+            rows[0].Id,
+            Arg.Is<IReadOnlyDictionary<string, string?>>(parameters => parameters["workload.replicas"] == "3" && parameters["security.runAsUser"] == "1654"),
+            Arg.Any<CancellationToken>());
+        await lifecycle.Received(1).SetParametersAsync(
+            rows[1].Id,
+            Arg.Is<IReadOnlyDictionary<string, string?>>(parameters => parameters["workload.replicas"] == "3" && parameters["security.runAsUser"] == "1655"),
+            Arg.Any<CancellationToken>());
+        recordedAfterParameters.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_pool_replica_change_from_a_workload_that_stores_three_to_one_still_reaches_the_workload()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pool_replica_change_from_a_workload_that_stores_three_to_one_still_reaches_the_workload));
+        var application = await SeedPoolAsync(db, "garage", Version);
+        var rows = PoolRows(application.Id, new Dictionary<string, string?> { ["workload.replicas"] = "3" });
+
+        await Service(db).SetPluginPoolReplicasAsync(ActorId, application.Id, 1, _ => Task.CompletedTask, CancellationToken.None);
+
+        await lifecycle.Received(1).SetParametersAsync(
+            rows[0].Id,
+            Arg.Is<IReadOnlyDictionary<string, string?>>(parameters => !parameters.ContainsKey("workload.replicas")),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_pool_replica_change_that_lost_its_admission_writes_no_parameters_and_records_nothing()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pool_replica_change_that_lost_its_admission_writes_no_parameters_and_records_nothing));
+        var application = await SeedPoolAsync(db, "garage", Version);
+        PoolRows(application.Id, new Dictionary<string, string?>());
+        var admission = Substitute.For<IClusterMutex>();
+        admission.Lost.Returns(new CancellationToken(canceled: true));
+        mutexes.TryAcquireAsync($"application-change:{application.Id}", Arg.Any<CancellationToken>()).Returns(admission);
+        var recorded = false;
+
+        var change = () => Service(db).SetPluginPoolReplicasAsync(
+            ActorId, application.Id, 3, _ => { recorded = true; return Task.CompletedTask; }, CancellationToken.None);
+
+        (await change.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        await lifecycle.DidNotReceiveWithAnyArgs().SetParametersAsync(default, default!, default);
+        recorded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_pool_replica_change_that_loses_its_admission_after_the_parameters_records_nothing()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pool_replica_change_that_loses_its_admission_after_the_parameters_records_nothing));
+        var application = await SeedPoolAsync(db, "garage", Version);
+        PoolRows(application.Id, new Dictionary<string, string?>());
+        using var lost = new CancellationTokenSource();
+        var admission = Substitute.For<IClusterMutex>();
+        admission.Lost.Returns(lost.Token);
+        mutexes.TryAcquireAsync($"application-change:{application.Id}", Arg.Any<CancellationToken>()).Returns(admission);
+        lifecycle.SetParametersAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string?>>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                lost.Cancel();
+                return Task.CompletedTask;
+            });
+        var recorded = false;
+
+        var change = () => Service(db).SetPluginPoolReplicasAsync(
+            ActorId, application.Id, 3, _ => { recorded = true; return Task.CompletedTask; }, CancellationToken.None);
+
+        (await change.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        recorded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_pool_bound_to_a_provider_that_runs_replicas_is_offered_them_while_another_provider_is_effective()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_pool_bound_to_a_provider_that_runs_replicas_is_offered_them_while_another_provider_is_effective));
+        var application = await SeedPoolAsync(db, "garage", Version);
+        var rows = PoolRows(application.Id, new Dictionary<string, string?>());
+        rows[0].SetProvider(KubernetesProvider.Id, clock.UtcNow);
+
+        var bound = await Service(db).PluginPoolReplicaSupportAsync(application.Id, CancellationToken.None);
+        var unbound = await Service(db).PluginPoolReplicaSupportAsync(null, CancellationToken.None);
+
+        bound.Should().BeOfType<PoolReplicaSupport.Offered>();
+        unbound.Should().BeOfType<PoolReplicaSupport.NotOffered>();
+    }
+
+    private WorkloadInstance[] PoolRows(Guid applicationId, params IReadOnlyDictionary<string, string?>[] parameters)
+    {
+        var rows = parameters.Select(resolved =>
+        {
+            var row = WorkloadInstance.Create(Guid.NewGuid(), applicationId, PluginPoolApplication.TypeId, PoolWorkloadId, clock.UtcNow);
+            row.SetProvider(DockerProvider.Id, clock.UtcNow);
+            row.SetResolvedParameters(resolved, clock.UtcNow);
+            return row;
+        }).ToArray();
+        workloadInstances.ListByPluginInstanceAsync(applicationId, Arg.Any<CancellationToken>()).Returns(rows);
+        return rows;
+    }
+
     private void RequireTheTypeOf(string typeId)
     {
         var required = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
@@ -1534,7 +1690,7 @@ public sealed class WorkloadApplicationServiceTests
 
     private static ApplicationDeployRequest Request(string fingerprint) => new() { RequirementsFingerprint = fingerprint };
 
-    private WorkloadApplicationService Service(ReeveDbContext db)
+    private WorkloadApplicationService Service(ReeveDbContext db, IAuthorizationService? authorization = null)
     {
         var settings = Substitute.For<IWorkloadOrchestratorSettingsService>();
         settings.GetAsync(Arg.Any<CancellationToken>()).Returns(new WorkloadOrchestratorSettingsResponse
@@ -1546,6 +1702,7 @@ public sealed class WorkloadApplicationServiceTests
         });
         var providers = Substitute.For<IWorkloadProviderRegistry>();
         providers.Describe(DockerProvider.Id).Returns(DockerProvider.Descriptor);
+        providers.Describe(KubernetesProvider.Id).Returns(KubernetesProvider.Descriptor);
 
         return new WorkloadApplicationService(
             db,
@@ -1565,7 +1722,7 @@ public sealed class WorkloadApplicationServiceTests
             enforcer,
             mutexes,
             hostBuilds,
-            Substitute.For<IAuthorizationService>(),
+            authorization ?? Substitute.For<IAuthorizationService>(),
             capabilities,
             Substitute.For<IAuditWriter>(),
             clock,

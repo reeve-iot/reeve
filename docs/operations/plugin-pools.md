@@ -45,9 +45,11 @@ pool](../architecture/plugins.md#the-connection-of-a-pool).
   does not write there.
 - **No pool is a security boundary between its types.** All the types of one pool share its process
   ([plugin trust](../architecture/security/plugin-trust.md)).
-- **One process for each pool.** A pool runs as one process, and what follows from that (the freeze of its membership
-  during a long backend outage, an instance that can briefly run twice while a silo is replaced, a revoked pool that
-  ends on its next call) is listed in [known limitations](../architecture/security/known-limitations.md#operational-limitations).
+- **One process for each pool in practice.** A pool has a replica count from 1 to 20, but no workload provider runs
+  more than one replica of the pool's workload today ([a pool's replicas](#a-pools-replicas)). What follows from one
+  process (the freeze of its membership during a long backend outage, an instance that can briefly run twice while a silo
+  is replaced, a revoked pool that ends on its next call) is listed in [known
+  limitations](../architecture/security/known-limitations.md#operational-limitations).
 
 ## Deploy a pool in the panel
 
@@ -592,28 +594,44 @@ Every replica of the backend holds a client connection to every pool, and no rep
 Every pool process serves a small HTTP endpoint on `REEVE_POOL_HEALTH_PORT`, on every interface. `GET /healthz` answers
 200 while the pool's Orleans silo is active and 503 while it is not: before the silo has joined, after it has stopped on
 its own and while it is started again, and from the moment the pool is told to stop. Any other path answers 404. The
-endpoint carries no data and needs no token. A workload provider that probes it, or an operator's own check on a pool
-run by hand, learns that the pool can serve; a pool that is not probed runs the same.
+endpoint carries no data and needs no token.
+
+No workload provider probes it. The manifest of the `plugin-pool` application keeps `health.mode: container`, so the
+provider judges the pool by its container, and the port is only exposed. An operator's own check on a pool run by hand,
+and the healthcheck of the end-to-end Compose stack, ask the endpoint.
 
 The port is a port of its own and must differ from `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT`; a pool that is
-started with the same port for two of them, or without one, ends with exit code 2 and names the variable. The Compose
-stack of the end-to-end suite asks the endpoint in its healthcheck.
+started with the same port for two of them, or without one, ends with exit code 2 and names the variable.
 
 ## A pool's replicas
 
-A pool row has a replica count from 1 to 20, 1 by default, and every pool has one, the default included. It is the number
-of processes of the pool the workload provider runs, each a silo of the pool's cluster. The count is set when a pool is
-deployed (`replicas` in the request) and changed with `PATCH api/plugins/pools/{id}` and the body `{ "replicas": 3 }`; the
-body may carry `requiredProcesses` as well, and a field left out stays as it is. The count is passed to the pool's
-workload as the parameter `workload.replicas`, which the workload provider renders as that many replicas (a count of 1
-passes no parameter). The change is an audited write of the pool's row (`plugin.pool.replicas-changed`), and it is
-refused while an update of the pool is running.
+A pool row has a replica count from 1 to 20, 1 by default, and every pool has one, the default included. The count is
+set when a pool is deployed (`replicas` in the request) and changed with `PATCH api/plugins/pools/{id}` and the body
+`{ "replicas": 3 }`; the body may carry `requiredProcesses` as well, a field left out stays as it is, and a body with
+neither is refused with `pool_update_empty`. Reeve passes the count to the pool's workload as the parameter
+`workload.replicas` (a count of 1 passes no parameter). Changing it needs `workloads.approve` as well as
+`integrations.manage`, because it changes the workload's spec, and is an audited write of the pool's row
+(`plugin.pool.replicas-changed`). It is refused with `busy` (409) while an update of the pool runs, and a change that
+sets the count the row already has is passed to the workload again, so a workload that drifted from the row is set back.
+
+What a provider does with the count:
+
+- **Docker** runs one replica of a workload. A count above 1 is refused with `pool_replicas_unsupported` (409) at deploy
+  and at the change, and the text names the provider.
+- **Kubernetes** accepts a count above 1, but the pool mounts the `files` volume, which only one pod may write, so the
+  library holds the workload at one replica and the workload reports the degradation `persistentVolume`. The pool's
+  Deployment has one pod whatever the count.
+- **Manual** accepts a count above 1. The Compose artifact runs one replica and says in a note that more than one needs
+  Kubernetes; the Kubernetes artifact renders one replica for the same reason as on Kubernetes.
+
+So a pool has more than one process only when its workload is changed to drop the volume, which the manifest of this
+build does not.
 
 - **A count outside 1 to 20** is refused with `pool_replicas_invalid` (400).
-- **A count above 1 on a provider that runs one replica of a workload** is refused with `pool_replicas_unsupported` (409),
-  at deploy and at the change, and the text names the effective provider. The Docker provider is such a provider.
 - **The pool list** answers `replicas` and `activeReplicas`, the number of silos of the pool's cluster whose membership
-  row is Active now. It is absent when the membership could not be read. While a pool starts, restarts or loses a
+  row is Active and has reported alive within the freshness bound of the supervisor's liveness check. A silo that was
+  killed stops counting once its last report is older than the bound, though its row still reads Active. The field is
+  absent when the membership could not be read, and the backend logs a warning. While a pool starts, restarts or loses a
   replica, `activeReplicas` is below `replicas`.
 - **`requiredProcesses`** keeps its meaning and is not the replica count: it only decides whether the pool's absence
   raises an alert.
