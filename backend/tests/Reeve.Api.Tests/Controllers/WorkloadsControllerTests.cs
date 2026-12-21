@@ -286,7 +286,7 @@ public sealed class WorkloadsControllerTests
             .Value.Should().BeOfType<WorkloadInstanceListResponse>().Subject;
         var degradation = body.Instances.Single(i => i.Id == degraded.Id).Degradations.Should().ContainSingle().Subject;
         degradation.Feature.Should().Be(WorkloadFeature.HttpHealth);
-        degradation.Weight.Should().Be(WorkloadFeatureWeight.Functional);
+        degradation.Weight.Should().Be(WorkloadFeatureWeight.None);
         degradation.Message.Should().Contain("container's state");
         body.Instances.Single(i => i.Id == plain.Id).Degradations.Should().BeEmpty();
     }

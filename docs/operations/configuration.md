@@ -1612,7 +1612,7 @@ from configuration, so the chart renders no `Workloads__Kubernetes__*` variable.
 The workloads Role grants exactly what the provider calls: Deployments and DaemonSets with `watch` for
 event-driven reconcile, pods (read) and `pods/log`, Services, Secrets and PersistentVolumeClaims
 (get/list/create/patch/delete), batch Jobs with `patch` (per-node scan Jobs are created by server-side apply),
-ConfigMaps `get` only, ResourceQuotas read-only, events read-only, and `get`/`list` on
+ConfigMaps `get` only, ResourceQuotas and LimitRanges read-only, events read-only, and `get`/`list` on
 `k8s.cni.cncf.io/network-attachment-definitions`. There is no `update` verb and no `deployments/scale`.
 
 ### Outbound TLS trust (`tls`)

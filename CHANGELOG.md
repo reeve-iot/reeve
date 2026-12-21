@@ -79,6 +79,17 @@ Upgrading:
   `reset_carbon_filter`. The web application shows its fan controls, readings and filters with a reset for each filter,
   and the mobile companion shows its power and air quality on the tile. A scene does not capture the verbs. The Matter
   bridge exposes it as a Matter Air Purifier with filter monitoring and a sensor endpoint for its readings.
+- **Workloads library 1.13.0: providers degrade instead of refusing.** Docker mounts a disk scratch directory without a
+  size bound and runs a `scan-per-node` workload as one run-once container per scan; Kubernetes applies a pod without an
+  `unsupportedPodPatch` the installation does not allow or that would grant more than the spec, and fills small CPU and
+  memory defaults a namespace `ResourceQuota` requires. Each is reported as a degradation, not a refusal. The workload
+  panel and the install wizard show a degradation that costs nothing that matters (weight `none` or `performance`) as a
+  blue note that needs no action, and one that loses function or isolation as an amber warning; none blocks an install
+  ([three providers, one manifest](docs/architecture/workloads.md#three-providers-one-manifest)). The Kubernetes
+  provider also reads `limitranges` in the workload namespace: the Helm chart's workloads Role grants `get` and `list`
+  on it, and an installation that manages the Role itself adds it
+  ([enabling the workload provider](docs/operations/deployment.md#enabling-the-workload-provider),
+  [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1130)).
 
 ## [1.6.0-alpha.4] - 2026-12-21
 

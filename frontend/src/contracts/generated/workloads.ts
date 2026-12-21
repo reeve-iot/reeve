@@ -280,7 +280,7 @@ export const workloadConsentRenewalResponseSchema = z.object({
 })
 export type WorkloadConsentRenewalResponse = z.infer<typeof workloadConsentRenewalResponseSchema>
 
-export const workloadDegradationReasonSchema = z.enum(['providerUnsupported', 'hostNetwork', 'devicePassthrough', 'persistentVolume', 'invalidValue', 'podPatch'])
+export const workloadDegradationReasonSchema = z.enum(['providerUnsupported', 'hostNetwork', 'devicePassthrough', 'persistentVolume', 'invalidValue', 'podPatch', 'installationSetting', 'escalation', 'resourceQuota'])
 export type WorkloadDegradationReason = z.infer<typeof workloadDegradationReasonSchema>
 
 export const workloadDisclosureSeveritySchema = z.enum(['danger', 'info'])
@@ -311,7 +311,7 @@ export const workloadEventSchema = z.object({
 })
 export type WorkloadEvent = z.infer<typeof workloadEventSchema>
 
-export const workloadFeatureSchema = z.enum(['workload.perNode', 'workload.scanPerNode', 'resources.cpuRequest', 'placement.nodeSelector', 'network.hostPort', 'network.operatorNetworks', 'security.userNamespace', 'security.appArmor', 'storage.sizedVolumes', 'storage.storageClass', 'config.configMapMounts', 'health.http', 'escape.podPatch', 'workload.replicas', 'network.externalService', 'privileges.deviceResources'])
+export const workloadFeatureSchema = z.enum(['workload.perNode', 'workload.scanPerNode', 'resources.cpuRequest', 'placement.nodeSelector', 'network.hostPort', 'network.operatorNetworks', 'security.userNamespace', 'security.appArmor', 'storage.sizedVolumes', 'storage.storageClass', 'config.configMapMounts', 'health.http', 'escape.podPatch', 'workload.replicas', 'network.externalService', 'privileges.deviceResources', 'storage.diskScratch', 'resources.unbounded'])
 export type WorkloadFeature = z.infer<typeof workloadFeatureSchema>
 
 export const workloadFeatureWeightSchema = z.enum(['none', 'performance', 'functional', 'security'])

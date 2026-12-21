@@ -46,7 +46,7 @@ rules:
     resources: ["configmaps"]
     verbs: ["get"]
   - apiGroups: [""]
-    resources: ["resourcequotas"]
+    resources: ["resourcequotas", "limitranges"]
     verbs: ["get", "list"]
   - apiGroups: ["k8s.cni.cncf.io"]
     resources: ["network-attachment-definitions"]
