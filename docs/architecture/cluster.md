@@ -194,9 +194,12 @@ runs out (`Cluster:LeaseTtl`).
 A replica is **running** while its member row reads `joining` or `active` with a valid lease, or `fenced`. A `draining`
 row, an expired lease and an id with no row are not running. The library never deletes a member row, so "has a row" is not
 "running". A replica has **left** when its row reads `draining`, its lease is no longer valid and it ended more than 5 minutes
-ago on the database clock; only then does the status roster stop expecting it. Within those 5 minutes a restart or a rolling
-upgrade still counts as the same replica, and a crashed or fenced replica stays expected until its id joins again or
-`Coordination:MissingReplicaWindow` ends.
+ago on the database clock; only then does the status roster stop expecting a cleanly stopped replica. A replica that
+restarts under the same id is the same replica. Under Helm a replaced pod is a new replica, and its old id stops being
+expected 5 minutes after its lease ended. A crashed replica (an expired lease on a row that does not read `draining`)
+stays expected until its id joins again or `Coordination:MissingReplicaWindow` ends. A fenced replica stays expected
+until its id joins again; the window does not end it, and the operator step is in
+[running multiple replicas](../operations/running-multiple-replicas.md).
 
 A fenced replica's process lives and is readmitted, so its flows wait rather than being adopted. A replica that exits
 while fenced keeps its `fenced` row and reads as running until the same id joins again. Its flows wait, its removal is

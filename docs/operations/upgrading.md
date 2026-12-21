@@ -643,7 +643,7 @@ Before it migrates anything, a replica reads `reeve_cluster.member` directly, ju
 - The Cluster tab and the Overview's cluster box list the replica as `Refused` with `Refused to start <time>: <reason>`.
 - The alert `cluster.start_refused` (Warning, one per replica) is raised while the replica's latest boot-state record is a refusal younger than 10 minutes. It clears when the replica starts, when a boot failure replaces the reason, or when retries stop for 10 minutes.
 - While the latest record is a refusal, `cluster.boot_failing` is not raised for that replica.
-- A refused replica is not in the cluster registry, so like any silent replica it holds the clears of the other status alerts until it starts or leaves the missing-replica window. A replica that stopped cleanly leaves the expected replicas 5 minutes after its lease ended, so a restart holds the clears and a replaced pod does not.
+- A refused replica is not in the cluster registry, so like any silent replica it holds the clears of the other status alerts until it starts or leaves the missing-replica window. A replica that stopped cleanly leaves the expected replicas 5 minutes after its lease ended. Until then its old id holds the clears, and a new pod is counted when it reports.
 
 **Retries.** The orchestrator retries: Kubernetes restarts the container, and Compose's `restart: unless-stopped` starts it again. A retry is admitted once the old replicas' leases have ended (`Cluster:LeaseTtl`, 30 s, after the last of them stopped). A refusal that does not clear means a replica of another build is still running. Stop it.
 
@@ -813,6 +813,9 @@ The System status Alerts tab shows the `plugin.roll_incomplete` alert (Plugin up
 | `the row belongs to update {id}: {why}` | Another update of the same plugin type still holds the roll | Let that update end |
 | `this replica is stopping; the next leader carries on` | The leader is shutting down | Wait |
 | `… could not be read: …`, `the pin could not be committed: …`, `the faults at {version} could not be written: …` | A read or write the walk needs failed. It retries on its next tick | Fix the named cause; for `has no release with an artifact digest`, sync the plugin repository so the release row returns |
+| `the halt changed; deciding again` | Another replica changed the halt while this one was writing it | Wait. The next tick decides again |
+| `the census is empty` | No replica reported itself to the roll | Wait. It retries on its next tick; if it persists, check that the replicas run |
+| `a fault at {version} is not recorded yet: {replica} {reason}; deciding again` | A replica reported a fault the roll has not written down yet | Wait. The next tick records it and decides |
 | `halted: {replica} {reason}[; and n more faults at {version}]; halt {haltId}` | Halted | Retry or Give up |
 
 `GET /api/workloads/updates/{intentId}/roll` returns the roll as the walk reads it:

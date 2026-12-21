@@ -84,18 +84,23 @@ Upgrading:
 - **The app always runs as a cluster, and `Coordination:Clustered` and `Workloads:PluginRoll:FleetSize` are removed.**
   A single replica runs the Matter live-state relay, the plugin roll's census, observation replication (on unless
   `Workloads:ObservationReplication:Enabled` is `false`) and the replica-id conflict check, as every replica of a fleet
-  does. A single replica now also drops a repeated identical
-  Matter button press inside the 10 s dedup window. A plugin roll waits for as many live replicas as the
-  backend cluster has active silos, counted on every call, so it does not wait for a replica that stopped gracefully,
-  and waits with "the backend cluster is not readable" when it cannot count them; the `fleet_size_unset` refusal, the `plugin-roll-fleet` and `coordination` health checks and the
-  Docker refusal at boot (exit code 75) are gone, and a plugin pool may not run more than one replica on a provider
-  without the workloads library's replicas feature, such as Docker. The chart drops `coordination.clustered` and
+  does. A single replica now also drops a repeated identical Matter button press inside the 10 s dedup window. A plugin
+  roll waits for as many live replicas as the backend cluster has active silos, counted on every call, so it does not
+  wait for a replica that stopped gracefully, and waits with "the backend cluster is not readable" when it cannot count
+  them; the `fleet_size_unset` refusal, the `plugin-roll-fleet` and `coordination` health checks and the Docker refusal
+  at boot (exit code 75) are gone, and a plugin pool may not run more than one replica on a provider without the
+  workloads library's replicas feature, such as Docker. The chart drops `coordination.clustered` and
   `workloads.pluginRoll.fleetSize`, and the backend Deployment renders `RollingUpdate` (`maxSurge: 0`,
   `maxUnavailable: 1`) at every replica count unless `cluster.fullStopUpgrade` is set. The Compose files drop
   `COORDINATION_CLUSTERED` and `WORKLOADS_PLUGINROLL_FLEETSIZE`. A leftover `Coordination:Clustered` or
   `Workloads:PluginRoll:FleetSize` in your configuration is no longer read and does no harm; remove it when convenient
   ([running multiple replicas](docs/operations/running-multiple-replicas.md),
   [upgrading](docs/operations/upgrading.md#the-app-always-runs-as-a-cluster)).
+
+- **A replica that stopped cleanly stops being expected 5 minutes after its lease ended.** Alert clears and the
+  missing-replica count recover within minutes after a scale-down or a pod replacement, instead of waiting for
+  `Coordination:MissingReplicaWindow`. A crashed replica stays expected until the window ends, and a fenced one until its
+  id joins again ([alerts](docs/reference/alerts.md)).
 
 - **Reeve SDK 1.10.0.** The host provides SDK 1.10.0, so a plugin whose manifest requires it installs. SDK 1.10.0 adds
   the `AirPurifier` device type.
